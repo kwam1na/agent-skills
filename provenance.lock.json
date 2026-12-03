@@ -270,7 +270,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/snapshot.py",
-          "sha256": "a2705d9def3a4d747e73b4b86f7508a943ff9207a683dc3b8cbd27e13eb92839"
+          "sha256": "255cbd33f1ecd8de35130720c3b3b8612e3201055578de78771ce456ed030deb"
         },
         {
           "path": "skills/delivery-views/scripts/views_common.py",
@@ -542,7 +542,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
-          "sha256": "d2f02baf94a3b8fe26a97b84be1fb02cb1db2062433896340111552114b96931"
+          "sha256": "be2cbc5841ad4a0f3de0333e7a85fb6be823dbe45c69a8dadaf0fab2cecee3b1"
         },
         {
           "path": "skills/orchestrate-work/references/story.schema.json",
@@ -558,7 +558,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "55150d0d43fa9fa16a243dc0eddf769de152d0cba092e7c64f26de82a40b29dc"
+          "sha256": "7eaaff742e01d8a787d0d7d256fec1d5a1617637839813010ca4ffeb7a9d7356"
         },
         {
           "path": "skills/orchestrate-work/scripts/journal_words.py",

@@ -4060,6 +4060,16 @@
             "head": {
               "$ref": "#/$defs/commit"
             },
+            "sourceBranch": {
+              "description": "Forge snapshots only, optional: the branch the pull request comes from, when the forge names it.",
+              "type": "string",
+              "minLength": 1
+            },
+            "destinationBranch": {
+              "description": "Forge snapshots only, optional: the branch the pull request merges into, when the forge names it.",
+              "type": "string",
+              "minLength": 1
+            },
             "blockedBy": {
               "description": "Tracker snapshots only: the subjects of the items that block this one. Blockers are the tracker's: reconcile ignores any a forge snapshot carries.",
               "type": "array",
@@ -4192,6 +4202,59 @@
             "completed",
             "canceled"
           ]
+        }
+      },
+      "defaultBranch": {
+        "description": "Forge snapshots with ships only: the repository's default branch, as the forge names it, which a ship merged into is On main.",
+        "type": "string",
+        "minLength": 1
+      },
+      "ships": {
+        "description": "Forge snapshots only, optional: every ship pull request of the keys the snapshot was given, in full, beside the items' one pull request per subject. A ship pull request is one whose source branch is ship/<key> exactly or starts ship/<key>-; an epic's release state is read from its ships.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "key",
+            "title",
+            "state",
+            "sourceBranch",
+            "destinationBranch"
+          ],
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/name"
+            },
+            "title": {
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "open",
+                "draft",
+                "merged",
+                "closed"
+              ]
+            },
+            "sourceBranch": {
+              "description": "ship/<key>, or ship/<key>- and more.",
+              "type": "string",
+              "minLength": 1
+            },
+            "destinationBranch": {
+              "type": "string",
+              "minLength": 1
+            },
+            "changeRequest": {
+              "$ref": "#/$defs/name"
+            },
+            "mergedAt": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$",
+              "description": "Forge merges only: verified source occurrence time, no later than takenAt. Omit when unknown."
+            }
+          }
         }
       }
     },

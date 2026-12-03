@@ -561,16 +561,19 @@ class BitbucketTests(SnapshotCase):
         self.assertEqual(document["items"], [
             # A draft whose short hash cannot be resolved keeps no head.
             {"subject": "ABC-7", "title": "ABC-7: draft work", "state": "draft",
-             "changeRequest": "https://bitbucket.org/example/app/pull-requests/36"},
+             "changeRequest": "https://bitbucket.org/example/app/pull-requests/36", "sourceBranch": "edd-7",
+             "destinationBranch": "main"},
             # No open request: the most recently updated merged one wins over a later declined one.
             {"subject": "APP-11", "title": "APP-11: shared rails", "state": "merged",
-             "changeRequest": "https://bitbucket.org/example/app/pull-requests/31", "head": "a" * 40},
+             "changeRequest": "https://bitbucket.org/example/app/pull-requests/31", "head": "a" * 40,
+             "sourceBranch": "feature/app-11", "destinationBranch": "main"},
             # Matched by its branch; the most recently updated open one wins.
             {"subject": "APP-12", "title": "Line map renderer", "state": "open",
              "changeRequest": "https://bitbucket.org/example/app/pull-requests/34",
-             "head": "c" * 24 + "0123456789abcdef"},
+             "head": "c" * 24 + "0123456789abcdef", "sourceBranch": "APP-12-line-map", "destinationBranch": "main"},
             # Superseded is closed; a link off bitbucket.org is dropped.
-            {"subject": "APP-13", "title": "APP-13: superseded", "state": "closed", "head": "f" * 40},
+            {"subject": "APP-13", "title": "APP-13: superseded", "state": "closed", "head": "f" * 40,
+             "sourceBranch": "app-13", "destinationBranch": "main"},
         ])
 
     def test_basic_authorization_with_a_user(self) -> None:
@@ -905,7 +908,9 @@ class GithubTests(SnapshotCase):
         document = self.checked(out)
         # The captured command lists its items in the tracker's order; the port sorts them by subject.
         by_subject = lambda items: sorted(items, key=lambda item: item["subject"])  # noqa: E731
-        legacy_items = [{key: value for key, value in item.items() if key != "mergedAt"} for item in document["items"]]
+        # The port adds what the captured command never printed: the merge time and the source branch.
+        legacy_items = [{key: value for key, value in item.items() if key not in ("mergedAt", "sourceBranch")}
+                        for item in document["items"]]
         self.assertEqual({**document, "items": by_subject(legacy_items)},
                          {**CAPTURED["forge"], "items": by_subject(CAPTURED["forge"]["items"])})
         for item in document["items"]:
@@ -1667,6 +1672,423 @@ class TrackerScopeDoctorTests(unittest.TestCase):
         self.assertEqual(self.row("--scope", "label=mobile"),
                          ("wrong", "the tracker snapshot's --check failed: snapshot: the provider refused the "
                                    "credentials: HTTP 401"))
+
+
+# Ship pull requests: each epic's release state, read from the pull requests of its ship branches.
+
+GH_REPO = "https://api.github.com/repos/example-org/example-repo"
+BB_REPO = "https://api.bitbucket.org/2.0/repositories/example/app"
+
+
+def gh_pull(number: int, source: str, destination: str, state: str = "merged", *, title: str | None = None,
+            created: str = "2026-10-21T09:00:00Z", merged: str = "2026-10-21T10:00:00Z") -> dict:
+    """A GitHub pull request from `source` into `destination`: merged, closed, open or draft."""
+    return {"number": number, "title": title or f"Ship {source}", "draft": state == "draft",
+            "state": "open" if state in ("open", "draft") else "closed",
+            "merged_at": merged if state == "merged" else None,
+            "closed_at": merged if state in ("merged", "closed") else None, "created_at": created,
+            "updated_at": merged, "html_url": f"https://github.com/example-org/example-repo/pull/{number}",
+            "head": {"ref": source, "sha": f"{number:040x}"}, "base": {"ref": destination}}
+
+
+def bb_pull(number: int, source: str, destination: str, state: str = "MERGED", *, title: str | None = None,
+            created: str = "2026-10-21T09:00:00.000000+00:00") -> dict:
+    """A Bitbucket pull request from `source` into `destination`."""
+    return {"id": number, "title": title or f"Ship {source}", "state": state, "draft": False,
+            "source": {"branch": {"name": source}}, "destination": {"branch": {"name": destination}},
+            "links": {"html": {"href": f"https://bitbucket.org/example/app/pull-requests/{number}"}},
+            "created_on": created, "updated_on": "2026-10-21T10:00:00.000000+00:00"}
+
+
+class ShipMatchTests(unittest.TestCase):
+    """A member's ship pull requests are those from `ship/<KEY>` exactly or `ship/<KEY>-...`."""
+
+    def test_each_key_gets_only_its_own_branches(self) -> None:
+        keys = ["PH-1", "PH-12", "SHFT-775", "SHFT-7750"]
+        cases = {"ship/PH-1": "PH-1", "ship/PH-1-main": "PH-1", "ship/PH-12": "PH-12", "ship/PH-12-dev-alt-8": "PH-12",
+                 "ship/SHFT-775": "SHFT-775", "ship/SHFT-775-main": "SHFT-775", "ship/SHFT-7750": "SHFT-7750",
+                 "ship/SHFT-7750-main": "SHFT-7750", "ship/PH-123": None, "ship/PH-1x": None, "ship/PH": None,
+                 "feature/PH-1": None, "ship-PH-1": None, "SHIP/PH-1": None, "ship/ph-1": None, "x/ship/PH-1": None}
+        for branch, key in cases.items():
+            with self.subTest(branch=branch):
+                self.assertEqual(snapshot.ship_key(branch, keys), key)
+        self.assertIsNone(snapshot.ship_key(None, keys))
+        self.assertIsNone(snapshot.ship_key("ship/PH-1", []))
+
+
+class ReleaseTests(unittest.TestCase):
+    """The release state precedence, over a snapshot's ship pull requests."""
+
+    @staticmethod
+    def ship(key: str, destination: str, state: str = "merged", merged: str | None = None) -> dict:
+        entry = {"key": key, "title": "t", "state": state, "sourceBranch": f"ship/{key}-x",
+                 "destinationBranch": destination}
+        if merged:
+            entry["mergedAt"] = merged
+        return entry
+
+    def test_merged_into_the_default_branch_is_on_main_whatever_else_exists(self) -> None:
+        ships = [self.ship("PH-1", "dev-alt-8"), self.ship("PH-1", "main"), self.ship("PH-1", "dev-alt-9", "open")]
+        self.assertEqual(snapshot.release_of(ships, "PH-1", "main"),
+                         {"state": "On main", "branch": "main", "waiting": True})
+        self.assertEqual(snapshot.release_of(ships[:2], "PH-1", "main"),
+                         {"state": "On main", "branch": "main", "waiting": False})
+
+    def test_merged_into_dev_alt_is_in_qa_there_and_an_open_one_adds_waiting(self) -> None:
+        ships = [self.ship("PH-1", "dev-alt-8"), self.ship("PH-1", "main", "open")]
+        self.assertEqual(snapshot.release_of(ships, "PH-1", "main"),
+                         {"state": "In QA", "branch": "dev-alt-8", "waiting": True})
+        self.assertEqual(snapshot.release_of(ships[:1], "PH-1", "main"),
+                         {"state": "In QA", "branch": "dev-alt-8", "waiting": False})
+        draft = [self.ship("PH-1", "dev-alt-8"), self.ship("PH-1", "main", "draft")]
+        self.assertTrue(snapshot.release_of(draft, "PH-1", "main")["waiting"])
+
+    def test_of_several_dev_alt_merges_the_latest_names_the_branch(self) -> None:
+        ships = [self.ship("PH-1", "dev-alt-9", merged="2026-10-21T10:00:00.000000Z"),
+                 self.ship("PH-1", "dev-alt-8", merged="2026-10-22T10:00:00.000000Z")]
+        self.assertEqual(snapshot.release_of(ships, "PH-1", "main")["branch"], "dev-alt-8")
+        self.assertEqual(snapshot.release_of(list(reversed(ships)), "PH-1", "main")["branch"], "dev-alt-8")
+
+    def test_merged_into_another_branch_or_not_merged_is_no_release_state(self) -> None:
+        for ships, waiting in (([self.ship("PH-1", "integration-PH-2")], False),
+                               ([self.ship("PH-1", "dev-alt")], False),
+                               ([self.ship("PH-1", "main", "closed"), self.ship("PH-1", "dev-alt-8", "closed")], False),
+                               ([self.ship("PH-1", "main", "open")], True), ([], False)):
+            with self.subTest(ships=ships):
+                self.assertEqual(snapshot.release_of(ships, "PH-1", "main"), {"state": None, "waiting": waiting})
+
+    def test_another_keys_ships_never_count(self) -> None:
+        ships = [self.ship("PH-12", "main"), self.ship("PH-12", "dev-alt-8", "open")]
+        self.assertEqual(snapshot.release_of(ships, "PH-1", "main"), {"state": None, "waiting": False})
+
+    def test_without_a_default_branch_nothing_is_on_main(self) -> None:
+        ships = [self.ship("PH-1", "main"), self.ship("PH-1", "dev-alt-8")]
+        self.assertEqual(snapshot.release_of(ships, "PH-1", None),
+                         {"state": "In QA", "branch": "dev-alt-8", "waiting": False})
+
+
+class ProgramSnapshotCase(SnapshotCase):
+    """A program's forge snapshot: its members' keys, and the earliest member record's start as the since time."""
+
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name) / "repo"
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        live = Path(self.temporary.name) / "live-record"
+        archived = Path(self.temporary.name) / "archive/SHFT-7683/latest/state"
+        for folder, first in ((live, "2026-10-20T12:00:00Z"), (archived, "2026-10-20T08:00:00.500Z")):
+            folder.mkdir(parents=True)
+            (folder / "state.json").write_text("{}", encoding="utf-8")
+            (folder / "journal.jsonl").write_text(json.dumps({"at": first, "id": 1}) + "\n"
+                                                  + json.dumps({"at": "2026-10-19T00:00:00Z", "id": 2}) + "\n",
+                                                  encoding="utf-8")
+        member = {"title": "t", "scope": "", "dependsOn": [], "cutFrom": None, "member": True,
+                  "planFile": True, "reviewAligned": True}
+        self.program = {
+            "schemaVersion": "delivery-program/1", "updated": "2026-10-22T11:00:00Z",
+            "program": {"name": "Admin data layer", "plan": "docs/plans/adl/plan.md", "folder": "adl"},
+            "lines": [
+                {**member, "row": 1, "key": "SHFT-7683", "plan": "docs/plans/adl/7683.md",
+                 "found": {"source": "archive", "path": str(archived)}},
+                {**member, "row": 2, "key": "SHFT-7691", "plan": "docs/plans/adl/7691.md",
+                 "found": {"source": "record", "path": str(live)}},
+                {**member, "row": 3, "key": "SHFT-7750", "plan": "docs/plans/adl/7750.md",
+                 "found": {"source": "plan"}, "state": "Ready"},
+                {"row": 4, "key": None, "title": "Later", "plan": None, "scope": "", "dependsOn": [],
+                 "cutFrom": None, "member": False, "found": {"source": "none"}, "state": "Proposed"},
+            ],
+            "warnings": []}
+        self.write_program()
+
+    def write_program(self) -> None:
+        folder = self.root / ".orchestration/program/adl"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "program.json").write_text(json.dumps(self.program), encoding="utf-8")
+
+    def checked(self, out: str, parent: str | None = None) -> dict:
+        document = super().checked(out, parent)
+        self.assertEqual(document["source"], "forge")
+        return document
+
+
+class GithubShipTests(ProgramSnapshotCase):
+    environ = {"GITHUB_TOKEN": TOKEN}
+
+    def args(self, *extra: str) -> list[str]:
+        return ["--kind", "github", "--owner", "example-org", "--repo", "example-repo", "--program",
+                ".orchestration/program/adl/program.json", "--subject-pattern", "SHFT-[0-9]+", "--token-env",
+                "GITHUB_TOKEN", "--now", NOW, *extra]
+
+    def pulls(self) -> list[dict]:
+        return [
+            gh_pull(9, "ship/SHFT-7750-main", "dev-alt-8", "open", created="2026-10-22T09:00:00Z"),
+            gh_pull(8, "ship/SHFT-7750", "dev-alt-8"),
+            gh_pull(7, "ship/SHFT-775", "main"),  # another key that SHFT-7750 begins with: no member's
+            gh_pull(6, "ship/SHFT-7691-main", "dev-alt-8", title="SHFT-7691: ship to QA"),
+            gh_pull(5, "feature/SHFT-7691", "integration-SHFT-7691", title="SHFT-7691: a story"),
+            gh_pull(4, "ship/SHFT-7683", "dev-alt-8", created="2026-10-20T08:30:00Z"),
+            gh_pull(3, "ship/SHFT-7683-old", "main", "closed", created="2026-10-20T08:10:00Z"),
+            gh_pull(2, "ship/SHFT-7683-early", "main", created="2026-10-20T07:00:00Z"),  # before the since time
+        ]
+
+    def transport(self, pulls: list[dict] | None = None) -> Transport:
+        return Transport((GH_REPO, 200, {"default_branch": "main"}),
+                         (GH_REPO + "/pulls?", 200, self.pulls() if pulls is None else pulls))
+
+    def test_the_programs_ships_are_its_members_from_the_earliest_start(self) -> None:
+        transport = self.transport()
+        code, out, err = self.run_kind(self.args(), transport, self.environ, cwd=self.root)
+        self.assertEqual(code, 0, err)
+        document = self.checked(out)
+        self.assertEqual(document["items"], [])
+        self.assertEqual(document["defaultBranch"], "main")
+        self.assertEqual(transport.requests[0][0], GH_REPO)
+        shipped = [(ship["key"], ship["sourceBranch"], ship["destinationBranch"], ship["state"])
+                   for ship in document["ships"]]
+        self.assertEqual(shipped, [
+            ("SHFT-7683", "ship/SHFT-7683", "dev-alt-8", "merged"),
+            ("SHFT-7683", "ship/SHFT-7683-old", "main", "closed"),
+            ("SHFT-7691", "ship/SHFT-7691-main", "dev-alt-8", "merged"),
+            ("SHFT-7750", "ship/SHFT-7750", "dev-alt-8", "merged"),
+            ("SHFT-7750", "ship/SHFT-7750-main", "dev-alt-8", "open")])
+        first = document["ships"][0]
+        self.assertEqual(first["changeRequest"], "https://github.com/example-org/example-repo/pull/4")
+        self.assertEqual(snapshot._moment(first["mergedAt"], "x"), snapshot._moment("2026-10-21T10:00:00Z", "x"))
+        self.assertNotIn("mergedAt", document["ships"][1])
+        releases = {key: snapshot.release_of(document["ships"], key, document["defaultBranch"])
+                    for key in ("SHFT-7683", "SHFT-7691", "SHFT-7750")}
+        self.assertEqual(releases, {
+            "SHFT-7683": {"state": "In QA", "branch": "dev-alt-8", "waiting": False},
+            "SHFT-7691": {"state": "In QA", "branch": "dev-alt-8", "waiting": False},
+            "SHFT-7750": {"state": "In QA", "branch": "dev-alt-8", "waiting": True}})
+
+    def test_an_archived_members_start_feeds_the_since_time_as_a_live_ones_does(self) -> None:
+        # The archive's first entry is the earliest: the listing stops only before it.
+        code, out, _ = self.run_kind(self.args(), self.transport(), self.environ, cwd=self.root)
+        self.assertEqual(code, 0)
+        keys = {ship["sourceBranch"] for ship in json.loads(out)["ships"]}
+        self.assertIn("ship/SHFT-7683-old", keys)
+        self.assertNotIn("ship/SHFT-7683-early", keys)
+        # Without the archive the live record's start is the since time, and the archived member's key still counts.
+        self.program["lines"][0]["found"] = {"source": "plan"}
+        self.program["lines"][0]["state"] = "Ready"
+        self.write_program()
+        code, out, _ = self.run_kind(self.args(), self.transport(), self.environ, cwd=self.root)
+        self.assertEqual(code, 0)
+        self.assertEqual([ship["sourceBranch"] for ship in json.loads(out)["ships"]],
+                         ["ship/SHFT-7691-main", "ship/SHFT-7750", "ship/SHFT-7750-main"])
+
+    def test_since_given_wins_over_the_members_starts(self) -> None:
+        code, out, _ = self.run_kind(self.args("--since", "2026-10-21T00:00:00Z"), self.transport(), self.environ,
+                                     cwd=self.root)
+        self.assertEqual(code, 0)
+        self.assertEqual([ship["sourceBranch"] for ship in json.loads(out)["ships"]],
+                         ["ship/SHFT-7691-main", "ship/SHFT-7750", "ship/SHFT-7750-main"])
+
+    def test_a_program_with_no_member_started_reads_nothing(self) -> None:
+        for line in self.program["lines"][:2]:
+            line["found"] = {"source": "plan"}
+            line["state"] = "Ready"
+        self.write_program()
+        transport = Transport()
+        code, out, err = self.run_kind(self.args(), transport, self.environ, cwd=self.root)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(transport.requests, [])
+        document = self.checked(out)
+        self.assertEqual((document["items"], document["ships"]), ([], []))
+        self.assertNotIn("defaultBranch", document)
+
+    def test_a_program_document_that_is_not_one_or_an_unreadable_journal_is_refused(self) -> None:
+        cases = []
+        self.program["lines"][1]["found"]["path"] = str(Path(self.temporary.name) / "gone")
+        cases.append(("journal", json.dumps(self.program)))
+        cases.append(("program", json.dumps({"schemaVersion": "delivery-program/1"})))
+        cases.append(("program", "{"))
+        for needle, text in cases:
+            with self.subTest(needle=needle):
+                (self.root / ".orchestration/program/adl/program.json").write_text(text, encoding="utf-8")
+                code, _, err = self.run_kind(self.args(), Transport(), self.environ, cwd=self.root)
+                self.assertNotEqual(code, 0)
+                self.failed(err, needle)
+        code, _, err = self.run_kind(self.args()[:7] + ["missing.json"] + self.args()[8:], Transport(), self.environ,
+                                     cwd=self.root)
+        self.assertNotEqual(code, 0)
+        self.failed(err, "--program")
+
+    def test_a_ship_pull_request_without_its_destination_is_refused(self) -> None:
+        pulls = self.pulls()
+        del pulls[1]["base"]
+        code, _, err = self.run_kind(self.args(), self.transport(pulls), self.environ, cwd=self.root)
+        self.assertNotEqual(code, 0)
+        self.failed(err, "pull request 8", "destination")
+
+    def test_a_default_branch_that_is_not_text_is_refused(self) -> None:
+        transport = Transport((GH_REPO, 200, {"default_branch": 7}))
+        code, _, err = self.run_kind(self.args(), transport, self.environ, cwd=self.root)
+        self.assertNotEqual(code, 0)
+        self.failed(err, "default branch")
+
+    def test_the_program_mode_refuses_a_state_directory_and_the_tracker_kinds_refuse_ships(self) -> None:
+        code, _, err = self.run_kind(self.args("--state-dir", "delivery"), Transport(), self.environ, cwd=self.root)
+        self.assertNotEqual(code, 0)
+        self.failed(err, "--state-dir", "--program")
+        for argv in ([*JIRA_ARGS, "--ship-key", "APP-1"], [*JIRA_ARGS, "--program", "p.json"],
+                     [*LINEAR_ARGS, "--ship-key", "APP-1"]):
+            with self.subTest(argv=argv):
+                code, _, err = self.run_kind(argv, Transport(), JIRA_ENV, cwd=self.root)
+                self.assertNotEqual(code, 0)
+                self.failed(err, "is for --kind bitbucket and github only")
+
+
+class BitbucketShipTests(ProgramSnapshotCase):
+    environ = {"BITBUCKET_TOKEN": TOKEN}
+
+    def args(self, *extra: str) -> list[str]:
+        return ["--kind", "bitbucket", "--workspace", "example", "--repo", "app", "--program",
+                ".orchestration/program/adl/program.json", "--subject-pattern", "SHFT-[0-9]+", "--token-env",
+                "BITBUCKET_TOKEN", "--now", NOW, *extra]
+
+    def test_the_programs_ships_carry_their_branches_and_the_default_branch(self) -> None:
+        pulls = [bb_pull(1, "ship/SHFT-7683", "dev-alt-8"), bb_pull(2, "ship/SHFT-7691-main", "main"),
+                 bb_pull(3, "ship/SHFT-7691-qa", "dev-alt-8"), bb_pull(4, "ship/SHFT-7750", "dev-alt-8", "OPEN"),
+                 bb_pull(5, "ship/SHFT-77500", "main"), bb_pull(6, "feature/SHFT-7750", "integration-SHFT-7750")]
+        transport = Transport((BB_REPO, 200, {"mainbranch": {"name": "main", "type": "branch"}}),
+                              (BB_REPO + "/pullrequests?", 200, {"values": pulls}))
+        code, out, err = self.run_kind(self.args(), transport, self.environ, cwd=self.root)
+        self.assertEqual(code, 0, err)
+        document = self.checked(out)
+        listing = urllib.parse.parse_qs(urllib.parse.urlsplit(transport.requests[1][0]).query)
+        self.assertEqual(listing["q"], ["created_on >= 2026-10-20T08:00:00+00:00"])
+        self.assertEqual(document["defaultBranch"], "main")
+        self.assertEqual(document["items"], [])
+        self.assertEqual(document["ships"], [
+            {"key": "SHFT-7683", "title": "Ship ship/SHFT-7683", "state": "merged", "sourceBranch": "ship/SHFT-7683",
+             "destinationBranch": "dev-alt-8", "changeRequest": "https://bitbucket.org/example/app/pull-requests/1"},
+            {"key": "SHFT-7691", "title": "Ship ship/SHFT-7691-main", "state": "merged",
+             "sourceBranch": "ship/SHFT-7691-main", "destinationBranch": "main",
+             "changeRequest": "https://bitbucket.org/example/app/pull-requests/2"},
+            {"key": "SHFT-7691", "title": "Ship ship/SHFT-7691-qa", "state": "merged",
+             "sourceBranch": "ship/SHFT-7691-qa", "destinationBranch": "dev-alt-8",
+             "changeRequest": "https://bitbucket.org/example/app/pull-requests/3"},
+            {"key": "SHFT-7750", "title": "Ship ship/SHFT-7750", "state": "open", "sourceBranch": "ship/SHFT-7750",
+             "destinationBranch": "dev-alt-8", "changeRequest": "https://bitbucket.org/example/app/pull-requests/4"}])
+        self.assertEqual(snapshot.release_of(document["ships"], "SHFT-7691", "main"),
+                         {"state": "On main", "branch": "main", "waiting": False})
+        self.assertEqual(snapshot.release_of(document["ships"], "SHFT-7750", "main"),
+                         {"state": None, "waiting": True})
+
+    def test_a_main_branch_the_repository_does_not_name_is_refused(self) -> None:
+        transport = Transport((BB_REPO, 200, {"mainbranch": None}))
+        code, _, err = self.run_kind(self.args(), transport, self.environ, cwd=self.root)
+        self.assertNotEqual(code, 0)
+        self.failed(err, "default branch")
+
+
+class RecordShipTests(SnapshotCase):
+    """A delivery's own snapshot keeps one item per story subject, now with its branches, and, given ship keys,
+    every ship pull request in full beside them."""
+
+    def setUp(self) -> None:
+        self.github = GithubTests("test_refusals")
+        self.github.setUp()
+        self.addCleanup(self.github.temporary.cleanup)
+        self.bitbucket = BitbucketTests("test_pull_requests_map_to_the_record_subjects")
+        self.bitbucket.setUp()
+        self.addCleanup(self.bitbucket.temporary.cleanup)
+
+    def test_a_story_with_several_pull_requests_is_one_item_beside_the_ships_in_full(self) -> None:
+        pulls = [gh_pull(14, "ship/ENG-100-main", "main", "open", created="2026-10-21T12:00:00Z"),
+                 gh_pull(13, "ship/ENG-100", "dev-alt-8", title="ENG-101: shipped with the epic"),
+                 gh_pull(12, "feature/ENG-101-b", "integrate/eng", "open", title="ENG-101: second try"),
+                 gh_pull(11, "feature/ENG-101", "integrate/eng", "closed", title="ENG-101: first try")]
+        transport = Transport((GH_REPO, 200, {"default_branch": "main"}), (GH_REPO + "/pulls?", 200, pulls))
+        code, out, err = self.run_kind(self.github.args("--ship-key", "ENG-100"), transport, self.github.environ,
+                                       cwd=self.github.root)
+        self.assertEqual(code, 0, err)
+        document = self.checked(out)
+        self.assertEqual([(item["subject"], item["changeRequest"].rsplit("/", 1)[1], item["sourceBranch"],
+                           item["destinationBranch"]) for item in document["items"]],
+                         [("ENG-101", "12", "feature/ENG-101-b", "integrate/eng")])
+        self.assertEqual([(ship["key"], ship["sourceBranch"], ship["state"]) for ship in document["ships"]],
+                         [("ENG-100", "ship/ENG-100", "merged"), ("ENG-100", "ship/ENG-100-main", "open")])
+
+    def test_without_ship_keys_the_snapshot_is_as_before_with_branches_on_its_items(self) -> None:
+        code, out, _ = self.run_kind(self.bitbucket.args(), self.bitbucket.full(), self.bitbucket.environ,
+                                     cwd=self.bitbucket.root)
+        self.assertEqual(code, 0)
+        document = self.checked(out)
+        self.assertNotIn("ships", document)
+        self.assertNotIn("defaultBranch", document)
+        first = next(item for item in document["items"] if item["subject"] == "APP-11")
+        self.assertEqual((first["sourceBranch"], first["destinationBranch"]), ("feature/app-11", "main"))
+        github = self.github.pages()
+        code, out, _ = self.run_kind(self.github.args(), github, self.github.environ, cwd=self.github.root)
+        self.assertEqual(code, 0)
+        for item in json.loads(out)["items"]:
+            self.assertIn("sourceBranch", item)
+            self.assertNotIn("destinationBranch", item)  # the recorded listing names no base
+
+
+class SnapshotShipContractTests(unittest.TestCase):
+    """What the state tool's check refuses of a snapshot's branches and ship pull requests."""
+
+    def forge(self, **extra) -> dict:
+        return {"takenAt": NOW, "source": "forge", "items": [
+            {"subject": "PH-2", "state": "open", "sourceBranch": "feature/PH-2", "destinationBranch": "main"}],
+            "defaultBranch": "main",
+            "ships": [{"key": "PH-1", "title": "t", "state": "merged", "sourceBranch": "ship/PH-1-main",
+                       "destinationBranch": "main", "mergedAt": "2026-10-21T10:00:00.000000Z"}], **extra}
+
+    def refused(self, document: dict, needle: str) -> None:
+        with self.assertRaises(delivery_state.StateError) as raised:
+            delivery_state.check_snapshot(document, "snapshot", 1e10)
+        self.assertIn(needle, str(raised.exception))
+
+    def test_a_forge_snapshot_with_branches_and_ships_is_valid(self) -> None:
+        delivery_state.check_snapshot(self.forge(), "snapshot", 1e10)
+        two = self.forge()
+        two["ships"].append({**two["ships"][0], "state": "open", "sourceBranch": "ship/PH-1"})
+        del two["ships"][1]["mergedAt"]
+        delivery_state.check_snapshot(two, "snapshot", 1e10)
+
+    def test_a_ship_whose_branch_is_not_its_keys_is_refused(self) -> None:
+        for branch in ("ship/PH-12", "feature/PH-1", "ship/PH-1x"):
+            with self.subTest(branch=branch):
+                document = self.forge()
+                document["ships"][0]["sourceBranch"] = branch
+                self.refused(document, "/ships/0/sourceBranch")
+
+    def test_a_ships_merge_time_follows_the_items_rules(self) -> None:
+        document = self.forge()
+        document["ships"][0]["state"] = "open"
+        self.refused(document, "/ships/0/mergedAt")
+        document = self.forge()
+        document["ships"][0]["mergedAt"] = "2026-10-23T00:00:00.000000Z"
+        self.refused(document, "/ships/0/mergedAt: merge follows snapshot")
+
+    def test_a_ship_in_a_tracker_state_is_refused(self) -> None:
+        document = self.forge()
+        document["ships"][0]["state"] = "completed"
+        self.refused(document, "/ships/0/state")
+
+    def test_only_a_forge_snapshot_carries_branches_ships_and_a_default_branch(self) -> None:
+        tracker = {"takenAt": NOW, "source": "tracker", "items": [{"subject": "PH-2", "state": "started"}]}
+        for member, value in (("ships", []), ("defaultBranch", "main")):
+            with self.subTest(member=member):
+                self.refused({**tracker, member: value}, f"/{member}: only a forge snapshot carries it")
+        for field in ("sourceBranch", "destinationBranch"):
+            with self.subTest(field=field):
+                item = {"subject": "PH-2", "state": "started", field: "x"}
+                self.refused({**tracker, "items": [item]}, f"/items/0/{field}: only a forge snapshot carries it")
+
+    def test_the_schema_closes_a_ship(self) -> None:
+        document = self.forge()
+        document["ships"][0]["extra"] = 1
+        self.refused(document, "/ships/0")
+        document = self.forge()
+        del document["ships"][0]["destinationBranch"]
+        self.refused(document, "/ships/0")
 
 
 if __name__ == "__main__":
