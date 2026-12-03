@@ -24,7 +24,7 @@ Given ship keys, it also keeps every ship pull request in full, in `ships`: each
 `ship/<KEY>` exactly or starts `ship/<KEY>-`, with that key, and the repository's `defaultBranch`. `--program` reads a
 program hub's `delivery-program/1` instead of a record: its members' keys are the ship keys, its items are empty, and
 the since time, unless `--since` gives one, is the earliest first journal entry of its members' live records and
-archives. `release_of` reads an epic's release state from the ships.
+archives. `release_of` reads an epic's release state from the ships, and `releases_of` each key's, by key.
 """
 
 from __future__ import annotations
@@ -730,20 +730,29 @@ def ship_key(branch: object, keys) -> str | None:
 
 
 def release_of(ships: list[dict], key: str, default_branch: str | None) -> dict:
-    """An epic's release state from a snapshot's ships. Merged into the default branch: On main, whatever else exists.
-    Otherwise merged into a `dev-alt-*` branch: In QA at that branch, the latest merged when several. Merged into any
-    other branch: no release state. An open or draft one adds waiting, beside whatever state the merged ones give."""
+    """An epic's release state from a snapshot's ships, as {"state", "branch", "waiting"}. Merged into the default
+    branch: On main, whatever else exists. Otherwise merged into a `dev-alt-*` branch: In QA, with that branch, the
+    latest merged when several. Merged into any other branch, or not merged: a null state. `branch` is null unless
+    In QA. `waiting` is true for any open or draft ship pull request, beside whatever state the merged ones give."""
     own = [ship for ship in ships if ship.get("key") == key]
     merged = [ship for ship in own if ship.get("state") == "merged"]
     waiting = any(ship.get("state") in ("open", "draft") for ship in own)
     if default_branch and any(ship.get("destinationBranch") == default_branch for ship in merged):
-        return {"state": "On main", "branch": default_branch, "waiting": waiting}
+        return {"state": "On main", "branch": None, "waiting": waiting}
     qa = [ship for ship in merged if str(ship.get("destinationBranch", "")).startswith(DEV_ALT)
           and len(ship["destinationBranch"]) > len(DEV_ALT)]
     if qa:
         latest = max(qa, key=lambda ship: (ship.get("mergedAt") or "", ship["destinationBranch"]))
         return {"state": "In QA", "branch": latest["destinationBranch"], "waiting": waiting}
-    return {"state": None, "waiting": waiting}
+    return {"state": None, "branch": None, "waiting": waiting}
+
+
+def releases_of(snapshot: dict, keys) -> dict[str, dict]:
+    """Each key's release state, by key, from a forge snapshot's `ships` and `defaultBranch`; a snapshot without them
+    gives every key a null state, not waiting."""
+    ships = snapshot.get("ships") or []
+    default_branch = snapshot.get("defaultBranch")
+    return {key: release_of(ships, key, default_branch) for key in keys}
 
 
 def _ship(key: str, title: str, state: str, source: str, destination: object, where: str, href: object, host: str,

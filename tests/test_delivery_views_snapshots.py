@@ -1730,9 +1730,9 @@ class ReleaseTests(unittest.TestCase):
     def test_merged_into_the_default_branch_is_on_main_whatever_else_exists(self) -> None:
         ships = [self.ship("PH-1", "dev-alt-8"), self.ship("PH-1", "main"), self.ship("PH-1", "dev-alt-9", "open")]
         self.assertEqual(snapshot.release_of(ships, "PH-1", "main"),
-                         {"state": "On main", "branch": "main", "waiting": True})
+                         {"state": "On main", "branch": None, "waiting": True})
         self.assertEqual(snapshot.release_of(ships[:2], "PH-1", "main"),
-                         {"state": "On main", "branch": "main", "waiting": False})
+                         {"state": "On main", "branch": None, "waiting": False})
 
     def test_merged_into_dev_alt_is_in_qa_there_and_an_open_one_adds_waiting(self) -> None:
         ships = [self.ship("PH-1", "dev-alt-8"), self.ship("PH-1", "main", "open")]
@@ -1755,11 +1755,26 @@ class ReleaseTests(unittest.TestCase):
                                ([self.ship("PH-1", "main", "closed"), self.ship("PH-1", "dev-alt-8", "closed")], False),
                                ([self.ship("PH-1", "main", "open")], True), ([], False)):
             with self.subTest(ships=ships):
-                self.assertEqual(snapshot.release_of(ships, "PH-1", "main"), {"state": None, "waiting": waiting})
+                self.assertEqual(snapshot.release_of(ships, "PH-1", "main"),
+                                 {"state": None, "branch": None, "waiting": waiting})
 
     def test_another_keys_ships_never_count(self) -> None:
         ships = [self.ship("PH-12", "main"), self.ship("PH-12", "dev-alt-8", "open")]
-        self.assertEqual(snapshot.release_of(ships, "PH-1", "main"), {"state": None, "waiting": False})
+        self.assertEqual(snapshot.release_of(ships, "PH-1", "main"), {"state": None, "branch": None, "waiting": False})
+
+    def test_a_closed_epic_with_only_an_open_ship_is_waiting(self) -> None:
+        self.assertEqual(snapshot.release_of([self.ship("PH-1", "dev-alt-8", "open")], "PH-1", "main"),
+                         {"state": None, "branch": None, "waiting": True})
+
+    def test_the_map_by_key_covers_every_key_and_a_snapshot_without_ships(self) -> None:
+        document = {"ships": [self.ship("PH-1", "main"), self.ship("PH-12", "dev-alt-8"),
+                              self.ship("PH-12", "main", "open")], "defaultBranch": "main"}
+        self.assertEqual(snapshot.releases_of(document, ["PH-1", "PH-12", "PH-2"]), {
+            "PH-1": {"state": "On main", "branch": None, "waiting": False},
+            "PH-12": {"state": "In QA", "branch": "dev-alt-8", "waiting": True},
+            "PH-2": {"state": None, "branch": None, "waiting": False}})
+        self.assertEqual(snapshot.releases_of({"items": []}, ["PH-1"]),
+                         {"PH-1": {"state": None, "branch": None, "waiting": False}})
 
     def test_without_a_default_branch_nothing_is_on_main(self) -> None:
         ships = [self.ship("PH-1", "main"), self.ship("PH-1", "dev-alt-8")]
@@ -1856,8 +1871,7 @@ class GithubShipTests(ProgramSnapshotCase):
         self.assertEqual(first["changeRequest"], "https://github.com/example-org/example-repo/pull/4")
         self.assertEqual(snapshot._moment(first["mergedAt"], "x"), snapshot._moment("2026-10-21T10:00:00Z", "x"))
         self.assertNotIn("mergedAt", document["ships"][1])
-        releases = {key: snapshot.release_of(document["ships"], key, document["defaultBranch"])
-                    for key in ("SHFT-7683", "SHFT-7691", "SHFT-7750")}
+        releases = snapshot.releases_of(document, ["SHFT-7683", "SHFT-7691", "SHFT-7750"])
         self.assertEqual(releases, {
             "SHFT-7683": {"state": "In QA", "branch": "dev-alt-8", "waiting": False},
             "SHFT-7691": {"state": "In QA", "branch": "dev-alt-8", "waiting": False},
@@ -1974,9 +1988,9 @@ class BitbucketShipTests(ProgramSnapshotCase):
             {"key": "SHFT-7750", "title": "Ship ship/SHFT-7750", "state": "open", "sourceBranch": "ship/SHFT-7750",
              "destinationBranch": "dev-alt-8", "changeRequest": "https://bitbucket.org/example/app/pull-requests/4"}])
         self.assertEqual(snapshot.release_of(document["ships"], "SHFT-7691", "main"),
-                         {"state": "On main", "branch": "main", "waiting": False})
+                         {"state": "On main", "branch": None, "waiting": False})
         self.assertEqual(snapshot.release_of(document["ships"], "SHFT-7750", "main"),
-                         {"state": None, "waiting": True})
+                         {"state": None, "branch": None, "waiting": True})
 
     def test_a_main_branch_the_repository_does_not_name_is_refused(self) -> None:
         transport = Transport((BB_REPO, 200, {"mainbranch": None}))
