@@ -1,0 +1,241 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4066",
+  "headline": "A program hub that lists every delivery under a plan",
+  "baseBranch": "integrate/program-hub",
+  "integrationTarget": "main",
+  "plan": "docs/plans/2026-12-03-program-hub.md",
+  "laneBrief": "docs/plans/2026-12-03-program-hub.lane-brief.md",
+  "brief": {
+    "notes": "V26-4070, V26-4071 and V26-4072 run in lane-3 in that order, since all touch line-map.js, page.js and the hosted build. run_delivery.py starts on lane-1 for program-view (V26-4067); the lead moves or shares it with lane-3 for V26-4071's workflow hooks. The hosted viewer is redeployed before any publisher at this release sends a program cut."
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/delivery-views/scripts/program*.py",
+        "skills/delivery-views/references/program*.json",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "tests/test_program_view.py",
+        "tests/test_program_state.py",
+        "tests/test_delivery_views_plan.py",
+        "tests/test_run_delivery_plan_preview.py"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        "skills/delivery-views/scripts/snapshot.py",
+        "skills/run-delivery/adapters/forge_bitbucket.py",
+        "skills/run-delivery/adapters/forge_github.py",
+        "tests/test_delivery_views_snapshots.py",
+        "tests/test_forge_adapters.py",
+        "skills/plan-work/SKILL.md",
+        "skills/run-delivery/SKILL.md",
+        "skills/delivery-views/references/*.md"
+      ]
+    },
+    "lane-3": {
+      "owns": [
+        "skills/delivery-views/assets/*",
+        "skills/delivery-views/scripts/render.py",
+        "skills/delivery-views/scripts/hosted.py",
+        "skills/delivery-views/scripts/public_projection.py",
+        "skills/delivery-views/SKILL.md",
+        "skills/delivery-views/references/hosted-*.json",
+        "hosted/delivery-viewer/*",
+        "hosted/conformance/*",
+        "profiles/delivery-views.json",
+        "profiles/run-delivery.json",
+        "profiles/linear.json",
+        "profiles/jira.json",
+        "tests/delivery_views_page/*",
+        "tests/test_delivery_views_render.py",
+        "tests/test_delivery_views_hosted.py",
+        "tests/test_delivery_views_hosted_projection.py",
+        "tests/test_run_delivery_hosted.py",
+        "tests/test_release_integration.py"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4067": {
+      "title": "The program model and `program-view`",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4067-1",
+          "text": "Every scenario below passes."
+        },
+        {
+          "id": "v26-4067-2",
+          "text": "program-view --plan docs/plans/admin-data-layer/plan.md in the eshyft-admin-dashboard checkout builds program.json with four members."
+        }
+      ]
+    },
+    "V26-4068": {
+      "title": "Line states, flags, stacking and the program's state",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4068-1",
+          "text": "The plan's four scenario tables (Drafting, Underway with Needs you, Releasing, Complete) give their stated program states and headlines."
+        },
+        {
+          "id": "v26-4068-2",
+          "text": "Every scenario below passes."
+        }
+      ],
+      "after": [
+        "V26-4067"
+      ]
+    },
+    "V26-4069": {
+      "title": "In QA and On main from ship pull requests",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-4069-1",
+          "text": "Every scenario below passes."
+        },
+        {
+          "id": "v26-4069-2",
+          "text": "For the admin data layer, SHFT-7683, SHFT-7691 and SHFT-7750 read as In QA at dev-alt-8."
+        }
+      ],
+      "after": [
+        "V26-4067"
+      ]
+    },
+    "V26-4070": {
+      "title": "The hub page on the local live view",
+      "lane": "lane-3",
+      "criteria": [
+        {
+          "id": "v26-4070-1",
+          "text": "The four scenario tables from V26-4068 render with their states, marks and headlines."
+        },
+        {
+          "id": "v26-4070-2",
+          "text": "The admin data layer hub, built from the eshyft-admin-dashboard checkout, shows SHFT-7683, SHFT-7691 and SHFT-7750 In QA at dev-alt-8, each branching off the one before, and SHFT-7807 Ready."
+        }
+      ],
+      "after": [
+        "V26-4068",
+        "V26-4069"
+      ]
+    },
+    "V26-4071": {
+      "title": "The hub on the hosted viewer",
+      "lane": "lane-3",
+      "criteria": [
+        {
+          "id": "v26-4071-1",
+          "text": "Every scenario below passes, in the hosted viewer's tests and conformance where they are viewer-side."
+        },
+        {
+          "id": "v26-4071-2",
+          "text": "For the admin data layer, the workflows publish the hub with no operator step; it opens each existing member page, and each links back, the three archived members through their one republish."
+        }
+      ],
+      "after": [
+        "V26-4070"
+      ]
+    },
+    "V26-4072": {
+      "title": "Up and across from any delivery",
+      "lane": "lane-3",
+      "criteria": [
+        {
+          "id": "v26-4072-1",
+          "text": "Each admin data layer member's live view shows the crumb and steps to its neighbours; Go to lists the program's members."
+        },
+        {
+          "id": "v26-4072-2",
+          "text": "Every scenario below passes."
+        }
+      ],
+      "after": [
+        "V26-4067",
+        "V26-4071"
+      ]
+    },
+    "V26-4073": {
+      "title": "Document the hub",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-4073-1",
+          "text": "Each document names what the stories built, in their final form."
+        },
+        {
+          "id": "v26-4073-2",
+          "text": "The corpus and documented-surface checks pass."
+        }
+      ],
+      "after": [
+        "V26-4067",
+        "V26-4068",
+        "V26-4069",
+        "V26-4070",
+        "V26-4071",
+        "V26-4072"
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "stories",
+      "label": "The stories",
+      "text": "V26-4067 to V26-4073 land on integrate/program-hub through its merge queue, each with every criterion met",
+      "covers": {
+        "criteria": "all",
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "admin-data-layer",
+      "label": "Admin data layer",
+      "text": "Run from eshyft-admin-dashboard's admin data layer plan (with its Cut from column): program-view builds the hub with SHFT-7683, SHFT-7691 and SHFT-7750 In QA at dev-alt-8, each branching off the one before, and SHFT-7807 Ready or Running; the workflows publish the hosted hub with no operator step, each existing member page links back (the archived three through their one republish), and each member shows the crumb and its neighbours",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "local-suite",
+      "label": "Local suite",
+      "text": "The full local suite passes on macOS with Python 3.11 at the integration head, with --workers 4 --budget tests/suite-budget.json, and the hosted viewer's conformance tests pass",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "integration-review",
+      "label": "Into main",
+      "text": "The integration base is reviewed for main, as the orchestrate-work guide's integration review says, merged into main, and CI's cut-release passes on the change request",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "kwamina",
+    "grantedOn": "2026-12-03"
+  },
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}
