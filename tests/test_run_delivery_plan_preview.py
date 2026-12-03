@@ -162,6 +162,9 @@ Every epic in one place.
 | 4 | [PH-4](PH-4-ready.md): Ready | d | 1 | |
 | 5 | Not yet named | e | 4 | |
 | 6 | [PH-6](../elsewhere/PH-6.md): Elsewhere | f | none | |
+| 7 | [PH-7](PH-7-apart.md): Kept apart | g | 1 | |
+| 8 | [PH-8](PH-8-own.md): Its own directory | h | 1 | |
+| 9 | [PH-10](PH-10-copied.md): Copied under another name | i | 1 | |
 
 ## Finish line
 
@@ -611,9 +614,11 @@ def runs(pid: int) -> bool:
 class ProgramViewTests(unittest.TestCase):
     """`program-view --plan`: the hub's document from a program plan and what the repository holds for each member.
 
-    One fixture repository for the class, holding one program: PH-1 with a live record and an archive, PH-2 with an
-    archive and a preview, PH-3 with a preview, PH-4 with its plan and an aligned review record, a title-only row, a
-    row whose plan sits outside the folder, and a plan in the folder the table doesn't name."""
+    One fixture repository for the class, holding one program: PH-1 with a live record in the lead's checkout and an
+    archive, PH-2 with an archive and a preview, PH-3 with a preview, PH-4 with its plan and an aligned review record,
+    a title-only row, a row whose plan sits outside the folder, PH-7 with its record kept apart under the work
+    directory, PH-8 with its record where its delivery file's stateDirectory says and an archive, PH-10 with an archive
+    whose record folder has another name, and a plan in the folder the table doesn't name."""
 
     PLAN = "docs/plans/hub/plan.md"
 
@@ -628,18 +633,25 @@ class ProgramViewTests(unittest.TestCase):
         (hub / "plan.md").write_text(PROGRAM.format(slug="hub"))
         for key, name, title in (("PH-1", "live", "Live"), ("PH-2", "archived", "Archived"),
                                  ("PH-3", "previewed", "Previewed"), ("PH-4", "ready", "Ready"),
+                                 ("PH-7", "apart", "Kept apart"), ("PH-8", "own", "Its own directory"),
+                                 ("PH-10", "copied", "Copied under another name"),
                                  ("PH-9", "stray", "A plan the table doesn't name")):
             (hub / f"{key}-{name}.md").write_text(MEMBER.format(slug=f"hub-{name}", title=title))
         aligned = {"schemaVersion": "plan-review-evidence/1", "outcome": "unanimous-alignment"}
         (hub / "PH-4-ready.review.json").write_text(json.dumps(aligned, indent=2) + "\n")
         (fx.main / "docs/plans/elsewhere").mkdir()
         (fx.main / "docs/plans/elsewhere/PH-6.md").write_text(MEMBER.format(slug="elsewhere", title="Elsewhere"))
+        (fx.main / ".agents/deliveries").mkdir(parents=True)
+        (fx.main / ".agents/deliveries/PH-8.json").write_text(json.dumps({"stateDirectory": "records/PH-8"}) + "\n")
         commit(fx.main, "hub: the program and its members")
         cls.record = fx.main / "lanes/PH-1/.orchestration/state"
-        cls.archives = {key: fx.tmp / "archive" / key / "latest/state" for key in ("PH-1", "PH-2")}
+        cls.records = {"PH-7": fx.main.resolve() / ".orchestration/deliveries/PH-7/.orchestration/state",
+                       "PH-8": fx.main.resolve() / "records/PH-8"}
+        cls.archives = {key: fx.tmp / "archive" / key / "latest/state" for key in ("PH-1", "PH-2", "PH-8")}
+        cls.archives["PH-10"] = fx.tmp / "archive/PH-10/latest/record-copy"
         cls.previews = {key: fx.main.resolve() / ".orchestration/plan-preview" / slug
                         for key, slug in (("PH-2", "hub-archived"), ("PH-3", "hub-previewed"))}
-        for folder in (cls.record, *cls.archives.values()):
+        for folder in (cls.record, *cls.records.values(), *cls.archives.values()):
             folder.mkdir(parents=True)
             (folder / "state.json").write_text("{}\n")
         for folder in cls.previews.values():
@@ -664,19 +676,25 @@ class ProgramViewTests(unittest.TestCase):
         doc = self.document()
         self.model.validate(doc)
         target = self.fx.main.resolve() / ".orchestration/program/hub/program.json"
-        self.assertIn(f"program-view: A hub of epics: 5 lines, 4 members; ", out)
+        self.assertIn(f"program-view: A hub of epics: 8 lines, 7 members; ", out)
         self.assertIn(str(target), out)
         self.assertIn("program-view: warning: row 6 names PH-6 with a plan outside docs/plans/hub/, so it is no "
                       "member of this program", out)
         self.assertEqual(doc["program"], {"name": "A hub of epics", "plan": self.PLAN, "folder": "hub"})
         lines = {line["row"]: line for line in doc["lines"]}
-        self.assertEqual(sorted(lines), [1, 2, 3, 4, 5])
+        self.assertEqual(sorted(lines), [1, 2, 3, 4, 5, 7, 8, 9])
         self.assertNotIn("PH-9", [line["key"] for line in doc["lines"]])
         # The live record wins over the archive; the archive over the preview.
         self.assertEqual(lines[1]["found"], {"source": "record", "path": str(self.record.resolve())})
         self.assertEqual(lines[2]["found"]["source"], "archive")
         self.assertEqual(Path(lines[2]["found"]["path"]).resolve(), self.archives["PH-2"].resolve())
         self.assertEqual(lines[3]["found"], {"source": "preview", "path": str(self.previews["PH-3"])})
+        # The record kept apart, and the one its delivery file places (over its archive), are live records too.
+        self.assertEqual(lines[7]["found"], {"source": "record", "path": str(self.records["PH-7"])})
+        self.assertEqual(lines[8]["found"], {"source": "record", "path": str(self.records["PH-8"])})
+        # An archive whose record folder isn't named after the state directory is still the archive.
+        self.assertEqual(lines[9]["found"]["source"], "archive")
+        self.assertEqual(Path(lines[9]["found"]["path"]).resolve(), self.archives["PH-10"].resolve())
         self.assertEqual((lines[3]["state"], lines[3]["reviewAligned"]), ("Planning", False))
         self.assertEqual((lines[4]["found"], lines[4]["state"], lines[4]["reviewAligned"]),
                          ({"source": "plan"}, "Ready", True))
@@ -711,6 +729,20 @@ class ProgramViewTests(unittest.TestCase):
             self.assertIn("PH-4 is also a member of", out)
             self.assertIn(self.PLAN, out)
             self.assertIn("docs/plans/hub/plan-next.md", out)
+
+    def test_a_hub_is_never_overwritten_by_another_program_plan_of_the_same_folder_name(self) -> None:
+        self.program_view()
+        before = self.document()
+        table = ("# Another\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+                 "| 1 | [PH-11](PH-11.md): Eleven | k | none |\n")
+        for plan in ("docs/plans/hub/plan-next.md", "docs/elsewhere/hub/plan.md"):
+            path = self.fx.main / plan
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(table)
+            self.addCleanup(path.unlink)
+            out = self.program_view(plan, code=2)
+            self.assertIn(f"is the hub of {self.PLAN}, and {plan} would take its place", out)
+            self.assertEqual(self.document(), before)
 
     def test_a_plan_with_no_epics_table_is_refused(self) -> None:
         out = self.program_view("docs/plans/hub/PH-4-ready.md", code=2)

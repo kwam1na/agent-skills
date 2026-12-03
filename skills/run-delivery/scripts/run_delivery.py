@@ -7516,7 +7516,17 @@ def build_program_view(c, plan: str) -> tuple[dict, Path, bool]:
     except model.ProgramError as error:
         raise Stop(f"{plan}: {error}")
     target = c.main / c.work / PROGRAM_FOLDER / doc["program"]["folder"] / PROGRAM_FILE
-    before = load_json(target) if target.is_file() else None
+    try:
+        before = load_json(target) if target.is_file() else None
+    except ValueError:
+        before = None
+    held = ((before or {}).get("program") or {}).get("plan") if isinstance(before, dict) else None
+    if isinstance(held, str) and held != plan and model.is_program(program_read(root, held) or ""):
+        # The hub is kept, and served, by its folder's name: never overwrite the hub of a program plan the tree still
+        # holds, in this folder or in another folder of the same name.
+        raise Stop(f"{target} is the hub of {held}, and {plan} would take its place: a program's folder name names "
+                   f"its hub, so keep one of {held} and {plan} as the program plan there, or move the other to a "
+                   f"folder of its own name")
     if before is not None and {**before, "updated": doc["updated"]} == doc:
         return before, target, False
     target.parent.mkdir(parents=True, exist_ok=True)

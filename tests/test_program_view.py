@@ -116,6 +116,29 @@ class EpicsTableTests(unittest.TestCase):
         rows = program.program_rows(PLAN, STACKED)
         self.assertEqual([row["cutFrom"] for row in rows], [None, "ship/PH-1-main", "integration-PH-2"])
 
+    def test_code_span_pipes_and_separated_dependencies_and_the_section_end(self) -> None:
+        text = table("| 1 | [PH-1](PH-1-lists.md): One | `a | b` stays one cell | none |",
+                     "| 2 | Two | s | none |",
+                     "| 3 | [PH-3](PH-3-infinite.md): Three | s | 1 and 2 |")
+        rows = program.program_rows(PLAN, text)
+        self.assertEqual(rows[0]["scope"], "`a | b` stays one cell")
+        self.assertEqual(rows[2]["dependsOn"], [1, 2])
+        # A table under a later level-2 heading is not the Epics table.
+        later = "# P\n\n## Epics\n\nNot yet.\n\n## Stories\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n" \
+                "| 1 | [PH-1](PH-1-lists.md): One | s | none |\n"
+        self.assertEqual(program.epics_rows(later), [])
+        self.assertFalse(program.is_program(later))
+        # A deeper heading inside the section doesn't end it.
+        deeper = "# P\n\n## Epics\n\n### The table\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n" \
+                 "| 1 | [PH-1](PH-1-lists.md): One | s | none |\n"
+        self.assertEqual(len(program.epics_rows(deeper)), 1)
+
+    def test_the_program_is_named_by_its_front_matter_title_then_its_heading(self) -> None:
+        self.assertEqual(program.program_name(PLAN, "---\ntitle: The titled one\n---\n\n# A heading\n"),
+                         "The titled one")
+        self.assertEqual(program.program_name(PLAN, "# Data layer - Plan\n"), "Data layer")
+        self.assertEqual(program.program_name(PLAN, "No heading at all\n"), "data-layer")
+
     def test_a_plan_without_an_epics_table_is_no_program(self) -> None:
         for text in ("# A plan\n\n## Goal\n\nThings.\n", "# A plan\n\n## Epics\n\nNo table yet.\n"):
             self.assertFalse(program.is_program(text))
@@ -160,6 +183,33 @@ class MembershipTests(unittest.TestCase):
             f"row 3 names PH-6 with a plan outside {FOLDER}/, so it is no member of this program",
             f"row 4 names PH-7 with a plan outside {FOLDER}/, so it is no member of this program"])
         self.assertIsNone(program.program_of("docs/plans/elsewhere/PH-5.md", "PH-5", {PLAN: text}))
+
+    def test_a_row_depending_on_a_row_outside_the_folder_still_builds(self) -> None:
+        text = table("| 1 | [PH-5](../elsewhere/PH-5.md): Outside | s | none |",
+                     "| 2 | [PH-1](PH-1-lists.md): In | s | 1 |",
+                     "| 3 | [PH-2](PH-2-rest.md): Also in | s | 1, 2 |")
+        doc = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}).build(text)
+        lines = by_row(doc)
+        self.assertEqual((sorted(lines), lines[2]["dependsOn"], lines[3]["dependsOn"]), ([2, 3], [], [2]))
+        self.assertEqual(doc["warnings"], [
+            f"row 1 names PH-5 with a plan outside {FOLDER}/, so it is no member of this program",
+            "row 2 depends on row 1, which is no member, so its Depends on leaves it out",
+            "row 3 depends on row 1, which is no member, so its Depends on leaves it out"])
+
+    def test_a_review_record_it_cannot_trust_is_not_aligned_and_an_unknown_source_is_refused(self) -> None:
+        other = json.dumps({"schemaVersion": "plan-review-evidence/2", "outcome": "unanimous-alignment"})
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-1-lists.review.json": "{not json",
+                           f"{FOLDER}/PH-2-rest.md": "# Two\n", f"{FOLDER}/PH-2-rest.review.json": other})
+        doc = repo.build()
+        lines = by_row(doc)
+        self.assertEqual((lines[1]["state"], lines[1]["reviewAligned"]), ("Planning", False))
+        self.assertEqual((lines[2]["state"], lines[2]["reviewAligned"]), ("Planning", False))
+        self.assertEqual(doc["warnings"], [
+            f"row 1: {FOLDER}/PH-1-lists.review.json isn't JSON, so its review counts as not aligned"])
+        repo.found["PH-1"] = {"source": SECRET}
+        with self.assertRaises(program.ProgramError) as caught:
+            repo.build()
+        self.assertEqual(str(caught.exception), "row 1: find returned an unknown source")
 
     def test_a_title_only_row_is_proposed_and_an_aligned_plan_with_nothing_delivered_is_ready(self) -> None:
         repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-1-lists.review.json": ALIGNED,
@@ -212,6 +262,12 @@ class MembershipTests(unittest.TestCase):
         self.assertIsNone(program.program_of(f"{FOLDER}/PH-3-infinite.md", "PH-3", plans))
         self.assertEqual(program.program_of(f"{FOLDER}/PH-1-lists.md", "PH-1", plans), PLAN)
         self.assertEqual(program.program_of(f"{FOLDER}/PH-8.md", "PH-8", plans), second)
+        # Two plans naming the key with different plan files: both builds refuse, and so it has no program either.
+        apart = table("| 1 | [PH-1](PH-1-other.md): One, elsewhere in the folder | s | none |")
+        with self.assertRaisesRegex(program.ProgramError, "PH-1 is also a member of"):
+            Repository().build(others={second: apart})
+        self.assertIsNone(program.program_of(f"{FOLDER}/PH-1-lists.md", "PH-1", {PLAN: ADMIN, second: apart}))
+        self.assertIsNone(program.program_of(f"{FOLDER}/PH-1-other.md", "PH-1", {PLAN: ADMIN, second: apart}))
         # A plan beside it that names the key with a plan elsewhere doesn't claim it.
         elsewhere = table("| 1 | [PH-3](../other/PH-3-infinite.md): Three | s | none |")
         self.assertEqual(Repository().build(others={second: elsewhere})["program"]["plan"], PLAN)

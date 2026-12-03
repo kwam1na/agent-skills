@@ -243,17 +243,22 @@ def conflicts(plan: str, text: str, others: dict[str, str]) -> dict[str, list[st
 
 def program_of(delivery_plan: str, key: str, plans: dict[str, str]) -> str | None:
     """The one program plan a delivery belongs to, from the plans in its plan's folder (path to text): the plan whose
-    Epics table names its key with its plan file. None when none does, or when two do: then it belongs to neither."""
-    naming = []
+    Epics table names its key with its plan file. None when none does, or when two name its key, whatever plan file
+    each names: then both builds are refused, and it belongs to neither."""
+    naming = {}
     for path, text in sorted(plans.items()):
         if path == delivery_plan:
             continue
         try:
-            if members_of(path, text).get(key) == delivery_plan:
-                naming.append(path)
+            members = members_of(path, text)
         except ProgramError:
             continue
-    return naming[0] if len(naming) == 1 else None
+        if key in members:  # by key alone, as conflicts() refuses a build: whatever plan file each row names
+            naming[path] = members[key]
+    if len(naming) != 1:
+        return None
+    path, plan = next(iter(naming.items()))
+    return path if plan == delivery_plan else None
 
 
 # -- the hub's document --------------------------------------------------------------------------------------------
@@ -292,9 +297,11 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
         raise ProgramError(f"{said}: a delivery two program plans name belongs to neither; keep it in one of {plan} "
                            f"and {', '.join(sorted({p for paths in clash.values() for p in paths}))}")
     lines, warnings = [], []
+    undrawn = {row["row"]: row["key"] for row in rows if row["key"] is not None and row["plan"] is None}
     for row in rows:
-        line = {"row": row["row"], "title": row["title"], "scope": row["scope"], "dependsOn": row["dependsOn"],
-                "cutFrom": row["cutFrom"]}
+        left = [n for n in row["dependsOn"] if n in undrawn]
+        line = {"row": row["row"], "title": row["title"], "scope": row["scope"],
+                "dependsOn": [n for n in row["dependsOn"] if n not in undrawn], "cutFrom": row["cutFrom"]}
         if row["key"] is None:
             lines.append({**line, "key": None, "plan": None, "member": False,
                           "found": {"source": "none"}, "state": "Proposed"})
@@ -303,6 +310,9 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
             warnings.append(f"row {row['row']} names {row['key']} with a plan outside {posixpath.dirname(plan) or '.'}"
                             f"/, so it is no member of this program")
             continue
+        if left:
+            warnings.append(f"row {row['row']} depends on row {', '.join(map(str, left))}, which is no member, so "
+                            f"its Depends on leaves {'it' if len(left) == 1 else 'them'} out")
         planned = read(row["plan"])
         review_path = posixpath.splitext(row["plan"])[0] + ".review.json"
         review_text = read(review_path) if planned is not None else None
