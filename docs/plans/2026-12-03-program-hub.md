@@ -226,7 +226,8 @@ program's snapshot as live ones do.
   viewer marks the program page stale, with when it last heard from the hub, once no confirm has arrived for
   `STALE_MS` (`sourceConfirmedAt` and `stale`, as delivery pages use them). A dead watcher therefore shows as stale on
   the hosted page without having to publish anything.
-- A dead hub watcher whose program is Complete is never restarted: its terminal cut stands.
+- A dead hub watcher whose program is Complete is never restarted: its terminal cut stands. A program cut whose state
+  is Complete is terminal to the viewer, as a closed delivery's is, so its page reads as retained, never stale.
 - **Archived members' one republish.** A member already archived when the hub first publishes is republished once,
   resumed from its archive, with one cut adding only the program link. The member's archive takes a lock before the
   resume, so two publishers never resume it at once, and records the republish only after the viewer accepts the cut.
@@ -254,6 +255,8 @@ Scenarios:
   merges made meanwhile and the stale note clears.
 - A live hub watcher whose passes change nothing confirms each time, and its program page never shows the stale note.
 - A dead hub watcher whose program is Complete: a later `doctor` does not restart it, and the terminal cut stands.
+- After the terminal Complete cut and the watcher's stop, past `STALE_MS` (viewer side, clock injected): the program
+  page reads as retained, not stale.
 - A second trigger while the hub's watcher is alive: it adopts the watcher and starts none.
 - An archived member's first republish fails (the viewer refuses or is down): nothing is recorded, and the hub's next
   pass republishes it once.
