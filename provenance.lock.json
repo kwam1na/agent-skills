@@ -245,8 +245,16 @@
           "sha256": "c763430b7f5d794fc334d54dcb03bd14db41e98e2065b1824cf70c0c4087619c"
         },
         {
+          "path": "skills/delivery-views/references/program.schema.json",
+          "sha256": "9489b0fbe6098f4a3f6dd1c2e328d680b15f33dd14e364580458755e47486158"
+        },
+        {
           "path": "skills/delivery-views/scripts/hosted.py",
           "sha256": "edd810e9eb885fd1fac16fc69c69aa1d78599010e0e73c66908ee447adf4e3ae"
+        },
+        {
+          "path": "skills/delivery-views/scripts/program.py",
+          "sha256": "01b12024c3e3c15d6c832605e51d06014816f72e6fdfa4297e7f3f2ff09bbce9"
         },
         {
           "path": "skills/delivery-views/scripts/public_projection.py",
@@ -1151,7 +1159,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "87ef3fab0a009fd9bd70ccc5d8f9b923c66ac629b11595a2196cd8dfef6f91d6"
+          "sha256": "2ac9e8d7bc931218b560cb2f364f6a59e1fd25d199af61cd5a2d6f7dce9fca6b"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

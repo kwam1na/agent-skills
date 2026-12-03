@@ -142,6 +142,42 @@ Make the thing.
 - Making it twice.
 """
 
+PROGRAM = """---
+reviewSlug: {slug}
+---
+
+# A hub of epics
+
+## Goal
+
+Every epic in one place.
+
+## Epics
+
+| # | Epic | Scope | Depends on | Cut from |
+| --- | --- | --- | --- | --- |
+| 1 | [PH-1](PH-1-live.md): Live | <ul><li>one</li><li>two</li></ul> | none | |
+| 2 | [PH-2](PH-2-archived.md): Archived | b | 1 | `ship/PH-1-main` |
+| 3 | [PH-3](PH-3-previewed.md): Previewed | c | 2 | integration-PH-2 |
+| 4 | [PH-4](PH-4-ready.md): Ready | d | 1 | |
+| 5 | Not yet named | e | 4 | |
+| 6 | [PH-6](../elsewhere/PH-6.md): Elsewhere | f | none | |
+| 7 | [PH-7](PH-7-apart.md): Kept apart | g | 1 | |
+| 8 | [PH-8](PH-8-own.md): Its own directory | h | 1 | |
+| 9 | [PH-10](PH-10-copied.md): Copied under another name | i | 1 | |
+
+## Finish line
+
+- Every epic is delivered.
+"""
+
+MEMBER = """---
+reviewSlug: {slug}
+---
+
+# {title}
+"""
+
 
 def folder(fx: Fixture, slug: str) -> Path:
     return fx.main.resolve() / ".orchestration/plan-preview" / slug
@@ -273,6 +309,18 @@ class PlanPreviewTests(unittest.TestCase):
         self.assertEqual([line["text"] for line in plan["finish"]], ["The thing is made."])
         self.assertEqual(plan["preview"]["decisions"], [])
         self.assertNotIn("approvals", plan)
+
+    def test_a_program_plan_previews_as_any_plan_does_and_builds_no_program(self) -> None:
+        self.write("docs/plans/hub/plan.md", PROGRAM.format(slug="hub-program"), "hub: the program plan")
+        self.view("docs/plans/hub/plan.md")
+        plan, state, facts = self.built("hub-program")
+        self.views.validate_plan(plan)
+        # Today's output: no Stories section, so the other layout, with no units drawn from the Epics table.
+        self.assertEqual((plan["preview"]["layout"], plan["units"], state.get("planned", [])), ("other", [], []))
+        self.assertEqual(plan["outcome"], {"summary": PREFIX + "A hub of epics",
+                                           "text": "Every epic in one place."})
+        self.assertEqual(facts["plan"], "docs/plans/hub/plan.md")
+        self.assertFalse((self.fx.main / ".orchestration/program").exists())
 
     def test_a_long_title_and_lists_past_the_caps_are_cut_and_said(self) -> None:
         title = "T" * 700
@@ -560,6 +608,164 @@ def runs(pid: int) -> bool:
     except ProcessLookupError:
         return False
     return sh("ps", "-o", "stat=", "-p", pid, check=False).stdout.strip()[:1] not in ("", "Z")
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class ProgramViewTests(unittest.TestCase):
+    """`program-view --plan`: the hub's document from a program plan and what the repository holds for each member.
+
+    One fixture repository for the class, holding one program: PH-1 with a live record in the lead's checkout and an
+    archive, PH-2 with an archive and a preview, PH-3 with a preview, PH-4 with its plan and an aligned review record,
+    a title-only row, a row whose plan sits outside the folder, PH-7 with its record kept apart under the work
+    directory, PH-8 with its record where its delivery file's stateDirectory says and an archive, PH-10 with an archive
+    whose record folder has another name, and a plan in the folder the table doesn't name."""
+
+    PLAN = "docs/plans/hub/plan.md"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        for name, value in vars(installed_release()).items():
+            setattr(cls, name, value)
+        cls.fx = fx = Fixture(cls.generation, cls.receipt)
+        cls.addClassCleanup(fx.close)
+        hub = fx.main / "docs/plans/hub"
+        hub.mkdir(parents=True)
+        (hub / "plan.md").write_text(PROGRAM.format(slug="hub"))
+        for key, name, title in (("PH-1", "live", "Live"), ("PH-2", "archived", "Archived"),
+                                 ("PH-3", "previewed", "Previewed"), ("PH-4", "ready", "Ready"),
+                                 ("PH-7", "apart", "Kept apart"), ("PH-8", "own", "Its own directory"),
+                                 ("PH-10", "copied", "Copied under another name"),
+                                 ("PH-9", "stray", "A plan the table doesn't name")):
+            (hub / f"{key}-{name}.md").write_text(MEMBER.format(slug=f"hub-{name}", title=title))
+        aligned = {"schemaVersion": "plan-review-evidence/1", "outcome": "unanimous-alignment"}
+        (hub / "PH-4-ready.review.json").write_text(json.dumps(aligned, indent=2) + "\n")
+        (fx.main / "docs/plans/elsewhere").mkdir()
+        (fx.main / "docs/plans/elsewhere/PH-6.md").write_text(MEMBER.format(slug="elsewhere", title="Elsewhere"))
+        (fx.main / ".agents/deliveries").mkdir(parents=True)
+        (fx.main / ".agents/deliveries/PH-8.json").write_text(json.dumps({"stateDirectory": "records/PH-8"}) + "\n")
+        commit(fx.main, "hub: the program and its members")
+        cls.record = fx.main / "lanes/PH-1/.orchestration/state"
+        cls.records = {"PH-7": fx.main.resolve() / ".orchestration/deliveries/PH-7/.orchestration/state",
+                       "PH-8": fx.main.resolve() / "records/PH-8"}
+        cls.archives = {key: fx.tmp / "archive" / key / "latest/state" for key in ("PH-1", "PH-2", "PH-8")}
+        cls.archives["PH-10"] = fx.tmp / "archive/PH-10/latest/record-copy"
+        cls.previews = {key: fx.main.resolve() / ".orchestration/plan-preview" / slug
+                        for key, slug in (("PH-2", "hub-archived"), ("PH-3", "hub-previewed"))}
+        for folder in (cls.record, *cls.records.values(), *cls.archives.values()):
+            folder.mkdir(parents=True)
+            (folder / "state.json").write_text("{}\n")
+        for folder in cls.previews.values():
+            folder.mkdir(parents=True)
+            (folder / "preview.json").write_text("{}\n")
+        scripts = str(fx.release / "skills/delivery-views/scripts")
+        sys.path.insert(0, scripts)
+        cls.addClassCleanup(sys.path.remove, scripts)
+        import program
+        cls.model = program
+
+    def program_view(self, plan: str | Path = PLAN, cwd: Path | None = None, code: int = 0) -> str:
+        done, out = self.fx.flow("program-view", "--plan", plan, cwd=cwd or self.fx.main)
+        self.assertEqual(done, code, out)
+        return out
+
+    def document(self) -> dict:
+        return json.loads((self.fx.main.resolve() / ".orchestration/program/hub/program.json").read_text())
+
+    def test_each_member_is_found_where_its_delivery_is_first(self) -> None:
+        out = self.program_view()
+        doc = self.document()
+        self.model.validate(doc)
+        target = self.fx.main.resolve() / ".orchestration/program/hub/program.json"
+        self.assertIn(f"program-view: A hub of epics: 8 lines, 7 members; ", out)
+        self.assertIn(str(target), out)
+        self.assertIn("program-view: warning: row 6 names PH-6 with a plan outside docs/plans/hub/, so it is no "
+                      "member of this program", out)
+        self.assertEqual(doc["program"], {"name": "A hub of epics", "plan": self.PLAN, "folder": "hub"})
+        lines = {line["row"]: line for line in doc["lines"]}
+        self.assertEqual(sorted(lines), [1, 2, 3, 4, 5, 7, 8, 9])
+        self.assertNotIn("PH-9", [line["key"] for line in doc["lines"]])
+        # The live record wins over the archive; the archive over the preview.
+        self.assertEqual(lines[1]["found"], {"source": "record", "path": str(self.record.resolve())})
+        self.assertEqual(lines[2]["found"]["source"], "archive")
+        self.assertEqual(Path(lines[2]["found"]["path"]).resolve(), self.archives["PH-2"].resolve())
+        self.assertEqual(lines[3]["found"], {"source": "preview", "path": str(self.previews["PH-3"])})
+        # The record kept apart, and the one its delivery file places (over its archive), are live records too.
+        self.assertEqual(lines[7]["found"], {"source": "record", "path": str(self.records["PH-7"])})
+        self.assertEqual(lines[8]["found"], {"source": "record", "path": str(self.records["PH-8"])})
+        # An archive whose record folder isn't named after the state directory is still the archive.
+        self.assertEqual(lines[9]["found"]["source"], "archive")
+        self.assertEqual(Path(lines[9]["found"]["path"]).resolve(), self.archives["PH-10"].resolve())
+        self.assertEqual((lines[3]["state"], lines[3]["reviewAligned"]), ("Planning", False))
+        self.assertEqual((lines[4]["found"], lines[4]["state"], lines[4]["reviewAligned"]),
+                         ({"source": "plan"}, "Ready", True))
+        self.assertEqual((lines[5]["key"], lines[5]["member"], lines[5]["state"]), (None, False, "Proposed"))
+        self.assertEqual([lines[n]["cutFrom"] for n in (1, 2, 3)], [None, "ship/PH-1-main", "integration-PH-2"])
+        self.assertEqual(lines[1]["scope"], "one; two")
+        # Built again with nothing changed, the document is left as it was.
+        self.assertIn("; unchanged ", self.program_view())
+        self.assertEqual(self.document(), doc)
+
+    def test_it_reads_the_working_tree_that_holds_the_plan_wherever_it_is_run(self) -> None:
+        tree = self.fx.tmp / "other-tree"
+        sh("git", "worktree", "add", "-q", "--detach", tree, "HEAD", cwd=self.fx.main)
+        self.addCleanup(sh, "git", "worktree", "remove", "--force", tree, cwd=self.fx.main)
+        # Uncommitted there: the working tree is what is read, never HEAD. PH-3's plan is gone, so it is Proposed.
+        (tree / "docs/plans/hub/PH-3-previewed.md").unlink()
+        (tree / "docs/plans/hub/PH-4-ready.review.json").unlink()
+        self.program_view(tree / self.PLAN, cwd=self.fx.tmp)
+        lines = {line["row"]: line for line in self.document()["lines"]}
+        self.assertEqual((lines[3]["found"], lines[3]["state"]), ({"source": "none"}, "Proposed"))
+        self.assertEqual(lines[4]["state"], "Planning")
+        self.assertEqual(lines[1]["found"]["source"], "record")
+        self.program_view()  # and back, for the other cases
+
+    def test_a_delivery_named_by_two_program_plans_refuses_both_builds(self) -> None:
+        second = self.fx.main / "docs/plans/hub/plan-next.md"
+        second.write_text("# Next\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+                          "| 1 | [PH-4](PH-4-ready.md): Ready, again | d | none |\n")
+        self.addCleanup(second.unlink)
+        for plan in (self.PLAN, "docs/plans/hub/plan-next.md"):
+            out = self.program_view(plan, code=2)
+            self.assertIn("PH-4 is also a member of", out)
+            self.assertIn(self.PLAN, out)
+            self.assertIn("docs/plans/hub/plan-next.md", out)
+
+    def test_a_hub_is_never_overwritten_by_another_program_plan_of_the_same_folder_name(self) -> None:
+        self.program_view()
+        before = self.document()
+        table = ("# Another\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+                 "| 1 | [PH-11](PH-11.md): Eleven | k | none |\n")
+        for plan in ("docs/plans/hub/plan-next.md", "docs/elsewhere/hub/plan.md"):
+            path = self.fx.main / plan
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(table)
+            self.addCleanup(path.unlink)
+            out = self.program_view(plan, code=2)
+            self.assertIn(f"is the hub of {self.PLAN}, and {plan} would take its place", out)
+            self.assertEqual(self.document(), before)
+
+    def test_a_hub_whose_plan_is_gone_or_unreadable_is_rebuilt(self) -> None:
+        table = ("# Solo {n}\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+                 "| 1 | Unnamed | s | none |\n")
+        first, second = self.fx.main / "docs/first/solo/plan.md", self.fx.main / "docs/second/solo/plan.md"
+        hub = self.fx.main.resolve() / ".orchestration/program/solo/program.json"
+        for path, n in ((first, 1), (second, 2)):
+            path.parent.mkdir(parents=True)
+            path.write_text(table.format(n=n))
+        self.addCleanup(second.unlink)
+        self.program_view(first.relative_to(self.fx.main))
+        first.unlink()  # renamed away: the hub it named no longer holds a program plan in the tree
+        self.program_view(second.relative_to(self.fx.main))
+        self.assertEqual(json.loads(hub.read_text())["program"]["plan"], "docs/second/solo/plan.md")
+        hub.write_text("{not json")
+        self.assertIn("; wrote ", self.program_view(second.relative_to(self.fx.main)))
+        self.assertEqual(json.loads(hub.read_text())["program"]["name"], "Solo 2")
+
+    def test_a_plan_with_no_epics_table_is_refused(self) -> None:
+        out = self.program_view("docs/plans/hub/PH-4-ready.md", code=2)
+        self.assertIn("has no Epics table, so it is no program plan", out)
+        out = self.program_view("docs/plans/hub/missing.md", code=2)
+        self.assertIn("no program plan at", out)
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)

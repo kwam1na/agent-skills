@@ -56,6 +56,7 @@ import hashlib
 import importlib.util
 import json
 import platform
+import posixpath
 import re
 import shlex
 import shutil
@@ -7411,6 +7412,143 @@ def plan_view_command(args) -> None:
         return
     for line in (stop_preview if args.stop else preview_lines)(c, c.preview_plan):
         print(line)
+
+
+# A program hub's document: `program-view --plan PATH` reads a program plan's Epics table, and each member's plan file
+# and review record, from the working tree that holds PATH, finds each member's delivery (its live record, else its
+# archive, else its plan preview, else its plan file alone) and writes `delivery-program/1` to
+# <main>/<work>/program/<folder>/program.json, the folder named by the program plan's own folder.
+
+PROGRAM_FOLDER = "program"
+PROGRAM_FILE = "program.json"
+
+
+def program_model(c):
+    """The release's own program model, delivery-views' program.py, beside its other views scripts."""
+    plan_validator(c)  # puts the release's delivery-views scripts first on the path
+    import program  # noqa: E402  (the installed release's own program model)
+    return program
+
+
+def program_config(given: str):
+    """The config of the working tree that holds the program plan, and the plan's path relative to that tree."""
+    path = Path(given).expanduser()
+    absolute = (path if path.is_absolute() else Path.cwd() / path).resolve()
+    if not absolute.is_file():
+        raise Stop(f"no program plan at {absolute}")
+    shown = run(["git", "rev-parse", "--show-toplevel"], cwd=absolute.parent, check=False)
+    if shown.returncode != 0:
+        raise Stop(f"{given} isn't inside a git working tree")
+    root = Path(shown.stdout.strip()).resolve()
+    c = Config(root, need_delivery=False, pick=False)
+    return c, absolute.relative_to(root).as_posix()
+
+
+def program_record(c, key: str) -> Path | None:
+    """The member's live record, where load_delivery would find it, read without DELIVERY_STATE, which names one
+    delivery's record and no other's: its delivery file's stateDirectory, else the lead's checkout named by its key,
+    else the work directory's deliveries/<key>/. None when none holds a state.json."""
+    d = c.shelf.json(f"{c.deliveries_rel}/{key}.json") or {}
+    places = [c.main / d["stateDirectory"]] if isinstance(d.get("stateDirectory"), str) else []
+    if not Path(c.state_rel).is_absolute():  # an absolute state directory is one folder for every delivery
+        places += [c.lane_checkout(key) / c.state_rel, c.record_apart(key)]
+    return next((place for place in places if (place / "state.json").is_file()), None)
+
+
+def program_archive(c, key: str) -> Path | None:
+    """The record copy in the member's run-delivery archive, `<archive>/latest/<record folder>`, or None."""
+    latest = Path(expand((c.flow_raw.get("cleanup") or {}).get("archive", DEFAULT_ARCHIVE), repo=c.main.name,
+                         delivery=key)) / "latest"
+    if not latest.is_dir():
+        return None
+    named = latest / Path(c.state_rel).name
+    if (named / "state.json").is_file():
+        return named
+    return next((child for child in sorted(latest.iterdir()) if (child / "state.json").is_file()), None)
+
+
+def program_found(c, root: Path, key: str, plan: str | None) -> dict:
+    """Where a member's delivery is, first match wins: its live record, its archive, its plan preview, its plan."""
+    record = program_record(c, key)
+    if record:
+        return {"source": "record", "path": str(record)}
+    archived = program_archive(c, key)
+    if archived:
+        return {"source": "archive", "path": str(archived)}
+    if plan is None:
+        return {"source": "none"}
+    try:
+        slug = review_slug(Path(plan), (root / plan).read_text(encoding="utf-8"))
+    except (Stop, OSError, ValueError):
+        slug = None
+    folder = preview_folder(c, slug) if slug else None
+    if folder and (folder / PREVIEW_FILE).is_file():
+        return {"source": "preview", "path": str(folder)}
+    return {"source": "plan"}
+
+
+def program_read(root: Path, path: str) -> str | None:
+    """A file's text from the working tree, None when it is absent or not a file there."""
+    try:
+        return (root / path).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
+
+
+def build_program_view(c, plan: str) -> tuple[dict, Path, bool]:
+    """Build the hub's document, write it when anything but `updated` changed, and return it, where it is, and
+    whether this build wrote it."""
+    model = program_model(c)
+    root = c.root
+    text = program_read(root, plan)
+    if text is None:
+        raise Stop(f"no program plan at {root / plan}")
+    folder = posixpath.dirname(plan)
+    others = {}
+    for path in sorted((root / folder).glob("*.md")):
+        relative = path.relative_to(root).as_posix()
+        if relative != plan and (other := program_read(root, relative)) is not None and model.is_program(other):
+            others[relative] = other
+    try:
+        doc = model.build(plan, text, others=others, updated=now(),
+                          find=lambda key, member: program_found(c, root, key, member),
+                          read=lambda path: program_read(root, path))
+    except model.ProgramError as error:
+        raise Stop(f"{plan}: {error}")
+    target = c.main / c.work / PROGRAM_FOLDER / doc["program"]["folder"] / PROGRAM_FILE
+    try:
+        before = load_json(target) if target.is_file() else None
+    except ValueError:
+        before = None
+    held = ((before or {}).get("program") or {}).get("plan") if isinstance(before, dict) else None
+    if isinstance(held, str) and held != plan and model.is_program(program_read(root, held) or ""):
+        # The hub is kept, and served, by its folder's name: never overwrite the hub of a program plan the tree still
+        # holds, in this folder or in another folder of the same name.
+        raise Stop(f"{target} is the hub of {held}, and {plan} would take its place: a program's folder name names "
+                   f"its hub, so keep one of {held} and {plan} as the program plan there, or move the other to a "
+                   f"folder of its own name")
+    if before is not None and {**before, "updated": doc["updated"]} == doc:
+        return before, target, False
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(f".{PROGRAM_FILE}.{os.getpid()}")
+    temporary.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, target)
+    return doc, target, True
+
+
+def program_view_command(args) -> None:
+    """`program-view --plan PATH`: build the program hub's document from the program plan and its members, and say
+    where it is. Needs no delivery file, record, tracker or forge."""
+    global CFG
+    c, plan = program_config(args.plan)
+    CFG = c
+    doc, target, wrote = build_program_view(c, plan)
+    members = sum(1 for line in doc["lines"] if line["member"])
+    lines = len(doc["lines"])
+    print(f"program-view: {doc['program']['name']}: {lines} line{'' if lines == 1 else 's'}, {members} "
+          f"member{'' if members == 1 else 's'}; {'wrote' if wrote else 'unchanged'} {target}")
+    for warning in doc["warnings"]:
+        print(f"program-view: warning: {warning}")
 
 
 def lead_plan_checkout(c) -> Path:
@@ -19237,6 +19375,11 @@ def main(argv: list[str] | None = None) -> None:
                    "pids its folder records")
     p.add_argument("--finish-handed", action="store_true", help=argparse.SUPPRESS)
     p.set_defaults(fn=plan_view_command)
+    p = command(sub, "program-view", help="build the program hub's document from a program plan's Epics table and "
+                "each member's record, archive, preview or plan, with no delivery")
+    p.add_argument("--plan", required=True, help="the program plan; its Epics table, and its members' plan files and "
+                   "review records, are read from the working tree that holds it")
+    p.set_defaults(fn=program_view_command)
     p = command(sub, "gate"); p.add_argument("key")
     p.add_argument("--skip-guards", action="store_true", help="don't run the binding's guards first; needs --why")
     p.add_argument("--now", action="store_true", help="run the guards and named gates at once, whatever the machine "
