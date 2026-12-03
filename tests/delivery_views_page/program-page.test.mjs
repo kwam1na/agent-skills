@@ -236,17 +236,17 @@ test("served at /program/<folder>, the page asks its own address on its timer an
   const before = renderProgram(BOARDS.drafting());
   const after = renderProgram(BOARDS.complete());
   const answers = [before, after, after];
+  const mark = (value) => ({ run: (window) => window.document.querySelector(".program-headline").setAttribute("data-seen", value) });
   const shots = await open(before, { store: false, rendered: () => answers.shift(), address: ADDRESS, fetchAt: ADDRESS,
-    steps: [{ tick: true }, { asked: 1 }, { tick: true }, { asked: 2 },
-      { run: (window) => window.document.querySelector(".program-headline").setAttribute("data-seen", "yes") },
-      { tick: true }, { asked: 3 }] });
+    steps: [mark("loaded"), { tick: true }, { asked: 1 }, { tick: true }, { asked: 2 }, mark("yes"), { tick: true }, { asked: 3 }] });
   expect(shots.fetched).toEqual([ADDRESS, ADDRESS, ADDRESS]);
   // It revalidates, so the server's 304 answers while the hub's file stands still.
   expect(shots.fetchOptions.map((options) => options.cache)).toEqual(["no-cache", "no-cache", "no-cache"]);
-  expect(shots[2].app.querySelector(".program-headline").textContent).toBe("Planning line 1.");
-  expect(shots[4].app.querySelector(".program-headline").textContent).toBe("Delivered: 4 lines on main.");
-  // The same hub again draws nothing: the headline the reader marked is the one still standing.
-  expect(shots[7].app.querySelector(".program-headline").getAttribute("data-seen")).toBe("yes");
+  // The first answer is the hub the page opened with: nothing is drawn, so the headline the reader marked stands.
+  expect(shots[3].app.querySelector(".program-headline").getAttribute("data-seen")).toBe("loaded");
+  expect(shots[5].app.querySelector(".program-headline").textContent).toBe("Delivered: 4 lines on main.");
+  // The same hub again draws nothing either.
+  expect(shots[8].app.querySelector(".program-headline").getAttribute("data-seen")).toBe("yes");
 });
 
 test("opened anywhere but /program/<folder>, as a file or another address, the page sets no timer of its own", async () => {
@@ -262,4 +262,30 @@ test("picking a delivery in Go to leaves for its live view, through the page con
   // The map and Lines parts stay on the page: picking one leaves for nowhere.
   const stays = await open(page, { steps: [{ click: ".launch-button" }, { click: ".launcher-item", index: 1 }] });
   expect(stays.navigations).toHaveLength(0);
+});
+
+test("In QA lines on two release branches each converge on their own branch's station, then main", async () => {
+  const doc = program([
+    line(1, "In QA", { stops: [2, 2], dashed: false }),
+    line(2, "In QA", { stops: [2, 2], dashed: false, release: { state: "In QA", branch: "dev-alt-9", waiting: false } }),
+    line(3, "In QA", { stops: [2, 2], dashed: false })], { state: "Releasing", headline: "3 lines closed; 3 in QA." });
+  const [shown] = await open(renderProgram(doc));
+  const stations = Object.fromEntries([...shown.app.querySelectorAll(".map-station.qa")].map((node) =>
+    [node.getAttribute("data-branch"), node.getAttribute("transform").match(/-?\d+(?:\.\d+)?/g).map(Number)]));
+  expect(Object.keys(stations)).toEqual(["dev-alt-8", "dev-alt-9"]);
+  expect(points(shown.app, 1).slice(-2)).toEqual(stations["dev-alt-8"]);
+  expect(points(shown.app, 2).slice(-2)).toEqual(stations["dev-alt-9"]);
+  expect(points(shown.app, 3).slice(-2)).toEqual(stations["dev-alt-8"]);
+  expect(shown.app.querySelectorAll(".map-trunk")).toHaveLength(2);
+});
+
+test("a line both needing you and waiting is marked held, and an Ended line counts as closed in the strip", async () => {
+  const doc = program([
+    line(1, "Running", { flags: ["Needs you", "Waiting"], stops: [1, 3], dashed: false }),
+    line(2, "Ended", { stops: [1, 2], dashed: false }), line(3, "Closed", { stops: [2, 2], dashed: false })],
+    { state: "Needs you", headline: "Line 1 needs you: Approve the base merge." });
+  const [shown] = await open(renderProgram(doc));
+  expect(marks(shown.app)).toEqual([[1, "live", "held"], [2, "ended", ""], [3, "closed", ""]]);
+  expect(shown.app.querySelector('.program-line[data-row="1"]').classList.contains("held")).toBe(true);
+  expect(strip(shown.app).closed).toBe("2 of 3 lines");
 });

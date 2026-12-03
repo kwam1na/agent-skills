@@ -1738,6 +1738,12 @@ class ProgramHubTests(unittest.TestCase):
             big = self.member(root / "big", [{"order": 0, "subject": "PH-1", "stage": "merged"}])
             with mock.patch.object(render, "PROGRAM_RECORD_BYTES", 10):
                 self.assertEqual(render.member_stories(big), [])
+            landed = self.member(root / "landed", [{"order": 0, "subject": "PH-1", "stage": "merged"}],
+                                 journal=[{"kind": "candidate.merged", "subject": "PH-1", "at": "2026-12-01T00:30:00Z"}])
+            self.assertEqual(render.member_stories(landed)[0]["landedAt"], "2026-12-01T00:30:00Z")
+            # A journal over its bound is not read: the story still landed, when is not known.
+            with mock.patch.object(render, "PROGRAM_JOURNAL_BYTES", 10):
+                self.assertEqual(render.member_stories(landed)[0]["landedAt"], None)
             many = self.member(root / "many", [{"order": n, "subject": f"PH-{n}", "stage": "review"} for n in range(300)])
             self.assertEqual(len(render.member_stories(many)), render.PROGRAM_STORIES)
 
@@ -1911,6 +1917,24 @@ class ProgramHubRedrawTests(unittest.TestCase):
         # Read, never written: nothing new beside it.
         self.assertEqual(sorted(path.name for path in target.parent.iterdir()), ["program.json"])
 
+    def test_an_archive_line_is_read_afresh_too_and_a_record_it_cannot_read_reads_as_running(self) -> None:
+        archived = self.record("archived", [{"subject": "PH-11", "stage": "merged"}],
+                               journal=[{"kind": "delivery.closed", "at": "2026-12-02T10:00:00Z"}])
+        broken = self.record("broken", [])
+        (broken / "state.json").write_text("{", encoding="utf-8")
+        # program-view built both while they ran; one has since closed into its archive, one can't be read now.
+        archive_line = self.line(1, "Running", archived)
+        archive_line["found"] = {"source": "archive", "path": str(archived)}
+        self.program("p", [archive_line, self.line(2, "Closed", broken)], state="Underway")
+        doc = block(self.draw("p").stdout, "delivery-program")
+        self.assertEqual([(line["state"], line["stops"]) for line in doc["lines"]], [("Closed", [1, 1]), ("Running", [0, 0])])
+        # As program-view reads a record it can't read: still a delivery under way, heard from never.
+        self.assertEqual(doc["lines"][1]["flags"], ["Out of date"])
+        before = self.draw("p", "--stamp").stdout
+        stat = (archived / "state.json").stat()
+        os.utime(archived / "state.json", ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+        self.assertNotEqual(self.draw("p", "--stamp").stdout, before)
+
     def test_the_hubs_folder_is_under_the_bindings_work_directory_and_names_only_a_plain_folder(self) -> None:
         one = self.record("one", [])
         self.program("p", [self.line(1, "Running", one)])
@@ -2020,6 +2044,7 @@ class NeedsHeadlineTests(unittest.TestCase):
         repeated = "lane-1 waits on you: SHFT-7809 review round 3 1 piece waits on it. 1 piece waits on it."
         worded = {"running": True, "items": [{"text": repeated, "said": {"headline": "Review round 3 of SHFT-7809"}}]}
         plain = {"running": True, "items": [{"text": "Approve the base merge."}]}
+        worded["items"][0]["said"]["headline"] = "  Review round 3 of SHFT-7809 \n"
         blank = {"running": True, "items": [{"text": "Approve it.", "said": {"headline": "  "}}]}
         heard = []
         for needs in (worded, plain, blank):

@@ -410,7 +410,9 @@
   // Live: the live server's adapter tells the page of every push; the page reads itself again from its own address,
   // where the server draws the hub afresh, and redraws from what it then embeds. Opened as a file, it shows the hub as
   // it was drawn.
-  var asking = false, again = false, lastRead = null;
+  // What the page holds, as the two blocks it embeds: a re-read that finds the same draws nothing.
+  function held(id) { var node = document.getElementById(id); return node ? node.textContent : ""; }
+  var asking = false, again = false, lastRead = held("delivery-program") + "\n" + held("program-lines");
   function reread() {
     if (typeof fetch !== "function" || !location || !/^https?:$/.test(location.protocol)) { return; }
     if (asking) { again = true; return; }
@@ -419,10 +421,12 @@
     fetch(location.href.split("#")[0], { cache: "no-cache" }).then(function (answer) {
       return answer.ok ? answer.text() : null;
     }).then(function (text) {
-      if (!text || text === lastRead) { return; }
-      lastRead = text;
+      if (!text) { return; }
       var found = /<script type="application\/json" id="delivery-program">([^<]*)<\/script>/.exec(text);
       var lines = /<script type="application\/json" id="program-lines">([^<]*)<\/script>/.exec(text);
+      var read = (found ? found[1] : "") + "\n" + (lines ? lines[1] : "");
+      if (read === lastRead) { return; }
+      lastRead = read;
       var doc = null;
       try { doc = found ? readable(JSON.parse(found[1])) : null; } catch (error) { doc = null; }
       if (!doc) { return; }

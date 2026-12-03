@@ -2049,9 +2049,17 @@ class LiveProgramHubTests(unittest.TestCase):
         member.mkdir()
         (member / "state.json").write_text(json.dumps({"queue": [{"subject": "PH-11", "stage": "review"}]}), encoding="utf-8")
         self.hub(programs, member)
+        # The live servers the route names, as verified_entries gives them: the member's own, and another on ::1.
+        entries = [{"stateDirectory": str(member), "host": "127.0.0.1", "port": 8123},
+                   {"stateDirectory": str(root / "elsewhere"), "host": "::1", "port": 9000}]
+        listed = mock.patch.object(render_state, "verified_entries", return_value=entries)
+        listed.start()
+        self.addCleanup(listed.stop)
         status, headers, body = self.get(f"{address}/program/admin")
         page = body.decode("utf-8")
         self.assertEqual(status, 200)
+        lines = json.loads(re.search(r'id="program-lines">([^<]*)<', page).group(1))
+        self.assertEqual({key: lines["1"][key] for key in ("live", "opens")}, {"live": "http://127.0.0.1:8123/", "opens": "live"})
         self.assertIn("deliveryStateStore", page)
         self.assertEqual(headers["Cache-Control"], "no-cache")
         doc = json.loads(re.search(r'id="delivery-program">([^<]*)<', page).group(1))
@@ -2082,6 +2090,19 @@ class LiveProgramHubTests(unittest.TestCase):
                          ("Closed", [1, 1], "Releasing"))
         # program.json is program-view's: the server only read it.
         self.assertEqual(sorted(path.name for path in (programs / "admin").iterdir()), ["program.json"])
+
+    def test_a_server_outside_any_repository_serves_no_hub(self) -> None:
+        root = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        (root / "state").mkdir()
+        view = render_state.LiveView(root / "state", None, common=None)
+        view.refresh()
+        server = render_state._LiveServer(("127.0.0.1", 0), render_state._live_handler(view, lambda header: True))
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(view.stop)
+        self.assertEqual(self.get(f"http://127.0.0.1:{server.server_address[1]}/program/admin")[0], 404)
 
     def test_a_hub_not_built_says_so_and_no_name_reaches_outside_the_program_folder(self) -> None:
         address, programs, _ = self.serve()
