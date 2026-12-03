@@ -4383,6 +4383,17 @@ def check_snapshot(snapshot: object, name: str, max_age: float, *, parent: str |
         for member in ("outside", "statusStates"):
             if member in snapshot and snapshot["source"] != "tracker":
                 errors.append(f"/{member}: only a tracker snapshot carries it")
+        for member in ("ships", "defaultBranch"):
+            if member in snapshot and snapshot["source"] != "forge":
+                errors.append(f"/{member}: only a forge snapshot carries it")
+        errors += [f"/items/{index}/{field}: only a forge snapshot carries it"
+                   for index, item in enumerate(snapshot["items"]) for field in ("sourceBranch", "destinationBranch")
+                   if field in item and snapshot["source"] != "forge"]
+        # A ship pull request is its key's: from ship/<key> exactly, or ship/<key>- and more.
+        errors += [f"/ships/{index}/sourceBranch: not a ship branch of {ship['key']}"
+                   for index, ship in enumerate(snapshot.get("ships", []))
+                   if ship["sourceBranch"] != f"ship/{ship['key']}"
+                   and not ship["sourceBranch"].startswith(f"ship/{ship['key']}-")]
         errors += [f"/items/{index}/unmarked: only a tracker snapshot carries it"
                    for index, item in enumerate(snapshot["items"]) if "unmarked" in item and snapshot["source"] != "tracker"]
         outside = [item["subject"] for item in snapshot.get("outside", [])]
@@ -4411,18 +4422,19 @@ def check_snapshot(snapshot: object, name: str, max_age: float, *, parent: str |
             if len(offered) != len(set(offered)):
                 errors.append(f"/items/{index}/offeredTransitions: each move appears once")
     if not errors:
-        for index, item in enumerate(snapshot["items"]):
-            if "mergedAt" not in item:
-                continue
-            if snapshot["source"] != "forge" or item["state"] != "merged":
-                errors.append(f"/items/{index}/mergedAt: only a forge merge carries its occurrence time")
-            try:
-                if _parse_time(item["mergedAt"], exact=True) > _parse_time(snapshot["takenAt"], exact=True):
-                    errors.append(f"/items/{index}/mergedAt: merge follows snapshot")
-                if _parse_time(item["mergedAt"], exact=True) > _parse_time(now(), exact=True):
-                    errors.append(f"/items/{index}/mergedAt: merge follows observation clock")
-            except ValueError:
-                errors.append(f"/items/{index}/mergedAt: not a real time")
+        for where, entries in (("items", snapshot["items"]), ("ships", snapshot.get("ships", []))):
+            for index, item in enumerate(entries):
+                if "mergedAt" not in item:
+                    continue
+                if snapshot["source"] != "forge" or item["state"] != "merged":
+                    errors.append(f"/{where}/{index}/mergedAt: only a forge merge carries its occurrence time")
+                try:
+                    if _parse_time(item["mergedAt"], exact=True) > _parse_time(snapshot["takenAt"], exact=True):
+                        errors.append(f"/{where}/{index}/mergedAt: merge follows snapshot")
+                    if _parse_time(item["mergedAt"], exact=True) > _parse_time(now(), exact=True):
+                        errors.append(f"/{where}/{index}/mergedAt: merge follows observation clock")
+                except ValueError:
+                    errors.append(f"/{where}/{index}/mergedAt: not a real time")
     if errors:
         raise StateError("snapshot_invalid", f"{name}: " + "; ".join(errors))
     age = (datetime.datetime.now(datetime.timezone.utc) - _parse_time(snapshot["takenAt"])).total_seconds()
