@@ -2057,7 +2057,18 @@ class LiveProgramHubTests(unittest.TestCase):
         doc = json.loads(re.search(r'id="delivery-program">([^<]*)<', page).group(1))
         self.assertEqual(doc["lines"][0]["stops"], [0, 1])
         tag = headers["ETag"]
-        self.assertEqual(self.get(f"{address}/program/admin/", {"If-None-Match": tag})[0], 304)
+        # A 304 asks only for the stamp: the page is never drawn for it.
+        ran, real = [], subprocess.run
+
+        def run(argv, *args, **kwargs):
+            ran.append("--stamp" in argv)
+            return real(argv, *args, **kwargs)
+
+        with mock.patch.object(render_state.subprocess, "run", run):
+            self.assertEqual(self.get(f"{address}/program/admin/", {"If-None-Match": tag})[0], 304)
+            self.assertEqual(ran, [True])
+            self.assertEqual(self.get(f"{address}/program/admin", {"If-None-Match": '"other"'})[0], 200)
+            self.assertEqual(ran, [True, True, False])
         # The member's record moves: its story lands and it closes. The next check draws it so.
         (member / "state.json").write_text(json.dumps({"queue": [{"subject": "PH-11", "stage": "merged"}],
                                                        "finish": [{"met": True}]}), encoding="utf-8")

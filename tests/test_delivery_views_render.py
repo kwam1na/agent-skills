@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -1950,6 +1951,33 @@ class ProgramHubRedrawTests(unittest.TestCase):
         before = stamp()
         (one / "lane-changes.json").write_text("{}", encoding="utf-8")
         self.assertEqual(stamp(), before)
+
+    def test_the_stamp_only_looks_at_files_and_never_checks_program_json_or_reads_a_record(self) -> None:
+        one = self.record("one", [{"subject": "PH-11", "stage": "review"}])
+        target = self.program("p", [self.line(1, "Running", one)])
+        model = render._program_model()
+        refuse = lambda what: mock.Mock(side_effect=AssertionError(f"the stamp {what}"))
+        read = []
+        real = render._bounded_text
+
+        def bounded(path, limit):
+            read.append(Path(path))
+            return real(path, limit)
+
+        with mock.patch.object(model, "validate", refuse("checked program.json")), \
+                mock.patch.object(model.program_state, "folder_facts", refuse("read a record")), \
+                mock.patch.object(render, "member_stories", refuse("read a record's stories")), \
+                mock.patch.object(render, "render_program", refuse("drew the page")), \
+                mock.patch.object(render, "_bounded_text", bounded), \
+                mock.patch.object(render, "programs_folder", return_value=self.programs), \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as printed:
+            done = render.main(["program", "--folder", "p", "--now", "2026-12-03T12:30:00Z", "--stamp"])
+        self.assertEqual(done, 0)
+        self.assertRegex(printed.getvalue(), r"^[0-9a-f]{32}\n$")
+        self.assertEqual(read, [target])
+        # A record that isn't even JSON stamps all the same: it is looked at, not read.
+        (one / "state.json").write_text("{", encoding="utf-8")
+        self.assertRegex(self.draw("p", "--stamp").stdout.strip(), r"^[0-9a-f]{32}$")
 
     def test_the_line_map_renderer_writes_nothing_for_the_hub(self) -> None:
         state = self.root / ".orchestration" / "state"

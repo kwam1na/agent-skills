@@ -2225,6 +2225,17 @@ def program(arguments: argparse.Namespace) -> int:
             return 1
         path = folder / arguments.folder / PROGRAM_DOCUMENT
     text = _bounded_text(path, model.PROGRAM_LIMIT_BYTES + 1)
+    now = datetime.fromisoformat(arguments.now.replace("Z", "+00:00")) if arguments.now else datetime.now(timezone.utc)
+    servers = os.environ.get(LIVE_SERVERS_FLAG)
+    if arguments.stamp:
+        # Cheap, as the server asks it every few seconds for every open hub: program.json is read only for the folders
+        # it names, never checked, and each member's files are only looked at, never read.
+        try:
+            listed = json.loads(text) if text is not None else None
+        except (ValueError, RecursionError):
+            listed = None
+        sys.stdout.write(hub_stamp(path, listed if _is_object(listed) else None, servers, now) + "\n")
+        return 0
     try:
         doc = model.validate(json.loads(text)) if text is not None else None
     except (ValueError, RecursionError) as error:
@@ -2234,11 +2245,6 @@ def program(arguments: argparse.Namespace) -> int:
     if doc is None:
         print(f"program: no program document at {path}", file=sys.stderr)
         return 1
-    now = datetime.fromisoformat(arguments.now.replace("Z", "+00:00")) if arguments.now else datetime.now(timezone.utc)
-    servers = os.environ.get(LIVE_SERVERS_FLAG)
-    if arguments.stamp:
-        sys.stdout.write(hub_stamp(path, doc, servers, now) + "\n")
-        return 0
     doc = refreshed_program(doc, now)
     folder = path.resolve().parent
     sys.stdout.write(render_program(doc, program_lines(doc, live_servers(servers)), theme_key=views_common.theme_key(folder),
