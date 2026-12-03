@@ -30,6 +30,7 @@ CATALOGUE_MODULES = (
     "orchestration_state", "own_deliveries", "ownership_lock_race", "product_descriptors", "product_launcher", "product_release",
     "plan_sync",
     "planning_record",
+    "program_view",
     "collab_join",
     "collab_two_machines",
     "profile_inventory", "provenance", "provider_qualification", "qualification", "readme", "receipt", "region_claims", "region_grants", "registry",
