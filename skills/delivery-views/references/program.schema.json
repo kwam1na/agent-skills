@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agent-skills.dev/schemas/delivery-program/1",
   "title": "delivery-program/1",
-  "description": "The program hub's document, which `run-delivery program-view --plan <path>` builds from a program plan's Epics table: the program's name, plan, default branch, state, headline and the note Out of date adds, and one line per row that makes a member or has no key yet, with where its delivery was found (its live record, its run-delivery archive, its plan preview, its plan file alone, or nothing), its state and flags from the state sheet, its stops, its release, and the line it branches off. At most 1 MiB. The validator in program.py also checks what a schema can't: row numbers and keys unique among lines, every Depends on and every from naming a line's row (never its own), a member's plan in the program plan's folder, a keyless line that is a Proposed non-member with no plan, a delivered state (and stops) exactly on a record or archive line, otherwise the plan-side state its plan file and review record give, flags in the sheet's order with Quiet and Out of date only on a Running line, and a release exactly on an On main or In QA line naming that state.",
+  "description": "The program hub's document, which `run-delivery program-view --plan <path>` builds from a program plan's Epics table: the program's name, plan, default branch, state, headline and the note Out of date adds, and one line per row that makes a member or has no key yet, with where its delivery was found (its live record, its run-delivery archive, its plan preview, its plan file alone, or nothing), its state and flags from the state sheet, its stops, its release, and the line it branches off. At most 1 MiB. The validator in program.py also checks what a schema can't: row numbers and keys unique among lines, every Depends on and every from naming a line's row (never its own), a member's plan in the program plan's folder, a keyless line that is a Proposed non-member with no plan, a delivered state (and stops) exactly on a record or archive line, otherwise the plan-side state its plan file and review record give, flags in the sheet's order with Quiet and Out of date only on a Running line, an On main or In QA line holding the release that names that state, a release's branch only when it is In QA, a release that is waiting flagging its line Waiting, and no release on a keyless line.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -222,13 +222,16 @@
                 "additionalProperties": false,
                 "required": [
                   "state",
-                  "branch"
+                  "branch",
+                  "waiting"
                 ],
+                "description": "The member's release from its ship pull requests, as the program's forge snapshot gives it: null when no snapshot gave one. A live record's line keeps its own state whatever this says.",
                 "properties": {
                   "state": {
                     "enum": [
                       "On main",
-                      "In QA"
+                      "In QA",
+                      null
                     ]
                   },
                   "branch": {
@@ -238,6 +241,10 @@
                     ],
                     "minLength": 1,
                     "maxLength": 255
+                  },
+                  "waiting": {
+                    "type": "boolean",
+                    "description": "An open or draft ship pull request, beside whatever state the merged ones give; it flags the line Waiting."
                   }
                 }
               }

@@ -7531,9 +7531,10 @@ def program_read(root: Path, path: str) -> str | None:
         return None
 
 
-def build_program_view(c, plan: str) -> tuple[dict, Path, bool]:
-    """Build the hub's document, write it when anything but `updated` changed, and return it, where it is, and
-    whether this build wrote it."""
+def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
+                       fetch: bool = True) -> tuple[dict, Path, bool]:
+    """Build the hub's document, with each member's release by key, write it when anything but `updated` changed, and
+    return it, where it is, and whether this build wrote it."""
     model = program_model(c)
     root = c.root
     text = program_read(root, plan)
@@ -7545,7 +7546,7 @@ def build_program_view(c, plan: str) -> tuple[dict, Path, bool]:
         relative = path.relative_to(root).as_posix()
         if relative != plan and (other := program_read(root, relative)) is not None and model.is_program(other):
             others[relative] = other
-    if not OFFLINE:  # stacking is checked against the remote's branches as they are now
+    if fetch and not OFFLINE:  # stacking is checked against the remote's branches as they are now
         with contextlib.suppress(subprocess.TimeoutExpired, OSError):
             run(["git", "fetch", "-q", c.remote], cwd=root, check=False, timeout=120)
     default = program_default(c)
@@ -7553,7 +7554,7 @@ def build_program_view(c, plan: str) -> tuple[dict, Path, bool]:
         doc = model.build(plan, text, others=others, updated=now(),
                           find=lambda key, member: program_found(c, root, key, member),
                           read=lambda path: program_read(root, path),
-                          facts=lambda key, found: program_facts(model, found), releases={},
+                          facts=lambda key, found: program_facts(model, found), releases=releases or {},
                           now=datetime.datetime.now(datetime.timezone.utc), default=default,
                           check=model.program_state.git_check(root, c.remote, default),
                           branch=lambda key: program_branch(c, key))
@@ -7580,13 +7581,121 @@ def build_program_view(c, plan: str) -> tuple[dict, Path, bool]:
     return doc, target, True
 
 
+PROGRAM_FORGE_FILE = "forge.json"
+PROGRAM_FORGE_KINDS = ("github", "bitbucket")
+
+
+def program_forge_argv(c, program: Path) -> tuple[list[str] | None, int, str | None]:
+    """The program's own forge snapshot command, from the binding's `state.forgeSnapshot`: its argv in program mode,
+    without the record's `--state-dir` pair or any `--ship-key`, reading `program`; its timeout; or None and why it
+    can't be run."""
+    spec = (binding_state(c) or {}).get("forgeSnapshot")
+    argv = spec.get("argv") if isinstance(spec, dict) else None
+    if not isinstance(argv, list) or not argv or not all(isinstance(part, str) for part in argv):
+        return None, 0, "the binding declares no state.forgeSnapshot"
+    kind = argv[argv.index("--kind") + 1] if "--kind" in argv[:-1] else None
+    if kind not in PROGRAM_FORGE_KINDS:
+        return None, 0, f"the binding's forge snapshot is --kind {kind or 'unnamed'}, not github or bitbucket"
+    return program_forge_command(argv, str(program), str(c.release)), int(spec.get("timeoutSeconds", 60)), None
+
+
+SNAPSHOT_SCRIPT = "skills/delivery-views/scripts/snapshot.py"
+
+
+def program_forge_command(argv: list[str], program: str, release: str) -> list[str]:
+    """A record's forge snapshot argv made the program's: without its `--state-dir` pair, any `--ship-key` or an
+    earlier `--program`, reading `program`, and running this generation's own delivery-views snapshot.py, which reads
+    the program this generation wrote, wherever the binding points at one."""
+    kept, skip = [], False
+    for part in argv:
+        if skip:
+            skip = False
+        elif part in ("--state-dir", "--ship-key", "--program"):
+            skip = True
+        elif part.startswith(("--state-dir=", "--ship-key=", "--program=")):
+            continue
+        elif part == SNAPSHOT_SCRIPT or part.endswith("/" + SNAPSHOT_SCRIPT):
+            kept.append(str(Path(release) / SNAPSHOT_SCRIPT))
+        else:
+            kept.append(part)
+    return [*kept, "--program", program]
+
+
+def program_forge_snapshot(c, program: Path) -> tuple[dict | None, str | None]:
+    """Take the program's forge snapshot into forge.json beside its document. Returns the snapshot to read releases
+    from, and a warning: the new one; or, when the snapshot fails, the last forge.json, kept as it was; or None when
+    the binding gives no github or bitbucket snapshot to run. Never fails the command."""
+    forge = program.with_name(PROGRAM_FORGE_FILE)
+    argv, seconds, why = program_forge_argv(c, program)
+    if argv is None:
+        return None, f"{why}, so no line reads a release state"
+
+    def kept(said: str) -> tuple[dict | None, str]:
+        try:
+            last = json.loads(forge.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            last = None
+        return (last if isinstance(last, dict) else {}), (
+            f"the program's forge snapshot {said}; " + ("kept the last forge.json" if isinstance(last, dict)
+                                                        else "no earlier forge.json to read releases from"))
+    try:  # stdout alone: the snapshot is JSON, and its failure is one line on stderr
+        taken = run(argv, cwd=c.root, check=False, timeout=seconds)
+    except subprocess.TimeoutExpired:
+        return kept(f"timed out after {seconds}s")
+    except OSError as error:
+        return kept(f"could not start ({type(error).__name__})")
+    if taken.returncode != 0:
+        return kept(f"failed ({taken.returncode}): {' '.join((taken.stderr or '').split())[-200:]}")
+    try:
+        snapshot = json.loads(taken.stdout)
+        if not isinstance(snapshot, dict):
+            raise ValueError
+    except ValueError:
+        return kept("answered with something other than a JSON object")
+    temporary = forge.with_name(f".{PROGRAM_FORGE_FILE}.{os.getpid()}")
+    temporary.write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, forge)
+    return snapshot, None
+
+
+def program_releases(c, keys: list[str], snapshot: dict | None) -> dict[str, dict]:
+    """Each member's release from a forge snapshot, through delivery-views' own releases_of; none without one."""
+    if snapshot is None:
+        return {}
+    plan_validator(c)  # puts the release's delivery-views scripts first on the path
+    import snapshot as forge  # noqa: E402  (the installed release's own forge snapshot reader)
+    return forge.releases_of(snapshot, keys)
+
+
+def program_keys(c, plan: str) -> list[str]:
+    """The program plan's member keys, read as the build reads them; none when it can't be read, which the build
+    then says."""
+    model = program_model(c)
+    try:
+        return sorted(model.members_of(plan, program_read(c.root, plan) or ""))
+    except model.ProgramError:
+        return []
+
+
 def program_view_command(args) -> None:
-    """`program-view --plan PATH`: build the program hub's document from the program plan and its members, and say
-    where it is. Needs no delivery file, record, tracker or forge."""
+    """`program-view --plan PATH`: build the program hub's document from the program plan and its members, take the
+    program's forge snapshot so each line reads its release, and say where it is. Needs no delivery file, record or
+    tracker; a forge snapshot that can't be taken is said and never fails it."""
     global CFG
     c, plan = program_config(args.plan)
     CFG = c
-    doc, target, wrote = build_program_view(c, plan)
+    folder = posixpath.basename(posixpath.dirname(plan)) or "."
+    keys = program_keys(c, plan)
+    # Built first from the last snapshot, so the new one reads the members as they are now; built again only when the
+    # new one changes a release.
+    first = program_releases(c, keys, load_json_quietly(c.main / c.work / PROGRAM_FOLDER / folder /
+                                                        PROGRAM_FORGE_FILE))
+    doc, target, wrote = build_program_view(c, plan, first)
+    snapshot, warning = program_forge_snapshot(c, target)
+    releases = program_releases(c, keys, snapshot)
+    if releases != first:
+        doc, target, again = build_program_view(c, plan, releases, fetch=False)
+        wrote = wrote or again
     members = sum(1 for line in doc["lines"] if line["member"])
     lines = len(doc["lines"])
     print(f"program-view: {doc['program']['name']}: {lines} line{'' if lines == 1 else 's'}, {members} "
@@ -7594,8 +7703,19 @@ def program_view_command(args) -> None:
     print(f"program-view: {doc['program']['state']}: {doc['program']['headline']}")
     if doc["program"]["note"]:
         print(f"program-view: {doc['program']['note']}")
-    for warning in doc["warnings"]:
+    for said in doc["warnings"]:
+        print(f"program-view: warning: {said}")
+    if warning:
         print(f"program-view: warning: {warning}")
+
+
+def load_json_quietly(path: Path) -> dict | None:
+    """A JSON object from a file, or None when it is absent, unreadable or no object."""
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return found if isinstance(found, dict) else None
 
 
 def lead_plan_checkout(c) -> Path:

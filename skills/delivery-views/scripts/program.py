@@ -355,8 +355,8 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
         read_line = program_state.line(entry["row"], entry["state"], held, release, now)
         entry.update(state=read_line["state"], flags=read_line["flags"],
                      stops=read_line["stops"] if delivered else None,
-                     release=({"state": release["state"], "branch": release.get("branch")}
-                              if read_line["state"] in ("On main", "In QA") else None))
+                     release=({"state": release.get("state"), "branch": release.get("branch"),
+                               "waiting": release.get("waiting") is True} if release else None))
         sheet.append(read_line)
         members.append({"row": entry["row"], "key": entry["key"], "cutFrom": entry["cutFrom"],
                         "dependsOn": entry["dependsOn"], "state": entry["state"],
@@ -436,13 +436,19 @@ def validate(value: object) -> dict:
             isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in stops) and stops[0] <= stops[1],
               f"{where}.stops", "must be null or [done, planned]")
         release = line["release"]
+        if release is not None:
+            _keys(release, f"{where}.release", ("state", "branch", "waiting"))
+            _need(release["state"] in (None, "On main", "In QA"), f"{where}.release.state",
+                  "must be null, On main or In QA")
+            _need(release["branch"] is None if release["state"] != "In QA" else
+                  isinstance(release["branch"], str) and 0 < len(release["branch"]) <= 255,
+                  f"{where}.release.branch", "names the dev-alt branch of an In QA release, and is null otherwise")
+            _need(isinstance(release["waiting"], bool), f"{where}.release.waiting", "must be a boolean")
+            _need(not release["waiting"] or "Waiting" in flags, f"{where}.flags",
+                  "an open ship pull request (release.waiting) flags the line Waiting")
         if line["state"] in ("On main", "In QA"):
-            _keys(release, f"{where}.release", ("state", "branch"))
+            _need(release is not None, f"{where}.release", "an On main or In QA line holds the release that says so")
             _need(release["state"] == line["state"], f"{where}.release.state", "must be the line's state")
-            _need(release["branch"] is None or isinstance(release["branch"], str) and 0 < len(release["branch"]) <= 255,
-                  f"{where}.release.branch", "must be null or a branch name")
-        else:
-            _need(release is None, f"{where}.release", "is set only on an On main or In QA line")
         _need(isinstance(line["row"], int) and not isinstance(line["row"], bool) and line["row"] > 0
               and line["row"] not in rows, f"{where}.row", "must be a positive whole number, unique among lines")
         rows.add(line["row"])
@@ -465,7 +471,8 @@ def validate(value: object) -> dict:
         if line["key"] is None:
             _need(line["plan"] is None and line["member"] is False and found["source"] == "none"
                   and line.get("state") == "Proposed" and "planFile" not in line and "reviewAligned" not in line
-                  and stops is None, where, "a row without a key is a Proposed line, no member, with no plan")
+                  and stops is None and release is None, where,
+                  "a row without a key is a Proposed line, no member, with no plan or release")
             continue
         _need(isinstance(line["key"], str) and bool(KEY.match(line["key"])) and line["key"] not in keys,
               f"{where}.key", "must be null or an issue key, unique among lines")

@@ -254,7 +254,7 @@
         },
         {
           "path": "skills/delivery-views/references/program.schema.json",
-          "sha256": "c885c1f40c48f41dd44c7c0f7da6df080731e9887dec59e070068bd1a693a35c"
+          "sha256": "b1e99f39992d2d712f4835ce17eaf68b5350bd13a4f8270b69e13cb3bcc720c0"
         },
         {
           "path": "skills/delivery-views/scripts/hosted.py",
@@ -262,7 +262,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/program.py",
-          "sha256": "6d6d4f944f9411d5225930c85526f273e47770d83c6340b1778f4da6e2f567c9"
+          "sha256": "2426eb6ef30ee34ee64f89c89a1923fd60f379054e71c356ed3a650bf9464033"
         },
         {
           "path": "skills/delivery-views/scripts/program_state.py",
@@ -282,7 +282,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/snapshot.py",
-          "sha256": "a2705d9def3a4d747e73b4b86f7508a943ff9207a683dc3b8cbd27e13eb92839"
+          "sha256": "d7f937a42341e1fd68deceedf86514420fc1a01072ac7329bbf42b3ee78be7b9"
         },
         {
           "path": "skills/delivery-views/scripts/views_common.py",
@@ -554,7 +554,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
-          "sha256": "d2f02baf94a3b8fe26a97b84be1fb02cb1db2062433896340111552114b96931"
+          "sha256": "be2cbc5841ad4a0f3de0333e7a85fb6be823dbe45c69a8dadaf0fab2cecee3b1"
         },
         {
           "path": "skills/orchestrate-work/references/story.schema.json",
@@ -570,7 +570,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "55150d0d43fa9fa16a243dc0eddf769de152d0cba092e7c64f26de82a40b29dc"
+          "sha256": "7eaaff742e01d8a787d0d7d256fec1d5a1617637839813010ca4ffeb7a9d7356"
         },
         {
           "path": "skills/orchestrate-work/scripts/journal_words.py",
@@ -1171,7 +1171,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "007cf2d0f4bd19ffb5748de4aad15f10530df156c4a6aea4b9e9cb61a559f869"
+          "sha256": "963333604df9f7ee084431a690964cb31b08ac6b5b18884ac87665a6466423c1"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
