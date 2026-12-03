@@ -1,0 +1,161 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/2026-12-03-program-hub.md",
+  "planSha256": "10ff606d482e20260f8ee9d2e9cab9362f107a48800237786d643a0704f23c39",
+  "planCommit": "98dd5fceeccb431d42ce40f17a7af6deb2b41ada",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "13dfd468cbd7e5beba2ecc368ae7ba323396fd62",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-03T10:30:29.385832Z",
+      "finishedAt": "2026-12-03T10:38:17.922075Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "outcome-correctness-r1-4",
+        "outcome-correctness-r1-5",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "f4f63894272ab39e2f2de2aa976d3fc44b76de7d",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-03T10:39:41.913056Z",
+      "finishedAt": "2026-12-03T10:42:23.287559Z",
+      "open": [
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r2-1",
+        "adversarial-testing-r2-1",
+        "adversarial-testing-r2-2"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "88c7efd910f4baef2ef3ed3bdfdd9cd4b070ba3e",
+      "outcome": "aligned",
+      "startedAt": "2026-12-03T10:44:00.037851Z",
+      "finishedAt": "2026-12-03T10:46:01.211461Z",
+      "open": []
+    },
+    {
+      "round": 4,
+      "candidate": "0ef0f177a859ae8b01f72d8625e74604c1c78808",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-03T10:51:18.092342Z",
+      "finishedAt": "2026-12-03T10:53:12.517658Z",
+      "open": [
+        "outcome-correctness-r4-1"
+      ]
+    },
+    {
+      "round": 5,
+      "candidate": "39eabda5c2db1997c5140ccfd0f72999ddae4682",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-03T10:54:11.437558Z",
+      "finishedAt": "2026-12-03T10:55:24.104691Z",
+      "open": [
+        "outcome-correctness-r5-1"
+      ]
+    },
+    {
+      "round": 6,
+      "candidate": "a3741288d85bdadf20bee0b48b7231d2555cd9a9",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-03T10:55:59.367730Z",
+      "finishedAt": "2026-12-03T10:57:38.708516Z",
+      "open": [
+        "adversarial-testing-r6-1"
+      ]
+    },
+    {
+      "round": 7,
+      "candidate": "91166ce64afbec2e2daab60f03e83c1df5202ac0",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-03T10:58:07.418795Z",
+      "finishedAt": "2026-12-03T10:59:25.855909Z",
+      "open": [
+        "adversarial-testing-r7-1"
+      ]
+    },
+    {
+      "round": 8,
+      "candidate": "98dd5fceeccb431d42ce40f17a7af6deb2b41ada",
+      "outcome": "aligned",
+      "startedAt": "2026-12-03T10:59:48.451311Z",
+      "finishedAt": "2026-12-03T11:00:31.356502Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 8,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "program-hub.plan",
+        "candidateRef": "98dd5fceeccb431d42ce40f17a7af6deb2b41ada",
+        "round": 8,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Reviewed tree SHA bd66e3596fdd71fbd5426ec4fcd2269cbe08eb29. Start identity check passed: HEAD 98dd5fceeccb431d42ce40f17a7af6deb2b41ada, HEAD^{tree} bd66e3596fdd71fbd5426ec4fcd2269cbe08eb29, and `git status --porcelain` empty. End identity check passed: the tree is unchanged and the status is still empty.",
+          "Delta: `git diff 91166ce64afbec2e2daab60f03e83c1df5202ac0..98dd5fceeccb431d42ce40f17a7af6deb2b41ada` touches only docs/plans/2026-12-03-program-hub.md (4 insertions, 1 deletion). A Complete program cut is now terminal to the viewer and reads as retained, never stale, with a matching scenario (docs/plans/2026-12-03-program-hub.md:229-230, 258-259). This mirrors the viewer's existing handling of a terminal delivery cut, which reads as `retained` (hosted/delivery-viewer/src/view-store.ts:204-217). It also closes the gap in which a Complete hub whose watcher had stopped would otherwise have turned stale after `STALE_MS`. No new finding.",
+          "Carried findings: none are open. All earlier findings were closed in earlier rounds and are not listed.",
+          "Model class: Claude Opus 5.5 (claude-opus-5-5), running as a native subagent. The host exposes no progress or permission signals to this lens.",
+          "Realization basis: host-convention. Run ID: none. activityId review-program-hub.plan, attemptId 1, roundId program-hub.plan-r8.",
+          "Checks: no scoped sensors and no tests were run, as a plan review requires. No mutation or fault injection was done.",
+          "Approval conditions: no findings raised this round, so none apply."
+        ]
+      },
+      "resultSha256": "0cfc3b51992072e2065b875cc0c19fa359d68a6a5b9a1c7b911c84d932665ce6"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 8,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "program-hub.plan",
+        "candidateRef": "98dd5fceeccb431d42ce40f17a7af6deb2b41ada",
+        "round": 8,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r7-1",
+            "state": "fixed",
+            "resolution": "Adopted as written: a program cut whose state is Complete is now terminal to the viewer, as a closed delivery's is, so its page reads as retained, never stale (docs/plans/2026-12-03-program-hub.md:229-230), and the viewer-side row with the clock injected asserts retained, not stale, past `STALE_MS` after the terminal cut and the watcher's stop (docs/plans/2026-12-03-program-hub.md:258-259), beside the Releasing row that does show the stale note. The mutation where `isTerminal` never matches a program cut now fails that row."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA bd66e3596fdd71fbd5426ec4fcd2269cbe08eb29 at HEAD 98dd5fceeccb431d42ce40f17a7af6deb2b41ada in /Users/kwamina/code/agent-skills/.orchestration/plan-review/program-hub/checkouts/lens.adversarial-testing; start identity check passed (tree SHA matched, `git status --porcelain` empty); end identity check passed (tree SHA matched, `git status --porcelain` empty).",
+          "Delta derived with `git diff 91166ce64afbec2e2daab60f03e83c1df5202ac0..98dd5fceeccb431d42ce40f17a7af6deb2b41ada`: one file, docs/plans/2026-12-03-program-hub.md (4 insertions, 1 deletion): the terminal rule for a Complete program cut and its viewer-side row. All reviewed; nothing new to raise.",
+          "Carried finding re-checked: adversarial-testing-r7-1 adopted as written, fixed.",
+          "Model class: Opus 5.5 (claude-opus-5-5), running as a native subagent; no progress or permission signals are exposed to this host, recorded as a limitation. Realization basis: host-convention. activityId review-program-hub.plan, attemptId 1, roundId program-hub.plan-r8; no run ID (no run-event command declared).",
+          "Checks: the brief names no scoped sensors and no test files for a plan review, so no tests or mutants were run and no files were changed in the checkout.",
+          "Approval conditions: no findings raised this round, so none apply; the plan is aligned for this lens."
+        ]
+      },
+      "resultSha256": "7ea835a31016d217bb1a290f88c7d4d5695fdde00d237b1e5941b365dbdcfbf3"
+    }
+  ],
+  "residualRisks": [
+    "8 review rounds; findings open after each round: 9, 4, 0, 1, 1, 1, 1, 0."
+  ]
+}
