@@ -2000,6 +2000,72 @@ store.onRuns((said) => {
 """
 
 
+class LiveProgramHubTests(unittest.TestCase):
+    """The live server serves a program's hub at /program/<folder>, from the page its members' line maps draw beside
+    program.json in the repository's main checkout, revalidated by its file's mtime."""
+
+    def serve(self) -> tuple[str, Path]:
+        # A server with no record yet serves the hub all the same: it needs no delivery of its own.
+        root = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        main = root / "main"
+        (main / ".git").mkdir(parents=True)
+        (root / "state").mkdir()
+        view = render_state.LiveView(root / "state", None, common=main / ".git")
+        view.refresh()
+        server = render_state._LiveServer(("127.0.0.1", 0), render_state._live_handler(view, lambda header: True))
+        serving = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        serving.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(view.stop)
+        return f"http://127.0.0.1:{server.server_address[1]}", main / ".orchestration" / "program"
+
+    def get(self, address: str, headers: dict | None = None) -> tuple[int, dict, bytes]:
+        request = urllib.request.Request(address, headers=headers or {})
+        try:
+            with urllib.request.urlopen(request, timeout=10) as answer:
+                return answer.status, dict(answer.headers), answer.read()
+        except urllib.error.HTTPError as refused:
+            return refused.code, dict(refused.headers), refused.read()
+
+    def test_the_hub_is_served_with_the_live_adapter_and_answers_304_until_its_file_changes(self) -> None:
+        address, programs = self.serve()
+        hub = programs / "admin-data-layer" / "program.html"
+        hub.parent.mkdir(parents=True)
+        hub.write_text(f"<html><head>{render_state.LIVE_OPT_IN}</head><body>first</body></html>\n", encoding="utf-8")
+        status, headers, body = self.get(f"{address}/program/admin-data-layer")
+        self.assertEqual(status, 200)
+        self.assertIn("deliveryStateStore", body.decode("utf-8"))
+        self.assertIn("first", body.decode("utf-8"))
+        self.assertEqual(headers["Cache-Control"], "no-cache")
+        tag = headers["ETag"]
+        self.assertEqual(self.get(f"{address}/program/admin-data-layer/", {"If-None-Match": tag})[0], 304)
+        hub.write_text(f"<html><head>{render_state.LIVE_OPT_IN}</head><body>second</body></html>\n", encoding="utf-8")
+        os.utime(hub, ns=(hub.stat().st_atime_ns, hub.stat().st_mtime_ns + 1_000_000_000))
+        status, headers, body = self.get(f"{address}/program/admin-data-layer", {"If-None-Match": tag})
+        self.assertEqual((status, "second" in body.decode("utf-8")), (200, True))
+        self.assertNotEqual(headers["ETag"], tag)
+
+    def test_a_hub_not_drawn_yet_says_so_and_no_name_reaches_outside_the_program_folder(self) -> None:
+        address, programs = self.serve()
+        (programs / "drafting").mkdir(parents=True)
+        status, _, body = self.get(f"{address}/program/drafting")
+        self.assertEqual(status, 503)
+        self.assertIn(b"not drawn yet", body)
+        # A page that doesn't opt in to the live stream is not served either.
+        (programs / "plain").mkdir()
+        (programs / "plain" / "program.html").write_text("<html>no opt-in</html>", encoding="utf-8")
+        self.assertEqual(self.get(f"{address}/program/plain")[0], 503)
+        secret = programs.parent / "program.html"
+        secret.write_text(f"{render_state.LIVE_OPT_IN} secret", encoding="utf-8")
+        for name in ("..", "%2e%2e", "a/b", "..%2fprogram", "", ".hidden", "%00"):
+            with self.subTest(name=name):
+                status, _, body = self.get(f"{address}/program/{name}")
+                self.assertEqual(status, 404)
+                self.assertNotIn(b"secret", body)
+
+
 class LiveRunsTests(DeliveryStateFixture):
     """`live` with no record, the run store it follows through liveRuns, and the entries that make it one server per
     repository. Each case's state folders sit in its own git repository, whose common directory keeps the entries."""

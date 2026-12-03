@@ -52,6 +52,7 @@ sys.dont_write_bytecode = True
 import argparse
 import base64
 import binascii
+import contextlib
 import copy
 import fnmatch
 import hashlib
@@ -61,6 +62,7 @@ import math
 import os
 import re
 import subprocess
+import tempfile
 import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
@@ -1948,6 +1950,9 @@ def line_map(arguments: argparse.Namespace) -> int:
                            operator=checkout_operator(inputs.root), repository=inputs.root,
                            viewer=viewer_seat(inputs.state_directory, document))
     sys.stdout.write(page)
+    # A member's record moved: its program's hub is drawn again beside program.json, whichever member's server drew it.
+    with contextlib.suppress(Exception):
+        redraw_hub(inputs.state_directory, inputs.root, inputs.binding, datetime.now(timezone.utc))
     return 0
 
 
@@ -2127,6 +2132,127 @@ def render_program(doc: dict, lines: dict[str, dict], *, theme_key: str, operato
         "</html>",
         "",
     ])
+
+
+PROGRAM_PAGE = "program.html"
+PROGRAM_DOCUMENT = "program.json"
+
+
+def refreshed_program(doc: dict, now: datetime) -> dict:
+    """The hub's document with each record and archive line read again: its state, flags and stops from what its
+    folder holds now, and the program's state, headline and note from the lines. Where each member was found, its
+    release and how the lines stack stay as program-view built them; a release keeps saying Waiting only when it says
+    so itself."""
+    model = _program_model()
+    sheet = model.program_state
+    lines, read = [], []
+    for line in doc["lines"]:
+        found = line["found"]
+        if found["source"] not in ("record", "archive"):
+            lines.append(line)
+            read.append({"row": line["row"], "state": line["state"], "flags": list(line["flags"]), "stops": [0, 0],
+                         "needsYou": []})
+            continue
+        live = found["source"] == "record"
+        facts = sheet.folder_facts(Path(found["path"]), live=live) or sheet.record_facts({}, [], None, live=live)
+        release = ({"state": line["release"]["state"], "branch": line["release"].get("branch"),
+                    "waiting": line["release"].get("waiting") is True} if _is_object(line["release"]) else None)
+        drawn = sheet.line(line["row"], line["state"], facts, release, now)
+        lines.append({**line, "state": drawn["state"], "flags": drawn["flags"], "stops": drawn["stops"],
+                      "release": ({"state": release["state"], "branch": release["branch"]}
+                                  if release and drawn["state"] in ("On main", "In QA") else None)})
+        read.append(drawn)
+    return model.validate({**doc, "program": {**doc["program"], **sheet.program_state(read)}, "lines": lines})
+
+
+def _git_common(root: Path) -> Path | None:
+    try:
+        found = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=root,
+                               capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return Path(found.stdout.strip()) if found.returncode == 0 and found.stdout.strip() else None
+
+
+def programs_folder(root: Path, binding: object) -> Path | None:
+    """Where program-view keeps the hubs, `<main checkout>/<work directory>/program`: the work directory is the
+    binding's workRoot's folder, `.orchestration` without one. None outside a git repository."""
+    common = _git_common(root)
+    if common is None:
+        return None
+    work_root = binding.get("workRoot") if _is_object(binding) else None
+    work = str(PurePosixPath(work_root).parent) if isinstance(work_root, str) and work_root.strip() else ".orchestration"
+    return common.parent / work / "program"
+
+
+def hubs_of(state_directory: Path, folder: Path | None) -> list[Path]:
+    """The program documents under `folder` whose lines name this record, by its state directory, as a member's live
+    record. A document that isn't one, or can't be read, names nobody."""
+    if folder is None or not folder.is_dir():
+        return []
+    model = _program_model()
+    here = str(Path(state_directory).resolve())
+    found = []
+    for path in sorted(folder.glob(f"*/{PROGRAM_DOCUMENT}")):
+        text = _bounded_text(path, model.PROGRAM_LIMIT_BYTES)
+        try:
+            doc = model.validate(json.loads(text)) if text is not None else None
+        except (ValueError, RecursionError):
+            doc = None
+        if doc is not None and any(line["found"]["source"] == "record" and isinstance(line["found"].get("path"), str)
+                                   and str(Path(line["found"]["path"]).resolve()) == here for line in doc["lines"]):
+            found.append(path)
+    return found
+
+
+def serving(common: Path | None) -> dict[str, str]:
+    """{resolved state directory: address} of the live servers this repository's entries name that are up."""
+    if common is None:
+        return {}
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "delivery_live_entries", Path(__file__).resolve().parents[2] / "orchestrate-work" / "scripts" / "render_state.py")
+        entries = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(entries)
+        listed = [{"stateDirectory": entry["stateDirectory"], "live": entries._address(entry["host"], entry["port"])}
+                  for entry in entries.verified_entries(common) if isinstance(entry.get("stateDirectory"), str)]
+    except Exception:  # noqa: BLE001 - a hub without links still draws
+        return {}
+    return live_servers(json.dumps(listed))
+
+
+def write_atomically(target: Path, text: str) -> None:
+    """Writes `text` to `target` through a file of its own in the same folder, renamed over it: a reader, or another
+    member's server writing the same page, sees one whole page or the other. Never makes the folder."""
+    handle, temporary = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as written:
+            written.write(text)
+        os.replace(temporary, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)
+        raise
+
+
+def redraw_hub(state_directory: Path, root: Path, binding: object, now: datetime) -> Path | None:
+    """When this record is a member of exactly one program whose hub program-view built, draws that hub again beside
+    its program.json, from what every member's record holds now, and returns where. A record that no program.json
+    names, or two do, draws nothing; nor does a program folder program-view never made."""
+    hubs = hubs_of(state_directory, programs_folder(root, binding))
+    if len(hubs) != 1:
+        return None
+    path = hubs[0]
+    model = _program_model()
+    try:
+        doc = refreshed_program(model.validate(json.loads(path.read_text(encoding="utf-8"))), now)
+    except (OSError, UnicodeError, ValueError, RecursionError):
+        return None
+    folder = path.parent
+    page = render_program(doc, program_lines(doc, serving(_git_common(root))), theme_key=views_common.theme_key(folder),
+                          operator=checkout_operator(folder))
+    write_atomically(folder / PROGRAM_PAGE, page)
+    return folder / PROGRAM_PAGE
 
 
 def program(arguments: argparse.Namespace) -> int:

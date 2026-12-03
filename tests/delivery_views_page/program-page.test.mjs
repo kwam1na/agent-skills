@@ -228,3 +228,26 @@ test("a member's line map opens with the story the hub's stop names in its addre
   expect(pressed(plain)).toEqual(["APP-22"]);
   expect(plain.app.querySelector("#detail").textContent).toContain("Work APP-22");
 });
+
+test("served at /program/<folder>, the page asks its own address on its timer and redraws only when the hub changed", async () => {
+  const before = renderProgram(BOARDS.drafting());
+  const after = renderProgram(BOARDS.complete());
+  const answers = [before, after, after];
+  const shots = await open(before, { store: false, rendered: () => answers.shift(), address: ADDRESS, fetchAt: ADDRESS,
+    steps: [{ tick: true }, { asked: 1 }, { tick: true }, { asked: 2 },
+      { run: (window) => window.document.querySelector(".program-headline").setAttribute("data-seen", "yes") },
+      { tick: true }, { asked: 3 }] });
+  expect(shots.fetched).toEqual([ADDRESS, ADDRESS, ADDRESS]);
+  // It revalidates, so the server's 304 answers while the hub's file stands still.
+  expect(shots.fetchOptions.map((options) => options.cache)).toEqual(["no-cache", "no-cache", "no-cache"]);
+  expect(shots[2].app.querySelector(".program-headline").textContent).toBe("Planning line 1.");
+  expect(shots[4].app.querySelector(".program-headline").textContent).toBe("Delivered: 4 lines on main.");
+  // The same hub again draws nothing: the headline the reader marked is the one still standing.
+  expect(shots[7].app.querySelector(".program-headline").getAttribute("data-seen")).toBe("yes");
+});
+
+test("opened anywhere but /program/<folder>, as a file or another address, the page sets no timer of its own", async () => {
+  const page = renderProgram(BOARDS.drafting());
+  const shots = await open(page, { store: false, strayFetch: true, steps: [{ tick: true }] });
+  expect(shots.fetched).toEqual([]);
+});

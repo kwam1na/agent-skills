@@ -12,6 +12,7 @@ Standard library only.
 from __future__ import annotations
 
 import datetime
+import json
 import subprocess
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -78,6 +79,34 @@ def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, li
             "needsYou": items, "lastEntry": last_entry, "lastHeard": heard,
             "stops": [len(done & total), len(total)], "queued": queued,
             "integration": integration if isinstance(integration, str) and integration else None}
+
+
+NEEDS_FILE = "needs-you.json"
+
+
+def folder_facts(folder: Path, *, live: bool) -> dict | None:
+    """`record_facts` for the record (`live`) or archived copy in `folder`: its state.json, its journal.jsonl (lines
+    that aren't JSON are skipped) and its "Needs you" list. None when its state.json can't be read as JSON."""
+    folder = Path(folder)
+    try:
+        state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError, RecursionError):
+        return None
+    journal = []
+    try:
+        lines = (folder / "journal.jsonl").read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        lines = []
+    for text in lines:
+        try:
+            journal.append(json.loads(text))
+        except (ValueError, RecursionError):
+            continue
+    try:
+        needs = json.loads((folder / NEEDS_FILE).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError, RecursionError):
+        needs = None
+    return record_facts(state, journal, needs, live=live)
 
 
 # -- a line --------------------------------------------------------------------------------------------------------

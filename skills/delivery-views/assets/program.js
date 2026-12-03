@@ -410,16 +410,17 @@
   // Live: the live server's adapter tells the page of every push; the page reads itself again from its own address,
   // where the server draws the hub afresh, and redraws from what it then embeds. Opened as a file, it shows the hub as
   // it was drawn.
-  var asking = false, again = false;
+  var asking = false, again = false, lastRead = null;
   function reread() {
     if (typeof fetch !== "function" || !location || !/^https?:$/.test(location.protocol)) { return; }
     if (asking) { again = true; return; }
     asking = true;
     var done = function () { asking = false; if (again) { again = false; reread(); } };
-    fetch(location.href.split("#")[0], { cache: "no-store" }).then(function (answer) {
+    fetch(location.href.split("#")[0], { cache: "no-cache" }).then(function (answer) {
       return answer.ok ? answer.text() : null;
     }).then(function (text) {
-      if (!text) { return; }
+      if (!text || text === lastRead) { return; }
+      lastRead = text;
       var found = /<script type="application\/json" id="delivery-program">([^<]*)<\/script>/.exec(text);
       var lines = /<script type="application\/json" id="program-lines">([^<]*)<\/script>/.exec(text);
       var doc = null;
@@ -435,5 +436,10 @@
   var store = globalThis.deliveryStateStore;
   if (store && typeof store.subscribe === "function") {
     try { store.subscribe(reread); } catch (error) { /* the page shows what it embeds */ }
+  }
+  // Any member's server may draw the hub again, not only the one serving it: served at /program/<folder>, the page
+  // asks its own address every few seconds, which answers 304 while the hub's file stands still.
+  if (typeof location === "object" && location && /^\/program\/[^/]+\/?$/.test(location.pathname || "")) {
+    setInterval(reread, 3000);
   }
 }());

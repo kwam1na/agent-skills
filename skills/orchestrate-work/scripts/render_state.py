@@ -2384,6 +2384,37 @@ def _live_handler(view: LiveView, accepts: Callable[[str], bool], flags: tuple[s
             elif path == "/supervisor" and view.status_file is not None:
                 said = json.dumps({"banner": supervisor_banner(view.status_file)}, ensure_ascii=True)
                 self._plain(200, said.encode("ascii"), "application/json")
+            elif path.startswith("/program/"):
+                # A program's hub, drawn beside its program.json by its members' line maps, under the repository's
+                # main checkout: only a plain folder name is ever matched. Its address answers by its mtime, so the
+                # page's own check costs a 304 while the hub stands still.
+                name = urllib.parse.unquote(path[len("/program/"):].rstrip("/"))
+                hub = (view.common.parent / ".orchestration" / "program" / name / "program.html"
+                       if view.common is not None and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}", name) else None)
+                try:
+                    drawn = hub.stat().st_mtime_ns if hub is not None else None
+                    page = hub.read_text(encoding="utf-8") if hub is not None else None
+                except (OSError, UnicodeDecodeError):
+                    drawn = page = None
+                if hub is None:
+                    self._plain(404, b"not found\n")
+                elif page is None or LIVE_OPT_IN not in page:
+                    self._plain(503, b"the hub is not drawn yet: a member's live view draws it once program-view built it\n")
+                elif self.headers.get("If-None-Match") == f'"{drawn}"':
+                    self.send_response(304)
+                    self.send_header("ETag", f'"{drawn}"')
+                    self.send_header("Cache-Control", "no-cache")
+                    self.end_headers()
+                else:
+                    body = page.replace(LIVE_OPT_IN, LIVE_OPT_IN + f"\n<script>\n{_LIVE_ADAPTER}\n</script>", 1).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "no-cache")
+                    self.send_header("ETag", f'"{drawn}"')
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.end_headers()
+                    self.wfile.write(body)
             elif path.startswith("/view/"):
                 # A browser encodes an output's name; only a configured output is ever matched.
                 name = _view_name(path[len("/view/"):])
