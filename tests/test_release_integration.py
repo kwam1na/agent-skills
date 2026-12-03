@@ -144,6 +144,8 @@ class ReleaseIntegrationTests(unittest.TestCase):
             "skills/delivery-views/scripts/review_projection.py",
             "skills/delivery-views/scripts/views_common.py",
             "skills/delivery-views/references/delivery-plan.schema.json",
+            "skills/delivery-views/scripts/program.py",
+            "skills/delivery-views/references/program.schema.json",
             "skills/create-linear-ticket/SKILL.md",
             "skills/create-linear-ticket/agents/openai.yaml",
             "skills/create-linear-ticket/references/atomic-plan-template.md",
