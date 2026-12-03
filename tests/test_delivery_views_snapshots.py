@@ -1749,6 +1749,14 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(snapshot.release_of(ships, "PH-1", "main")["branch"], "dev-alt-8")
         self.assertEqual(snapshot.release_of(list(reversed(ships)), "PH-1", "main")["branch"], "dev-alt-8")
 
+    def test_without_merge_times_the_highest_numbered_dev_alt_names_the_branch(self) -> None:
+        for names, expected in ((("dev-alt-8", "dev-alt-9"), "dev-alt-9"), (("dev-alt-9", "dev-alt-10"), "dev-alt-10"),
+                                (("dev-alt-qa", "dev-alt-2"), "dev-alt-2")):
+            for order in (names, tuple(reversed(names))):
+                with self.subTest(order=order):
+                    ships = [self.ship("PH-1", name) for name in order]
+                    self.assertEqual(snapshot.release_of(ships, "PH-1", "main")["branch"], expected)
+
     def test_merged_into_another_branch_or_not_merged_is_no_release_state(self) -> None:
         for ships, waiting in (([self.ship("PH-1", "integration-PH-2")], False),
                                ([self.ship("PH-1", "dev-alt")], False),
@@ -1937,6 +1945,27 @@ class GithubShipTests(ProgramSnapshotCase):
         self.assertNotEqual(code, 0)
         self.failed(err, "pull request 8", "destination")
 
+    def test_an_empty_member_journal_gives_no_start(self) -> None:
+        (Path(self.program["lines"][0]["found"]["path"]) / "journal.jsonl").write_text("", encoding="utf-8")
+        code, out, err = self.run_kind(self.args(), self.transport(), self.environ, cwd=self.root)
+        self.assertEqual(code, 0, err)
+        self.assertEqual([ship["sourceBranch"] for ship in json.loads(out)["ships"]],
+                         ["ship/SHFT-7691-main", "ship/SHFT-7750", "ship/SHFT-7750-main"])
+
+    def test_only_ship_pull_requests_count_toward_the_cap_of_a_program(self) -> None:
+        others = [gh_pull(1000 + index, f"feature/SHFT-{index}", "main", created="2026-10-21T08:00:00Z")
+                  for index in range(snapshot.MAX_ITEMS)]
+        code, out, err = self.run_kind(self.args(), self.transport(self.pulls()[:5] + others), self.environ,
+                                       cwd=self.root)
+        self.assertEqual(code, 0, err)
+        self.assertEqual([ship["sourceBranch"] for ship in json.loads(out)["ships"]],
+                         ["ship/SHFT-7691-main", "ship/SHFT-7750", "ship/SHFT-7750-main"])
+        ships = [gh_pull(2000 + index, "ship/SHFT-7691", "dev-alt-8", created="2026-10-21T08:00:00Z")
+                 for index in range(snapshot.MAX_ITEMS + 1)]
+        code, _, err = self.run_kind(self.args(), self.transport(ships), self.environ, cwd=self.root)
+        self.assertNotEqual(code, 0)
+        self.failed(err, "500")
+
     def test_a_default_branch_that_is_not_text_is_refused(self) -> None:
         transport = Transport((GH_REPO, 200, {"default_branch": 7}))
         code, _, err = self.run_kind(self.args(), transport, self.environ, cwd=self.root)
@@ -1947,6 +1976,9 @@ class GithubShipTests(ProgramSnapshotCase):
         code, _, err = self.run_kind(self.args("--state-dir", "delivery"), Transport(), self.environ, cwd=self.root)
         self.assertNotEqual(code, 0)
         self.failed(err, "--state-dir", "--program")
+        code, _, err = self.run_kind(self.args("--ship-key", "SHFT-1"), Transport(), self.environ, cwd=self.root)
+        self.assertNotEqual(code, 0)
+        self.failed(err, "--program", "--ship-key")
         for argv in ([*JIRA_ARGS, "--ship-key", "APP-1"], [*JIRA_ARGS, "--program", "p.json"],
                      [*LINEAR_ARGS, "--ship-key", "APP-1"]):
             with self.subTest(argv=argv):
@@ -1991,6 +2023,24 @@ class BitbucketShipTests(ProgramSnapshotCase):
                          {"state": "On main", "branch": None, "waiting": False})
         self.assertEqual(snapshot.release_of(document["ships"], "SHFT-7750", "main"),
                          {"state": None, "branch": None, "waiting": True})
+
+    def test_a_ship_pull_request_without_its_destination_is_refused(self) -> None:
+        pull = bb_pull(1, "ship/SHFT-7683", "dev-alt-8")
+        del pull["destination"]
+        transport = Transport((BB_REPO, 200, {"mainbranch": {"name": "main"}}),
+                              (BB_REPO + "/pullrequests?", 200, {"values": [pull]}))
+        code, _, err = self.run_kind(self.args(), transport, self.environ, cwd=self.root)
+        self.assertNotEqual(code, 0)
+        self.failed(err, "pull request 1", "destination")
+
+    def test_only_ship_pull_requests_count_toward_the_cap_of_a_program(self) -> None:
+        others = [bb_pull(1000 + index, f"feature/SHFT-{index}", "main") for index in range(snapshot.MAX_ITEMS)]
+        transport = Transport((BB_REPO, 200, {"mainbranch": {"name": "main"}}),
+                              (BB_REPO + "/pullrequests?", 200, {"values": others + [bb_pull(1, "ship/SHFT-7683",
+                                                                                          "dev-alt-8")]}))
+        code, out, err = self.run_kind(self.args(), transport, self.environ, cwd=self.root)
+        self.assertEqual(code, 0, err)
+        self.assertEqual([ship["key"] for ship in json.loads(out)["ships"]], ["SHFT-7683"])
 
     def test_a_main_branch_the_repository_does_not_name_is_refused(self) -> None:
         transport = Transport((BB_REPO, 200, {"mainbranch": None}))

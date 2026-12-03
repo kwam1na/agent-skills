@@ -24,7 +24,9 @@ Given ship keys, it also keeps every ship pull request in full, in `ships`: each
 `ship/<KEY>` exactly or starts `ship/<KEY>-`, with that key, and the repository's `defaultBranch`. `--program` reads a
 program hub's `delivery-program/1` instead of a record: its members' keys are the ship keys, its items are empty, and
 the since time, unless `--since` gives one, is the earliest first journal entry of its members' live records and
-archives. `release_of` reads an epic's release state from the ships, and `releases_of` each key's, by key.
+archives. A program's window only grows, so only its ship pull requests are read and count toward the cap, and
+`--ship-key` is refused beside `--program`. `release_of` reads an epic's release state from the ships, and
+`releases_of` each key's, by key.
 """
 
 from __future__ import annotations
@@ -645,7 +647,11 @@ def bitbucket_snapshot(args: argparse.Namespace, environ: dict, transport: Trans
         page = client.get(url)
         if not isinstance(page, dict) or not isinstance(page.get("values"), list):
             raise Failure("the pull request answer holds no values list")
-        pulls.extend(page["values"])
+        values = page["values"]
+        if program:
+            # A program's window only grows: only its ship pull requests are kept, and only they count toward the cap.
+            values = [pull for pull in values if not isinstance(pull, dict) or ship_key(_source_branch(pull), keys)]
+        pulls.extend(values)
         _check_cap(len(pulls))
         url = page.get("next")
         if url is not None and not isinstance(url, str):
@@ -667,8 +673,7 @@ def bitbucket_snapshot(args: argparse.Namespace, environ: dict, transport: Trans
         if _moment(pull.get("created_on"), f"{where}'s created_on") < since:
             continue
         updated = _moment(pull.get("updated_on"), f"{where}'s updated_on")
-        source = pull.get("source") if isinstance(pull.get("source"), dict) else {}
-        branch = source.get("branch", {}).get("name") if isinstance(source.get("branch"), dict) else None
+        branch = _source_branch(pull)
         shipped = ship_key(branch, keys)
         if shipped:
             destination = pull.get("destination") if isinstance(pull.get("destination"), dict) else {}
@@ -742,9 +747,15 @@ def release_of(ships: list[dict], key: str, default_branch: str | None) -> dict:
     qa = [ship for ship in merged if str(ship.get("destinationBranch", "")).startswith(DEV_ALT)
           and len(ship["destinationBranch"]) > len(DEV_ALT)]
     if qa:
-        latest = max(qa, key=lambda ship: (ship.get("mergedAt") or "", ship["destinationBranch"]))
+        latest = max(qa, key=lambda ship: (ship.get("mergedAt") or "", _dev_alt_order(ship["destinationBranch"])))
         return {"state": "In QA", "branch": latest["destinationBranch"], "waiting": waiting}
     return {"state": None, "branch": None, "waiting": waiting}
+
+
+def _dev_alt_order(branch: str) -> tuple:
+    """A dev-alt branch's place: a numbered one by its number (dev-alt-10 after dev-alt-9), after any named one."""
+    suffix = branch[len(DEV_ALT):]
+    return (1, int(suffix), "") if suffix.isdigit() else (0, 0, suffix)
 
 
 def releases_of(snapshot: dict, keys) -> dict[str, dict]:
@@ -776,6 +787,12 @@ def _ships_sorted(ships: list[dict]) -> list[dict]:
 def _branch(value: object) -> str | None:
     """A branch name a forge gave, or None when it gave none."""
     return value if isinstance(value, str) and value else None
+
+
+def _source_branch(pull: dict) -> object:
+    """A Bitbucket pull request's source branch name, as given."""
+    source = pull.get("source") if isinstance(pull.get("source"), dict) else {}
+    return source["branch"].get("name") if isinstance(source.get("branch"), dict) else None
 
 
 def _program(path: str, cwd: Path | None) -> tuple[list[str], datetime.datetime | None]:
@@ -816,7 +833,7 @@ def _ship_keys(args: argparse.Namespace, cwd: Path | None) -> tuple[list[str], d
     if not args.program:
         return list(args.ship_key or []), None, False
     keys, since = _program(args.program, cwd)
-    return sorted(set(keys) | set(args.ship_key or [])), since, True
+    return sorted(set(keys)), since, True
 
 
 # Linear
@@ -1140,6 +1157,11 @@ def github_snapshot(args: argparse.Namespace, environ: dict, transport: Transpor
                 # Newest first: everything after this was made before the since time too.
                 reached_since = True
                 continue
+            head = pull.get("head") if isinstance(pull.get("head"), dict) else {}
+            shipped = ship_key(head.get("ref"), keys)
+            if program and not shipped:
+                # A program's window only grows: only its ship pull requests are read, and only they count.
+                continue
             # Only pull requests in the window count toward the cap.
             count += 1
             _check_cap(count)
@@ -1154,8 +1176,6 @@ def github_snapshot(args: argparse.Namespace, environ: dict, transport: Transpor
             # The latest of a kind by when it merged or closed, not by a later comment.
             when = pull.get("merged_at") or pull.get("closed_at") or pull.get("updated_at")
             when_moment = _moment(when, f"{where}'s merged_at, closed_at or updated_at").isoformat()
-            head = pull.get("head") if isinstance(pull.get("head"), dict) else {}
-            shipped = ship_key(head.get("ref"), keys)
             if shipped:
                 target = pull.get("base") if isinstance(pull.get("base"), dict) else {}
                 merged_at = _moment(pull["merged_at"], f"{where}'s merged_at").strftime("%Y-%m-%dT%H:%M:%S.%fZ") \
@@ -1267,6 +1287,8 @@ def run(argv: list[str], *, environ: dict, transport: Transport = urllib_transpo
                 raise Failure(f"usage: --{name.replace('_', '-')} is for --kind bitbucket and github only")
         if args.program and args.state_dir:
             raise Failure("usage: --state-dir reads a record, and --program reads a program instead: give one")
+        if args.program and args.ship_key:
+            raise Failure("usage: --program names its members' keys as the ship keys: give no --ship-key with it")
         for name in REQUIRED[args.kind]:
             if name == "binding" and args.program:
                 continue
