@@ -1790,44 +1790,54 @@ class ReleaseTests(unittest.TestCase):
                          {"state": "In QA", "branch": "dev-alt-8", "waiting": False})
 
 
+ADL_PLAN = "docs/plans/adl/plan.md"
+ADL_TEXT = """# Admin data layer
+
+## Epics
+
+| # | Epic | Scope | Depends on | Cut from |
+| --- | --- | --- | --- | --- |
+| 1 | [SHFT-7683](7683.md): One | a | none | |
+| 2 | [SHFT-7691](7691.md): Two | b | 1 | ship/SHFT-7683-main |
+| 3 | [SHFT-7750](7750.md): Three | c | 2 | integration-SHFT-7691 |
+| 4 | Later | d | 3 | |
+"""
+
+
 class ProgramSnapshotCase(SnapshotCase):
-    """A program's forge snapshot: its members' keys, and the earliest member record's start as the since time."""
+    """A program's forge snapshot: its members' keys, and the earliest member record's start as the since time.
+
+    The hub's document is built by program.py's own builder, so it always has the shape the contract requires."""
 
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name) / "repo"
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
-        live = Path(self.temporary.name) / "live-record"
-        archived = Path(self.temporary.name) / "archive/SHFT-7683/latest/state"
-        for folder, first in ((live, "2026-10-20T12:00:00Z"), (archived, "2026-10-20T08:00:00.500Z")):
+        self.live = Path(self.temporary.name) / "live-record"
+        self.archived = Path(self.temporary.name) / "archive/SHFT-7683/latest/state"
+        for folder, first in ((self.live, "2026-10-20T12:00:00Z"), (self.archived, "2026-10-20T08:00:00.500Z")):
             folder.mkdir(parents=True)
             (folder / "state.json").write_text("{}", encoding="utf-8")
             (folder / "journal.jsonl").write_text(json.dumps({"at": first, "id": 1}) + "\n"
                                                   + json.dumps({"at": "2026-10-19T00:00:00Z", "id": 2}) + "\n",
                                                   encoding="utf-8")
-        member = {"title": "t", "scope": "", "dependsOn": [], "cutFrom": None, "member": True,
-                  "planFile": True, "reviewAligned": True}
-        self.program = {
-            "schemaVersion": "delivery-program/1", "updated": "2026-10-22T11:00:00Z",
-            "program": {"name": "Admin data layer", "plan": "docs/plans/adl/plan.md", "folder": "adl"},
-            "lines": [
-                {**member, "row": 1, "key": "SHFT-7683", "plan": "docs/plans/adl/7683.md",
-                 "found": {"source": "archive", "path": str(archived)}},
-                {**member, "row": 2, "key": "SHFT-7691", "plan": "docs/plans/adl/7691.md",
-                 "found": {"source": "record", "path": str(live)}},
-                {**member, "row": 3, "key": "SHFT-7750", "plan": "docs/plans/adl/7750.md",
-                 "found": {"source": "plan"}, "state": "Ready"},
-                {"row": 4, "key": None, "title": "Later", "plan": None, "scope": "", "dependsOn": [],
-                 "cutFrom": None, "member": False, "found": {"source": "none"}, "state": "Proposed"},
-            ],
-            "warnings": []}
+        # Where each member's delivery is, as program-view's find answers: a key not here has its plan file alone.
+        self.found = {"SHFT-7683": {"source": "archive", "path": str(self.archived)},
+                      "SHFT-7691": {"source": "record", "path": str(self.live)}}
         self.write_program()
 
     def write_program(self) -> None:
+        files = {f"docs/plans/adl/{number}.md": "# plan\n" for number in ("7683", "7691", "7750")}
+        document = snapshot.program_model.build(
+            ADL_PLAN, ADL_TEXT, others={}, updated="2026-10-22T11:00:00Z",
+            find=lambda key, plan: self.found.get(key, {"source": "plan" if plan else "none"}),
+            read=files.get, facts=lambda key, found: None,
+            now=datetime.datetime(2026, 10, 22, 11, tzinfo=datetime.timezone.utc), default="main",
+            check=lambda cut, branch: True)
         folder = self.root / ".orchestration/program/adl"
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "program.json").write_text(json.dumps(self.program), encoding="utf-8")
+        (folder / "program.json").write_text(json.dumps(document), encoding="utf-8")
 
     def checked(self, out: str, parent: str | None = None) -> dict:
         document = super().checked(out, parent)
@@ -1893,8 +1903,7 @@ class GithubShipTests(ProgramSnapshotCase):
         self.assertIn("ship/SHFT-7683-old", keys)
         self.assertNotIn("ship/SHFT-7683-early", keys)
         # Without the archive the live record's start is the since time, and the archived member's key still counts.
-        self.program["lines"][0]["found"] = {"source": "plan"}
-        self.program["lines"][0]["state"] = "Ready"
+        del self.found["SHFT-7683"]
         self.write_program()
         code, out, _ = self.run_kind(self.args(), self.transport(), self.environ, cwd=self.root)
         self.assertEqual(code, 0)
@@ -1909,9 +1918,7 @@ class GithubShipTests(ProgramSnapshotCase):
                          ["ship/SHFT-7691-main", "ship/SHFT-7750", "ship/SHFT-7750-main"])
 
     def test_a_program_with_no_member_started_reads_nothing(self) -> None:
-        for line in self.program["lines"][:2]:
-            line["found"] = {"source": "plan"}
-            line["state"] = "Ready"
+        self.found.clear()
         self.write_program()
         transport = Transport()
         code, out, err = self.run_kind(self.args(), transport, self.environ, cwd=self.root)
@@ -1922,9 +1929,9 @@ class GithubShipTests(ProgramSnapshotCase):
         self.assertNotIn("defaultBranch", document)
 
     def test_a_program_document_that_is_not_one_or_an_unreadable_journal_is_refused(self) -> None:
-        cases = []
-        self.program["lines"][1]["found"]["path"] = str(Path(self.temporary.name) / "gone")
-        cases.append(("journal", json.dumps(self.program)))
+        self.found["SHFT-7691"] = {"source": "record", "path": str(Path(self.temporary.name) / "gone")}
+        self.write_program()
+        cases = [("journal", (self.root / ".orchestration/program/adl/program.json").read_text(encoding="utf-8"))]
         cases.append(("program", json.dumps({"schemaVersion": "delivery-program/1"})))
         cases.append(("program", "{"))
         for needle, text in cases:
@@ -1946,7 +1953,7 @@ class GithubShipTests(ProgramSnapshotCase):
         self.failed(err, "pull request 8", "destination")
 
     def test_an_empty_member_journal_gives_no_start(self) -> None:
-        (Path(self.program["lines"][0]["found"]["path"]) / "journal.jsonl").write_text("", encoding="utf-8")
+        (self.archived / "journal.jsonl").write_text("", encoding="utf-8")
         code, out, err = self.run_kind(self.args(), self.transport(), self.environ, cwd=self.root)
         self.assertEqual(code, 0, err)
         self.assertEqual([ship["sourceBranch"] for ship in json.loads(out)["ships"]],
