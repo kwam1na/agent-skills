@@ -2077,6 +2077,22 @@ class RecordShipTests(SnapshotCase):
         self.assertEqual([(ship["key"], ship["sourceBranch"], ship["state"]) for ship in document["ships"]],
                          [("ENG-100", "ship/ENG-100", "merged"), ("ENG-100", "ship/ENG-100-main", "open")])
 
+    def test_a_bitbucket_record_with_ship_keys_keeps_its_story_items_beside_its_ships(self) -> None:
+        page_2 = copy.deepcopy(BITBUCKET["page-2"])
+        page_2["values"].append(bb_pull(40, "ship/APP-10", "dev-alt-8", created="2026-10-21T09:00:00.000000+00:00"))
+        page_2["values"].append(bb_pull(41, "ship/APP-10-main", "main", "OPEN"))
+        full = self.bitbucket.full()
+        script = [(BB_REPO, 200, {"mainbranch": {"name": "main"}}), full.script[0], (*full.script[1][:2], page_2),
+                  *full.script[2:]]
+        code, out, err = self.run_kind(self.bitbucket.args("--ship-key", "APP-10"), Transport(*script),
+                                       self.bitbucket.environ, cwd=self.bitbucket.root)
+        self.assertEqual(code, 0, err)
+        document = self.checked(out)
+        self.assertEqual([item["subject"] for item in document["items"]], ["ABC-7", "APP-11", "APP-12", "APP-13"])
+        self.assertEqual([(ship["sourceBranch"], ship["state"]) for ship in document["ships"]],
+                         [("ship/APP-10", "merged"), ("ship/APP-10-main", "open")])
+        self.assertEqual(document["defaultBranch"], "main")
+
     def test_without_ship_keys_the_snapshot_is_as_before_with_branches_on_its_items(self) -> None:
         code, out, _ = self.run_kind(self.bitbucket.args(), self.bitbucket.full(), self.bitbucket.environ,
                                      cwd=self.bitbucket.root)
