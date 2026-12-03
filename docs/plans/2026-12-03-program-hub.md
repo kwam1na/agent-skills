@@ -220,8 +220,13 @@ program's snapshot as live ones do.
   repository's common git directory beside the delivery registry. Every run-delivery command run in the repository,
   for any delivery or plan (`doctor`, `lead-run`, `plan-view`, `lane-start` and the rest), checks that registry and
   restarts a dead hub watcher whose program is not Complete, so any later delivery work in the repository, by any
-  agent, brings it back. Until one does, the hosted hub shows the Out of date note, saying when it last heard from the
-  program, so a stopped hub never reads as current.
+  agent, brings it back.
+- **A stopped hub reads as stopped.** This is the viewer's own staleness, not the per-member Out of date flag: the
+  hub's watcher confirms its current cut on every pass, even when nothing changed, as delivery publishers do, and the
+  viewer marks the program page stale, with when it last heard from the hub, once no confirm has arrived for
+  `STALE_MS` (`sourceConfirmedAt` and `stale`, as delivery pages use them). A dead watcher therefore shows as stale on
+  the hosted page without having to publish anything.
+- A dead hub watcher whose program is Complete is never restarted: its terminal cut stands.
 - **Archived members' one republish.** A member already archived when the hub first publishes is republished once,
   resumed from its archive, with one cut adding only the program link. The member's archive takes a lock before the
   resume, so two publishers never resume it at once, and records the republish only after the viewer accepts the cut.
@@ -243,9 +248,12 @@ Scenarios:
   plan, `lead-init` and `lead-close` of a member, and a member's hosted watcher pass.
 - Every member closed, then their ship pull requests merge into the default branch with no workflow command run: the
   hub's watcher moves each line to On main, then the program to Complete, publishes the terminal cut, and stops.
-- The hub's watcher killed after every member has closed, while the program is Releasing: the hosted hub shows the
-  Out of date note; then a run-delivery command for an unrelated delivery or plan in the repository restarts it, and
-  it catches up with the merges made meanwhile.
+- The hub's watcher killed after every member has closed, while the program is Releasing: once `STALE_MS` passes,
+  the hosted program page shows the stale note with the last-heard time (viewer side, clock injected); then
+  `run-delivery doctor`, run for an unrelated delivery in the repository, restarts it, and it catches up with the
+  merges made meanwhile and the stale note clears.
+- A live hub watcher whose passes change nothing confirms each time, and its program page never shows the stale note.
+- A dead hub watcher whose program is Complete: a later `doctor` does not restart it, and the terminal cut stands.
 - A second trigger while the hub's watcher is alive: it adopts the watcher and starts none.
 - An archived member's first republish fails (the viewer refuses or is down): nothing is recorded, and the hub's next
   pass republishes it once.
