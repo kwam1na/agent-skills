@@ -274,7 +274,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/render.py",
-          "sha256": "29cd09e7b1d0bf7ce66c64aaa6392f0c6122f3bcbe222d38886b72de33b3bb5d"
+          "sha256": "4ee799ac9ae9bf253c46cfd6c8e35086ac7169bed1b6c52801990a49fc0b6796"
         },
         {
           "path": "skills/delivery-views/scripts/review_projection.py",

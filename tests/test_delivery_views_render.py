@@ -1900,13 +1900,13 @@ class ProgramHubRedrawTests(unittest.TestCase):
         # A release program-view found stays: the closed line is In QA, and once nothing needs you the program is
         # Underway, line 1 still running.
         on_disk = json.loads(before)
-        on_disk["lines"][1].update(state="In QA", release={"state": "In QA", "branch": "dev-alt-8"})
+        on_disk["lines"][1].update(state="In QA", release={"state": "In QA", "branch": "dev-alt-8", "waiting": False})
         target.write_text(json.dumps(on_disk), encoding="utf-8")
         (one / "needs-you.json").write_text(json.dumps({"running": True, "at": "2026-12-03T12:25:00Z", "items": []}),
                                             encoding="utf-8")
         again = block(self.draw("p").stdout, "delivery-program")
         self.assertEqual([(line["state"], line["release"]) for line in again["lines"][:2]],
-                         [("Running", None), ("In QA", {"state": "In QA", "branch": "dev-alt-8"})])
+                         [("Running", None), ("In QA", {"state": "In QA", "branch": "dev-alt-8", "waiting": False})])
         self.assertEqual(again["program"]["state"], "Underway")
         # Read, never written: nothing new beside it.
         self.assertEqual(sorted(path.name for path in target.parent.iterdir()), ["program.json"])
@@ -1997,6 +1997,23 @@ class ProgramHubRedrawTests(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in (self.programs / "p").iterdir()), ["program.json"])
 
 
+    def test_an_open_ship_pull_request_keeps_a_closed_line_waiting_and_a_merged_one_keeps_it_on_main(self) -> None:
+        closed = self.record("closed", [{"subject": "PH-11", "stage": "merged"}],
+                             journal=[{"kind": "delivery.closed", "at": "2026-12-02T10:00:00Z"}])
+        shipped = self.record("shipped", [{"subject": "PH-21", "stage": "merged"}],
+                              journal=[{"kind": "delivery.closed", "at": "2026-12-01T10:00:00Z"}])
+        self.program("p", [
+            self.line(1, "Closed", closed, flags=["Waiting"], release={"state": None, "branch": None, "waiting": True}),
+            self.line(2, "On main", shipped, release={"state": "On main", "branch": None, "waiting": False})],
+            state="Releasing", headline="1 line closed; 0 in QA.")
+        done = self.draw("p")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        doc = block(done.stdout, "delivery-program")
+        self.assertEqual([(line["state"], line["flags"], line["release"]) for line in doc["lines"]], [
+            ("Closed", ["Waiting"], {"state": None, "branch": None, "waiting": True}),
+            ("On main", [], {"state": "On main", "branch": None, "waiting": False})])
+        self.assertEqual(doc["program"]["headline"], "2 lines closed; 0 in QA.")
+
 class NeedsHeadlineTests(unittest.TestCase):
     def test_the_programs_needs_you_headline_says_the_items_own_headline_and_its_text_without_one(self) -> None:
         sheet = render._program_model().program_state
@@ -2010,3 +2027,4 @@ class NeedsHeadlineTests(unittest.TestCase):
             heard.append(sheet.program_state([sheet.line(4, "Running", facts, None, render.datetime.now(render.timezone.utc))])["headline"])
         self.assertEqual(heard, ["Line 4 needs you: Review round 3 of SHFT-7809.", "Line 4 needs you: Approve the base merge.",
                                  "Line 4 needs you: Approve it."])
+

@@ -121,9 +121,9 @@ test("a member's stories are its stops: hover names the story, lane and when it 
   expect(pointed.app.querySelector(".map-tip").textContent).toBe("Read the table · lane-1 · landed 1 Dec 00:30 UTC");
   expect(left.app.querySelector(".map-tip").hidden).toBe(true);
   expect(stops[2].getAttribute("aria-label")).toBe("Story PH-23 · lane-2 · not landed (PH-2)");
-  // Each record line's stops are its own record's stories: line 1's three landed and one queued.
+  // Each record line's stops are its own record's stories: line 1's three, all landed.
   expect([...shown.app.querySelectorAll('.map-line[data-row="1"] .map-stop-at')].map((stop) => stop.getAttribute("data-subject")))
-    .toEqual(["PH-1-1", "PH-1-2", "PH-1-3", "PH-1-4"]);
+    .toEqual(["PH-1-1", "PH-1-2", "PH-1-3"]);
   // And its state is read from it afresh: this record asks nothing, so line 2 no longer needs you.
   expect(shown.app.querySelector(".program-headline").textContent).toBe("Line 2 is running: 2 of 3 stops.");
 });

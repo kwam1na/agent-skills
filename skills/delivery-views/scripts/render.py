@@ -2138,8 +2138,8 @@ PROGRAM_DOCUMENT = "program.json"
 def refreshed_program(doc: dict, now: datetime) -> dict:
     """The hub's document with each record and archive line read again: its state, flags and stops from what its
     folder holds now, and the program's state, headline and note from the lines. Where each member was found, its
-    release and how the lines stack stay as program-view built them; a release keeps saying Waiting only when it says
-    so itself."""
+    release from its ship pull requests (its state, branch and whether one is open) and how the lines stack stay as
+    program-view built them."""
     model = _program_model()
     sheet = model.program_state
     lines, read = [], []
@@ -2152,12 +2152,9 @@ def refreshed_program(doc: dict, now: datetime) -> dict:
             continue
         live = found["source"] == "record"
         facts = sheet.folder_facts(Path(found["path"]), live=live) or sheet.record_facts({}, [], None, live=live)
-        release = ({"state": line["release"]["state"], "branch": line["release"].get("branch"),
-                    "waiting": line["release"].get("waiting") is True} if _is_object(line["release"]) else None)
+        release = line["release"] if _is_object(line["release"]) else None
         drawn = sheet.line(line["row"], line["state"], facts, release, now)
-        lines.append({**line, "state": drawn["state"], "flags": drawn["flags"], "stops": drawn["stops"],
-                      "release": ({"state": release["state"], "branch": release["branch"]}
-                                  if release and drawn["state"] in ("On main", "In QA") else None)})
+        lines.append({**line, "state": drawn["state"], "flags": drawn["flags"], "stops": drawn["stops"]})
         read.append(drawn)
     return model.validate({**doc, "program": {**doc["program"], **sheet.program_state(read)}, "lines": lines})
 

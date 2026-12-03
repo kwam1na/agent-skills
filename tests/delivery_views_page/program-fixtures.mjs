@@ -20,7 +20,7 @@ export function line(row, state, extra = {}) {
     row, key, title: `Epic ${row}`, plan: key ? `docs/plans/program/epic-${row}.md` : null, scope: "", dependsOn: [],
     cutFrom: null, member: Boolean(key), found: key && delivered ? { source: "record", path: `/nowhere/${row}` } : key && state !== "Proposed" ? { source: "plan" } : { source: "none" },
     state, flags: [], stops: delivered ? [0, 0] : null,
-    release: state === "In QA" ? { state, branch: "dev-alt-8" } : state === "On main" ? { state, branch: "main" } : null,
+    release: state === "In QA" ? { state, branch: "dev-alt-8", waiting: false } : state === "On main" ? { state, branch: null, waiting: false } : null,
     from: null, dashed: !delivered,
   };
   if (key) {
@@ -42,7 +42,8 @@ export const BOARDS = {
   drafting: () => program([line(1, "Planning"), line(2, "Proposed"), line(3, "Proposed", { key: null, title: "Reports" }),
     line(4, "Proposed")], { state: "Drafting", headline: "Planning line 1." }),
   needsYou: () => program([
-    line(1, "Closed", { flags: ["Waiting"], stops: [3, 4] }),
+    // Closed, its ship pull request open: Waiting comes from the release program-view read from the forge.
+    line(1, "Closed", { flags: ["Waiting"], stops: [3, 3], release: { state: null, branch: null, waiting: true } }),
     line(2, "Running", { flags: ["Needs you"], stops: [5, 7], from: 1, dashed: false }),
     line(3, "Proposed"), line(4, "Proposed")],
     { state: "Needs you", headline: "Line 2 needs you: Approve the base merge." }),
@@ -69,7 +70,8 @@ const minutesBefore = (minutes) => new Date(Date.parse(NOW) - minutes * 60000).t
 
 /**
  * A member record that reads as the line says, so the hub, which reads every record line afresh, draws it so: its
- * stops as stories, landed or being built; Waiting as a candidate in the queue; Needs you as an item asking `needs`;
+ * stops as stories, landed or being built; Waiting, unless its release says a ship pull request is open, as a candidate in
+ * the queue; Needs you as an item asking `needs`;
  * closed for any state past Running, with every finish line met but for Ended; heard from ten minutes before NOW.
  */
 export function recordFor(line, needs = "Approve the base merge") {
@@ -77,7 +79,9 @@ export function recordFor(line, needs = "Approve the base merge") {
   const flags = line.flags ?? [];
   const stories = [];
   for (let i = 0; i < total; i += 1) {
-    const stage = i < done ? "merged" : flags.includes("Waiting") && i === done ? "queued" : "building";
+    // Waiting that no open ship pull request explains is a candidate with a reviewer or a pipeline.
+    const queued = flags.includes("Waiting") && !line.release?.waiting && i === done;
+    const stage = i < done ? "merged" : queued ? "queued" : "building";
     stories.push([`${line.key}-${i + 1}`, stage, "lane-1", `Story ${i + 1}`]);
   }
   const made = record(stories);
