@@ -66,16 +66,17 @@ def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, li
     heard = latest([last_entry, needs.get("at") if isinstance(needs, dict) else None])
     planned = [entry for entry in state.get("planned") or [] if isinstance(entry, dict)]
     queue = [entry for entry in state.get("queue") or [] if isinstance(entry, dict)]
-    merged = {entry.get("subject") for entry in queue if entry.get("stage") == "merged"}
-    subjects = [entry.get("subject") for entry in planned]
-    done = sum(1 for entry in planned if entry.get("stage") == "settled" or entry.get("subject") in merged)
-    # A merged story leaves the planned list once it lands, so count it among the stops either way.
-    landed = len(merged - set(subjects))
+    # A story leaves the planned list when it is handed to the queue, so its stops are the stories in either, less a
+    # candidate the queue stopped; done are the settled ones and the merged ones.
+    total = {entry.get("subject") for entry in planned} | {
+        entry.get("subject") for entry in queue if entry.get("stage") != "stopped"}
+    done = {entry.get("subject") for entry in planned if entry.get("stage") == "settled"} | {
+        entry.get("subject") for entry in queue if entry.get("stage") == "merged"}
     queued = any(entry.get("stage") in IN_FLIGHT and not entry.get("pending") for entry in queue)
     integration = ((state.get("meta") or {}).get("integration") or {}).get("base")
     return {"live": live, "closed": closed, "finishMet": all(line.get("met") is True for line in finish),
             "needsYou": items, "lastEntry": last_entry, "lastHeard": heard,
-            "stops": [done + landed, len(planned) + landed], "queued": queued,
+            "stops": [len(done & total), len(total)], "queued": queued,
             "integration": integration if isinstance(integration, str) and integration else None}
 
 
@@ -194,7 +195,9 @@ def stacking(members: list[dict], *, default: str,
     the line's own, or one in a cycle, is drawn from the default branch with a warning. `check(cut, branch)` says
     whether the line's integration branch shares work with the branch its `Cut from` names (False: their merge-base is
     on the default branch; None: it can't tell); it is asked only while the parent isn't On main. A line with no
-    integration branch yet is dashed, drawn from its `Cut from`, else from the last line its `Depends on` names."""
+    integration branch yet is dashed, drawn from its `Cut from` when it has one (the default branch included), else
+    from the last line its `Depends on` names; a line with an integration branch and no `Cut from` is drawn from the
+    default branch whatever its `Depends on` says."""
     rows = {member["row"]: member for member in members}
     parent: dict[int, int | None] = {}
     warnings: list[str] = []
@@ -202,7 +205,7 @@ def stacking(members: list[dict], *, default: str,
         row, cut = member["row"], member.get("cutFrom")
         if not cut or cut == default:
             named = None
-            if member.get("integration") is None:
+            if not cut and member.get("integration") is None:  # a Cut from naming the default branch is drawn so
                 named = next((n for n in reversed(member.get("dependsOn") or []) if n in rows and n != row), None)
             parent[row] = named
             continue

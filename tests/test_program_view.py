@@ -264,6 +264,23 @@ class MembershipTests(unittest.TestCase):
         repo.files.pop(f"{FOLDER}/PH-1-lists.md")
         self.assertEqual(by_row(repo.build())[1]["found"]["source"], "record")
 
+    def test_a_member_s_release_reaches_its_line(self) -> None:
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n"},
+                          {"PH-1": {"source": "archive", "path": "/a/PH-1/latest/state"},
+                           "PH-2": {"source": "archive", "path": "/a/PH-2/latest/state"}})
+        closed = {"live": False, "closed": True, "finishMet": True, "needsYou": [], "lastEntry": AT,
+                  "lastHeard": AT, "stops": [3, 3], "queued": False, "integration": None}
+        repo.records = {"PH-1": closed, "PH-2": dict(closed)}
+        repo.releases = {"PH-1": {"state": "In QA", "branch": "dev-alt-8", "waiting": True},
+                         "PH-2": {"state": "On main", "branch": None, "waiting": False}}
+        doc = repo.build()
+        program.validate(copy.deepcopy(doc))
+        lines = by_row(doc)
+        self.assertEqual((lines[1]["state"], lines[1]["release"], lines[1]["flags"]),
+                         ("In QA", {"state": "In QA", "branch": "dev-alt-8"}, ["Waiting"]))
+        self.assertEqual((lines[2]["state"], lines[2]["release"]), ("On main", {"state": "On main", "branch": None}))
+        self.assertEqual((doc["program"]["state"], doc["program"]["headline"]), ("Releasing", "2 lines closed; 1 in QA."))
+
     def test_a_delivery_named_by_two_program_plans_belongs_to_neither(self) -> None:
         second = f"{FOLDER}/plan-next.md"
         text = table("| 1 | [PH-3](PH-3-infinite.md): Three again | s | none |",

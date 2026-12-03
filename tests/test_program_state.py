@@ -92,9 +92,9 @@ class LineStateTests(unittest.TestCase):
 
 class RecordFactsTests(unittest.TestCase):
     def test_what_a_record_holds(self) -> None:
+        # As the store writes it: a story handed to the queue leaves the planned list.
         state = {"finish": [], "meta": {"integration": {"base": "integration-PH-1"}},
-                 "planned": [{"subject": "PH-2", "stage": "building"}, {"subject": "PH-3", "stage": "settled"},
-                             {"subject": "PH-4", "stage": "review"}, {"subject": "PH-5", "stage": "planned"}],
+                 "planned": [{"subject": "PH-3", "stage": "settled"}, {"subject": "PH-5", "stage": "planned"}],
                  "queue": [{"subject": "PH-2", "stage": "merged"}, {"subject": "PH-4", "stage": "checking"}]}
         journal = [{"kind": "lane.assigned", "at": ago(hours=3)}, {"kind": "candidate.handed", "at": ago(hours=2)}]
         needs = {"spec": "delivery-needs-you/1", "running": True, "at": ago(minutes=2),
@@ -106,14 +106,34 @@ class RecordFactsTests(unittest.TestCase):
                                  "integration": "integration-PH-1"})
 
     def test_a_queue_holding_only_landed_or_stopped_candidates_is_not_waiting(self) -> None:
-        state = {"planned": [{"subject": "PH-2", "stage": "building"}],
+        state = {"planned": [{"subject": "PH-1", "stage": "building"}],
                  "queue": [{"subject": "PH-2", "stage": "merged"}, {"subject": "PH-3", "stage": "stopped"},
                            {"subject": "PH-4", "stage": "queued", "pending": True}]}
         found = ps.record_facts(state, [], None, live=True)
         # A candidate waiting on the lead's acceptance is the lead's, so Needs you, never Waiting.
         self.assertFalse(found["queued"])
         self.assertEqual((found["needsYou"], found["lastEntry"], found["lastHeard"]), ([], None, None))
-        self.assertEqual(found["stops"], [1, 1])
+        # PH-1 planned, PH-2 landed, PH-4 handed and pending: 1 of 3; the stopped PH-3 isn't a stop.
+        self.assertEqual(found["stops"], [1, 3])
+
+    def test_stops_count_every_story_whether_planned_queued_or_landed(self) -> None:
+        state = {"planned": [{"subject": f"PH-{n}", "stage": "building"} for n in (5, 6, 7)],
+                 "queue": [{"subject": "PH-1", "stage": "merged"}, {"subject": "PH-2", "stage": "merged"},
+                           {"subject": "PH-3", "stage": "checking"}, {"subject": "PH-4", "stage": "queued"}]}
+        self.assertEqual(ps.record_facts(state, [], None, live=True)["stops"], [2, 7])
+        everything = {"planned": [], "queue": [{"subject": "PH-1", "stage": "merged"},
+                                               {"subject": "PH-2", "stage": "checking"}]}
+        self.assertEqual(ps.record_facts(everything, [], None, live=True)["stops"], [1, 2])
+        # A stopped candidate handed again is one story.
+        again = {"planned": [{"subject": "PH-1", "stage": "building"}],
+                 "queue": [{"subject": "PH-1", "stage": "stopped"}, {"subject": "PH-1", "stage": "queued"}]}
+        self.assertEqual(ps.record_facts(again, [], None, live=True)["stops"], [0, 1])
+
+    def test_every_in_flight_stage_is_waiting(self) -> None:
+        for stage in ("queued", "syncing", "synced", "checking", "checked", "merging"):
+            with self.subTest(stage=stage):
+                found = ps.record_facts({"queue": [{"subject": "PH-1", "stage": stage}]}, [], None, live=True)
+                self.assertTrue(found["queued"])
 
     def test_needs_you_from_a_stopped_supervisor_lists_nothing(self) -> None:
         # Its last list stands written, but nobody is keeping it: no item is read from it.
@@ -187,9 +207,20 @@ class ProgramStateTests(unittest.TestCase):
                          {"state": "Underway", "headline": "Line 2 is running: 1 of 3 stops.", "note": None})
 
     def test_underway_names_the_line_furthest_along(self) -> None:
+        # By share of stops done: line 3 has done more, line 2 is further along.
         said = self.program(line(1, found=facts(stops=(2, 8))), line(2, found=facts(stops=(3, 4))),
-                            line(3, found=facts(stops=(3, 9))))
+                            line(3, found=facts(stops=(4, 9))))
         self.assertEqual(said["headline"], "Line 2 is running: 3 of 4 stops.")
+
+    def test_needs_you_names_the_first_line_asking_and_its_first_item(self) -> None:
+        said = self.program(line(1, "Ready"), line(2, found=facts(needs=["First thing.", "Second thing."])),
+                            line(3, found=facts(needs=["Third line's thing."])))
+        self.assertEqual(said["headline"], "Line 2 needs you: First thing.")
+
+    def test_releasing_counts_lines_on_main_among_the_closed(self) -> None:
+        said = self.program(line(1, found=facts(live=False, closed=True), release=ON_MAIN),
+                            line(2, found=facts(live=False, closed=True)))
+        self.assertEqual(said, {"state": "Releasing", "headline": "2 lines closed; 0 in QA.", "note": None})
 
     def test_out_of_date_adds_a_note_and_never_takes_the_headline(self) -> None:
         said = self.program(line(1, found=facts(stops=(1, 2), heard=ago(minutes=61))), line(2, "Proposed"))
@@ -247,7 +278,9 @@ class StackingTests(unittest.TestCase):
     def test_cut_from_names_a_line_by_its_integration_or_ship_branch(self) -> None:
         drawn, warnings = self.stack([
             member(1, "PH-1"), member(2, "PH-12", cut="ship/PH-1"), member(3, "PH-3", cut="integration-PH-12"),
-            member(4, "PH-4", cut="ship/PH-12-main"), member(5, "PH-5"), member(6, "PH-6", cut="main")])
+            member(4, "PH-4", cut="ship/PH-12-main"), member(5, "PH-5", depends=(1, 4)),
+            member(6, "PH-6", cut="main", depends=(1,))])
+        # An empty Cut from, or one naming the default branch, is not stacked, whatever Depends on says.
         self.assertEqual(drawn, {1: {"from": None, "dashed": False}, 2: {"from": 1, "dashed": False},
                                  3: {"from": 2, "dashed": False}, 4: {"from": 2, "dashed": False},
                                  5: {"from": None, "dashed": False}, 6: {"from": None, "dashed": False}})
@@ -303,10 +336,12 @@ class StackingTests(unittest.TestCase):
         drawn, warnings = self.stack([
             member(1, "PH-1"), member(2, "PH-2", integration=None, cut="integration-PH-1"),
             member(3, "PH-3", integration=None, depends=(1, 2)), member(4, None, integration=None, state="Proposed"),
-            member(5, "PH-5", integration=None)], lambda cut, branch: asked.append(cut) or True)
+            member(5, "PH-5", integration=None), member(6, "PH-6", integration=None, cut="main", depends=(1,))],
+            lambda cut, branch: asked.append(cut) or True)
+        # Row 6 names the default branch: drawn from it, not off its dependency.
         self.assertEqual(drawn, {1: {"from": None, "dashed": False}, 2: {"from": 1, "dashed": True},
                                  3: {"from": 2, "dashed": True}, 4: {"from": None, "dashed": True},
-                                 5: {"from": None, "dashed": True}})
+                                 5: {"from": None, "dashed": True}, 6: {"from": None, "dashed": True}})
         self.assertEqual((warnings, asked), ([], []))
 
 
@@ -349,6 +384,9 @@ class AdminChainTests(unittest.TestCase):
             commit(f"{key} work")
         git(work, "checkout", "-q", "-b", "integration-SHFT-9000", "main")
         commit("cut from main")
+        git(work, "checkout", "-q", "--orphan", "integration-SHFT-9999")
+        commit("no shared history")
+        git(work, "checkout", "-q", "main")
         git(work, "push", "-q", "origin", "--all")
         cls.check = staticmethod(ps.git_check(work, "origin", "main"))
 
@@ -385,6 +423,7 @@ class AdminChainTests(unittest.TestCase):
         # 9000 was cut from main: the 7750 branch it names shares only main's history with it.
         self.assertFalse(self.check("integration-SHFT-7750", "integration-SHFT-9000"))
         self.assertIsNone(self.check("integration-SHFT-1", "integration-SHFT-7807"))
+        self.assertIs(self.check("integration-SHFT-7750", "integration-SHFT-9999"), False)
         drawn, warnings = ps.stacking([*self.chain(), member(5, "SHFT-9000", cut="integration-SHFT-7750")],
                                       default="main", check=self.check)
         self.assertEqual(drawn[5]["from"], 3)
