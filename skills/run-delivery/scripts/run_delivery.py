@@ -7487,6 +7487,42 @@ def program_found(c, root: Path, key: str, plan: str | None) -> dict:
     return {"source": "plan"}
 
 
+def program_facts(model, found: dict) -> dict | None:
+    """What a member's record or archived copy holds, as the state sheet reads it: its state.json, its journal and its
+    "Needs you" list. None when its state.json can't be read."""
+    folder = Path(found["path"])
+    try:
+        state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    journal = []
+    with contextlib.suppress(OSError):
+        for text in (folder / "journal.jsonl").read_text(encoding="utf-8").splitlines():
+            with contextlib.suppress(ValueError):
+                journal.append(json.loads(text))
+    try:
+        needs = json.loads((folder / NEEDS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        needs = None
+    return model.program_state.record_facts(state, journal, needs, live=found["source"] == "record")
+
+
+def program_default(c) -> str:
+    """The program's default branch: the remote's HEAD, else the binding's base, else main."""
+    shown = run(["git", "symbolic-ref", "--quiet", "--short", f"refs/remotes/{c.remote}/HEAD"], cwd=c.root,
+                check=False)
+    named = shown.stdout.strip().removeprefix(f"{c.remote}/") if shown.returncode == 0 else ""
+    return named or c.binding_base or "main"
+
+
+def program_branch(c, key: str) -> str | None:
+    """A member's integration branch when its record names none: `integration-<KEY>`, once the remote has it."""
+    name = f"integration-{key}"
+    found = run(["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/{c.remote}/{name}"], cwd=c.root,
+                check=False)
+    return name if found.returncode == 0 else None
+
+
 def program_read(root: Path, path: str) -> str | None:
     """A file's text from the working tree, None when it is absent or not a file there."""
     try:
@@ -7509,10 +7545,18 @@ def build_program_view(c, plan: str) -> tuple[dict, Path, bool]:
         relative = path.relative_to(root).as_posix()
         if relative != plan and (other := program_read(root, relative)) is not None and model.is_program(other):
             others[relative] = other
+    if not OFFLINE:  # stacking is checked against the remote's branches as they are now
+        with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+            run(["git", "fetch", "-q", c.remote], cwd=root, check=False, timeout=120)
+    default = program_default(c)
     try:
         doc = model.build(plan, text, others=others, updated=now(),
                           find=lambda key, member: program_found(c, root, key, member),
-                          read=lambda path: program_read(root, path))
+                          read=lambda path: program_read(root, path),
+                          facts=lambda key, found: program_facts(model, found), releases={},
+                          now=datetime.datetime.now(datetime.timezone.utc), default=default,
+                          check=model.program_state.git_check(root, c.remote, default),
+                          branch=lambda key: program_branch(c, key))
     except model.ProgramError as error:
         raise Stop(f"{plan}: {error}")
     target = c.main / c.work / PROGRAM_FOLDER / doc["program"]["folder"] / PROGRAM_FILE
@@ -7547,6 +7591,9 @@ def program_view_command(args) -> None:
     lines = len(doc["lines"])
     print(f"program-view: {doc['program']['name']}: {lines} line{'' if lines == 1 else 's'}, {members} "
           f"member{'' if members == 1 else 's'}; {'wrote' if wrote else 'unchanged'} {target}")
+    print(f"program-view: {doc['program']['state']}: {doc['program']['headline']}")
+    if doc["program"]["note"]:
+        print(f"program-view: {doc['program']['note']}")
     for warning in doc["warnings"]:
         print(f"program-view: warning: {warning}")
 
