@@ -1,0 +1,269 @@
+"""The program model, delivery-views' program.py: a program plan's Epics table, membership, and the hub's document.
+
+The model is pure: what a repository holds (records, archives, previews, review records) reaches it through `find` and
+`read`, so each case here hands it exactly the repository it describes. `run-delivery program-view`, which finds those
+in a real repository, is tested end to end in tests/test_run_delivery_plan_preview.py.
+"""
+
+from __future__ import annotations
+
+import copy
+import importlib.util
+import json
+import sys
+import unittest
+from pathlib import Path
+
+import agent_skills
+
+
+PRODUCT_ROOT = Path(agent_skills.__file__).resolve().parents[1]
+MODEL = PRODUCT_ROOT / "skills/delivery-views/scripts/program.py"
+SCHEMA = PRODUCT_ROOT / "skills/delivery-views/references/program.schema.json"
+
+_spec = importlib.util.spec_from_file_location("program_model_under_test", MODEL)
+program = importlib.util.module_from_spec(_spec)
+sys.modules["program_model_under_test"] = program
+_spec.loader.exec_module(program)
+
+AT = "2026-12-03T12:00:00Z"
+FOLDER = "docs/plans/data-layer"
+PLAN = f"{FOLDER}/plan.md"
+ALIGNED = json.dumps({"schemaVersion": "plan-review-evidence/1", "outcome": "unanimous-alignment"})
+OPEN = json.dumps({"schemaVersion": "plan-review-evidence/1", "outcome": "ended-without-alignment"})
+SECRET = "SENTINEL-not-to-be-echoed"
+
+# Built like the admin data layer's program plan: HTML lists in a Scope cell, no Cut from column.
+ADMIN = """---
+reviewSlug: data-layer
+---
+
+# Data layer: one way to load server data
+
+## Epics
+
+Each epic runs as its own delivery.
+
+| # | Epic | Scope | Depends on |
+| --- | --- | --- | --- |
+| 1 | [PH-1](PH-1-lists.md): Lists show skeleton rows | <ul><li>The list contract</li><li>Lookups un-gated</li></ul> | none |
+| 2 | [PH-2](PH-2-rest.md): Remaining lists onto the cache | State loads and holidays | 1 |
+| 3 | [PH-3](PH-3-infinite.md): Infinite lists | The `infiniteQuery$` adapter | 1 |
+| 4 | Detail and form reads | Single-record pages | 1, 3 |
+
+**Plan change.** Text after the table.
+
+## Design
+"""
+
+STACKED = """# Stacked program
+
+## Epics
+
+| # | Epic | Scope | Depends on | Cut from |
+| --- | --- | --- | --- | --- |
+| 1 | [PH-1](PH-1-lists.md): One | a | none | |
+| 2 | [PH-2](PH-2-rest.md): Two | b | 1 | `ship/PH-1-main` |
+| 3 | [PH-3](PH-3-infinite.md): Three | c | 2 | integration-PH-2 |
+"""
+
+
+def table(*rows: str, header: str = "| # | Epic | Scope | Depends on |") -> str:
+    return "# A program\n\n## Epics\n\n" + header + "\n| --- | --- | --- | --- |\n" + "\n".join(rows) + "\n"
+
+
+class Repository:
+    """The files of one working tree and where each key's delivery is, as `find` and `read` see them."""
+
+    def __init__(self, files: dict[str, str] | None = None, found: dict[str, dict] | None = None):
+        self.files = dict(files or {})
+        self.found = dict(found or {})
+        self.asked: list[tuple[str, str | None]] = []
+
+    def read(self, path: str) -> str | None:
+        return self.files.get(path)
+
+    def find(self, key: str, plan: str | None) -> dict:
+        self.asked.append((key, plan))
+        return self.found.get(key, {"source": "plan" if plan else "none"})
+
+    def build(self, text: str = ADMIN, plan: str = PLAN, others: dict[str, str] | None = None) -> dict:
+        return program.build(plan, text, others=others or {}, updated=AT, find=self.find, read=self.read)
+
+
+def by_row(doc: dict) -> dict[int, dict]:
+    return {line["row"]: line for line in doc["lines"]}
+
+
+class EpicsTableTests(unittest.TestCase):
+    def test_the_admin_shaped_table_reads_each_row(self) -> None:
+        rows = program.program_rows(PLAN, ADMIN)
+        self.assertEqual(rows, [
+            {"row": 1, "key": "PH-1", "title": "Lists show skeleton rows", "link": "PH-1-lists.md",
+             "plan": f"{FOLDER}/PH-1-lists.md", "scope": "The list contract; Lookups un-gated", "dependsOn": [],
+             "cutFrom": None},
+            {"row": 2, "key": "PH-2", "title": "Remaining lists onto the cache", "link": "PH-2-rest.md",
+             "plan": f"{FOLDER}/PH-2-rest.md", "scope": "State loads and holidays", "dependsOn": [1], "cutFrom": None},
+            {"row": 3, "key": "PH-3", "title": "Infinite lists", "link": "PH-3-infinite.md",
+             "plan": f"{FOLDER}/PH-3-infinite.md", "scope": "The `infiniteQuery$` adapter", "dependsOn": [1],
+             "cutFrom": None},
+            {"row": 4, "key": None, "title": "Detail and form reads", "link": None, "plan": None,
+             "scope": "Single-record pages", "dependsOn": [1, 3], "cutFrom": None}])
+        self.assertTrue(program.is_program(ADMIN))
+        self.assertEqual(program.program_name(PLAN, ADMIN), "Data layer: one way to load server data")
+
+    def test_cut_from_names_a_branch_and_an_empty_one_is_the_default_branch(self) -> None:
+        rows = program.program_rows(PLAN, STACKED)
+        self.assertEqual([row["cutFrom"] for row in rows], [None, "ship/PH-1-main", "integration-PH-2"])
+
+    def test_a_plan_without_an_epics_table_is_no_program(self) -> None:
+        for text in ("# A plan\n\n## Goal\n\nThings.\n", "# A plan\n\n## Epics\n\nNo table yet.\n"):
+            self.assertFalse(program.is_program(text))
+            with self.assertRaisesRegex(program.ProgramError, "no Epics table"):
+                Repository().build(text)
+
+    def test_a_table_it_cannot_read_is_refused_by_row_and_column(self) -> None:
+        cases = {
+            table("| 1 | PH-1 |", header="| # | Epic | Scope |"): "no Depends on column",
+            table("| one | [PH-1](PH-1-lists.md): A | s | none |"): "row 1: # must be a positive whole number",
+            table("| 1 | [PH-1](PH-1-lists.md): A | s | none |", "| 1 | B | s | none |"): "row 1 appears twice",
+            table(f"| 1 | [PH-1](PH-1-lists.md): A | s | {SECRET} |"): "row 1: Depends on must be row numbers",
+            table("| 1 | [PH-1](PH-1-lists.md): A | s | 7 |"): "row 1: Depends on names row 7",
+        }
+        for text, said in cases.items():
+            with self.subTest(said=said), self.assertRaises(program.ProgramError) as caught:
+                program.program_rows(PLAN, text)
+            self.assertIn(said, str(caught.exception))
+            self.assertNotIn(SECRET, str(caught.exception))
+
+
+class MembershipTests(unittest.TestCase):
+    def test_a_plan_in_the_folder_the_table_does_not_name_is_no_member(self) -> None:
+        repo = Repository({f"{FOLDER}/PH-9-stray.md": "# A stray plan\n", f"{FOLDER}/PH-1-lists.md": "# One\n"})
+        doc = repo.build()
+        self.assertNotIn("PH-9", [line["key"] for line in doc["lines"]])
+        self.assertNotIn("PH-9", [key for key, _ in repo.asked])
+        self.assertIsNone(program.program_of(f"{FOLDER}/PH-9-stray.md", "PH-9", {PLAN: ADMIN}))
+        self.assertEqual(program.program_of(f"{FOLDER}/PH-1-lists.md", "PH-1", {PLAN: ADMIN}), PLAN)
+
+    def test_a_key_whose_plan_sits_outside_the_folder_is_no_member(self) -> None:
+        text = table("| 1 | [PH-1](PH-1-lists.md): In | s | none |",
+                     "| 2 | [PH-5](../elsewhere/PH-5.md): Outside | s | none |",
+                     "| 3 | [PH-6](sub/PH-6.md): Below | s | none |",
+                     "| 4 | [PH-7](https://example.com/PH-7.md): A link | s | none |")
+        repo = Repository({"docs/plans/elsewhere/PH-5.md": "# Five\n", f"{FOLDER}/sub/PH-6.md": "# Six\n"})
+        doc = repo.build(text)
+        self.assertEqual([line["key"] for line in doc["lines"]], ["PH-1"])
+        self.assertEqual([key for key, _ in repo.asked], ["PH-1"])
+        self.assertEqual(doc["warnings"], [
+            f"row 2 names PH-5 with a plan outside {FOLDER}/, so it is no member of this program",
+            f"row 3 names PH-6 with a plan outside {FOLDER}/, so it is no member of this program",
+            f"row 4 names PH-7 with a plan outside {FOLDER}/, so it is no member of this program"])
+        self.assertIsNone(program.program_of("docs/plans/elsewhere/PH-5.md", "PH-5", {PLAN: text}))
+
+    def test_a_title_only_row_is_proposed_and_an_aligned_plan_with_nothing_delivered_is_ready(self) -> None:
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-1-lists.review.json": ALIGNED,
+                           f"{FOLDER}/PH-2-rest.md": "# Two\n", f"{FOLDER}/PH-2-rest.review.json": OPEN,
+                           f"{FOLDER}/PH-3-infinite.review.json": ALIGNED})
+        lines = by_row(repo.build())
+        self.assertEqual(lines[4], {"row": 4, "key": None, "title": "Detail and form reads", "plan": None,
+                                    "scope": "Single-record pages", "dependsOn": [1, 3], "cutFrom": None,
+                                    "member": False, "found": {"source": "none"}, "state": "Proposed"})
+        self.assertEqual((lines[1]["state"], lines[1]["found"], lines[1]["reviewAligned"]),
+                         ("Ready", {"source": "plan"}, True))
+        # A review record that ended without alignment leaves it Planning.
+        self.assertEqual((lines[2]["state"], lines[2]["reviewAligned"]), ("Planning", False))
+        # The plan file is absent from the tree: Proposed, whatever review record is left beside where it would be.
+        self.assertEqual((lines[3]["state"], lines[3]["found"], lines[3]["planFile"], lines[3]["reviewAligned"]),
+                         ("Proposed", {"source": "none"}, False, False))
+        self.assertIn(("PH-3", None), repo.asked)
+
+    def test_a_record_or_archive_decides_the_state_and_a_preview_does_not(self) -> None:
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n",
+                           f"{FOLDER}/PH-2-rest.review.json": ALIGNED, f"{FOLDER}/PH-3-infinite.md": "# Three\n"},
+                          {"PH-1": {"source": "record", "path": "/r/PH-1/state"},
+                           "PH-2": {"source": "preview", "path": "/w/plan-preview/two"},
+                           "PH-3": {"source": "archive", "path": "/a/PH-3/latest/state"}})
+        lines = by_row(repo.build())
+        self.assertEqual(lines[1]["found"], {"source": "record", "path": "/r/PH-1/state"})
+        self.assertNotIn("state", lines[1])
+        self.assertEqual((lines[2]["found"]["source"], lines[2]["state"]), ("preview", "Ready"))
+        self.assertEqual(lines[3]["found"], {"source": "archive", "path": "/a/PH-3/latest/state"})
+        self.assertNotIn("state", lines[3])
+        # A record found for a key whose plan file is gone still decides it.
+        repo.files.pop(f"{FOLDER}/PH-1-lists.md")
+        self.assertEqual(by_row(repo.build())[1]["found"]["source"], "record")
+
+    def test_a_delivery_named_by_two_program_plans_belongs_to_neither(self) -> None:
+        second = f"{FOLDER}/plan-next.md"
+        text = table("| 1 | [PH-3](PH-3-infinite.md): Three again | s | none |",
+                     "| 2 | [PH-8](PH-8.md): Eight | s | none |")
+        for mine, theirs, other in ((PLAN, ADMIN, text), (second, text, ADMIN)):
+            with self.subTest(plan=mine), self.assertRaises(program.ProgramError) as caught:
+                Repository().build(theirs, plan=mine, others={(second if mine == PLAN else PLAN): other})
+            said = str(caught.exception)
+            self.assertIn(PLAN, said)
+            self.assertIn(second, said)
+            self.assertIn("PH-3", said)
+        plans = {PLAN: ADMIN, second: text}
+        self.assertIsNone(program.program_of(f"{FOLDER}/PH-3-infinite.md", "PH-3", plans))
+        self.assertEqual(program.program_of(f"{FOLDER}/PH-1-lists.md", "PH-1", plans), PLAN)
+        self.assertEqual(program.program_of(f"{FOLDER}/PH-8.md", "PH-8", plans), second)
+        # A plan beside it that names the key with a plan elsewhere doesn't claim it.
+        elsewhere = table("| 1 | [PH-3](../other/PH-3-infinite.md): Three | s | none |")
+        self.assertEqual(Repository().build(others={second: elsewhere})["program"]["plan"], PLAN)
+
+    def test_the_document_is_what_the_contract_and_the_schema_name(self) -> None:
+        doc = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}).build(STACKED)
+        self.assertEqual(program.validate(copy.deepcopy(doc)), doc)
+        self.assertEqual(doc["program"], {"name": "Stacked program", "plan": PLAN, "folder": "data-layer"})
+        schema = json.loads(SCHEMA.read_text())
+        self.assertEqual(schema["properties"]["schemaVersion"]["const"], program.SCHEMA_VERSION)
+        line = schema["properties"]["lines"]["items"]
+        self.assertEqual(set(line["required"]) | set(line["properties"]),
+                         {key for entry in doc["lines"] for key in entry})
+        self.assertEqual(line["properties"]["found"]["properties"]["source"]["enum"], list(program.SOURCES))
+        self.assertEqual(line["properties"]["state"]["enum"], list(program.PLAN_STATES))
+
+
+class ContractTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.doc = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n"},
+                              {"PH-2": {"source": "record", "path": "/r/PH-2/state"}}).build()
+
+    def refused(self, change, said: str) -> None:
+        doc = copy.deepcopy(self.doc)
+        change(doc)
+        with self.assertRaises(program.ProgramError) as caught:
+            program.validate(doc)
+        self.assertIn(said, str(caught.exception))
+        self.assertNotIn(SECRET, str(caught.exception))
+
+    def test_it_refuses_what_the_hub_cannot_trust_without_echoing_a_value(self) -> None:
+        def line(n):
+            return lambda doc: doc["lines"][n - 1]
+        cases = [
+            (lambda d: d.update(schemaVersion=SECRET), "$.schemaVersion"),
+            (lambda d: d.update(updated=SECRET), "$.updated"),
+            (lambda d: d["program"].update(extra=SECRET), "$.program: has unknown member extra"),
+            (lambda d: line(2)(d).update(row=1), "$.lines[1].row"),
+            (lambda d: line(2)(d).update(key="PH-1"), "$.lines[1].key"),
+            (lambda d: line(1)(d).update(key=SECRET), "$.lines[0].key"),
+            (lambda d: line(1)(d).update(plan="docs/plans/other/PH-1.md"), "$.lines[0].plan"),
+            (lambda d: line(1)(d).update(found={"source": SECRET}), "$.lines[0].found.source"),
+            (lambda d: line(1)(d).update(state="Running"), "$.lines[0].state"),
+            (lambda d: line(1)(d).update(state="Proposed"), "$.lines[0].state: must follow"),
+            (lambda d: line(2)(d).update(state="Ready"), "$.lines[1].state: is set exactly"),
+            (lambda d: line(1)(d).pop("state"), "$.lines[0].state: is set exactly"),
+            (lambda d: line(4)(d).update(member=True), "$.lines[3]: a row without a key"),
+            (lambda d: line(1)(d).update(dependsOn=[9]), "$.lines[0].dependsOn"),
+            (lambda d: line(3)(d).update(found={"source": "preview", "path": "/p"}), "$.lines[2].found"),
+            (lambda d: d["warnings"].append(""), "$.warnings[0]"),
+        ]
+        for change, said in cases:
+            with self.subTest(said=said):
+                self.refused(change, said)
+
+
+if __name__ == "__main__":
+    unittest.main()

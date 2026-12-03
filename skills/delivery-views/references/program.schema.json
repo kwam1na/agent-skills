@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-skills.dev/schemas/delivery-program/1",
+  "title": "delivery-program/1",
+  "description": "The program hub's document, which `run-delivery program-view --plan <path>` builds from a program plan's Epics table: the program's name and plan, and one line per row that makes a member or has no key yet, with where its delivery was found (its live record, its run-delivery archive, its plan preview, its plan file alone, or nothing). At most 1 MiB. The validator in program.py also checks what a schema can't: row numbers and keys unique among lines, every Depends on naming a line's row, a member's plan in the program plan's folder, a keyless line that is a Proposed non-member with no plan, and a state set exactly when no record or archive decides it, following from the plan file and its review record.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "updated",
+    "program",
+    "lines",
+    "warnings"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "delivery-program/1"
+    },
+    "updated": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$"
+    },
+    "program": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "plan",
+        "folder"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "plan": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "folder": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "lines": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "row",
+          "key",
+          "title",
+          "plan",
+          "scope",
+          "dependsOn",
+          "cutFrom",
+          "member",
+          "found"
+        ],
+        "properties": {
+          "row": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Z][A-Z0-9]*-[0-9]+$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600
+          },
+          "plan": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 600
+          },
+          "scope": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "dependsOn": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "cutFrom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "member": {
+            "type": "boolean"
+          },
+          "found": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source"
+            ],
+            "properties": {
+              "source": {
+                "enum": [
+                  "record",
+                  "archive",
+                  "preview",
+                  "plan",
+                  "none"
+                ]
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            }
+          },
+          "planFile": {
+            "type": "boolean"
+          },
+          "reviewAligned": {
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "Proposed",
+              "Planning",
+              "Ready"
+            ]
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2000
+      }
+    }
+  }
+}
