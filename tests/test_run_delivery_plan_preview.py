@@ -614,6 +614,9 @@ FAKE_SNAPSHOT = """import json, os, pathlib, sys
 tmp = pathlib.Path(os.environ["TMPDIR"]).parent
 with (tmp / "forge-asked.jsonl").open("a") as asked:
     asked.write(json.dumps(sys.argv[1:]) + "\\n")
+# The program's document as the snapshot reads it, to prove what program-view wrote before running it.
+program = sys.argv[sys.argv.index("--program") + 1]
+(tmp / "forge-program-seen.json").write_text(pathlib.Path(program).read_text())
 answer = tmp / "forge-answer.json"
 if not answer.exists():
     sys.stderr.write("snapshot: the forge answered 503\\n")
@@ -848,12 +851,16 @@ class ProgramViewTests(unittest.TestCase):
         (folder / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": True}]}))
         (folder / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": "2026-12-01T00:00:00Z"}))
 
-    def answer(self, ships: list[dict] | None) -> None:
-        """What the forge answers from now on, for this case only; None fails the snapshot."""
-        before = self.answer_file.read_text()
-        self.addCleanup(self.answer_file.write_text, before)
-        if ships is None:
-            self.answer_file.unlink()
+    def answer(self, ships: list[dict] | None, raw: str | None = None) -> None:
+        """What the forge answers from now on, for this case only; None fails the snapshot, and `raw` is answered as
+        it is."""
+        before = self.answer_file.read_text() if self.answer_file.exists() else None
+        self.addCleanup(lambda: self.answer_file.write_text(before) if before is not None
+                        else self.answer_file.unlink(missing_ok=True))
+        if raw is not None:
+            self.answer_file.write_text(raw)
+        elif ships is None:
+            self.answer_file.unlink(missing_ok=True)
         else:
             self.answer_file.write_text(json.dumps({"schemaVersion": "work-snapshot/1", "items": [],
                                                          "ships": ships, "defaultBranch": "main"}))
@@ -897,6 +904,9 @@ class ProgramViewTests(unittest.TestCase):
         own = self.fx.call("program_forge_command", ["sh", "tools/snapshot.sh", "--kind", "github"], "/p", "/gen",
                            cwd=self.fx.main)
         self.assertEqual(own, ["sh", "tools/snapshot.sh", "--kind", "github", "--program", "/p"])
+        bare = self.fx.call("program_forge_command", ["python3", "skills/delivery-views/scripts/snapshot.py"], "/p",
+                            "/gen", cwd=self.fx.main)
+        self.assertEqual(bare, ["python3", "/gen/skills/delivery-views/scripts/snapshot.py", "--program", "/p"])
 
     def test_a_snapshot_that_fails_keeps_the_last_one_and_the_program_still_builds(self) -> None:
         self.closed(self.archives["PH-10"])
@@ -910,6 +920,24 @@ class ProgramViewTests(unittest.TestCase):
         self.assertEqual(self.forge().read_text(), kept)
         lines = {line["row"]: line for line in self.document()["lines"]}
         self.assertEqual(lines[9]["state"], "In QA")  # read from the kept snapshot
+        # An answer that is no JSON object is kept out the same way.
+        self.answer(None, raw="[]\n")
+        out = self.program_view()
+        self.assertEqual(out.count("program-view: warning: the program's forge snapshot answered with something "
+                                   "other than a JSON object; kept the last forge.json\n"), 1, out)
+        self.assertEqual(self.forge().read_text(), kept)
+
+    def test_the_first_build_reads_the_last_snapshot_so_the_program_never_loses_its_releases(self) -> None:
+        self.closed(self.archives["PH-10"])
+        self.answer([ship("PH-10", "merged", "dev-alt-8")])
+        self.program_view()
+        out = self.program_view()
+        # The document the snapshot read already carried PH-10's release, from the last forge.json, and nothing was
+        # rewritten on this second run.
+        seen = json.loads((self.fx.tmp / "forge-program-seen.json").read_text())
+        self.assertEqual({line["row"]: line["release"] for line in seen["lines"]}[9],
+                         {"state": "In QA", "branch": "dev-alt-8"})
+        self.assertIn("; unchanged ", out)
 
     def test_a_forge_snapshot_that_is_neither_github_nor_bitbucket_is_not_run(self) -> None:
         self.closed(self.archives["PH-10"])
@@ -917,6 +945,19 @@ class ProgramViewTests(unittest.TestCase):
         binding = self.fx.main / ".agents/orchestration.json"
         before = binding.read_text()
         self.addCleanup(binding.write_text, before)
+        binding.write_text(json.dumps(program_binding("github")) + "\n")
+        asked = self.asked.read_text() if self.asked.exists() else ""
+        self.program_view()
+        self.assertEqual(json.loads(self.asked.read_text()[len(asked):].splitlines()[0])[:2], ["--kind", "github"])
+        self.assertEqual({line["row"]: line["state"] for line in self.document()["lines"]}[9], "In QA")
+        # A binding that names delivery-views' snapshot.py by the installed generation's path runs this generation's
+        # own: the real snapshot, which here has no token to read the forge with.
+        real = program_binding("github")
+        real["state"]["forgeSnapshot"]["argv"][2] = ".agent-skills/current/skills/delivery-views/scripts/snapshot.py"
+        real["state"]["forgeSnapshot"]["argv"][5:9] = ["--owner", "o", "--repo", "r"]
+        binding.write_text(json.dumps(real) + "\n")
+        out = self.program_view()
+        self.assertIn("program-view: warning: the program's forge snapshot failed (1): snapshot: ", out)
         for kind in ("jira", None):
             with self.subTest(kind=kind):
                 binding.write_text(json.dumps(program_binding(kind) if kind else {"state": {}}) + "\n")
