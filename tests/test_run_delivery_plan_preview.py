@@ -657,6 +657,21 @@ class ProgramViewTests(unittest.TestCase):
         for folder in cls.previews.values():
             folder.mkdir(parents=True)
             (folder / "preview.json").write_text("{}\n")
+        # What the state sheet reads: PH-1 running and heard from just now, 1 of 2 stories landed; PH-2 closed with
+        # every finish line met; PH-8 running with something for the operator. PH-7's and PH-10's empty records were
+        # never heard from, so they are out of date.
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        (cls.record / "state.json").write_text(json.dumps({
+            "planned": [{"subject": "PH-11", "stage": "settled"}, {"subject": "PH-12", "stage": "building"}]}))
+        for folder in (cls.record, cls.records["PH-8"]):
+            (folder / "journal.jsonl").write_text(json.dumps({"kind": "lane.assigned", "at": stamp}) + "\n")
+            (folder / "needs-you.json").write_text(json.dumps({"spec": "delivery-needs-you/1", "running": True,
+                                                               "at": stamp, "items": []}))
+        (cls.records["PH-8"] / "needs-you.json").write_text(json.dumps({
+            "spec": "delivery-needs-you/1", "running": True, "at": stamp,
+            "items": [{"text": "Accept PH-8's hand-off."}]}))
+        (cls.archives["PH-2"] / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": True}]}))
+        (cls.archives["PH-2"] / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": stamp}))
         scripts = str(fx.release / "skills/delivery-views/scripts")
         sys.path.insert(0, scripts)
         cls.addClassCleanup(sys.path.remove, scripts)
@@ -680,7 +695,11 @@ class ProgramViewTests(unittest.TestCase):
         self.assertIn(str(target), out)
         self.assertIn("program-view: warning: row 6 names PH-6 with a plan outside docs/plans/hub/, so it is no "
                       "member of this program", out)
-        self.assertEqual(doc["program"], {"name": "A hub of epics", "plan": self.PLAN, "folder": "hub"})
+        self.assertEqual(doc["program"], {
+            "name": "A hub of epics", "plan": self.PLAN, "folder": "hub", "default": "main", "state": "Needs you",
+            "headline": "Line 8 needs you: Accept PH-8's hand-off.",
+            "note": "Lines 7 and 9 are out of date: nothing new from them for over an hour."})
+        self.assertIn("program-view: Needs you: Line 8 needs you: Accept PH-8's hand-off.\n", out)
         lines = {line["row"]: line for line in doc["lines"]}
         self.assertEqual(sorted(lines), [1, 2, 3, 4, 5, 7, 8, 9])
         self.assertNotIn("PH-9", [line["key"] for line in doc["lines"]])
@@ -701,6 +720,14 @@ class ProgramViewTests(unittest.TestCase):
         self.assertEqual((lines[5]["key"], lines[5]["member"], lines[5]["state"]), (None, False, "Proposed"))
         self.assertEqual([lines[n]["cutFrom"] for n in (1, 2, 3)], [None, "ship/PH-1-main", "integration-PH-2"])
         self.assertEqual(lines[1]["scope"], "one; two")
+        # The state sheet, read from each record or archive, and stacking from Cut from and Depends on.
+        self.assertEqual({n: (lines[n]["state"], lines[n]["flags"], lines[n]["stops"]) for n in lines}, {
+            1: ("Running", [], [1, 2]), 2: ("Closed", [], [0, 0]), 3: ("Planning", [], None),
+            4: ("Ready", [], None), 5: ("Proposed", [], None), 7: ("Running", ["Out of date"], [0, 0]),
+            8: ("Running", ["Needs you"], [0, 0]), 9: ("Running", ["Out of date"], [0, 0])})
+        self.assertEqual({n: (lines[n]["from"], lines[n]["dashed"]) for n in lines}, {
+            1: (None, True), 2: (1, True), 3: (2, True), 4: (1, True), 5: (4, True), 7: (1, True), 8: (1, True),
+            9: (1, True)})
         # Built again with nothing changed, the document is left as it was.
         self.assertIn("; unchanged ", self.program_view())
         self.assertEqual(self.document(), doc)

@@ -21,8 +21,13 @@ import json
 import posixpath
 import re
 import sys
+import datetime
 from collections.abc import Callable, Iterable
 from pathlib import Path
+
+if str(Path(__file__).resolve().parent) not in sys.path:  # program_state.py sits beside this file
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import program_state  # noqa: E402
 
 
 SCHEMA_VERSION = "delivery-program/1"
@@ -37,8 +42,9 @@ LINKED = re.compile(r"^\[(?P<key>[A-Z][A-Z0-9]*-[0-9]+)\]\((?P<link>[^()\s]+)\)\
 TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$")
 # Where a member's delivery is found, first match wins, then what is left when none is.
 SOURCES = ("record", "archive", "preview", "plan", "none")
-# The states this story decides: a member with a record or an archive takes its state from what that holds.
+# The states a member with no record or archive is in; one with either takes its state from what that holds.
 PLAN_STATES = ("Proposed", "Planning", "Ready")
+DELIVERED_STATES = ("Running", "On main", "In QA", "Ended", "Closed")
 ALIGNED = "unanimous-alignment"
 COLUMNS = {"#": "row", "epic": "epic", "scope": "scope", "depends on": "dependsOn", "cut from": "cutFrom"}
 REQUIRED_COLUMNS = ("row", "epic", "scope", "dependsOn")
@@ -278,7 +284,10 @@ def plan_state(planned: bool, ready: bool) -> str:
 
 
 def build(plan: str, text: str, *, others: dict[str, str], updated: str,
-          find: Callable[[str, str | None], dict], read: Callable[[str], str | None]) -> dict:
+          find: Callable[[str, str | None], dict], read: Callable[[str], str | None],
+          facts: Callable[[str, dict], dict | None], releases: dict[str, dict] | None = None,
+          now: datetime.datetime, default: str, check: Callable[[str, str], bool | None],
+          branch: Callable[[str], str | None] = lambda key: None) -> dict:
     """The hub's document from the program plan at `plan` (repository-relative) and its `text`.
 
     `others` holds the folder's other plans (path to text), to refuse a delivery two programs name. `find(key, plan)`
@@ -287,7 +296,12 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
     file's text from the working tree that holds the program plan, or None when it is absent there.
 
     Lines are the table's rows that make members and the title-only rows; a keyed row whose plan sits outside the
-    folder is no member and is named in `warnings` instead."""
+    folder is no member and is named in `warnings` instead.
+
+    Then the state sheet (program_state.py): `facts(key, found)` reads a record or archive line's record
+    (program_state.record_facts); `releases` maps a key to its release from its ship pull requests; `now` is the
+    clock; `default` is the program's default branch; `check` answers stacking's git question; `branch(key)` names a
+    member's integration branch when its record names none (None while it has none)."""
     if not epics_rows(text):
         raise ProgramError(f"{plan} has no Epics table, so it is no program plan")
     rows = program_rows(plan, text)
@@ -328,13 +342,34 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
         if source == "plan" and planned is None:
             found = {"source": "none"}
         entry = {**line, "key": row["key"], "plan": row["plan"], "member": True, "found": found,
-                 "planFile": planned is not None, "reviewAligned": aligned(review)}
-        if found["source"] not in ("record", "archive"):
-            entry["state"] = plan_state(planned is not None, aligned(review))
+                 "planFile": planned is not None, "reviewAligned": aligned(review),
+                 "state": plan_state(planned is not None, aligned(review))}
         lines.append(entry)
+    sheet, members = [], []
+    for entry in lines:
+        delivered = entry["found"]["source"] in ("record", "archive")
+        held = facts(entry["key"], entry["found"]) if delivered else None
+        if delivered and held is None:  # a record that can't be read is still a delivery under way
+            held = program_state.record_facts({}, [], None, live=entry["found"]["source"] == "record")
+        release = (releases or {}).get(entry["key"]) if entry["key"] else None
+        read_line = program_state.line(entry["row"], entry["state"], held, release, now)
+        entry.update(state=read_line["state"], flags=read_line["flags"],
+                     stops=read_line["stops"] if delivered else None,
+                     release=({"state": release["state"], "branch": release.get("branch")}
+                              if read_line["state"] in ("On main", "In QA") else None))
+        sheet.append(read_line)
+        members.append({"row": entry["row"], "key": entry["key"], "cutFrom": entry["cutFrom"],
+                        "dependsOn": entry["dependsOn"], "state": entry["state"],
+                        "integration": ((held or {}).get("integration") or (branch(entry["key"]) if entry["key"]
+                                                                              else None))})
+    drawn, stacked = program_state.stacking(members, default=default, check=check)
+    for entry in lines:
+        entry.update(drawn[entry["row"]])
+    warnings.extend(stacked)
     doc = {"schemaVersion": SCHEMA_VERSION, "updated": updated,
            "program": {"name": program_name(plan, text), "plan": plan,
-                       "folder": posixpath.basename(posixpath.dirname(plan)) or "."},
+                       "folder": posixpath.basename(posixpath.dirname(plan)) or ".", "default": default,
+                       **program_state.program_state(sheet)},
            "lines": lines, "warnings": warnings[:MAX_WARNINGS]}
     validate(doc)
     return doc
@@ -368,17 +403,46 @@ def validate(value: object) -> dict:
     _need(doc["schemaVersion"] == SCHEMA_VERSION, "$.schemaVersion", f"must be {SCHEMA_VERSION}")
     _need(isinstance(doc["updated"], str) and bool(TIMESTAMP.match(doc["updated"])), "$.updated",
           "must be a UTC timestamp")
-    program = _keys(doc["program"], "$.program", ("name", "plan", "folder"))
+    program = _keys(doc["program"], "$.program", ("name", "plan", "folder", "default", "state", "headline", "note"))
     _text(program["name"], "$.program.name", 200)
     _text(program["plan"], "$.program.plan", 600)
     _text(program["folder"], "$.program.folder", 200)
+    _text(program["default"], "$.program.default", 255)
+    _need(program["state"] in program_state.PROGRAM_STATES, "$.program.state",
+          f"must be one of {', '.join(program_state.PROGRAM_STATES)}")
+    _text(program["headline"], "$.program.headline", MAX_TEXT)
+    _need(program["note"] is None or isinstance(program["note"], str) and 0 < len(program["note"]) <= MAX_TEXT,
+          "$.program.note", "must be null or a non-empty string")
     lines = doc["lines"]
     _need(isinstance(lines, list) and len(lines) <= MAX_LINES, "$.lines", f"must be a list of at most {MAX_LINES}")
     rows, keys = set(), set()
     for i, line in enumerate(lines):
         where = f"$.lines[{i}]"
-        _keys(line, where, ("row", "key", "title", "plan", "scope", "dependsOn", "cutFrom", "member", "found"),
-              ("planFile", "reviewAligned", "state"))
+        _keys(line, where, ("row", "key", "title", "plan", "scope", "dependsOn", "cutFrom", "member", "found", "state",
+                            "flags", "stops", "release", "from", "dashed"), ("planFile", "reviewAligned"))
+        _need(line["state"] in program_state.STATES, f"{where}.state",
+              f"must be one of {', '.join(program_state.STATES)}")
+        flags = line["flags"]
+        _need(isinstance(flags, list) and all(flag in program_state.FLAGS for flag in flags)
+              and flags == sorted(set(flags), key=program_state.FLAGS.index), f"{where}.flags",
+              "must list flags from Needs you, Waiting, Quiet and Out of date, each once, in that order")
+        _need(line["state"] == "Running" or not {"Quiet", "Out of date"} & set(flags), f"{where}.flags",
+              "Quiet and Out of date flag only a Running line")
+        _need(line["from"] is None or isinstance(line["from"], int) and not isinstance(line["from"], bool)
+              and line["from"] != line["row"], f"{where}.from", "must be null or another line's row")
+        _need(isinstance(line["dashed"], bool), f"{where}.dashed", "must be a boolean")
+        stops = line["stops"]
+        _need(stops is None or isinstance(stops, list) and len(stops) == 2 and all(
+            isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in stops) and stops[0] <= stops[1],
+              f"{where}.stops", "must be null or [done, planned]")
+        release = line["release"]
+        if line["state"] in ("On main", "In QA"):
+            _keys(release, f"{where}.release", ("state", "branch"))
+            _need(release["state"] == line["state"], f"{where}.release.state", "must be the line's state")
+            _need(release["branch"] is None or isinstance(release["branch"], str) and 0 < len(release["branch"]) <= 255,
+                  f"{where}.release.branch", "must be null or a branch name")
+        else:
+            _need(release is None, f"{where}.release", "is set only on an On main or In QA line")
         _need(isinstance(line["row"], int) and not isinstance(line["row"], bool) and line["row"] > 0
               and line["row"] not in rows, f"{where}.row", "must be a positive whole number, unique among lines")
         rows.add(line["row"])
@@ -400,8 +464,8 @@ def validate(value: object) -> dict:
             _keys(found, f"{where}.found", ("source",))
         if line["key"] is None:
             _need(line["plan"] is None and line["member"] is False and found["source"] == "none"
-                  and line.get("state") == "Proposed" and "planFile" not in line and "reviewAligned" not in line,
-                  where, "a row without a key is a Proposed line, no member, with no plan")
+                  and line.get("state") == "Proposed" and "planFile" not in line and "reviewAligned" not in line
+                  and stops is None, where, "a row without a key is a Proposed line, no member, with no plan")
             continue
         _need(isinstance(line["key"], str) and bool(KEY.match(line["key"])) and line["key"] not in keys,
               f"{where}.key", "must be null or an issue key, unique among lines")
@@ -413,8 +477,8 @@ def validate(value: object) -> dict:
         _need(isinstance(line.get("planFile"), bool) and isinstance(line.get("reviewAligned"), bool), where,
               "a member says whether its plan file exists and whether its review record is aligned")
         delivered = found["source"] in ("record", "archive")
-        _need(("state" in line) != delivered, f"{where}.state",
-              "is set exactly when no record or archive decides the line's state")
+        _need((line["state"] in DELIVERED_STATES) == delivered and (stops is not None) == delivered, f"{where}.state",
+              "a record or an archive decides the state of its line, which alone counts stops")
         if not delivered:
             _need(line["state"] == plan_state(line["planFile"], line["reviewAligned"]), f"{where}.state",
                   "must follow from the plan file and its review record")
@@ -422,6 +486,7 @@ def validate(value: object) -> dict:
               "a plan or preview source needs the plan file")
     for i, line in enumerate(lines):
         _need(all(n in rows for n in line["dependsOn"]), f"$.lines[{i}].dependsOn", "must name rows among the lines")
+        _need(line["from"] is None or line["from"] in rows, f"$.lines[{i}].from", "must name a row among the lines")
     warnings = doc["warnings"]
     _need(isinstance(warnings, list) and len(warnings) <= MAX_WARNINGS, "$.warnings",
           f"must be a list of at most {MAX_WARNINGS}")
