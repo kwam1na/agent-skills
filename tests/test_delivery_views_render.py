@@ -1995,3 +1995,18 @@ class ProgramHubRedrawTests(unittest.TestCase):
                               text=True, cwd=self.root)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(sorted(path.name for path in (self.programs / "p").iterdir()), ["program.json"])
+
+
+class NeedsHeadlineTests(unittest.TestCase):
+    def test_the_programs_needs_you_headline_says_the_items_own_headline_and_its_text_without_one(self) -> None:
+        sheet = render._program_model().program_state
+        repeated = "lane-1 waits on you: SHFT-7809 review round 3 1 piece waits on it. 1 piece waits on it."
+        worded = {"running": True, "items": [{"text": repeated, "said": {"headline": "Review round 3 of SHFT-7809"}}]}
+        plain = {"running": True, "items": [{"text": "Approve the base merge."}]}
+        blank = {"running": True, "items": [{"text": "Approve it.", "said": {"headline": "  "}}]}
+        heard = []
+        for needs in (worded, plain, blank):
+            facts = sheet.record_facts({}, [], needs, live=True)
+            heard.append(sheet.program_state([sheet.line(4, "Running", facts, None, render.datetime.now(render.timezone.utc))])["headline"])
+        self.assertEqual(heard, ["Line 4 needs you: Review round 3 of SHFT-7809.", "Line 4 needs you: Approve the base merge.",
+                                 "Line 4 needs you: Approve it."])

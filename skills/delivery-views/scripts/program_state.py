@@ -51,6 +51,14 @@ def latest(values: Iterable[object]) -> str | None:
 
 # -- what a record holds -------------------------------------------------------------------------------------------
 
+def need_words(item: dict) -> str:
+    """How a "Needs you" item is said in a headline: the supervisor's own headline for it when it words one, since
+    the item's text is written for a row and repeats what waits on it; its text otherwise."""
+    said = item.get("said")
+    headline = said.get("headline") if isinstance(said, dict) else None
+    return headline.strip() if isinstance(headline, str) and headline.strip() else item["text"]
+
+
 def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, live: bool) -> dict:
     """What the sheet reads from a member's record (`live`) or its archived copy: whether it closed, whether every
     finish line is met, its "Needs you" items, its last journal entry, when anything was last heard from it, its stops
@@ -62,7 +70,7 @@ def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, li
     last_entry = latest(entry.get("at") for entry in entries)
     items = []
     if isinstance(needs, dict) and needs.get("running") is not False:
-        items = [item["text"] for item in needs.get("items") or []
+        items = [need_words(item) for item in needs.get("items") or []
                  if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip()]
     heard = latest([last_entry, needs.get("at") if isinstance(needs, dict) else None])
     planned = [entry for entry in state.get("planned") or [] if isinstance(entry, dict)]
