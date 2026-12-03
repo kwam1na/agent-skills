@@ -2,8 +2,8 @@
   "schemaVersion": "plan-review-evidence/1",
   "writtenBy": "run-delivery plan-review",
   "plan": "docs/plans/2026-12-03-program-hub.md",
-  "planSha256": "2aaf040d334deabf0b95b01bf1589e66c9c3b84b2a8995fc60d94d5d4fc7c08d",
-  "planCommit": "88c7efd910f4baef2ef3ed3bdfdd9cd4b070ba3e",
+  "planSha256": "10ff606d482e20260f8ee9d2e9cab9362f107a48800237786d643a0704f23c39",
+  "planCommit": "98dd5fceeccb431d42ce40f17a7af6deb2b41ada",
   "outcome": "unanimous-alignment",
   "requiredLenses": [
     "lens.outcome-correctness",
@@ -48,91 +48,114 @@
       "startedAt": "2026-12-03T10:44:00.037851Z",
       "finishedAt": "2026-12-03T10:46:01.211461Z",
       "open": []
+    },
+    {
+      "round": 4,
+      "candidate": "0ef0f177a859ae8b01f72d8625e74604c1c78808",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-03T10:51:18.092342Z",
+      "finishedAt": "2026-12-03T10:53:12.517658Z",
+      "open": [
+        "outcome-correctness-r4-1"
+      ]
+    },
+    {
+      "round": 5,
+      "candidate": "39eabda5c2db1997c5140ccfd0f72999ddae4682",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-03T10:54:11.437558Z",
+      "finishedAt": "2026-12-03T10:55:24.104691Z",
+      "open": [
+        "outcome-correctness-r5-1"
+      ]
+    },
+    {
+      "round": 6,
+      "candidate": "a3741288d85bdadf20bee0b48b7231d2555cd9a9",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-03T10:55:59.367730Z",
+      "finishedAt": "2026-12-03T10:57:38.708516Z",
+      "open": [
+        "adversarial-testing-r6-1"
+      ]
+    },
+    {
+      "round": 7,
+      "candidate": "91166ce64afbec2e2daab60f03e83c1df5202ac0",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-03T10:58:07.418795Z",
+      "finishedAt": "2026-12-03T10:59:25.855909Z",
+      "open": [
+        "adversarial-testing-r7-1"
+      ]
+    },
+    {
+      "round": 8,
+      "candidate": "98dd5fceeccb431d42ce40f17a7af6deb2b41ada",
+      "outcome": "aligned",
+      "startedAt": "2026-12-03T10:59:48.451311Z",
+      "finishedAt": "2026-12-03T11:00:31.356502Z",
+      "open": []
     }
   ],
   "reviews": [
     {
       "lens": "lens.outcome-correctness",
-      "round": 3,
+      "round": 8,
       "findings": [],
       "result": {
         "schemaVersion": "review-lens-result/1",
         "lensId": "lens.outcome-correctness",
         "subjectRef": "program-hub.plan",
-        "candidateRef": "88c7efd910f4baef2ef3ed3bdfdd9cd4b070ba3e",
-        "round": 3,
+        "candidateRef": "98dd5fceeccb431d42ce40f17a7af6deb2b41ada",
+        "round": 8,
         "outcome": "aligned",
         "findings": [],
-        "resolvedFindings": [
-          {
-            "id": "outcome-correctness-r1-2",
-            "state": "fixed",
-            "resolution": "Fixed through the second source that r1-2's approval condition allowed: the program plan itself. Decision 6 now says the Epics table gains a `Cut from` column. PH-1 defines it, Stacking draws B off the member whose integration or `ship/<A-key>` branch `Cut from` names, and git only checks it (docs/plans/2026-12-03-program-hub.md:47-51, 57-61, 118-127). The chain scenario builds 7691 from `ship/SHFT-7683-main`, 7750 from `integration-SHFT-7691` and 7807 from `integration-SHFT-7750` in a fixture repository (docs/plans/2026-12-03-program-hub.md:144-146). The finish line runs after the admin data layer's `plan.md` gains the column for rows 2 to 4 (docs/plans/2026-12-03-program-hub.md:242-244)."
-          },
-          {
-            "id": "outcome-correctness-r2-1",
-            "state": "fixed",
-            "resolution": "Fixed by a different change from the one proposed, so it was re-checked. Stacking no longer infers the parent from ancestry, so the symmetric qualification that produced the cycle is gone. B is drawn off exactly the member its `Cut from` names, and the scenario asserts that the hub \"never draws 7683 or 7691 off a later line\" (docs/plans/2026-12-03-program-hub.md:118-127, 144-147). For the admin data layer, the written cut points give the chain 7683, then 7691, then 7750, then 7807, which is what the finish line requires (docs/plans/2026-12-03-program-hub.md:246-248)."
-          }
-        ],
+        "resolvedFindings": [],
         "evidence": [
-          "Reviewed tree SHA 050c2a8d1164c48909fa4d89ad8aa6d7cca64a9f. Start identity check passed: HEAD 88c7efd910f4baef2ef3ed3bdfdd9cd4b070ba3e, HEAD^{tree} 050c2a8d1164c48909fa4d89ad8aa6d7cca64a9f, and `git status --porcelain` empty. End identity check passed: the tree is unchanged and the status is still empty.",
-          "Delta: `git diff f4f63894272ab39e2f2de2aa976d3fc44b76de7d..88c7efd910f4baef2ef3ed3bdfdd9cd4b070ba3e` touches only docs/plans/2026-12-03-program-hub.md: decision 6, the `Cut from` column, the ordered line-state table, the Complete headline, Stacking, new PH-2 and PH-3 scenarios, the finish line's precondition, the PH-2 story text, and the PH-4 and PH-6 sensor paths. All of it was reviewed.",
-          "Carried findings re-checked: r1-2 and r2-1 are both fixed by the `Cut from` column, which r1-2's approval condition allowed. r2-1 was fixed differently from its proposed change, and the re-check found that the cycle can no longer arise from the text.",
-          "The ordered line-state table was checked against the scenario tables and the new scenarios. Running wins over any ship pull request. A member closed without `finish.met` but merged to the default branch is On main, which keeps Complete reachable. Today's board (In QA, In QA, In QA, Ready) gives Releasing, \"3 lines closed; 3 in QA.\" Planning (order 7) needs no non-aligned condition because Ready (order 6) is checked first.",
-          "The round-2 P2 note (SHFT-7807 drawn off SHFT-7683 through `Depends on`) is resolved by `Cut from` taking precedence for members with no integration branch yet. The round-2 P3 note (the Complete headline) is resolved by \"Delivered: N lines on main.\" with \"K ended.\"",
-          "New sensor paths are plausible: tests/delivery_views_page/ already holds `*.test.mjs` suites (for example line-map-closed.test.mjs), so program-page.test.mjs and program-crumb.test.mjs fit the existing runner pattern.",
-          "P2 note, not filed: Stacking does not say what happens when `Cut from` entries form a cycle (row 2 cut from row 3's branch and row 3 from row 2's), or when a row names its own branch. A hand-edited table could then send the map's parent walk into a loop. This needs a malformed table, does not touch the worked example or the finish line, and a one-line \"a cycle or self-reference is drawn from the default branch with a warning\" would cover it.",
-          "P3 note, not filed: once a parent merges to the default branch, the `Cut from` git check (merge-base reachable from the default branch) also holds for a correctly stacked child. The hub then warns \"shares no work\" for 7691 after 7683 lands on `main`. It only warns and still draws as written, so no state or drawing is wrong.",
-          "Declined: requiring the admin data layer's `Cut from` edit to land through its own PR is a precondition the operator controls, stated in the finish line, and not a defect in the plan.",
+          "Reviewed tree SHA bd66e3596fdd71fbd5426ec4fcd2269cbe08eb29. Start identity check passed: HEAD 98dd5fceeccb431d42ce40f17a7af6deb2b41ada, HEAD^{tree} bd66e3596fdd71fbd5426ec4fcd2269cbe08eb29, and `git status --porcelain` empty. End identity check passed: the tree is unchanged and the status is still empty.",
+          "Delta: `git diff 91166ce64afbec2e2daab60f03e83c1df5202ac0..98dd5fceeccb431d42ce40f17a7af6deb2b41ada` touches only docs/plans/2026-12-03-program-hub.md (4 insertions, 1 deletion). A Complete program cut is now terminal to the viewer and reads as retained, never stale, with a matching scenario (docs/plans/2026-12-03-program-hub.md:229-230, 258-259). This mirrors the viewer's existing handling of a terminal delivery cut, which reads as `retained` (hosted/delivery-viewer/src/view-store.ts:204-217). It also closes the gap in which a Complete hub whose watcher had stopped would otherwise have turned stale after `STALE_MS`. No new finding.",
+          "Carried findings: none are open. All earlier findings were closed in earlier rounds and are not listed.",
           "Model class: Claude Opus 5.5 (claude-opus-5-5), running as a native subagent. The host exposes no progress or permission signals to this lens.",
-          "Realization basis: host-convention. Run ID: none. activityId review-program-hub.plan, attemptId 1, roundId program-hub.plan-r3.",
+          "Realization basis: host-convention. Run ID: none. activityId review-program-hub.plan, attemptId 1, roundId program-hub.plan-r8.",
           "Checks: no scoped sensors and no tests were run, as a plan review requires. No mutation or fault injection was done.",
-          "Approval conditions: no findings raised this round, so none apply. Both carried findings are fixed."
+          "Approval conditions: no findings raised this round, so none apply."
         ]
       },
-      "resultSha256": "771b861c76cb4765ba1474f89eef7a1ea19f4c1bcd9a89eeec6ba1a36537a801"
+      "resultSha256": "0cfc3b51992072e2065b875cc0c19fa359d68a6a5b9a1c7b911c84d932665ce6"
     },
     {
       "lens": "lens.adversarial-testing",
-      "round": 3,
+      "round": 8,
       "findings": [],
       "result": {
         "schemaVersion": "review-lens-result/1",
         "lensId": "lens.adversarial-testing",
         "subjectRef": "program-hub.plan",
-        "candidateRef": "88c7efd910f4baef2ef3ed3bdfdd9cd4b070ba3e",
-        "round": 3,
+        "candidateRef": "98dd5fceeccb431d42ce40f17a7af6deb2b41ada",
+        "round": 8,
         "outcome": "aligned",
         "findings": [],
         "resolvedFindings": [
           {
-            "id": "adversarial-testing-r2-1",
+            "id": "adversarial-testing-r7-1",
             "state": "fixed",
-            "resolution": "Adopted differently from the proposed change, and re-checked as such: instead of a direction-respecting ancestry rule, decision 6 (docs/plans/2026-12-03-program-hub.md:47-51) records each cut point in a new `Cut from` column, and Stacking (docs/plans/2026-12-03-program-hub.md:118-127) draws from it, with git only checking it, so no symmetric reachability can make a line branch off one cut from it. `Cut from` matches ship branches as PH-3 does (`ship/<A-key>` exactly or `ship/<A-key>-\u2026`). The scenarios (docs/plans/2026-12-03-program-hub.md:143-149) add the plain `ship/<A-key>` row, the real chain asserting 7683 and 7691 are never drawn off a later line, a table order unlike the cut order, and the no-shared-work warning. Each mutation named in the finding now fails a named row."
-          },
-          {
-            "id": "adversarial-testing-r2-2",
-            "state": "fixed",
-            "resolution": "Adopted as written: the line-state table is first-that-holds with a stated order (docs/plans/2026-12-03-program-hub.md:86-97), On main and In QA now require `delivery.closed`, Running wins whatever its ship pull requests say, and both overlap rows are named (docs/plans/2026-12-03-program-hub.md:150-153): closed without `finish.met` plus a merge into the default branch is On main and the program Complete; a live record beside such a merge is Running and the program Underway."
+            "resolution": "Adopted as written: a program cut whose state is Complete is now terminal to the viewer, as a closed delivery's is, so its page reads as retained, never stale (docs/plans/2026-12-03-program-hub.md:229-230), and the viewer-side row with the clock injected asserts retained, not stale, past `STALE_MS` after the terminal cut and the watcher's stop (docs/plans/2026-12-03-program-hub.md:258-259), beside the Releasing row that does show the stale note. The mutation where `isTerminal` never matches a program cut now fails that row."
           }
         ],
         "evidence": [
-          "Reviewed tree SHA 050c2a8d1164c48909fa4d89ad8aa6d7cca64a9f at HEAD 88c7efd910f4baef2ef3ed3bdfdd9cd4b070ba3e in /Users/kwamina/code/agent-skills/.orchestration/plan-review/program-hub/checkouts/lens.adversarial-testing; start identity check passed (tree SHA matched, `git status --porcelain` empty); end identity check passed (tree SHA matched, `git status --porcelain` empty).",
-          "Delta derived with `git diff f4f63894272ab39e2f2de2aa976d3fc44b76de7d..88c7efd910f4baef2ef3ed3bdfdd9cd4b070ba3e`: one file, docs/plans/2026-12-03-program-hub.md (decision 6, the `Cut from` column, the ordered line-state table, the Complete headline, Stacking, new PH-2 and PH-3 scenarios, the finish line's plan edit, and named page test files in Sensors).",
-          "Carried findings re-checked: adversarial-testing-r2-1 adopted by a different mechanism (a recorded `Cut from` instead of inferred ancestry) and judged fixed on its merits, since every mutation it named now fails a named scenario; adversarial-testing-r2-2 adopted as written, fixed. Round 2's P2 notes were also adopted: the one-per-subject snapshot row and the archived members' snapshot row (docs/plans/2026-12-03-program-hub.md:170-172), and the named page test files (docs/plans/2026-12-03-program-hub.md:295-297).",
-          "Model class: Opus 5.5 (claude-opus-5-5), running as a native subagent; no progress or permission signals are exposed to this host, recorded as a limitation. Realization basis: host-convention. activityId review-program-hub.plan, attemptId 1, roundId program-hub.plan-r3; no run ID (no run-event command declared).",
+          "Reviewed tree SHA bd66e3596fdd71fbd5426ec4fcd2269cbe08eb29 at HEAD 98dd5fceeccb431d42ce40f17a7af6deb2b41ada in /Users/kwamina/code/agent-skills/.orchestration/plan-review/program-hub/checkouts/lens.adversarial-testing; start identity check passed (tree SHA matched, `git status --porcelain` empty); end identity check passed (tree SHA matched, `git status --porcelain` empty).",
+          "Delta derived with `git diff 91166ce64afbec2e2daab60f03e83c1df5202ac0..98dd5fceeccb431d42ce40f17a7af6deb2b41ada`: one file, docs/plans/2026-12-03-program-hub.md (4 insertions, 1 deletion): the terminal rule for a Complete program cut and its viewer-side row. All reviewed; nothing new to raise.",
+          "Carried finding re-checked: adversarial-testing-r7-1 adopted as written, fixed.",
+          "Model class: Opus 5.5 (claude-opus-5-5), running as a native subagent; no progress or permission signals are exposed to this host, recorded as a limitation. Realization basis: host-convention. activityId review-program-hub.plan, attemptId 1, roundId program-hub.plan-r8; no run ID (no run-event command declared).",
           "Checks: the brief names no scoped sensors and no test files for a plan review, so no tests or mutants were run and no files were changed in the checkout.",
-          "P2 note (not a finding): the `Cut from` git check (docs/plans/2026-12-03-program-hub.md:123-126) warns when the named branch's merge-base with B's integration branch is reachable from the default branch. Once A's ship pull request merges into the default branch (e.g. `ship/SHFT-7683-main`), that merge-base becomes reachable from it, so every correctly stacked line under a released parent would warn 'shares no work' falsely. No scenario combines a stacked line with a parent On main, so this stays unseen; a row for the Complete board with stacked lines expecting no warning, and a check on the fork point at the time the branch was cut (or skipping the check once the parent is On main), would close it.",
-          "P2 note (not a finding): the warning rows pin only the deny side. A mutation that always warns keeps the chain row green, since that row asserts the drawing only; the chain row should also assert no warning. A `Cut from` naming no member's branch and not the default branch (docs/plans/2026-12-03-program-hub.md:122-123) has no scenario row for its fallback and warning.",
-          "P3 note (not a finding): with the new order, a record closed without `finish.met` whose ship pull request merged into a `dev-alt-*` branch is In QA, ahead of Ended (docs/plans/2026-12-03-program-hub.md:92-93); its main-branch analogue is pinned (docs/plans/2026-12-03-program-hub.md:150-151) but swapping rows 3 and 4 survives. One row would pin it.",
-          "Approval conditions: no findings raised this round; adversarial-testing-r2-1 and adversarial-testing-r2-2 are resolved by the revision as written."
+          "Approval conditions: no findings raised this round, so none apply; the plan is aligned for this lens."
         ]
       },
-      "resultSha256": "39a24dcc2d03c1fa9922a3cc0b6504d9aff2f9bffd189a626a2e7a542b50dfed"
+      "resultSha256": "7ea835a31016d217bb1a290f88c7d4d5695fdde00d237b1e5941b365dbdcfbf3"
     }
   ],
   "residualRisks": [
-    "3 review rounds; findings open after each round: 9, 4, 0."
+    "8 review rounds; findings open after each round: 9, 4, 0, 1, 1, 1, 1, 0."
   ]
 }
