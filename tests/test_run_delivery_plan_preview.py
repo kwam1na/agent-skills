@@ -879,10 +879,11 @@ class ProgramViewTests(unittest.TestCase):
         lines = {line["row"]: line for line in self.document()["lines"]}
         self.assertEqual({n: (lines[n]["state"], lines[n]["release"], "Waiting" in lines[n]["flags"]) for n in
                           (1, 2, 7, 9)}, {
-            1: ("Running", None, False),  # a live record wins whatever its ship pull requests say
-            2: ("In QA", {"state": "In QA", "branch": "dev-alt-8"}, False),
-            7: ("On main", {"state": "On main", "branch": None}, False),
-            9: ("In QA", {"state": "In QA", "branch": "dev-alt-8"}, True)})
+            # A live record wins whatever its ship pull requests say, which its release still reports.
+            1: ("Running", {"state": "On main", "branch": None, "waiting": False}, False),
+            2: ("In QA", {"state": "In QA", "branch": "dev-alt-8", "waiting": False}, False),
+            7: ("On main", {"state": "On main", "branch": None, "waiting": False}, False),
+            9: ("In QA", {"state": "In QA", "branch": "dev-alt-8", "waiting": True}, True)})
         self.assertNotIn("warning: the program's forge snapshot", out)
         # The binding's own snapshot, in program mode: no --state-dir, and the program's document to read.
         argv = json.loads(self.asked.read_text().splitlines()[asked])
@@ -907,6 +908,14 @@ class ProgramViewTests(unittest.TestCase):
         bare = self.fx.call("program_forge_command", ["python3", "skills/delivery-views/scripts/snapshot.py"], "/p",
                             "/gen", cwd=self.fx.main)
         self.assertEqual(bare, ["python3", "/gen/skills/delivery-views/scripts/snapshot.py", "--program", "/p"])
+
+    def test_a_closed_member_with_only_an_open_ship_pull_request_is_closed_and_waiting(self) -> None:
+        self.closed(self.archives["PH-10"])
+        self.answer([ship("PH-10", "open", "dev-alt-8")])
+        self.program_view()
+        line = {line["row"]: line for line in self.document()["lines"]}[9]
+        self.assertEqual((line["state"], line["flags"], line["release"]),
+                         ("Closed", ["Waiting"], {"state": None, "branch": None, "waiting": True}))
 
     def test_a_snapshot_that_fails_keeps_the_last_one_and_the_program_still_builds(self) -> None:
         self.closed(self.archives["PH-10"])
@@ -936,7 +945,7 @@ class ProgramViewTests(unittest.TestCase):
         # rewritten on this second run.
         seen = json.loads((self.fx.tmp / "forge-program-seen.json").read_text())
         self.assertEqual({line["row"]: line["release"] for line in seen["lines"]}[9],
-                         {"state": "In QA", "branch": "dev-alt-8"})
+                         {"state": "In QA", "branch": "dev-alt-8", "waiting": False})
         self.assertIn("; unchanged ", out)
 
     def test_a_forge_snapshot_that_is_neither_github_nor_bitbucket_is_not_run(self) -> None:

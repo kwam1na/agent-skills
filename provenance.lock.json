@@ -246,7 +246,7 @@
         },
         {
           "path": "skills/delivery-views/references/program.schema.json",
-          "sha256": "c885c1f40c48f41dd44c7c0f7da6df080731e9887dec59e070068bd1a693a35c"
+          "sha256": "b1e99f39992d2d712f4835ce17eaf68b5350bd13a4f8270b69e13cb3bcc720c0"
         },
         {
           "path": "skills/delivery-views/scripts/hosted.py",
@@ -254,7 +254,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/program.py",
-          "sha256": "6d6d4f944f9411d5225930c85526f273e47770d83c6340b1778f4da6e2f567c9"
+          "sha256": "2426eb6ef30ee34ee64f89c89a1923fd60f379054e71c356ed3a650bf9464033"
         },
         {
           "path": "skills/delivery-views/scripts/program_state.py",

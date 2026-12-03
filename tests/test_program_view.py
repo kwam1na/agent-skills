@@ -277,9 +277,24 @@ class MembershipTests(unittest.TestCase):
         program.validate(copy.deepcopy(doc))
         lines = by_row(doc)
         self.assertEqual((lines[1]["state"], lines[1]["release"], lines[1]["flags"]),
-                         ("In QA", {"state": "In QA", "branch": "dev-alt-8"}, ["Waiting"]))
-        self.assertEqual((lines[2]["state"], lines[2]["release"]), ("On main", {"state": "On main", "branch": None}))
+                         ("In QA", {"state": "In QA", "branch": "dev-alt-8", "waiting": True}, ["Waiting"]))
+        self.assertEqual((lines[2]["state"], lines[2]["release"]),
+                         ("On main", {"state": "On main", "branch": None, "waiting": False}))
         self.assertEqual((doc["program"]["state"], doc["program"]["headline"]), ("Releasing", "2 lines closed; 1 in QA."))
+        # A member with no release from its ship pull requests: no release, whatever its state.
+        self.assertIsNone(lines[3]["release"])
+
+    def test_a_closed_member_with_only_an_open_ship_pull_request_is_closed_and_waiting(self) -> None:
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"},
+                          {"PH-1": {"source": "archive", "path": "/a/PH-1/latest/state"}})
+        repo.records = {"PH-1": {"live": False, "closed": True, "finishMet": True, "needsYou": [], "lastEntry": AT,
+                                 "lastHeard": AT, "stops": [3, 3], "queued": False, "integration": None}}
+        repo.releases = {"PH-1": {"state": None, "branch": None, "waiting": True}}
+        doc = repo.build()
+        program.validate(copy.deepcopy(doc))
+        line = by_row(doc)[1]
+        self.assertEqual((line["state"], line["flags"], line["release"]),
+                         ("Closed", ["Waiting"], {"state": None, "branch": None, "waiting": True}))
 
     def test_a_delivery_named_by_two_program_plans_belongs_to_neither(self) -> None:
         second = f"{FOLDER}/plan-next.md"
@@ -365,8 +380,19 @@ class ContractTests(unittest.TestCase):
             (lambda d: line(2)(d).update({"from": 9}), "$.lines[1].from: must name a row"),
             (lambda d: line(2)(d).update(dashed=SECRET), "$.lines[1].dashed"),
             (lambda d: line(2)(d).update(release={"state": "On main", "branch": None}), "$.lines[1].release"),
-            (lambda d: line(2)(d).update(state="In QA", release={"state": "On main", "branch": None}),
+            (lambda d: line(2)(d).update(state="In QA", release=None), "$.lines[1].release"),
+            (lambda d: line(2)(d).update(state="In QA", release={"state": "On main", "branch": None, "waiting": False}),
              "$.lines[1].release.state"),
+            (lambda d: line(2)(d).update(release={"state": SECRET, "branch": None, "waiting": False}),
+             "$.lines[1].release.state"),
+            (lambda d: line(2)(d).update(release={"state": None, "branch": "dev-alt-8", "waiting": False}),
+             "$.lines[1].release.branch"),
+            (lambda d: line(2)(d).update(release={"state": None, "branch": None, "waiting": SECRET}),
+             "$.lines[1].release.waiting"),
+            (lambda d: line(2)(d).update(release={"state": None, "branch": None, "waiting": True}),
+             "$.lines[1].flags: an open ship pull request"),
+            (lambda d: line(4)(d).update(release={"state": None, "branch": None, "waiting": False}),
+             "$.lines[3]: a row without a key"),
             (lambda d: d["program"].update(state=SECRET), "$.program.state"),
             (lambda d: d["program"].update(note=""), "$.program.note"),
             (lambda d: line(4)(d).update(member=True), "$.lines[3]: a row without a key"),
