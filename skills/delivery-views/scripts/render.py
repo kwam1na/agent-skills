@@ -25,6 +25,11 @@ command lists, read with ``runs show``, and every export in the configured
 A run in both is listed once, from the product. It also opts in to the live
 stream, and links back to the binding's line map.
 
+``program --program <program.json>`` prints the program hub: every delivery under a program plan as one network
+map, from the `delivery-program/1` document `run-delivery program-view` builds, with each member's stories read from
+its record or archive, and each line opening the live view or plan preview a live server shows it at, as the server
+names them in ``DELIVERY_LIVE_SERVERS``. It opts in to the live stream, and reads itself again on every push.
+
 Each page's script and styles are the skill's ``assets/`` files, inlined as they are.
 
 A stop whose queue or planned element names a ``runId`` also shows that run's
@@ -1988,6 +1993,163 @@ def runs(arguments: argparse.Namespace) -> int:
     return 0
 
 
+# The program hub
+
+# Tells `program` where this repository's live servers serve, as JSON: a list of {"stateDirectory", "live"}, the
+# address each serves its state directory at. A member's line opens its live view, or its plan preview, only through it.
+LIVE_SERVERS_FLAG = "DELIVERY_LIVE_SERVERS"
+# What the hub reads of a member's record, at most: its state.json and its journal.
+PROGRAM_RECORD_BYTES = 8 * 1024 * 1024
+PROGRAM_JOURNAL_BYTES = 32 * 1024 * 1024
+PROGRAM_STORIES = 200
+PROGRAM_TEXT = 200
+
+
+def _program_model():
+    """delivery-views' program model, program.py beside this file, loaded on first use: only the hub needs it."""
+    import program as model  # noqa: E402  (program.py sits beside this file)
+    return model
+
+
+def _bounded_text(path: Path, limit: int) -> str | None:
+    """A regular file's text when it is at most `limit` bytes, else None."""
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > limit:
+            return None
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
+
+
+def _short_text(value: object, limit: int = PROGRAM_TEXT) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    value = " ".join(value.split())
+    return value if len(value) <= limit else value[:limit - 1] + "…"
+
+
+def member_stories(folder: Path) -> list[dict]:
+    """A member's stories, as the hub's stops draw them, from its record or archived copy at `folder`: each story in
+    the order it lands (the queue by its order, then the planned work), less a candidate the queue stopped, with its
+    title, lane, whether it landed and when. Empty when the record can't be read."""
+    text = _bounded_text(folder / "state.json", PROGRAM_RECORD_BYTES)
+    try:
+        state = json.loads(text) if text is not None else None
+    except (ValueError, RecursionError):
+        state = None
+    state = state.get("state") if _is_object(state) and _is_object(state.get("state")) else state
+    if not _is_object(state):
+        return []
+    landed_at: dict[str, str] = {}
+    journal = _bounded_text(folder / "journal.jsonl", PROGRAM_JOURNAL_BYTES) or ""
+    for line in journal.splitlines():
+        try:
+            entry = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if _is_object(entry) and entry.get("kind") == "candidate.merged" and isinstance(entry.get("subject"), str) \
+                and isinstance(entry.get("at"), str):
+            landed_at[entry["subject"]] = entry["at"]
+    tickets = state.get("tickets") if _is_object(state.get("tickets")) else {}
+    queue = sorted((item for item in state.get("queue") or [] if _is_object(item)),
+                   key=lambda item: item.get("order") if isinstance(item.get("order"), (int, float)) else 0)
+    planned = [item for item in state.get("planned") or [] if _is_object(item)]
+    stories, seen = [], set()
+    for item, is_planned in [(item, False) for item in queue] + [(item, True) for item in planned]:
+        subject = item.get("subject")
+        if not isinstance(subject, str) or not subject or subject in seen or item.get("stage") == "stopped":
+            continue
+        seen.add(subject)
+        ticket = tickets.get(subject) if _is_object(tickets.get(subject)) else {}
+        landed = item.get("stage") == ("settled" if is_planned else "merged")
+        stories.append({"subject": _short_text(subject, ISSUE_LENGTH), "title": _short_text(item.get("title"))
+                        or _short_text(ticket.get("title")) or _short_text(subject, ISSUE_LENGTH),
+                        "lane": _short_text(item.get("lane"), ISSUE_LENGTH), "landed": landed,
+                        "landedAt": landed_at.get(subject) if landed else None})
+        if len(stories) == PROGRAM_STORIES:
+            break
+    return stories
+
+
+def live_servers(given: str | None) -> dict[str, str]:
+    """{resolved state directory: address} from the live servers the server says serve; empty when it says none."""
+    try:
+        listed = json.loads(given) if given else []
+    except (ValueError, RecursionError):
+        return {}
+    found = {}
+    for entry in listed if isinstance(listed, list) else ():
+        if _is_object(entry) and isinstance(entry.get("stateDirectory"), str) and isinstance(entry.get("live"), str) \
+                and re.fullmatch(r"(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}", entry["live"]):
+            found[str(Path(entry["stateDirectory"]).resolve())] = entry["live"]
+    return found
+
+
+def program_lines(doc: dict, servers: dict[str, str]) -> dict[str, dict]:
+    """What the hub draws for each line beyond program.json: its stories, from its record or archive, and the
+    address of the live server showing it (its live view, or its plan preview), when one serves it."""
+    lines = {}
+    for line in doc["lines"]:
+        found = line["found"]
+        path = found.get("path")
+        delivered = found["source"] in ("record", "archive")
+        live = servers.get(str(Path(path).resolve())) if isinstance(path, str) and found["source"] in (
+            "record", "preview") else None
+        lines[str(line["row"])] = {"stories": member_stories(Path(path)) if delivered and isinstance(path, str) else [],
+                                   "live": f"http://{live}/" if live else None,
+                                   "opens": ("live" if found["source"] == "record" else "preview") if live else None}
+    return lines
+
+
+def render_program(doc: dict, lines: dict[str, dict], *, theme_key: str, operator: str | None = None) -> str:
+    """The hub's page: the program's document and what each line draws, embedded, drawn by program.js."""
+    view = {"title": doc["program"]["name"], "themeKey": theme_key}
+    return "\n".join([
+        "<!doctype html>",
+        '<html lang="en">',
+        "<head>",
+        '<meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        '<meta name="color-scheme" content="light dark">',
+        '<meta name="delivery-state-live">',
+        f"<title>{_html_text(doc['program']['name'])}</title>",
+        f'<link rel="stylesheet" href="{FONTS}">',
+        f"<style>\n{_asset('line-map.css')}{_asset('program.css')}</style>",
+        "</head>",
+        "<body>",
+        corner(operator),
+        '<main id="app" class="program" data-source="embedded"></main>',
+        f'<script type="application/json" id="delivery-program">{embed(doc)}</script>',
+        f'<script type="application/json" id="program-lines">{embed(lines)}</script>',
+        f'<script type="application/json" id="delivery-view">{embed(view)}</script>',
+        f"<script>\n{_asset('page.js')}{_asset('program.js')}</script>",
+        "</body>",
+        "</html>",
+        "",
+    ])
+
+
+def program(arguments: argparse.Namespace) -> int:
+    """`program --program PATH`: the hub's page for the program document at PATH."""
+    model = _program_model()
+    path = Path(arguments.program)
+    text = _bounded_text(path, model.PROGRAM_LIMIT_BYTES + 1)
+    try:
+        doc = model.validate(json.loads(text)) if text is not None else None
+    except (ValueError, RecursionError) as error:
+        said = error if isinstance(error, model.ProgramError) else "not JSON"
+        print(f"program: {path} is no {model.SCHEMA_VERSION} document: {said}", file=sys.stderr)
+        return 1
+    if doc is None:
+        print(f"program: no program document at {path}", file=sys.stderr)
+        return 1
+    folder = path.resolve().parent
+    sys.stdout.write(render_program(doc, program_lines(doc, live_servers(os.environ.get(LIVE_SERVERS_FLAG))),
+                                    theme_key=views_common.theme_key(folder),
+                                    operator=checkout_operator(folder)))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     # The pages are UTF-8 with plain newlines whatever the console uses: a Windows default can't hold their characters.
     if hasattr(sys.stdout, "reconfigure"):
@@ -2008,9 +2170,12 @@ def main(argv: list[str] | None = None) -> int:
     paged.add_argument("--deadline-seconds", type=float, default=DEFAULT_DEADLINE_SECONDS,
                        help="the time all runs commands share, capped at the renderer's timeout less 5 seconds")
     paged.add_argument("--now", help="the page's as-of time, for tests; the clock otherwise")
+    hub = commands.add_parser("program", help="the program hub, from a program document program-view built")
+    hub.add_argument("--program", required=True, help="the delivery-program/1 document, program.json")
     arguments = parser.parse_args(argv)
     try:
-        return {"line-map": line_map, "history": history, "runs": runs}[arguments.command](arguments)
+        return {"line-map": line_map, "history": history, "runs": runs,
+                "program": program}[arguments.command](arguments)
     except ConfigError as error:
         print(f"{arguments.command}: {error}", file=sys.stderr)
         return 2

@@ -1693,3 +1693,117 @@ class LiveRunsPageTests(unittest.TestCase):
                 live.wait(10)
                 for stream in (live.stdout, live.stderr):
                     stream.close()
+
+
+class ProgramHubTests(unittest.TestCase):
+    """`render.py program`: the hub's page from program.json, with what each line draws beyond it."""
+
+    def member(self, folder: Path, queue: list, planned: list = (), journal: list = (), wrapped: bool = False) -> Path:
+        folder.mkdir(parents=True)
+        state = {"queue": queue, "planned": list(planned), "tickets": {"PH-9": {"title": "From the ticket"}}}
+        (folder / "state.json").write_text(json.dumps({"state": state} if wrapped else state), encoding="utf-8")
+        (folder / "journal.jsonl").write_text("".join(json.dumps(entry) + "\n" for entry in journal) + "not json\n",
+                                              encoding="utf-8")
+        return folder
+
+    def test_a_members_stories_are_its_queue_by_order_then_its_planned_work_less_a_stopped_candidate(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            for wrapped in (False, True):
+                folder = self.member(Path(temporary) / str(wrapped), [
+                    {"order": 2, "subject": "PH-2", "stage": "review", "lane": "lane-2", "title": "Second"},
+                    {"order": 1, "subject": "PH-1", "stage": "merged", "lane": "lane-1", "title": "  First \n story "},
+                    {"order": 3, "subject": "PH-3", "stage": "stopped", "lane": "lane-1"},
+                    {"order": 4, "subject": "PH-1", "stage": "merged", "lane": "lane-1"},
+                ], planned=[{"subject": "PH-9", "stage": "settled", "lane": "lane-3"}, {"subject": "PH-8", "stage": "planned"}],
+                    journal=[{"kind": "candidate.merged", "subject": "PH-1", "at": "2026-12-01T00:30:00Z"},
+                             {"kind": "candidate.handed", "subject": "PH-2", "at": "2026-12-01T00:10:00Z"}],
+                    wrapped=wrapped)
+                self.assertEqual(render.member_stories(folder), [
+                    {"subject": "PH-1", "title": "First story", "lane": "lane-1", "landed": True,
+                     "landedAt": "2026-12-01T00:30:00Z"},
+                    {"subject": "PH-2", "title": "Second", "lane": "lane-2", "landed": False, "landedAt": None},
+                    {"subject": "PH-9", "title": "From the ticket", "lane": "lane-3", "landed": True, "landedAt": None},
+                    {"subject": "PH-8", "title": "PH-8", "lane": None, "landed": False, "landedAt": None},
+                ])
+
+    def test_a_record_that_cannot_be_read_or_is_over_its_bound_draws_no_stories(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.assertEqual(render.member_stories(root / "absent"), [])
+            (root / "broken").mkdir()
+            (root / "broken" / "state.json").write_text("{", encoding="utf-8")
+            self.assertEqual(render.member_stories(root / "broken"), [])
+            big = self.member(root / "big", [{"order": 0, "subject": "PH-1", "stage": "merged"}])
+            with mock.patch.object(render, "PROGRAM_RECORD_BYTES", 10):
+                self.assertEqual(render.member_stories(big), [])
+            many = self.member(root / "many", [{"order": n, "subject": f"PH-{n}", "stage": "review"} for n in range(300)])
+            self.assertEqual(len(render.member_stories(many)), render.PROGRAM_STORIES)
+
+    def test_live_servers_keep_only_well_formed_addresses_by_resolved_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            listed = json.dumps([{"stateDirectory": str(folder / "a"), "live": "127.0.0.1:8123"},
+                                 {"stateDirectory": str(folder / "b"), "live": "[::1]:9000"},
+                                 {"stateDirectory": str(folder / "c"), "live": "evil.example/x:1"},
+                                 {"stateDirectory": str(folder / "d"), "live": "javascript:alert(1)"},
+                                 {"stateDirectory": 7, "live": "127.0.0.1:1"}, "nonsense"])
+            self.assertEqual(render.live_servers(listed), {str((folder / "a").resolve()): "127.0.0.1:8123",
+                                                            str((folder / "b").resolve()): "[::1]:9000"})
+            self.assertEqual(render.live_servers("not json"), {})
+            self.assertEqual(render.live_servers(None), {})
+
+    def test_a_line_opens_its_live_view_or_plan_preview_only_where_a_server_shows_it(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            record = self.member(root / "record", [{"order": 0, "subject": "PH-1", "stage": "merged"}])
+            doc = {"lines": [
+                {"row": 1, "found": {"source": "record", "path": str(record)}},
+                {"row": 2, "found": {"source": "preview", "path": str(root / "preview")}},
+                {"row": 3, "found": {"source": "archive", "path": str(root / "archive")}},
+                {"row": 4, "found": {"source": "plan"}},
+                {"row": 5, "found": {"source": "record", "path": str(root / "unserved")}},
+            ]}
+            servers = {str(record.resolve()): "127.0.0.1:1", str((root / "preview").resolve()): "127.0.0.1:2",
+                       str((root / "archive").resolve()): "127.0.0.1:3"}
+            lines = render.program_lines(doc, servers)
+            self.assertEqual({row: (line["live"], line["opens"]) for row, line in lines.items()}, {
+                "1": ("http://127.0.0.1:1/", "live"), "2": ("http://127.0.0.1:2/", "preview"),
+                # An archive has no live view: whatever a list says serves it, it opens nothing.
+                "3": (None, None), "4": (None, None), "5": (None, None)})
+            self.assertEqual([story["subject"] for story in lines["1"]["stories"]], ["PH-1"])
+            self.assertEqual(lines["2"]["stories"], [])
+
+    def test_the_page_embeds_the_document_its_lines_and_a_theme_key_of_its_own_folder(self) -> None:
+        doc = {"schemaVersion": "delivery-program/1", "updated": "2026-12-03T12:00:00Z",
+               "program": {"name": "A </script> plan", "plan": "docs/plans/p/plan.md", "folder": "p", "default": "main",
+                           "state": "Drafting", "headline": "Planning line 1.", "note": None},
+               "lines": [{"row": 1, "key": None, "title": "Reports", "plan": None, "scope": "", "dependsOn": [],
+                          "cutFrom": None, "member": False, "found": {"source": "none"}, "state": "Proposed",
+                          "flags": [], "stops": None, "release": None, "from": None, "dashed": True}],
+               "warnings": []}
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "program" / "p" / "program.json"
+            target.parent.mkdir(parents=True)
+            target.write_text(json.dumps(doc), encoding="utf-8")
+            done = subprocess.run([sys.executable, "-B", str(Path(render.__file__)), "program", "--program", str(target)],
+                                  capture_output=True, text=True, cwd=temporary, env={"PATH": "/usr/bin:/bin"})
+            self.assertEqual(done.returncode, 0, done.stderr)
+            page = done.stdout
+            # The name reaches the page escaped everywhere: no text in it closes a script element.
+            self.assertNotIn("A </script> plan", page)
+            self.assertEqual(block(page, "delivery-program"), doc)
+            self.assertEqual(block(page, "program-lines"), {"1": {"stories": [], "live": None, "opens": None}})
+            self.assertEqual(block(page, "delivery-view"), {"title": "A </script> plan",
+                                                            "themeKey": views_common.theme_key(target.parent)})
+            self.assertIn('<meta name="delivery-state-live">', page)
+            self.assertIn("<title>A &lt;/script&gt; plan</title>", page)
+            # Refused: a document the contract refuses, and none at all.
+            target.write_text(json.dumps({**doc, "lines": [{**doc["lines"][0], "state": "Running"}]}), encoding="utf-8")
+            refused = subprocess.run([sys.executable, "-B", str(Path(render.__file__)), "program", "--program", str(target)],
+                                     capture_output=True, text=True, cwd=temporary)
+            self.assertEqual((refused.returncode, refused.stdout), (1, ""))
+            self.assertIn("is no delivery-program/1 document: $.lines[0]", refused.stderr)
+            missing = subprocess.run([sys.executable, "-B", str(Path(render.__file__)), "program", "--program",
+                                      str(target.with_name("none.json"))], capture_output=True, text=True, cwd=temporary)
+            self.assertEqual(missing.returncode, 1)
+            self.assertIn("no program document at", missing.stderr)

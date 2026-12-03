@@ -15,6 +15,14 @@
   var shown = embedded;
   // The stop the reader picked, by its subject: a click, Enter, Space or keyboard focus picks; pointing never does.
   var picked = page.state("line:selected");
+  // A link from the program hub names a story in the address's query, `?story=<subject>`: the page opens picking it.
+  (function () {
+    var asked = /(?:^\?|&)story=([^&]*)/.exec(typeof location === "object" && location ? location.search || "" : "");
+    if (!asked) { return; }
+    var subject = asked[1];
+    try { subject = decodeURIComponent(subject.replace(/\+/g, " ")); } catch (error) { return; }
+    if (subject) { picked.set(subject); }
+  })();
   function selected() { var key = picked.get(); return key === undefined ? null : key; }
   // Every control the page draws carries its key, page.key(kind, id): the record's own id for what it stands for, never
   // its place on the page. A redraw puts focus back on the same key (page.js).
