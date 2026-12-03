@@ -44,16 +44,21 @@ The operator chose 1 to 4 on 2026-12-03. 5 and 6 follow from them and are record
    its watcher has stopped. `program-view --publish --resume-members` resumes each archived member's hosted identity
    from its archive, as `hosted-retry --archive --resume` does, and publishes one cut that adds only the program link.
    Without the flag, archived members' pages stay as they are and the command names them.
-6. **A line's cut point comes from git.** No record says where an integration branch was cut from, and decision 1
-   rules out adding it, so the builder reads it from branch ancestry (Line states, Stacking).
+6. **A line's cut point is written in the program plan.** No record says where an integration branch was cut from,
+   and decision 1 rules out adding it to deliveries. Inferring it from branch ancestry fails both ways: a later
+   epic's branch contains its parents' commits, and an epic cut from another's ship branch starts with that ship
+   branch's merge. So the Epics table gains a `Cut from` column, written when an epic's base is chosen, and git only
+   checks it (Stacking).
 
 ## Scope
 
 ### The program model (PH-1)
 
 - **Program plan format.** `plan-work` gains "Plan format for a program": a `## Epics` table with the columns `#`,
-  `Epic`, `Scope` and `Depends on`. `Epic` holds `[KEY](plan-file.md): Title` once the epic has a key, or the title
-  alone while it has none. `Depends on` holds row numbers, or `none`.
+  `Epic`, `Scope`, `Depends on` and, optionally, `Cut from`. `Epic` holds `[KEY](plan-file.md): Title` once the epic
+  has a key, or the title alone while it has none. `Depends on` holds row numbers, or `none`. `Cut from` names the
+  branch the epic's integration branch was cut from (`integration-<KEY>`, `ship/<KEY>…`, or the default branch);
+  empty, or a missing column, means the default branch.
 - **Which tree it reads.** `program-view --plan <path>` reads the program plan, and each member's plan file and review
   record, from the working tree that holds `<path>`. The hub's watcher re-reads the same path. A plan file named in
   the table but absent from that tree counts as absent.
@@ -78,18 +83,18 @@ Scenarios:
 
 ### Line states and the program's state (PH-2)
 
-**A line's state,** read only from what PH-1 found:
+**A line's state,** read only from what PH-1 and PH-3 found; the first row that holds wins:
 
-| State | Holds when |
-| --- | --- |
-| Proposed | The row has no key, or its plan file is absent |
-| Planning | The plan file exists and its review record is absent or not aligned, and there is no record or archive |
-| Ready | The plan file exists, its review record is aligned, and there is no record or archive |
-| Running | A live record exists without `delivery.closed` |
-| Closed | `delivery.closed` with `finish.met`, and no release state from PH-3 |
-| In QA | Closed, and a ship pull request merged into a `dev-alt-*` branch (PH-3) |
-| On main | A ship pull request merged into the program's default branch (PH-3) |
-| Ended | `delivery.closed` without `finish.met` |
+| Order | State | Holds when |
+| --- | --- | --- |
+| 1 | Running | A live record exists without `delivery.closed`, whatever its ship pull requests say |
+| 2 | On main | `delivery.closed`, and a ship pull request merged into the program's default branch (PH-3) |
+| 3 | In QA | `delivery.closed`, and a ship pull request merged into a `dev-alt-*` branch (PH-3) |
+| 4 | Ended | `delivery.closed` without `finish.met` |
+| 5 | Closed | `delivery.closed` with `finish.met` |
+| 6 | Ready | The plan file exists, its review record is aligned, and there is no record or archive |
+| 7 | Planning | The plan file exists, and there is no record or archive |
+| 8 | Proposed | The row has no key, or its plan file is absent |
 
 **Flags on any state:**
 
@@ -106,16 +111,20 @@ Scenarios:
 | Underway | Any line is Running | "Line N is running: K of M stops." (the line furthest along) |
 | Releasing | No line is Running, and any line is Closed or In QA | "N lines closed; K in QA." |
 | Drafting | Every line is Proposed, Planning, Ready, On main or Ended, and at least one is Proposed, Planning or Ready | "Planning line N." (the first not yet started) |
-| Complete | Every line is On main or Ended | "Delivered. Every line is on main." |
+| Complete | Every line is On main or Ended | "Delivered: N lines on main." (and "K ended." when any did) |
 
 Out of date adds a note under the headline and never takes it over. The hosted hub is archived terminally only when
 the program is Complete.
 
-**Stacking.** Member B is drawn branching off member A when B's integration branch contains a commit reachable from
-A's integration branch or one of A's `ship/<A-key>-*` branches and not from the program's default branch; of the
-members that qualify, the latest in table order wins. Otherwise B branches from the default branch. A member with no
-integration branch yet (Proposed, Planning, Ready) is drawn from the last member its `Depends on` names, dashed. The
-builder reads the branches from the remote it is fetched from.
+**Stacking.** Member B is drawn branching off member A when B's `Cut from` names A's integration branch or one of
+A's ship branches (`ship/<A-key>` exactly, or `ship/<A-key>-…`, matched as PH-3 matches them). An empty `Cut from`,
+or one naming the default branch, draws B from the default branch. A `Cut from` naming a member later in the table
+draws B off that member all the same: table order and cut order may differ. A `Cut from` naming no member's branch and
+not the default branch is drawn from the default branch, with a warning naming the row. `program-view` checks each
+`Cut from` against git, on the remote it fetches from: the named branch's merge-base with B's integration branch must
+not be reachable from the default branch; when it is (B shares no work with it), the hub warns and draws as written.
+A member with no integration branch yet is drawn from its `Cut from` if given, else from the last member its
+`Depends on` names, dashed.
 
 **Scenario tables,** the canvas's boards as text:
 
@@ -124,15 +133,24 @@ builder reads the branches from the remote it is fetched from.
 | Drafting | Planning, Proposed, Proposed, Proposed | Drafting: "Planning line 1." |
 | Underway, needs you | Closed (ship pull request open, Waiting), Running 5 of 7 with Needs you, Proposed, Proposed | Needs you: "Line 2 needs you: …" |
 | Releasing (today) | In QA, In QA, In QA, Ready | Releasing: "3 lines closed; 3 in QA." |
-| Complete | On main, On main, On main, On main | Complete: "Delivered. Every line is on main." |
+| Complete | On main, On main, On main, On main | Complete: "Delivered: 4 lines on main." |
 
 Scenarios beyond the boards:
 
 - Needs you and Releasing both hold: Needs you. Underway and Releasing both hold: Underway.
 - Out of date with Underway: the headline is Underway, with the note beneath.
 - A closed record without `finish.met` (Ended) beside one with it (Closed).
-- One epic cut from another's integration branch (stacked), one cut from the default branch (not stacked); the admin
-  data layer's chain, 7683 then 7691 then 7750, built from its real branches in a fixture repository.
+- One epic cut from another's integration branch (stacked), one with an empty `Cut from` (not stacked), and one cut
+  from a plain `ship/<A-key>` branch (stacked off A).
+- The admin data layer's chain in a fixture repository built like its real branches: 7691 cut from
+  `ship/SHFT-7683-main`, 7750 from `integration-SHFT-7691`, 7807 from `integration-SHFT-7750`. The hub draws 7683, then
+  7691, then 7750, then 7807, and never draws 7683 or 7691 off a later line.
+- A program whose table order differs from its cut order (row 2 cut from row 3's branch): drawn as `Cut from` says.
+- A `Cut from` naming a branch B shares no work with: drawn as written, with the warning.
+- A member closed without `finish.met` whose ship pull request merged into the default branch: On main; with every
+  other line On main, the program is Complete.
+- A live record without `delivery.closed` beside a ship pull request merged into the default branch: Running, and the
+  program Underway.
 - Quiet at 5 h 59 min and 6 h 1 min, Out of date at 59 min and 61 min, with the clock injected.
 
 ### Release states from ship pull requests (PH-3)
@@ -149,7 +167,9 @@ Scenarios beyond the boards:
 Scenarios: keys `PH-1` and `PH-12` (and `SHFT-775` beside `SHFT-7750`), each getting only its own pull requests; one
 epic merged into `dev-alt-8` and into the default branch (On main); one merged into `dev-alt-8` with another open
 (In QA, Waiting); one merged into another branch (no release state); the snapshotters' new fields for Bitbucket and
-GitHub.
+GitHub; a story subject with several pull requests still yields one item, beside the ship pull requests kept in
+full, so the live view's one-per-subject choice is unchanged; and archived members' keys and starts feed the
+program's snapshot as live ones do.
 
 ### The hub page (PH-4)
 
@@ -220,7 +240,8 @@ Scenarios:
 ## Finish line
 
 Run from eshyft-admin-dashboard's checkout of the latest admin data layer plan (the `plan/admin-data-layer-epic-4`
-worktree, or `integration-SHFT-7807` once pushed):
+worktree, or `integration-SHFT-7807` once pushed), after its `plan.md` gains the `Cut from` column for rows 2 to 4
+(a plan edit committed there through its own PR, by the operator's leave):
 
 - `program-view --plan docs/plans/admin-data-layer/plan.md` builds the hub, and the local page shows four lines:
   SHFT-7683, SHFT-7691 and SHFT-7750 In QA at dev-alt-8, each branching off the one before, and SHFT-7807 Ready (or
@@ -241,8 +262,8 @@ plan, and build `program.json`.
 
 ### PH-2. Line states, flags, stacking and the program's state
 
-Test-first, after PH-1. The state tables as a pure function over PH-1's members, with an injected clock and stacking
-from branch ancestry.
+Test-first, after PH-1. The state tables as a pure function over PH-1's members, with an injected clock, and
+stacking from the `Cut from` column, checked against git.
 
 ### PH-3. In QA and On main from ship pull requests
 
@@ -271,9 +292,9 @@ Sensor-only, after every other story.
 | PH-1 | `tests/test_program_view.py` (new), `tests/test_delivery_views_plan.py` (the program plan's `plan-view` output) |
 | PH-2 | `tests/test_program_state.py` (new) |
 | PH-3 | `tests/test_delivery_views_snapshots.py`, `tests/test_forge_adapters.py` |
-| PH-4 | `tests/delivery_views_page/` (a program page suite), `tests/test_delivery_views_render.py` |
+| PH-4 | `tests/delivery_views_page/program-page.test.mjs` (new), `tests/test_delivery_views_render.py` |
 | PH-5 | `tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_hosted.py`, `hosted/conformance/` |
-| PH-6 | `tests/delivery_views_page/`, `tests/test_delivery_views_hosted_projection.py` |
+| PH-6 | `tests/delivery_views_page/program-crumb.test.mjs` (new), `tests/test_delivery_views_hosted_projection.py` |
 | PH-7 | the corpus and documented-surface checks |
 
 Every story also runs the full local suite before hand-off.
