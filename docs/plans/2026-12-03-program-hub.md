@@ -5,7 +5,8 @@ date: 2026-12-03
 topic: program-hub
 reviewSlug: program-hub
 execution: code
-status: draft
+status: approved
+approved: 2026-12-03
 ---
 
 # A program hub that lists every delivery under a plan - Plan
@@ -18,7 +19,7 @@ on one network map, its shape says where it is, colour appears only on what is w
 where the whole program stands. It runs locally and on the hosted viewer. Every delivery in a program links up to the
 hub and across to its neighbours.
 
-`PH-n` keys are placeholders until the Linear epic and its stories exist.
+This plan answers epic V26-4066; its stories are V26-4067 to V26-4073.
 
 ## The worked example
 
@@ -57,7 +58,7 @@ The operator chose 1 to 4 on 2026-12-03. 5 and 6 follow from them and are record
 
 ## Scope
 
-### The program model (PH-1)
+### The program model (V26-4067)
 
 - **Program plan format.** `plan-work` gains "Plan format for a program": a `## Epics` table with the columns `#`,
   `Epic`, `Scope`, `Depends on` and, optionally, `Cut from`. `Epic` holds `[KEY](plan-file.md): Title` once the epic
@@ -86,15 +87,15 @@ Scenarios:
   archive wins.
 - `plan-view` given the program plan: today's output, unchanged.
 
-### Line states and the program's state (PH-2)
+### Line states and the program's state (V26-4068)
 
-**A line's state,** read only from what PH-1 and PH-3 found; the first row that holds wins:
+**A line's state,** read only from what V26-4067 and V26-4069 found; the first row that holds wins:
 
 | Order | State | Holds when |
 | --- | --- | --- |
 | 1 | Running | A live record exists without `delivery.closed`, whatever its ship pull requests say |
-| 2 | On main | `delivery.closed`, and a ship pull request merged into the program's default branch (PH-3) |
-| 3 | In QA | `delivery.closed`, and a ship pull request merged into a `dev-alt-*` branch (PH-3) |
+| 2 | On main | `delivery.closed`, and a ship pull request merged into the program's default branch (V26-4069) |
+| 3 | In QA | `delivery.closed`, and a ship pull request merged into a `dev-alt-*` branch (V26-4069) |
 | 4 | Ended | `delivery.closed` without `finish.met` |
 | 5 | Closed | `delivery.closed` with `finish.met` |
 | 6 | Ready | The plan file exists, its review record is aligned, and there is no record or archive |
@@ -122,7 +123,7 @@ Out of date adds a note under the headline and never takes it over. The hosted h
 the program is Complete.
 
 **Stacking.** Member B is drawn branching off member A when B's `Cut from` names A's integration branch or one of
-A's ship branches (`ship/<A-key>` exactly, or `ship/<A-key>-…`, matched as PH-3 matches them). An empty `Cut from`,
+A's ship branches (`ship/<A-key>` exactly, or `ship/<A-key>-…`, matched as V26-4069 matches them). An empty `Cut from`,
 or one naming the default branch, draws B from the default branch. A `Cut from` naming a member later in the table
 draws B off that member all the same: table order and cut order may differ. A `Cut from` naming no member's branch and
 not the default branch is drawn from the default branch, with a warning naming the row. `program-view` checks each
@@ -164,7 +165,7 @@ Scenarios beyond the boards:
   program Underway.
 - Quiet at 5 h 59 min and 6 h 1 min, Out of date at 59 min and 61 min, with the clock injected.
 
-### Release states from ship pull requests (PH-3)
+### Release states from ship pull requests (V26-4069)
 
 - **The program takes its own forge snapshot,** owned by `program-view` and the hub's watcher, with the earliest
   member record's start as `--since`, so it outlives members' frozen snapshots.
@@ -182,7 +183,7 @@ GitHub; a story subject with several pull requests still yields one item, beside
 full, so the live view's one-per-subject choice is unchanged; and archived members' keys and starts feed the
 program's snapshot as live ones do.
 
-### The hub page (PH-4)
+### The hub page (V26-4070)
 
 - **Layout (direction A):** the program's name and headline; the network map; a three-part strip (deliveries
   closed, where it is, what needs you); and the Lines list, each row opening that delivery's live view or its plan
@@ -197,7 +198,7 @@ program's snapshot as live ones do.
 - **Local:** the live view server serves the hub at `/program/<folder>` beside a member's page, and redraws it when
   any member's record changes.
 
-### The hosted hub (PH-5)
+### The hosted hub (V26-4071)
 
 - **A program page type** on the hosted viewer: `/p/<publicId>`, with its own snapshot schema
   (`hosted-program-snapshot/1`) and public projection, published and kept current by the same watcher model as a
@@ -265,15 +266,15 @@ Scenarios:
 - A viewer without the program type refuses a `hosted-program-snapshot/1` cut with `invalid_projection` (a
   conformance row).
 
-### Up and across from any delivery (PH-6)
+### Up and across from any delivery (V26-4072)
 
 - A member's live view, local and hosted, gains a crumb in the corner: the program's name, linking to the hub, and
   steps to the previous and next member in the table's order.
 - Go to gains the program's members and the hub.
-- A delivery in no program shows neither (PH-1's non-member scenarios, drawn).
-- Hosted steps and links follow PH-5's rule.
+- A delivery in no program shows neither (V26-4067's non-member scenarios, drawn).
+- Hosted steps and links follow V26-4071's rule.
 
-### Documentation (PH-7)
+### Documentation (V26-4073)
 
 - `delivery-views` SKILL.md: the hub page, its states, local and hosted, and the capability note.
 - `plan-work`: "Plan format for a program".
@@ -309,34 +310,34 @@ worktree, or `integration-SHFT-7807` once pushed), after its `plan.md` gains the
 
 ## Stories
 
-### PH-1. The program model and `program-view`
+### V26-4067. The program model and `program-view`
 
 Test-first. Parse the program plan's Epics table, decide membership, find each member's record, archive, preview or
 plan, and build `program.json`.
 
-### PH-2. Line states, flags, stacking and the program's state
+### V26-4068. Line states, flags, stacking and the program's state
 
-Test-first, after PH-1. The state tables as a pure function over PH-1's members, with an injected clock, and
+Test-first, after V26-4067. The state tables as a pure function over V26-4067's members, with an injected clock, and
 stacking from the `Cut from` column, checked against git.
 
-### PH-3. In QA and On main from ship pull requests
+### V26-4069. In QA and On main from ship pull requests
 
-Test-first, after PH-1. The program's forge snapshot and the snapshotters' branch fields.
+Test-first, after V26-4067. The program's forge snapshot and the snapshotters' branch fields.
 
-### PH-4. The hub page on the local live view
+### V26-4070. The hub page on the local live view
 
-Test-first, after PH-2 and PH-3. Direction A on the shared page controller.
+Test-first, after V26-4068 and V26-4069. Direction A on the shared page controller.
 
-### PH-5. The hub on the hosted viewer
+### V26-4071. The hub on the hosted viewer
 
-Test-first, after PH-4. Program page type, snapshot schema, projection, publisher, links, the workflow hooks that
+Test-first, after V26-4070. Program page type, snapshot schema, projection, publisher, links, the workflow hooks that
 publish the hub, the hub's own watcher through to Complete, and the one-time republish of archived members.
 
-### PH-6. Up and across from any delivery
+### V26-4072. Up and across from any delivery
 
-Test-first, after PH-1; its hosted links after PH-5.
+Test-first, after V26-4067; its hosted links after V26-4071.
 
-### PH-7. Document the hub
+### V26-4073. Document the hub
 
 Sensor-only, after every other story.
 
@@ -344,19 +345,19 @@ Sensor-only, after every other story.
 
 | Story | Scoped tests |
 | --- | --- |
-| PH-1 | `tests/test_program_view.py` (new), `tests/test_delivery_views_plan.py` (the program plan's `plan-view` output) |
-| PH-2 | `tests/test_program_state.py` (new) |
-| PH-3 | `tests/test_delivery_views_snapshots.py`, `tests/test_forge_adapters.py` |
-| PH-4 | `tests/delivery_views_page/program-page.test.mjs` (new), `tests/test_delivery_views_render.py` |
-| PH-5 | `tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_hosted.py`, `hosted/conformance/` |
-| PH-6 | `tests/delivery_views_page/program-crumb.test.mjs` (new), `tests/test_delivery_views_hosted_projection.py` |
-| PH-7 | the corpus and documented-surface checks |
+| V26-4067 | `tests/test_program_view.py` (new), `tests/test_delivery_views_plan.py` (the program plan's `plan-view` output) |
+| V26-4068 | `tests/test_program_state.py` (new) |
+| V26-4069 | `tests/test_delivery_views_snapshots.py`, `tests/test_forge_adapters.py` |
+| V26-4070 | `tests/delivery_views_page/program-page.test.mjs` (new), `tests/test_delivery_views_render.py` |
+| V26-4071 | `tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_hosted.py`, `hosted/conformance/` |
+| V26-4072 | `tests/delivery_views_page/program-crumb.test.mjs` (new), `tests/test_delivery_views_hosted_projection.py` |
+| V26-4073 | the corpus and documented-surface checks |
 
 Every story also runs the full local suite before hand-off.
 
 ## Open questions for planning
 
-- Lanes and file ownership: PH-4, PH-5 and PH-6 all touch `line-map.js`, `page.js` and the hosted build, so they may
+- Lanes and file ownership: V26-4070, V26-4071 and V26-4072 all touch `line-map.js`, `page.js` and the hosted build, so they may
   run in one lane, in order.
 - How long a Complete program's hosted hub stays published.
 
@@ -364,4 +365,4 @@ Every story also runs the full local suite before hand-off.
 
 - The operator approves this plan once plan review aligns; the Linear epic and stories are created then, through
   `create-linear-ticket`, and the placeholder keys replaced.
-- The hosted viewer is redeployed before the release that carries PH-5 is applied anywhere.
+- The hosted viewer is redeployed before the release that carries V26-4071 is applied anywhere.
