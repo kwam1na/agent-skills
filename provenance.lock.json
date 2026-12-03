@@ -214,11 +214,11 @@
         },
         {
           "path": "skills/delivery-views/assets/line-map.js",
-          "sha256": "05491aa06499e9d2a5d5dc8959e008886d3a82983c2fcee6970e6d71b79516f3"
+          "sha256": "6f03b4580b5a4d1bede931b697fc0e7615907b88352360e4a370fc128c6c4769"
         },
         {
           "path": "skills/delivery-views/assets/page.js",
-          "sha256": "b336f3933c03bc543efa1fb5633ba25bc26e75cf43cb4b2d1844c0c67d2d73d4"
+          "sha256": "e512f02ec9282d6e90b628f803bb71c48abaf6ec7d0bad78887a36bb3d9c7e1c"
         },
         {
           "path": "skills/delivery-views/assets/program.css",
@@ -226,7 +226,7 @@
         },
         {
           "path": "skills/delivery-views/assets/program.js",
-          "sha256": "50f024644e9f23d2972f8536c173b689b97a8b20d64d1f9a4fae84c96fa062e1"
+          "sha256": "949844587f0e03d6bebddc9d8b5b0095975995ebfd8958d5676e77d179f4a780"
         },
         {
           "path": "skills/delivery-views/assets/run-summary.css",

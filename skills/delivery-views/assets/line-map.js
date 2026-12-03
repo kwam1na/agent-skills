@@ -687,7 +687,7 @@
   });
   if (historyHref) {
     launcher.add({ id: "history", group: "Elsewhere", lead: "↺", title: "Past deliveries and runs", keywords: ["history", "archive", "runs"],
-      run: function () { location.href = historyHref; } });
+      href: historyHref });
   }
 
   // The corner's way in, for a reader who doesn't know the shortcut.

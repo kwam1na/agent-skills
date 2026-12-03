@@ -389,7 +389,7 @@
     return parts.concat(doc.lines.filter(function (line) { return linkOf(line); }).map(function (line) {
       return { id: "line:" + line.row, group: "Deliveries", lead: String(line.row).padStart(2, "0"), title: nameOf(line),
         detail: STATE_WORDS[line.state], keywords: [line.key || "", String(line.row)],
-        run: function () { location.href = linkOf(line); } };
+        href: linkOf(line) };
     }));
   });
   var corner = document.querySelector(".corner");

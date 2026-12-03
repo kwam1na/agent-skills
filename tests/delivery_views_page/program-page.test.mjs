@@ -254,3 +254,12 @@ test("opened anywhere but /program/<folder>, as a file or another address, the p
   const shots = await open(page, { store: false, strayFetch: true, steps: [{ tick: true }] });
   expect(shots.fetched).toEqual([]);
 });
+
+test("picking a delivery in Go to leaves for its live view, through the page controller", async () => {
+  const page = renderProgram(BOARDS.releasing(), { servers: { 3: "127.0.0.1:8003" } });
+  const shots = await open(page, { steps: [{ click: ".launch-button" }, { click: ".launcher-item", index: 2 }] });
+  expect(shots.navigations).toHaveLength(1);
+  // The map and Lines parts stay on the page: picking one leaves for nowhere.
+  const stays = await open(page, { steps: [{ click: ".launch-button" }, { click: ".launcher-item", index: 1 }] });
+  expect(stays.navigations).toHaveLength(0);
+});

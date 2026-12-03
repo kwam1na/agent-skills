@@ -335,10 +335,6 @@ function writes(sources) {
     for (const line of source.split("\n")) {
       for (const pattern of WRITES) {
         if (!pattern.test(line)) continue;
-        // The launcher's own list scrolls inside its fixed panel, not the page.
-        if (name === "line-map.js" && /row\.scrollIntoView\(\{ block: "nearest" \}\)/.test(line)) continue;
-        // The launcher's history command leaves for another document, as a link away does; it writes no address here.
-        if (name === "line-map.js" && /location\.href = historyHref;/.test(line)) continue;
         found.push(`${name}: ${pattern.source}`);
       }
     }

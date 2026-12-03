@@ -540,7 +540,7 @@ var page = (function () {
   }
 
   // The launcher: one place to reach anything on the page by name. It is a registry of commands, each
-  // { id, group, title, detail?, keywords?, current?(), run() }, read afresh each time it opens, so a feature adds what
+  // { id, group, title, detail?, keywords?, current?(), run() or href }, read afresh each time it opens, so a feature adds what
   // it offers with launcher.add(...) and nothing else changes. One page has one: a second call returns it. `beforeOpen()`,
   // when given, runs as it opens, so the page can put away what the panel would cover. Opened with Cmd/Ctrl-K, with / when not typing, or from
   // the corner; arrows move, Enter runs, Escape closes and gives focus back.
@@ -655,6 +655,8 @@ var page = (function () {
       var command = shown[index];
       if (!command) { return; }
       close(false);
+      // A command that leaves for another document names it: the page goes there as a link away does.
+      if (typeof command.href === "string" && command.href) { location.href = command.href; return; }
       command.run();
     }
     function open() {
