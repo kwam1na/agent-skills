@@ -610,6 +610,32 @@ def runs(pid: int) -> bool:
     return sh("ps", "-o", "stat=", "-p", pid, check=False).stdout.strip()[:1] not in ("", "Z")
 
 
+FAKE_SNAPSHOT = """import json, os, pathlib, sys
+tmp = pathlib.Path(os.environ["TMPDIR"]).parent
+with (tmp / "forge-asked.jsonl").open("a") as asked:
+    asked.write(json.dumps(sys.argv[1:]) + "\\n")
+answer = tmp / "forge-answer.json"
+if not answer.exists():
+    sys.stderr.write("snapshot: the forge answered 503\\n")
+    sys.exit(1)
+sys.stdout.write(answer.read_text())
+"""
+
+
+def program_binding(kind: str) -> dict:
+    """A binding whose only declaration is its forge snapshot, as a record's: with --state-dir, which a program's
+    snapshot drops."""
+    return {"state": {"forgeSnapshot": {"timeoutSeconds": 30, "argv": [
+        sys.executable, "-B", "tools/fake_snapshot.py", "--kind", kind, "--workspace", "w", "--repo", "r",
+        "--binding", ".agents/orchestration.json", "--state-dir", "{stateDirectory}", "--subject-pattern",
+        "PH-[0-9]+", "--token-env", "FIXTURE_FORGE_TOKEN", "--timeout-seconds", "20"]}}}
+
+
+def ship(key: str, state: str, destination: str, source: str | None = None) -> dict:
+    return {"key": key, "title": f"Ship {key}", "state": state, "sourceBranch": source or f"ship/{key}-{destination}",
+            "destinationBranch": destination}
+
+
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class ProgramViewTests(unittest.TestCase):
     """`program-view --plan`: the hub's document from a program plan and what the repository holds for each member.
@@ -643,6 +669,13 @@ class ProgramViewTests(unittest.TestCase):
         (fx.main / "docs/plans/elsewhere/PH-6.md").write_text(MEMBER.format(slug="elsewhere", title="Elsewhere"))
         (fx.main / ".agents/deliveries").mkdir(parents=True)
         (fx.main / ".agents/deliveries/PH-8.json").write_text(json.dumps({"stateDirectory": "records/PH-8"}) + "\n")
+        # The program's forge snapshot, as a binding declares it for a record: a stand-in that answers with
+        # <tmp>/forge-answer.json, or fails while there is none, and records the argv it was given.
+        (fx.main / "tools/fake_snapshot.py").write_text(FAKE_SNAPSHOT)
+        (fx.main / ".agents/orchestration.json").write_text(json.dumps(program_binding("bitbucket"), indent=2) + "\n")
+        cls.answer_file, cls.asked = fx.tmp / "forge-answer.json", fx.tmp / "forge-asked.jsonl"
+        cls.answer_file.write_text(json.dumps({"schemaVersion": "work-snapshot/1", "items": [], "ships": [],
+                                          "defaultBranch": "main"}) + "\n")
         commit(fx.main, "hub: the program and its members")
         cls.record = fx.main / "lanes/PH-1/.orchestration/state"
         cls.records = {"PH-7": fx.main.resolve() / ".orchestration/deliveries/PH-7/.orchestration/state",
@@ -799,6 +832,104 @@ class ProgramViewTests(unittest.TestCase):
         hub.write_text("{not json")
         self.assertIn("; wrote ", self.program_view(second.relative_to(self.fx.main)))
         self.assertEqual(json.loads(hub.read_text())["program"]["name"], "Solo 2")
+
+    def closed(self, folder: Path) -> None:
+        """Close the record or archive in `folder` with every finish line met, for this case only."""
+        saved = {name: (folder / name).read_text() if (folder / name).exists() else None
+                 for name in ("state.json", "journal.jsonl")}
+
+        def restore() -> None:
+            for name, text in saved.items():
+                if text is None:
+                    (folder / name).unlink(missing_ok=True)
+                else:
+                    (folder / name).write_text(text)
+        self.addCleanup(restore)
+        (folder / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": True}]}))
+        (folder / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": "2026-12-01T00:00:00Z"}))
+
+    def answer(self, ships: list[dict] | None) -> None:
+        """What the forge answers from now on, for this case only; None fails the snapshot."""
+        before = self.answer_file.read_text()
+        self.addCleanup(self.answer_file.write_text, before)
+        if ships is None:
+            self.answer_file.unlink()
+        else:
+            self.answer_file.write_text(json.dumps({"schemaVersion": "work-snapshot/1", "items": [],
+                                                         "ships": ships, "defaultBranch": "main"}))
+
+    def forge(self) -> Path:
+        return self.fx.main.resolve() / ".orchestration/program/hub/forge.json"
+
+    def test_each_line_reads_its_release_from_the_program_s_forge_snapshot(self) -> None:
+        self.closed(self.records["PH-7"])
+        self.closed(self.archives["PH-10"])
+        self.answer([ship("PH-2", "merged", "dev-alt-8"), ship("PH-7", "merged", "main"),
+                     ship("PH-10", "merged", "dev-alt-8"), ship("PH-10", "open", "main"),
+                     ship("PH-1", "merged", "main"), ship("PH-12", "merged", "main")])
+        asked = self.asked.read_text().count("\n") if self.asked.exists() else 0
+        out = self.program_view()
+        lines = {line["row"]: line for line in self.document()["lines"]}
+        self.assertEqual({n: (lines[n]["state"], lines[n]["release"], "Waiting" in lines[n]["flags"]) for n in
+                          (1, 2, 7, 9)}, {
+            1: ("Running", None, False),  # a live record wins whatever its ship pull requests say
+            2: ("In QA", {"state": "In QA", "branch": "dev-alt-8"}, False),
+            7: ("On main", {"state": "On main", "branch": None}, False),
+            9: ("In QA", {"state": "In QA", "branch": "dev-alt-8"}, True)})
+        self.assertNotIn("warning: the program's forge snapshot", out)
+        # The binding's own snapshot, in program mode: no --state-dir, and the program's document to read.
+        argv = json.loads(self.asked.read_text().splitlines()[asked])
+        self.assertNotIn("--state-dir", argv)
+        self.assertEqual(argv[-2:], ["--program", str(self.fx.main.resolve() / ".orchestration/program/hub/program.json")])
+        self.assertEqual(argv[:4], ["--kind", "bitbucket", "--workspace", "w"])
+        self.assertEqual(json.loads(self.forge().read_text())["ships"][0]["key"], "PH-2")
+
+    def test_a_record_s_snapshot_command_becomes_the_program_s(self) -> None:
+        argv = ["python3", "-B", ".agent-skills/current/skills/delivery-views/scripts/snapshot.py", "--kind",
+                "bitbucket", "--workspace", "eshyft", "--binding", ".agents/orchestration.json", "--state-dir",
+                "{stateDirectory}", "--ship-key", "PH-1", "--ship-key=PH-2", "--state-dir=/x", "--program", "/old",
+                "--token-env", "T", "--timeout-seconds", "40"]
+        made = self.fx.call("program_forge_command", argv, "/p/program.json", "/gen", cwd=self.fx.main)
+        self.assertEqual(made, ["python3", "-B", "/gen/skills/delivery-views/scripts/snapshot.py", "--kind",
+                                "bitbucket", "--workspace", "eshyft", "--binding", ".agents/orchestration.json",
+                                "--token-env", "T", "--timeout-seconds", "40", "--program", "/p/program.json"])
+        # A snapshot command of the repository's own is run as it is.
+        own = self.fx.call("program_forge_command", ["sh", "tools/snapshot.sh", "--kind", "github"], "/p", "/gen",
+                           cwd=self.fx.main)
+        self.assertEqual(own, ["sh", "tools/snapshot.sh", "--kind", "github", "--program", "/p"])
+
+    def test_a_snapshot_that_fails_keeps_the_last_one_and_the_program_still_builds(self) -> None:
+        self.closed(self.archives["PH-10"])
+        self.answer([ship("PH-10", "merged", "dev-alt-8")])
+        self.program_view()
+        kept = self.forge().read_text()
+        self.answer(None)
+        out = self.program_view()
+        self.assertEqual(out.count("program-view: warning: the program's forge snapshot failed (1): snapshot: the "
+                                   "forge answered 503; kept the last forge.json\n"), 1, out)
+        self.assertEqual(self.forge().read_text(), kept)
+        lines = {line["row"]: line for line in self.document()["lines"]}
+        self.assertEqual(lines[9]["state"], "In QA")  # read from the kept snapshot
+
+    def test_a_forge_snapshot_that_is_neither_github_nor_bitbucket_is_not_run(self) -> None:
+        self.closed(self.archives["PH-10"])
+        self.answer([ship("PH-10", "merged", "dev-alt-8")])
+        binding = self.fx.main / ".agents/orchestration.json"
+        before = binding.read_text()
+        self.addCleanup(binding.write_text, before)
+        for kind in ("jira", None):
+            with self.subTest(kind=kind):
+                binding.write_text(json.dumps(program_binding(kind) if kind else {"state": {}}) + "\n")
+                self.forge().unlink(missing_ok=True)
+                asked = self.asked.read_text() if self.asked.exists() else ""
+                out = self.program_view()
+                said = ("the binding's forge snapshot is --kind jira, not github or bitbucket" if kind else
+                        "the binding declares no state.forgeSnapshot")
+                self.assertIn(f"program-view: warning: {said}, so no line reads a release state\n", out)
+                self.assertEqual(self.asked.read_text() if self.asked.exists() else "", asked)
+                self.assertFalse(self.forge().exists())
+                lines = {line["row"]: line for line in self.document()["lines"]}
+                self.assertEqual((lines[9]["state"], lines[9]["release"]), ("Closed", None))
 
     def test_a_plan_with_no_epics_table_is_refused(self) -> None:
         out = self.program_view("docs/plans/hub/PH-4-ready.md", code=2)
