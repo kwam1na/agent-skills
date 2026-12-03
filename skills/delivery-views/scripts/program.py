@@ -302,17 +302,17 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
         left = [n for n in row["dependsOn"] if n in undrawn]
         line = {"row": row["row"], "title": row["title"], "scope": row["scope"],
                 "dependsOn": [n for n in row["dependsOn"] if n not in undrawn], "cutFrom": row["cutFrom"]}
-        if row["key"] is None:
-            lines.append({**line, "key": None, "plan": None, "member": False,
-                          "found": {"source": "none"}, "state": "Proposed"})
-            continue
-        if row["plan"] is None:
+        if row["key"] is not None and row["plan"] is None:
             warnings.append(f"row {row['row']} names {row['key']} with a plan outside {posixpath.dirname(plan) or '.'}"
                             f"/, so it is no member of this program")
             continue
         if left:
             warnings.append(f"row {row['row']} depends on row {', '.join(map(str, left))}, which is no member, so "
                             f"its Depends on leaves {'it' if len(left) == 1 else 'them'} out")
+        if row["key"] is None:
+            lines.append({**line, "key": None, "plan": None, "member": False,
+                          "found": {"source": "none"}, "state": "Proposed"})
+            continue
         planned = read(row["plan"])
         review_path = posixpath.splitext(row["plan"])[0] + ".review.json"
         review_text = read(review_path) if planned is not None else None

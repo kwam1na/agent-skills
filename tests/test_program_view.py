@@ -187,14 +187,17 @@ class MembershipTests(unittest.TestCase):
     def test_a_row_depending_on_a_row_outside_the_folder_still_builds(self) -> None:
         text = table("| 1 | [PH-5](../elsewhere/PH-5.md): Outside | s | none |",
                      "| 2 | [PH-1](PH-1-lists.md): In | s | 1 |",
-                     "| 3 | [PH-2](PH-2-rest.md): Also in | s | 1, 2 |")
+                     "| 3 | [PH-2](PH-2-rest.md): Also in | s | 1, 2 |",
+                     "| 4 | Not yet named | s | 1, 3 |")
         doc = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}).build(text)
         lines = by_row(doc)
-        self.assertEqual((sorted(lines), lines[2]["dependsOn"], lines[3]["dependsOn"]), ([2, 3], [], [2]))
+        self.assertEqual((sorted(lines), lines[2]["dependsOn"], lines[3]["dependsOn"], lines[4]["dependsOn"]),
+                         ([2, 3, 4], [], [2], [3]))
         self.assertEqual(doc["warnings"], [
             f"row 1 names PH-5 with a plan outside {FOLDER}/, so it is no member of this program",
             "row 2 depends on row 1, which is no member, so its Depends on leaves it out",
-            "row 3 depends on row 1, which is no member, so its Depends on leaves it out"])
+            "row 3 depends on row 1, which is no member, so its Depends on leaves it out",
+            "row 4 depends on row 1, which is no member, so its Depends on leaves it out"])
 
     def test_a_review_record_it_cannot_trust_is_not_aligned_and_an_unknown_source_is_refused(self) -> None:
         other = json.dumps({"schemaVersion": "plan-review-evidence/2", "outcome": "unanimous-alignment"})
@@ -268,6 +271,8 @@ class MembershipTests(unittest.TestCase):
             Repository().build(others={second: apart})
         self.assertIsNone(program.program_of(f"{FOLDER}/PH-1-lists.md", "PH-1", {PLAN: ADMIN, second: apart}))
         self.assertIsNone(program.program_of(f"{FOLDER}/PH-1-other.md", "PH-1", {PLAN: ADMIN, second: apart}))
+        # The one plan naming the key links another plan file: the delivery at this one has no program.
+        self.assertIsNone(program.program_of(f"{FOLDER}/PH-1-other.md", "PH-1", {PLAN: ADMIN}))
         # A plan beside it that names the key with a plan elsewhere doesn't claim it.
         elsewhere = table("| 1 | [PH-3](../other/PH-3-infinite.md): Three | s | none |")
         self.assertEqual(Repository().build(others={second: elsewhere})["program"]["plan"], PLAN)

@@ -744,6 +744,23 @@ class ProgramViewTests(unittest.TestCase):
             self.assertIn(f"is the hub of {self.PLAN}, and {plan} would take its place", out)
             self.assertEqual(self.document(), before)
 
+    def test_a_hub_whose_plan_is_gone_or_unreadable_is_rebuilt(self) -> None:
+        table = ("# Solo {n}\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+                 "| 1 | Unnamed | s | none |\n")
+        first, second = self.fx.main / "docs/first/solo/plan.md", self.fx.main / "docs/second/solo/plan.md"
+        hub = self.fx.main.resolve() / ".orchestration/program/solo/program.json"
+        for path, n in ((first, 1), (second, 2)):
+            path.parent.mkdir(parents=True)
+            path.write_text(table.format(n=n))
+        self.addCleanup(second.unlink)
+        self.program_view(first.relative_to(self.fx.main))
+        first.unlink()  # renamed away: the hub it named no longer holds a program plan in the tree
+        self.program_view(second.relative_to(self.fx.main))
+        self.assertEqual(json.loads(hub.read_text())["program"]["plan"], "docs/second/solo/plan.md")
+        hub.write_text("{not json")
+        self.assertIn("; wrote ", self.program_view(second.relative_to(self.fx.main)))
+        self.assertEqual(json.loads(hub.read_text())["program"]["name"], "Solo 2")
+
     def test_a_plan_with_no_epics_table_is_refused(self) -> None:
         out = self.program_view("docs/plans/hub/PH-4-ready.md", code=2)
         self.assertIn("has no Epics table, so it is no program plan", out)
