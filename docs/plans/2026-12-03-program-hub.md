@@ -40,10 +40,15 @@ The operator chose 1 to 4 on 2026-12-03. 5 and 6 follow from them and are record
 3. **Release states are in.** In QA and On main come from each epic's ship pull requests.
 4. **Up and across is in.** Each member delivery's live view links up to the hub and steps to its neighbours, and Go to
    lists the program's deliveries.
-5. **Closed members gain the back-link only when the operator asks.** A closed member's hosted page is terminal and
-   its watcher has stopped. `program-view --publish --resume-members` resumes each archived member's hosted identity
-   from its archive, as `hosted-retry --archive --resume` does, and publishes one cut that adds only the program link.
-   Without the flag, archived members' pages stay as they are and the command names them.
+5. **The workflows keep the hub and its back-links current; the operator runs nothing for it.** The operator said so
+   on 2026-12-03 ("the workflows should handle this"). The workflow commands that already run at each point in a
+   member's life rebuild and publish the hub: `plan-view` on the program plan or a member's plan, `lead-init` and
+   `lead-close` of any member, and each member's hosted watcher when it publishes. A member that closes after the hub
+   exists closes with the program link in its final cut. A member already closed and archived when the hub first
+   publishes is republished once, by that same command, with one cut that adds only the program link: its hosted
+   identity is resumed from its archive, as `hosted-retry --archive --resume` does. The republish is limited to
+   members whose hosted identities this publisher holds, adds nothing but the program link, and runs once per member
+   and hub, recorded in the member's archive so it never repeats.
 6. **A line's cut point is written in the program plan.** No record says where an integration branch was cut from,
    and decision 1 rules out adding it to deliveries. Inferring it from branch ancestry fails both ways: a later
    epic's branch contains its parents' commits, and an epic cut from another's ship branch starts with that ship
@@ -123,8 +128,10 @@ draws B off that member all the same: table order and cut order may differ. A `C
 not the default branch is drawn from the default branch, with a warning naming the row. `program-view` checks each
 `Cut from` against git, on the remote it fetches from: the named branch's merge-base with B's integration branch must
 not be reachable from the default branch; when it is (B shares no work with it), the hub warns and draws as written.
-A member with no integration branch yet is drawn from its `Cut from` if given, else from the last member its
-`Depends on` names, dashed.
+The check is skipped once A is On main, since A's work is then reachable from the default branch by design. A
+`Cut from` that names B's own branch, or that forms a cycle with other rows, is drawn from the default branch with a
+warning naming the rows. A member with no integration branch yet is drawn from its `Cut from` if given, else from the
+last member its `Depends on` names, dashed.
 
 **Scenario tables,** the canvas's boards as text:
 
@@ -144,9 +151,13 @@ Scenarios beyond the boards:
   from a plain `ship/<A-key>` branch (stacked off A).
 - The admin data layer's chain in a fixture repository built like its real branches: 7691 cut from
   `ship/SHFT-7683-main`, 7750 from `integration-SHFT-7691`, 7807 from `integration-SHFT-7750`. The hub draws 7683, then
-  7691, then 7750, then 7807, and never draws 7683 or 7691 off a later line.
+  7691, then 7750, then 7807, never draws 7683 or 7691 off a later line, and raises no warning.
+- The same chain once 7683 and 7691 are On main: drawn the same, and no warning.
 - A program whose table order differs from its cut order (row 2 cut from row 3's branch): drawn as `Cut from` says.
 - A `Cut from` naming a branch B shares no work with: drawn as written, with the warning.
+- A `Cut from` naming no member's branch and not the default branch: drawn from the default branch, with the warning.
+- A `Cut from` naming B's own branch, and two rows naming each other: drawn from the default branch, with the warning.
+- A member closed without `finish.met` whose ship pull request merged into a `dev-alt-*` branch: In QA, not Ended.
 - A member closed without `finish.met` whose ship pull request merged into the default branch: On main; with every
   other line On main, the program is Complete.
 - A live record without `delivery.closed` beside a ship pull request merged into the default branch: Running, and the
@@ -196,8 +207,11 @@ program's snapshot as live ones do.
   the hub's link can open every linked member's page; SKILL.md and the command's output say so.
 - **Reading members:** the hosted hub reads each member's current hosted snapshot by its public id, as siblings are
   read today, with the same freshness and terminal rules.
-- **Archived members (decision 5):** `--resume-members` republishes each archived member once with the program link;
-  without it, the command lists the members whose pages carry no back-link.
+- **Who publishes (decision 5):** the workflow commands, never the operator. `plan-view` on the program plan or a
+  member's plan, `lead-init` and `lead-close` of any member, and each member's hosted watcher rebuild and publish the
+  hub. A member closing after the hub exists carries the program link in its final cut. A member already archived
+  when the hub first publishes is republished once by that command, resumed from its archive, with one cut adding
+  only the program link; the archive records it, so it never repeats.
 - **Deploy order:** the viewer is redeployed before any publisher at this release sends a program cut.
 
 Scenarios:
@@ -207,8 +221,11 @@ Scenarios:
 - A held member: its link is present in each of those.
 - A member record holding both a sibling link and the program link: the sibling link is stripped, and only the hub
   link survives. `test_a_siblings_hosted_link_is_left_out_wherever_the_record_holds_it` is kept unweakened.
-- `--resume-members` on an archived member: one cut adding only the program link; without the flag, no cut and the
-  member named in the output.
+- An archived member whose identity this publisher holds, when the hub first publishes: one cut, adding only the
+  program link, and recorded in its archive; publishing the hub again makes no second cut.
+- An archived member whose identity this publisher does not hold: no cut, and no resume attempted.
+- A member that closes after the hub exists: its final cut carries the program link, with no extra republish.
+- `lead-close` of a member, and `plan-view` on the program plan, each publish the hub with no operator step.
 - A viewer without the program type refuses a `hosted-program-snapshot/1` cut with `invalid_projection` (a
   conformance row).
 
@@ -224,7 +241,7 @@ Scenarios:
 
 - `delivery-views` SKILL.md: the hub page, its states, local and hosted, and the capability note.
 - `plan-work`: "Plan format for a program".
-- `run-delivery`: `program-view`, `--publish` and `--resume-members`.
+- `run-delivery`: `program-view`, and which workflow commands publish the hub and republish archived members.
 - A short design note for the live view's Quiet Signal language (marks, colour, motion), which exists today only in
   CSS comments.
 
@@ -246,8 +263,9 @@ worktree, or `integration-SHFT-7807` once pushed), after its `plan.md` gains the
 - `program-view --plan docs/plans/admin-data-layer/plan.md` builds the hub, and the local page shows four lines:
   SHFT-7683, SHFT-7691 and SHFT-7750 In QA at dev-alt-8, each branching off the one before, and SHFT-7807 Ready (or
   Running once set up), with the program state Releasing (or Underway).
-- `program-view --publish --resume-members` publishes the hub to the hosted viewer; it opens each member's hosted page
-  that exists, and each existing member page links back.
+- The workflows publish the hub to the hosted viewer with no operator step (a `plan-view` on the program plan, or the
+  next member `lead-init` or `lead-close`); it opens each member's hosted page that exists, and each existing member
+  page links back, the three archived members through their one republish.
 - Each member's live view shows the crumb and steps to its neighbours; Go to lists the program's members.
 - Every scenario named above passes, including the scenario tables.
 - The full local suite passes (`.venv/bin/python scripts/run-tests.py --workers 4 --budget tests/suite-budget.json`),
@@ -275,7 +293,8 @@ Test-first, after PH-2 and PH-3. Direction A on the shared page controller.
 
 ### PH-5. The hub on the hosted viewer
 
-Test-first, after PH-4. Program page type, snapshot schema, projection, publisher, links, and `--resume-members`.
+Test-first, after PH-4. Program page type, snapshot schema, projection, publisher, links, the workflow hooks that
+publish the hub, and the one-time republish of archived members.
 
 ### PH-6. Up and across from any delivery
 
@@ -310,4 +329,3 @@ Every story also runs the full local suite before hand-off.
 - The operator approves this plan once plan review aligns; the Linear epic and stories are created then, through
   `create-linear-ticket`, and the placeholder keys replaced.
 - The hosted viewer is redeployed before the release that carries PH-5 is applied anywhere.
-- `--resume-members` is run by the operator, never by an agent on its own.
