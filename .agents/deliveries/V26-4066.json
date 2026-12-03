@@ -182,6 +182,21 @@
         "V26-4071",
         "V26-4072"
       ]
+    },
+    "V26-4074": {
+      "title": "Feed each line's release state into program-view from the program's forge snapshot",
+      "lane": "lane-1",
+      "why": "V26-4069 delivers the program-mode snapshot and release_of without touching lane-1's run_delivery.py, and V26-4068 hands off with an empty release map, so the wiring between them is its own story (decision 50)",
+      "criteria": [
+        {
+          "id": "v26-4074-1",
+          "text": "program-view runs the program's forge snapshot (snapshot.py --program) beside program.json and each line reads its release through snapshot.release_of; a failed snapshot warns, keeps the last forge.json and never fails program-view"
+        }
+      ],
+      "after": [
+        "V26-4068",
+        "V26-4069"
+      ]
     }
   },
   "finish": [

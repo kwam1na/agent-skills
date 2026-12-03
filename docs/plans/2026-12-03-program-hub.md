@@ -341,6 +341,10 @@ Test-first, after V26-4067; its hosted links after V26-4071.
 
 Sensor-only, after every other story.
 
+### V26-4074. Feed each line's release state into program-view from the program's forge snapshot
+
+Lane 1, tier 1, after V26-4068 and V26-4069. Added mid-delivery: V26-4069 delivers the program-mode snapshot and release_of without touching lane-1's run_delivery.py, and V26-4068 hands off with an empty release map, so the wiring between them is its own story (decision 50)
+
 ## Sensors
 
 | Story | Scoped tests |
