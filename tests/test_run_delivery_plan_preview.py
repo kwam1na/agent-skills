@@ -157,7 +157,7 @@ Every epic in one place.
 | # | Epic | Scope | Depends on | Cut from |
 | --- | --- | --- | --- | --- |
 | 1 | [PH-1](PH-1-live.md): Live | <ul><li>one</li><li>two</li></ul> | none | |
-| 2 | [PH-2](PH-2-archived.md): Archived | b | 1 | `ship/PH-1-main` |
+| 2 | [PH-2](PH-2-archived.md): Archived | b | 1 | `integration-PH-1` |
 | 3 | [PH-3](PH-3-previewed.md): Previewed | c | 2 | integration-PH-2 |
 | 4 | [PH-4](PH-4-ready.md): Ready | d | 1 | |
 | 5 | Not yet named | e | 4 | |
@@ -657,6 +657,30 @@ class ProgramViewTests(unittest.TestCase):
         for folder in cls.previews.values():
             folder.mkdir(parents=True)
             (folder / "preview.json").write_text("{}\n")
+        # What the state sheet reads: PH-1 running and heard from just now, 1 of 2 stories landed; PH-2 closed with
+        # every finish line met; PH-8 running with something for the operator. PH-7's and PH-10's empty records were
+        # never heard from, so they are out of date.
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        (cls.record / "state.json").write_text(json.dumps({
+            "planned": [{"subject": "PH-11", "stage": "settled"}, {"subject": "PH-12", "stage": "building"}]}))
+        for folder in (cls.record, cls.records["PH-8"]):
+            (folder / "journal.jsonl").write_text(json.dumps({"kind": "lane.assigned", "at": stamp}) + "\n")
+            (folder / "needs-you.json").write_text(json.dumps({"spec": "delivery-needs-you/1", "running": True,
+                                                               "at": stamp, "items": []}))
+        (cls.records["PH-8"] / "needs-you.json").write_text(json.dumps({
+            "spec": "delivery-needs-you/1", "running": True, "at": stamp,
+            "items": [{"text": "Accept PH-8's hand-off."}]}))
+        (cls.archives["PH-2"] / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": True}]}))
+        (cls.archives["PH-2"] / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": stamp}))
+        # PH-1's and PH-2's integration branches, both cut from main, pushed from another clone: the lead's checkout
+        # sees them only once program-view fetches, and PH-2's Cut from names PH-1's branch it shares no work with.
+        other = fx.tmp / "pusher"
+        sh("git", "clone", "-q", fx.origin, other)
+        for key in ("PH-1", "PH-2"):
+            sh("git", "checkout", "-q", "-b", f"integration-{key}", "origin/main", cwd=other)
+            (other / f"{key}.txt").write_text(key + "\n")
+            commit(other, f"{key}: its own work")
+            sh("git", "push", "-q", "origin", f"integration-{key}", cwd=other)
         scripts = str(fx.release / "skills/delivery-views/scripts")
         sys.path.insert(0, scripts)
         cls.addClassCleanup(sys.path.remove, scripts)
@@ -680,7 +704,11 @@ class ProgramViewTests(unittest.TestCase):
         self.assertIn(str(target), out)
         self.assertIn("program-view: warning: row 6 names PH-6 with a plan outside docs/plans/hub/, so it is no "
                       "member of this program", out)
-        self.assertEqual(doc["program"], {"name": "A hub of epics", "plan": self.PLAN, "folder": "hub"})
+        self.assertEqual(doc["program"], {
+            "name": "A hub of epics", "plan": self.PLAN, "folder": "hub", "default": "main", "state": "Needs you",
+            "headline": "Line 8 needs you: Accept PH-8's hand-off.",
+            "note": "Lines 7 and 9 are out of date: nothing new from them for over an hour."})
+        self.assertIn("program-view: Needs you: Line 8 needs you: Accept PH-8's hand-off.\n", out)
         lines = {line["row"]: line for line in doc["lines"]}
         self.assertEqual(sorted(lines), [1, 2, 3, 4, 5, 7, 8, 9])
         self.assertNotIn("PH-9", [line["key"] for line in doc["lines"]])
@@ -699,8 +727,19 @@ class ProgramViewTests(unittest.TestCase):
         self.assertEqual((lines[4]["found"], lines[4]["state"], lines[4]["reviewAligned"]),
                          ({"source": "plan"}, "Ready", True))
         self.assertEqual((lines[5]["key"], lines[5]["member"], lines[5]["state"]), (None, False, "Proposed"))
-        self.assertEqual([lines[n]["cutFrom"] for n in (1, 2, 3)], [None, "ship/PH-1-main", "integration-PH-2"])
+        self.assertEqual([lines[n]["cutFrom"] for n in (1, 2, 3)], [None, "integration-PH-1", "integration-PH-2"])
         self.assertEqual(lines[1]["scope"], "one; two")
+        # The state sheet, read from each record or archive, and stacking from Cut from and Depends on.
+        self.assertEqual({n: (lines[n]["state"], lines[n]["flags"], lines[n]["stops"]) for n in lines}, {
+            1: ("Running", [], [1, 2]), 2: ("Closed", [], [0, 0]), 3: ("Planning", [], None),
+            4: ("Ready", [], None), 5: ("Proposed", [], None), 7: ("Running", ["Out of date"], [0, 0]),
+            8: ("Running", ["Needs you"], [0, 0]), 9: ("Running", ["Out of date"], [0, 0])})
+        # PH-1 and PH-2 have integration branches on the remote, found by the fetch; the rest are dashed.
+        self.assertEqual({n: (lines[n]["from"], lines[n]["dashed"]) for n in lines}, {
+            1: (None, False), 2: (1, False), 3: (2, True), 4: (1, True), 5: (4, True), 7: (1, True), 8: (1, True),
+            9: (1, True)})
+        self.assertIn("program-view: warning: row 2 shares no work with integration-PH-1, which its Cut from names: "
+                      "its integration branch was cut from main's history, so check its Cut from\n", out)
         # Built again with nothing changed, the document is left as it was.
         self.assertIn("; unchanged ", self.program_view())
         self.assertEqual(self.document(), doc)
