@@ -177,6 +177,9 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual((lines[3]["state"], lines[3]["found"], lines[3]["planFile"], lines[3]["reviewAligned"]),
                          ("Proposed", {"source": "none"}, False, False))
         self.assertIn(("PH-3", None), repo.asked)
+        # A finder that says "plan" for a plan the tree doesn't hold is read as finding nothing.
+        repo.found["PH-3"] = {"source": "plan"}
+        self.assertEqual(by_row(repo.build())[3]["found"], {"source": "none"})
 
     def test_a_record_or_archive_decides_the_state_and_a_preview_does_not(self) -> None:
         repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n",
