@@ -209,9 +209,17 @@ program's snapshot as live ones do.
   read today, with the same freshness and terminal rules.
 - **Who publishes (decision 5):** the workflow commands, never the operator. `plan-view` on the program plan or a
   member's plan, `lead-init` and `lead-close` of any member, and each member's hosted watcher rebuild and publish the
-  hub. A member closing after the hub exists carries the program link in its final cut. A member already archived
-  when the hub first publishes is republished once by that command, resumed from its archive, with one cut adding
-  only the program link; the archive records it, so it never repeats.
+  hub. A member closing after the hub exists carries the program link in its final cut.
+- **The hub's own watcher.** The first of those commands to publish the hub starts the hub's watcher, detached, under
+  the same supervisor model as a delivery's hosted watcher; later ones adopt it, or start it again if it has died. It
+  belongs to the program, not to any member: it outlives every member's close, re-reads the program's forge snapshot
+  and members on each pass, publishes whenever the hub's state changes, and stops only after publishing the terminal
+  Complete cut. So the release transitions people make in the forge (a ship pull request merging into `main`) reach
+  the hosted hub with no workflow command and no operator step.
+- **Archived members' one republish.** A member already archived when the hub first publishes is republished once,
+  resumed from its archive, with one cut adding only the program link. The member's archive takes a lock before the
+  resume, so two publishers never resume it at once, and records the republish only after the viewer accepts the cut.
+  A republish that fails is retried on the hub's next pass.
 - **Deploy order:** the viewer is redeployed before any publisher at this release sends a program cut.
 
 Scenarios:
@@ -225,7 +233,15 @@ Scenarios:
   program link, and recorded in its archive; publishing the hub again makes no second cut.
 - An archived member whose identity this publisher does not hold: no cut, and no resume attempted.
 - A member that closes after the hub exists: its final cut carries the program link, with no extra republish.
-- `lead-close` of a member, and `plan-view` on the program plan, each publish the hub with no operator step.
+- Each trigger publishes the hub with no operator step: `plan-view` on the program plan, `plan-view` on a member's
+  plan, `lead-init` and `lead-close` of a member, and a member's hosted watcher pass.
+- Every member closed, then their ship pull requests merge into the default branch with no workflow command run: the
+  hub's watcher moves each line to On main, then the program to Complete, publishes the terminal cut, and stops.
+- The hub's watcher killed while the program is Releasing: the next trigger starts it again, and it catches up.
+- An archived member's first republish fails (the viewer refuses or is down): nothing is recorded, and the hub's next
+  pass republishes it once.
+- Two publishers reaching an archived member at once: one resumes it, the other waits on the lock and finds it done;
+  one cut in all.
 - A viewer without the program type refuses a `hosted-program-snapshot/1` cut with `invalid_projection` (a
   conformance row).
 
@@ -294,7 +310,7 @@ Test-first, after PH-2 and PH-3. Direction A on the shared page controller.
 ### PH-5. The hub on the hosted viewer
 
 Test-first, after PH-4. Program page type, snapshot schema, projection, publisher, links, the workflow hooks that
-publish the hub, and the one-time republish of archived members.
+publish the hub, the hub's own watcher through to Complete, and the one-time republish of archived members.
 
 ### PH-6. Up and across from any delivery
 
