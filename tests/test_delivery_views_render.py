@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -1810,7 +1811,8 @@ class ProgramHubTests(unittest.TestCase):
 
 
 class ProgramHubRedrawTests(unittest.TestCase):
-    """A member's line map draws its program's hub again beside program.json, from every member's record as it is."""
+    """`render.py program --folder`, as the live server runs it on request: the hub program-view keeps, each record
+    and archive line read afresh from its member's record."""
 
     NOW = "2026-12-03T12:00:00Z"
 
@@ -1851,9 +1853,15 @@ class ProgramHubRedrawTests(unittest.TestCase):
         target.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
         return target
 
-    def redraw(self, state_directory: Path, binding: object = None) -> Path | None:
-        from datetime import datetime, timezone
-        return render.redraw_hub(state_directory, self.root, binding or {}, datetime(2026, 12, 3, 12, 30, tzinfo=timezone.utc))
+    def draw(self, folder: str, *extra: str, binding: dict | None = None, now: str = "2026-12-03T12:30:00Z",
+             env: dict | None = None) -> subprocess.CompletedProcess:
+        """`render.py program --folder`, run at the repository's top level as the live server runs it."""
+        if binding is not None:
+            (self.root / ".agents").mkdir(exist_ok=True)
+            (self.root / ".agents" / "orchestration.json").write_text(json.dumps(binding), encoding="utf-8")
+        return subprocess.run([sys.executable, "-B", str(Path(render.__file__)), "program", "--folder", folder,
+                               "--now", now, *extra], capture_output=True, text=True, cwd=self.root,
+                              env={"PATH": "/usr/bin:/bin", **(env or {})})
 
     def test_folder_facts_reads_a_record_as_record_facts_does_and_none_for_one_it_cannot_read(self) -> None:
         sheet = render._program_model().program_state
@@ -1869,103 +1877,93 @@ class ProgramHubRedrawTests(unittest.TestCase):
         self.assertIsNone(sheet.folder_facts(folder, live=True))
         self.assertIsNone(sheet.folder_facts(folder / "absent", live=False))
 
-    def test_a_members_record_moving_draws_its_hub_again_with_each_record_lines_state_read_afresh(self) -> None:
+    def test_the_hub_reads_every_record_line_afresh_and_keeps_program_views_releases_and_stacking(self) -> None:
         one = self.record("one", [{"subject": "PH-11", "stage": "merged"}, {"subject": "PH-12", "stage": "review"}],
                           journal=[{"kind": "lane.assigned", "at": "2026-12-03T12:10:00Z"}],
                           needs={"running": True, "at": "2026-12-03T12:20:00Z", "items": [{"text": "Approve the base merge"}]})
         two = self.record("two", [{"subject": "PH-21", "stage": "merged"}],
                           journal=[{"kind": "delivery.closed", "at": "2026-12-02T10:00:00Z"}])
-        target = self.program("p", [self.line(1, "Running", one), self.line(2, "In QA", two, release={"state": "In QA", "branch": "dev-alt-8"}),
+        # As program-view last built it: line 1 Running with nothing flagged, line 2 still Running.
+        target = self.program("p", [self.line(1, "Running", one),
+                                    self.line(2, "Running", two, **{"from": 1, "cutFrom": "integration-PH-1"}),
                                     self.line(3, "Ready")])
         before = target.read_bytes()
-        drawn = self.redraw(one)
-        self.assertEqual(drawn, target.with_name("program.html"))
-        doc = block(drawn.read_text(encoding="utf-8"), "delivery-program")
-        self.assertEqual([(line["state"], line["flags"], line["stops"], line["release"]) for line in doc["lines"]], [
-            ("Running", ["Needs you"], [1, 2], None),
-            ("In QA", [], [1, 1], {"state": "In QA", "branch": "dev-alt-8"}),
-            ("Ready", [], None, None)])
+        done = self.draw("p")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        doc = block(done.stdout, "delivery-program")
+        self.assertEqual([(line["state"], line["flags"], line["stops"], line["from"]) for line in doc["lines"]], [
+            ("Running", ["Needs you"], [1, 2], None), ("Closed", [], [1, 1], 1), ("Ready", [], None, None)])
         self.assertEqual((doc["program"]["state"], doc["program"]["headline"]),
                          ("Needs you", "Line 1 needs you: Approve the base merge."))
-        self.assertEqual(block(drawn.read_text(encoding="utf-8"), "program-lines")["1"]["stories"][0]["subject"], "PH-11")
-        # program.json is program-view's: the redraw reads it and never writes it.
-        self.assertEqual(target.read_bytes(), before)
-        self.assertEqual(sorted(path.name for path in target.parent.iterdir()), ["program.html", "program.json"])
-        # The member's own record names the hub whichever folder the binding's workRoot names.
+        self.assertEqual(block(done.stdout, "program-lines")["1"]["stories"][0]["subject"], "PH-11")
+        # A release program-view found stays: the closed line is In QA, and once nothing needs you the program is
+        # Underway, line 1 still running.
+        on_disk = json.loads(before)
+        on_disk["lines"][1].update(state="In QA", release={"state": "In QA", "branch": "dev-alt-8"})
+        target.write_text(json.dumps(on_disk), encoding="utf-8")
+        (one / "needs-you.json").write_text(json.dumps({"running": True, "at": "2026-12-03T12:25:00Z", "items": []}),
+                                            encoding="utf-8")
+        again = block(self.draw("p").stdout, "delivery-program")
+        self.assertEqual([(line["state"], line["release"]) for line in again["lines"][:2]],
+                         [("Running", None), ("In QA", {"state": "In QA", "branch": "dev-alt-8"})])
+        self.assertEqual(again["program"]["state"], "Underway")
+        # Read, never written: nothing new beside it.
+        self.assertEqual(sorted(path.name for path in target.parent.iterdir()), ["program.json"])
+
+    def test_the_hubs_folder_is_under_the_bindings_work_directory_and_names_only_a_plain_folder(self) -> None:
+        one = self.record("one", [])
+        self.program("p", [self.line(1, "Running", one)])
+        self.assertEqual(self.draw("p").returncode, 0)
         moved = self.root / "work" / "program"
         moved.mkdir(parents=True)
-        target.parent.rename(moved / "p")
-        self.assertIsNone(self.redraw(one))
-        self.assertEqual(self.redraw(one, {"workRoot": "work/runs"}), moved / "p" / "program.html")
+        (self.programs / "p").rename(moved / "p")
+        missing = self.draw("p")
+        self.assertEqual(missing.returncode, 1)
+        self.assertIn("no program document at", missing.stderr)
+        self.assertEqual(self.draw("p", binding={"workRoot": "work/runs"}).returncode, 0)
+        for name in ("..", "a/b", ".hidden", ""):
+            with self.subTest(name=name):
+                self.assertEqual(self.draw(name).returncode, 2)
 
-    def test_no_program_folder_no_naming_document_or_two_naming_ones_draw_nothing(self) -> None:
+    def test_the_stamp_moves_with_program_json_a_members_files_the_live_servers_and_the_minute_and_nothing_else(self) -> None:
         one = self.record("one", [{"subject": "PH-11", "stage": "review"}])
-        self.assertIsNone(self.redraw(one))
-        # Never made by a redraw: program-view makes the folder.
-        self.assertFalse((self.root / ".orchestration").exists())
-        other = self.record("other", [])
-        self.program("p", [self.line(1, "Running", other)])
-        self.assertIsNone(self.redraw(one))
-        self.assertFalse((self.programs / "p" / "program.html").exists())
-        # A document that isn't one names nobody.
-        (self.programs / "broken").mkdir()
-        (self.programs / "broken" / "program.json").write_text('{"lines": []}', encoding="utf-8")
-        self.program("q", [self.line(1, "Running", one)])
-        self.program("r", [self.line(1, "Running", one)])
-        self.assertIsNone(self.redraw(one))
-        self.assertEqual([path for path in self.programs.rglob("program.html")], [])
-        (self.programs / "r" / "program.json").unlink()
-        self.assertEqual(self.redraw(one), self.programs / "q" / "program.html")
+        target = self.program("p", [self.line(1, "Running", one), self.line(2, "Ready")])
 
-    def test_two_members_drawing_one_hub_at_once_leave_one_whole_page_and_no_stray_file(self) -> None:
-        one = self.record("one", [{"subject": "PH-11", "stage": "review"}])
-        two = self.record("two", [{"subject": "PH-21", "stage": "review"}])
-        self.program("p", [self.line(1, "Running", one), self.line(2, "Running", two)])
-        page = self.programs / "p" / "program.html"
-        torn, stop = [], threading.Event()
+        def stamp(**given) -> str:
+            return self.draw("p", "--stamp", **given).stdout.strip()
 
-        def read() -> None:
-            while not stop.is_set():
-                try:
-                    text = page.read_text(encoding="utf-8")
-                except FileNotFoundError:
-                    continue
-                if not text.endswith("</html>\n"):
-                    torn.append(len(text))
+        first = stamp()
+        self.assertRegex(first, r"^[0-9a-f]{32}$")
+        self.assertEqual(stamp(now="2026-12-03T12:30:59Z"), first)
+        self.assertNotEqual(stamp(now="2026-12-03T12:31:00Z"), first)
+        self.assertNotEqual(stamp(env={"DELIVERY_LIVE_SERVERS": "[]"}), first)
+        for touched in (one / "state.json", one / "journal.jsonl", target):
+            with self.subTest(touched=touched.name):
+                before = stamp()
+                stat = touched.stat()
+                os.utime(touched, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+                self.assertNotEqual(stamp(), before)
+        before = stamp()
+        (one / "needs-you.json").write_text("{}", encoding="utf-8")
+        self.assertNotEqual(stamp(), before)
+        # A file beside the record that the hub doesn't read moves nothing.
+        before = stamp()
+        (one / "lane-changes.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(stamp(), before)
 
-        def draw(folder: Path) -> None:
-            for _ in range(15):
-                self.redraw(folder)
-
-        reader = threading.Thread(target=read)
-        reader.start()
-        writers = [threading.Thread(target=draw, args=(folder,)) for folder in (one, two)]
-        for writer in writers:
-            writer.start()
-        for writer in writers:
-            writer.join()
-        stop.set()
-        reader.join()
-        self.assertEqual(torn, [])
-        self.assertEqual(sorted(path.name for path in page.parent.iterdir()), ["program.html", "program.json"])
-        self.assertEqual(block(page.read_text(encoding="utf-8"), "delivery-program")["program"]["state"], "Underway")
-
-    def test_the_line_map_renderer_draws_the_hub_of_the_record_it_draws(self) -> None:
+    def test_the_line_map_renderer_writes_nothing_for_the_hub(self) -> None:
         state = self.root / ".orchestration" / "state"
         state.mkdir(parents=True)
-        (state / "state.json").write_text(json.dumps({"queue": [{"subject": "PH-11", "stage": "review"}], "planned": []}),
-                                          encoding="utf-8")
+        (state / "state.json").write_text(json.dumps({"queue": [], "planned": []}), encoding="utf-8")
         self.program("p", [self.line(1, "Running", state)])
         (self.root / ".agents").mkdir()
-        (self.root / ".agents" / "delivery-views.json").write_text(json.dumps({"spec": "delivery-views-config/1"}), encoding="utf-8")
-        (self.root / ".agents" / "orchestration.json").write_text(json.dumps({"state": {"directory": ".orchestration/state"}}),
-                                                                  encoding="utf-8")
-        document = {"spec": "delivery-state/1", "state": {"queue": [], "planned": []}}
-        done = subprocess.run([sys.executable, "-B", str(Path(render.__file__)), "line-map", "--config", ".agents/delivery-views.json",
-                               "--binding", ".agents/orchestration.json"], input=json.dumps(document), capture_output=True,
+        (self.root / ".agents" / "delivery-views.json").write_text(json.dumps({"spec": "delivery-views-config/1"}),
+                                                                   encoding="utf-8")
+        (self.root / ".agents" / "orchestration.json").write_text(
+            json.dumps({"state": {"directory": ".orchestration/state"}}), encoding="utf-8")
+        done = subprocess.run([sys.executable, "-B", str(Path(render.__file__)), "line-map", "--config",
+                               ".agents/delivery-views.json", "--binding", ".agents/orchestration.json"],
+                              input=json.dumps({"spec": "delivery-state/1", "state": {}}), capture_output=True,
                               text=True, cwd=self.root)
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("delivery-state-live", done.stdout)
-        hub = (self.programs / "p" / "program.html").read_text(encoding="utf-8")
-        self.assertEqual(block(hub, "program-lines")["1"]["stories"], [
-            {"subject": "PH-11", "title": "PH-11", "lane": None, "landed": False, "landedAt": None}])
+        self.assertEqual(sorted(path.name for path in (self.programs / "p").iterdir()), ["program.json"])

@@ -42,7 +42,7 @@ export const BOARDS = {
   drafting: () => program([line(1, "Planning"), line(2, "Proposed"), line(3, "Proposed", { key: null, title: "Reports" }),
     line(4, "Proposed")], { state: "Drafting", headline: "Planning line 1." }),
   needsYou: () => program([
-    line(1, "Closed", { flags: ["Waiting"], stops: [3, 3] }),
+    line(1, "Closed", { flags: ["Waiting"], stops: [3, 4] }),
     line(2, "Running", { flags: ["Needs you"], stops: [5, 7], from: 1, dashed: false }),
     line(3, "Proposed"), line(4, "Proposed")],
     { state: "Needs you", headline: "Line 2 needs you: Approve the base merge." }),
@@ -64,10 +64,35 @@ export function record(stories) {
   return { state: { queue, planned: [], finish: [] }, journal };
 }
 
+const DELIVERED = ["Running", "On main", "In QA", "Ended", "Closed"];
+const minutesBefore = (minutes) => new Date(Date.parse(NOW) - minutes * 60000).toISOString().replace(".000Z", "Z");
+
 /**
- * The hub's page for a program document, rendered by `render.py program` from program.json in a throwaway folder.
- * `records` maps a row to its member record (see `record`), written where its line's found.path then points;
- * `servers` maps a row to the address a live server serves it at. Fails on a non-zero exit.
+ * A member record that reads as the line says, so the hub, which reads every record line afresh, draws it so: its
+ * stops as stories, landed or being built; Waiting as a candidate in the queue; Needs you as an item asking `needs`;
+ * closed for any state past Running, with every finish line met but for Ended; heard from ten minutes before NOW.
+ */
+export function recordFor(line, needs = "Approve the base merge") {
+  const [done, total] = line.stops ?? [0, 0];
+  const flags = line.flags ?? [];
+  const stories = [];
+  for (let i = 0; i < total; i += 1) {
+    const stage = i < done ? "merged" : flags.includes("Waiting") && i === done ? "queued" : "building";
+    stories.push([`${line.key}-${i + 1}`, stage, "lane-1", `Story ${i + 1}`]);
+  }
+  const made = record(stories);
+  made.journal.push({ id: made.journal.length + 1, at: minutesBefore(10), kind: "lane.assigned", subject: null });
+  if (line.state !== "Running") made.journal.push({ id: made.journal.length + 1, at: minutesBefore(5), kind: "delivery.closed", subject: null });
+  made.state.finish = [{ met: line.state !== "Ended" }];
+  if (flags.includes("Needs you")) made.needs = { running: true, at: minutesBefore(2), items: [{ text: needs }] };
+  return made;
+}
+
+/**
+ * The hub's page for a program document, rendered by `render.py program` from program.json in a throwaway folder, its
+ * clock at NOW. `records` maps a row to its member record (see `record`), written where its line's found.path then
+ * points; any other record or archive line gets `recordFor` it. `servers` maps a row to the address a live server
+ * serves it at. Fails on a non-zero exit.
  */
 export function renderProgram(doc, { records = {}, servers = {} } = {}) {
   const { page, status, stderr } = renderProgramRaw(doc, { records, servers });
@@ -82,10 +107,12 @@ export function renderProgramRaw(doc, { records = {}, servers = {}, text } = {})
     const copy = JSON.parse(JSON.stringify(doc));
     for (const line of copy.lines ?? []) {
       const folder = path.join(root, "members", String(line.row));
-      if (records[line.row]) {
+      const held = records[line.row] ?? (DELIVERED.includes(line.state) && line.found?.path ? recordFor(line) : null);
+      if (held) {
         mkdirSync(folder, { recursive: true });
-        writeFileSync(path.join(folder, "state.json"), JSON.stringify(records[line.row].state));
-        writeFileSync(path.join(folder, "journal.jsonl"), records[line.row].journal.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+        writeFileSync(path.join(folder, "state.json"), JSON.stringify(held.state));
+        writeFileSync(path.join(folder, "journal.jsonl"), held.journal.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+        if (held.needs) writeFileSync(path.join(folder, "needs-you.json"), JSON.stringify(held.needs));
       }
       if (line.found && line.found.path) line.found.path = folder;
       if (servers[line.row]) listed.push({ stateDirectory: folder, live: servers[line.row] });
@@ -96,7 +123,7 @@ export function renderProgramRaw(doc, { records = {}, servers = {}, text } = {})
     const env = { ...process.env };
     delete env.DELIVERY_LIVE_SERVERS;
     if (listed.length) env.DELIVERY_LIVE_SERVERS = JSON.stringify(listed);
-    const result = runSync(PYTHON, ["-B", RENDER, "program", "--program", file], { cwd: root, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    const result = runSync(PYTHON, ["-B", RENDER, "program", "--program", file, "--now", NOW], { cwd: root, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     return { page: result.stdout, status: result.status, stderr: result.stderr };
   } finally {
     rmSync(root, { recursive: true, force: true });

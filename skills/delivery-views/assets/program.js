@@ -437,8 +437,8 @@
   if (store && typeof store.subscribe === "function") {
     try { store.subscribe(reread); } catch (error) { /* the page shows what it embeds */ }
   }
-  // Any member's server may draw the hub again, not only the one serving it: served at /program/<folder>, the page
-  // asks its own address every few seconds, which answers 304 while the hub's file stands still.
+  // Any member's record may move, not only the one this server serves: served at /program/<folder>, the page asks its
+  // own address every few seconds, which answers 304 while program.json, every member's record and the minute stand.
   if (typeof location === "object" && location && /^\/program\/[^/]+\/?$/.test(location.pathname || "")) {
     setInterval(reread, 3000);
   }

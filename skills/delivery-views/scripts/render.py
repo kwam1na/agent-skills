@@ -25,10 +25,13 @@ command lists, read with ``runs show``, and every export in the configured
 A run in both is listed once, from the product. It also opts in to the live
 stream, and links back to the binding's line map.
 
-``program --program <program.json>`` prints the program hub: every delivery under a program plan as one network
-map, from the `delivery-program/1` document `run-delivery program-view` builds, with each member's stories read from
-its record or archive, and each line opening the live view or plan preview a live server shows it at, as the server
-names them in ``DELIVERY_LIVE_SERVERS``. It opts in to the live stream, and reads itself again on every push.
+``program --folder <name>`` prints the program hub: every delivery under a program plan as one network map, from
+the `delivery-program/1` document `run-delivery program-view` keeps at
+``<main checkout>/<workRoot's folder>/program/<name>/program.json`` (``--program <path>`` names one directly). Each
+record and archive line is read afresh from its member's record, its state and flags and the program's state with it,
+while where each member was found, its release and how the lines stack stay as program-view built them. Each line
+opens the live view or plan preview a live server shows it at, as the server names them in ``DELIVERY_LIVE_SERVERS``.
+The live server draws it on request at ``/program/<name>``; ``--stamp`` prints the tag of what it is drawn from.
 
 Each page's script and styles are the skill's ``assets/`` files, inlined as they are.
 
@@ -52,7 +55,6 @@ sys.dont_write_bytecode = True
 import argparse
 import base64
 import binascii
-import contextlib
 import copy
 import fnmatch
 import hashlib
@@ -62,7 +64,6 @@ import math
 import os
 import re
 import subprocess
-import tempfile
 import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
@@ -1950,9 +1951,6 @@ def line_map(arguments: argparse.Namespace) -> int:
                            operator=checkout_operator(inputs.root), repository=inputs.root,
                            viewer=viewer_seat(inputs.state_directory, document))
     sys.stdout.write(page)
-    # A member's record moved: its program's hub is drawn again beside program.json, whichever member's server drew it.
-    with contextlib.suppress(Exception):
-        redraw_hub(inputs.state_directory, inputs.root, inputs.binding, datetime.now(timezone.utc))
     return 0
 
 
@@ -2134,7 +2132,6 @@ def render_program(doc: dict, lines: dict[str, dict], *, theme_key: str, operato
     ])
 
 
-PROGRAM_PAGE = "program.html"
 PROGRAM_DOCUMENT = "program.json"
 
 
@@ -2185,80 +2182,48 @@ def programs_folder(root: Path, binding: object) -> Path | None:
     return common.parent / work / "program"
 
 
-def hubs_of(state_directory: Path, folder: Path | None) -> list[Path]:
-    """The program documents under `folder` whose lines name this record, by its state directory, as a member's live
-    record. A document that isn't one, or can't be read, names nobody."""
-    if folder is None or not folder.is_dir():
-        return []
-    model = _program_model()
-    here = str(Path(state_directory).resolve())
-    found = []
-    for path in sorted(folder.glob(f"*/{PROGRAM_DOCUMENT}")):
-        text = _bounded_text(path, model.PROGRAM_LIMIT_BYTES)
+PROGRAM_MEMBER_FILES = ("state.json", "journal.jsonl", "needs-you.json")
+
+
+def hub_stamp(path: Path, doc: dict | None, servers: str | None, now: datetime) -> str:
+    """What the hub's page is drawn from, as one tag: program.json's and each record and archive line's files, by size
+    and mtime, the live servers the server named, and the minute, since Quiet and Out of date move with the clock. The
+    live server answers a page's check with 304 while it stands."""
+    def seen(file: Path) -> list:
         try:
-            doc = model.validate(json.loads(text)) if text is not None else None
-        except (ValueError, RecursionError):
-            doc = None
-        if doc is not None and any(line["found"]["source"] == "record" and isinstance(line["found"].get("path"), str)
-                                   and str(Path(line["found"]["path"]).resolve()) == here for line in doc["lines"]):
-            found.append(path)
-    return found
-
-
-def serving(common: Path | None) -> dict[str, str]:
-    """{resolved state directory: address} of the live servers this repository's entries name that are up."""
-    if common is None:
-        return {}
-    try:
-        spec = importlib.util.spec_from_file_location(
-            "delivery_live_entries", Path(__file__).resolve().parents[2] / "orchestrate-work" / "scripts" / "render_state.py")
-        entries = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(entries)
-        listed = [{"stateDirectory": entry["stateDirectory"], "live": entries._address(entry["host"], entry["port"])}
-                  for entry in entries.verified_entries(common) if isinstance(entry.get("stateDirectory"), str)]
-    except Exception:  # noqa: BLE001 - a hub without links still draws
-        return {}
-    return live_servers(json.dumps(listed))
-
-
-def write_atomically(target: Path, text: str) -> None:
-    """Writes `text` to `target` through a file of its own in the same folder, renamed over it: a reader, or another
-    member's server writing the same page, sees one whole page or the other. Never makes the folder."""
-    handle, temporary = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as written:
-            written.write(text)
-        os.replace(temporary, target)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(temporary)
-        raise
-
-
-def redraw_hub(state_directory: Path, root: Path, binding: object, now: datetime) -> Path | None:
-    """When this record is a member of exactly one program whose hub program-view built, draws that hub again beside
-    its program.json, from what every member's record holds now, and returns where. A record that no program.json
-    names, or two do, draws nothing; nor does a program folder program-view never made."""
-    hubs = hubs_of(state_directory, programs_folder(root, binding))
-    if len(hubs) != 1:
-        return None
-    path = hubs[0]
-    model = _program_model()
-    try:
-        doc = refreshed_program(model.validate(json.loads(path.read_text(encoding="utf-8"))), now)
-    except (OSError, UnicodeError, ValueError, RecursionError):
-        return None
-    folder = path.parent
-    page = render_program(doc, program_lines(doc, serving(_git_common(root))), theme_key=views_common.theme_key(folder),
-                          operator=checkout_operator(folder))
-    write_atomically(folder / PROGRAM_PAGE, page)
-    return folder / PROGRAM_PAGE
+            stat = file.stat()
+        except OSError:
+            return [str(file), None]
+        return [str(file), stat.st_size, stat.st_mtime_ns]
+    parts: list = [seen(path), servers or "", int(now.timestamp() // 60)]
+    for line in (doc or {}).get("lines") or []:
+        found = line.get("found") if _is_object(line) else None
+        if _is_object(found) and found.get("source") in ("record", "archive") and isinstance(found.get("path"), str):
+            parts.extend(seen(Path(found["path"]) / name) for name in PROGRAM_MEMBER_FILES)
+    return hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()[:32]
 
 
 def program(arguments: argparse.Namespace) -> int:
-    """`program --program PATH`: the hub's page for the program document at PATH."""
+    """`program --program PATH`, or `program --folder NAME` for the hub program-view keeps under the binding's work
+    directory: the hub's page, its record and archive lines read afresh from the members' records now. With
+    `--stamp`, only the tag of what that page would be drawn from."""
     model = _program_model()
-    path = Path(arguments.program)
+    if arguments.program:
+        path = Path(arguments.program)
+    elif not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}", arguments.folder or ""):
+        print("program: --folder must name one program folder", file=sys.stderr)
+        return 2
+    else:
+        root = Path.cwd()
+        try:
+            binding = json.loads((root / arguments.binding).read_text(encoding="utf-8")) if arguments.binding else {}
+        except (OSError, UnicodeError, ValueError, RecursionError):
+            binding = {}
+        folder = programs_folder(root, binding)
+        if folder is None:
+            print("program: not inside a git repository, so there is no program folder", file=sys.stderr)
+            return 1
+        path = folder / arguments.folder / PROGRAM_DOCUMENT
     text = _bounded_text(path, model.PROGRAM_LIMIT_BYTES + 1)
     try:
         doc = model.validate(json.loads(text)) if text is not None else None
@@ -2269,9 +2234,14 @@ def program(arguments: argparse.Namespace) -> int:
     if doc is None:
         print(f"program: no program document at {path}", file=sys.stderr)
         return 1
+    now = datetime.fromisoformat(arguments.now.replace("Z", "+00:00")) if arguments.now else datetime.now(timezone.utc)
+    servers = os.environ.get(LIVE_SERVERS_FLAG)
+    if arguments.stamp:
+        sys.stdout.write(hub_stamp(path, doc, servers, now) + "\n")
+        return 0
+    doc = refreshed_program(doc, now)
     folder = path.resolve().parent
-    sys.stdout.write(render_program(doc, program_lines(doc, live_servers(os.environ.get(LIVE_SERVERS_FLAG))),
-                                    theme_key=views_common.theme_key(folder),
+    sys.stdout.write(render_program(doc, program_lines(doc, live_servers(servers)), theme_key=views_common.theme_key(folder),
                                     operator=checkout_operator(folder)))
     return 0
 
@@ -2297,7 +2267,13 @@ def main(argv: list[str] | None = None) -> int:
                        help="the time all runs commands share, capped at the renderer's timeout less 5 seconds")
     paged.add_argument("--now", help="the page's as-of time, for tests; the clock otherwise")
     hub = commands.add_parser("program", help="the program hub, from a program document program-view built")
-    hub.add_argument("--program", required=True, help="the delivery-program/1 document, program.json")
+    where = hub.add_mutually_exclusive_group(required=True)
+    where.add_argument("--program", help="the delivery-program/1 document, program.json")
+    where.add_argument("--folder", help="the program's folder name, under the binding's work directory's program/")
+    hub.add_argument("--binding", default=".agents/orchestration.json",
+                     help="the orchestration binding, relative to the repository top level, for --folder")
+    hub.add_argument("--now", help="the clock, for tests; the clock otherwise")
+    hub.add_argument("--stamp", action="store_true", help="print only the tag of what the page is drawn from")
     arguments = parser.parse_args(argv)
     try:
         return {"line-map": line_map, "history": history, "runs": runs,

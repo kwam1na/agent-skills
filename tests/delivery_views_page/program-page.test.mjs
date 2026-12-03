@@ -56,7 +56,7 @@ test("the Underway-needs-you board: colour only on Needs you (held) and Waiting 
   expect(rows(shown.app).slice(0, 2)).toEqual([["1", "Epic 1", "Closed", "Waiting"], ["2", "Epic 2", "Running", "Needs you"]]);
   expect(strip(shown.app)).toEqual({ closed: "1 of 4 lines", where: "Needs you", needs: "Line 2" });
   expect(shown.app.querySelector('.strip-part[data-part="needs"]').classList.contains("held")).toBe(true);
-  // Running 5 of 7: its stops are counted when its record can't name them.
+  // Running 5 of 7: its record holds five landed stories and two being built.
   expect([...shown.app.querySelectorAll('.map-line[data-row="2"] .map-stop')].map((stop) => stop.getAttribute("class")))
     .toEqual(["map-stop done", "map-stop done", "map-stop done", "map-stop done", "map-stop done", "map-stop todo", "map-stop todo"]);
   expect(shown.app.querySelector('.program-line[data-row="2"] .line-stops').textContent).toBe("5 of 7 stops");
@@ -121,8 +121,11 @@ test("a member's stories are its stops: hover names the story, lane and when it 
   expect(pointed.app.querySelector(".map-tip").textContent).toBe("Read the table · lane-1 · landed 1 Dec 00:30 UTC");
   expect(left.app.querySelector(".map-tip").hidden).toBe(true);
   expect(stops[2].getAttribute("aria-label")).toBe("Story PH-23 · lane-2 · not landed (PH-2)");
-  // A record's stories outrank its count; a line with no record keeps its counted stops.
-  expect(shown.app.querySelectorAll('.map-line[data-row="1"] .map-stop')).toHaveLength(3);
+  // Each record line's stops are its own record's stories: line 1's three landed and one queued.
+  expect([...shown.app.querySelectorAll('.map-line[data-row="1"] .map-stop-at')].map((stop) => stop.getAttribute("data-subject")))
+    .toEqual(["PH-1-1", "PH-1-2", "PH-1-3", "PH-1-4"]);
+  // And its state is read from it afresh: this record asks nothing, so line 2 no longer needs you.
+  expect(shown.app.querySelector(".program-headline").textContent).toBe("Line 2 is running: 2 of 3 stops.");
 });
 
 test("a stop of a delivery no live server shows names itself but opens nothing", async () => {
