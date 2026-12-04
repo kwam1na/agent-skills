@@ -62,6 +62,12 @@ async function drawn(page: Page) {
     }));
   });
 }
+/** A full-page screenshot, kept with the run's results as evidence of what the test read. */
+async function shot(page: Page, info: import("@playwright/test").TestInfo, name: string) {
+  const path = info.outputPath(`${name}.png`);
+  await page.screenshot({ path, fullPage: true });
+  await info.attach(name, { path, contentType: "image/png" });
+}
 async function heading(page: Page) {
   return page.evaluate(() => {
     const style = (selector: string) => {
@@ -99,30 +105,30 @@ for (const theme of ["dark", "light"] as const) {
       expect(head.name?.spacing).toBe("-1.52px");
     }
     expect([head.tagline?.size, head.tagline?.colour]).toEqual(["17px", await page.evaluate((v) => {
-      const probe = document.createElement("span"); probe.style.color = v; document.body.append(probe);
+      const probe = document.createElement("span"); probe.style.color = v; (document.body as unknown as { appendChild(node: unknown): void }).appendChild(probe);
       const got = getComputedStyle(probe).color; probe.remove(); return got; }, head.soft)]);
     expect(head.meta?.family).toContain("Geist Mono");
     expect(head.meta?.size).toBe("12px");
-    await info.attach(`hosted-hub-${theme}`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+    await shot(page, info, `hosted-hub-${theme}`);
   });
 
   test(`the local hub draws lane colours, and Needs you and Waiting keep their state colours (${theme})`, async ({ page }, info) => {
     await page.emulateMedia({ colorScheme: theme });
-    await openLocal(page, renderProgram(BOARDS.releasing()));
+    await openLocal(page, String(renderProgram(BOARDS.releasing())));
     const lines = await drawn(page);
     expect(lines.map((line) => line.track)).toEqual([LANES[theme][0], LANES[theme][1], LANES[theme][2], EDGE[theme]]);
     for (const line of lines.slice(0, 3)) for (const tick of line.ticks) expect(tick).toBe(line.track);
     const head = await heading(page);
     expect([head.name?.text, head.name?.weight, head.tagline]).toEqual(["Admin data layer", "300", null]);
-    await info.attach(`local-hub-releasing-${theme}`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+    await shot(page, info, `local-hub-releasing-${theme}`);
 
     // Line 1 Closed and Waiting, line 2 Running and Needs you: each mark in its state colour, never its lane colour,
     // while each track keeps its lane colour.
-    await openLocal(page, renderProgram(BOARDS.needsYou()));
+    await openLocal(page, String(renderProgram(BOARDS.needsYou())));
     const asking = await drawn(page);
     const states = await page.evaluate(() => {
       const root = getComputedStyle(document.documentElement);
-      const probe = (v: string) => { const s = document.createElement("span"); s.style.color = v; document.body.append(s);
+      const probe = (v: string) => { const s = document.createElement("span"); s.style.color = v; (document.body as unknown as { appendChild(node: unknown): void }).appendChild(s);
         const got = getComputedStyle(s).color; s.remove(); return got; };
       return { held: probe(root.getPropertyValue("--held").trim()), wait: probe(root.getPropertyValue("--wait").trim()) };
     });
@@ -130,6 +136,6 @@ for (const theme of ["dark", "light"] as const) {
     expect([asking[1].held, asking[1].mark]).toEqual([true, states.held]);
     expect([asking[0].track, asking[1].track]).toEqual([LANES[theme][0], LANES[theme][1]]);
     expect([asking[2].track, asking[3].track]).toEqual([EDGE[theme], EDGE[theme]]);
-    await info.attach(`local-hub-needs-you-${theme}`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+    await shot(page, info, `local-hub-needs-you-${theme}`);
   });
 }
