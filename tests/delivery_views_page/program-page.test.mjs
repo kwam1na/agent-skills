@@ -467,3 +467,17 @@ test("the heading leads a needs-you sentence in the held span, an In QA line end
   expect(Number(short.app.querySelector(".program-map").getAttribute("viewBox").split(" ")[2])).toBe(1080);
   expect(short.app.querySelector(".program-map").hasAttribute("width")).toBe(false);
 });
+
+test("QA stands past the furthest started line, a station not yet started stands on the running line's row, and main's reached note stands beside it", async () => {
+  const [calm] = await open(renderProgram(BOARDS.releasing()));
+  const ends = [1, 2, 3].map((row) => { const track = points(calm.app, row); return track[track.length - 2]; });
+  // Line 4, Ready, runs on under the station row; QA stands 70 past line 3, the furthest started line.
+  expect(centre(calm.app.querySelector(".map-station.qa"))[0]).toBe(Math.max(...ends) + 70);
+  const [held] = await open(renderProgram(BOARDS.needsYou()));
+  const runningRow = centre(held.app.querySelector('.map-line[data-row="2"] .map-mark'))[1];
+  expect(centre(held.app.querySelector(".map-station.qa"))[1]).toBe(runningRow);
+  expect(centre(held.app.querySelector(".map-station.main"))[1]).toBe(runningRow);
+  const [done] = await open(renderProgram(BOARDS.complete()));
+  const note = done.app.querySelector(".map-station.main .map-station-note");
+  expect([note.getAttribute("class"), note.getAttribute("x"), note.getAttribute("y"), note.textContent]).toEqual(["map-station-note beside", "20", "4", "4 lines merged"]);
+});

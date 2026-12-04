@@ -298,8 +298,10 @@ The canvas's lane design, written into the plan so the build reads it here rathe
   short edge ticks. A Proposed, Planning or Ready line is a 2px dashed edge track ending in a dashed ring; a started
   line with no integration branch yet is dashed in its own hue.
 - **Stations:** QA an 11px ring with an ink core once merged into, named under it with a mono note; main a 10px edge
-  ring after a dashed edge trunk, named above, on the first station's row. Before anything has merged into QA, a
-  closed line waiting on its ship pull request runs dotted into a QA station not yet started, drawn as main is.
+  ring after a dashed edge trunk, named above, on the first station's row; a reached main's note stands beside it. QA
+  stands past the furthest started line, so a plan-side line may run on under it. Before anything has merged into QA,
+  a closed line waiting on its ship pull request runs dotted into a QA station not yet started, drawn as main is, on
+  the running line's row.
 - **Rhythm:** a line's stops spread evenly from 30 in (10 after a curve) to 18 short of its end, and a running line's
   mark sits halfway between its last landed stop and its first still to come. A plan-side line's note follows its ring
   on its row. The map fills its holder from its viewBox, never narrower than the boards' 1080, so its stations are

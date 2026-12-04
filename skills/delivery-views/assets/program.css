@@ -62,6 +62,7 @@
 .map-station.main .map-station-name { fill: var(--soft); }
 .map-station-note { font-family: var(--mono); font-size: 11px; fill: var(--faint); text-anchor: middle; }
 .program-map[data-orientation="down"] .map-station-name, .program-map[data-orientation="down"] .map-station-note { text-anchor: start; }
+.map-station-note.beside { text-anchor: start; }
 .map-tip { position: absolute; z-index: 5; max-width: 34ch; padding: 6px 10px; border-radius: 8px; background: var(--lift);
   box-shadow: var(--shadow-sheet); font-size: 12.5px; line-height: 1.35; color: var(--ink); pointer-events: none; }
 /* Picking a line fades the others, on the map and in the list. */

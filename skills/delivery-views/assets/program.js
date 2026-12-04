@@ -156,7 +156,9 @@
       return placed[row];
     }
     lines.forEach(function (line) { place(line.row, {}); });
-    var furthest = Math.max.apply(null, lines.map(function (line) { return placed[line.row].end; }).concat([LEAD]));
+    // QA stands past the furthest line that has started; a plan-side line may run on under its row, as the boards draw it.
+    var started = lines.filter(function (line) { return !PLAN_STATES[line.state]; });
+    var furthest = Math.max.apply(null, (started.length ? started : lines).map(function (line) { return placed[line.row].end; }).concat([LEAD]));
     var stations = [];
     var named = {};
     lines.forEach(function (line) {
@@ -172,8 +174,11 @@
         list(line.flags).indexOf("Waiting") >= 0; });
       if (waiting.length) {
         var moving = lines.filter(function (line) { return line.state === "Running" || waiting.indexOf(line) >= 0; });
+        var runningLine = moving.filter(function (line) { return line.state === "Running"; })[0];
         stations.push({ branch: isObject(waiting[0].release) && waiting[0].release.branch ? waiting[0].release.branch : "QA",
-          rows: moving.map(function (line) { return line.row; }), started: false });
+          rows: moving.map(function (line) { return line.row; }), started: false,
+          // Not started, it stands on the running line's row, else the last moving line's, as StateUnderway sets it.
+          row: (runningLine || moving[moving.length - 1]).row });
       }
     }
     var qaAt = furthest + GAP;
@@ -181,7 +186,7 @@
     var mean = function (values) { return values.reduce(function (sum, n) { return sum + n; }, 0) / values.length; };
     stations.forEach(function (station) {
       station.along = qaAt;
-      station.across = mean(station.rows.map(function (row) { return placed[row].across; }));
+      station.across = station.started ? mean(station.rows.map(function (row) { return placed[row].across; })) : placed[station.row].across;
     });
     var onMain = lines.filter(function (line) { return line.state === "On main"; }).map(function (line) { return placed[line.row].across; });
     var closedRows = lines.filter(function (line) { return CLOSED_STATES.indexOf(line.state) >= 0; })
@@ -360,7 +365,12 @@
     // A station nothing has merged into yet is drawn as main is, a plain ring in the edge colour.
     var nameAt = kind.indexOf("main") === 0 && !down() ? -28 : 40;
     add(group, add(svg("text", { "class": "map-station-name", x: down() ? 20 : 0, y: down() ? 4 : nameAt }), name));
-    if (note) { add(group, add(svg("text", { "class": "map-station-note", x: down() ? 20 : 0, y: down() ? 20 : 40 + (nameAt === 40 ? 16 : 0) }), note)); }
+    // Main reached takes its runs in from the left and both sides, so its note stands beside it, clear of them.
+    var beside = down() || kind === "main reached";
+    if (note) {
+      add(group, add(svg("text", { "class": "map-station-note" + (beside ? " beside" : ""), x: beside ? 20 : 0,
+        y: down() ? 20 : beside ? 4 : 40 + (nameAt === 40 ? 16 : 0) }), note));
+    }
     add(map, group);
   }
 
