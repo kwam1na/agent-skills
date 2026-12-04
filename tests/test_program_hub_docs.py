@@ -1,0 +1,158 @@
+"""The program hub's documentation: plan-work's program format, run-delivery's Program hubs, delivery-views' program
+hub and the Quiet Signal note. Each pin is a phrase read from the whitespace-normalized file. The numbers and the order
+of states are read from the code, so the guides can't drift from it unnoticed."""
+
+from __future__ import annotations
+
+import re
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "skills/delivery-views/scripts"
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+import program_state  # noqa: E402
+
+PLAN_WORK = ROOT / "skills/plan-work/SKILL.md"
+RUN_DELIVERY = ROOT / "skills/run-delivery/SKILL.md"
+DELIVERY_VIEWS = ROOT / "skills/delivery-views/SKILL.md"
+QUIET_SIGNAL = ROOT / "skills/delivery-views/references/quiet-signal.md"
+PROGRAM_JS = ROOT / "skills/delivery-views/assets/program.js"
+LINE_MAP_CSS = ROOT / "skills/delivery-views/assets/line-map.css"
+
+
+def normal(path: Path) -> str:
+    return " ".join(path.read_text(encoding="utf-8").split())
+
+
+def poll_seconds() -> int:
+    """The local hub page's re-read interval, from program.js."""
+    found = re.search(r"setInterval\(reread, (\d+)\)", PROGRAM_JS.read_text(encoding="utf-8"))
+    assert found, "program.js re-reads its page on an interval"
+    milliseconds = int(found.group(1))
+    assert milliseconds % 1000 == 0
+    return milliseconds // 1000
+
+
+def section(path: Path, heading: str) -> str:
+    """A `## ` section's text, normalized, up to the next heading of level 2 or above."""
+    text = path.read_text(encoding="utf-8")
+    start = text.index(f"\n{heading}\n")
+    rest = text[start + len(heading) + 2:]
+    end = re.search(r"^#{1,2} ", rest, re.M)
+    return " ".join((rest[:end.start()] if end else rest).split())
+
+
+class ProgramHubDocsTests(unittest.TestCase):
+    maxDiff = None
+
+    def assertPinned(self, path: Path, *phrases: str) -> None:
+        text = normal(path)
+        for phrase in phrases:
+            with self.subTest(file=path.name, phrase=phrase[:60]):
+                self.assertIn(" ".join(phrase.split()), text)
+
+    def test_plan_work_documents_the_program_format(self) -> None:
+        self.assertPinned(
+            PLAN_WORK,
+            "## Plan Format for a Program",
+            "A plan is a program plan when it has a `## Epics` section holding a table with the columns `#`, `Epic`, "
+            "`Scope` and `Depends on`, and optionally `Cut from`",
+            "A delivery is a member when the table names its key and its link names a plan file in the program "
+            "plan's own folder, not a subfolder or another folder.",
+            "When a line's integration branch shares no work with the branch its `Cut from` names, the hub warns and "
+            "still draws the line as written. When `Cut from` names no line's branch, the line's own, or a cycle, the "
+            "hub warns and draws the line from the default branch.",
+            "A key that two program plans in one folder both name belongs to neither, and a build of either plan is "
+            "refused, naming both.",
+        )
+
+    def test_run_delivery_documents_program_view_and_its_decisions(self) -> None:
+        self.assertPinned(
+            RUN_DELIVERY,
+            "## Program hubs",
+            "| Any | `program-view --plan P` |",
+            "Refuses a plan with no Epics table, a key two program plans name, and a plan that would replace the hub "
+            "of another program plan in a folder of the same name.",
+            # Members are read from this machine only (decision 234).
+            "The hub reads members only from this machine's records and archives, so a member led from another "
+            "machine shows only once its record or archive reaches this checkout.",
+            # An unreadable record (decision 175).
+            "A member record that can't be read still counts as a delivery under way: its line reads Running and Out "
+            "of date.",
+            # The local page's poll (decision 141).
+            f"The page asks again every {poll_seconds()} seconds, and the server answers 304 while `program.json`, "
+            "every member's record and the minute stand still.",
+            # Which workflow commands publish the hub.
+            "`program-view` on the program plan; - `plan-view` on the program plan or on a member's plan; - "
+            "`lead-init` and `lead-close` of any member; - each pass of a member's own hosted watcher",
+            # A watcher running at release apply, and a failing republish (decision 292).
+            "a watcher already running when a release holding the hub is applied publishes the hub only once it "
+            "restarts.",
+            "A republish that fails is tried again on each hub pass.",
+            "Any run-delivery command run in the repository brings back a registered hub whose watcher died, unless "
+            "its program is Complete.",
+            # An older viewer (decision 200).
+            "A viewer deployed before the program type refuses a hub cut with `unsupported_renderer`, so redeploy the "
+            "hosted viewer before applying a release that publishes hubs.",
+        )
+
+    def test_delivery_views_documents_the_hub_page(self) -> None:
+        quiet_hours, stale_seconds = program_state.QUIET_SECONDS // 3600, program_state.OUT_OF_DATE_SECONDS
+        self.assertEqual(stale_seconds, 3600, "the guide says 'over an hour'; reword it with the threshold")
+        self.assertPinned(
+            DELIVERY_VIEWS,
+            "## The program hub",
+            f"The page asks again every {poll_seconds()} seconds, and the server answers 304 while `program.json`, "
+            "every member's record and the minute stand still.",
+            "A member led from another machine shows only once its record or archive reaches this checkout",
+            f"**Quiet:** it is Running with no journal entry for {quiet_hours} hours.",
+            "**Out of date:** it is Running and nothing new has been heard from it for over an hour. A member record "
+            "that can't be read reads as Running and Out of date.",
+            "A Ready, Planning or Proposed line is dashed, and so is any line whose integration branch doesn't exist "
+            "yet.",
+            # An open local page's crumb.
+            "so a reloaded page shows the current crumb. A page already open keeps the crumb it loaded with until it "
+            "is reloaded.",
+            # An archived member's steps (decision 328).
+            "An archived member's hosted steps and members are those of its one republish",
+            # Redeploy the viewer first.
+            "refuses the renderer with `unsupported_renderer`, so redeploy the viewer before any publisher at this "
+            "release sends a hub",
+            "Anyone with the hub's link can open the hosted page of every member it links to",
+            "`--program <program.json>` reads a program hub's `delivery-program/1` in place of a record. It needs no "
+            "`--binding`, and it refuses `--state-dir` and `--ship-key`.",
+        )
+
+    def test_the_line_states_are_listed_in_the_state_sheets_order(self) -> None:
+        text = DELIVERY_VIEWS.read_text(encoding="utf-8")
+        table = text[text.index("\n| State | When |\n"):].split("\n\n", 1)[0].splitlines()[3:]
+        listed = [row.split("|")[1].strip() for row in table]
+        self.assertEqual(listed, list(program_state.STATES))
+        hub = section(DELIVERY_VIEWS, "## The program hub")
+        said = "The program's state is the first that holds: " + ", ".join(
+            f"{state} ({why})" for state, why in zip(program_state.PROGRAM_STATES[:4], (
+                "a line needs you", "a line is running", "a line is Closed or In QA",
+                "no lines, or a line not started"))) + f", then {program_state.PROGRAM_STATES[4]}."
+        self.assertIn(said, hub)
+
+    def test_quiet_signal_documents_marks_colour_and_motion(self) -> None:
+        beat = re.search(r"--beat: ([0-9.]+s);", LINE_MAP_CSS.read_text(encoding="utf-8")).group(1)
+        self.assertPinned(
+            QUIET_SIGNAL,
+            "- Work floats on sheets over the ground. - A mark's shape is its state. - Success is ink. Colour is "
+            "spent only on trouble.",
+            "These two are the only colours that mean something is wrong or waiting.",
+            "| Ring with a halo | Running |",
+            "| Diamond, at its QA station | In QA |",
+            "A Proposed, Planning or Ready line is drawn dashed, as is any line with no integration branch yet.",
+            f"There is one tempo, `--beat` ({beat}).",
+            "Motion marks only what is happening now. Everything rests under `prefers-reduced-motion: reduce`.",
+        )
+        self.assertIn("`references/quiet-signal.md`", normal(DELIVERY_VIEWS))
+
+
+if __name__ == "__main__":
+    unittest.main()

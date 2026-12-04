@@ -76,8 +76,8 @@ On the program hub, each line ends in a mark drawn in ink:
 | Faint dashed ring | Planning |
 | Smaller faint dashed ring | Proposed |
 
-A Proposed, Planning or Ready line is drawn dashed, because no delivery runs on
-it yet. A line's mark takes `--held` while it needs you and `--wait` while it is
+A Proposed, Planning or Ready line is drawn dashed, as is any line with no
+integration branch yet. A line's mark takes `--held` while it needs you and `--wait` while it is
 waiting. Nothing else on it is coloured.
 
 ## Motion

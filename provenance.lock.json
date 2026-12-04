@@ -198,7 +198,7 @@
       "outputs": [
         {
           "path": "skills/delivery-views/SKILL.md",
-          "sha256": "5ea34e36a3e9febf4f5c3af4beccf329e4673e607093083e31bd9aee50c8c554"
+          "sha256": "3473c3161fe0ad6954a94cc9a90a5fe3ade02d34c837a20ea1f6e87fec7e81e5"
         },
         {
           "path": "skills/delivery-views/assets/history.css",
@@ -262,7 +262,7 @@
         },
         {
           "path": "skills/delivery-views/references/quiet-signal.md",
-          "sha256": "dce6328f0037696a6cbeea3e1b76a150c47ca6fce418be9773927a8e5a4f3379"
+          "sha256": "b37f12d2a074a6575c653bd7f82fd896aedeb399426195ec55468f6c9b84a292"
         },
         {
           "path": "skills/delivery-views/scripts/hosted.py",
@@ -1081,7 +1081,7 @@
       "outputs": [
         {
           "path": "skills/plan-work/SKILL.md",
-          "sha256": "66ee9f4bbfe09d5761cb04d2955a838205821f69c6e85d69bd01a09824991886"
+          "sha256": "c186ed18c0fa0f2a35c5a765c1c48efb2570f0cf8b8ebc1955b7cb6817307fa3"
         }
       ],
       "owner": "agent-skills-corpus",

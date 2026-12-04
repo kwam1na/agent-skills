@@ -464,7 +464,8 @@ A line's state is the first that holds:
 | Planning | It has a plan file. |
 | Proposed | It has no plan file yet, or no key. |
 
-A Ready, Planning or Proposed line is dashed. A line also carries flags:
+A Ready, Planning or Proposed line is dashed, and so is any line whose
+integration branch doesn't exist yet. A line also carries flags:
 
 - **Needs you:** its "Needs you" list isn't empty.
 - **Waiting:** a ship pull request is open, or a candidate is with a reviewer or

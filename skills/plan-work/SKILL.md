@@ -211,10 +211,11 @@ alone, with each member's record or archive.
   A row number the table doesn't have is refused.
 - `Cut from` names the branch the epic's integration branch was cut from,
   written when the epic's base is chosen. Empty, or a table without the column,
-  means the default branch. Git only checks it: the hub warns when a line's
-  integration branch shares no work with the branch its `Cut from` names, when
-  it names no line's branch, the line's own, or a cycle, and draws such a line
-  from the default branch.
+  means the default branch. Git only checks it. When a line's integration
+  branch shares no work with the branch its `Cut from` names, the hub warns and
+  still draws the line as written. When `Cut from` names no line's branch, the
+  line's own, or a cycle, the hub warns and draws the line from the default
+  branch.
 
 Membership:
 
