@@ -7997,11 +7997,12 @@ def kick_hub(c, plan) -> str | None:
     program; never fails the command. A hosted configuration or a plan it cannot read is said as not published, and the
     background program-view's own output goes to `HUB_LOG` in the hub's folder."""
     try:
-        settings = hosted_settings(c)
-        program = program_plan_of(c, plan) if settings is not None else None
+        program = program_plan_of(c, plan)
+        # A plan in no program has no hub to speak of, whatever the hosted configuration says.
+        settings = hosted_settings(c) if program is not None else None
     except (Stop, OSError, ValueError) as error:
         return f"hosted hub: not published: {type(error).__name__}: {error}"
-    if program is None:
+    if program is None or settings is None:
         return None
     member = settings[1]
     environment = dict(os.environ)

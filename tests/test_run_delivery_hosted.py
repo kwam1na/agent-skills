@@ -1046,7 +1046,11 @@ class HubTriggerTests(unittest.TestCase):
                     mock.patch.object(flow.subprocess,'Popen') as popen:
                 self.assertEqual(flow.kick_hub(self.c,'docs/plans/admin/epic-1.md'),
                                  f'hosted hub: not published: {type(raised).__name__}: {raised}')
+                # A plan in no program has no hub: it says nothing, whatever the configuration.
+                self.assertIsNone(flow.kick_hub(self.c,'docs/plans/admin/loose.md'))
             popen.assert_not_called()
+        with mock.patch.object(flow,'program_plan_of',side_effect=PermissionError('plans unreadable')):
+            self.assertEqual(flow.kick_hub(self.c,'docs/plans/admin/epic-1.md'),'hosted hub: not published: PermissionError: plans unreadable')
         with mock.patch.object(flow,'hosted_settings',return_value=None),mock.patch.object(flow.subprocess,'Popen') as popen:
             self.assertIsNone(flow.kick_hub(self.c,'docs/plans/admin/epic-1.md'))
         popen.assert_not_called()
