@@ -202,9 +202,10 @@ alone, with each member's record or archive.
   in any order and any case. Other columns are ignored.
 - `#` is a positive whole number, unique in the table. A table holds at most
   100 rows.
-- `Epic` is `[KEY](plan-file.md): Title` once the epic has a tracker key, or the
-  title alone while it has none. A title-only row is a Proposed line on the hub,
-  with no delivery behind it.
+- `Epic` is a Markdown link whose text is the epic's tracker key and whose
+  target is its plan file, then a colon and the title, once the epic has a key.
+  While it has none, the cell is the title alone, and the row is a Proposed line
+  on the hub with no delivery behind it.
 - `Scope` is the epic's scope in a sentence or a short HTML list.
 - `Depends on` is row numbers, separated by commas, spaces or `and`, or `none`.
   A row number the table doesn't have is refused.
@@ -232,16 +233,6 @@ Membership:
   program plan the tree still holds.
 - The hub's name is the plan's front matter `title`, else its `# ` heading
   without a trailing ` - Plan`, else its folder name.
-
-```markdown example program-format
-## Epics
-
-| # | Epic | Scope | Depends on | Cut from |
-| --- | --- | --- | --- | --- |
-| 1 | [EX-10](epic-1.md): Read models | The read side | none | |
-| 2 | [EX-20](epic-2.md): Write models | The write side | 1 | `ship/EX-10-main` |
-| 3 | Reporting | Reports over both | 1, 2 | |
-```
 
 Each member's own plan keeps the delivery format above. Where the run-delivery
 tool is installed and the repository publishes a hosted view, `plan-view` on
