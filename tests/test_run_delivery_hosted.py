@@ -647,8 +647,10 @@ class ProgramHubWatcherTests(unittest.TestCase):
     good once its Complete cut is published. A viewer without the program type refuses it."""
     run_quietly=True
     command=OwnedProcessTests.command
-    wait_for=OwnedProcessTests.wait_for
     write_record=OwnedProcessTests.write_record
+    def wait_for(self,predicate,seconds=30):
+        """As the owned-process rows wait, with room for a loaded machine: each step spawns Python children."""
+        OwnedProcessTests.wait_for(self,predicate,seconds)
     def setUp(self):
         OwnedProcessTests.setUp(self)
         self.programs=True
@@ -704,7 +706,9 @@ class ProgramHubWatcherTests(unittest.TestCase):
         self.wait_for(lambda:not flow.hub_alive(release,self.hub))
     def test_a_live_hub_whose_passes_change_nothing_confirms_each_time(self):
         self.start()
-        self.wait_for(lambda:self.snapshots())
+        # The watcher schedules its next confirmation once it has recorded the publish: the clock moves only after
+        # that, as the viewer seeing the snapshot can come first.
+        self.wait_for(lambda:(hosted.read_json(self.hub/hosted.STATUS,optional=True) or {}).get('state')=='current')
         self.clock.write_text(str(hosted.CONFIRM_SECONDS+1))
         self.wait_for(lambda:any(op=='confirm' for op,_,_ in self.observed))
         self.assertEqual(len(self.snapshots()),1)
