@@ -966,6 +966,29 @@ class ProgramViewTests(unittest.TestCase):
                                    "other than a JSON object; kept the last forge.json\n"), 1, out)
         self.assertEqual(self.forge().read_text(), kept)
 
+    def test_the_hubs_cut_says_a_failed_snapshot_on_stderr_and_prints_only_its_cut(self) -> None:
+        """`program-cut` with the program's forge snapshot due and failing: it says so on stderr, which the hub's
+        watcher keeps in hosted-hub.log, and its stdout is the cut alone."""
+        views = self.fx.main / ".agents/delivery-views.json"
+        before = views.read_bytes() if views.exists() else None
+        self.addCleanup(lambda: views.write_bytes(before) if before is not None else views.unlink(missing_ok=True))
+        views.write_text(json.dumps(publisher_fixtures.CFG))
+        self.closed(self.archives["PH-10"])
+        self.answer([ship("PH-10", "merged", "dev-alt-8")])
+        self.program_view()
+        self.answer(None)
+        # The kept snapshot is older than the watcher's interval, so this pass takes another.
+        stale = time.time() - 600
+        os.utime(self.forge(), (stale, stale))
+        done = subprocess.run([sys.executable, "-B", str(self.fx.tool), "program-cut", "--plan", self.PLAN],
+                              cwd=self.fx.main, env=self.fx.env, text=True, capture_output=True, timeout=300)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("program-cut: the program's forge snapshot failed (1): snapshot: the forge answered 503; kept "
+                      "the last forge.json\n", done.stderr)
+        cut = json.loads(done.stdout)
+        self.assertEqual(cut["schemaVersion"], "hosted-program-snapshot/1")
+        self.assertEqual(done.stdout, json.dumps(cut, separators=(",", ":")) + "\n")
+
     def test_the_first_build_reads_the_last_snapshot_so_the_program_never_loses_its_releases(self) -> None:
         self.closed(self.archives["PH-10"])
         self.answer([ship("PH-10", "merged", "dev-alt-8")])
