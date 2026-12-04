@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import inspect
 import os
 import subprocess
 import signal
@@ -689,6 +690,9 @@ class ProgramHubWatcherTests(unittest.TestCase):
         self.assertEqual(set(self.renderers),{'program-hub/1'})
         second=self.start()
         self.assertEqual((second['url'],hosted.read_json(self.hub/hosted.OWNER)['pid']),(first['url'],owner['pid']))
+        # run-delivery reads the watcher as alive while it holds its lock, and as dead once it stopped.
+        release=SimpleNamespace(release=ROOT)
+        self.assertTrue(flow.hub_alive(release,self.hub))
         # A member's record moving is seen without collecting: the next cut is published.
         self.write_cut(headline='3 lines closed; 2 in QA.')
         (self.member/'state.json').write_text('{"moved": true}')
@@ -696,6 +700,8 @@ class ProgramHubWatcherTests(unittest.TestCase):
         # The token reaches the watcher and its transport alone, never the collect.
         said=[json.loads(line) for line in (self.root/'environment.jsonl').read_text().splitlines()]
         self.assertTrue(all(not token for argv,token in said if 'program-cut' in argv))
+        hosted.stop(self.hub)
+        self.wait_for(lambda:not flow.hub_alive(release,self.hub))
     def test_a_live_hub_whose_passes_change_nothing_confirms_each_time(self):
         self.start()
         self.wait_for(lambda:self.snapshots())
@@ -807,6 +813,105 @@ class HubTriggerTests(unittest.TestCase):
                 self.assertEqual(flow.restart_hubs(self.c),[])
             kick.assert_not_called()
             self.assertEqual(json.loads(entry.read_text())['state'],'complete')
+            with mock.patch.object(flow,'hub_alive',return_value=False),mock.patch.object(flow,'kick_hub') as kick:
+                self.assertEqual(flow.restart_hubs(self.c),[])
+            kick.assert_not_called()
+    def test_a_dead_hub_restarts_from_any_checkout_holding_its_plan_and_from_the_main_checkout_first(self):
+        """The registry names the checkout that last published the hub; a command in another checkout restarts it
+        from its own copy of the plan, unmocked, and publishes from the main checkout when that holds the plan and the
+        installed generation, so the hub never lives in a lead worktree a close removes."""
+        other=Path(tempfile.mkdtemp()).resolve();self.addCleanup(shutil.rmtree,other,ignore_errors=True)
+        subprocess.run(['git','init','-q',str(other)],check=True)
+        (other/'docs/plans/admin').mkdir(parents=True)
+        for name in ('plan.md','epic-1.md'):(other/'docs/plans/admin'/name).write_text((self.root/'docs/plans/admin'/name).read_text())
+        entry=self.registered('publishing');data=json.loads(entry.read_text());data['root']=str(other);entry.write_text(json.dumps(data))
+        flow.HOSTED_TOKENS[('FIXTURE_PUBLISH_TOKEN',self.MEMBER['origin'],'repo_A')]=TOKEN
+        self.addCleanup(flow.HOSTED_TOKENS.pop,('FIXTURE_PUBLISH_TOKEN',self.MEMBER['origin'],'repo_A'),None)
+        started=[]
+        with mock.patch.object(flow,'registry_folder',return_value=self.root/'.git/agent-skills/deliveries'), \
+                mock.patch.object(flow,'hosted_settings',return_value=({},self.MEMBER)),mock.patch.object(flow,'hub_alive',return_value=False), \
+                mock.patch.object(flow.subprocess,'Popen',side_effect=lambda argv,**kw:started.append((argv,kw))):
+            said=flow.restart_hubs(self.c)
+            # The registered checkout gone, this one's copy is read all the same.
+            shutil.rmtree(other)
+            again=flow.restart_hubs(self.c)
+        self.assertEqual(said,["hosted hub: restarted the watcher of docs/plans/admin/plan.md's hub"])
+        self.assertEqual(len(again),1)
+        self.assertEqual([(argv[-1],kw['cwd']) for argv,kw in started],[(str(self.root/'docs/plans/admin/plan.md'),self.root)]*2)
+        # A main checkout holding the plan and the generation is where the hub publishes from.
+        main=Path(tempfile.mkdtemp()).resolve();self.addCleanup(shutil.rmtree,main,ignore_errors=True)
+        (main/'docs/plans/admin').mkdir(parents=True);(main/'docs/plans/admin/plan.md').write_text('x')
+        script=main/'.agent-skills/current/skills/run-delivery/scripts';script.mkdir(parents=True);(script/'run_delivery.py').write_text('')
+        home,command=flow.hub_home(SimpleNamespace(root=self.root,main=main,release=ROOT),'docs/plans/admin/plan.md')
+        self.assertEqual((home,command[2],command[-1]),(main,str(script/'run_delivery.py'),str(main/'docs/plans/admin/plan.md')))
+        home,command=flow.hub_home(self.c,'docs/plans/admin/plan.md')
+        self.assertEqual((home,command[-1]),(self.root,str(self.root/'docs/plans/admin/plan.md')))
+    def test_a_lead_checkout_a_live_hub_publishes_from_is_kept_at_close(self):
+        with mock.patch.object(flow,'registry_folder',return_value=self.root/'.git/agent-skills/deliveries'):
+            entry=self.registered('publishing')
+            self.assertEqual(flow.hub_rooted_in(self.c,self.root),'docs/plans/admin/plan.md')
+            self.assertIsNone(flow.hub_rooted_in(self.c,self.root/'elsewhere'))
+            data=json.loads(entry.read_text());data['state']='complete';entry.write_text(json.dumps(data))
+            self.assertIsNone(flow.hub_rooted_in(self.c,self.root))
+        source=inspect.getsource(flow.retire_lead)
+        self.assertLess(source.index('hub_rooted_in(c, lead)'),source.index('worktree'))
+    def test_publish_hub_starts_or_adopts_the_watcher_registers_it_and_says_the_link_and_who_can_open(self):
+        url='https://deliveries.example.com/p/'+'d'*64
+        with mock.patch.object(flow,'registry_folder',return_value=self.root/'.git/agent-skills/deliveries'), \
+                mock.patch.object(flow,'hosted_settings',return_value=({},self.MEMBER)), \
+                mock.patch.object(flow,'hosted_call',return_value={'state':'current','url':url}) as call:
+            said=flow.publish_hub(self.c,'docs/plans/admin/plan.md',{})
+        call.assert_called_once_with(self.c,'start',self.root/'.orchestration/program/admin','program.admin',archive=False,
+                                     program='docs/plans/admin/plan.md')
+        self.assertEqual(said,[f'hosted hub: {url}','anyone with the hub\'s link can open the hosted page of every member it links to'])
+        entry=json.loads((self.root/'.git/agent-skills/programs/admin.json').read_text())
+        self.assertEqual((entry['key'],entry['state'],entry['root']),('program.admin','publishing',str(self.root)))
+        with mock.patch.object(flow,'registry_folder',return_value=self.root/'.git/agent-skills/deliveries'), \
+                mock.patch.object(flow,'hosted_settings',return_value=({},self.MEMBER)), \
+                mock.patch.object(flow,'hosted_call',return_value={'state':'final-published','url':url}):
+            flow.publish_hub(self.c,'docs/plans/admin/plan.md',{})
+        self.assertEqual(json.loads((self.root/'.git/agent-skills/programs/admin.json').read_text())['state'],'complete')
+        with mock.patch.object(flow,'hosted_settings',return_value=None),mock.patch.object(flow,'hosted_call') as call:
+            self.assertEqual(flow.publish_hub(self.c,'docs/plans/admin/plan.md',{}),[])
+        call.assert_not_called()
+    def test_each_workflow_command_publishes_its_programs_hub(self):
+        """plan-view, lead-init and lead-close each kick the hub with their plan; plan-view says so."""
+        printed=[]
+        with mock.patch.object(flow,'preview_config',return_value=SimpleNamespace(preview_plan=Path('docs/plans/admin/epic-1.md'))), \
+                mock.patch.object(flow,'preview_lines',return_value=['plan preview: built']), \
+                mock.patch.object(flow,'kick_hub',return_value="hosted hub: publishing docs/plans/admin/plan.md's hub") as kick, \
+                mock.patch('builtins.print',side_effect=lambda *a,**k:printed.append(' '.join(map(str,a)))):
+            flow.plan_view_command(SimpleNamespace(plan='docs/plans/admin/epic-1.md',stop=False,finish_handed=False))
+        kick.assert_called_once()
+        self.assertEqual(kick.call_args.args[1],Path('docs/plans/admin/epic-1.md'))
+        self.assertEqual(printed,['plan preview: built',"hosted hub: publishing docs/plans/admin/plan.md's hub"])
+        for command in (flow.lead_init,flow.lead_close):
+            with self.subTest(command=command.__name__):
+                self.assertIn('kick_hub(c,c.plan)',inspect.getsource(command).replace(' ',''))
+    def test_any_command_but_the_hubs_own_runs_the_restart_check(self):
+        here=os.getcwd();os.chdir(self.root);self.addCleanup(os.chdir,here)
+        self.registered('publishing')
+        for command,patched,expected in ((['doctor'],'doctor',True),(['program-view','--plan','docs/plans/admin/plan.md'],'program_view_command',False),
+                                         (['program-cut','--plan','docs/plans/admin/plan.md'],'program_cut_command',False)):
+            with self.subTest(command=command[0]), mock.patch.object(flow,patched), \
+                    mock.patch.object(flow,'Config',return_value=self.c),mock.patch.object(flow,'repo',return_value=self.root), \
+                    mock.patch.object(flow,'restart_hubs',return_value=[]) as restart:
+                with contextlib.suppress(SystemExit):flow.main(command)
+                self.assertEqual(restart.called,expected)
+    def test_the_watchers_collect_fetches_and_takes_the_forge_snapshot_only_when_one_is_due(self):
+        forge=self.root/'.orchestration/program/admin/forge.json';forge.parent.mkdir(parents=True);forge.write_text('{}')
+        with mock.patch.object(flow,'program_keys',return_value=[]),mock.patch.object(flow,'program_releases',return_value={}), \
+                mock.patch.object(flow,'build_program_view',return_value=({},forge.with_name('program.json'),False)) as build, \
+                mock.patch.object(flow,'program_forge_snapshot',return_value=({},None)) as snapshot:
+            flow.program_refresh(self.c,'docs/plans/admin/plan.md',forge_after=flow.HUB_FORGE_SECONDS)
+            self.assertEqual((build.call_args.kwargs['fetch'],snapshot.called),(False,False))
+            os.utime(forge,(time.time()-flow.HUB_FORGE_SECONDS-1,)*2)
+            flow.program_refresh(self.c,'docs/plans/admin/plan.md',forge_after=flow.HUB_FORGE_SECONDS)
+            self.assertEqual((build.call_args.kwargs['fetch'],snapshot.called),(True,True))
+    def test_a_hub_whose_program_json_is_gone_is_not_restarted(self):
+        with mock.patch.object(flow,'registry_folder',return_value=self.root/'.git/agent-skills/deliveries'):
+            self.registered('publishing')
+            (self.root/'.orchestration/program/admin/program.json').unlink()
             with mock.patch.object(flow,'hub_alive',return_value=False),mock.patch.object(flow,'kick_hub') as kick:
                 self.assertEqual(flow.restart_hubs(self.c),[])
             kick.assert_not_called()

@@ -43,6 +43,7 @@ RENDERER = 'delivery-line-map/3'
 PROGRAM_RENDERER = 'program-hub/1'
 PROGRAM_KEY_PREFIX = 'program.'
 PROGRAM_DOCUMENT = 'program.json'
+PROGRAM_CAPTURE_SECONDS = 300
 IDENTITY = 'hosted-identity.json'
 STATUS = 'hosted-status.json'
 OWNER = 'hosted-owner.json'
@@ -1054,7 +1055,8 @@ def program_collect(arguments,inputs):
     script=generation(arguments)/'skills/run-delivery/scripts/run_delivery.py'
     argv=[sys.executable,'-B',str(script),'program-cut','--plan',arguments.program_plan]
     scrub=set(inputs.config['scrubEnv'])|{inputs.config['hosted']['tokenEnv']}
-    try:answer=views.run_json(argv,timeout=CAPTURE_SECONDS,scrub=list(scrub),cwd=inputs.root,limit=public.MAX_BYTES,process_registry=CHILDREN,cancelled=CANCELLED)
+    # A pass may fetch (up to 120 s) and take the forge snapshot (its own timeout) before it projects.
+    try:answer=views.run_json(argv,timeout=PROGRAM_CAPTURE_SECONDS,scrub=list(scrub),cwd=inputs.root,limit=public.MAX_BYTES,process_registry=CHILDREN,cancelled=CANCELLED)
     except views.RunUnavailable:raise PublishError('source_unavailable',transient=True) from None
     return answer
 

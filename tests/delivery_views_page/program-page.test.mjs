@@ -310,3 +310,22 @@ test("a re-read whose only change is a member's live server appearing redraws th
   expect(last.app.querySelector('.program-line[data-row="1"] a.line-open').getAttribute("href")).toBe("http://127.0.0.1:8001/");
   expect(last.app.querySelector(".program-headline").hasAttribute("data-seen")).toBe(false);
 });
+
+test("on the hosted viewer, a held member's line opens its hosted page, nothing else does, and each new cut redraws", async () => {
+  const hostedPage = `https://views.example/d/${"a".repeat(64)}`;
+  // The blocks the hosted viewer seeds program.js with: each line found as its kind, its hosted page as its link.
+  const lines = { "1": { stories: [], live: hostedPage, opens: "hosted" }, "2": { stories: [], live: null, opens: null },
+    "3": { stories: [], live: "http://127.0.0.1:8123/", opens: "hosted" }, "4": { stories: [], live: `https://views.example/p/${"b".repeat(64)}`, opens: "hosted" } };
+  const page = renderProgram(BOARDS.releasing()).replace(/(<script type="application\/json" id="program-lines">)[^<]*/, `$1${JSON.stringify(lines)}`)
+    .replace("<body>", "<body>\n<script>window.deliveryProgramHosted = { subscribe: function (fn) { window.__push = fn; } };</script>");
+  const next = JSON.parse(/<script type="application\/json" id="delivery-program">([^<]*)</.exec(renderProgram(BOARDS.complete()))[1]);
+  const [shown, pushed] = await open(page, { steps: [{ run: (window) => window.__push(next, lines) }] });
+  const link = shown.app.querySelector('.program-line[data-row="1"] a.line-open');
+  expect([link.getAttribute("href"), link.getAttribute("title")]).toEqual([hostedPage, "Open its hosted page"]);
+  // A line with no hosted page, a local address or a hub's page under the hosted kind opens nothing.
+  for (const row of ["2", "3", "4"]) expect(shown.app.querySelector(`.program-line[data-row="${row}"] a.line-open`)).toBeNull();
+  // No story opens on a hosted page: its stops name themselves and link nowhere.
+  expect(shown.app.querySelectorAll('.map-line[data-row="1"] a.map-stop-at')).toHaveLength(0);
+  expect(pushed.app.querySelector(".program-headline").textContent).toBe("Delivered: 4 lines on main.");
+  expect(pushed.source).toBe("hosted");
+});

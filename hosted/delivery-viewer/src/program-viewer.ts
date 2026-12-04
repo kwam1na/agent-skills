@@ -2,10 +2,12 @@
 // (program.js) in the blocks the local page embeds, and says the hosting status above it.
 import { createProgramStore, type ProgramCut } from "./program-store";
 
-const match = /^\/p\/([a-f0-9]{64})$/.exec(location.pathname);
-const statusNode = document.getElementById("hosting-status");
-const app = document.getElementById("app");
-const entry = document.querySelector<HTMLScriptElement>("script[data-renderer]");
+// Loaded outside a page (a test importing `blocks`), it draws nothing.
+const paged = typeof location !== "undefined" && typeof document !== "undefined";
+const match = paged ? /^\/p\/([a-f0-9]{64})$/.exec(location.pathname) : null;
+const statusNode = paged ? document.getElementById("hosting-status") : null;
+const app = paged ? document.getElementById("app") : null;
+const entry = paged ? document.querySelector<HTMLScriptElement>("script[data-renderer]") : null;
 
 /** A cut as the local page's blocks hold it: each line's kind as where it was found, and its hosted page as its link. */
 export function blocks(cut: ProgramCut) {

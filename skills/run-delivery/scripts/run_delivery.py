@@ -7713,11 +7713,12 @@ def program_refresh(c, plan: str, *, forge_after: float | None = None) -> tuple[
     keys = program_keys(c, plan)
     forge = c.main / c.work / PROGRAM_FOLDER / folder / PROGRAM_FORGE_FILE
     first = program_releases(c, keys, load_json_quietly(forge))
-    doc, target, wrote = build_program_view(c, plan, first)
     try:
         fresh = forge_after is not None and time.time() - forge.stat().st_mtime < forge_after
     except OSError:
         fresh = False
+    # Between forge snapshots the watcher's pass reads what the last fetch left: it fetches only when one is due.
+    doc, target, wrote = build_program_view(c, plan, first, fetch=not fresh)
     if fresh:
         return doc, target, wrote, None
     snapshot, warning = program_forge_snapshot(c, target)
@@ -7814,7 +7815,12 @@ def program_plan_of(c, plan) -> str | None:
     """The program plan a plan belongs to, repository-relative: the plan itself when it is one, else the one program
     plan in its folder whose Epics table names it as a member's plan. None when none does, or two do."""
     plan = Path(plan)
-    plan = plan.resolve().relative_to(c.root.resolve()) if plan.is_absolute() else plan
+    if plan.is_absolute():
+        try:
+            plan = plan.resolve().relative_to(c.root.resolve())
+        except ValueError:
+            # A plan in another checkout, as a hub's registry entry names it: its own working tree reads it.
+            return str(plan) if program_model(c).is_program(program_read(plan.parent, plan.name) or "") else None
     relative = plan.as_posix()
     model = program_model(c)
     text = program_read(c.root, relative)
@@ -7833,9 +7839,22 @@ def program_plan_of(c, plan) -> str | None:
     return naming[0] if len(naming) == 1 else None
 
 
-def hub_command(c, program: str) -> list[str]:
-    return [sys.executable, "-B", str(c.release / "skills/run-delivery/scripts/run_delivery.py"), "program-view",
-            "--plan", str(c.root / program)]
+def hub_home(c, program: str) -> tuple[Path, list[str]]:
+    """Where the hub publishes from, and the command that publishes it: the repository's main checkout when it holds
+    the program plan and its installed generation, so the hub's watcher outlives any lead worktree a member's close
+    removes; else this checkout. A plan given absolute is published from its own checkout."""
+    script = Path("skills/run-delivery/scripts/run_delivery.py")
+    if Path(program).is_absolute():
+        home = Path(program).parent
+        while home != home.parent and not (home / ".git").exists():
+            home = home.parent
+        plan = Path(program)
+    else:
+        main = Path(c.main)
+        home = main if (main / program).is_file() and (main / ".agent-skills/current" / script).is_file() else c.root
+        plan = home / program
+    release = home / ".agent-skills/current" if (home / ".agent-skills/current" / script).is_file() else c.release
+    return home, [sys.executable, "-B", str(release / script), "program-view", "--plan", str(plan)]
 
 
 def kick_hub(c, plan) -> str | None:
@@ -7858,8 +7877,9 @@ def kick_hub(c, plan) -> str | None:
         return None
     if token is not None:
         environment[member["tokenEnv"]] = token
+    home, command = hub_home(c, program)
     with contextlib.suppress(OSError):
-        subprocess.Popen(hub_command(c, program), cwd=c.root, env=environment, stdin=subprocess.DEVNULL,
+        subprocess.Popen(command, cwd=home, env=environment, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         return f"hosted hub: publishing {program}'s hub"
     return None
@@ -7870,6 +7890,20 @@ def hub_alive(c, folder: Path) -> bool:
     module = hosted_module(c.release)
     owner = load_json_quietly(folder / module.OWNER)
     return bool(owner) and module.locked(folder / module.LOCK) and module.process_matches(owner)
+
+
+def hub_rooted_in(c, checkout: Path) -> str | None:
+    """The plan of a registered hub, not yet Complete, that publishes from `checkout`; None when none does."""
+    try:
+        entries = sorted((registry_folder(c.root).parent / HUB_REGISTRY).glob("*.json"))
+    except (Stop, OSError, subprocess.SubprocessError):
+        return None
+    for path in entries:
+        entry = load_json_quietly(path) or {}
+        if entry.get("state") != "complete" and isinstance(entry.get("root"), str) \
+                and Path(entry["root"]).resolve() == Path(checkout).resolve():
+            return str(entry.get("plan"))
+    return None
 
 
 def hubs_registered() -> bool:
@@ -7904,8 +7938,9 @@ def restart_hubs(c) -> list[str]:
             continue
         if not (folder / PROGRAM_FILE).is_file() or hub_alive(c, folder):
             continue
-        if (said_line := kick_hub(c, Path(entry["root"]) / entry["plan"] if Path(entry["root"]) != c.root
-                                  else entry["plan"])) is not None:
+        # This checkout's own copy of the program plan first, so a hub restarts from any checkout that holds it.
+        plan = entry["plan"] if (c.root / entry["plan"]).is_file() else Path(entry["root"]) / entry["plan"]
+        if (said_line := kick_hub(c, plan)) is not None:
             said.append(said_line.replace("publishing", "restarted the watcher of"))
     return said
 
@@ -16100,6 +16135,8 @@ def retire_lead(c) -> tuple[list[str], list[str]]:
                     f"archive lacks ({', '.join(map(str, since[:5]))}); close it again so the archive holds them"]
     running = [pid for pid, _ in delivery_processes(lead, c.state, c.delivery, c.main)] + \
         sorted(owned_hosted_processes(c))
+    if (hub := hub_rooted_in(c, lead)) is not None:
+        return [], [f"{lead} kept: the program hub {hub} publishes from it until its program is Complete"]
     if running:
         return [], [f"{lead} kept: the delivery still runs from it (pid {', '.join(map(str, running))}); run "
                     f"{flow_command()} lead-retire once they have stopped"]

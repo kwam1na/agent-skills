@@ -81,3 +81,19 @@ describe('hosted program store', () => {
     expect(heardWords(Date.parse('2026-01-05T07:04:00Z'))).toBe('5 Jan 07:04 UTC');
   });
 });
+
+describe('hosted program page blocks', () => {
+  it('hands program.js the blocks the local page embeds: each line found as its kind, its hosted page as its link', async () => {
+    const { blocks } = await import('../src/program-viewer');
+    const value = cut();
+    const { doc, lines, view } = blocks(value as never) as Loose;
+    expect(doc.schemaVersion).toBe('delivery-program/1');
+    expect(doc.program.name).toBe('Admin data layer');
+    expect(doc.lines.map((line: Loose) => [line.row, line.found, 'href' in line, 'stories' in line, 'source' in line]))
+      .toEqual(value.lines.map((line: Loose) => [line.row, { source: line.source }, false, false, false]));
+    expect(Object.fromEntries(Object.entries(lines).map(([row, line]) => [row, [(line as Loose).live, (line as Loose).opens]])))
+      .toEqual(Object.fromEntries(value.lines.map((line: Loose) => [String(line.row), [line.href, line.href ? 'hosted' : null]])));
+    expect(lines['1'].stories).toEqual(value.lines[0].stories);
+    expect(view).toEqual({ title: 'Admin data layer', themeKey: 'hosted-program:theme' });
+  });
+});
