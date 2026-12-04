@@ -561,7 +561,11 @@
   var whereTitle = el("span", "page-where-title");
   var whereNote = el("span", "page-where-note");
   add(where, mark, whereTitle, whereNote);
-  document.body.appendChild(where);
+  // The top-left corner holds, in order, the program this delivery belongs to (its crumb, drawn by drawCrumb) and the
+  // delivery's own name.
+  var topLeft = el("div", "page-left");
+  topLeft.appendChild(where);
+  document.body.appendChild(topLeft);
   /** The delivery's name in the corner: its title, and a closing parenthetical (its status) set apart. */
   function fillWhere(name) {
     var words = name.replace(/\s+/g, " ").trim();
@@ -689,6 +693,31 @@
     launcher.add({ id: "history", group: "Elsewhere", lead: "↺", title: "Past deliveries and runs", keywords: ["history", "archive", "runs"],
       href: historyHref });
   }
+  // The program this delivery belongs to: its hub, and each member the page can open, in the program's table order,
+  // with this delivery marked as where the reader is. A member with no page to open (no live view locally; no hosted
+  // page this publisher holds) is left out, as it is from the crumb's steps.
+  launcher.add(function () {
+    var program = programOf();
+    if (!program) { return []; }
+    var rows = [];
+    var hub = linkOf(program.href);
+    if (hub) {
+      rows.push({ id: "program:hub", group: program.name, lead: "◎", title: program.name, detail: "The program's hub",
+        keywords: ["program", "hub"], href: hub });
+    }
+    (Array.isArray(program.members) ? program.members : []).forEach(function (member, index) {
+      if (!isObject(member) || !text(member.name)) { return; }
+      var href = linkOf(member.href);
+      if (member.current === true) {
+        rows.push({ id: "program:member:" + index, group: program.name, lead: String(index + 1).padStart(2, "0"), title: member.name,
+          keywords: ["program"], current: function () { return true; }, run: function () { page.go({ chapter: "now" }, "turn"); } });
+      } else if (href) {
+        rows.push({ id: "program:member:" + index, group: program.name, lead: String(index + 1).padStart(2, "0"), title: member.name,
+          keywords: ["program"], href: href });
+      }
+    });
+    return rows;
+  });
 
   // The corner's way in, for a reader who doesn't know the shortcut.
   var launchButton = launcher.button();
@@ -5958,6 +5987,52 @@
 
   function usable(doc) { return isObject(doc) && isObject(doc.state); }
 
+  // Up and across: a delivery that belongs to a program carries `view.program`, {name, href, previous, next, members},
+  // drawn as a crumb in the top-left corner: the program's name, opening its hub, between steps to the members before
+  // and after this one in the program's table. Locally the hub is the live server's /program/ page and a member's link
+  // its live view; hosted, they are the hub's /p/ page and the member's /d/ page, present only where the publisher holds
+  // that member's identity. A step without a link names its member and opens nothing. No program, no crumb.
+  function programOf() {
+    var program = isObject(VIEW.program) ? VIEW.program : null;
+    return program && text(program.name) ? program : null;
+  }
+  /** A link the crumb may follow: https, a plain http live view on this machine, or a path on this server. */
+  function linkOf(value) {
+    if (typeof value !== "string" || !value) { return null; }
+    if (/^https:\/\/[^\s"'<>]+$/.test(value)) { return value; }
+    if (/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?\/[^\s"'<>]*$/.test(value)) { return value; }
+    if (/^\/(?!\/)[^\s"'<>]*$/.test(value)) { return value; }
+    return null;
+  }
+  var crumbNode = null;
+  function crumbStep(member, rel) {
+    if (!isObject(member) || !text(member.name)) { return null; }
+    var href = linkOf(member.href);
+    var node = el(href ? "a" : "span", "crumb-step crumb-" + rel + (href ? "" : " is-unlinked"));
+    if (href) { node.setAttribute("href", href); node.setAttribute("rel", rel); }
+    node.setAttribute("aria-label", (rel === "prev" ? "Previous delivery: " : "Next delivery: ") + member.name);
+    node.setAttribute("title", member.name);
+    var arrow = el("span", "crumb-arrow", rel === "prev" ? "‹" : "›");
+    arrow.setAttribute("aria-hidden", "true");
+    var name = el("span", "crumb-name", member.name);
+    return rel === "prev" ? add(node, arrow, name) : add(node, name, arrow);
+  }
+  function drawCrumb() {
+    var program = programOf();
+    if (!program) {
+      if (crumbNode) { crumbNode.remove(); crumbNode = null; }
+      return;
+    }
+    var nav = el("nav", "crumb");
+    nav.setAttribute("aria-label", "Program");
+    var hub = linkOf(program.href);
+    var name = el(hub ? "a" : "span", "crumb-program", program.name);
+    if (hub) { name.setAttribute("href", hub); name.setAttribute("aria-label", program.name + ", the program's hub"); }
+    add(nav, crumbStep(program.previous, "prev"), name, crumbStep(program.next, "next"));
+    if (crumbNode) { crumbNode.replaceWith(nav); } else { topLeft.insertBefore(nav, topLeft.firstChild); }
+    crumbNode = nav;
+  }
+
   function draw(doc) {
     if (!usable(doc)) {
       parts.now.replaceChildren(el("div", "kicker", pageTitle()), el("h1", "title", "The delivery record could not be read."));
@@ -5967,6 +6042,7 @@
     // A redraw can remove the id under the pointer without a mouseleave, so its card goes too.
     hideCard();
     shown = doc;
+    drawCrumb();
     var all = pieces(doc);
     drawNow(doc, all);
     drawLine(doc, all);

@@ -484,6 +484,21 @@ class CollectionTests(unittest.TestCase):
                        {'href':'https://older.example.com/p/'+'c'*64},{'href':origin+'/d/'+'c'*64},
                        {'spec':'hosted-program-link/0'},{'name':''}):
             with self.subTest(change=change):self.assertIsNone(carried({**link,**change}))
+        # A link may name the member's neighbours and every member, each linking a hosted delivery page on this viewer or
+        # nothing. A link written before them stays good.
+        page=origin+'/d/'+'d'*64
+        steps={'previous':{'name':'PH-1: One','href':page},'next':{'name':'PH-3: Three','href':None},
+               'members':[{'name':'PH-1: One','href':page,'current':False},{'name':'PH-2: Two','href':None,'current':True}]}
+        self.assertEqual(carried({**link,**steps}),{'name':'Admin data layer','href':origin+'/p/'+'c'*64,**steps})
+        self.assertEqual(carried({**link,'previous':None,'next':None}),
+                         {'name':'Admin data layer','href':origin+'/p/'+'c'*64,'previous':None,'next':None})
+        for change in ({'previous':{'name':'PH-1','href':origin+'/p/'+'d'*64}},
+                       {'next':{'name':'PH-1','href':'https://older.example.com/d/'+'d'*64}},
+                       {'next':{'name':'','href':None}},{'previous':{'name':'PH-1'}},
+                       {'previous':{'name':'PH-1','href':None,'current':True}},
+                       {'members':[{'name':'PH-1','href':None}]},{'members':[{'name':'PH-1','href':None,'current':'yes'}]},
+                       {'members':[{'name':'PH-1','href':None,'current':False}]*201},{'members':{}},{'elsewhere':1}):
+            with self.subTest(change=change):self.assertIsNone(carried({**link,**change}))
         (self.state/hosted.PROGRAM_LINK).write_text('not json')
         self.assertIsNone(hosted.collect(self.inputs)['view'].get('program'))
         # The link file is part of the record's inventory: adding it is a change the watcher republishes.

@@ -7875,16 +7875,25 @@ def program_links(c, plan: str) -> list[str]:
     if link is None:
         return []
     doc = load_json_quietly(hub_folder(c, plan) / module.PROGRAM_DOCUMENT) or {}
+    lines = [line for line in doc.get("lines") or [] if isinstance(line, dict)][:200]
+    # Each member as a page's crumb and Go to name it, with its hosted page only where this publisher holds it.
+    listed = [{"name": (f"{line['key']}: {line['title']}" if line.get("key") else str(line.get("title") or ""))[:200],
+               "href": member_hosted_page(line["found"], member) if isinstance(line.get("found"), dict) else None}
+              for line in lines]
     said = []
-    for line in doc.get("lines") or []:
-        found = line.get("found") if isinstance(line, dict) else None
-        if not isinstance(found, dict) or member_hosted_page(found, member) is None:
+    for index, line in enumerate(lines):
+        found = line.get("found")
+        if not isinstance(found, dict) or listed[index]["href"] is None or not listed[index]["name"]:
             continue
         record = Path(found["path"])
+        steps = {"previous": listed[index - 1] if index > 0 and listed[index - 1]["name"] else None,
+                 "next": listed[index + 1] if index + 1 < len(lines) and listed[index + 1]["name"] else None,
+                 "members": [{**entry, "current": at == index} for at, entry in enumerate(listed) if entry["name"]]}
+        own = {**link, **steps}
         try:
-            if module.program_link(record, member) != {"name": link["name"], "href": link["href"]}:
-                module.atomic(record / module.PROGRAM_LINK, link)
-            if found.get("source") == "archive" and (outcome := republish_archived(c, record, link, module)):
+            if module.program_link(record, member) != {key: own[key] for key in ("name", "href", "previous", "next", "members")}:
+                module.atomic(record / module.PROGRAM_LINK, own)
+            if found.get("source") == "archive" and (outcome := republish_archived(c, record, own, module)):
                 said.append(outcome)
         except (module.PublishError, OSError, ValueError, Stop) as error:
             said.append(f"hosted hub: {record.name} not linked: {getattr(error, 'code', None) or type(error).__name__}")

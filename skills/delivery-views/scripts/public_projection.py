@@ -174,8 +174,12 @@ def validate(value: object, *, secret_values=()) -> None:
         if not all(FILE_KEY.fullmatch(key) and _url(href, fragment=True) for key, href in files.items()):
             raise ProjectionError('snapshot.unsafe_link')
         program = value['view'].get('program')
-        if program is not None and not _url(program['href']):
-            raise ProjectionError('snapshot.unsafe_link')
+        if program is not None:
+            # The hub, and each neighbour and member it links: hosted pages over https alone.
+            steps = [program.get('previous'), program.get('next'), *program.get('members', [])]
+            hrefs = [program['href'], *(step['href'] for step in steps if step is not None and step['href'] is not None)]
+            if not all(_url(href) for href in hrefs):
+                raise ProjectionError('snapshot.unsafe_link')
     except (RecursionError, KeyError, TypeError) as error:
         raise ProjectionError('snapshot.structure') from error
 
@@ -286,7 +290,8 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
         links['files'] = files
     data = {**data, 'links': links}
     if program is not None:
-        data = {**data, 'view': {**data['view'], 'program': {'name': program['name'], 'href': program['href']}}}
+        kept = {name: program[name] for name in ('name', 'href', 'previous', 'next', 'members') if name in program}
+        data = {**data, 'view': {**data['view'], 'program': copy.deepcopy(kept)}}
     value = copy.deepcopy({'schemaVersion': SCHEMA['properties']['schemaVersion']['const'],
                            'sourceFingerprint': source_fingerprint, **data})
     _without_capabilities(value)

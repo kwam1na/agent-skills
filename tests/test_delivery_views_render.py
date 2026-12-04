@@ -2021,6 +2021,80 @@ class ProgramHubRedrawTests(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in (self.programs / "p").iterdir()), ["program.json"])
 
 
+    def test_a_members_crumb_names_its_hub_and_steps_to_its_neighbours_with_their_live_views(self) -> None:
+        before, here = self.record("before", []), self.record("here", [])
+        preview = Path(self.temporary.name) / "records" / "preview"
+        preview.mkdir()
+        self.program("p", [self.line(1, "Running", before), self.line(2, "Running", here),
+                           {**self.line(3, "Planning"), "found": {"source": "preview", "path": str(preview)},
+                            "reviewAligned": False},
+                           self.line(4, "Ready")])
+        servers = {str(before.resolve()): "127.0.0.1:8411", str(preview.resolve()): "127.0.0.1:8412"}
+        crumb = render.program_crumb(here, self.root, {}, servers)
+        self.assertEqual(crumb, {
+            "name": "Hub", "href": "/program/p/",
+            "previous": {"name": "PH-1: Epic 1", "href": "http://127.0.0.1:8411/"},
+            "next": {"name": "PH-3: Epic 3", "href": "http://127.0.0.1:8412/"},
+            "members": [{"name": "PH-1: Epic 1", "href": "http://127.0.0.1:8411/", "current": False},
+                        {"name": "PH-2: Epic 2", "href": None, "current": True},
+                        {"name": "PH-3: Epic 3", "href": "http://127.0.0.1:8412/", "current": False},
+                        {"name": "PH-4: Epic 4", "href": None, "current": False}]})
+        # No live server shows a neighbour: it is named, with nothing to open. The first member has no step back.
+        alone = render.program_crumb(before, self.root, {}, {})
+        self.assertEqual((alone["previous"], alone["next"]), (None, {"name": "PH-2: Epic 2", "href": None}))
+        # The binding's work directory places the hubs.
+        moved = self.root / "work" / "program"
+        (moved / "p").mkdir(parents=True)
+        (self.programs / "p" / "program.json").rename(moved / "p" / "program.json")
+        self.assertIsNone(render.program_crumb(here, self.root, {}, servers))
+        self.assertEqual(render.program_crumb(here, self.root, {"workRoot": "work/state"}, servers)["href"], "/program/p/")
+
+    def test_a_record_no_hub_names_or_two_hubs_name_has_no_crumb(self) -> None:
+        here, other = self.record("here", []), self.record("other", [])
+        self.assertIsNone(render.program_crumb(here, self.root, {}, {}))
+        self.program("p", [self.line(1, "Running", other)])
+        self.assertIsNone(render.program_crumb(here, self.root, {}, {}))
+        self.program("q", [self.line(1, "Running", here)])
+        self.assertEqual(render.program_crumb(here, self.root, {}, {})["href"], "/program/q/")
+        # A delivery two hubs name belongs to neither: no crumb.
+        self.program("r", [self.line(1, "Running", here)])
+        self.assertIsNone(render.program_crumb(here, self.root, {}, {}))
+        # A hub whose program.json can't be read, or whose folder isn't a plain name, names nothing.
+        (self.programs / "r" / "program.json").write_text("{", encoding="utf-8")
+        self.assertEqual(render.program_crumb(here, self.root, {}, {})["href"], "/program/q/")
+        (self.programs / "r").rename(self.programs / ".r")
+        self.program("r", [self.line(1, "Running", other)])
+        self.assertEqual(render.program_crumb(here, self.root, {}, {})["href"], "/program/q/")
+        # An archive line is no live record: the archive's own page is not this one.
+        self.program("q", [{**self.line(1, "Closed", here), "found": {"source": "archive", "path": str(here)}}])
+        self.assertIsNone(render.program_crumb(here, self.root, {}, {}))
+
+    def test_the_line_maps_page_carries_its_crumb_and_the_hosted_cut_does_not(self) -> None:
+        state = self.root / ".orchestration" / "state"
+        state.mkdir(parents=True)
+        (state / "state.json").write_text(json.dumps({"queue": [], "planned": []}), encoding="utf-8")
+        before = self.record("before", [])
+        self.program("p", [self.line(1, "Running", before), self.line(2, "Running", state)])
+        (self.root / ".agents").mkdir()
+        (self.root / ".agents" / "delivery-views.json").write_text(json.dumps({"spec": "delivery-views-config/1"}),
+                                                                   encoding="utf-8")
+        (self.root / ".agents" / "orchestration.json").write_text(
+            json.dumps({"state": {"directory": ".orchestration/state"}}), encoding="utf-8")
+        servers = json.dumps([{"stateDirectory": str(before), "live": "127.0.0.1:8411"}])
+        done = subprocess.run([sys.executable, "-B", str(Path(render.__file__)), "line-map", "--config",
+                               ".agents/delivery-views.json", "--binding", ".agents/orchestration.json"],
+                              input=json.dumps({"spec": "delivery-state/1", "state": {}}), capture_output=True,
+                              text=True, cwd=self.root, env={**os.environ, "DELIVERY_LIVE_SERVERS": servers})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        program = block(done.stdout, "delivery-view")["program"]
+        self.assertEqual((program["name"], program["href"], program["previous"], program["next"]),
+                         ("Hub", "/program/p/", {"name": "PH-1: Epic 1", "href": "http://127.0.0.1:8411/"}, None))
+        # The cut the hosted snapshot is made from never carries the local crumb: its view.program is the hub's link.
+        data = render.line_map_data({"spec": "delivery-state/1", "state": {}}, {},
+                                    views_common.validate_config({"spec": "delivery-views-config/1"}),
+                                    theme_key="t", history=None)
+        self.assertNotIn("program", data["view"])
+
     def test_an_open_ship_pull_request_keeps_a_closed_line_waiting_and_a_merged_one_keeps_it_on_main(self) -> None:
         closed = self.record("closed", [{"subject": "PH-11", "stage": "merged"}],
                              journal=[{"kind": "delivery.closed", "at": "2026-12-02T10:00:00Z"}])

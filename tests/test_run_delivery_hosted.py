@@ -679,7 +679,7 @@ class OwnedProcessTests(unittest.TestCase):
             flow_raw={'cleanup':{'archive':str(self.archives)}},shelf=SimpleNamespace(json=lambda _:CFG))
         plan='docs/plans/admin/plan.md';hub=flow.hub_folder(c,plan);hub.mkdir(parents=True)
         (hub/'program.json').write_text(json.dumps({'program':{'name':'Admin data layer'},
-            'lines':[{'found':{'source':'archive','path':str(self.archive)}}]}))
+            'lines':[{'key':'APP-1','title':'One','found':{'source':'archive','path':str(self.archive)}}]}))
         hosted.Publisher(hub,self.config['hosted'],'program.admin',FakeAPI()).step(
             lambda:json.loads((ROOT/'tests/fixtures/delivery-views/hosted/program/valid-releasing.json').read_text()))
         href='https://deliveries.example.com/p/'+hosted.read_json(hub/hosted.IDENTITY)['publicId']
@@ -690,7 +690,11 @@ class OwnedProcessTests(unittest.TestCase):
         self.wait_for(lambda:'program' in snapshots()[-1]['view'])
         self.wait_for(lambda:not hosted.locked(self.archive/hosted.LOCK))
         cut=snapshots()[-1]
-        self.assertEqual(cut['view']['program'],{'name':'Admin data layer','href':href})
+        hub_part=lambda value:{key:value[key] for key in ('name','href')} if isinstance(value,dict) else value
+        self.assertEqual(hub_part(cut['view']['program']),{'name':'Admin data layer','href':href})
+        # The one member is where its page is, with its own hosted page, and has no neighbour.
+        self.assertEqual((cut['view']['program']['previous'],cut['view']['program']['next'],
+                          [(m['name'],m['current']) for m in cut['view']['program']['members']]),(None,None,[('APP-1: One',True)]))
         strip=lambda value:{**value,'sourceFingerprint':None,'view':{k:v for k,v in value['view'].items() if k!='program'}}
         self.assertEqual(strip(cut),strip(last))
         self.assertEqual(hosted.archive_status(self.archive)['state'],'final-published')
@@ -713,7 +717,7 @@ class OwnedProcessTests(unittest.TestCase):
         plan='docs/plans/admin/plan.md';hub=flow.hub_folder(c,plan);hub.mkdir(parents=True)
         def found(source,path):
             (hub/'program.json').write_text(json.dumps({'program':{'name':'Admin data layer'},
-                'lines':[{'found':{'source':source,'path':str(path)}}]}))
+                'lines':[{'key':'APP-1','title':'One','found':{'source':source,'path':str(path)}}]}))
         found('record',self.state)
         hosted.Publisher(hub,self.config['hosted'],'program.admin',FakeAPI()).step(
             lambda:json.loads((ROOT/'tests/fixtures/delivery-views/hosted/program/valid-releasing.json').read_text()))
@@ -722,7 +726,8 @@ class OwnedProcessTests(unittest.TestCase):
             self.assertEqual(flow.program_links(c,plan),[])
         call.assert_not_called()
         # The live member's watcher sees the link beside its record and publishes it.
-        self.wait_for(lambda:snapshots()[-1]['view'].get('program')==link)
+        hub_part=lambda value:{key:value[key] for key in ('name','href')} if isinstance(value,dict) else value
+        self.wait_for(lambda:hub_part(snapshots()[-1]['view'].get('program'))==link)
         # Close: the record finishes, close copies it as archive_delivery does, and the terminal cut is captured there.
         self.finished(notify=False)
         shutil.rmtree(self.archive)
@@ -732,7 +737,7 @@ class OwnedProcessTests(unittest.TestCase):
         hosted.request_terminal(self.state,self.archive,self.archives,1,self.document)
         self.wait_archive_published()
         final=snapshots()[-1]
-        self.assertEqual((hosted.finished_entry(final['document']),final['view'].get('program')),(1,link))
+        self.assertEqual((hosted.finished_entry(final['document']),hub_part(final['view'].get('program'))),(1,link))
         published=len(snapshots())
         found('archive',self.archive)
         with mock.patch.object(flow,'hosted_call') as call:
@@ -870,7 +875,8 @@ class ProgramLinkTests(unittest.TestCase):
         patcher=mock.patch.object(flow,'hosted_settings',return_value=(CFG,self.member));patcher.start();self.addCleanup(patcher.stop)
     def write_program(self):
         (self.hub/'program.json').write_text(json.dumps({'program':{'name':'Admin data layer'},
-            'lines':[{'found':{'source':source,'path':str(path)}} for source,path in self.lines]}))
+            'lines':[{'key':f'PH-{row}','title':path.name.title(),'found':{'source':source,'path':str(path)}}
+                     for row,(source,path) in enumerate(self.lines,1)]}))
     def held(self,name,key):
         folder=self.root/name;folder.mkdir()
         hosted.Publisher(folder,self.member,key,FakeAPI()).step(lambda:copy.deepcopy(VALID))
@@ -915,7 +921,8 @@ class ProgramLinkTests(unittest.TestCase):
         link=self.publish_hub()
         said,call=self.links()
         for folder in (self.record,self.archive):
-            self.assertEqual(hosted.program_link(folder,self.member),link)
+            taken=hosted.program_link(folder,self.member)
+            self.assertEqual({key:taken[key] for key in ('name','href')},link)
         self.assertFalse((self.unheld/hosted.PROGRAM_LINK).exists())
         # Only the held archived member is resumed: never the one this publisher holds no identity for.
         self.assertEqual([c.args[1:3] for c in call.call_args_list],[('retry',self.archive)])
@@ -925,6 +932,31 @@ class ProgramLinkTests(unittest.TestCase):
         before=(self.record/hosted.PROGRAM_LINK).stat().st_mtime_ns
         self.links()
         self.assertEqual((self.record/hosted.PROGRAM_LINK).stat().st_mtime_ns,before)
+    def test_each_held_member_takes_its_neighbours_and_the_members_each_linked_only_where_held(self):
+        """The link a member takes names its neighbours in the program's table and every member, for its crumb and Go
+        to: a member's hosted page only where this publisher holds that member's identity, else its name alone."""
+        link=self.publish_hub()
+        self.links()
+        page=lambda folder:'https://deliveries.example.com/d/'+hosted.read_json(folder/hosted.IDENTITY)['publicId']
+        record,archive=hosted.program_link(self.record,self.member),hosted.program_link(self.archive,self.member)
+        members=[{'name':'PH-1: Record','href':page(self.record)},{'name':'PH-2: Archive','href':page(self.archive)},
+                 {'name':'PH-3: Unheld','href':None}]
+        self.assertEqual(record,{**link,'previous':None,'next':members[1],
+                                 'members':[{**member,'current':index==0} for index,member in enumerate(members)]})
+        self.assertEqual((archive['previous'],archive['next']),(members[0],members[2]))
+        self.assertEqual([member['current'] for member in archive['members']],[False,True,False])
+        # A neighbour whose identity this publisher comes to hold is linked on the next pass, and only then.
+        before=(self.record/hosted.PROGRAM_LINK).stat().st_mtime_ns
+        self.links()
+        self.assertEqual((self.record/hosted.PROGRAM_LINK).stat().st_mtime_ns,before)
+        hosted.Publisher(self.unheld,self.member,'APP-3',FakeAPI()).step(lambda:copy.deepcopy(VALID))
+        self.links()
+        self.assertEqual(hosted.program_link(self.archive,self.member)['next'],{'name':'PH-3: Unheld','href':page(self.unheld)})
+        self.assertEqual(hosted.program_link(self.record,self.member)['members'][2]['href'],page(self.unheld))
+        # The member collects them as its view.program.
+        self.assertEqual(hosted.public.project(hosted.record_document(self.archive),{},self.config,source_fingerprint='f'*64,
+                         program=hosted.program_link(self.archive,self.member))['view']['program']['previous'],members[0])
+
     def test_an_archived_member_is_republished_once_with_only_the_link_added_and_recorded_after_acceptance(self):
         link=self.publish_hub()
         first=self.snapshots(self.archive)[-1]
@@ -937,7 +969,7 @@ class ProgramLinkTests(unittest.TestCase):
         # The resumed watcher publishes the record's cut, which now reads the link beside it.
         self.assertEqual(self.finish(self.archive,'APP-2',hosted.program_link(self.archive,self.member))['state'],'final-published')
         cut=self.snapshots(self.archive)[-1]
-        self.assertEqual(cut['view']['program'],link)
+        self.assertEqual({key:cut['view']['program'][key] for key in ('name','href')},link)
         strip=lambda value:{**value,'sourceFingerprint':None,'view':{k:v for k,v in value['view'].items() if k!='program'}}
         self.assertEqual(strip(cut),strip(first))
         said,call=self.links()
