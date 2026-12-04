@@ -95,6 +95,11 @@
       "file": "invalid-program-step-port.json",
       "valid": false,
       "layer": "boundary"
+    },
+    {
+      "file": "invalid-program-step-neighbour-port.json",
+      "valid": false,
+      "layer": "boundary"
     }
   ]
 }

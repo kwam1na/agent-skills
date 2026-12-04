@@ -1,7 +1,8 @@
 // Up and across: a delivery that belongs to a program carries `view.program`, drawn as a crumb in the top-left corner
 // (the program's name, opening its hub, between steps to the members before and after it in the program's table), and
-// Go to lists the hub and each member the page can open, this one marked as where the reader is. A member with no page
-// to open is named in its step and left out of Go to. A delivery in no program shows neither.
+// Go to lists the hub and every member, this one marked as where the reader is. A member with no page to open is named
+// in its step, and in Go to opens the program's hub. A delivery in no program shows neither. Locally the links are the
+// live server's; hosted, the hub's /p/ page and the /d/ pages of the members the publisher holds.
 import { test } from "node:test";
 
 import { REPLAYED_RUNS, embedded, expect, openPage, pageWithRuns } from "./support.mjs";
@@ -45,7 +46,8 @@ async function read(program, steps = []) {
     };
     document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
     seen.goTo = [...document.querySelectorAll(".launcher-item")].map((row) => ({
-      title: row.querySelector(".launcher-title").textContent, here: row.classList.contains("is-here") }));
+      title: row.querySelector(".launcher-title").textContent, here: row.classList.contains("is-here"),
+      detail: row.querySelector(".launcher-detail")?.textContent ?? null }));
     seen.groups = [...document.querySelectorAll(".launcher-group")].map((node) => node.textContent);
   } }] });
   return seen;
@@ -71,17 +73,39 @@ test("the first member has no step back, and the last none forward", async () =>
   expect(last.crumb.parts.map((part) => part.className)).toEqual(["crumb-step crumb-prev", "crumb-program"]);
 });
 
-test("Go to lists the hub and each member the page can open, this delivery marked as where the reader is", async () => {
+test("Go to lists the hub and every member, this delivery marked as where the reader is", async () => {
   const { goTo, groups } = await read(PROGRAM);
   expect(groups).toContain("Admin data layer");
   const program = goTo.slice(goTo.findIndex((row) => row.title === "Admin data layer"));
   expect(program).toEqual([
-    { title: "Admin data layer", here: false },
-    { title: "SHFT-7683: Read models", here: false },
-    { title: "SHFT-7691: Write path", here: true },
-    // SHFT-7750 has no page to open: it is not in Go to.
-    { title: "SHFT-7807: Exports", here: false },
+    { title: "Admin data layer", here: false, detail: "The program's hub" },
+    { title: "SHFT-7683: Read models", here: false, detail: null },
+    { title: "SHFT-7691: Write path", here: true, detail: null },
+    // SHFT-7750 has no page to open: it is listed, and opens the hub, where its line is.
+    { title: "SHFT-7750: Reports", here: false, detail: "No page to open here; opens the program's hub" },
+    { title: "SHFT-7807: Exports", here: false, detail: null },
   ]);
+});
+
+test("hosted, the crumb and Go to link the hub's /p/ page and the held members' /d/ pages alone", async () => {
+  const origin = "https://deliveries.example.com";
+  const held = origin + "/d/" + "d".repeat(64), other = origin + "/d/" + "e".repeat(64), hub = origin + "/p/" + "c".repeat(64);
+  const { crumb, goTo } = await read({
+    name: "Admin data layer", href: hub,
+    previous: { name: "SHFT-7683: Read models", href: held },
+    next: { name: "SHFT-7750: Reports", href: null },
+    members: [
+      { name: "SHFT-7683: Read models", href: held, current: false },
+      { name: "SHFT-7691: Write path", href: other, current: true },
+      { name: "SHFT-7750: Reports", href: null, current: false },
+    ],
+  });
+  expect(crumb.parts.map((part) => [part.tag, part.className, part.href])).toEqual([
+    ["a", "crumb-step crumb-prev", held], ["a", "crumb-program", hub], ["span", "crumb-step crumb-next is-unlinked", null]]);
+  const program = goTo.slice(goTo.findIndex((row) => row.title === "Admin data layer"));
+  expect(program.map((row) => [row.title, row.here, row.detail])).toEqual([
+    ["Admin data layer", false, "The program's hub"], ["SHFT-7683: Read models", false, null],
+    ["SHFT-7691: Write path", true, null], ["SHFT-7750: Reports", false, "No page to open here; opens the program's hub"]]);
 });
 
 test("a delivery in no program shows no crumb, and Go to lists no program", async () => {
@@ -96,6 +120,7 @@ test("a link the crumb may not follow is drawn as a name alone", async () => {
     previous: { name: "Elsewhere", href: "http://example.com/" },
     members: [{ name: "Elsewhere", href: "//example.com/", current: false }, ...PROGRAM.members.slice(1)] });
   expect(crumb.parts.map((part) => [part.tag, part.href])).toEqual([["span", null], ["span", null], ["span", null]]);
-  expect(goTo.some((row) => row.title === "Elsewhere")).toBe(false);
+  // With no hub to open either, a member is listed for what it is, and opens nothing.
+  expect(goTo.find((row) => row.title === "Elsewhere")).toEqual({ title: "Elsewhere", here: false, detail: "No page to open here" });
   expect(goTo.some((row) => row.title === "Admin data layer")).toBe(false);
 });

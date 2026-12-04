@@ -693,9 +693,9 @@
     launcher.add({ id: "history", group: "Elsewhere", lead: "↺", title: "Past deliveries and runs", keywords: ["history", "archive", "runs"],
       href: historyHref });
   }
-  // The program this delivery belongs to: its hub, and each member the page can open, in the program's table order,
-  // with this delivery marked as where the reader is. A member with no page to open (no live view locally; no hosted
-  // page this publisher holds) is left out, as it is from the crumb's steps.
+  // The program this delivery belongs to: its hub, and each of its members, in the program's table order, with this
+  // delivery marked as where the reader is. A member with no page to open (no live view locally; no hosted page this
+  // publisher holds) is listed by name and opens the program's hub, where its line is.
   launcher.add(function () {
     var program = programOf();
     if (!program) { return []; }
@@ -714,6 +714,10 @@
       } else if (href) {
         rows.push({ id: "program:member:" + index, group: program.name, lead: String(index + 1).padStart(2, "0"), title: member.name,
           keywords: ["program"], href: href });
+      } else {
+        rows.push({ id: "program:member:" + index, group: program.name, lead: String(index + 1).padStart(2, "0"), title: member.name,
+          keywords: ["program"], detail: hub ? "No page to open here; opens the program's hub" : "No page to open here",
+          href: hub || undefined, run: function () {} });
       }
     });
     return rows;

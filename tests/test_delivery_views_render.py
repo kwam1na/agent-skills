@@ -1849,11 +1849,16 @@ class ProgramHubRedrawTests(unittest.TestCase):
                 "planFile": True, "reviewAligned": True, "state": state, "flags": [],
                 "stops": [0, 0] if delivered else None, "release": None, "from": None, "dashed": not delivered, **extra}
 
+    def keyless(self, row: int) -> dict:
+        """A title-only row: a Proposed line with no key, plan, member or record."""
+        line = {key: value for key, value in self.line(row, "Proposed").items() if key not in ("planFile", "reviewAligned")}
+        return {**line, "key": None, "plan": None, "member": False, "found": {"source": "none"}, "stops": None}
+
     def program(self, folder: str, lines: list, state: str = "Underway", headline: str = "Line 1 is running: 0 of 0 stops.") -> Path:
         doc = {"schemaVersion": "delivery-program/1", "updated": self.NOW,
                "program": {"name": "Hub", "plan": f"docs/plans/{folder}/plan.md", "folder": folder, "default": "main",
                            "state": state, "headline": headline, "note": None},
-               "lines": [{**line, "plan": f"docs/plans/{folder}/epic-{line['row']}.md"} for line in lines],
+               "lines": [{**line, "plan": f"docs/plans/{folder}/epic-{line['row']}.md" if line["key"] else None} for line in lines],
                "warnings": []}
         target = self.programs / folder / "program.json"
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -2028,7 +2033,7 @@ class ProgramHubRedrawTests(unittest.TestCase):
         self.program("p", [self.line(1, "Running", before), self.line(2, "Running", here),
                            {**self.line(3, "Planning"), "found": {"source": "preview", "path": str(preview)},
                             "reviewAligned": False},
-                           self.line(4, "Ready")])
+                           self.line(4, "Ready"), self.keyless(5)])
         servers = {str(before.resolve()): "127.0.0.1:8411", str(preview.resolve()): "127.0.0.1:8412"}
         crumb = render.program_crumb(here, self.root, {}, servers)
         self.assertEqual(crumb, {
@@ -2038,7 +2043,9 @@ class ProgramHubRedrawTests(unittest.TestCase):
             "members": [{"name": "PH-1: Epic 1", "href": "http://127.0.0.1:8411/", "current": False},
                         {"name": "PH-2: Epic 2", "href": None, "current": True},
                         {"name": "PH-3: Epic 3", "href": "http://127.0.0.1:8412/", "current": False},
-                        {"name": "PH-4: Epic 4", "href": None, "current": False}]})
+                        {"name": "PH-4: Epic 4", "href": None, "current": False},
+                        # A title-only row is named by its title alone.
+                        {"name": "Epic 5", "href": None, "current": False}]})
         # No live server shows a neighbour: it is named, with nothing to open. The first member has no step back.
         alone = render.program_crumb(before, self.root, {}, {})
         self.assertEqual((alone["previous"], alone["next"]), (None, {"name": "PH-2: Epic 2", "href": None}))

@@ -876,7 +876,7 @@ class ProgramLinkTests(unittest.TestCase):
     def write_program(self):
         (self.hub/'program.json').write_text(json.dumps({'program':{'name':'Admin data layer'},
             'lines':[{'key':f'PH-{row}','title':path.name.title(),'found':{'source':source,'path':str(path)}}
-                     for row,(source,path) in enumerate(self.lines,1)]}))
+                     for row,(source,path) in enumerate(self.lines,1)]+[{'key':None,'title':'Later','found':{'source':'none'}}]}))
     def held(self,name,key):
         folder=self.root/name;folder.mkdir()
         hosted.Publisher(folder,self.member,key,FakeAPI()).step(lambda:copy.deepcopy(VALID))
@@ -939,12 +939,13 @@ class ProgramLinkTests(unittest.TestCase):
         self.links()
         page=lambda folder:'https://deliveries.example.com/d/'+hosted.read_json(folder/hosted.IDENTITY)['publicId']
         record,archive=hosted.program_link(self.record,self.member),hosted.program_link(self.archive,self.member)
+        # A title-only row is named by its title alone.
         members=[{'name':'PH-1: Record','href':page(self.record)},{'name':'PH-2: Archive','href':page(self.archive)},
-                 {'name':'PH-3: Unheld','href':None}]
+                 {'name':'PH-3: Unheld','href':None},{'name':'Later','href':None}]
         self.assertEqual(record,{**link,'previous':None,'next':members[1],
                                  'members':[{**member,'current':index==0} for index,member in enumerate(members)]})
         self.assertEqual((archive['previous'],archive['next']),(members[0],members[2]))
-        self.assertEqual([member['current'] for member in archive['members']],[False,True,False])
+        self.assertEqual([member['current'] for member in archive['members']],[False,True,False,False])
         # A neighbour whose identity this publisher comes to hold is linked on the next pass, and only then.
         before=(self.record/hosted.PROGRAM_LINK).stat().st_mtime_ns
         self.links()
