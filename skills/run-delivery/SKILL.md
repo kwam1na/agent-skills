@@ -191,6 +191,53 @@ Review and commit the initial files there, push the integration branch, then run
 
 At close-out, follow **Reviewing an integration base for the default branch** in the orchestrate-work guide.
 
+## Program hubs
+
+A program is a plan whose `## Epics` table names its member deliveries (plan-work's **Plan Format for a Program**).
+`program-view --plan <program plan>` builds its hub, `delivery-program/1`, into the main checkout's
+`<work directory>/program/<folder>/program.json`, where `<folder>` is the program plan's folder name. It needs no
+delivery file, record or tracker. Each member is found by its live record, else its archive, else its plan preview,
+else its plan file. Its state and flags come from what that holds. Its release comes from the program's own forge
+snapshot: the binding's `state.forgeSnapshot`, a `github` or `bitbucket` one, run with `--program`, kept as `forge.json`
+beside `program.json`. A snapshot that fails keeps the last `forge.json` and is said as a warning, never failing the
+command. The hub reads members only from this machine's records and archives, so a member led from another machine
+shows only once its record or archive reaches this checkout. Until then its line shows what its plan says. A member
+record that can't be read still counts as a delivery under way: its line reads Running and Out of date.
+
+Every live view this repository runs serves the hub locally at `/program/<folder>`, drawn on request from
+`program.json`. Each member's state is read afresh from its record. The page asks again every 3 seconds, and the server
+answers 304 while `program.json`, every member's record and the minute stand still.
+
+The workflows keep the hosted hub current, and the operator runs nothing for it. Where `.agents/delivery-views.json`
+configures `hosted` and the publishing credential is held, these commands rebuild the hub and start its own hosted
+watcher, or adopt the running one:
+
+- `program-view` on the program plan;
+- `plan-view` on the program plan or on a member's plan;
+- `lead-init` and `lead-close` of any member;
+- each pass of a member's own hosted watcher, while the hub's watcher isn't running and the hub hasn't published its
+  Complete cut, at most once a minute.
+
+A background publish writes what it says to `hosted-hub.log` in the hub's folder. A member's watcher learns its
+program's hub when it starts, so a watcher already running when a release holding the hub is applied publishes the hub
+only once it restarts.
+
+A publish the workflows start runs from the main checkout when that holds the program plan and an installed generation,
+so the hub's watcher outlives any lead checkout a member's close removes. Otherwise it runs from the command's own
+checkout, as `program-view` run by hand does. The watcher re-reads the program through `program-cut`. Each watcher is recorded in the
+repository's hub registry, `agent-skills/programs/` beside the delivery registry in the git common directory. Any
+run-delivery command run in the repository brings back a registered hub whose watcher died, unless its program is
+Complete. Once the viewer holds a Complete cut, that cut is the hub's last, and its watcher stops for good.
+`lead-retire` keeps a checkout a hub publishes from until its program is Complete.
+
+After each hub cut the viewer accepts, the watcher runs `program-links`, which leaves the hub's link beside each member
+record whose hosted identity this publisher holds. A live member's next cut links up to the hub, and a member that
+closes later carries the link in its final cut. A member already archived when the hub first publishes is republished
+once from its archive, as `hosted-retry --archive --resume` does, with one cut that adds only the hub's link. Its
+archive's `hosted-program-republish.json` records the republish once the viewer accepts that cut, so it never repeats.
+A republish that fails is tried again on each hub pass. A viewer deployed before the program type refuses a hub cut
+with `unsupported_renderer`, so redeploy the hosted viewer before applying a release that publishes hubs.
+
 ## Commands
 
 | Who | Command | What it does |
@@ -219,6 +266,7 @@ At close-out, follow **Reviewing an integration base for the default branch** in
 | Lead | `plan-review reduce` | Checks each lens result (P2 and P3 notes belong in evidence; nothing is deferred), the end identity checks, then records the round, removes its checkouts, and says when the review isn't converging. Rebuilds the plan once the record exists. With `--plan`, a round that leaves every lens aligned writes the plan's review record beside it, `<plan>.review.json`, and keeps a hand-written one, then rebuilds the plan's preview and prints its links, as `plan-view` does. |
 | Lead | `plan-review end --reason T` | Ends a review that isn't converging, with the operator's reason (at most 600 characters). No round count ends one. With `--plan`, writes the review record as `reduce` does, with the reason and the findings left open among its residual risks, then rebuilds the plan's preview and prints its links. A preview that can't be built is said in one line and never changes a `plan-review` command's outcome. |
 | Any | `plan-view --plan P [--stop]` | Builds or rebuilds a plan's preview, with no delivery file, record, tracker or forge: the plan as committed at `HEAD` (uncommitted edits are left out; a plan `HEAD` doesn't hold is refused) and its `plan-review` store, as the line map's plan chapter, marked agent review only. It keeps the preview's record in the work directory's `plan-preview/<reviewSlug>/`, which a rebuild never replaces, serves it on its own live view with the binding's `liveHome` renderer alone on a port derived from `plan-<reviewSlug>`, publishes it where `.agents/delivery-views.json` configures `hosted`, every sidecar in that folder, and prints `plan preview: <local>` and `plan preview (hosted): <link>`, or one line saying why it wasn't published. Prints nothing where the repository has neither. Once a delivery adopts the review, the preview is rebuilt once as handed to it, and its processes stop when the hosted page shows that. `--stop` stops the preview's live view and hosted publisher, by the pids its folder records. |
+| Any | `program-view --plan P` | Builds a program's hub from the program plan `P` and its members, with no delivery file, record or tracker (**Program hubs**), and takes the program's forge snapshot so each line reads its release. Prints the program's name, how many lines and members it has, and whether it wrote `program.json`. It then prints the program's state and headline, any note and warnings, and, where the repository publishes a hosted view, `hosted hub: <link>`, or why it wasn't published. Refuses a plan with no Epics table, a key two program plans name, and a plan that would replace the hub of another program plan in a folder of the same name. `program-cut` and `program-links` are the hub watcher's own steps, never run by hand. |
 | Lead | `plan-review check RECORD...` | Validates `plan-review-evidence/1` records, hand-written or written by a review: their shape, and for a written one its rounds, each lens's final result and its outcome agreeing. |
 | Lead | `lead-init [--replace] [--no-supervisor]` | Creates the record: headline, planned stories, finish lines, acceptance policy, then starts the delivery's supervisor and prints the live view's address. Refuses stories without lanes, refuses to freeze the plan while its review is open, and refuses each setup gap `doctor --delivery` reports. It refuses first, before it writes anything, when the first `node` on `PATH` is below the runtime's `nodeMinimum`, as `lead-run` does. Refuses a state directory that holds a record or a flow log that holds a snapshot or a supervisor's lock; `--replace` records `replaced` in the record's `supervisor.json`, stops that supervisor and its live view, and archives both. |
 | Lead | `lead-run [--resume] [--once]` | The supervisor: keeps `serve` and the live view running, and each pass reconciles, cleans up merged stories once their lane moves off them, journals `finish.met`, renders with publishers, copies the record to `latest`, and runs the close-out once nothing holds it (references/config.md). It journals a blocker, which wakes the lead's `lead-wait`, when a child first won't stay up, naming the child, its log and the log's last line, and resolves it once the child has stayed up for a pass; while the child flaps, its "won't stay up" item in "Needs you" stands for that blocker. Before it starts `serve`, and on every pass, it removes a checkout an interrupted `lead-suite` left under the work folder, which the merge queue's `serve` refuses to run beside, when its run has ended, no process works inside it, it is detached and it holds no change; a checkout it can't remove safely is recorded as a blocker naming it, why it stays and the command that removes it, resolved once it is gone. `--resume` stops what a killed one left and starts it again; `--once` runs one pass. The live view runs in a session of its own and keeps one address across restarts: a starting supervisor adopts the view `live.json` records while it serves from this generation, replaces one of another generation on its port, and otherwise asks for the recorded port, else one derived from the main checkout's path and the delivery key, else a free one, which it records and names (`RUN_DELIVERY_LIVE_PORT=0`: a free one instead of the derived one). It records `running`, and who stopped it, in `supervisor.json`, which the view's banner reads (references/config.md). It refuses before it takes the lock, stops anything or starts a child when the first `node` on its `PATH` is below the runtime's `nodeMinimum`, or there is none, and no nvm Node meets it either, naming the `PATH` entry, the version and the minimum: its children run the Node first on its `PATH`, an nvm Node that meets the minimum once the tool has put it there. The supervisor records that Node's path and version in its lock. On macOS it holds `caffeinate -i -w <its pid>` while it runs, so the machine doesn't idle-sleep under the delivery. At each pass, and while it waits between passes, it compares the generation it runs with the one `.agent-skills/current` resolves to; once a newly applied release is there, it stops its children and starts again on it, through `lead-upgrade-writer` when the record pins its writer generation, else `lead-run --resume`, and records `upgrade` as why it stopped. Every other lead command but `lead-setup` and `lead-init` ends with the supervisor's status line, which reads the record's close marks: a stopped supervisor whose close has both marks says the delivery is closed, and one whose close has only its `started` mark says the close stopped partway and names `lead-run --resume` or `lead-close` to finish it. Otherwise the line names the live view's address while the view serves, also with the supervisor down: `supervisor: down (<why>); live view <address>; restart it with ... lead-run --resume`. While a `base.broken` stands, the status line also says the queue runs no candidate until a repair is named, with `lead-accept KEY --repair` and the state tool's `repair --subject KEY`, or names the repair once one is. |
