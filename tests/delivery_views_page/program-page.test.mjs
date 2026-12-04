@@ -267,15 +267,18 @@ test("picking a delivery in Go to leaves for its live view, through the page con
 test("In QA lines on two release branches each converge on their own branch's station, then main", async () => {
   const doc = program([
     line(1, "In QA", { stops: [2, 2], dashed: false }),
-    line(2, "In QA", { stops: [2, 2], dashed: false, release: { state: "In QA", branch: "dev-alt-9", waiting: false } }),
-    line(3, "In QA", { stops: [2, 2], dashed: false })], { state: "Releasing", headline: "3 lines closed; 3 in QA." });
+    line(2, "In QA", { stops: [2, 2], dashed: false }),
+    line(3, "In QA", { stops: [2, 2], dashed: false, release: { state: "In QA", branch: "dev-alt-9", waiting: false } })],
+    { state: "Releasing", headline: "3 lines closed; 3 in QA." });
   const [shown] = await open(renderProgram(doc));
   const stations = Object.fromEntries([...shown.app.querySelectorAll(".map-station.qa")].map((node) =>
     [node.getAttribute("data-branch"), node.getAttribute("transform").match(/-?\d+(?:\.\d+)?/g).map(Number)]));
   expect(Object.keys(stations)).toEqual(["dev-alt-8", "dev-alt-9"]);
+  // The stations stand apart, so a line sent to the wrong one would end somewhere else.
+  expect(stations["dev-alt-8"]).not.toEqual(stations["dev-alt-9"]);
   expect(points(shown.app, 1).slice(-2)).toEqual(stations["dev-alt-8"]);
-  expect(points(shown.app, 2).slice(-2)).toEqual(stations["dev-alt-9"]);
-  expect(points(shown.app, 3).slice(-2)).toEqual(stations["dev-alt-8"]);
+  expect(points(shown.app, 2).slice(-2)).toEqual(stations["dev-alt-8"]);
+  expect(points(shown.app, 3).slice(-2)).toEqual(stations["dev-alt-9"]);
   expect(shown.app.querySelectorAll(".map-trunk")).toHaveLength(2);
 });
 
@@ -288,4 +291,22 @@ test("a line both needing you and waiting is marked held, and an Ended line coun
   expect(marks(shown.app)).toEqual([[1, "live", "held"], [2, "ended", ""], [3, "closed", ""]]);
   expect(shown.app.querySelector('.program-line[data-row="1"]').classList.contains("held")).toBe(true);
   expect(strip(shown.app).closed).toBe("2 of 3 lines");
+});
+
+test("a re-read whose only change is a member's live server appearing redraws the hub with its link", async () => {
+  // One drawing, so the program document is the same text in both: only row 1's live server differs.
+  const after = renderProgram(BOARDS.releasing(), { servers: { 1: "127.0.0.1:8001" } });
+  const before = after.replace(/(<script type="application\/json" id="program-lines">)([^<]*)/, (all, open, json) => {
+    const lines = JSON.parse(json);
+    lines["1"] = { ...lines["1"], live: null, opens: null };
+    return open + JSON.stringify(lines);
+  });
+  expect(before).not.toBe(after);
+  const shots = await open(before, { store: false, rendered: () => after, address: ADDRESS, fetchAt: ADDRESS,
+    steps: [{ run: (window) => window.document.querySelector(".program-headline").setAttribute("data-seen", "yes") },
+      { tick: true }, { asked: 1 }] });
+  const last = shots[shots.length - 1];
+  expect(shots[1].app.querySelector('.program-line[data-row="1"] a.line-open')).toBeNull();
+  expect(last.app.querySelector('.program-line[data-row="1"] a.line-open').getAttribute("href")).toBe("http://127.0.0.1:8001/");
+  expect(last.app.querySelector(".program-headline").hasAttribute("data-seen")).toBe(false);
 });
