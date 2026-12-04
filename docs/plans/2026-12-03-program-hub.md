@@ -349,6 +349,10 @@ Lane 1, tier 1, after V26-4068 and V26-4069. Added mid-delivery: V26-4069 delive
 
 Lane 3, tier 1, after V26-4071. Added mid-delivery: V26-4071 split into three sequential reviewed hand-offs at lane-3 request (decision to follow); this is the second
 
+### V26-4077. Link the hosted hub and its members both ways, and republish archived members once with the hub link
+
+Lane 3, tier 1, after V26-4076. Added mid-delivery: V26-4071 split into three sequential reviewed hand-offs; this is the third and carries the admin data layer hosted criterion
+
 ## Sensors
 
 | Story | Scoped tests |
