@@ -7913,10 +7913,12 @@ def hub_rooted_in(c, checkout: Path) -> str | None:
 
 
 def hub_after(args) -> None:
-    """After a member's start or close: publish its program's hub, and say so. Never fails the command."""
-    with contextlib.suppress(Stop, ValueError, OSError):
+    """After a member's start or close: publish its program's hub, and say so. Never fails the command, whatever the
+    configuration it finds holds: one naming no plan publishes nothing."""
+    with contextlib.suppress(Exception):
         c = cfg()
-        if (said := kick_hub(c, c.plan)):
+        plan = getattr(c, "plan", None)
+        if plan is not None and (said := kick_hub(c, plan)):
             print(said)
     if args.command == "lead-close":
         # Its pre-command restart was held until now, so a dead hub restarts from a checkout that stays.

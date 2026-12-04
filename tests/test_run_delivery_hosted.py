@@ -950,6 +950,12 @@ class HubTriggerTests(unittest.TestCase):
             flow.program_view_command(SimpleNamespace(plan='docs/plans/admin/plan.md'))
         self.assertEqual(publish.call_args.args[:2],(self.c,'docs/plans/admin/plan.md'))
         self.assertIn('program-view: hosted hub: https://deliveries.example.com/p/'+'d'*64,printed_lines)
+    def test_a_member_command_whose_configuration_names_no_plan_or_fails_still_ends_as_it_would(self):
+        for config in (SimpleNamespace(root=self.root),RuntimeError('no configuration')):
+            with self.subTest(config=type(config).__name__), mock.patch.object(flow,'cfg',side_effect=[config] if isinstance(config,Exception) else None,return_value=config), \
+                    mock.patch.object(flow,'kick_hub') as kick:
+                flow.hub_after(SimpleNamespace(command='lead-init'))
+            kick.assert_not_called()
     def test_lead_close_restarts_a_dead_hub_only_after_it_decided_whether_its_checkout_stays(self):
         here=os.getcwd();os.chdir(self.root);self.addCleanup(os.chdir,here)
         self.registered('publishing')
