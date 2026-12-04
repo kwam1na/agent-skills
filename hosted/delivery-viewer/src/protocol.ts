@@ -116,6 +116,9 @@ export function projection(value: unknown): { sourceFingerprint: string } {
   if (!urls.every(safeUrl)) fail('invalid_projection');
   // A file link opens its file at a line, so its address keeps a fragment; its key's path is held by the schema.
   if (links.files !== undefined && !Object.values(object(links.files)).every(safeFileUrl)) fail('invalid_projection');
+  // The program hub a member links up to: a hosted /p/ page, which the schema's pattern holds, over https alone.
+  const program = object(body.view).program;
+  if (program !== undefined && !safeUrl(object(program).href)) fail('invalid_projection');
   return { sourceFingerprint: identifier(body.sourceFingerprint) };
 }
 /** A program hub's cut: its closed contract, no credential-named field, and each member link a hosted delivery page. */

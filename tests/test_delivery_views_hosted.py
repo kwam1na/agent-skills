@@ -96,8 +96,12 @@ class PublisherTests(unittest.TestCase):
         self.assertFalse(any(call[1]=='snapshots' for call in self.api.calls))
         # A program's identity read back as a delivery's is refused: its receipt names the program renderer.
         with self.assertRaises(hosted.PublishError) as mixed:hosted.Publisher(self.root/'program',self.config['hosted'],'program.admin',FakeAPI(),kind='delivery')
-        # Named by its key, a hub's publisher is the program kind without being told.
+        # Named by its key, a hub's publisher is the program kind without being told, and its status names its /p/ page.
         self.assertEqual(hosted.Publisher(self.root/'program',self.config['hosted'],'program.admin',FakeAPI()).renderer,'program-hub/1')
+        hosted.atomic(self.root/'program'/hosted.STATUS,{'spec':'hosted-delivery-status/1','state':'current',
+            'sourceConfirmedAt':1,'receipt':publisher.identity['receipt']})
+        said=hosted.status(self.root/'program',self.config['hosted'],'program.admin')
+        self.assertEqual(said['url'],self.config['hosted']['origin']+'/p/'+publisher.identity['publicId'])
         self.assertEqual(mixed.exception.code,'identity_corrupt')
         with self.assertRaises(hosted.PublishError) as kind:hosted.Publisher(self.root/'other',self.config['hosted'],'program.admin',FakeAPI(),kind='hub')
         self.assertEqual(kind.exception.code,'kind_invalid')
@@ -418,6 +422,30 @@ class CollectionTests(unittest.TestCase):
         self.inputs=views_common.Inputs(self.root,self.config,{'state':{'publishers':[{'argv':['should-never-run']}] }},self.state)
     def write_state(self):
         render.review_state._write_atomically(self.state/'state.json',json.dumps(self.document))
+    def test_a_member_cut_carries_its_hub_only_once_that_same_viewer_accepted_the_hubs_own_cut(self):
+        """The safety of `view.program` for a viewer deployed before it: the link is taken only from what the hub's
+        publisher left once the hub's own cut was accepted, by this same viewer origin, for this same repository. A
+        viewer that took the hub takes the field; any other link file is left out."""
+        origin,repo=self.config['hosted']['origin'],self.config['hosted']['repositoryId']
+        accepted={'protocolVersion':hosted.PROTOCOL,'rendererVersion':'program-hub/1','epoch':1,'sequence':1,'digest':'a'*64,
+                  'sourceFingerprint':'b'*64,'publishedAt':1,'sourceConfirmedAt':1}
+        link={'spec':'hosted-program-link/1','origin':origin,'repositoryId':repo,'name':'Admin data layer',
+              'href':origin+'/p/'+'c'*64,'receipt':accepted}
+        alone=hosted.collect(self.inputs)
+        self.assertNotIn('program',alone['view'])
+        def carried(value):
+            hosted.atomic(self.state/hosted.PROGRAM_LINK,value)
+            return hosted.collect(self.inputs)['view'].get('program')
+        self.assertEqual(carried(link),{'name':'Admin data layer','href':origin+'/p/'+'c'*64})
+        for change in ({'origin':'https://older.example.com'},{'repositoryId':'repo_B'},{'receipt':None},
+                       {'receipt':{**accepted,'rendererVersion':'delivery-line-map/3'}},
+                       {'href':'https://older.example.com/p/'+'c'*64},{'href':origin+'/d/'+'c'*64},
+                       {'spec':'hosted-program-link/0'},{'name':''}):
+            with self.subTest(change=change):self.assertIsNone(carried({**link,**change}))
+        (self.state/hosted.PROGRAM_LINK).write_text('not json')
+        self.assertIsNone(hosted.collect(self.inputs)['view'].get('program'))
+        # The link file is part of the record's inventory: adding it is a change the watcher republishes.
+        self.assertIn(hosted.PROGRAM_LINK,hosted.selected_files(self.state))
     def test_continuous_fixture_writes_are_valid_at_concurrent_read_boundaries(self):
         """Read while a writer is open and before each rename, without a timing race."""
         target=self.state/'state.json';observed=[];errors=[]

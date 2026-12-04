@@ -44,6 +44,8 @@ PROGRAM_RENDERER = 'program-hub/1'
 PROGRAM_KEY_PREFIX = 'program.'
 PROGRAM_DOCUMENT = 'program.json'
 PROGRAM_CAPTURE_SECONDS = 300
+# The program hub a member's record links up to, left beside the record by the hub's own publisher.
+PROGRAM_LINK = 'hosted-program.json'
 IDENTITY = 'hosted-identity.json'
 STATUS = 'hosted-status.json'
 OWNER = 'hosted-owner.json'
@@ -637,7 +639,7 @@ def retry_delay(attempt,random_value=random.random):
 
 def selected_files(directory):
     """Only canonical files and referenced native review artifacts, including absent optional inputs."""
-    names=['state.json','journal.jsonl','plan.json',render.NEEDS_FILE]
+    names=['state.json','journal.jsonl','plan.json',render.NEEDS_FILE,PROGRAM_LINK]
     if any((directory/name).is_symlink() or not (directory/name).resolve().is_relative_to(directory)
            for name in [*names,'review-artifacts']):raise PublishError('source_path')
     # The files view's reads, and the forge's checks on the change request, which the local page leaves out when they
@@ -651,6 +653,22 @@ def selected_files(directory):
         if not HEX.fullmatch(digest):raise PublishError('source_invalid')
         names.append('review-artifacts/'+digest+'.json')
     return names
+
+
+def program_link(directory,config):
+    """The program hub this delivery links up to, as `view.program`, or None. Taken only from a link the hub's own
+    publisher left beside the record once the hub's cut was accepted, on this same viewer, for this same repository:
+    a viewer that took the hub takes the link, so no member cut carries one an older viewer would refuse."""
+    try:value=read_json(directory/PROGRAM_LINK,optional=True)
+    except PublishError:return None
+    if (not isinstance(value,dict) or set(value)!={'spec','origin','repositoryId','name','href','receipt'}
+        or value['spec']!='hosted-program-link/1' or value['origin']!=config['origin']
+        or value['repositoryId']!=config['repositoryId'] or not isinstance(value['name'],str)
+        or not 0<len(value['name'])<=200 or not isinstance(value['href'],str)
+        or not re.fullmatch(re.escape(config['origin'].rstrip('/'))+r'/p/[a-f0-9]{64}',value['href'])):return None
+    try:receipt(value['receipt'],PROGRAM_RENDERER)
+    except PublishError:return None
+    return {'name':value['name'],'href':value['href']}
 
 
 def load_inputs(arguments):
@@ -714,7 +732,7 @@ def collect(inputs,arguments=None):
                     if summary is None:raise PublishError('source_invalid',transient=True)
                     runs[run_id]=summary
         # The same cut the local live view renders: its files view and the forge's checks on the change request, read here as there.
-        value=public.project(doc,runs,config,source_fingerprint='0'*64,
+        value=public.project(doc,runs,config,source_fingerprint='0'*64,program=program_link(directory,config['hosted']) if config['hosted'] else None,
               plan=render.read_plan_block(directory,doc),needs=render.read_needs_block(directory),
               files=render.read_lane_changes_block(directory),repository=root,forge=render.read_forge_block(directory,doc))
         # Close the complete collection interval, including optional inputs and

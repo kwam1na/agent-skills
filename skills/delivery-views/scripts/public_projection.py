@@ -173,6 +173,9 @@ def validate(value: object, *, secret_values=()) -> None:
         files = links.get('files', {})
         if not all(FILE_KEY.fullmatch(key) and _url(href, fragment=True) for key, href in files.items()):
             raise ProjectionError('snapshot.unsafe_link')
+        program = value['view'].get('program')
+        if program is not None and not _url(program['href']):
+            raise ProjectionError('snapshot.unsafe_link')
     except (RecursionError, KeyError, TypeError) as error:
         raise ProjectionError('snapshot.structure') from error
 
@@ -266,9 +269,10 @@ def _without_merge_nonces(document: dict) -> dict:
 
 def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str, plan: dict | None = None,
             needs: dict | None = None, files: dict | None = None, repository: Path | None = None,
-            forge: dict | None = None, secret_values=()) -> dict:
+            forge: dict | None = None, secret_values=(), program: dict | None = None) -> dict:
     """The cut the local live view renders from, for one current delivery, less the credentials. It never carries
-    history: the hosted page has none to link to."""
+    history: the hosted page has none to link to. `program`, {name, href}, is the program hub it belongs to on the
+    same viewer, as `view.program`."""
     document = _without_merge_nonces(document)
     named = render.named_runs(document)
     selected = {key: value for key, value in runs.items() if key in named}
@@ -281,6 +285,8 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
     if files:
         links['files'] = files
     data = {**data, 'links': links}
+    if program is not None:
+        data = {**data, 'view': {**data['view'], 'program': {'name': program['name'], 'href': program['href']}}}
     value = copy.deepcopy({'schemaVersion': SCHEMA['properties']['schemaVersion']['const'],
                            'sourceFingerprint': source_fingerprint, **data})
     _without_capabilities(value)

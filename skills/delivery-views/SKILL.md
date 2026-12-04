@@ -1313,6 +1313,12 @@ that member's hosted identity, in its record or archive. Anyone with the hub's
 link can open the hosted page of every member it links to; `program-view` says
 so beside the link it prints.
 
+A delivery's cut may carry `view.program`, `{name, href}`, the hub it belongs
+to on the same viewer. Its collect takes it only from a `hosted-program.json`
+the hub's own publisher left beside the record, naming this viewer and
+repository and holding the hub's accepted `program-hub/1` receipt, so no member
+cut carries the field to a viewer that has not taken the hub.
+
 ### Reading sibling deliveries
 
 `hosted.py siblings` reads the sibling deliveries a record names, each from its
