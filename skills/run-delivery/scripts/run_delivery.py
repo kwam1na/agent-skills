@@ -7735,6 +7735,8 @@ def program_refresh(c, plan: str, *, forge_after: float | None = None) -> tuple[
 # linked only when this publisher holds that member's hosted identity.
 HUB_FORGE_SECONDS = 300
 # The member commands after which its program's hub is published; plan-view publishes from its own command.
+# Where a hub publish started in the background writes what it says, in the hub's folder.
+HUB_LOG = "hosted-hub.log"
 HUB_TRIGGER_COMMANDS = ("lead-init", "lead-close")
 HUB_REGISTRY = "programs"
 
@@ -7867,12 +7869,13 @@ def kick_hub(c, plan) -> str | None:
     """The workflows keep the hub current: when `plan` is a program plan or one of its members', rebuild and publish
     its hub in the background, which starts its watcher or adopts the running one. Says nothing, and does nothing,
     where the repository publishes no hosted view, its publishing credential isn't held, or the plan belongs to no
-    program; never fails the command."""
+    program; never fails the command. A hosted configuration or a plan it cannot read is said as not published, and the
+    background program-view's own output goes to `HUB_LOG` in the hub's folder."""
     try:
         settings = hosted_settings(c)
         program = program_plan_of(c, plan) if settings is not None else None
-    except (Stop, OSError, ValueError):
-        return None
+    except (Stop, OSError, ValueError) as error:
+        return f"hosted hub: not published: {type(error).__name__}: {error}"
     if program is None:
         return None
     member = settings[1]
@@ -7884,12 +7887,15 @@ def kick_hub(c, plan) -> str | None:
     if token is not None:
         environment[member["tokenEnv"]] = token
     home, command = hub_home(c, program)
+    log = hub_folder(c, program) / HUB_LOG
     try:
-        subprocess.Popen(command, cwd=home, env=environment, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("ab") as sink:
+            subprocess.Popen(command, cwd=home, env=environment, stdin=subprocess.DEVNULL,
+                             stdout=sink, stderr=subprocess.STDOUT, start_new_session=True)
     except OSError as error:
         return f"hosted hub: not published: program-view for {program} could not start ({type(error).__name__})"
-    return f"hosted hub: publishing {program}'s hub"
+    return f"hosted hub: publishing {program}'s hub; its output goes to {log}"
 
 
 def hub_alive(c, folder: Path) -> bool:

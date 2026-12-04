@@ -779,10 +779,21 @@ class HubTriggerTests(unittest.TestCase):
                 mock.patch.object(flow.subprocess,'Popen',side_effect=lambda argv,**kw:started.append((argv,kw))):
             said=flow.kick_hub(self.c,'docs/plans/admin/epic-1.md')
             self.assertIsNone(flow.kick_hub(self.c,'docs/plans/admin/loose.md'))
-        self.assertEqual(said,"hosted hub: publishing docs/plans/admin/plan.md's hub")
+        log=flow.hub_folder(self.c,'docs/plans/admin/plan.md')/flow.HUB_LOG
+        self.assertEqual(said,f"hosted hub: publishing docs/plans/admin/plan.md's hub; its output goes to {log}")
         (argv,kw),=started
         self.assertEqual(argv[-3:],['program-view','--plan',str(self.root/'docs/plans/admin/plan.md')])
         self.assertEqual((kw['env']['FIXTURE_PUBLISH_TOKEN'],kw['start_new_session'],kw['cwd']),(TOKEN,True,self.root))
+        # What the background program-view says goes to the hub's log, its errors with it, not nowhere.
+        self.assertEqual((kw['stdout'].name,kw['stderr']),(str(log),flow.subprocess.STDOUT))
+        self.assertTrue(log.is_file())
+        # A hosted configuration that is invalid, or a plan that cannot be read, is said as not published.
+        for raised in (flow.Stop('hosted: configuration_invalid'),PermissionError('plans unreadable')):
+            with self.subTest(raised=type(raised).__name__), mock.patch.object(flow,'hosted_settings',side_effect=raised), \
+                    mock.patch.object(flow.subprocess,'Popen') as popen:
+                self.assertEqual(flow.kick_hub(self.c,'docs/plans/admin/epic-1.md'),
+                                 f'hosted hub: not published: {type(raised).__name__}: {raised}')
+            popen.assert_not_called()
         with mock.patch.object(flow,'hosted_settings',return_value=None),mock.patch.object(flow.subprocess,'Popen') as popen:
             self.assertIsNone(flow.kick_hub(self.c,'docs/plans/admin/epic-1.md'))
         popen.assert_not_called()
@@ -839,7 +850,8 @@ class HubTriggerTests(unittest.TestCase):
             # The registered checkout gone, this one's copy is read all the same.
             shutil.rmtree(other)
             again=flow.restart_hubs(self.c)
-        self.assertEqual(said,["hosted hub: restarted the watcher of docs/plans/admin/plan.md's hub"])
+        log=flow.hub_folder(self.c,'docs/plans/admin/plan.md')/flow.HUB_LOG
+        self.assertEqual(said,[f"hosted hub: restarted the watcher of docs/plans/admin/plan.md's hub; its output goes to {log}"])
         self.assertEqual(len(again),1)
         self.assertEqual([(argv[-1],kw['cwd']) for argv,kw in started],[(str(self.root/'docs/plans/admin/plan.md'),self.root)]*2)
         # A checkout without the plan restarts it from the registered one's.
@@ -926,7 +938,9 @@ class HubTriggerTests(unittest.TestCase):
         def leaves(_args):raise SystemExit(1)
         for command,name,kicked,stub in ((['lead-init'],'lead_init',True,None),(['lead-close'],'lead_close',True,None),
                                          (['lead-close'],'lead_close',True,leaves),
-                                         (['lead-assign','PH-1','--lane','lane-1','--title','One'],'lead_assign',False,None)):
+                                         (['lead-assign','PH-1','--lane','lane-1','--title','One'],'lead_assign',False,None),
+                                         # A command that is no trigger publishes no hub, even when it exits with an error.
+                                         (['lead-assign','PH-1','--lane','lane-1','--title','One'],'lead_assign',False,leaves)):
             with self.subTest(command=command[0],exits=stub is not None), mock.patch.object(flow,name,side_effect=stub) as ran, mock.patch.object(flow,'cfg',return_value=member), \
                     mock.patch.object(flow,'hubs_registered',return_value=False),mock.patch.object(flow,'listener_lines',return_value=[]), \
                     mock.patch.object(flow,'open_view_lines',return_value=[]),mock.patch.object(flow,'supervisor_line',return_value=None), \
