@@ -1864,6 +1864,44 @@ class LiveInProcessTests(DeliveryStateFixture):
             with self.subTest(header=header):
                 self.assertFalse(accepts(header))
 
+    def test_a_redraw_names_the_live_servers_up_and_a_moved_hub_redraws_the_views(self) -> None:
+        """A program member's crumb links its neighbours' live views, so the views are drawn with the live servers the
+        repository's entries name, and drawn again when a hub's program.json or those entries move."""
+        main = self.root / "main"
+        (main / ".orchestration" / "program" / "admin").mkdir(parents=True)
+        (main / ".git" / render_state.LIVE_ENTRIES).mkdir(parents=True)
+        common = main / ".git"
+        hub = main / ".orchestration" / "program" / "admin" / "program.json"
+        hub.write_text("{}", encoding="utf-8")
+        entries = [{"stateDirectory": str(self.root / "other"), "host": "127.0.0.1", "port": 8411},
+                   {"stateDirectory": 7, "host": "127.0.0.1", "port": 1}]
+        drawn = []
+        with mock.patch.object(render_state, "render", lambda *args, **kwargs: drawn.append(kwargs.get("env"))), \
+                mock.patch.object(render_state, "verified_entries", return_value=entries):
+            view = render_state.LiveView(self.state_dir, None, common=common)
+            self.assertTrue(view.refresh())
+            self.assertEqual(json.loads(drawn[-1]["DELIVERY_LIVE_SERVERS"]),
+                             [{"live": "127.0.0.1:8411", "stateDirectory": str(self.root / "other")}])
+            # Nothing moved: nothing is drawn.
+            self.assertFalse(view.refresh())
+            hub.write_text('{"moved": true}', encoding="utf-8")
+            self.assertTrue(view.refresh())
+            self.assertFalse(view.refresh())
+            # A live server starting or stopping writes or removes its entry: drawn again.
+            (common / render_state.LIVE_ENTRIES / "x.json").write_text("{}", encoding="utf-8")
+            self.assertTrue(view.refresh())
+            self.assertEqual(len(drawn), 3)
+            # With none up, the list is empty rather than unset, so nothing inherited stands in for it.
+            entries.clear()
+            (common / render_state.LIVE_ENTRIES / "x.json").unlink()
+            self.assertTrue(view.refresh())
+            self.assertEqual(drawn[-1]["DELIVERY_LIVE_SERVERS"], "")
+        # Outside a repository there are no servers to name.
+        drawn.clear()
+        with mock.patch.object(render_state, "render", lambda *args, **kwargs: drawn.append(kwargs.get("env"))):
+            render_state.LiveView(self.state_dir, None, common=None).refresh()
+        self.assertEqual(drawn, [None])
+
     def test_a_jump_of_several_generations_sends_the_latest_once(self) -> None:
         view = render_state.LiveView(self.state_dir, None)
         view.refresh()

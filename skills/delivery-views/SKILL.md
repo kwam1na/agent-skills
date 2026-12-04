@@ -1340,6 +1340,33 @@ The hub reads its members from this machine's records and archives. A member
 delivered from another machine has no record or archive here, so its line shows
 what its plan says, with no hosted link, and its page gets no link to the hub.
 
+### Up and across from a member
+
+A delivery that belongs to a program shows, in its page's top-left corner, a
+crumb: the program's name, opening its hub, between steps to the members before
+and after it in the program's Epics table. Go to lists the hub and every
+member, with this one marked as where the reader is. A member with no page to
+open is named in its step, and in Go to it opens the program's hub, where its
+line is. A delivery in no program, or one two program plans name, shows
+neither.
+
+Locally, `render.py line-map` finds the one hub under the program folder
+(`<main checkout>/<work directory>/program/<folder>/program.json`) whose line
+names this record as its live record. The hub is the live server's
+`/program/<folder>/` page, and a member's link is the live view a live server
+shows it in, as the server names them in `DELIVERY_LIVE_SERVERS`. The live
+server draws the views again when a hub's `program.json` or the set of live
+servers changes, so a reloaded page shows the current crumb.
+
+Hosted, the crumb is the cut's `view.program`: the hub's `/p/` page, and its
+neighbours and members from the link the hub's publisher leaves beside the
+record. A member's `/d/` page appears there only where this publisher holds that
+member's identity, as the hub's own lines link them; any other member is named
+alone. `view.program`'s `previous`, `next` and `members` are optional, so a cut
+and a link written before them stay valid. An archived member's hosted steps and
+members are those of its one republish: a neighbour this publisher comes to hold
+later is linked from live members' pages, not from that archived page.
+
 ### Reading sibling deliveries
 
 `hosted.py siblings` reads the sibling deliveries a record names, each from its

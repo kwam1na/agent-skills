@@ -1831,11 +1831,15 @@ def line_map_data(document: object, runs: dict, config: dict, *, theme_key: str,
 def render_line_map(document: object, runs: dict, config: dict, *, theme_key: str, history: str | None,
                     plan: dict | None = None, needs: dict | None = None, files: dict | None = None,
                     operator: str | None = None, repository: Path | None = None, forge: dict | None = None,
-                    viewer: str | None = None) -> str:
-    """The local page. ``viewer`` is the seat it is drawn for, embedded on its own: the hosted cut never carries one."""
+                    viewer: str | None = None, program: dict | None = None) -> str:
+    """The local page. ``viewer`` is the seat it is drawn for, embedded on its own: the hosted cut never carries one.
+    ``program`` is the crumb of the program the delivery belongs to (`program_crumb`), the local page's own: the hosted
+    cut takes its `view.program` from the hub's link instead."""
     data = line_map_data(document, runs, config, theme_key=theme_key, history=history, plan=plan, needs=needs,
                          files=files, repository=repository, forge=forge)
     document, runs, reviews, view = (data[key] for key in ("document", "runs", "reviews", "view"))
+    if program is not None:
+        view = {**view, "program": program}
     return "\n".join([
         "<!doctype html>",
         '<html lang="en">',
@@ -1949,7 +1953,9 @@ def line_map(arguments: argparse.Namespace) -> int:
                            files=read_lane_changes_block(inputs.state_directory),
                            forge=read_forge_block(inputs.state_directory, document),
                            operator=checkout_operator(inputs.root), repository=inputs.root,
-                           viewer=viewer_seat(inputs.state_directory, document))
+                           viewer=viewer_seat(inputs.state_directory, document),
+                           program=program_crumb(inputs.state_directory, inputs.root, inputs.binding,
+                                                 live_servers(os.environ.get(LIVE_SERVERS_FLAG))))
     sys.stdout.write(page)
     return 0
 
@@ -2102,6 +2108,57 @@ def program_lines(doc: dict, servers: dict[str, str]) -> dict[str, dict]:
                                    "live": f"http://{live}/" if live else None,
                                    "opens": ("live" if found["source"] == "record" else "preview") if live else None}
     return lines
+
+
+def member_name(line: dict) -> str:
+    """A line as the hub names it: its key and title, or its title while it has no key."""
+    return f"{line['key']}: {line['title']}" if line.get("key") else line["title"]
+
+
+def program_crumb(state_directory: Path, root: Path, binding: object, servers: dict[str, str]) -> dict | None:
+    """The crumb of the one program whose hub names this record as a line's live record: the program's name, its hub
+    on this live server (`/program/<folder>/`), the members before and after this one in the program's table, and
+    every member, each with its live view's address when a live server shows it. None when no hub names the record,
+    or more than one does, as for a delivery two program plans name, which program-view refuses."""
+    folder = programs_folder(root, binding)
+    try:
+        hubs = sorted(path for path in folder.iterdir() if path.is_dir()) if folder is not None else []
+    except OSError:
+        return None
+    here = str(Path(state_directory).resolve())
+    model = None
+    found = []
+    for hub in hubs:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}", hub.name):
+            continue
+        model = model or _program_model()
+        text = _bounded_text(hub / PROGRAM_DOCUMENT, model.PROGRAM_LIMIT_BYTES)
+        try:
+            doc = model.validate(json.loads(text)) if text is not None else None
+        except (ValueError, RecursionError):
+            doc = None
+        if doc is None:
+            continue
+        mine = [index for index, line in enumerate(doc["lines"]) if line["found"]["source"] == "record"
+                and isinstance(line["found"].get("path"), str) and str(Path(line["found"]["path"]).resolve()) == here]
+        if len(mine) == 1:
+            found.append((hub.name, doc, mine[0]))
+    if len(found) != 1:
+        return None
+    name, doc, at = found[0]
+    lines = doc["lines"]
+
+    def member(index: int) -> dict:
+        line = lines[index]
+        path = line["found"].get("path")
+        live = servers.get(str(Path(path).resolve())) if isinstance(path, str) and line["found"]["source"] in (
+            "record", "preview") else None
+        return {"name": member_name(line), "href": f"http://{live}/" if live else None}
+
+    return {"name": doc["program"]["name"], "href": f"/program/{name}/",
+            "previous": member(at - 1) if at > 0 else None,
+            "next": member(at + 1) if at + 1 < len(lines) else None,
+            "members": [{**member(index), "current": index == at} for index in range(len(lines))]}
 
 
 def render_program(doc: dict, lines: dict[str, dict], *, theme_key: str, operator: str | None = None) -> str:
