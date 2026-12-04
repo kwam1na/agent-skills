@@ -7734,6 +7734,8 @@ def program_refresh(c, plan: str, *, forge_after: float | None = None) -> tuple[
 # program on every pass through `program-cut` and stops once its Complete cut is published. A member's hosted page is
 # linked only when this publisher holds that member's hosted identity.
 HUB_FORGE_SECONDS = 300
+# The member commands after which its program's hub is published; plan-view publishes from its own command.
+HUB_TRIGGER_COMMANDS = ("lead-init", "lead-close")
 HUB_REGISTRY = "programs"
 
 
@@ -7796,12 +7798,16 @@ def publish_hub(c, plan: str, doc: dict) -> list[str]:
         return []
     folder = hub_folder(c, plan)
     key = hub_key(folder.name)
+    adopted = hub_alive(c, folder)
     answer = hosted_call(c, "start", folder, key, archive=False, program=plan)
     registry = hub_registry_path(c, folder.name)
+    # The registry names the checkout the watcher runs from: the one that started it, kept when a later call adopts it.
+    before = load_json_quietly(registry) or {}
+    root = before["root"] if adopted and isinstance(before.get("root"), str) else str(c.root)
     registry.parent.mkdir(parents=True, exist_ok=True)
     complete = answer.get("state") == "final-published"
     staging = registry.with_name(f".{registry.name}.{os.getpid()}")
-    staging.write_text(json.dumps({"plan": plan, "root": str(c.root), "folder": str(folder), "key": key,
+    staging.write_text(json.dumps({"plan": plan, "root": root, "folder": str(folder), "key": key,
                                    "state": "complete" if complete else "publishing"}, indent=2) + "\n")
     os.replace(staging, registry)
     url = answer.get("url")
@@ -9799,7 +9805,6 @@ def lead_init(args) -> None:
             print(f"  refine: {outcome}")
     start_hosted(c)
     if (line:=hosted_line(c)):print(line)
-    if (said:=kick_hub(c,c.plan)):print(said)
     if args.no_supervisor or supervisor_off():
         register_delivery(c, None)
         print(f"supervisor: not started; start it with {flow_command()} lead-run --resume")
@@ -12732,7 +12737,6 @@ def lead_close(args) -> None:
     # watcher owns retries after this command's bounded wait.
     final=finalize_hosted(c,archive,closed)
     if final.get('state')!='disabled':done.append('hosted: '+final['state'])
-    if (said:=kick_hub(c,c.plan)):done.append(said)
     # The live view last, by the pid live.json records: it served the close until now.
     try:
         said = stop_view(c.state)
@@ -20241,6 +20245,13 @@ def main(argv: list[str] | None = None) -> None:
         with contextlib.suppress(Stop, ValueError, OSError):
             for line in open_view_lines(cfg()):
                 print(line)
+    # A member's start and close publish its program's hub. After the command: a close has decided by then whether
+    # its lead checkout stays, so the hub is never published from a checkout the close is removing.
+    if args.command in HUB_TRIGGER_COMMANDS:
+        with contextlib.suppress(Stop, ValueError, OSError):
+            c = cfg()
+            if (said := kick_hub(c, c.plan)):
+                print(said)
     # A lead command run for a plan before any delivery names it, as lead-plan endorse --plan, has no supervisor.
     if args.command.startswith("lead-") and args.command not in ("lead-setup", "lead-init", "lead-run", "lead-wait") \
             and (CFG is None or hasattr(CFG, "state")):
