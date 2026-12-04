@@ -565,3 +565,74 @@ class WithdrawnRuleTests(unittest.TestCase):
         for name, text in texts.items():
             with self.subTest(file=name):
                 self.assertIn(sentence, text)
+
+
+class ProgramProjectionTests(unittest.TestCase):
+    """A program hub's public cut: its closed contract, no local path or address, and member links only as hosted
+    delivery pages the publisher holds."""
+
+    FIXTURE = FIXTURES / 'program/valid-releasing.json'
+    SCHEMA = json.loads((ROOT / 'skills/delivery-views/references/hosted-program-snapshot.schema.json').read_text())
+
+    def doc(self) -> dict:
+        line = lambda row, state, found, **extra: {
+            'row': row, 'key': f'PH-{row}', 'title': f'Epic {row}', 'plan': f'docs/plans/p/epic-{row}.md', 'scope': '',
+            'dependsOn': [], 'cutFrom': None, 'member': True, 'found': found, 'planFile': True, 'reviewAligned': True,
+            'state': state, 'flags': [], 'stops': [1, 2] if found['source'] in ('record', 'archive') else None,
+            'release': None, 'from': None, 'dashed': found['source'] not in ('record', 'archive'), **extra}
+        return {'schemaVersion': 'delivery-program/1', 'updated': '2026-12-03T12:00:00Z',
+                'program': {'name': 'Hub', 'plan': 'docs/plans/p/plan.md', 'folder': 'p', 'default': 'main',
+                            'state': 'Underway', 'headline': 'Line 1 is running: 1 of 2 stops.', 'note': None},
+                'lines': [line(1, 'Running', {'source': 'record', 'path': '/Users/operator/repo/.orchestration/state'}),
+                          line(2, 'Ready', {'source': 'preview', 'path': '/Users/operator/repo/.orchestration/plan-preview/x'}),
+                          {**line(3, 'Proposed', {'source': 'none'}), 'key': None, 'plan': None, 'member': False}],
+                'warnings': ['row 4 names PH-4 with a plan outside docs/plans/p/, so it is no member of this program']}
+
+    def test_the_fixture_and_a_projected_cut_hold_to_the_schema_with_no_local_path_or_address(self) -> None:
+        Draft202012Validator(self.SCHEMA).validate(json.loads(self.FIXTURE.read_text()))
+        drawn = {'1': {'stories': [{'subject': 'PH-11', 'title': 'Read', 'lane': 'lane-1', 'landed': True,
+                                    'landedAt': None, 'extra': 'dropped'}], 'live': 'http://127.0.0.1:8123/', 'opens': 'live'},
+                 '2': {'stories': [], 'live': 'http://127.0.0.1:8124/', 'opens': 'preview'}}
+        cut = public.project_program(self.doc(), drawn, {'PH-1': 'https://views.example/d/' + 'a' * 64, 'PH-2': None},
+                                     source_fingerprint='c' * 64)
+        Draft202012Validator(self.SCHEMA).validate(cut)
+        said = json.dumps(cut)
+        for local in ('/Users/', '127.0.0.1', 'plan-preview', '"path"', '"plan"'):
+            self.assertNotIn(local, said)
+        self.assertEqual([(line['source'], line['href']) for line in cut['lines']],
+                         [('record', 'https://views.example/d/' + 'a' * 64), ('preview', None), ('none', None)])
+        self.assertEqual(cut['lines'][0]['stories'], [{'subject': 'PH-11', 'title': 'Read', 'lane': 'lane-1',
+                                                       'landed': True, 'landedAt': None}])
+        self.assertEqual(cut['program']['updated'], '2026-12-03T12:00:00Z')
+
+    def test_a_member_link_is_a_hosted_delivery_page_or_nothing(self) -> None:
+        held = {'PH-1': 'https://views.example/d/' + 'a' * 64}
+        for link in ('http://views.example/d/' + 'a' * 64, 'https://views.example/p/' + 'a' * 64,
+                     'https://user@views.example/d/' + 'a' * 64, 'https://views.example/d/' + 'a' * 64 + '?x=1',
+                     'http://127.0.0.1:8123/'):
+            with self.subTest(link=link), self.assertRaises(public.ProjectionError):
+                public.project_program(self.doc(), {}, {'PH-1': link}, source_fingerprint='c' * 64)
+        self.assertEqual(public.project_program(self.doc(), {}, held, source_fingerprint='c' * 64)['lines'][0]['href'],
+                         held['PH-1'])
+
+    def test_the_validator_refuses_what_the_viewer_refuses(self) -> None:
+        good = json.loads(self.FIXTURE.read_text())
+        public.validate_program(good)
+        def changed(change):
+            value = copy.deepcopy(good)
+            change(value)
+            return value
+        cases = {
+            'snapshot.unknown_field': lambda v: v['lines'][0].update(path='/Users/operator/state'),
+            'snapshot.credential_field': lambda v: v['lines'][0]['stories'][0].update(token='x'),
+            'snapshot.const': lambda v: v.update(schemaVersion='hosted-program-snapshot/0'),
+            'snapshot.pattern': lambda v: v['lines'][0].update(href='http://127.0.0.1:8123/'),
+            'snapshot.enum': lambda v: v['program'].update(state='Finished'),
+        }
+        for code, change in cases.items():
+            with self.subTest(code=code), self.assertRaises(public.ProjectionError) as refused:
+                public.validate_program(changed(change))
+            self.assertEqual(str(refused.exception), code)
+        with self.assertRaises(public.ProjectionError) as secret:
+            public.validate_program(good, secret_values=['Admin data layer'])
+        self.assertEqual(str(secret.exception), 'snapshot.configured_secret')

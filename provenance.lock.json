@@ -226,7 +226,7 @@
         },
         {
           "path": "skills/delivery-views/assets/program.js",
-          "sha256": "9b339a4de670ba10cc7daca050fb10b2cbfdd4d2a6c79ba1dae22a6bca6db3fb"
+          "sha256": "02720927a3dca51c73c55110c10e61d70ea6f555d2519a76363314c82890f55e"
         },
         {
           "path": "skills/delivery-views/assets/run-summary.css",
@@ -249,6 +249,10 @@
           "sha256": "7bc3418b794cde8dbfa69050dfc6bae2fcbadae482f2faeae256aca190342831"
         },
         {
+          "path": "skills/delivery-views/references/hosted-program-snapshot.schema.json",
+          "sha256": "b205361c7bc36113bf753ad6560d2a21f2f62bc7443b8dcbd189b90a870d7e99"
+        },
+        {
           "path": "skills/delivery-views/references/hosted-snapshot.schema.json",
           "sha256": "c763430b7f5d794fc334d54dcb03bd14db41e98e2065b1824cf70c0c4087619c"
         },
@@ -258,7 +262,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/hosted.py",
-          "sha256": "edd810e9eb885fd1fac16fc69c69aa1d78599010e0e73c66908ee447adf4e3ae"
+          "sha256": "3c36b3cf4580cbc5267df48c94a490f9d884636bd6ab36567b3a8a89216dec52"
         },
         {
           "path": "skills/delivery-views/scripts/program.py",
@@ -270,7 +274,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/public_projection.py",
-          "sha256": "ba197f62134e7e9c434942014dc7adad562d00ee9165fa4beabeed5242e6198e"
+          "sha256": "0d381fdb430cbc00bfe0fea320aebd774caf6065f0ff2108c10b7338c0022cf0"
         },
         {
           "path": "skills/delivery-views/scripts/render.py",

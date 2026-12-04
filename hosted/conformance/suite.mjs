@@ -8,13 +8,16 @@ import { pathToFileURL } from "node:url";
 import { createClient, json } from "./client.mjs";
 import {
   API_VERSION, LEASE_MS, LEGACY_RENDERER_VERSION, LEGACY_SNAPSHOT_VERSION, MAX_CONFIRM_BYTES, MAX_NESTING,
-  MAX_SESSION_BYTES, MAX_SNAPSHOT_BYTES, RENDERER_VERSION, SNAPSHOT_VERSION, STALE_MS,
+  MAX_SESSION_BYTES, MAX_SNAPSHOT_BYTES, PROGRAM_RENDERER_VERSION, PROGRAM_SNAPSHOT_VERSION, RENDERER_VERSION,
+  SNAPSHOT_VERSION, STALE_MS,
 } from "./versions.mjs";
 
 export * from "./versions.mjs";
 
 export const DEFAULT_FIXTURES = new URL("../../tests/fixtures/delivery-views/hosted/", import.meta.url);
 const LEGACY_FIXTURE = new URL("./fixtures/snapshot-v2.json", import.meta.url);
+// A program hub's cut, as the publisher projects one: the program fixture beside the delivery fixtures.
+const PROGRAM_FIXTURE = "program/valid-releasing.json";
 
 export const BASE_HEADERS = Object.freeze({
   "cache-control": "no-store",
@@ -89,7 +92,9 @@ function loadFixtures(root) {
   const valid = cases.filter((row) => row.valid);
   check(valid.length > 0 && valid.every((row) => row.body.schemaVersion === SNAPSHOT_VERSION),
     `the fixtures hold no valid ${SNAPSHOT_VERSION} snapshot`);
-  return { valid, invalid: cases.filter((row) => !row.valid), legacy: JSON.parse(readFileSync(LEGACY_FIXTURE, "utf8")) };
+  const program = JSON.parse(readFileSync(new URL(PROGRAM_FIXTURE, base), "utf8"));
+  check(program.schemaVersion === PROGRAM_SNAPSHOT_VERSION, `the fixtures hold no ${PROGRAM_SNAPSHOT_VERSION} cut`);
+  return { valid, invalid: cases.filter((row) => !row.valid), legacy: JSON.parse(readFileSync(LEGACY_FIXTURE, "utf8")), program };
 }
 
 /** Everything a scenario needs: the client, the credentials and the requests the protocol is made of. */
@@ -347,6 +352,29 @@ async function errors400(h) {
       `the invalid fixture ${row.file}`);
   }
   same(ok(await h.status(h.first, id), "status").receipt, null, "no refused commit was accepted");
+}
+
+/**
+ * A program hub's page type: its cut under its own renderer is taken and read at /p/ only, never at /d/, and a
+ * delivery's cut under the program renderer is an invalid projection. A viewer without the type refuses the program
+ * renderer outright, so it fails this row: the viewer is deployed with the type before any publisher sends a hub.
+ */
+async function programHub(h) {
+  const id = hex();
+  isSession(ok(await h.acquire(h.first, id, hex(), { deliveryKey: "program.admin", label: "acquire a program" }), "acquire a program"),
+    "acquire a program");
+  refused(await h.commit(h.first, id, h.snapshot(), { sequence: 1, renderer: PROGRAM_RENDERER_VERSION, label: "a delivery under the program renderer" }),
+    400, "invalid_projection", "a delivery's cut under the program renderer");
+  const cut = h.snapshot(h.fixtures.program);
+  const receipt = isReceipt(ok(await h.commit(h.first, id, cut, { sequence: 1, renderer: PROGRAM_RENDERER_VERSION, label: "a program cut" }),
+    "a program cut"), "a program cut");
+  same(receipt.rendererVersion, PROGRAM_RENDERER_VERSION, "a program cut's receipt names the program renderer");
+  const page = await h.read(`/p/${id}`, { label: "the program page" });
+  same(page.status, 200, "the program page is served at /p/");
+  const current = ok(await h.read(`/p/${id}/current`, { label: "the program's current" }), "the program's current");
+  same([current.rendererVersion, current.digest], [PROGRAM_RENDERER_VERSION, cut.digest], "the program's current names its cut");
+  refused(await h.read(`/d/${id}`, { label: "the program as a delivery page" }), 404, "not_found", "a program is never a delivery page");
+  refused(await h.read(`/d/${id}/current`, { label: "the program as a delivery" }), 404, "not_found", "a program is never read as a delivery");
 }
 
 async function errors401(h) {
@@ -692,6 +720,7 @@ export const SCENARIOS = Object.freeze([
   { name: "errors.415", tier: "fast", run: errors415 },
   { name: "errors.422", tier: "fast", run: errors422 },
   { name: "projection-fixtures", tier: "fast", run: projections },
+  { name: "program-hub", tier: "fast", run: programHub },
   { name: "streamed-body-limit", tier: "fast", run: streamedLimits },
   { name: "refused-requests", tier: "fast", run: refusedRequests },
   { name: "no-redirect-listing-or-history", tier: "fast", run: noDirectory },

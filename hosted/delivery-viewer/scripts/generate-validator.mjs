@@ -11,6 +11,7 @@ async function writeValidator(source, output) {
 }
 await writeValidator('../../../skills/delivery-views/references/hosted-snapshot.schema.json', '../src/generated-validator.js');
 await writeValidator('../compat/v2/hosted-snapshot.schema.json', '../src/generated-validator-v2.js');
+await writeValidator('../../../skills/delivery-views/references/hosted-program-snapshot.schema.json', '../src/generated-validator-program.js');
 const fixtureRoot = new URL('../../../tests/fixtures/delivery-views/hosted/', import.meta.url);
 const manifest = JSON.parse(await readFile(new URL('manifest.json', fixtureRoot), 'utf8'));
 const cases = await Promise.all(manifest.cases.map(async entry => ({ ...entry, body: JSON.parse(await readFile(new URL(entry.file, fixtureRoot), 'utf8')) })));

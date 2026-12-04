@@ -1,9 +1,9 @@
 // The request handler for hosted-delivery-api/1: routing, authentication, validation and the viewer's asset table,
 // on Web-standard Request and Response only. Each adapter supplies the deliveries and the publishers.
-import { assets, shell, retainedShells } from '../generated-assets';
+import { assets, shell, programShell, retainedShells } from '../generated-assets';
 import { timingSafeEqual } from 'node:crypto';
 import { unwrap, digest, identifier, integer, object, exact, parse, projection, readBytes, MAX_BYTES, MAX_SESSION_BYTES, MAX_CONFIRM_BYTES, KEY, REPOSITORY,
-  LEGACY_RENDERER, supportedRenderer, fail, json, errorResponse, headers, type Commit } from '../protocol';
+  LEGACY_RENDERER, PROGRAM_RENDERER, programProjection, supportedRenderer, fail, json, errorResponse, headers, type Commit } from '../protocol';
 import { projectionV2 } from '../projection-v2';
 import type { DeliveryEndpoint, Session } from './deliveries';
 import type { Publishers } from './ports';
@@ -69,7 +69,8 @@ export function createService({ deliveries, publishers }: ServiceOptions) {
         }
         const bytes = await readBytes(request, MAX_BYTES);
         if (await digest(bytes) !== commit.digest) fail('digest_mismatch', 422);
-        const validate = commit.rendererVersion === LEGACY_RENDERER ? projectionV2 : projection;
+        const validate = commit.rendererVersion === LEGACY_RENDERER ? projectionV2
+          : commit.rendererVersion === PROGRAM_RENDERER ? programProjection : projection;
         const { sourceFingerprint } = validate(parse(bytes));
         return json(unwrap(await deliveries(publicId).commit(repo, publicId, commit, sourceFingerprint, bytes)));
       }
@@ -77,17 +78,23 @@ export function createService({ deliveries, publishers }: ServiceOptions) {
         const asset = assets[url.pathname];
         return new Response(bodies.get(url.pathname) ?? asset.body, { headers: { ...headers, 'Content-Type': asset.type, 'Cache-Control': 'public, max-age=31536000, immutable' } });
       }
-      const page = /^\/d\/([a-f0-9]{64})$/.exec(url.pathname);
+      // A delivery is read at /d/ and a program hub at /p/; neither route serves the other's kind, so a hub's link
+      // never opens as a delivery page, nor a delivery's as a hub.
+      const page = /^\/(d|p)\/([a-f0-9]{64})$/.exec(url.pathname);
       if (page && request.method === 'GET') {
-        const pointer = unwrap(await deliveries(page[1]).current());
-        const selected = Object.hasOwn(retainedShells, pointer.rendererVersion) ? retainedShells[pointer.rendererVersion] : shell;
+        const pointer = unwrap(await deliveries(page[2]).current());
+        if ((pointer.rendererVersion === PROGRAM_RENDERER) !== (page[1] === 'p')) fail('not_found', 404);
+        const selected = page[1] === 'p' ? programShell
+          : Object.hasOwn(retainedShells, pointer.rendererVersion) ? retainedShells[pointer.rendererVersion] : shell;
         return new Response(selected, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': SHELL_CSP } });
       }
-      const read = /^\/d\/([a-f0-9]{64})\/(current|snapshots\/([a-f0-9]{64}))$/.exec(url.pathname);
+      const read = /^\/(d|p)\/([a-f0-9]{64})\/(current|snapshots\/([a-f0-9]{64}))$/.exec(url.pathname);
       if (read && request.method === 'GET') {
-        const [, publicId, action, digest] = read;
+        const [, kind, publicId, action, digest] = read;
         const delivery = deliveries(publicId);
-        if (action === 'current') return json(unwrap(await delivery.current()));
+        const pointer = unwrap(await delivery.current());
+        if ((pointer.rendererVersion === PROGRAM_RENDERER) !== (kind === 'p')) fail('not_found', 404);
+        if (action === 'current') return json(pointer);
         return new Response(unwrap(await delivery.snapshot(digest)), { headers: { ...headers, 'Content-Type': 'application/json' } });
       }
       return json({ error: 'not_found' }, 404);

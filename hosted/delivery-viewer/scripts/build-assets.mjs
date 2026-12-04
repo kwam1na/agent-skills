@@ -78,6 +78,19 @@ const viewer = (
     write: false,
   })
 ).outputFiles[0].text;
+// The program hub's page: the page controller and the hub's own script, as the local hub loads them, and its viewer.
+const programRenderer = (
+  await build({
+    stdin: { contents: (await corpus("page.js")) + "\n" + (await corpus("program.js")), resolveDir: new URL("../", import.meta.url).pathname },
+    bundle: true, format: "iife", platform: "browser", target: "es2022", write: false,
+  })
+).outputFiles[0].text;
+const programViewer = (
+  await build({
+    entryPoints: [new URL("../src/program-viewer.ts", import.meta.url).pathname],
+    bundle: true, format: "iife", platform: "browser", target: "es2022", write: false,
+  })
+).outputFiles[0].text;
 const assets = {};
 // Text is kept as it is; bytes (fonts) are kept as base64 and decoded once by the worker.
 function asset(body, extension, type) {
@@ -112,11 +125,17 @@ const css = fonts + pageCss;
 const rendererPath = asset(renderer, "js", "text/javascript; charset=utf-8");
 const viewerPath = asset(viewer, "js", "text/javascript; charset=utf-8");
 const cssPath = asset(css, "css", "text/css; charset=utf-8");
+const programCss = fonts + (await corpus("line-map.css")) + "\n" + (await corpus("program.css")) + "\n" +
+  (await readFile(new URL("../src/viewer.css", import.meta.url), "utf8"));
+const programRendererPath = asset(programRenderer, "js", "text/javascript; charset=utf-8");
+const programViewerPath = asset(programViewer, "js", "text/javascript; charset=utf-8");
+const programCssPath = asset(programCss, "css", "text/css; charset=utf-8");
 const theme = JSON.parse(
   source.match(/^THEME_SWITCH = \((".*")\)$/m)?.[1] ?? "null",
 );
 if (typeof theme !== "string") throw Error("hosted.theme_hook_drift");
 const shell = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow,noarchive"><title>Hosted delivery</title><link rel="stylesheet" href="${cssPath}"><script defer src="${viewerPath}" data-renderer="${rendererPath}"></script></head><body><a href="#app" class="hosted-skip">Skip to delivery</a>${theme}<p id="hosting-status" class="hosting-status hosted-announce" role="status" aria-live="polite">Loading hosted progress…</p><main id="app" tabindex="-1" aria-busy="true"><p class="hosted-loading">Loading hosted progress…</p></main><noscript>This read-only delivery view requires JavaScript.</noscript></body></html>`;
+const programShell = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow,noarchive"><title>Hosted program</title><link rel="stylesheet" href="${programCssPath}"><script defer src="${programViewerPath}" data-renderer="${programRendererPath}"></script></head><body><a href="#app" class="hosted-skip">Skip to the program</a>${theme}<p id="hosting-status" class="hosting-status hosted-announce" role="status" aria-live="polite">Loading the hosted hub…</p><main id="app" class="program" tabindex="-1" aria-busy="true"><p class="hosted-loading">Loading the hosted hub…</p></main><noscript>This read-only program view requires JavaScript.</noscript></body></html>`;
 // Preserve assets referenced by old HTML or in-flight requests during a deployment.
 const retained = JSON.parse(await readFile(new URL("../renderers/index.json", import.meta.url), "utf8"));
 const shells = {};
@@ -136,7 +155,7 @@ for (const [version, { archive, sha256 }] of Object.entries(retained)) {
 }
 await writeFile(
   new URL("../src/generated-assets.ts", import.meta.url),
-  `// Generated from trusted corpus assets; do not edit.\nexport const assets: Record<string,{body:string;type:string;encoding?:"base64"}> = ${JSON.stringify(assets)};\nexport const shell = ${JSON.stringify(shell)};\nexport const retainedShells: Record<string,string> = ${JSON.stringify(shells)};\n`,
+  `// Generated from trusted corpus assets; do not edit.\nexport const assets: Record<string,{body:string;type:string;encoding?:"base64"}> = ${JSON.stringify(assets)};\nexport const shell = ${JSON.stringify(shell)};\nexport const programShell = ${JSON.stringify(programShell)};\nexport const retainedShells: Record<string,string> = ${JSON.stringify(shells)};\n`,
 );
 await writeFile(
   new URL("../test/assets.generated.json", import.meta.url),
@@ -146,7 +165,10 @@ await writeFile(
       viewer,
       css,
       shell,
-      paths: { rendererPath, viewerPath, cssPath },
+      programShell,
+      programRenderer,
+      programViewer,
+      paths: { rendererPath, viewerPath, cssPath, programRendererPath, programViewerPath, programCssPath },
       fonts: Object.entries(assets)
         .filter(([, value]) => value.type === "font/woff2")
         .map(([path]) => path),

@@ -39,6 +39,8 @@ import views_common as views
 
 PROTOCOL = 'hosted-delivery-api/1'
 RENDERER = 'delivery-line-map/3'
+# A program hub's cut: its own renderer, which a viewer without the program type refuses as unsupported.
+PROGRAM_RENDERER = 'program-hub/1'
 IDENTITY = 'hosted-identity.json'
 STATUS = 'hosted-status.json'
 OWNER = 'hosted-owner.json'
@@ -216,16 +218,16 @@ class Transport:
         finally:connection.close()
 
 
-def receipt(value):
+def receipt(value,renderer=RENDERER):
     fields={'protocolVersion','rendererVersion','epoch','sequence','digest','sourceFingerprint','publishedAt','sourceConfirmedAt'}
     if (not isinstance(value,dict) or set(value)!=fields or value['protocolVersion']!=PROTOCOL
-        or value['rendererVersion']!=RENDERER or not integer(value['epoch'],1) or not integer(value['sequence'],1)
+        or value['rendererVersion']!=renderer or not integer(value['epoch'],1) or not integer(value['sequence'],1)
         or not all(isinstance(value[k],str) and HEX.fullmatch(value[k]) for k in ('digest','sourceFingerprint'))
         or not all(integer(value[k]) for k in ('publishedAt','sourceConfirmedAt'))):raise PublishError('receipt_invalid')
     return copy.deepcopy(value)
 
 
-def session(value):
+def session(value,renderer=RENDERER):
     fields={'protocolVersion','deliveryKey','ownerId','epoch','sequence','leaseUntil','receipt'}
     if (not isinstance(value,dict) or set(value)!=fields or value['protocolVersion']!=PROTOCOL
         or not isinstance(value['deliveryKey'],str) or not KEY.fullmatch(value['deliveryKey'])
@@ -233,7 +235,7 @@ def session(value):
         or not integer(value['epoch'],1) or not integer(value['sequence']) or not integer(value['leaseUntil'])):
         raise PublishError('session_invalid')
     if value['receipt'] is not None:
-        entry=receipt(value['receipt'])
+        entry=receipt(value['receipt'],renderer)
         if entry['epoch']>value['epoch'] or entry['epoch']==value['epoch'] and entry['sequence']>value['sequence']:
             raise PublishError('session_invalid')
         if value['sequence']>0 and (entry['epoch'],entry['sequence'])!=(value['epoch'],value['sequence']):raise PublishError('session_invalid')
@@ -242,10 +244,14 @@ def session(value):
 
 
 class Publisher:
-    """One local owner. Caller holds LOCK for every mutation and network step."""
-    def __init__(self,state,config,key,api=None,*,secret_values=(),alive=lambda:True):
+    """One local owner. Caller holds LOCK for every mutation and network step. `kind` is what it publishes: a
+    delivery's line map, or a program's hub, which has its own renderer and its own snapshot contract."""
+    def __init__(self,state,config,key,api=None,*,secret_values=(),alive=lambda:True,kind='delivery'):
         self.state,self.config,self.key,self.api,self.secrets=state,config,key,api,tuple(secret_values)
         self.alive=alive
+        if kind not in ('delivery','program'):raise PublishError('kind_invalid')
+        self.renderer=PROGRAM_RENDERER if kind=='program' else RENDERER
+        self.validate=public.validate_program if kind=='program' else public.validate
         if not isinstance(key,str) or not KEY.fullmatch(key):raise PublishError('delivery_key_invalid')
         try:self.identity=read_json(state/IDENTITY,optional=True)
         except PublishError:raise PublishError('identity_corrupt') from None
@@ -269,7 +275,7 @@ class Publisher:
         if d['epoch'] is None and (d['sequence']!=0 or d['receipt'] is not None or d['pending'] is not None):raise PublishError('identity_corrupt')
         try:
             if d['receipt'] is not None:
-                r=receipt(d['receipt'])
+                r=receipt(d['receipt'],self.renderer)
                 if r['epoch']>d['epoch'] or r['epoch']==d['epoch'] and r['sequence']>d['sequence']:raise ValueError()
             if d['pending'] is not None:
                 p=d['pending']
@@ -277,7 +283,7 @@ class Publisher:
                 if any(not isinstance(p[k],str) or not HEX.fullmatch(p[k]) for k in ('digest','sourceFingerprint')):raise ValueError()
                 data=regular(self.pending_path(p['digest']),public.MAX_BYTES)
                 if data is None or hashlib.sha256(data).hexdigest()!=p['digest']:raise ValueError()
-                payload=json.loads(data);public.validate(payload,secret_values=self.secrets)
+                payload=json.loads(data);self.validate(payload,secret_values=self.secrets)
                 if payload['sourceFingerprint']!=p['sourceFingerprint']:raise ValueError()
             request=d['sessionRequest']
             if request is not None:
@@ -310,7 +316,7 @@ class Publisher:
                 self.reconcile()  # no implicit resume or acquisition at a known epoch
             raise
     def adopt(self,remote):
-        remote=session(remote);d=self.identity
+        remote=session(remote,self.renderer);d=self.identity
         if remote['ownerId']!=d['ownerId'] or remote['deliveryKey']!=self.key:raise PublishError('writer_fenced')
         request=d['sessionRequest']
         allowed=(remote['epoch']==d['epoch'] or request is not None and
@@ -319,7 +325,7 @@ class Publisher:
         if remote['epoch']==d['epoch'] and remote['sequence']<d['sequence']:raise PublishError('session_regressed')
         d['epoch'],d['sequence']=remote['epoch'],remote['sequence']
         if remote['receipt'] is not None:
-            new=receipt(remote['receipt']);old=d['receipt']
+            new=receipt(remote['receipt'],self.renderer);old=d['receipt']
             if old is not None and (new['epoch'],new['sequence'])<(old['epoch'],old['sequence']):raise PublishError('receipt_regressed')
             if old is not None and (new['epoch'],new['sequence'])==(old['epoch'],old['sequence']) and new!=old:raise PublishError('receipt_conflict')
             d['receipt']=new
@@ -349,19 +355,19 @@ class Publisher:
         # Reconciliation alone never confirms a source. Even a durable pending
         # body is re-collected before any snapshot/confirmation request.
         self.guard()
-        try:value=collect();public.validate(value,secret_values=self.secrets)
+        try:value=collect();self.validate(value,secret_values=self.secrets)
         except (public.ProjectionError,views.ConfigError,views.RunUnavailable,OSError,ValueError) as error:
             raise refused(error) from None
         self.guard()
         data=public.encode(value);digest=hashlib.sha256(data).hexdigest();d=self.identity
         previous=d['receipt']
-        headers={'X-Writer-Epoch':str(d['epoch']),'X-Renderer-Version':RENDERER}
+        headers={'X-Writer-Epoch':str(d['epoch']),'X-Renderer-Version':self.renderer}
         if previous and previous['epoch']==d['epoch'] and previous['digest']==digest:
             headers.update({'X-Snapshot-Sequence':str(previous['sequence']),'X-Snapshot-Digest':digest})
             answer=self.commit_request('POST','confirm',public.encode({'sourceFingerprint':value['sourceFingerprint']}),headers)
             if (not isinstance(answer,dict) or set(answer)!={'protocolVersion','sourceConfirmedAt','leaseUntil','receipt'}
                 or answer['protocolVersion']!=PROTOCOL or not integer(answer['sourceConfirmedAt']) or not integer(answer['leaseUntil'])
-                or receipt(answer['receipt'])!=previous):raise PublishError('confirmation_invalid')
+                or receipt(answer['receipt'],self.renderer)!=previous):raise PublishError('confirmation_invalid')
             return {'state':'current','sourceConfirmedAt':answer['sourceConfirmedAt'],'receipt':previous}
         p=d['pending']
         if not p or p['epoch']!=d['epoch'] or p['digest']!=digest or p['sequence']<=d['sequence']:
@@ -373,7 +379,7 @@ class Publisher:
             d['pending']=p;self.save()
         atomic(self.state/STATUS,{'spec':'hosted-delivery-status/1','state':'pending'})
         headers.update({'X-Snapshot-Sequence':str(p['sequence']),'X-Snapshot-Digest':digest})
-        accepted=receipt(self.commit_request('POST','snapshots',data,headers))
+        accepted=receipt(self.commit_request('POST','snapshots',data,headers),self.renderer)
         if not all(accepted[k]==p[k] for k in p):raise PublishError('receipt_mismatch')
         d['sequence']=accepted['sequence'];d['receipt']=accepted;d['pending']=None;self.save()
         with contextlib.suppress(FileNotFoundError):self.pending_path(digest).unlink()

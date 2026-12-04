@@ -60,9 +60,14 @@
   /** A line's colour is its row's lane colour, so no line moving changes another's colour. */
   function colour(row) { return "var(--l" + (((Number(row) || 1) - 1) % 6 + 1) + ")"; }
   function drawnOf(line) { return isObject(shown.lines[String(line.row)]) ? shown.lines[String(line.row)] : {}; }
+  // A line opens a local live view or plan preview (`http://host:port/`), or, on the hosted hub, its member's hosted
+  // delivery page (`https://host/d/<publicId>`).
   function linkOf(line) {
     var drawn = drawnOf(line);
-    return typeof drawn.live === "string" && /^http:\/\/[^\s/]+\/$/.test(drawn.live) ? drawn.live : null;
+    var live = drawn.live;
+    if (typeof live !== "string") { return null; }
+    if (drawn.opens === "hosted") { return /^https:\/\/[^\s/?#@]+\/d\/[a-f0-9]{64}$/.test(live) ? live : null; }
+    return /^http:\/\/[^\s/]+\/$/.test(live) ? live : null;
   }
   function storyHref(line, subject) {
     var link = linkOf(line);
@@ -314,7 +319,7 @@
       if (link) {
         name.setAttribute("href", link);
         name.setAttribute("data-key", page.key("open", line.key || "row-" + line.row));
-        name.setAttribute("title", drawnOf(line).opens === "live" ? "Open its live view" : "Open its plan preview");
+        name.setAttribute("title", { live: "Open its live view", preview: "Open its plan preview", hosted: "Open its hosted page" }[drawnOf(line).opens] || "Open it");
       }
       add(name, line.key ? el("span", "line-key", line.key) : null, el("span", "line-title", line.title));
       var facts = add(el("div", "line-facts"), el("span", "line-state", STATE_WORDS[line.state] || line.state),
@@ -436,6 +441,17 @@
       app.setAttribute("data-source", "live");
       page.redraw(draw, "push");
     }).then(done, done);
+  }
+  // On the hosted hub the viewer hands the page each new cut, as the blocks it seeded the page with.
+  var hosted = globalThis.deliveryProgramHosted;
+  if (hosted && typeof hosted.subscribe === "function") {
+    hosted.subscribe(function (doc, lines) {
+      var read = readable(doc);
+      if (!read) { return; }
+      shown = { doc: read, lines: isObject(lines) ? lines : {} };
+      app.setAttribute("data-source", "hosted");
+      page.redraw(draw, "push");
+    });
   }
   var store = globalThis.deliveryStateStore;
   if (store && typeof store.subscribe === "function") {

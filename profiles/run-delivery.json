@@ -78,6 +78,7 @@
     "skills/delivery-views/assets/runs.css",
     "skills/delivery-views/assets/runs.js",
     "skills/delivery-views/references/delivery-plan.schema.json",
+    "skills/delivery-views/references/hosted-program-snapshot.schema.json",
     "skills/delivery-views/references/hosted-snapshot.schema.json",
     "skills/delivery-views/references/program.schema.json",
     "skills/delivery-views/scripts/hosted.py",

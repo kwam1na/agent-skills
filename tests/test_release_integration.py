@@ -56,7 +56,8 @@ class ReleaseIntegrationTests(unittest.TestCase):
         outputs=[row['path'] for entry in lock['entries'] if entry['id']=='delivery-views' for row in entry['outputs']]
         required={'skills/delivery-views/scripts/hosted.py',
                   'skills/delivery-views/scripts/public_projection.py',
-                  'skills/delivery-views/references/hosted-snapshot.schema.json'}
+                  'skills/delivery-views/references/hosted-snapshot.schema.json',
+                  'skills/delivery-views/references/hosted-program-snapshot.schema.json'}
         self.assertLessEqual(required,set(outputs))
         for profile in ('delivery-views','run-delivery','linear','jira'):
             with self.subTest(profile=profile):
@@ -130,6 +131,7 @@ class ReleaseIntegrationTests(unittest.TestCase):
             "skills/delivery-views/scripts/snapshot.py",
             "skills/delivery-views/scripts/hosted.py",
             "skills/delivery-views/scripts/public_projection.py",
+            "skills/delivery-views/references/hosted-program-snapshot.schema.json",
             "skills/delivery-views/references/hosted-snapshot.schema.json",
             "skills/delivery-views/assets/history.css",
             "skills/delivery-views/assets/history.js",
