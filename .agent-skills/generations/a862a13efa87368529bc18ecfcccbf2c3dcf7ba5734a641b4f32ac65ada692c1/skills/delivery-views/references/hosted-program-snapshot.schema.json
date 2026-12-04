@@ -1,0 +1,301 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-skills.dev/schemas/hosted-program-snapshot/1",
+  "title": "hosted-program-snapshot/1",
+  "description": "A program hub's public cut for the hosted viewer's /p/<publicId> page: the program's name, state and headline as the hub reads them, and one line per member or keyless row with its state, flags, stops, release, the line it branches off, its stories, and its member's hosted page, given only when the publisher holds that member's hosted identity. No local path or local address reaches it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "sourceFingerprint",
+    "program",
+    "lines",
+    "warnings"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "hosted-program-snapshot/1"
+    },
+    "sourceFingerprint": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "program": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "folder",
+        "default",
+        "state",
+        "headline",
+        "note",
+        "updated"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "folder": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "default": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "state": {
+          "enum": [
+            "Needs you",
+            "Underway",
+            "Releasing",
+            "Drafting",
+            "Complete"
+          ]
+        },
+        "headline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "updated": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$"
+        }
+      }
+    },
+    "lines": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "row",
+          "key",
+          "title",
+          "scope",
+          "dependsOn",
+          "cutFrom",
+          "member",
+          "source",
+          "state",
+          "flags",
+          "stops",
+          "release",
+          "from",
+          "dashed",
+          "stories",
+          "href"
+        ],
+        "properties": {
+          "row": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Z][A-Z0-9]*-[0-9]+$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600
+          },
+          "scope": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "dependsOn": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          "cutFrom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "member": {
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "record",
+              "archive",
+              "preview",
+              "plan",
+              "none"
+            ]
+          },
+          "state": {
+            "enum": [
+              "Running",
+              "On main",
+              "In QA",
+              "Ended",
+              "Closed",
+              "Ready",
+              "Planning",
+              "Proposed"
+            ]
+          },
+          "flags": {
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 4,
+            "items": {
+              "enum": [
+                "Needs you",
+                "Waiting",
+                "Quiet",
+                "Out of date"
+              ]
+            }
+          },
+          "stops": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          "release": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "state",
+              "branch",
+              "waiting"
+            ],
+            "properties": {
+              "state": {
+                "enum": [
+                  "On main",
+                  "In QA",
+                  null
+                ]
+              },
+              "branch": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "waiting": {
+                "type": "boolean"
+              }
+            }
+          },
+          "from": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "dashed": {
+            "type": "boolean"
+          },
+          "stories": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "subject",
+                "title",
+                "lane",
+                "landed",
+                "landedAt"
+              ],
+              "properties": {
+                "subject": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "lane": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "landed": {
+                  "type": "boolean"
+                },
+                "landedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$"
+                }
+              }
+            }
+          },
+          "href": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2048,
+            "pattern": "^https://[^/?#@:]+(?::[0-9]{1,5})?/d/[a-f0-9]{64}$"
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2000
+      }
+    }
+  }
+}
