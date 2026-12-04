@@ -781,6 +781,7 @@ class HostedServiceBoundaryTests(unittest.TestCase):
         required=['hosted/delivery-viewer/**','hosted/protocol/**','hosted/conformance/**','skills/delivery-views/assets/**',
                   'skills/delivery-views/scripts/render.py',
                   'skills/delivery-views/references/hosted-snapshot.schema.json',
+                  'skills/delivery-views/references/hosted-program-snapshot.schema.json',
                   'tests/fixtures/delivery-views/hosted/**','.nvmrc','.github/workflows/hosted-delivery-viewer.yml']
         for event in ('push','pull_request'):
             self.assertEqual(workflow['on'][event]['paths'],required)
@@ -873,6 +874,7 @@ class HostedServiceBoundaryTests(unittest.TestCase):
                         'skills/delivery-views/scripts/hosted.py','skills/delivery-views/scripts/views_common.py',
                         'skills/delivery-views/scripts/render.py',
                         'skills/delivery-views/references/hosted-snapshot.schema.json',
+                        'skills/delivery-views/references/hosted-program-snapshot.schema.json',
                         'tests/fixtures/delivery-views/hosted/valid-plan-review.json',
                         '.github/workflows/hosted-delivery-viewer.yml','docs/own-deliveries.md',
                         # The service bundle's builder is covered by tests.test_cut_release; by the delivery's decision it

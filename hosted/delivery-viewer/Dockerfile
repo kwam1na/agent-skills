@@ -15,6 +15,7 @@ COPY hosted/delivery-viewer/ hosted/delivery-viewer/
 COPY skills/delivery-views/assets/ skills/delivery-views/assets/
 COPY skills/delivery-views/scripts/render.py skills/delivery-views/scripts/render.py
 COPY skills/delivery-views/references/hosted-snapshot.schema.json skills/delivery-views/references/hosted-snapshot.schema.json
+COPY skills/delivery-views/references/hosted-program-snapshot.schema.json skills/delivery-views/references/hosted-program-snapshot.schema.json
 COPY tests/fixtures/delivery-views/hosted/ tests/fixtures/delivery-views/hosted/
 RUN cd hosted/delivery-viewer && npm run build:node
 
