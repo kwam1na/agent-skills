@@ -43,7 +43,7 @@ export interface ProgramStoreOptions {
 }
 const MAX_CURRENT = 4096;
 
-async function sha256(bytes: Uint8Array): Promise<string> {
+async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -98,7 +98,7 @@ export function createProgramStore(publicId: string, options: ProgramStoreOption
     const value = status();
     for (const listener of statuses) listener(value);
   }
-  async function read(path: string, limit: number): Promise<Uint8Array> {
+  async function read(path: string, limit: number): Promise<Uint8Array<ArrayBuffer>> {
     const answer = await fetcher(path, { cache: "no-store", credentials: "omit", redirect: "error" });
     if (!answer.ok) throw new Error("unavailable");
     const bytes = new Uint8Array(await answer.arrayBuffer());
