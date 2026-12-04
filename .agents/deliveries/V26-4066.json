@@ -194,20 +194,6 @@
         "V26-4069"
       ]
     },
-    "V26-4076": {
-      "title": "Publish the program hub from the workflows and keep it current with its own watcher until the program is complete",
-      "lane": "lane-3",
-      "why": "V26-4071 split into three sequential reviewed hand-offs at lane-3 request (decision to follow); this is the second",
-      "criteria": [
-        {
-          "id": "v26-4076-1",
-          "text": "The program cut, the five triggers, the hub watcher and its registry, restart from any run-delivery command, confirms and STALE_MS staleness, and the terminal Complete cut; the plan V26-4071 scenarios for these pass"
-        }
-      ],
-      "after": [
-        "V26-4071"
-      ]
-    },
     "V26-4077": {
       "title": "Link the hosted hub and its members both ways, and republish archived members once with the hub link",
       "lane": "lane-3",
