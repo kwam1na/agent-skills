@@ -1,11 +1,12 @@
 ---
 title: The hosted service refuses a delivery's cuts after a release changes the snapshot
 date: 2026-11-26
+last_updated: 2026-12-04
 category: integration-issues
 module: delivery-views
 problem_type: integration_issue
 severity: medium
-tags: [hosted, snapshot, deploy, invalid_projection, release]
+tags: [hosted, snapshot, deploy, invalid_projection, unsupported_renderer, release]
 symptoms: "A delivery's hosted page stays 404 although the publish token is set; the record's hosted-status.json reads state failed with code invalid_projection"
 root_cause: "A release added a member to the hosted snapshot schema, and the deployed service predated it, so it refused every cut that carried the new member"
 resolution_type: environment_setup
@@ -60,7 +61,12 @@ service is rebuilt from the release that added it.
 `docs/own-deliveries.md` already says the service and the publishing generation
 move together: applying a generation that changes the snapshot also deploys the
 service. Treat `invalid_projection` on a fresh delivery as the sign that this
-step was missed, and check the deployed version before anything else. A red
+step was missed, and check the deployed version before anything else. A program
+hub's cut (renderer `program-hub/1`, schema `hosted-program-snapshot/1`) reaches
+a service that predates the program page type as `unsupported_renderer`, not
+`invalid_projection`: the service picks its validator by the renderer header, so
+it has no validator to try. Read that code the same way, as a service older than
+the publishing generation. A red
 "Hosted delivery viewer" job on main can also hold the deploy back; it was red
 here from a stale viewer test, fixed in PR #538.
 
