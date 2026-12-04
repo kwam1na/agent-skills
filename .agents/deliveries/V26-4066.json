@@ -202,6 +202,10 @@
         {
           "id": "v26-4077-1",
           "text": "Hub-to-member and member-to-hub links for held identities only, sibling links stripped, the archived members one locked republish; the admin data layer hub opens each member page and each links back"
+        },
+        {
+          "id": "v26-4077-3",
+          "text": "Each member hosted watcher pass publishes the hub, as the plan fourth trigger says"
         }
       ],
       "after": [
