@@ -2,7 +2,7 @@
 
 Quiet Signal is the visual language every delivery view uses: the line map, the
 history, the runs page and the program hub. Each page's stylesheet starts from
-the line map's tokens in `assets/line-map.css`. A page that follows these rules
+the line map's tokens in `line-map.css`, in the skill's assets. A page that follows these rules
 reads as part of the same product, in both themes.
 
 Three rules come before everything else:

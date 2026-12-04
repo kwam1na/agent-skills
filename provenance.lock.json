@@ -198,7 +198,7 @@
       "outputs": [
         {
           "path": "skills/delivery-views/SKILL.md",
-          "sha256": "a5324a340a1297d98a0a84964b5e477070fdf7db59cf6a29c34ab7467a03c5a6"
+          "sha256": "5ea34e36a3e9febf4f5c3af4beccf329e4673e607093083e31bd9aee50c8c554"
         },
         {
           "path": "skills/delivery-views/assets/history.css",
@@ -259,6 +259,10 @@
         {
           "path": "skills/delivery-views/references/program.schema.json",
           "sha256": "b1e99f39992d2d712f4835ce17eaf68b5350bd13a4f8270b69e13cb3bcc720c0"
+        },
+        {
+          "path": "skills/delivery-views/references/quiet-signal.md",
+          "sha256": "dce6328f0037696a6cbeea3e1b76a150c47ca6fce418be9773927a8e5a4f3379"
         },
         {
           "path": "skills/delivery-views/scripts/hosted.py",

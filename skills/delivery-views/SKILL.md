@@ -426,6 +426,61 @@ and `history` each print one page that says no delivery is under way, links
 to the runs page and reloads once a record reaches it. The history also links
 to the runs page when the binding declares one.
 
+## The program hub
+
+A program is a plan whose `## Epics` table names its member deliveries
+(plan-work's **Plan Format for a Program**). Its hub draws every member as one
+network map: each member is a line in its row's lane colour, with its stories as
+stops. A line cut from another branch branches off it, and the lines converge on
+each QA station and then on the default branch. Above the map are the program's
+state and headline. Under it are a strip (deliveries closed, where the program
+is, what needs you) and the Lines list. Each row opens that delivery's live view
+or its plan preview. The page's marks, colour and motion follow the line map's
+(`references/quiet-signal.md`).
+
+`render.py program --folder <name>` prints the hub from the `delivery-program/1`
+that run-delivery's `program-view` keeps at `<main checkout>/<work
+directory>/program/<name>/program.json` (`--program <path>` names one directly).
+Every live server serves it locally at `/program/<name>`. The page asks again
+every 3 seconds, and the server answers 304 while `program.json`, every member's
+record and the minute stand still. Each record and archive line is read afresh
+from its member's record on every draw. Where each member was found, its
+release and how the lines stack stay as `program-view` built them.
+
+The hub reads its members from this machine's records and archives only. A
+member led from another machine shows only once its record or archive reaches
+this checkout; until then its line shows what its plan says.
+
+A line's state is the first that holds:
+
+| State | When |
+| --- | --- |
+| Running | It has a record or archive that hasn't closed. A record that can't be read counts as one. |
+| On main | It closed, and a ship pull request merged into the default branch. |
+| In QA | It closed, and a ship pull request merged into a `dev-alt-*` branch, named with the line. |
+| Ended | It closed without every finish line met. |
+| Closed | It closed with every finish line met. |
+| Ready | Its plan file's review record says every lens aligned. |
+| Planning | It has a plan file. |
+| Proposed | It has no plan file yet, or no key. |
+
+A Ready, Planning or Proposed line is dashed. A line also carries flags:
+
+- **Needs you:** its "Needs you" list isn't empty.
+- **Waiting:** a ship pull request is open, or a candidate is with a reviewer or
+  a pipeline.
+- **Quiet:** it is Running with no journal entry for 6 hours.
+- **Out of date:** it is Running and nothing new has been heard from it for
+  over an hour. A member record that can't be read reads as Running and Out of
+  date.
+
+The program's state is the first that holds: Needs you (a line needs you),
+Underway (a line is running), Releasing (a line is Closed or In QA), Drafting
+(no lines, or a line not started), then Complete. An Out of date line adds a
+note under the headline.
+
+The hosted hub is described under **The hosted program hub**.
+
 ## The plan chapter
 
 A delivery may also say what it committed to. The line map then gains a
@@ -858,6 +913,23 @@ closed one `merged` when it merged and `closed` otherwise. `changeRequest` is
 its page, kept only on `--host`; `head` is its head commit, left out when it
 is not a full hash. A pull request created before the since time, for a
 ticket moved into the epic later, needs `--since`.
+
+**Ship pull requests** (Bitbucket and GitHub). A forge snapshot's items carry
+each pull request's `sourceBranch` and `destinationBranch` when the forge names
+them. Each `--ship-key <KEY>`, repeatable, also keeps every ship pull request
+for that key in full, in `ships`, with the repository's `defaultBranch`. A ship
+pull request is one whose source branch is `ship/<KEY>` or starts
+`ship/<KEY>-`. `--program <program.json>` reads a program hub's
+`delivery-program/1` in place of a record. It needs no `--binding`, and it
+refuses `--state-dir` and `--ship-key`. Its members' keys are the ship keys,
+its items are empty, and its since time, unless `--since` gives one, is the
+earliest first journal entry of its members' live records and archives. With
+no member started, it prints an empty snapshot without asking the forge. Only
+ship pull requests are kept, and only they count toward the 500 cap.
+`program-view` runs the binding's `forgeSnapshot` this way for the hub. Read
+from the ships, an epic is On main once a ship pull request merged into the
+default branch. Otherwise it is In QA at the `dev-alt-*` branch merged into
+last. An open or draft ship pull request marks it waiting either way.
 
 ## Adopting the views
 
@@ -1356,7 +1428,8 @@ names this record as its live record. The hub is the live server's
 `/program/<folder>/` page, and a member's link is the live view a live server
 shows it in, as the server names them in `DELIVERY_LIVE_SERVERS`. The live
 server draws the views again when a hub's `program.json` or the set of live
-servers changes, so a reloaded page shows the current crumb.
+servers changes, so a reloaded page shows the current crumb. A page already
+open keeps the crumb it loaded with until it is reloaded.
 
 Hosted, the crumb is the cut's `view.program`: the hub's `/p/` page, and its
 neighbours and members from the link the hub's publisher leaves beside the

@@ -151,6 +151,7 @@ class ReleaseIntegrationTests(unittest.TestCase):
             "skills/delivery-views/scripts/program.py",
             "skills/delivery-views/scripts/program_state.py",
             "skills/delivery-views/references/program.schema.json",
+            "skills/delivery-views/references/quiet-signal.md",
             "skills/create-linear-ticket/SKILL.md",
             "skills/create-linear-ticket/agents/openai.yaml",
             "skills/create-linear-ticket/references/atomic-plan-template.md",
