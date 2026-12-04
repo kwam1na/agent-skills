@@ -198,7 +198,7 @@
       "outputs": [
         {
           "path": "skills/delivery-views/SKILL.md",
-          "sha256": "3473c3161fe0ad6954a94cc9a90a5fe3ade02d34c837a20ea1f6e87fec7e81e5"
+          "sha256": "5272497fa42e973a084e68e07a0ded7b31bc7ef30265dde3c276f36f9285b3a3"
         },
         {
           "path": "skills/delivery-views/assets/history.css",
@@ -266,7 +266,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/hosted.py",
-          "sha256": "fc6b42d4a90adaea2069c88d4e983ad9761117af9c4f3b2359230eb38c6a0065"
+          "sha256": "29ff456b4a24b1b4ca0e2cb1d56d442f5bed9794f645290d32b08b8be0fdb651"
         },
         {
           "path": "skills/delivery-views/scripts/program.py",
@@ -294,7 +294,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/views_common.py",
-          "sha256": "1b40d94145dd67eebff3c791b3836e4ccf36dcc1f3ca123271a711c4d6b74728"
+          "sha256": "ca5bd5d3f5fc4ce14b054af2bbc20db7e5e087637ab1093ee8ce9a45a6bbff20"
         }
       ],
       "owner": "delivery-agent/user-delegated",
@@ -1179,7 +1179,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "394f3d068e4de071c03f0afac5aec245d7632b611f36df3495486f58773ef590"
+          "sha256": "f76aa581895fe26437eb713dd9fb26b6fff167e22feb7e1604e1d45cf2f2bb22"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

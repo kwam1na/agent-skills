@@ -1374,7 +1374,12 @@ watcher, or adopt the running one, and register it beside the delivery registry
 in the repository's git common directory. A member's watcher starts it only
 while the hub's watcher isn't running and the hub hasn't published its Complete
 cut, at most once a minute. A hub publish started in the background writes what
-it says to `hosted-hub.log` in the hub's folder. The watcher re-reads the program through `run-delivery program-cut`
+it says to `hosted-hub.log` in the hub's folder, and the hub's watcher writes
+there what its passes find: a forge snapshot that failed, or members it couldn't
+link. The hub's watcher and its `program-cut` keep the forge credentials the
+binding's `state.forgeSnapshot` passes with `--token-env` and `--user-env`, even
+when `scrubEnv` lists them, so forge merges reach the hub; `program-cut` never
+holds the publishing credential. The watcher re-reads the program through `run-delivery program-cut`
 whenever `program.json` or a member's record moves, and confirms its cut every
 30 seconds while nothing does. Any run-delivery command run in the repository,
 `doctor` included, restarts a registered hub whose watcher died, unless the hub

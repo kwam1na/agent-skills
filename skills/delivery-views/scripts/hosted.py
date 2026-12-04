@@ -1086,15 +1086,40 @@ def program_members(directory):
     return names
 
 
+def forge_credentials(arguments,inputs):
+    """The names a hub's watcher keeps for its program's forge snapshot: those the binding's `state.forgeSnapshot` argv
+    passes with `--token-env` and `--user-env`; none outside program mode, where nothing takes the program's snapshot."""
+    if not getattr(arguments,'program_plan',None):return set()
+    spec=((inputs.binding or {}).get('state') or {}).get('forgeSnapshot') if isinstance(inputs.binding,dict) else None
+    argv=spec.get('argv') if isinstance(spec,dict) else None
+    if not isinstance(argv,list):return set()
+    names=set()
+    for index,part in enumerate(argv):
+        if not isinstance(part,str):continue
+        for flag in ('--token-env','--user-env'):
+            if part==flag and index+1<len(argv) and isinstance(argv[index+1],str):names.add(argv[index+1])
+            elif part.startswith(flag+'='):names.add(part[len(flag)+1:])
+    return names
+
+
+def watcher_environment(arguments,inputs):
+    """A watcher's environment: without the configured scrubbed names, but with the publishing credential, and, for a
+    hub, the forge credentials its program's snapshot reads."""
+    kept={inputs.config['hosted']['tokenEnv']}|forge_credentials(arguments,inputs)
+    return {k:v for k,v in os.environ.items() if k not in inputs.config['scrubEnv'] or k in kept}
+
+
 def program_collect(arguments,inputs):
     """A hub's cut, from this release's run-delivery `program-cut` on its program plan: the program as its members
-    are now. Run without the publishing credential, as every collect is."""
+    are now. Run without the publishing credential, as every collect is, but with the forge credentials the program's
+    forge snapshot reads, so forge merges reach the hub."""
     if CANCELLED.is_set():raise PublishError('source_missing')
     script=generation(arguments)/'skills/run-delivery/scripts/run_delivery.py'
     argv=[sys.executable,'-B',str(script),'program-cut','--plan',arguments.program_plan]
-    scrub=set(inputs.config['scrubEnv'])|{inputs.config['hosted']['tokenEnv']}
+    scrub=(set(inputs.config['scrubEnv'])-forge_credentials(arguments,inputs))|{inputs.config['hosted']['tokenEnv']}
     # A pass may fetch (up to 120 s) and take the forge snapshot (its own timeout) before it projects.
-    try:answer=views.run_json(argv,timeout=PROGRAM_CAPTURE_SECONDS,scrub=list(scrub),cwd=inputs.root,limit=public.MAX_BYTES,process_registry=CHILDREN,cancelled=CANCELLED)
+    # Its warnings go to the watcher's stderr, the hub's log.
+    try:answer=views.run_json(argv,timeout=PROGRAM_CAPTURE_SECONDS,scrub=list(scrub),cwd=inputs.root,limit=public.MAX_BYTES,process_registry=CHILDREN,cancelled=CANCELLED,stderr=None)
     except views.RunUnavailable:raise PublishError('source_unavailable',transient=True) from None
     return answer
 
@@ -1299,9 +1324,11 @@ def start(arguments,inputs):
         if getattr(arguments,'program_plan',None):command.extend(['--program-plan',arguments.program_plan])
         for name in ('hub_folder','hub_root','hub_command'):
             if getattr(arguments,name,None):command.extend(['--'+name.replace('_','-'),getattr(arguments,name)])
-        environment={k:v for k,v in os.environ.items() if k not in inputs.config['scrubEnv'] or k==inputs.config['hosted']['tokenEnv']}
-        child=subprocess.Popen(command,cwd=inputs.root,env=environment,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL,start_new_session=True)
+        environment=watcher_environment(arguments,inputs)
+        # A hub's watcher says what its passes found (a forge snapshot that failed, members not linked) in the hub's log.
+        with (open(directory/HUB_LOG,'ab') if getattr(arguments,'program_plan',None) else contextlib.nullcontext(subprocess.DEVNULL)) as said:
+            child=subprocess.Popen(command,cwd=inputs.root,env=environment,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
+                                   stderr=said,start_new_session=True)
         deadline=time.monotonic()+3
         while time.monotonic()<deadline:
             if child.poll() is not None:raise PublishError('owner_start_failed')

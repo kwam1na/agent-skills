@@ -824,6 +824,33 @@ class ProgramHubWatcherTests(unittest.TestCase):
         self.assertTrue(all(token for argv,token in said if 'program-links' in argv))
         hosted.stop(self.hub)
         self.wait_for(lambda:not flow.hub_alive(release,self.hub))
+    def test_a_hub_keeps_the_forge_credentials_its_program_snapshot_reads_and_logs_what_the_cut_warns(self):
+        """With `scrubEnv` listing the forge token, as this repository's own config does, the hub's watcher and its
+        `program-cut` still hold the names the binding's forge snapshot passes with --token-env and --user-env, so
+        forge merges reach the hub; the publishing credential and every other scrubbed name stay out of the cut.
+        What the cut warns on stderr reaches hosted-hub.log."""
+        views=copy.deepcopy(CFG);views['scrubEnv']=['FIXTURE_FORGE_TOKEN','FIXTURE_FORGE_USER','FIXTURE_OTHER_SECRET']
+        (self.root/'views.json').write_text(json.dumps(views))
+        (self.root/'hub-binding.json').write_text(json.dumps({'state':{'directory':'program/admin','forgeSnapshot':{'argv':[
+            'python3','-B','snapshot.py','--kind','github','--token-env','FIXTURE_FORGE_TOKEN','--user-env=FIXTURE_FORGE_USER']}}}))
+        self.environment.update(FIXTURE_FORGE_TOKEN='FORGE_CANARY_'+'f'*30,FIXTURE_FORGE_USER='FORGE_USER_CANARY_'+'u'*30,
+                                FIXTURE_OTHER_SECRET='OTHER_CANARY_'+'o'*30)
+        with (self.root/'sitecustomize.py').open('a') as out:
+            out.write(f'with open({str(self.root/"forge-environment.jsonl")!r},"a") as out:out.write(json.dumps([sys.argv,'
+                      '[name in os.environ for name in ("FIXTURE_PUBLISH_TOKEN","FIXTURE_FORGE_TOKEN","FIXTURE_FORGE_USER","FIXTURE_OTHER_SECRET")]])+"\\n")\n')
+        stub=self.gen/'skills/run-delivery/scripts/run_delivery.py'
+        stub.write_text(stub.read_text().replace('sys.stdout.write(pathlib.Path("cut.json")',
+            'sys.stderr.write("program-cut: the program\'s forge snapshot failed (1): bad credentials\\n")\n'
+            'sys.stdout.write(pathlib.Path("cut.json")'))
+        self.start()
+        self.wait_for(lambda:self.snapshots())
+        rows=[json.loads(line) for line in (self.root/'forge-environment.jsonl').read_text().splitlines()]
+        cut=[present for argv,present in rows if 'program-cut' in argv]
+        self.assertTrue(cut)
+        self.assertTrue(all(present==[False,True,True,False] for present in cut),cut)
+        self.assertTrue(all(present==[True,True,True,False] for argv,present in rows if 'watch' in argv))
+        self.wait_for(lambda:b'forge snapshot failed (1): bad credentials' in
+                      ((self.hub/hosted.HUB_LOG).read_bytes() if (self.hub/hosted.HUB_LOG).exists() else b''))
     def test_a_live_hub_whose_passes_change_nothing_confirms_each_time(self):
         self.start()
         # The watcher schedules its next confirmation once it has recorded the publish: the clock moves only after

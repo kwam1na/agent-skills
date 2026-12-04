@@ -419,16 +419,18 @@ def _stop(process: subprocess.Popen, *, group: bool = True) -> None:
 
 def run_json(argv: list[str], *, timeout: float, scrub: list[str] = (), cwd: Path | None = None,
              limit: int = OUTPUT_LIMIT_BYTES, process_registry: set | None = None,
-             new_session: bool = True, cancelled: threading.Event | None = None) -> object:
+             new_session: bool = True, cancelled: threading.Event | None = None,
+             stderr: int | None = subprocess.DEVNULL) -> object:
     """Run a command in its own process group with stdin closed and the scrubbed variables
     removed, and return its stdout as JSON; RunUnavailable for a timeout, oversize output,
-    a non-zero exit or output that is not JSON."""
+    a non-zero exit or output that is not JSON. Its stderr is discarded unless `stderr` says
+    otherwise (None: this process's own)."""
     if timeout <= 0 or cancelled is not None and cancelled.is_set():
         raise RunUnavailable("no time left")
     removed = set(scrub)
     environment = {name: value for name, value in os.environ.items() if name not in removed}
     try:
-        process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=stderr,
                                    env=environment, cwd=cwd, **(_process_group() if new_session else {}))
     except OSError as error:
         raise RunUnavailable(f"could not start: {error.strerror or error}") from None

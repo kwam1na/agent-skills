@@ -7774,7 +7774,9 @@ def hub_cut(c, plan: str) -> dict:
     if settings is None:
         raise Stop("program-cut: this repository publishes no hosted view")
     member = settings[1]
-    doc, _target, _wrote, _warning = program_refresh(c, plan, forge_after=HUB_FORGE_SECONDS)
+    doc, _target, _wrote, warning = program_refresh(c, plan, forge_after=HUB_FORGE_SECONDS)
+    if warning:  # the hub's watcher keeps stderr in hosted-hub.log; stdout is the cut
+        print(f"program-cut: {warning}", file=sys.stderr, flush=True)
     plan_validator(c)  # puts the release's delivery-views scripts first on the path
     import render  # noqa: E402  (the installed release's own hub reader)
     import public_projection  # noqa: E402
