@@ -253,6 +253,8 @@ def hosted_call(c,operation,folder,key,*,archive=True,resume=False,timeout=5,pro
     if resume:command.append('--resume')
     # A program's hub publishes its program plan's cut, which its watcher asks this release's run-delivery for.
     if program is not None:command.extend(['--program-plan',str(c.root/program)])
+    # A member's watcher publishes its program's hub on each pass, so the hub follows it with no other command.
+    elif archive and operation in ('start','retry'):command.extend(member_hub_arguments(c))
     done=run(command,cwd=c.root,check=False,timeout=timeout,env=environment,_publishing=True)
     try:answer=json.loads(done.stdout)
     except ValueError:return {'state':'failed','code':'publisher_unavailable'}
@@ -7737,6 +7739,9 @@ HUB_FORGE_SECONDS = 300
 # The member commands after which its program's hub is published; plan-view publishes from its own command.
 # Where a hub publish started in the background writes what it says, in the hub's folder.
 HUB_LOG = "hosted-hub.log"
+# An archived member's one republish with its hub's link: the record of it, and the lock two publishers take.
+HUB_REPUBLISH = "hosted-program-republish.json"
+HUB_REPUBLISH_LOCK = "hosted-program-republish.lock"
 HUB_TRIGGER_COMMANDS = ("lead-init", "lead-close")
 HUB_REGISTRY = "programs"
 
@@ -7786,6 +7791,126 @@ def program_cut_command(args) -> None:
     c, plan = program_config(args.plan)
     CFG = c
     sys.stdout.write(json.dumps(hub_cut(c, plan), separators=(",", ":")) + "\n")
+
+
+def hub_link(c, plan: str, module, member: dict) -> dict | None:
+    """The link a member's record takes up to its hub: the hub's name and hosted page, with the receipt the viewer gave
+    the hub's last accepted cut. None until the viewer has accepted a hub cut from this publisher."""
+    folder = hub_folder(c, plan)
+    identity = load_json_quietly(folder / module.IDENTITY) or {}
+    doc = load_json_quietly(folder / module.PROGRAM_DOCUMENT) or {}
+    name = (doc.get("program") or {}).get("name") if isinstance(doc.get("program"), dict) else None
+    if (identity.get("origin") != member["origin"] or identity.get("repositoryId") != member["repositoryId"]
+            or not isinstance(identity.get("publicId"), str) or not re.fullmatch(r"[a-f0-9]{64}", identity["publicId"])
+            or not isinstance(identity.get("receipt"), dict) or not isinstance(name, str) or not 0 < len(name) <= 200):
+        return None
+    return {"spec": "hosted-program-link/1", "origin": member["origin"], "repositoryId": member["repositoryId"],
+            "name": name, "href": member["origin"].rstrip("/") + "/p/" + identity["publicId"],
+            "receipt": identity["receipt"]}
+
+
+def link_carried(module, record: Path, intent: dict, link: dict) -> bool:
+    """Whether the archived member's terminal cut already carries the hub's link as its `view.program`."""
+    if not intent.get("digest"):
+        return False
+    body = load_json_quietly(record / (module.TERMINAL_BODY_PREFIX + intent["digest"] + ".json")) or {}
+    view = body.get("view") if isinstance(body.get("view"), dict) else {}
+    return (view.get("program") or {}).get("href") == link["href"] if isinstance(view.get("program"), dict) else False
+
+
+def republish_archived(c, record: Path, link: dict, module) -> str | None:
+    """An archived member's one republish with its hub's link, resumed from its archive as `hosted-retry --archive
+    --resume` does, under the archive's own republish lock, so two publishers never resume it at once. Recorded in
+    the archive only once the viewer accepted the cut that carries the link; one that failed is started again on
+    the hub's next pass. A member whose terminal cut already carries the link, as one closed after the hub was
+    published does, is recorded with no further cut."""
+    marker = record / HUB_REPUBLISH
+
+    def recorded() -> bool:
+        return (load_json_quietly(marker) or {}).get("href") == link["href"]
+
+    if recorded():
+        return None
+    with module.lock(record / HUB_REPUBLISH_LOCK, timeout=30):
+        if recorded():
+            return None
+        owner = module.read_json(record / module.OWNER, optional=True)
+        if module.locked(record / module.LOCK) and module.process_matches(owner):
+            return None  # its republish is in flight: the hub's next pass records it
+        intent = module.read_terminal(record, record)
+        if intent is None:
+            document = module.record_document(record)
+            entry = module.finished_entry(document)
+            if entry is None:
+                return None
+            intent = module.request_terminal(record, record, record, entry, document, timeout=5)
+        if (intent["state"] == "published" and link_carried(module, record, intent, link)
+                and module.archive_status(record).get("state") == "final-published"):
+            module.atomic(marker, {"spec": "hosted-program-republish/1", "href": link["href"],
+                                   "digest": intent["digest"], "at": now()})
+            return f"hosted hub: {record.name} links to its hub"
+        if not link_carried(module, record, intent, link):
+            # A fresh capture, which reads the hub's link beside the record: the cut adds only `view.program`.
+            intent.update(digest=None, sourceFingerprint=None, state="capture-pending")
+            module.atomic(record / module.TERMINAL, intent)
+        identity = module.read_json(record / module.IDENTITY)
+        from types import SimpleNamespace
+        proxy = SimpleNamespace(root=c.root, state=record, release=c.release, shelf=c.shelf,
+                                delivery=identity["deliveryKey"], flow_raw={"cleanup": {"archive": str(record)}},
+                                main=c.main)
+        answer = hosted_call(proxy, "retry", record, identity["deliveryKey"], resume=True, timeout=10)
+        return f"hosted hub: republishing {record.name} with its hub link ({answer.get('state')})"
+
+
+def program_links(c, plan: str) -> list[str]:
+    """After the viewer accepts a hub cut: leave the hub's link beside each member record whose hosted identity this
+    publisher holds, so the member's next cut links up to the hub, and republish each such archived member once.
+    Members whose identity it doesn't hold get no link and no resume."""
+    settings = hosted_settings(c)
+    if settings is None:
+        return []
+    member = settings[1]
+    module = hosted_module(c.release)
+    link = hub_link(c, plan, module, member)
+    if link is None:
+        return []
+    doc = load_json_quietly(hub_folder(c, plan) / module.PROGRAM_DOCUMENT) or {}
+    said = []
+    for line in doc.get("lines") or []:
+        found = line.get("found") if isinstance(line, dict) else None
+        if not isinstance(found, dict) or member_hosted_page(found, member) is None:
+            continue
+        record = Path(found["path"])
+        try:
+            if module.program_link(record, member) != {"name": link["name"], "href": link["href"]}:
+                module.atomic(record / module.PROGRAM_LINK, link)
+            if found.get("source") == "archive" and (outcome := republish_archived(c, record, link, module)):
+                said.append(outcome)
+        except (module.PublishError, OSError, ValueError, Stop) as error:
+            said.append(f"hosted hub: {record.name} not linked: {getattr(error, 'code', None) or type(error).__name__}")
+    return said
+
+
+def program_links_command(args) -> None:
+    """`program-links --plan PATH`, run by the hub's watcher after each cut the viewer accepts: link the members up."""
+    global CFG
+    c, plan = program_config(args.plan)
+    CFG = c
+    sys.stdout.write(json.dumps({"said": program_links(c, plan)}) + "\n")
+
+
+def member_hub_arguments(c) -> list[str]:
+    """What a member's hosted watcher needs to publish its program's hub on each pass: the hub's folder, where it
+    publishes from and the command that publishes it. Nothing when the delivery's plan belongs to no program."""
+    plan = getattr(c, "plan", None)
+    try:
+        program = program_plan_of(c, plan) if plan is not None else None
+    except (Stop, OSError, ValueError):
+        return []
+    if program is None:
+        return []
+    home, command = hub_home(c, program)
+    return ["--hub-folder", str(hub_folder(c, program)), "--hub-root", str(home), "--hub-command", json.dumps(command)]
 
 
 def hub_registry_path(c, folder: str) -> Path:
@@ -19820,6 +19945,9 @@ def main(argv: list[str] | None = None) -> None:
     p = command(sub, "program-cut", help=argparse.SUPPRESS)
     p.add_argument("--plan", required=True)
     p.set_defaults(fn=program_cut_command)
+    p = command(sub, "program-links", help=argparse.SUPPRESS)
+    p.add_argument("--plan", required=True)
+    p.set_defaults(fn=program_links_command)
     p = command(sub, "gate"); p.add_argument("key")
     p.add_argument("--skip-guards", action="store_true", help="don't run the binding's guards first; needs --why")
     p.add_argument("--now", action="store_true", help="run the guards and named gates at once, whatever the machine "
@@ -20254,7 +20382,7 @@ def main(argv: list[str] | None = None) -> None:
         if not (args.command=='view' and args.archive):quarantine_hosted_checkout()
         # Any command run in the repository brings back a hub whose watcher died; the hub's own commands are what it
         # runs, so they never do. lead-close does after it has decided whether its checkout stays, not before.
-        if args.command not in ("program-cut", "program-view", "lead-close"):
+        if args.command not in ("program-cut", "program-links", "program-view", "lead-close"):
             with contextlib.suppress(Exception):
                 if hubs_registered():
                     for said in restart_hubs(Config(repo(), need_delivery=False, pick=False)):

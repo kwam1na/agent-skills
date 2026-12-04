@@ -277,6 +277,43 @@ class PublisherTests(unittest.TestCase):
             self.assertEqual(hosted.main(['collect','--config','views.json','--binding','binding.json',
                                           '--state-dir',str(self.state),'--key','APP-1']),0)
         self.assertEqual(json.loads(printed.call_args.args[0]),{'refused':'snapshot.credential_field'})
+class MemberHubKickTests(unittest.TestCase):
+    """A member's watcher pass publishes its program's hub, the plan's fourth trigger: it starts the hub's publish in
+    the background when the hub's own watcher isn't running and the hub hasn't published its Complete cut, at most
+    once a minute, with the publishing credential and its output in the hub's log."""
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name).resolve();self.hub=self.root/'program'/'admin'
+        self.arguments=SimpleNamespace(hub_folder=str(self.hub),hub_root=str(self.root),hub_command=json.dumps(['publish','hub']))
+        self.inputs=SimpleNamespace(config={'scrubEnv':['SCRUBBED'],'hosted':CFG['hosted']})
+    def kick(self,last=None,**arguments):
+        started=[]
+        with mock.patch.object(hosted.subprocess,'Popen',side_effect=lambda argv,**kw:started.append((argv,kw))), \
+                mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN,'SCRUBBED':'x'}):
+            when=hosted.kick_hub(SimpleNamespace(**{**vars(self.arguments),**arguments}),self.inputs,last)
+        return when,started
+    def test_a_member_pass_starts_the_hubs_publish_when_its_watcher_is_down(self):
+        when,started=self.kick()
+        (argv,kw),=started
+        self.assertEqual((argv,kw['cwd'],kw['start_new_session']),(['publish','hub'],str(self.root),True))
+        self.assertEqual((kw['env']['FIXTURE_PUBLISH_TOKEN'],'SCRUBBED' in kw['env']),(TOKEN,False))
+        self.assertEqual((kw['stdout'].name,kw['stderr']),(str(self.hub/hosted.HUB_LOG),hosted.subprocess.STDOUT))
+        # Within the minute nothing more starts; after it, a pass starts it again.
+        self.assertEqual(self.kick(last=when)[1],[])
+        self.assertEqual(len(self.kick(last=when-hosted.HUB_KICK_SECONDS)[1]),1)
+    def test_a_running_hub_a_complete_hub_or_no_program_starts_nothing(self):
+        with mock.patch.object(hosted,'locked',return_value=True),mock.patch.object(hosted,'process_matches',return_value=True):
+            self.hub.mkdir(parents=True);hosted.atomic(self.hub/hosted.OWNER,{'pid':2,'started':'x','scriptDigest':'a','generation':'b'})
+            self.assertEqual(self.kick()[1],[])
+        (self.hub/hosted.OWNER).unlink()
+        hosted.atomic(self.hub/hosted.STATUS,{'spec':'hosted-delivery-status/1','state':'final-published'})
+        self.assertEqual(self.kick()[1],[])
+        (self.hub/hosted.STATUS).unlink()
+        for missing in ({'hub_folder':None},{'hub_command':None},{'hub_command':'not json'},{'hub_command':'[1]'}):
+            with self.subTest(**{k:str(v) for k,v in missing.items()}):
+                self.assertEqual(self.kick(**missing),(None,[]))
+
+
 class ConfigTests(unittest.TestCase):
     def test_explicit_origins_and_environment_names_fail_closed(self):
         self.assertIsNone(views_common.validate_config({'spec':'delivery-views-config/1'})['hosted'])
