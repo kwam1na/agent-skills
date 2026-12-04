@@ -1282,6 +1282,37 @@ bodies enter archives. Live pending status retains the public URL and preceding
 receipt; active archive polling tolerates bounded unavailability before strict
 post-exit identity/status checks.
 
+### The hosted program hub
+
+A program's hub is published to the same viewer as its deliveries, at
+`/p/<publicId>`, as `hosted-program-snapshot/1` under renderer
+`program-hub/1`, by the same publisher in its program kind: the key
+`program.<folder>`, its identity and status beside `program.json` in the
+program's folder. A viewer serves a program only at `/p/` and a delivery only
+at `/d/`. A viewer deployed before the program type refuses the renderer with
+`unsupported_renderer`, so redeploy the viewer before any publisher at this
+release sends a hub; the conformance row `program-hub` fails against such a
+viewer.
+
+The workflows publish it; the operator runs nothing for it. `program-view` on
+the program plan, `plan-view` on a member's plan, and `lead-init` and
+`lead-close` of a member start the hub's watcher, or adopt the running one, and
+register it beside the delivery registry in the repository's git common
+directory. The watcher re-reads the program through `run-delivery program-cut`
+whenever `program.json` or a member's record moves, and confirms its cut every
+30 seconds while nothing does. Any run-delivery command run in the repository,
+`doctor` included, restarts a registered hub whose watcher died, unless the hub
+published its Complete cut: that cut is its last, its watcher stops for good,
+and the hosted page reads it as retained, never stale. A hub that stops
+confirming reads as stale on the hosted page, with when it was last heard from.
+
+The cut holds the program's state, headline and lines, each line's stories, and
+where each member was found as its kind alone: no local path or local address.
+A line links its member's hosted delivery page only when this publisher holds
+that member's hosted identity, in its record or archive. Anyone with the hub's
+link can open the hosted page of every member it links to; `program-view` says
+so beside the link it prints.
+
 ### Reading sibling deliveries
 
 `hosted.py siblings` reads the sibling deliveries a record names, each from its

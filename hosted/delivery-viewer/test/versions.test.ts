@@ -25,6 +25,8 @@ describe("versions move together", () => {
     expect(suite.LEGACY_RENDERER_VERSION).toBe(core.LEGACY_RENDERER);
     expect(suite.SNAPSHOT_VERSION).toBe(schema("../../../skills/delivery-views/references/hosted-snapshot.schema.json"));
     expect(suite.LEGACY_SNAPSHOT_VERSION).toBe(schema("../compat/v2/hosted-snapshot.schema.json"));
+    expect(suite.PROGRAM_RENDERER_VERSION).toBe(core.PROGRAM_RENDERER);
+    expect(suite.PROGRAM_SNAPSHOT_VERSION).toBe(schema("../../../skills/delivery-views/references/hosted-program-snapshot.schema.json"));
     expect(row("API")).toBe(`\`${core.API_VERSION}\``);
     expect(row("Snapshot schema")).toBe(`\`${suite.SNAPSHOT_VERSION}\`, rendered by \`${core.RENDERER}\``);
     expect(row("Retained snapshot schema")).toBe(`\`${suite.LEGACY_SNAPSHOT_VERSION}\`, rendered by \`${core.LEGACY_RENDERER}\``);

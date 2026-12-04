@@ -49,7 +49,7 @@ class FakeAPI:
             answer=copy.deepcopy(self.session_value)
         elif operation=='snapshots':
             payload=json.loads(body);epoch=int(headers['X-Writer-Epoch']);seq=int(headers['X-Snapshot-Sequence'])
-            receipt={'protocolVersion':hosted.PROTOCOL,'rendererVersion':hosted.RENDERER,'epoch':epoch,'sequence':seq,
+            receipt={'protocolVersion':hosted.PROTOCOL,'rendererVersion':headers['X-Renderer-Version'],'epoch':epoch,'sequence':seq,
                 'digest':hashlib.sha256(body).hexdigest(),'sourceFingerprint':payload['sourceFingerprint'],
                 'publishedAt':1000+seq,'sourceConfirmedAt':1000+seq}
             self.session_value.update(sequence=seq,receipt=receipt)
@@ -76,6 +76,31 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(self.publisher.identity['publicId'],first['publicId'])
         encoded=''.join(p.read_text() for p in self.state.glob('*.json'))
         self.assertNotIn(TOKEN,encoded)
+    def test_a_program_publisher_sends_its_own_renderer_and_contract_and_refuses_the_other_kind(self):
+        program=json.loads((ROOT/'tests/fixtures/delivery-views/hosted/program/valid-releasing.json').read_text())
+        (self.root/'program').mkdir()
+        publisher=hosted.Publisher(self.root/'program',self.config['hosted'],'program.admin',FakeAPI(),kind='program')
+        publisher.step(lambda:copy.deepcopy(program))
+        sent=next(call for call in publisher.api.calls if call[1]=='snapshots')
+        self.assertEqual((sent[3]['X-Renderer-Version'],json.loads(sent[2])['schemaVersion']),
+                         ('program-hub/1','hosted-program-snapshot/1'))
+        self.assertEqual(publisher.identity['receipt']['rendererVersion'],'program-hub/1')
+        publisher.step(lambda:copy.deepcopy(program))
+        self.assertEqual(publisher.api.calls[-1][1],'confirm')
+        # Neither kind sends the other's cut: each is refused before anything leaves.
+        before=len(publisher.api.calls)
+        with self.assertRaises(hosted.PublishError) as refused:publisher.step(lambda:copy.deepcopy(VALID))
+        self.assertTrue(refused.exception.code.startswith('snapshot.'))
+        self.assertEqual([call[1] for call in publisher.api.calls[before:]],['status'])
+        with self.assertRaises(hosted.PublishError):self.publisher.step(lambda:copy.deepcopy(program))
+        self.assertFalse(any(call[1]=='snapshots' for call in self.api.calls))
+        # A program's identity read back as a delivery's is refused: its receipt names the program renderer.
+        with self.assertRaises(hosted.PublishError) as mixed:hosted.Publisher(self.root/'program',self.config['hosted'],'program.admin',FakeAPI(),kind='delivery')
+        # Named by its key, a hub's publisher is the program kind without being told.
+        self.assertEqual(hosted.Publisher(self.root/'program',self.config['hosted'],'program.admin',FakeAPI()).renderer,'program-hub/1')
+        self.assertEqual(mixed.exception.code,'identity_corrupt')
+        with self.assertRaises(hosted.PublishError) as kind:hosted.Publisher(self.root/'other',self.config['hosted'],'program.admin',FakeAPI(),kind='hub')
+        self.assertEqual(kind.exception.code,'kind_invalid')
     def test_lost_ack_restart_reconciles_without_duplicate_or_false_freshness(self):
         self.publisher.step(lambda:copy.deepcopy(VALID))
         changed=copy.deepcopy(VALID);changed['sourceFingerprint']='b'*64
@@ -294,6 +319,9 @@ class ReceiverTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.state=Path(self.temp.name);self.api=FakeAPI();self.mode='normal';self.observed=[]
+        # A viewer with the program type takes a hub's cuts too; one without refuses its renderer, as a viewer
+        # deployed before the type does. `renderers` records each commit's and confirmation's.
+        self.programs=False;self.renderers=[]
         fixture=self
         class Handler(BaseHTTPRequestHandler):
             def log_message(self,*args):pass
@@ -307,7 +335,8 @@ class ReceiverTests(unittest.TestCase):
                 if fixture.mode=='oversize':answer={'padding':'x'*(hosted.MAX_RESPONSE+1)}
                 else:
                     if operation in ('snapshots','confirm'):
-                        if self.headers.get('X-Renderer-Version')!='delivery-line-map/3':
+                        fixture.renderers.append(self.headers.get('X-Renderer-Version'))
+                        if self.headers.get('X-Renderer-Version') not in ('delivery-line-map/3',*(('program-hub/1',) if fixture.programs else ())):
                             self.send_response(422);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(b'{"error":"unsupported_renderer"}');return
                         if operation=='snapshots' and self.headers.get('X-Snapshot-Digest')!=hashlib.sha256(body).hexdigest():
                             self.send_error(422);return
@@ -317,9 +346,9 @@ class ReceiverTests(unittest.TestCase):
                         self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(json.dumps({'error':error.code}).encode());return
                     if isinstance(answer,dict) and 'protocolVersion' in answer:
                         answer['protocolVersion']='hosted-delivery-api/1'
-                        if 'rendererVersion' in answer:answer['rendererVersion']='delivery-line-map/3'
+                        if 'rendererVersion' in answer:answer['rendererVersion']=self.headers.get('X-Renderer-Version') or 'delivery-line-map/3'
                         if answer.get('receipt'):
-                            answer['receipt']['protocolVersion']='hosted-delivery-api/1';answer['receipt']['rendererVersion']='delivery-line-map/3'
+                            answer['receipt']['protocolVersion']='hosted-delivery-api/1'
                 if fixture.mode=='lost' and operation=='snapshots':
                     fixture.mode='normal';self.connection.shutdown(socket.SHUT_RDWR);self.connection.close();return
                 self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(json.dumps(answer).encode())

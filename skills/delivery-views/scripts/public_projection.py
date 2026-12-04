@@ -33,6 +33,9 @@ CREDENTIAL_KEY = re.compile(r'^(?:password|token|secret|api[_-]?key|credential|a
 # A file link's key: the commit and the reference as the note wrote it. The schema holds the rule, so the receiver keeps
 # it too: a path that starts at the root or climbs out of the tree with a `.` or `..` segment never names a file in it.
 FILE_KEY = re.compile(SCHEMA['properties']['links']['properties']['files']['propertyNames']['pattern'])
+# A program hub's cut, for the hosted viewer's /p/ page: its own closed contract.
+PROGRAM_SCHEMA_PATH = Path(__file__).resolve().parents[1] / 'references/hosted-program-snapshot.schema.json'
+PROGRAM_SCHEMA = json.loads(PROGRAM_SCHEMA_PATH.read_text(encoding='utf-8'))
 
 
 class ProjectionError(ValueError):
@@ -172,6 +175,47 @@ def validate(value: object, *, secret_values=()) -> None:
             raise ProjectionError('snapshot.unsafe_link')
     except (RecursionError, KeyError, TypeError) as error:
         raise ProjectionError('snapshot.structure') from error
+
+
+def validate_program(value: object, *, secret_values=()) -> None:
+    """Validate a program hub's cut before sending, as `validate` does a delivery's: its bound, its closed contract,
+    the configured secrets, and every member link a hosted delivery page over https."""
+    secret_values = tuple(secret_values)
+    if len(encode(value)) > MAX_BYTES:
+        raise ProjectionError('snapshot.byte_bound')
+    try:
+        _check(value, PROGRAM_SCHEMA)
+        if secret_values and any(secret and secret in text for text in _strings(value) for secret in secret_values):
+            raise ProjectionError('snapshot.configured_secret')
+        if not all(line['href'] is None or _url(line['href']) for line in value['lines']):
+            raise ProjectionError('snapshot.unsafe_link')
+    except (RecursionError, KeyError, TypeError) as error:
+        raise ProjectionError('snapshot.structure') from error
+
+
+def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint: str, secret_values=()) -> dict:
+    """A program hub's public cut from its document as the hub reads it (`render.refreshed_program`), what each line
+    draws (`render.program_lines`), and `hosted`, {member key: its hosted delivery page}, holding only the members
+    whose hosted identity this publisher holds. Where each member was found stays as its kind alone, and no local
+    address reaches the cut: a line opens a member's hosted page or nothing."""
+    lines = []
+    for line in doc['lines']:
+        stories = (drawn.get(str(line['row'])) or {}).get('stories') or []
+        lines.append({'row': line['row'], 'key': line['key'], 'title': line['title'], 'scope': line['scope'],
+                      'dependsOn': list(line['dependsOn']), 'cutFrom': line['cutFrom'], 'member': line['member'],
+                      'source': line['found']['source'], 'state': line['state'], 'flags': list(line['flags']),
+                      'stops': line['stops'], 'release': line['release'], 'from': line['from'], 'dashed': line['dashed'],
+                      'stories': [{name: story[name] for name in ('subject', 'title', 'lane', 'landed', 'landedAt')}
+                                  for story in stories],
+                      'href': hosted.get(line['key']) if line['key'] else None})
+    program = doc['program']
+    value = copy.deepcopy({'schemaVersion': PROGRAM_SCHEMA['properties']['schemaVersion']['const'],
+                           'sourceFingerprint': source_fingerprint,
+                           'program': {name: program[name] for name in ('name', 'folder', 'default', 'state', 'headline', 'note')}
+                           | {'updated': doc['updated']},
+                           'lines': lines, 'warnings': list(doc['warnings'])})
+    validate_program(value, secret_values=secret_values)
+    return value
 
 
 def _without_capabilities(value: dict) -> None:

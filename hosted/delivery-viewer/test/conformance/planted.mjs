@@ -12,6 +12,16 @@ export const SOURCE = fileURLToPath(new URL("../../src/", import.meta.url));
 
 export const PLANTED = Object.freeze([
   {
+    name: "no-program-type",
+    rule: "a viewer deployed before the program type refuses the program renderer, so it fails the program row",
+    patches: [{
+      file: "protocol.ts",
+      find: "  if (value === RENDERER || value === LEGACY_RENDERER || value === PROGRAM_RENDERER) return value;",
+      replace: "  if (value === RENDERER || value === LEGACY_RENDERER) return value;",
+    }],
+    fails: ["program-hub"],
+  },
+  {
     name: "errors-without-no-store",
     rule: "every response, errors included, carries Cache-Control: no-store",
     patches: [{
@@ -93,7 +103,7 @@ export const PLANTED = Object.freeze([
     rule: "routing and identity never read Host",
     patches: [
       { file: "core/service.ts", find: "deliveries(publicId)", replace: "deliveries(url.host + '/' + publicId)", count: 5 },
-      { file: "core/service.ts", find: "deliveries(page[1])", replace: "deliveries(url.host + '/' + page[1])" },
+      { file: "core/service.ts", find: "deliveries(page[2])", replace: "deliveries(url.host + '/' + page[2])" },
     ],
     fails: ["host-headers-ignored"],
   },

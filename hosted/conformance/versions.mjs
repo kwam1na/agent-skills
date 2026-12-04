@@ -5,6 +5,9 @@ export const SNAPSHOT_VERSION = "hosted-delivery-snapshot/3";
 export const RENDERER_VERSION = "delivery-line-map/3";
 export const LEGACY_SNAPSHOT_VERSION = "hosted-delivery-snapshot/2";
 export const LEGACY_RENDERER_VERSION = "delivery-line-map/2";
+// A program hub's cut and the renderer its /p/ page names: a viewer without the program type refuses it.
+export const PROGRAM_SNAPSHOT_VERSION = "hosted-program-snapshot/1";
+export const PROGRAM_RENDERER_VERSION = "program-hub/1";
 export const LEASE_MS = 180_000;
 export const STALE_MS = 120_000;
 export const MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024;
