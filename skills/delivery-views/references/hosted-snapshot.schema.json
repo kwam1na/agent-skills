@@ -130,7 +130,7 @@
             "name",
             "href"
           ],
-          "description": "The program hub this delivery belongs to, on the same hosted viewer: present only once the hub's own cut was accepted there.",
+          "description": "The program hub this delivery belongs to, on the same hosted viewer: present only once the hub's own cut was accepted there. Optionally, its neighbours in the program's table and every member, for the page's crumb and Go to.",
           "properties": {
             "name": {
               "type": "string",
@@ -141,6 +141,111 @@
               "type": "string",
               "maxLength": 2048,
               "pattern": "^https://[^/?#@:]+(?::[0-9]{1,5})?/p/[a-f0-9]{64}$"
+            },
+            "previous": {
+              "description": "The member before or after this one in the program's table: its hosted page only where the hub's publisher holds that member's identity, else its name alone.",
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "href"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "href": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string",
+                          "maxLength": 2048,
+                          "pattern": "^https://[^/?#@:]+(?::[0-9]{1,5})?/d/[a-f0-9]{64}$"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            "next": {
+              "description": "The member before or after this one in the program's table: its hosted page only where the hub's publisher holds that member's identity, else its name alone.",
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "href"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "href": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string",
+                          "maxLength": 2048,
+                          "pattern": "^https://[^/?#@:]+(?::[0-9]{1,5})?/d/[a-f0-9]{64}$"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            "members": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "href",
+                  "current"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "href": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 2048,
+                        "pattern": "^https://[^/?#@:]+(?::[0-9]{1,5})?/d/[a-f0-9]{64}$"
+                      }
+                    ]
+                  },
+                  "current": {
+                    "type": "boolean"
+                  }
+                }
+              }
             }
           }
         }

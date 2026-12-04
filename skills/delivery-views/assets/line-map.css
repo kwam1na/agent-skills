@@ -1169,8 +1169,12 @@ body.paged .chapter > .inner { margin-bottom: 96px; }
 body.paged .chapter[hidden] { display: none; }
 body.paged .rail { display: none; }
 
-/* The top-left corner: which delivery this is, mirroring the controls in the right one, and the way back to Now. */
-.page-where { position: fixed; top: 14px; left: max(14px, env(safe-area-inset-left, 0px)); z-index: 20; display: flex; align-items: center; gap: 10px;
+/* The top-left corner: the program this delivery belongs to, then which delivery this is, mirroring the controls in the
+   right one, and the way back to Now. */
+.page-left { position: fixed; top: 14px; left: max(14px, env(safe-area-inset-left, 0px)); z-index: 20; display: flex; align-items: center; gap: 8px;
+  max-width: calc(100vw - 28px); pointer-events: none; }
+.page-left > * { pointer-events: auto; }
+.page-where { position: relative; flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px;
   max-width: min(44vw, 560px); height: 32px; box-sizing: border-box; padding: 0 12px 0 10px; border-radius: 10px; background: var(--lift);
   box-shadow: 0 2px 6px rgba(20, 23, 25, .06), 0 12px 28px -12px rgba(20, 23, 25, .2), 0 0 0 1px color-mix(in oklab, var(--edge) 18%, transparent);
   color: var(--ink); text-decoration: none; transition: box-shadow .2s var(--ease); }
@@ -1187,6 +1191,22 @@ body.paged .rail { display: none; }
 .page-where-note:empty { display: none; }
 @media (max-width: 1100px) { .page-where-note { display: none; } }
 .page-where[hidden] { display: none; }
+/* The crumb: the program's name, opening its hub, between steps to its neighbours in the program's table. A step with no
+   page to open names its member and stays quiet. */
+.crumb { flex: none; display: flex; align-items: center; height: 32px; box-sizing: border-box; padding: 3px; gap: 2px; border-radius: 10px; background: var(--lift);
+  box-shadow: 0 2px 6px rgba(20, 23, 25, .06), 0 12px 28px -12px rgba(20, 23, 25, .2), 0 0 0 1px color-mix(in oklab, var(--edge) 18%, transparent);
+  max-width: min(44vw, 520px); font-size: 12.5px; }
+.crumb a, .crumb span.crumb-program, .crumb .crumb-step { height: 26px; display: flex; align-items: center; gap: 5px; padding: 0 8px; border-radius: 7px;
+  color: var(--faint); text-decoration: none; white-space: nowrap; min-width: 0; }
+.crumb a:hover { color: var(--ink); background: var(--well); }
+.crumb a:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.crumb .crumb-program { color: var(--ink); font-weight: 500; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.crumb .crumb-program::before { content: ""; flex: none; width: 7px; height: 7px; margin-right: 2px; border-radius: 50%; border: 1.5px solid currentColor; box-sizing: border-box; }
+.crumb .crumb-name { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
+.crumb .crumb-arrow { flex: none; font-size: 14px; line-height: 1; }
+.crumb .crumb-step.is-unlinked { opacity: .55; cursor: default; }
+@media (max-width: 1100px) { .crumb .crumb-name { display: none; } }
+@media (max-width: 720px) { .crumb { max-width: calc(100vw - 180px); } }
 
 /* The corner's chapter tab, beside the theme switch. */
 .chapter-tab { position: relative; display: flex; align-items: center; border-right: 1px solid var(--hair); padding-right: 3px; margin-right: 1px; }

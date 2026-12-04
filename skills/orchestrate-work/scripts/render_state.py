@@ -2142,6 +2142,8 @@ class LiveView:
         # The git common directory whose entries name the plan previews the runs page lists; None lists none.
         self.common = common
         self.previews_seen: list | None = None
+        # What a program member's crumb was last drawn from (`program_key`).
+        self.program_seen: object = None
         # Whether the views were last drawn with no record, so a record that goes is drawn once as absent.
         self.absent_drawn = False
         self.refreshed = False
@@ -2241,6 +2243,26 @@ class LiveView:
         """Whether the state directory holds no record at all, as against one caught half-written."""
         return not (self.directory / STATE_FILE).exists()
 
+    def program_key(self) -> object:
+        """What a program member's crumb is drawn from, as sizes and times, never opened: the hubs program-view keeps
+        beside the repository's main checkout, and the live servers' entries, which name its neighbours' addresses.
+        None without a git common directory."""
+        if self.common is None:
+            return None
+        keys = []
+        folder = _entries_folder(self.common)
+        try:
+            paths = sorted(self.common.parent.glob("*/program/*/program.json")) + sorted(folder.glob("*.json"))
+        except OSError:
+            return None
+        for path in paths:
+            try:
+                stat = path.stat()
+                keys.append((str(path), stat.st_size, stat.st_mtime_ns))
+            except OSError:
+                keys.append((str(path), None))
+        return tuple(keys)
+
     def refresh(self) -> bool | None:
         """Re-render the views when the record or the run store moved, then push: the record to open pages, or
         that the runs moved. None when a record is there but could not be read."""
@@ -2257,13 +2279,21 @@ class LiveView:
         store_moved = self.refreshed and store != self.store_seen
         previews = self.previews()
         previews_moved = self.refreshed and previews != self.previews_seen
-        if self.refreshed and not record_moved and not store_moved and not previews_moved and plan == self.plan_seen:
+        program = self.program_key()
+        if (self.refreshed and not record_moved and not store_moved and not previews_moved and plan == self.plan_seen
+                and program == self.program_seen):
             return False
         self.refreshed, self.plan_seen, self.store_seen, self.absent_drawn = True, plan, store, absent
-        self.previews_seen = previews
+        self.previews_seen, self.program_seen = previews, program
         # Views first, then the pushes: a page told of a change finds the views that show it.
         env = ({RUNS_FLAG: "watched" if self.runs_watched(store) else "unwatched"}
                if self.live_runs is not None else None)
+        if self.common is not None and not absent:
+            # The live servers up now, as the hub's route names them, so a program member's crumb links its neighbours'
+            # live views. Empty, rather than unset, while there is none.
+            servers = [{"stateDirectory": entry["stateDirectory"], "live": _address(entry["host"], entry["port"])}
+                       for entry in verified_entries(self.common) if isinstance(entry.get("stateDirectory"), str)]
+            env = {**(env or {}), LIVE_SERVERS_FLAG: json.dumps(servers, ensure_ascii=True, sort_keys=True) if servers else ""}
         # Empty, rather than unset, while there is none, so nothing the server inherited stands in for the list.
         env_for = ({self.live_runs["renderer"]: {PREVIEWS_FLAG: json.dumps(previews, ensure_ascii=True,
                                                                            sort_keys=True) if previews else ""}}
@@ -2617,6 +2647,8 @@ def _live_hosts(host: str, port: int) -> Callable[[str], bool]:
 LIVE_ENTRIES = "delivery-live"
 # What a live server's /health says it is, so a check can tell it from any other listener.
 LIVE_SERVER = "render_state.py live"
+# The live servers up in this repository, as delivery-views' render.py reads them: [{stateDirectory, live}] in JSON.
+LIVE_SERVERS_FLAG = "DELIVERY_LIVE_SERVERS"
 HEALTH_TIMEOUT_SECONDS = 2.0
 STOP_WAIT_SECONDS = 10.0
 

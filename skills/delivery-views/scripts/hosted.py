@@ -46,6 +46,8 @@ PROGRAM_DOCUMENT = 'program.json'
 PROGRAM_CAPTURE_SECONDS = 300
 # The program hub a member's record links up to, left beside the record by the hub's own publisher.
 PROGRAM_LINK = 'hosted-program.json'
+# What a link may carry beside the hub: the member's neighbours in the program's table, and every member.
+PROGRAM_STEPS = frozenset({'previous','next','members'})
 # A member's watcher publishes its program's hub when the hub's own watcher isn't running, at most this often.
 HUB_KICK_SECONDS = 60
 HUB_LOG = 'hosted-hub.log'
@@ -668,14 +670,25 @@ def program_link(directory,config):
     a viewer that took the hub takes the link, so no member cut carries one an older viewer would refuse."""
     try:value=read_json(directory/PROGRAM_LINK,optional=True)
     except PublishError:return None
-    if (not isinstance(value,dict) or set(value)!={'spec','origin','repositoryId','name','href','receipt'}
+    required={'spec','origin','repositoryId','name','href','receipt'}
+    if (not isinstance(value,dict) or not required<=set(value)<=required|PROGRAM_STEPS
         or value['spec']!='hosted-program-link/1' or value['origin']!=config['origin']
         or value['repositoryId']!=config['repositoryId'] or not isinstance(value['name'],str)
         or not 0<len(value['name'])<=200 or not isinstance(value['href'],str)
         or not re.fullmatch(re.escape(config['origin'].rstrip('/'))+r'/p/[a-f0-9]{64}',value['href'])):return None
     try:receipt(value['receipt'],PROGRAM_RENDERER)
     except PublishError:return None
-    return {'name':value['name'],'href':value['href']}
+    page=re.escape(config['origin'].rstrip('/'))+r'/d/[a-f0-9]{64}'
+    def member(step,*,listed=False):
+        fields={'name','href','current'} if listed else {'name','href'}
+        return (isinstance(step,dict) and set(step)==fields and isinstance(step['name'],str) and 0<len(step['name'])<=200
+                and (step['href'] is None or isinstance(step['href'],str) and re.fullmatch(page,step['href']) is not None)
+                and (not listed or type(step['current']) is bool))
+    if any(name in value and value[name] is not None and not member(value[name]) for name in ('previous','next')):return None
+    if 'members' in value and not (isinstance(value['members'],list) and len(value['members'])<=200
+                                   and all(member(step,listed=True) for step in value['members'])):return None
+    # Its neighbours and members, for the page's crumb and Go to, when the hub's publisher wrote them.
+    return {'name':value['name'],'href':value['href'],**{name:value[name] for name in sorted(PROGRAM_STEPS) if name in value}}
 
 
 def load_inputs(arguments):

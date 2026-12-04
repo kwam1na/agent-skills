@@ -80,6 +80,26 @@
       "file": "invalid-program-link.json",
       "valid": false,
       "layer": "schema"
+    },
+    {
+      "file": "valid-program-steps.json",
+      "valid": true,
+      "layer": "schema"
+    },
+    {
+      "file": "invalid-program-steps.json",
+      "valid": false,
+      "layer": "schema"
+    },
+    {
+      "file": "invalid-program-step-port.json",
+      "valid": false,
+      "layer": "boundary"
+    },
+    {
+      "file": "invalid-program-step-neighbour-port.json",
+      "valid": false,
+      "layer": "boundary"
     }
   ]
 }

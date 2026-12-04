@@ -198,7 +198,7 @@
       "outputs": [
         {
           "path": "skills/delivery-views/SKILL.md",
-          "sha256": "36cba4bacdb9d9a66246910592c2172ca5b1e11c3972cabdbc890c4d28290774"
+          "sha256": "a5324a340a1297d98a0a84964b5e477070fdf7db59cf6a29c34ab7467a03c5a6"
         },
         {
           "path": "skills/delivery-views/assets/history.css",
@@ -210,11 +210,11 @@
         },
         {
           "path": "skills/delivery-views/assets/line-map.css",
-          "sha256": "620bba1402fb8c614f667208c4c6e8788452aa30c6dd8c2edfced92c9e8dafad"
+          "sha256": "3345e5ebac1b0bc616ec43734d50375b2376838d86d3fa9d41af673a02db224b"
         },
         {
           "path": "skills/delivery-views/assets/line-map.js",
-          "sha256": "6f03b4580b5a4d1bede931b697fc0e7615907b88352360e4a370fc128c6c4769"
+          "sha256": "ad65c8f94e65376a4b1b3bbbe80baa4db6b88a4427ef0f5cd7ceca06b6f448a0"
         },
         {
           "path": "skills/delivery-views/assets/page.js",
@@ -254,7 +254,7 @@
         },
         {
           "path": "skills/delivery-views/references/hosted-snapshot.schema.json",
-          "sha256": "17d5f586f03c6e03d80759750611de90d0c9269e265562aee1a4f2f22aa720fe"
+          "sha256": "8d07b585c526df98c1a38522cbbca49052ed5b88391022a38ab4f1bd14a13d73"
         },
         {
           "path": "skills/delivery-views/references/program.schema.json",
@@ -262,7 +262,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/hosted.py",
-          "sha256": "2097fbfb4a3b70387d5921c3b1e257ca3cbbb6d0184462bd497158de506b24ab"
+          "sha256": "fc6b42d4a90adaea2069c88d4e983ad9761117af9c4f3b2359230eb38c6a0065"
         },
         {
           "path": "skills/delivery-views/scripts/program.py",
@@ -274,11 +274,11 @@
         },
         {
           "path": "skills/delivery-views/scripts/public_projection.py",
-          "sha256": "392eda8107cad1c61609cdc68893637e866be07182e3142a977d1ce1be9e05bb"
+          "sha256": "824114a1be0f312bb248d06208907544ca1220797cae48dd1391d0f2a4b90e1c"
         },
         {
           "path": "skills/delivery-views/scripts/render.py",
-          "sha256": "4ee799ac9ae9bf253c46cfd6c8e35086ac7169bed1b6c52801990a49fc0b6796"
+          "sha256": "8590572db98a12415ce37775b01748b64af478f4e888dda47f4e3a4ba4a63526"
         },
         {
           "path": "skills/delivery-views/scripts/review_projection.py",
@@ -598,7 +598,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/render_state.py",
-          "sha256": "8cd8af4dff9bd3d2cb632c42c82bad2dadf4995ead44ccac80e05424025f15b2"
+          "sha256": "4f1115808b9574755c26f84c3fa1765b44a31ab776c9cd9520627ae9c724485f"
         }
       ],
       "owner": "delivery-agent/user-delegated",
@@ -1175,7 +1175,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "cc2a730e7e1c033699d5f5d8101baeedef2ac76b3e8d7ce7d95b9c7447efc033"
+          "sha256": "394f3d068e4de071c03f0afac5aec245d7632b611f36df3495486f58773ef590"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
