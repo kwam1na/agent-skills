@@ -1008,7 +1008,7 @@ def status(directory,config,key):
         or 'sourceConfirmedAt' in value and not integer(value['sourceConfirmedAt'])):raise PublishError('status_corrupt')
     if value['state'] in ('current','final-published') and not {'receipt','sourceConfirmedAt'}<=set(value):raise PublishError('status_corrupt')
     if value['state'] in ('failed','retrying') and 'code' not in value:raise PublishError('status_corrupt')
-    if 'receipt' in value:receipt(value['receipt'])
+    if 'receipt' in value:receipt(value['receipt'],PROGRAM_RENDERER if kind_of(key)=='program' else RENDERER)
     identity=read_json(directory/IDENTITY,optional=True)
     if identity is not None:
         Publisher(directory,config,key).check_identity()

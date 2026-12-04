@@ -7414,6 +7414,8 @@ def plan_view_command(args) -> None:
         return
     for line in (stop_preview if args.stop else preview_lines)(c, c.preview_plan):
         print(line)
+    if not args.stop and (said := kick_hub(c, c.preview_plan)):
+        print(said)
 
 
 # A program hub's document: `program-view --plan PATH` reads a program plan's Epics table, and each member's plan file
@@ -7806,6 +7808,102 @@ def publish_hub(c, plan: str, doc: dict) -> list[str]:
         return [f"hosted hub not published: {answer.get('code') or answer.get('state') or 'publisher_unavailable'}"]
     return [f"hosted hub: {url}",
             "anyone with the hub's link can open the hosted page of every member it links to"]
+
+
+def program_plan_of(c, plan) -> str | None:
+    """The program plan a plan belongs to, repository-relative: the plan itself when it is one, else the one program
+    plan in its folder whose Epics table names it as a member's plan. None when none does, or two do."""
+    plan = Path(plan)
+    plan = plan.resolve().relative_to(c.root.resolve()) if plan.is_absolute() else plan
+    relative = plan.as_posix()
+    model = program_model(c)
+    text = program_read(c.root, relative)
+    if text is not None and model.is_program(text):
+        return relative
+    folder = posixpath.dirname(relative)
+    naming = []
+    for path in sorted((c.root / folder).glob("*.md")):
+        other = path.relative_to(c.root).as_posix()
+        said = program_read(c.root, other) if other != relative else None
+        try:
+            if said and model.is_program(said) and relative in model.members_of(other, said).values():
+                naming.append(other)
+        except model.ProgramError:
+            continue
+    return naming[0] if len(naming) == 1 else None
+
+
+def hub_command(c, program: str) -> list[str]:
+    return [sys.executable, "-B", str(c.release / "skills/run-delivery/scripts/run_delivery.py"), "program-view",
+            "--plan", str(c.root / program)]
+
+
+def kick_hub(c, plan) -> str | None:
+    """The workflows keep the hub current: when `plan` is a program plan or one of its members', rebuild and publish
+    its hub in the background, which starts its watcher or adopts the running one. Says nothing where the repository
+    publishes no hosted view, or the plan belongs to no program; never fails the command."""
+    try:
+        settings = hosted_settings(c)
+        program = program_plan_of(c, plan) if settings is not None else None
+    except (Stop, OSError, ValueError):
+        return None
+    if program is None:
+        return None
+    member = settings[1]
+    environment = dict(os.environ)
+    token = HOSTED_TOKENS.get((member["tokenEnv"], member["origin"], member["repositoryId"]))
+    if token is not None:
+        environment[member["tokenEnv"]] = token
+    with contextlib.suppress(OSError):
+        subprocess.Popen(hub_command(c, program), cwd=c.root, env=environment, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return f"hosted hub: publishing {program}'s hub"
+    return None
+
+
+def hub_alive(c, folder: Path) -> bool:
+    """Whether the hub's watcher runs: its owner record names a live watcher holding the lock."""
+    module = hosted_module(c.release)
+    owner = load_json_quietly(folder / module.OWNER)
+    return bool(owner) and module.locked(folder / module.LOCK) and module.process_matches(owner)
+
+
+def hubs_registered() -> bool:
+    """Whether the repository registers any hub, asked with one git call, so a command in a repository with none pays
+    nothing more for the restart check."""
+    shown = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True,
+                           text=True, timeout=10, env={k: v for k, v in os.environ.items() if k in HOSTED_BOOTSTRAP_ENV})
+    folder = Path(shown.stdout.strip()) / "agent-skills" / HUB_REGISTRY if shown.returncode == 0 else None
+    return folder is not None and folder.is_dir() and any(folder.glob("*.json"))
+
+
+def restart_hubs(c) -> list[str]:
+    """Any run-delivery command brings a stopped hub back: each registered hub whose program isn't Complete and whose
+    watcher has died is published again, which starts its watcher. A Complete hub's terminal cut stands."""
+    try:
+        registry = registry_folder(c.root).parent / HUB_REGISTRY
+        entries = sorted(registry.glob("*.json"))
+    except (Stop, OSError, subprocess.SubprocessError):
+        return []
+    said = []
+    for path in entries:
+        entry = load_json_quietly(path)
+        if not entry or entry.get("state") == "complete" or not isinstance(entry.get("plan"), str) \
+                or not isinstance(entry.get("folder"), str):
+            continue
+        folder = Path(entry["folder"])
+        status = load_json_quietly(folder / "hosted-status.json") or {}
+        if status.get("state") == "final-published":
+            staging = path.with_name(f".{path.name}.{os.getpid()}")
+            staging.write_text(json.dumps({**entry, "state": "complete"}, indent=2) + "\n")
+            os.replace(staging, path)
+            continue
+        if not (folder / PROGRAM_FILE).is_file() or hub_alive(c, folder):
+            continue
+        if (said_line := kick_hub(c, Path(entry["root"]) / entry["plan"] if Path(entry["root"]) != c.root
+                                  else entry["plan"])) is not None:
+            said.append(said_line.replace("publishing", "restarted the watcher of"))
+    return said
 
 
 def load_json_quietly(path: Path) -> dict | None:
@@ -9662,6 +9760,7 @@ def lead_init(args) -> None:
             print(f"  refine: {outcome}")
     start_hosted(c)
     if (line:=hosted_line(c)):print(line)
+    if (said:=kick_hub(c,c.plan)):print(said)
     if args.no_supervisor or supervisor_off():
         register_delivery(c, None)
         print(f"supervisor: not started; start it with {flow_command()} lead-run --resume")
@@ -12594,6 +12693,7 @@ def lead_close(args) -> None:
     # watcher owns retries after this command's bounded wait.
     final=finalize_hosted(c,archive,closed)
     if final.get('state')!='disabled':done.append('hosted: '+final['state'])
+    if (said:=kick_hub(c,c.plan)):done.append(said)
     # The live view last, by the pid live.json records: it served the close until now.
     try:
         said = stop_view(c.state)
@@ -20081,6 +20181,13 @@ def main(argv: list[str] | None = None) -> None:
         signal.signal(_signal, _terminate)
     try:
         if not (args.command=='view' and args.archive):quarantine_hosted_checkout()
+        # Any command run in the repository brings back a hub whose watcher died; the hub's own commands are what it
+        # runs, so they never do.
+        if args.command not in ("program-cut", "program-view"):
+            with contextlib.suppress(Exception):
+                if hubs_registered():
+                    for said in restart_hubs(Config(repo(), need_delivery=False, pick=False)):
+                        print(said, file=sys.stderr)
         args.fn(args)
     except Stop as error:
         print(f"run-delivery: {error}", file=sys.stderr)

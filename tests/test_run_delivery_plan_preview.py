@@ -731,6 +731,36 @@ class ProgramViewTests(unittest.TestCase):
     def document(self) -> dict:
         return json.loads((self.fx.main.resolve() / ".orchestration/program/hub/program.json").read_text())
 
+    def test_the_hubs_cut_links_only_the_members_this_publisher_holds_and_no_local_path(self) -> None:
+        """`program-cut`, the hub's watcher's collect: the program as its members are now, projected for the hosted
+        viewer. PH-1's live record holds this publisher's hosted identity, so its line opens PH-1's hosted page; PH-2's
+        archive holds another repository's, so its line opens nothing."""
+        views = self.fx.main / ".agents/delivery-views.json"
+        before = views.read_bytes() if views.exists() else None
+        self.addCleanup(lambda: views.write_bytes(before) if before is not None else views.unlink(missing_ok=True))
+        views.write_text(json.dumps(publisher_fixtures.CFG))
+        identity = {"spec": "hosted-delivery-identity/1", "origin": publisher_fixtures.CFG["hosted"]["origin"],
+                    "repositoryId": publisher_fixtures.CFG["hosted"]["repositoryId"], "publicId": "a" * 64,
+                    "receipt": {"sequence": 1}}
+        for folder, change in ((self.record, {}), (self.archives["PH-2"], {"repositoryId": "another", "publicId": "b" * 64})):
+            path = folder / "hosted-identity.json"
+            path.write_text(json.dumps({**identity, **change}))
+            self.addCleanup(path.unlink, missing_ok=True)
+        done, out = self.fx.flow("program-cut", "--plan", self.PLAN, cwd=self.fx.main)
+        self.assertEqual(done, 0, out)
+        cut = json.loads(out.strip().splitlines()[-1])
+        self.assertEqual(cut["schemaVersion"], "hosted-program-snapshot/1")
+        lines = {line["key"]: line for line in cut["lines"] if line["key"]}
+        self.assertEqual({key: line["href"] for key, line in lines.items() if line["href"]},
+                         {"PH-1": publisher_fixtures.CFG["hosted"]["origin"] + "/d/" + "a" * 64})
+        self.assertEqual((lines["PH-1"]["source"], lines["PH-2"]["source"], lines["PH-3"]["source"]),
+                         ("record", "archive", "preview"))
+        said = json.dumps(cut)
+        for local in (str(self.fx.main.resolve()), str(self.fx.tmp), "plan-preview", '"path"'):
+            self.assertNotIn(local, said)
+        # It publishes nothing itself, and writes no hub registry: the watcher it serves does the publishing.
+        self.assertFalse(any((self.fx.main / ".git/agent-skills/programs").glob("*.json")))
+
     def test_each_member_is_found_where_its_delivery_is_first(self) -> None:
         out = self.program_view()
         doc = self.document()

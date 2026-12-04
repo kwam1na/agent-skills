@@ -319,6 +319,9 @@ class ReceiverTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.state=Path(self.temp.name);self.api=FakeAPI();self.mode='normal';self.observed=[]
+        # A viewer with the program type takes a hub's cuts too; one without refuses its renderer, as a viewer
+        # deployed before the type does. `renderers` records each commit's and confirmation's.
+        self.programs=False;self.renderers=[]
         fixture=self
         class Handler(BaseHTTPRequestHandler):
             def log_message(self,*args):pass
@@ -332,7 +335,8 @@ class ReceiverTests(unittest.TestCase):
                 if fixture.mode=='oversize':answer={'padding':'x'*(hosted.MAX_RESPONSE+1)}
                 else:
                     if operation in ('snapshots','confirm'):
-                        if self.headers.get('X-Renderer-Version')!='delivery-line-map/3':
+                        fixture.renderers.append(self.headers.get('X-Renderer-Version'))
+                        if self.headers.get('X-Renderer-Version') not in ('delivery-line-map/3',*(('program-hub/1',) if fixture.programs else ())):
                             self.send_response(422);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(b'{"error":"unsupported_renderer"}');return
                         if operation=='snapshots' and self.headers.get('X-Snapshot-Digest')!=hashlib.sha256(body).hexdigest():
                             self.send_error(422);return
@@ -342,9 +346,9 @@ class ReceiverTests(unittest.TestCase):
                         self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(json.dumps({'error':error.code}).encode());return
                     if isinstance(answer,dict) and 'protocolVersion' in answer:
                         answer['protocolVersion']='hosted-delivery-api/1'
-                        if 'rendererVersion' in answer:answer['rendererVersion']='delivery-line-map/3'
+                        if 'rendererVersion' in answer:answer['rendererVersion']=self.headers.get('X-Renderer-Version') or 'delivery-line-map/3'
                         if answer.get('receipt'):
-                            answer['receipt']['protocolVersion']='hosted-delivery-api/1';answer['receipt']['rendererVersion']='delivery-line-map/3'
+                            answer['receipt']['protocolVersion']='hosted-delivery-api/1'
                 if fixture.mode=='lost' and operation=='snapshots':
                     fixture.mode='normal';self.connection.shutdown(socket.SHUT_RDWR);self.connection.close();return
                 self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(json.dumps(answer).encode())
