@@ -304,7 +304,7 @@ The canvas's lane design, written into the plan so the build reads it here rathe
   the running line's row.
 - **Rhythm:** a line's stops spread evenly from 30 in (10 after a curve) to 18 short of its end, and a running line's
   mark sits halfway between its last landed stop and its first still to come. A plan-side line's note follows its ring
-  on its row. The map fills its holder from its viewBox, never narrower than the boards' 1080, so its stations are
+  on its row when it fits inside the map, and otherwise stands under the line. The map fills its holder from its viewBox, never narrower than the boards' 1080, so its stations are
   always in view.
 - **Heading:** a mono 12px meta line in the faint colour; the program's name in Newsreader 300 at 76px, line-height
   1.02, letter-spacing -0.02em; the rest of its title as a 17px tagline in the soft colour. While a line needs you, the

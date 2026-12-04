@@ -28,7 +28,7 @@
   // line's S-curve 90 long, stops 32 apart from 30 in (10 after a curve) and 18 before the line's end, a 6-unit half
   // tick (4 for a stop to come), the QA station 70 past the furthest line and main 122 past QA.
   var TOP = 70, ROW = 90, LEAD = 40, TURN = 90, INSET = 30, INSET_TURNED = 10, PERIOD = 32, TAIL = 18, PLANNED = 150,
-    GAP = 70, MAIN_GAP = 122, BEND = 70, MARK_GAP = 9, LABEL = 30, NOTE = 30, TICK = 6, TICK_TODO = 4,
+    GAP = 70, MAIN_GAP = 122, BEND = 100, MARK_GAP = 9, LABEL = 30, NOTE = 30, TICK = 6, TICK_TODO = 4,
     // A character's rough width in the label's 14px Geist and the note's 11px Geist Mono, and room after the words.
     LABEL_CHAR = 7.4, NOTE_CHAR = 6.7, WORDS_PAD = 24, PLAN_NOTE = 20,
     // The boards' own width: a shorter map is drawn at it, a longer one shrinks to fit the page.
@@ -340,7 +340,9 @@
     add(group, mark);
     var labelAt = at(held.run + (parent ? INSET_TURNED : 0), held.across - (down() ? -16 : LABEL));
     // Under a started line its note; a plan-side line's note follows its ring along its row, as the boards set it.
-    var noteAt = planSide && !down() ? at(held.end + PLAN_NOTE, held.across + 4)
+    // ...when it fits inside the map; a plan-side line running on past main keeps its note under it instead.
+    var besideRing = planSide && !down() && held.end + PLAN_NOTE + noteOf(line, held).length * NOTE_CHAR <= shape.length;
+    var noteAt = besideRing ? at(held.end + PLAN_NOTE, held.across + 4)
       : at(held.run + (parent ? INSET_TURNED : 0), held.across + (down() ? 16 : NOTE));
     var label = svg("text", { "class": "map-label" + (planSide ? " plan" : ""), x: labelAt.x, y: labelAt.y + (down() ? -4 : 0) });
     add(group, add(label, line.row + " · " + line.title));

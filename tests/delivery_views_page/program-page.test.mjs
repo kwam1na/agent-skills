@@ -483,8 +483,9 @@ test("QA stands past the furthest started line, a station not yet started stands
 });
 
 test("with nothing in QA or on main, main sits on the last closed line's row, and the calm strip says what waits last", async () => {
+  // A fourth, plan-side line moves the rows' middle to 205, so the last closed line's row, 160, is told apart from it.
   const doc = program([line(1, "Closed", { stops: [2, 2], dashed: false }), line(2, "Closed", { stops: [1, 1], dashed: false }),
-    line(3, "Running", { stops: [1, 2], dashed: false })], { state: "Underway", headline: "Line 3 is running: 1 of 2 stops." });
+    line(3, "Running", { stops: [1, 2], dashed: false }), line(4, "Proposed")], { state: "Underway", headline: "Line 3 is running: 1 of 2 stops." });
   const [shown] = await open(renderProgram(doc));
   expect(centre(shown.app.querySelector(".map-station.main"))[1]).toBe(160);
   expect(shown.app.querySelectorAll(".map-station.qa")).toHaveLength(0);
@@ -523,4 +524,17 @@ test("the Lines list's words: a closed line's stories and lanes, its state with 
   expect(shown.app.querySelector('.program-line[data-row="2"] .line-stops')).toBeNull();
   // Six cells per row, as the board lays them out.
   expect(shown.app.querySelector('.program-line[data-row="1"]').children).toHaveLength(6);
+});
+
+test("the fallbacks: a station not yet started with nothing running stands on the last waiting line's row; with every line plan-side, main stands on the first row; a plan-side note that would run off the map stays under its line", async () => {
+  const waiting = (row) => line(row, "Closed", { flags: ["Waiting"], stops: [1, 1], dashed: false, release: { state: null, branch: null, waiting: true } });
+  const [idle] = await open(renderProgram(program([waiting(1), waiting(2), line(3, "Proposed")], { state: "Releasing", headline: "2 lines closed; 0 in QA." })));
+  expect(centre(idle.app.querySelector(".map-station.qa.idle"))[1]).toBe(160);
+  const [drafting] = await open(renderProgram(BOARDS.drafting()));
+  expect(centre(drafting.app.querySelector(".map-station.main"))[1]).toBe(70);
+  // The Releasing board's line 4, Ready and cut from line 3, runs on past main: its note stays under it, inside the map.
+  const [calm] = await open(renderProgram(BOARDS.releasing()));
+  const width = Number(calm.app.querySelector(".program-map").getAttribute("viewBox").split(" ")[2]);
+  const note = calm.app.querySelector('.map-line[data-row="4"] .map-note');
+  expect(Number(note.getAttribute("x")) + note.textContent.length * 6.7).toBeLessThan(width);
 });

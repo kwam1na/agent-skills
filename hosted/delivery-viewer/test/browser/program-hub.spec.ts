@@ -171,6 +171,15 @@ for (const theme of ["dark", "light"] as const) {
       { state: "Underway", headline: "Line 1 is running: 1 of 3 stops." }))));
     const dashed = await drawn(page);
     expect(dashed[0].track).toBe(LANES[theme][0]);
+
+    // On the Complete board main's reached note stands beside its ring, clear of the runs converging into it.
+    await openLocal(page, String(renderProgram(BOARDS.complete())));
+    const beside = await page.evaluate(() => {
+      const ring = document.querySelector(".map-station.main .plate")!.getBoundingClientRect();
+      const note = document.querySelector(".map-station.main .map-station-note")!.getBoundingClientRect();
+      return note.left >= ring.right;
+    });
+    if (info.project.name === "desktop") expect(beside).toBe(true);
     await shot(page, info, `local-hub-needs-you-${theme}`);
   });
 }
