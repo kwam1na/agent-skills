@@ -1326,7 +1326,8 @@ Each time the viewer accepts a hub cut, the hub's watcher runs `run-delivery
 program-links`, which leaves that link beside each member record whose hosted
 identity this publisher holds, and no other. A live member's watcher sees the
 file and publishes its next cut with the link; a member that closes after the
-hub was published carries it in its final cut. A member already archived when
+hub was published carries it in its final cut: close copies the link into the
+archive with the record's hosted identity. A member already archived when
 the hub first publishes is republished once from its archive, as `hosted-retry
 --archive --resume` does, with one cut that adds only `view.program`. The
 archive's `hosted-program-republish.lock` keeps two publishers from resuming it

@@ -701,6 +701,46 @@ class OwnedProcessTests(unittest.TestCase):
         self.assertEqual(hosted.read_json(self.archive/flow.HUB_REPUBLISH)['href'],href)
         time.sleep(.5);self.assertEqual(len(snapshots()),published)
 
+    def test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish(self):
+        """A live member takes the hub's link, publishes it, and closes through close's own archive copy (the record
+        copied without its hosted sidecars, then copy_hosted): its final cut, captured from the archive, carries the
+        link, and the hub's next pass records it with no resume and no further cut."""
+        self.command('start')
+        snapshots=lambda:[json.loads(body) for op,_,body in self.observed if op=='snapshots']
+        self.wait_for(lambda:snapshots())
+        c=SimpleNamespace(root=self.root,main=self.root,work='.orchestration',state=self.state,release=ROOT,delivery='APP-1',
+            flow_raw={'cleanup':{'archive':str(self.archives)}},shelf=SimpleNamespace(json=lambda _:CFG))
+        plan='docs/plans/admin/plan.md';hub=flow.hub_folder(c,plan);hub.mkdir(parents=True)
+        def found(source,path):
+            (hub/'program.json').write_text(json.dumps({'program':{'name':'Admin data layer'},
+                'lines':[{'found':{'source':source,'path':str(path)}}]}))
+        found('record',self.state)
+        hosted.Publisher(hub,self.config['hosted'],'program.admin',FakeAPI()).step(
+            lambda:json.loads((ROOT/'tests/fixtures/delivery-views/hosted/program/valid-releasing.json').read_text()))
+        link={'name':'Admin data layer','href':'https://deliveries.example.com/p/'+hosted.read_json(hub/hosted.IDENTITY)['publicId']}
+        with mock.patch.object(flow,'hosted_call') as call:
+            self.assertEqual(flow.program_links(c,plan),[])
+        call.assert_not_called()
+        # The live member's watcher sees the link beside its record and publishes it.
+        self.wait_for(lambda:snapshots()[-1]['view'].get('program')==link)
+        # Close: the record finishes, close copies it as archive_delivery does, and the terminal cut is captured there.
+        self.finished(notify=False)
+        shutil.rmtree(self.archive)
+        shutil.copytree(self.state,self.archive,ignore=shutil.ignore_patterns('hosted-*','.hosted-*'))
+        self.assertFalse((self.archive/hosted.PROGRAM_LINK).exists())
+        flow.copy_hosted(c,self.archive)
+        hosted.request_terminal(self.state,self.archive,self.archives,1,self.document)
+        self.wait_archive_published()
+        final=snapshots()[-1]
+        self.assertEqual((hosted.finished_entry(final['document']),final['view'].get('program')),(1,link))
+        published=len(snapshots())
+        found('archive',self.archive)
+        with mock.patch.object(flow,'hosted_call') as call:
+            self.assertEqual(flow.program_links(c,plan),['hosted hub: state links to its hub'])
+        call.assert_not_called()
+        self.assertEqual(hosted.read_json(self.archive/flow.HUB_REPUBLISH)['href'],link['href'])
+        time.sleep(.3);self.assertEqual(len(snapshots()),published)
+
 class ProgramHubWatcherTests(unittest.TestCase):
     """The hosted watcher in its program mode: the hub's cut, from this release's run-delivery `program-cut` (here a
     stub printing cut.json), published under the program renderer and the key `program.<folder>`, adopted by a second
@@ -926,14 +966,6 @@ class ProgramLinkTests(unittest.TestCase):
                 mock.patch.object(flow.hosted_module(ROOT),'process_matches',return_value=True):
             said,call=self.links()
         self.assertEqual(said,[]);call.assert_not_called()
-    def test_a_member_closed_after_the_hub_carries_the_link_and_is_recorded_with_no_extra_cut(self):
-        link=self.publish_hub()
-        closed=self.archived('closed','APP-3',program=link)
-        self.lines=[('archive',closed)];self.write_program()
-        published=len(self.snapshots(closed))
-        said,call=self.links()
-        call.assert_not_called();self.assertEqual(said,['hosted hub: closed links to its hub'])
-        self.assertEqual(len(self.snapshots(closed)),published)
     def test_two_publishers_reaching_an_archived_member_at_once_resume_it_once(self):
         link=self.publish_hub()
         module=flow.hosted_module(ROOT);order=[]

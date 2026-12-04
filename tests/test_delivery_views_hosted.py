@@ -305,6 +305,11 @@ class MemberHubKickTests(unittest.TestCase):
         with mock.patch.object(hosted,'locked',return_value=True),mock.patch.object(hosted,'process_matches',return_value=True):
             self.hub.mkdir(parents=True);hosted.atomic(self.hub/hosted.OWNER,{'pid':2,'started':'x','scriptDigest':'a','generation':'b'})
             self.assertEqual(self.kick()[1],[])
+        # A hub whose watcher died leaves its owner record behind: a member's pass starts it all the same.
+        for lock_held,matches in ((False,True),(True,False)):
+            with self.subTest(lock_held=lock_held,matches=matches), mock.patch.object(hosted,'locked',return_value=lock_held), \
+                    mock.patch.object(hosted,'process_matches',return_value=matches):
+                self.assertEqual(len(self.kick()[1]),1)
         (self.hub/hosted.OWNER).unlink()
         hosted.atomic(self.hub/hosted.STATUS,{'spec':'hosted-delivery-status/1','state':'final-published'})
         self.assertEqual(self.kick()[1],[])

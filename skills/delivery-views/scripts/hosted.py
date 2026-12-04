@@ -551,10 +551,14 @@ def mirror_locked(source,destination):
             public.validate(json.loads(data));bodies[name]=data
         status_raw=regular(source/STATUS)
         owner_raw=regular(source/OWNER)
+        # The hub's link travels with the record, so a member closed after its hub was published captures its final
+        # cut, from the archive, with the link it carried while live. Its collect checks it as it checks any link.
+        link_raw=regular(source/PROGRAM_LINK)
         if owner_raw is not None and not owner_shape(json.loads(owner_raw)):raise PublishError('owner_identity_mismatch')
         if (regular(source/IDENTITY)!=identity_raw or terminal_record(source)!=terminal
-            or regular(source/STATUS)!=status_raw):continue
+            or regular(source/STATUS)!=status_raw or regular(source/PROGRAM_LINK)!=link_raw):continue
         for name,data in bodies.items():atomic(destination/name,data)
+        if link_raw is not None:atomic(destination/PROGRAM_LINK,link_raw)
         if identity_raw is not None:atomic(destination/IDENTITY,identity_raw)
         if status_raw is not None:atomic(destination/STATUS,status_raw)
         if owner_raw is not None:atomic(destination/OWNER,owner_raw)

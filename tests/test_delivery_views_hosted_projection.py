@@ -332,6 +332,10 @@ class ProjectionTests(unittest.TestCase):
         self.assertNotIn('e' * 64, json.dumps(value))
         self.assertEqual(value['view']['program'], hub)
         self.assertEqual(value['document']['journal'][-1]['data'], {'sibling': 'web'})
+        # A hub on another port is no link the viewer serves: the cut is refused, though its pattern alone would pass.
+        with self.assertRaisesRegex(public.ProjectionError, '^snapshot.unsafe_link$'):
+            public.project(doc, runs, FORGE, source_fingerprint='1' * 64,
+                           program={**hub, 'href': 'https://deliveries.example.com:8443/p/' + 'c' * 64})
 
     def test_byte_text_and_list_bounds_stay(self):
         value = self.project()
