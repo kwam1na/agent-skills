@@ -133,10 +133,6 @@
         {
           "id": "v26-4071-1",
           "text": "The hosted viewer serves a program page type at /p/<publicId> with hosted-program-snapshot/1, its projection, sourceConfirmedAt and STALE_MS staleness, and a terminal Complete; the publisher is type-aware; a viewer without the program type refuses a program cut with unsupported_renderer (conformance row); the v3 delivery snapshot gains optional view.program"
-        },
-        {
-          "id": "v26-4071-2",
-          "text": "For the admin data layer, the workflows publish the hub with no operator step; it opens each existing member page, and each links back, the three archived members through their one republish."
         }
       ],
       "after": [
