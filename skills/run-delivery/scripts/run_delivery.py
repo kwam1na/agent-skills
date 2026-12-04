@@ -7840,8 +7840,9 @@ def hub_command(c, program: str) -> list[str]:
 
 def kick_hub(c, plan) -> str | None:
     """The workflows keep the hub current: when `plan` is a program plan or one of its members', rebuild and publish
-    its hub in the background, which starts its watcher or adopts the running one. Says nothing where the repository
-    publishes no hosted view, or the plan belongs to no program; never fails the command."""
+    its hub in the background, which starts its watcher or adopts the running one. Says nothing, and does nothing,
+    where the repository publishes no hosted view, its publishing credential isn't held, or the plan belongs to no
+    program; never fails the command."""
     try:
         settings = hosted_settings(c)
         program = program_plan_of(c, plan) if settings is not None else None
@@ -7852,6 +7853,9 @@ def kick_hub(c, plan) -> str | None:
     member = settings[1]
     environment = dict(os.environ)
     token = HOSTED_TOKENS.get((member["tokenEnv"], member["origin"], member["repositoryId"]))
+    if token is None and not environment.get(member["tokenEnv"]):
+        # Without the publishing credential no hub can be published: the command says and does nothing more.
+        return None
     if token is not None:
         environment[member["tokenEnv"]] = token
     with contextlib.suppress(OSError):

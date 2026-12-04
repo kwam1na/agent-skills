@@ -776,6 +776,13 @@ class HubTriggerTests(unittest.TestCase):
         with mock.patch.object(flow,'hosted_settings',return_value=None),mock.patch.object(flow.subprocess,'Popen') as popen:
             self.assertIsNone(flow.kick_hub(self.c,'docs/plans/admin/epic-1.md'))
         popen.assert_not_called()
+        # Without the publishing credential, held or in the environment, nothing can publish: nothing starts.
+        flow.HOSTED_TOKENS.pop(('FIXTURE_PUBLISH_TOKEN',self.MEMBER['origin'],'repo_A'),None)
+        with mock.patch.dict(os.environ,{},clear=False),mock.patch.object(flow,'hosted_settings',return_value=({},self.MEMBER)), \
+                mock.patch.object(flow.subprocess,'Popen') as popen:
+            os.environ.pop('FIXTURE_PUBLISH_TOKEN',None)
+            self.assertIsNone(flow.kick_hub(self.c,'docs/plans/admin/epic-1.md'))
+        popen.assert_not_called()
     def registered(self,state,status=None,alive=False):
         registry=self.root/'.git/agent-skills/programs';registry.mkdir(parents=True,exist_ok=True)
         hub=self.root/'.orchestration/program/admin';hub.mkdir(parents=True,exist_ok=True)
