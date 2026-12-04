@@ -235,7 +235,7 @@ def hosted_files(c,folder):
     return module,member,config,binding
 
 
-def hosted_call(c,operation,folder,key,*,archive=True,resume=False,timeout=5):
+def hosted_call(c,operation,folder,key,*,archive=True,resume=False,timeout=5,program=None):
     """Run the publisher's `operation` on the record in `folder`, published under `key`: a delivery's record, with its
     archive root, or a plan preview's, which has none."""
     files=hosted_files(c,folder)
@@ -251,6 +251,8 @@ def hosted_call(c,operation,folder,key,*,archive=True,resume=False,timeout=5):
              '--generation',str(watched),'--generation-target',str(c.release.resolve()),
              *(['--archive-root',str(archive_root(c))] if archive else []),'--record-root',str(folder)]
     if resume:command.append('--resume')
+    # A program's hub publishes its program plan's cut, which its watcher asks this release's run-delivery for.
+    if program is not None:command.extend(['--program-plan',str(c.root/program)])
     done=run(command,cwd=c.root,check=False,timeout=timeout,env=environment,_publishing=True)
     try:answer=json.loads(done.stdout)
     except ValueError:return {'state':'failed','code':'publisher_unavailable'}
@@ -7684,18 +7686,7 @@ def program_view_command(args) -> None:
     global CFG
     c, plan = program_config(args.plan)
     CFG = c
-    folder = posixpath.basename(posixpath.dirname(plan)) or "."
-    keys = program_keys(c, plan)
-    # Built first from the last snapshot, so the new one reads the members as they are now; built again only when the
-    # new one changes a release.
-    first = program_releases(c, keys, load_json_quietly(c.main / c.work / PROGRAM_FOLDER / folder /
-                                                        PROGRAM_FORGE_FILE))
-    doc, target, wrote = build_program_view(c, plan, first)
-    snapshot, warning = program_forge_snapshot(c, target)
-    releases = program_releases(c, keys, snapshot)
-    if releases != first:
-        doc, target, again = build_program_view(c, plan, releases, fetch=False)
-        wrote = wrote or again
+    doc, target, wrote, warning = program_refresh(c, plan)
     members = sum(1 for line in doc["lines"] if line["member"])
     lines = len(doc["lines"])
     print(f"program-view: {doc['program']['name']}: {lines} line{'' if lines == 1 else 's'}, {members} "
@@ -7707,6 +7698,114 @@ def program_view_command(args) -> None:
         print(f"program-view: warning: {said}")
     if warning:
         print(f"program-view: warning: {warning}")
+    for said in publish_hub(c, plan, doc):
+        print(f"program-view: {said}")
+
+
+def program_refresh(c, plan: str, *, forge_after: float | None = None) -> tuple[dict, Path, bool, str | None]:
+    """Build the hub's document from the members as they are now, and take the program's forge snapshot so each line
+    reads its release: built first from the last snapshot, and again only when the new one changes a release. With
+    `forge_after`, the snapshot is taken only once the last is that many seconds old, as the hub's watcher asks on
+    every pass. Returns the document, where it is, whether this wrote it, and a warning about the snapshot."""
+    folder = posixpath.basename(posixpath.dirname(plan)) or "."
+    keys = program_keys(c, plan)
+    forge = c.main / c.work / PROGRAM_FOLDER / folder / PROGRAM_FORGE_FILE
+    first = program_releases(c, keys, load_json_quietly(forge))
+    doc, target, wrote = build_program_view(c, plan, first)
+    try:
+        fresh = forge_after is not None and time.time() - forge.stat().st_mtime < forge_after
+    except OSError:
+        fresh = False
+    if fresh:
+        return doc, target, wrote, None
+    snapshot, warning = program_forge_snapshot(c, target)
+    releases = program_releases(c, keys, snapshot)
+    if releases != first:
+        doc, target, again = build_program_view(c, plan, releases, fetch=False)
+        wrote = wrote or again
+    return doc, target, wrote, warning
+
+
+# The program hub on the hosted viewer. The hub publishes from its own folder, beside program.json, under the key
+# `program.<folder>`, through the same publisher a delivery's record uses, in its program kind; its watcher re-reads the
+# program on every pass through `program-cut` and stops once its Complete cut is published. A member's hosted page is
+# linked only when this publisher holds that member's hosted identity.
+HUB_FORGE_SECONDS = 300
+HUB_REGISTRY = "programs"
+
+
+def hub_key(folder: str) -> str:
+    return f"program.{folder}"
+
+
+def hub_folder(c, plan: str) -> Path:
+    return c.main / c.work / PROGRAM_FOLDER / (posixpath.basename(posixpath.dirname(plan)) or ".")
+
+
+def member_hosted_page(found: dict, member: dict) -> str | None:
+    """A member's hosted page, when this publisher holds its hosted identity: the identity in its record or archive
+    names this publisher's viewer and repository. None otherwise."""
+    path = found.get("path") if found.get("source") in ("record", "archive") else None
+    identity = load_json_quietly(Path(path) / "hosted-identity.json") if isinstance(path, str) else None
+    if (not identity or identity.get("spec") != "hosted-delivery-identity/1"
+            or identity.get("origin") != member["origin"] or identity.get("repositoryId") != member["repositoryId"]
+            or not isinstance(identity.get("publicId"), str) or not re.fullmatch(r"[a-f0-9]{64}", identity["publicId"])
+            or not isinstance(identity.get("receipt"), dict)):
+        return None
+    return member["origin"].rstrip("/") + "/d/" + identity["publicId"]
+
+
+def hub_cut(c, plan: str) -> dict:
+    """The hub's public cut: the program as its members are now, each line's stories, and the hosted pages of the
+    members whose identity this publisher holds."""
+    settings = hosted_settings(c)
+    if settings is None:
+        raise Stop("program-cut: this repository publishes no hosted view")
+    member = settings[1]
+    doc, _target, _wrote, _warning = program_refresh(c, plan, forge_after=HUB_FORGE_SECONDS)
+    plan_validator(c)  # puts the release's delivery-views scripts first on the path
+    import render  # noqa: E402  (the installed release's own hub reader)
+    import public_projection  # noqa: E402
+    drawn = render.program_lines(doc, {})
+    hosted = {line["key"]: page for line in doc["lines"] if line["key"]
+              and (page := member_hosted_page(line["found"], member))}
+    fingerprint = hashlib.sha256(json.dumps([doc, drawn, hosted], sort_keys=True).encode("utf-8")).hexdigest()
+    return public_projection.project_program(doc, drawn, hosted, source_fingerprint=fingerprint)
+
+
+def program_cut_command(args) -> None:
+    """`program-cut --plan PATH`, the hub's watcher's collect: print the hub's public cut as JSON."""
+    global CFG
+    c, plan = program_config(args.plan)
+    CFG = c
+    sys.stdout.write(json.dumps(hub_cut(c, plan), separators=(",", ":")) + "\n")
+
+
+def hub_registry_path(c, folder: str) -> Path:
+    """The hub's entry in the repository's hub registry, beside the delivery registry in the git common directory."""
+    return registry_folder(c.root).parent / HUB_REGISTRY / f"{folder.replace('%', '%25').replace('/', '%2F')}.json"
+
+
+def publish_hub(c, plan: str, doc: dict) -> list[str]:
+    """Start the hub's watcher, or adopt the one already running, record it in the repository's hub registry, and say
+    where the hosted hub is. Says nothing where the repository publishes no hosted view; never fails the command."""
+    if hosted_settings(c) is None:
+        return []
+    folder = hub_folder(c, plan)
+    key = hub_key(folder.name)
+    answer = hosted_call(c, "start", folder, key, archive=False, program=plan)
+    registry = hub_registry_path(c, folder.name)
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    complete = answer.get("state") == "final-published"
+    staging = registry.with_name(f".{registry.name}.{os.getpid()}")
+    staging.write_text(json.dumps({"plan": plan, "root": str(c.root), "folder": str(folder), "key": key,
+                                   "state": "complete" if complete else "publishing"}, indent=2) + "\n")
+    os.replace(staging, registry)
+    url = answer.get("url")
+    if not isinstance(url, str):
+        return [f"hosted hub not published: {answer.get('code') or answer.get('state') or 'publisher_unavailable'}"]
+    return [f"hosted hub: {url}",
+            "anyone with the hub's link can open the hosted page of every member it links to"]
 
 
 def load_json_quietly(path: Path) -> dict | None:
@@ -19547,6 +19646,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--plan", required=True, help="the program plan; its Epics table, and its members' plan files and "
                    "review records, are read from the working tree that holds it")
     p.set_defaults(fn=program_view_command)
+    p = command(sub, "program-cut", help=argparse.SUPPRESS)
+    p.add_argument("--plan", required=True)
+    p.set_defaults(fn=program_cut_command)
     p = command(sub, "gate"); p.add_argument("key")
     p.add_argument("--skip-guards", action="store_true", help="don't run the binding's guards first; needs --why")
     p.add_argument("--now", action="store_true", help="run the guards and named gates at once, whatever the machine "

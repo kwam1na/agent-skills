@@ -41,6 +41,8 @@ PROTOCOL = 'hosted-delivery-api/1'
 RENDERER = 'delivery-line-map/3'
 # A program hub's cut: its own renderer, which a viewer without the program type refuses as unsupported.
 PROGRAM_RENDERER = 'program-hub/1'
+PROGRAM_KEY_PREFIX = 'program.'
+PROGRAM_DOCUMENT = 'program.json'
 IDENTITY = 'hosted-identity.json'
 STATUS = 'hosted-status.json'
 OWNER = 'hosted-owner.json'
@@ -243,12 +245,18 @@ def session(value,renderer=RENDERER):
     return value
 
 
+def kind_of(key):
+    """What a key publishes: a program's hub is published under `program.<folder>`, which no delivery key takes."""
+    return 'program' if isinstance(key,str) and key.startswith(PROGRAM_KEY_PREFIX) else 'delivery'
+
+
 class Publisher:
     """One local owner. Caller holds LOCK for every mutation and network step. `kind` is what it publishes: a
     delivery's line map, or a program's hub, which has its own renderer and its own snapshot contract."""
-    def __init__(self,state,config,key,api=None,*,secret_values=(),alive=lambda:True,kind='delivery'):
+    def __init__(self,state,config,key,api=None,*,secret_values=(),alive=lambda:True,kind=None):
         self.state,self.config,self.key,self.api,self.secrets=state,config,key,api,tuple(secret_values)
         self.alive=alive
+        kind=kind_of(key) if kind is None else kind
         if kind not in ('delivery','program'):raise PublishError('kind_invalid')
         self.renderer=PROGRAM_RENDERER if kind=='program' else RENDERER
         self.validate=public.validate_program if kind=='program' else public.validate
@@ -1004,7 +1012,8 @@ def status(directory,config,key):
     identity=read_json(directory/IDENTITY,optional=True)
     if identity is not None:
         Publisher(directory,config,key).check_identity()
-        value={**value,'url':config['origin']+'/d/'+identity['publicId']}
+        page='/p/' if kind_of(key)=='program' else '/d/'
+        value={**value,'url':config['origin']+page+identity['publicId']}
     return value
 
 
@@ -1025,6 +1034,31 @@ def monitor_liveness(alive,stop):
         done.set();thread.join(1);CANCELLED.clear()
 
 
+def program_members(directory):
+    """The files a hub's cut is drawn from: its program.json, and each record and archive line's state.json, journal
+    and Needs you list. Read only for the folders it names, so a change to any of them is seen without collecting."""
+    names=[directory/PROGRAM_DOCUMENT]
+    try:doc=json.loads(regular(directory/PROGRAM_DOCUMENT,16*1024*1024) or b'null')
+    except ValueError:doc=None
+    for line in (doc or {}).get('lines') or [] if isinstance(doc,dict) else []:
+        found=line.get('found') if isinstance(line,dict) else None
+        if isinstance(found,dict) and found.get('source') in ('record','archive') and isinstance(found.get('path'),str):
+            names.extend(Path(found['path'])/name for name in ('state.json','journal.jsonl',render.NEEDS_FILE))
+    return names
+
+
+def program_collect(arguments,inputs):
+    """A hub's cut, from this release's run-delivery `program-cut` on its program plan: the program as its members
+    are now. Run without the publishing credential, as every collect is."""
+    if CANCELLED.is_set():raise PublishError('source_missing')
+    script=generation(arguments)/'skills/run-delivery/scripts/run_delivery.py'
+    argv=[sys.executable,'-B',str(script),'program-cut','--plan',arguments.program_plan]
+    scrub=set(inputs.config['scrubEnv'])|{inputs.config['hosted']['tokenEnv']}
+    try:answer=views.run_json(argv,timeout=CAPTURE_SECONDS,scrub=list(scrub),cwd=inputs.root,limit=public.MAX_BYTES,process_registry=CHILDREN,cancelled=CANCELLED)
+    except views.RunUnavailable:raise PublishError('source_unavailable',transient=True) from None
+    return answer
+
+
 def watch(arguments,inputs):
     directory=inputs.state_directory;config=inputs.config
     owned_directory=directory.stat()
@@ -1036,11 +1070,14 @@ def watch(arguments,inputs):
     halted=False;attempt=0;retry_at=0;resume=arguments.resume;terminal_done=False
     approved=Path(arguments.archive_root).resolve() if getattr(arguments,'archive_root',None) else directory
     schedule=Schedule(time.monotonic());previous=None;running=True
+    program=getattr(arguments,'program_plan',None) is not None
     def alive():
         try:
             current=directory.stat()
-            return ((current.st_dev,current.st_ino)==(owned_directory.st_dev,owned_directory.st_ino)
-                    and (directory/'state.json').is_file() and (directory/'journal.jsonl').is_file()
+            # A hub lives while its program.json does; a delivery while its record does.
+            held=((directory/PROGRAM_DOCUMENT).is_file() if program
+                  else (directory/'state.json').is_file() and (directory/'journal.jsonl').is_file())
+            return ((current.st_dev,current.st_ino)==(owned_directory.st_dev,owned_directory.st_ino) and held
                     and generation_path.exists() and generation_path.resolve()==resolved==expected and Path(__file__).is_file())
         except OSError:return False
     def within_window():
@@ -1061,7 +1098,8 @@ def watch(arguments,inputs):
         token=os.environ.get(config['hosted']['tokenEnv'],'')
         secret_values=[value for name in set(config['scrubEnv'])|{config['hosted']['tokenEnv']}
                        if (value:=os.environ.get(name))]
-        publisher=Publisher(directory,config['hosted'],arguments.key,secret_values=secret_values,alive=lambda:running and alive())
+        publisher=Publisher(directory,config['hosted'],arguments.key,secret_values=secret_values,alive=lambda:running and alive(),
+                            kind='program' if program else 'delivery')
         status(directory,config['hosted'],arguments.key)
         if not (directory/STATUS).exists():atomic(directory/STATUS,{'spec':'hosted-delivery-status/1','state':'pending'})
         atomic(directory/OWNER,{'pid':os.getpid(),'started':process_started(os.getpid()),'scriptDigest':script_digest,
@@ -1091,7 +1129,7 @@ def watch(arguments,inputs):
                         raise PublishError('configuration_changed')
                     publisher.secrets=tuple(value for name in set(fresh.config['scrubEnv'])|{config['hosted']['tokenEnv']}
                                             if (value:=os.environ.get(name)))
-                    intent=read_terminal(directory,approved)
+                    intent=None if program else read_terminal(directory,approved)
                     if intent is not None:
                         # A reopened live record supersedes its old terminal request.
                         if directory!=approved and finished_entry(record_document(directory))!=intent['entry']:
@@ -1103,13 +1141,21 @@ def watch(arguments,inputs):
                             if result['state'] in ('final-published','final-publication-pending'):
                                 terminal_done=True;break
                             continue
-                    inventory=selected_files(directory)
-                    signature=[(name,(directory/name).stat().st_mtime_ns,(directory/name).stat().st_size)
-                               if (directory/name).exists() else (name,None) for name in inventory]
+                    inventory=program_members(directory) if program else [directory/name for name in selected_files(directory)]
+                    signature=[(str(path),path.stat().st_mtime_ns,path.stat().st_size)
+                               if path.exists() else (str(path),None) for path in inventory]
                     if signature!=previous:schedule.changed(now);previous=signature
                     if not halted and now>=retry_at and schedule.due(now):
-                        result=publisher.step(lambda:child_collect(arguments,fresh),resume=resume)
+                        drawn=[]
+                        def cut():
+                            value=program_collect(arguments,fresh) if program else child_collect(arguments,fresh)
+                            drawn.append(value);return value
+                        result=publisher.step(cut,resume=resume)
                         resume=False;attempt=0;schedule.completed(time.monotonic())
+                        # A Complete hub's cut is its last: once the viewer holds it, the hub's watcher stops for good.
+                        if program and drawn and drawn[-1]['program']['state']=='Complete':
+                            if alive():atomic(directory/STATUS,{'spec':'hosted-delivery-status/1',**result,'state':'final-published'})
+                            terminal_done=True;break
                         if alive():atomic(directory/STATUS,{'spec':'hosted-delivery-status/1',**result})
                 except (PublishError,public.ProjectionError,views.ConfigError,render.review_state.StateError,OSError) as error:
                     code=error.code if isinstance(error,PublishError) else refused(error).code
@@ -1140,6 +1186,10 @@ def start(arguments,inputs):
         if intent and directory!=approved and finished_entry(record_document(directory))!=intent['entry']:
             (directory/TERMINAL).unlink();intent=None
         if intent and intent['state']=='published':return status(directory,inputs.config['hosted'],arguments.key)
+        # A hub that published its Complete cut stopped for good: that cut stands, and nothing starts it again.
+        finished=read_json(directory/STATUS,optional=True)
+        if kind_of(arguments.key)=='program' and isinstance(finished,dict) and finished.get('state')=='final-published':
+            return status(directory,inputs.config['hosted'],arguments.key)
         if intent and arguments.resume:
             at=int(time.time()*1000)
             intent.update(requestedAt=at,retryUntil=at+FINAL_RETRY_SECONDS*1000,
@@ -1161,6 +1211,7 @@ def start(arguments,inputs):
         if getattr(arguments,'generation_target',None):command.extend(['--generation-target',arguments.generation_target])
         if getattr(arguments,'archive_root',None):command.extend(['--archive-root',arguments.archive_root])
         if getattr(arguments,'record_root',None):command.extend(['--record-root',arguments.record_root])
+        if getattr(arguments,'program_plan',None):command.extend(['--program-plan',arguments.program_plan])
         environment={k:v for k,v in os.environ.items() if k not in inputs.config['scrubEnv'] or k==inputs.config['hosted']['tokenEnv']}
         child=subprocess.Popen(command,cwd=inputs.root,env=environment,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL,start_new_session=True)
@@ -1186,6 +1237,7 @@ def main(argv=None):
     parser.add_argument('--archive-root')
     parser.add_argument('--record-root')
     parser.add_argument('--resume',action='store_true')
+    parser.add_argument('--program-plan',help="a program hub's plan: the watcher publishes its program cut")
     arguments=parser.parse_args(argv)
     if arguments.operation=='siblings':
         # Reads only other deliveries' public cuts: no configuration, key or credential of this repository's.

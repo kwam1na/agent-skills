@@ -95,7 +95,9 @@ class PublisherTests(unittest.TestCase):
         with self.assertRaises(hosted.PublishError):self.publisher.step(lambda:copy.deepcopy(program))
         self.assertFalse(any(call[1]=='snapshots' for call in self.api.calls))
         # A program's identity read back as a delivery's is refused: its receipt names the program renderer.
-        with self.assertRaises(hosted.PublishError) as mixed:hosted.Publisher(self.root/'program',self.config['hosted'],'program.admin',FakeAPI())
+        with self.assertRaises(hosted.PublishError) as mixed:hosted.Publisher(self.root/'program',self.config['hosted'],'program.admin',FakeAPI(),kind='delivery')
+        # Named by its key, a hub's publisher is the program kind without being told.
+        self.assertEqual(hosted.Publisher(self.root/'program',self.config['hosted'],'program.admin',FakeAPI()).renderer,'program-hub/1')
         self.assertEqual(mixed.exception.code,'identity_corrupt')
         with self.assertRaises(hosted.PublishError) as kind:hosted.Publisher(self.root/'other',self.config['hosted'],'program.admin',FakeAPI(),kind='hub')
         self.assertEqual(kind.exception.code,'kind_invalid')
