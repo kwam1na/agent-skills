@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { RENDER, runSync } from "./support.mjs";
+import { RENDER, runSync } from "./render-tools.mjs";
 
 const PYTHON = process.env.PYTHON || "python3";
 export const NOW = "2026-12-03T12:00:00Z";
