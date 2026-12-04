@@ -260,6 +260,27 @@ class LifecycleTests(unittest.TestCase):
             self.assertEqual(environment['FIXTURE_PUBLISH_TOKEN'],TOKEN)
             self.assertNotIn('FIXTURE_PUBLISH_TOKEN',os.environ)
             self.assertNotIn(TOKEN,''.join(p.read_text() for p in self.state.glob('*.json')))
+    def test_a_program_members_watcher_is_told_how_to_publish_its_hub_and_no_other_is(self):
+        def flags(c,operation='start',**kw):
+            with mock.patch.object(flow,'run') as run:
+                run.return_value=subprocess.CompletedProcess([],0,json.dumps({'state':'pending'}),'')
+                flow.hosted_call(c,operation,c.state,c.delivery,**kw)
+            command=run.call_args.args[0]
+            return {flag:command[command.index(flag)+1] for flag in ('--hub-folder','--hub-root','--hub-command') if flag in command}
+        member=SimpleNamespace(**{**vars(self.c),'plan':Path('docs/plans/admin/epic-1.md'),'work':'.orchestration'})
+        publish=[sys.executable,'-B','run_delivery.py','program-view','--plan',str(self.root/'docs/plans/admin/plan.md')]
+        with mock.patch.object(flow,'program_plan_of',return_value='docs/plans/admin/plan.md') as program, \
+                mock.patch.object(flow,'hub_home',return_value=(self.root,publish)):
+            for operation in ('start','retry'):
+                with self.subTest(operation=operation):
+                    self.assertEqual(flags(member,operation),{'--hub-folder':str(self.root/'.orchestration/program/admin'),
+                                     '--hub-root':str(self.root),'--hub-command':json.dumps(publish)})
+            self.assertEqual(program.call_args.args[1],Path('docs/plans/admin/epic-1.md'))
+            # The hub's own publisher and an archived record's resume publish no hub of their own.
+            self.assertEqual(flags(member,program='docs/plans/admin/plan.md'),{})
+            self.assertEqual(flags(self.c),{})
+        with mock.patch.object(flow,'program_plan_of',return_value=None):self.assertEqual(flags(member),{})
+        with mock.patch.object(flow,'program_plan_of',side_effect=OSError('unreadable')):self.assertEqual(flags(member),{})
     def test_close_budget_and_durable_request_survive_unavailable_capture_or_upload(self):
         self.assertEqual(flow.HOSTED_CLOSE_SECONDS,30)
         document={'state':{'meta':{'closing':{'started':{'entry':10},'finished':{'entry':10}}}},
@@ -430,10 +451,16 @@ class OwnedProcessTests(unittest.TestCase):
         self.write_record(self.state);self.write_record(self.archive)
         if notify:return hosted.request_terminal(self.state,self.archive,self.archives,1,self.document)
     def test_two_starts_adopt_one_owner_direct_mutations_publish_and_supervisor_stop_leaves_it(self):
-        first=self.command('start');owner=hosted.read_json(self.state/hosted.OWNER)
+        # A member of a program: its passes publish the hub, whose watcher isn't running here.
+        kicked=self.root/'hub-kicked';hub=self.root/'hub'
+        publish=[sys.executable,'-c','import os,pathlib,sys;pathlib.Path(sys.argv[1]).write_text(str("FIXTURE_PUBLISH_TOKEN" in os.environ))',str(kicked)]
+        first=self.command('start','--hub-folder',str(hub),'--hub-root',str(self.root),'--hub-command',json.dumps(publish))
+        owner=hosted.read_json(self.state/hosted.OWNER)
         second=self.command('start')
         self.assertEqual(first['url'],second['url']);self.assertEqual(hosted.read_json(self.state/hosted.OWNER)['pid'],owner['pid'])
         self.wait_for(lambda:any(op=='snapshots' for op,_,_ in self.observed))
+        self.wait_for(lambda:kicked.exists() and kicked.read_text()=='True')
+        self.assertTrue((hub/hosted.HUB_LOG).exists())
         self.document['state']['meta']['headline']='Direct mutation';self.write_record(self.state)
         self.wait_for(lambda:any(body and b'Direct mutation' in body for op,_,body in self.observed if op=='snapshots'))
         supervisor=flow.Supervisor.__new__(flow.Supervisor);supervisor.children={}
@@ -640,6 +667,80 @@ class OwnedProcessTests(unittest.TestCase):
         self.assertEqual(identity['publicId'],after['publicId']);self.assertEqual(after['receipt']['digest'],hashlib.sha256(before).hexdigest())
         self.assertEqual(sum(op=='snapshots' for op,_,_ in self.observed[-4:]),1)
 
+    def test_an_archived_member_is_republished_once_through_its_archive_with_only_the_hub_link_added(self):
+        """The hub's links pass against the loopback viewer: the archived member is resumed from its archive, its one
+        new cut differs from its last only by view.program, the republish is recorded once accepted, and a later
+        pass makes no second cut."""
+        self.command('start');self.finished();self.wait_archive_published()
+        self.wait_for(lambda:not hosted.locked(self.archive/hosted.LOCK))
+        snapshots=lambda:[json.loads(body) for op,_,body in self.observed if op=='snapshots']
+        last=snapshots()[-1]
+        c=SimpleNamespace(root=self.root,main=self.root,work='.orchestration',state=self.state,release=ROOT,delivery='APP-1',
+            flow_raw={'cleanup':{'archive':str(self.archives)}},shelf=SimpleNamespace(json=lambda _:CFG))
+        plan='docs/plans/admin/plan.md';hub=flow.hub_folder(c,plan);hub.mkdir(parents=True)
+        (hub/'program.json').write_text(json.dumps({'program':{'name':'Admin data layer'},
+            'lines':[{'found':{'source':'archive','path':str(self.archive)}}]}))
+        hosted.Publisher(hub,self.config['hosted'],'program.admin',FakeAPI()).step(
+            lambda:json.loads((ROOT/'tests/fixtures/delivery-views/hosted/program/valid-releasing.json').read_text()))
+        href='https://deliveries.example.com/p/'+hosted.read_json(hub/hosted.IDENTITY)['publicId']
+        OWNED.add(self.archive);self.addCleanup(OWNED.discard,self.archive);self.addCleanup(hosted.stop,self.archive)
+        with mock.patch.dict(os.environ,self.environment):
+            said=flow.program_links(c,plan)
+        self.assertEqual(len(said),1);self.assertIn('republishing state with its hub link',said[0])
+        self.wait_for(lambda:'program' in snapshots()[-1]['view'])
+        self.wait_for(lambda:not hosted.locked(self.archive/hosted.LOCK))
+        cut=snapshots()[-1]
+        self.assertEqual(cut['view']['program'],{'name':'Admin data layer','href':href})
+        strip=lambda value:{**value,'sourceFingerprint':None,'view':{k:v for k,v in value['view'].items() if k!='program'}}
+        self.assertEqual(strip(cut),strip(last))
+        self.assertEqual(hosted.archive_status(self.archive)['state'],'final-published')
+        with mock.patch.dict(os.environ,self.environment):
+            self.assertEqual(flow.program_links(c,plan),['hosted hub: state links to its hub'])
+            published=len(snapshots())
+            self.assertEqual(flow.program_links(c,plan),[])
+        self.assertEqual(hosted.read_json(self.archive/flow.HUB_REPUBLISH)['href'],href)
+        time.sleep(.5);self.assertEqual(len(snapshots()),published)
+
+    def test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish(self):
+        """A live member takes the hub's link, publishes it, and closes through close's own archive copy (the record
+        copied without its hosted sidecars, then copy_hosted): its final cut, captured from the archive, carries the
+        link, and the hub's next pass records it with no resume and no further cut."""
+        self.command('start')
+        snapshots=lambda:[json.loads(body) for op,_,body in self.observed if op=='snapshots']
+        self.wait_for(lambda:snapshots())
+        c=SimpleNamespace(root=self.root,main=self.root,work='.orchestration',state=self.state,release=ROOT,delivery='APP-1',
+            flow_raw={'cleanup':{'archive':str(self.archives)}},shelf=SimpleNamespace(json=lambda _:CFG))
+        plan='docs/plans/admin/plan.md';hub=flow.hub_folder(c,plan);hub.mkdir(parents=True)
+        def found(source,path):
+            (hub/'program.json').write_text(json.dumps({'program':{'name':'Admin data layer'},
+                'lines':[{'found':{'source':source,'path':str(path)}}]}))
+        found('record',self.state)
+        hosted.Publisher(hub,self.config['hosted'],'program.admin',FakeAPI()).step(
+            lambda:json.loads((ROOT/'tests/fixtures/delivery-views/hosted/program/valid-releasing.json').read_text()))
+        link={'name':'Admin data layer','href':'https://deliveries.example.com/p/'+hosted.read_json(hub/hosted.IDENTITY)['publicId']}
+        with mock.patch.object(flow,'hosted_call') as call:
+            self.assertEqual(flow.program_links(c,plan),[])
+        call.assert_not_called()
+        # The live member's watcher sees the link beside its record and publishes it.
+        self.wait_for(lambda:snapshots()[-1]['view'].get('program')==link)
+        # Close: the record finishes, close copies it as archive_delivery does, and the terminal cut is captured there.
+        self.finished(notify=False)
+        shutil.rmtree(self.archive)
+        shutil.copytree(self.state,self.archive,ignore=shutil.ignore_patterns('hosted-*','.hosted-*'))
+        self.assertFalse((self.archive/hosted.PROGRAM_LINK).exists())
+        flow.copy_hosted(c,self.archive)
+        hosted.request_terminal(self.state,self.archive,self.archives,1,self.document)
+        self.wait_archive_published()
+        final=snapshots()[-1]
+        self.assertEqual((hosted.finished_entry(final['document']),final['view'].get('program')),(1,link))
+        published=len(snapshots())
+        found('archive',self.archive)
+        with mock.patch.object(flow,'hosted_call') as call:
+            self.assertEqual(flow.program_links(c,plan),['hosted hub: state links to its hub'])
+        call.assert_not_called()
+        self.assertEqual(hosted.read_json(self.archive/flow.HUB_REPUBLISH)['href'],link['href'])
+        time.sleep(.3);self.assertEqual(len(snapshots()),published)
+
 class ProgramHubWatcherTests(unittest.TestCase):
     """The hosted watcher in its program mode: the hub's cut, from this release's run-delivery `program-cut` (here a
     stub printing cut.json), published under the program renderer and the key `program.<folder>`, adopted by a second
@@ -664,8 +765,15 @@ class ProgramHubWatcherTests(unittest.TestCase):
         self.member=self.root/'member';self.member.mkdir();(self.member/'state.json').write_text('{}')
         (self.hub/'program.json').write_text(json.dumps({'lines':[{'found':{'source':'record','path':str(self.member)}}]}))
         script=self.gen/'skills/run-delivery/scripts';script.mkdir(parents=True)
-        (script/'run_delivery.py').write_text('import pathlib,sys\nassert sys.argv[1:3]==["program-cut","--plan"]\n'
-                                              'sys.stdout.write(pathlib.Path("cut.json").read_text())\n')
+        # It answers program-cut with cut.json, and program-links, which the watcher runs once the viewer holds a cut,
+        # by recording which hub identity it found.
+        (script/'run_delivery.py').write_text('import json,pathlib,sys\n'
+            'if sys.argv[1:3]==["program-links","--plan"]:\n'
+            ' identity=json.loads(pathlib.Path("program/admin/hosted-identity.json").read_text())\n'
+            ' with open("links.jsonl","a") as out:out.write(json.dumps(identity["receipt"] is not None)+"\\n")\n'
+            ' sys.stdout.write(json.dumps({"said":[]}));sys.exit(0)\n'
+            'assert sys.argv[1:3]==["program-cut","--plan"]\n'
+            'sys.stdout.write(pathlib.Path("cut.json").read_text())\n')
         self.cut=json.loads((ROOT/'tests/fixtures/delivery-views/hosted/program/valid-releasing.json').read_text())
         self.write_cut()
         OWNED.add(self.hub);self.addCleanup(OWNED.discard,self.hub);self.addCleanup(hosted.stop,self.hub)
@@ -702,6 +810,13 @@ class ProgramHubWatcherTests(unittest.TestCase):
         # The token reaches the watcher and its transport alone, never the collect.
         said=[json.loads(line) for line in (self.root/'environment.jsonl').read_text().splitlines()]
         self.assertTrue(all(not token for argv,token in said if 'program-cut' in argv))
+        # Once the viewer holds a cut, the watcher links the members up, keeping the credential archived members'
+        # resumes need.
+        self.wait_for(lambda:(self.root/'links.jsonl').exists())
+        self.assertTrue(all(json.loads(line) for line in (self.root/'links.jsonl').read_text().splitlines()))
+        said=[json.loads(line) for line in (self.root/'environment.jsonl').read_text().splitlines()]
+        self.assertTrue([token for argv,token in said if 'program-links' in argv])
+        self.assertTrue(all(token for argv,token in said if 'program-links' in argv))
         hosted.stop(self.hub)
         self.wait_for(lambda:not flow.hub_alive(release,self.hub))
     def test_a_live_hub_whose_passes_change_nothing_confirms_each_time(self):
@@ -733,6 +848,144 @@ class ProgramHubWatcherTests(unittest.TestCase):
         self.wait_for(lambda:(hosted.read_json(self.hub/hosted.STATUS,optional=True) or {}).get('code')=='unsupported_renderer')
         self.assertEqual(hosted.read_json(self.hub/hosted.STATUS)['state'],'failed')
         self.assertIsNone(hosted.read_json(self.hub/hosted.IDENTITY)['receipt'])
+
+
+class ProgramLinkTests(unittest.TestCase):
+    """Once the viewer has accepted a hub cut, run-delivery `program-links` leaves the hub's link beside each member
+    record this publisher holds, and republishes each such archived member once, under the archive's own lock,
+    recording it only once the viewer accepted the cut that carries the link. In-process: the archive's publisher
+    talks to a FakeAPI, and the resume it would start is observed rather than run (the owned-process row runs it)."""
+    PLAN='docs/plans/admin/plan.md'
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name).resolve()
+        self.config=views_common.validate_config(CFG);self.member=self.config['hosted']
+        self.c=SimpleNamespace(root=self.root,main=self.root,work='.orchestration',release=ROOT,shelf=None)
+        self.hub=flow.hub_folder(self.c,self.PLAN);self.hub.mkdir(parents=True)
+        self.record=self.held('record','APP-1')
+        self.archive=self.archived('archive','APP-2')
+        self.unheld=self.root/'unheld';self.unheld.mkdir()
+        self.lines=[('record',self.record),('archive',self.archive),('archive',self.unheld)]
+        self.write_program()
+        patcher=mock.patch.object(flow,'hosted_settings',return_value=(CFG,self.member));patcher.start();self.addCleanup(patcher.stop)
+    def write_program(self):
+        (self.hub/'program.json').write_text(json.dumps({'program':{'name':'Admin data layer'},
+            'lines':[{'found':{'source':source,'path':str(path)}} for source,path in self.lines]}))
+    def held(self,name,key):
+        folder=self.root/name;folder.mkdir()
+        hosted.Publisher(folder,self.member,key,FakeAPI()).step(lambda:copy.deepcopy(VALID))
+        return folder
+    def document(self,title):
+        document={'state':render.review_state.initial_state(title),'journal':[]}
+        document['journal']=[{'id':10,'kind':'delivery.closed','at':'2026-11-15T00:00:00Z','subject':None,'lane':None,'data':{}}]
+        document['state'].setdefault('meta',{})['closing']={'started':{'entry':10,'at':'2026-11-15T00:00:00Z'},'finished':{'entry':10,'at':'2026-11-15T00:00:01Z'}}
+        return document
+    def archived(self,name,key,program=None):
+        """An archived member whose terminal cut the viewer accepted, carrying `program` as its view.program or not."""
+        folder=self.root/name;folder.mkdir();document=self.document(name)
+        (folder/'state.json').write_text(json.dumps(document['state']))
+        (folder/'journal.jsonl').write_text(json.dumps(document['journal'][0])+'\n')
+        self.apis=getattr(self,'apis',{});self.apis[folder]=FakeAPI()
+        hosted.request_terminal(folder,folder,folder,10,document)
+        self.finish(folder,key,program)
+        return folder
+    def finish(self,folder,key,program=None):
+        """What the resumed archive watcher does: capture the record's cut, with the link when given, and publish it."""
+        publisher=hosted.Publisher(folder,self.member,key,self.apis[folder])
+        document=hosted.record_document(folder)
+        return hosted.terminal_step(publisher,lambda:hosted.public.project(document,{},self.config,
+            source_fingerprint=('e' if program else 'f')*64,program=program),folder)
+    def publish_hub(self):
+        hosted.Publisher(self.hub,self.member,'program.admin',FakeAPI()).step(
+            lambda:json.loads((ROOT/'tests/fixtures/delivery-views/hosted/program/valid-releasing.json').read_text()))
+        identity=hosted.read_json(self.hub/hosted.IDENTITY)
+        return {'name':'Admin data layer','href':'https://deliveries.example.com/p/'+identity['publicId']}
+    def links(self):
+        with mock.patch.object(flow,'hosted_call',return_value={'state':'pending'}) as call:
+            said=flow.program_links(self.c,self.PLAN)
+        return said,call
+    def snapshots(self,folder):
+        return [json.loads(body) for _,op,body,_ in self.apis[folder].calls if op=='snapshots']
+    def test_no_link_is_left_before_the_viewer_accepted_a_hub_cut(self):
+        hosted.Publisher(self.hub,self.member,'program.admin',FakeAPI())
+        said,call=self.links()
+        self.assertEqual(said,[]);call.assert_not_called()
+        self.assertEqual([path for _,path in self.lines if (path/hosted.PROGRAM_LINK).exists()],[])
+    def test_held_members_take_the_link_and_a_member_whose_identity_isnt_held_gets_none_and_no_resume(self):
+        link=self.publish_hub()
+        said,call=self.links()
+        for folder in (self.record,self.archive):
+            self.assertEqual(hosted.program_link(folder,self.member),link)
+        self.assertFalse((self.unheld/hosted.PROGRAM_LINK).exists())
+        # Only the held archived member is resumed: never the one this publisher holds no identity for.
+        self.assertEqual([c.args[1:3] for c in call.call_args_list],[('retry',self.archive)])
+        self.assertEqual(call.call_args.args[3],'APP-2');self.assertTrue(call.call_args.kwargs['resume'])
+        self.assertEqual(said,['hosted hub: republishing archive with its hub link (pending)'])
+        # A link already in place is left as it is, so a member's watcher sees nothing move.
+        before=(self.record/hosted.PROGRAM_LINK).stat().st_mtime_ns
+        self.links()
+        self.assertEqual((self.record/hosted.PROGRAM_LINK).stat().st_mtime_ns,before)
+    def test_an_archived_member_is_republished_once_with_only_the_link_added_and_recorded_after_acceptance(self):
+        link=self.publish_hub()
+        first=self.snapshots(self.archive)[-1]
+        said,call=self.links()
+        call.assert_called_once()
+        # The resume captures afresh: the intent no longer names the old cut, and nothing is recorded yet.
+        intent=hosted.read_json(self.archive/hosted.TERMINAL)
+        self.assertEqual((intent['state'],intent['digest']),('capture-pending',None))
+        self.assertFalse((self.archive/flow.HUB_REPUBLISH).exists())
+        # The resumed watcher publishes the record's cut, which now reads the link beside it.
+        self.assertEqual(self.finish(self.archive,'APP-2',hosted.program_link(self.archive,self.member))['state'],'final-published')
+        cut=self.snapshots(self.archive)[-1]
+        self.assertEqual(cut['view']['program'],link)
+        strip=lambda value:{**value,'sourceFingerprint':None,'view':{k:v for k,v in value['view'].items() if k!='program'}}
+        self.assertEqual(strip(cut),strip(first))
+        said,call=self.links()
+        call.assert_not_called();self.assertEqual(said,['hosted hub: archive links to its hub'])
+        marker=hosted.read_json(self.archive/flow.HUB_REPUBLISH)
+        self.assertEqual((marker['href'],marker['digest']),(link['href'],hosted.read_json(self.archive/hosted.TERMINAL)['digest']))
+        # Publishing the hub again makes no second cut.
+        published=len(self.snapshots(self.archive))
+        said,call=self.links()
+        self.assertEqual(said,[]);call.assert_not_called();self.assertEqual(len(self.snapshots(self.archive)),published)
+    def test_a_republish_that_failed_records_nothing_and_the_next_pass_starts_it_again(self):
+        self.publish_hub()
+        self.links()
+        # The viewer refused the cut (or was down): the archive still holds its old accepted cut.
+        self.apis[self.archive].code='unavailable'
+        with self.assertRaises(hosted.PublishError):self.finish(self.archive,'APP-2',hosted.program_link(self.archive,self.member))
+        said,call=self.links()
+        call.assert_called_once();self.assertFalse((self.archive/flow.HUB_REPUBLISH).exists())
+        self.apis[self.archive].code=None
+        self.finish(self.archive,'APP-2',hosted.program_link(self.archive,self.member))
+        said,call=self.links()
+        call.assert_not_called();self.assertTrue((self.archive/flow.HUB_REPUBLISH).exists())
+    def test_a_republish_in_flight_is_left_to_finish(self):
+        self.publish_hub()
+        with mock.patch.object(flow.hosted_module(ROOT),'locked',return_value=True), \
+                mock.patch.object(flow.hosted_module(ROOT),'process_matches',return_value=True):
+            said,call=self.links()
+        self.assertEqual(said,[]);call.assert_not_called()
+    def test_two_publishers_reaching_an_archived_member_at_once_resume_it_once(self):
+        link=self.publish_hub()
+        module=flow.hosted_module(ROOT);order=[]
+        def resumed(*args,**kw):
+            # The first resume holds the archive's republish lock until its cut is accepted.
+            order.append('resume');time.sleep(.2)
+            self.finish(self.archive,'APP-2',module.program_link(self.archive,self.member))
+            return {'state':'final-published'}
+        with mock.patch.object(flow,'hosted_call',side_effect=resumed) as call:
+            threads=[threading.Thread(target=lambda:order.append(flow.republish_archived(self.c,self.archive,
+                     {**link,'spec':'hosted-program-link/1','origin':self.member['origin'],'repositoryId':self.member['repositoryId'],
+                      'receipt':hosted.read_json(self.hub/hosted.IDENTITY)['receipt']},module))) for _ in range(2)]
+            (self.archive/hosted.PROGRAM_LINK).write_text(json.dumps({'spec':'hosted-program-link/1','origin':self.member['origin'],
+                'repositoryId':self.member['repositoryId'],**link,'receipt':hosted.read_json(self.hub/hosted.IDENTITY)['receipt']}))
+            for thread in threads:thread.start()
+            for thread in threads:thread.join(10)
+        self.assertEqual(call.call_count,1)
+        # The second waited on the lock and found the cut accepted: it records the republish, and makes no cut.
+        self.assertEqual(order[0],'resume');self.assertEqual(order[-1],'hosted hub: archive links to its hub')
+        self.assertTrue((self.archive/flow.HUB_REPUBLISH).exists())
 
 
 class HubTriggerTests(unittest.TestCase):
@@ -779,10 +1032,25 @@ class HubTriggerTests(unittest.TestCase):
                 mock.patch.object(flow.subprocess,'Popen',side_effect=lambda argv,**kw:started.append((argv,kw))):
             said=flow.kick_hub(self.c,'docs/plans/admin/epic-1.md')
             self.assertIsNone(flow.kick_hub(self.c,'docs/plans/admin/loose.md'))
-        self.assertEqual(said,"hosted hub: publishing docs/plans/admin/plan.md's hub")
+        log=flow.hub_folder(self.c,'docs/plans/admin/plan.md')/flow.HUB_LOG
+        self.assertEqual(said,f"hosted hub: publishing docs/plans/admin/plan.md's hub; its output goes to {log}")
         (argv,kw),=started
         self.assertEqual(argv[-3:],['program-view','--plan',str(self.root/'docs/plans/admin/plan.md')])
         self.assertEqual((kw['env']['FIXTURE_PUBLISH_TOKEN'],kw['start_new_session'],kw['cwd']),(TOKEN,True,self.root))
+        # What the background program-view says goes to the hub's log, its errors with it, not nowhere.
+        self.assertEqual((kw['stdout'].name,kw['stderr']),(str(log),flow.subprocess.STDOUT))
+        self.assertTrue(log.is_file())
+        # A hosted configuration that is invalid, or a plan that cannot be read, is said as not published.
+        for raised in (flow.Stop('hosted: configuration_invalid'),PermissionError('plans unreadable')):
+            with self.subTest(raised=type(raised).__name__), mock.patch.object(flow,'hosted_settings',side_effect=raised), \
+                    mock.patch.object(flow.subprocess,'Popen') as popen:
+                self.assertEqual(flow.kick_hub(self.c,'docs/plans/admin/epic-1.md'),
+                                 f'hosted hub: not published: {type(raised).__name__}: {raised}')
+                # A plan in no program has no hub: it says nothing, whatever the configuration.
+                self.assertIsNone(flow.kick_hub(self.c,'docs/plans/admin/loose.md'))
+            popen.assert_not_called()
+        with mock.patch.object(flow,'program_plan_of',side_effect=PermissionError('plans unreadable')):
+            self.assertEqual(flow.kick_hub(self.c,'docs/plans/admin/epic-1.md'),'hosted hub: not published: PermissionError: plans unreadable')
         with mock.patch.object(flow,'hosted_settings',return_value=None),mock.patch.object(flow.subprocess,'Popen') as popen:
             self.assertIsNone(flow.kick_hub(self.c,'docs/plans/admin/epic-1.md'))
         popen.assert_not_called()
@@ -839,7 +1107,8 @@ class HubTriggerTests(unittest.TestCase):
             # The registered checkout gone, this one's copy is read all the same.
             shutil.rmtree(other)
             again=flow.restart_hubs(self.c)
-        self.assertEqual(said,["hosted hub: restarted the watcher of docs/plans/admin/plan.md's hub"])
+        log=flow.hub_folder(self.c,'docs/plans/admin/plan.md')/flow.HUB_LOG
+        self.assertEqual(said,[f"hosted hub: restarted the watcher of docs/plans/admin/plan.md's hub; its output goes to {log}"])
         self.assertEqual(len(again),1)
         self.assertEqual([(argv[-1],kw['cwd']) for argv,kw in started],[(str(self.root/'docs/plans/admin/plan.md'),self.root)]*2)
         # A checkout without the plan restarts it from the registered one's.
@@ -926,7 +1195,9 @@ class HubTriggerTests(unittest.TestCase):
         def leaves(_args):raise SystemExit(1)
         for command,name,kicked,stub in ((['lead-init'],'lead_init',True,None),(['lead-close'],'lead_close',True,None),
                                          (['lead-close'],'lead_close',True,leaves),
-                                         (['lead-assign','PH-1','--lane','lane-1','--title','One'],'lead_assign',False,None)):
+                                         (['lead-assign','PH-1','--lane','lane-1','--title','One'],'lead_assign',False,None),
+                                         # A command that is no trigger publishes no hub, even when it exits with an error.
+                                         (['lead-assign','PH-1','--lane','lane-1','--title','One'],'lead_assign',False,leaves)):
             with self.subTest(command=command[0],exits=stub is not None), mock.patch.object(flow,name,side_effect=stub) as ran, mock.patch.object(flow,'cfg',return_value=member), \
                     mock.patch.object(flow,'hubs_registered',return_value=False),mock.patch.object(flow,'listener_lines',return_value=[]), \
                     mock.patch.object(flow,'open_view_lines',return_value=[]),mock.patch.object(flow,'supervisor_line',return_value=None), \

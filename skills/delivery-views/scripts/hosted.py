@@ -44,6 +44,11 @@ PROGRAM_RENDERER = 'program-hub/1'
 PROGRAM_KEY_PREFIX = 'program.'
 PROGRAM_DOCUMENT = 'program.json'
 PROGRAM_CAPTURE_SECONDS = 300
+# The program hub a member's record links up to, left beside the record by the hub's own publisher.
+PROGRAM_LINK = 'hosted-program.json'
+# A member's watcher publishes its program's hub when the hub's own watcher isn't running, at most this often.
+HUB_KICK_SECONDS = 60
+HUB_LOG = 'hosted-hub.log'
 IDENTITY = 'hosted-identity.json'
 STATUS = 'hosted-status.json'
 OWNER = 'hosted-owner.json'
@@ -546,10 +551,14 @@ def mirror_locked(source,destination):
             public.validate(json.loads(data));bodies[name]=data
         status_raw=regular(source/STATUS)
         owner_raw=regular(source/OWNER)
+        # The hub's link travels with the record, so a member closed after its hub was published captures its final
+        # cut, from the archive, with the link it carried while live. Its collect checks it as it checks any link.
+        link_raw=regular(source/PROGRAM_LINK)
         if owner_raw is not None and not owner_shape(json.loads(owner_raw)):raise PublishError('owner_identity_mismatch')
         if (regular(source/IDENTITY)!=identity_raw or terminal_record(source)!=terminal
-            or regular(source/STATUS)!=status_raw):continue
+            or regular(source/STATUS)!=status_raw or regular(source/PROGRAM_LINK)!=link_raw):continue
         for name,data in bodies.items():atomic(destination/name,data)
+        if link_raw is not None:atomic(destination/PROGRAM_LINK,link_raw)
         if identity_raw is not None:atomic(destination/IDENTITY,identity_raw)
         if status_raw is not None:atomic(destination/STATUS,status_raw)
         if owner_raw is not None:atomic(destination/OWNER,owner_raw)
@@ -637,7 +646,7 @@ def retry_delay(attempt,random_value=random.random):
 
 def selected_files(directory):
     """Only canonical files and referenced native review artifacts, including absent optional inputs."""
-    names=['state.json','journal.jsonl','plan.json',render.NEEDS_FILE]
+    names=['state.json','journal.jsonl','plan.json',render.NEEDS_FILE,PROGRAM_LINK]
     if any((directory/name).is_symlink() or not (directory/name).resolve().is_relative_to(directory)
            for name in [*names,'review-artifacts']):raise PublishError('source_path')
     # The files view's reads, and the forge's checks on the change request, which the local page leaves out when they
@@ -651,6 +660,22 @@ def selected_files(directory):
         if not HEX.fullmatch(digest):raise PublishError('source_invalid')
         names.append('review-artifacts/'+digest+'.json')
     return names
+
+
+def program_link(directory,config):
+    """The program hub this delivery links up to, as `view.program`, or None. Taken only from a link the hub's own
+    publisher left beside the record once the hub's cut was accepted, on this same viewer, for this same repository:
+    a viewer that took the hub takes the link, so no member cut carries one an older viewer would refuse."""
+    try:value=read_json(directory/PROGRAM_LINK,optional=True)
+    except PublishError:return None
+    if (not isinstance(value,dict) or set(value)!={'spec','origin','repositoryId','name','href','receipt'}
+        or value['spec']!='hosted-program-link/1' or value['origin']!=config['origin']
+        or value['repositoryId']!=config['repositoryId'] or not isinstance(value['name'],str)
+        or not 0<len(value['name'])<=200 or not isinstance(value['href'],str)
+        or not re.fullmatch(re.escape(config['origin'].rstrip('/'))+r'/p/[a-f0-9]{64}',value['href'])):return None
+    try:receipt(value['receipt'],PROGRAM_RENDERER)
+    except PublishError:return None
+    return {'name':value['name'],'href':value['href']}
 
 
 def load_inputs(arguments):
@@ -714,7 +739,7 @@ def collect(inputs,arguments=None):
                     if summary is None:raise PublishError('source_invalid',transient=True)
                     runs[run_id]=summary
         # The same cut the local live view renders: its files view and the forge's checks on the change request, read here as there.
-        value=public.project(doc,runs,config,source_fingerprint='0'*64,
+        value=public.project(doc,runs,config,source_fingerprint='0'*64,program=program_link(directory,config['hosted']) if config['hosted'] else None,
               plan=render.read_plan_block(directory,doc),needs=render.read_needs_block(directory),
               files=render.read_lane_changes_block(directory),repository=root,forge=render.read_forge_block(directory,doc))
         # Close the complete collection interval, including optional inputs and
@@ -1061,6 +1086,47 @@ def program_collect(arguments,inputs):
     return answer
 
 
+def program_links(arguments,inputs):
+    """After the viewer accepts a hub cut, this release's run-delivery `program-links` leaves the hub's link beside each
+    member record this publisher holds and republishes each such archived member once. It resumes archived members'
+    publishers, so it keeps the publishing credential. What it says goes to the hub's log; it never stops the hub."""
+    script=generation(arguments)/'skills/run-delivery/scripts/run_delivery.py'
+    argv=[sys.executable,'-B',str(script),'program-links','--plan',arguments.program_plan]
+    scrub=set(inputs.config['scrubEnv'])-{inputs.config['hosted']['tokenEnv']}
+    try:answer=views.run_json(argv,timeout=PROGRAM_CAPTURE_SECONDS,scrub=list(scrub),cwd=inputs.root,process_registry=CHILDREN,cancelled=CANCELLED)
+    except views.RunUnavailable as error:answer={'said':[f'hosted hub: members not linked: {error}']}
+    said=answer.get('said') if isinstance(answer,dict) else None
+    for line in said if isinstance(said,list) else []:print(line,file=sys.stderr,flush=True)
+
+
+def kick_hub(arguments,inputs,last):
+    """A member's watcher pass publishes its program's hub, as the workflow commands do: when the hub's own watcher
+    isn't running and the hub hasn't published its Complete cut, start the hub's publish in the background, at most
+    once a minute. A running hub watcher sees the member's record move by itself, so nothing is started then.
+    Returns when it last started one."""
+    folder=getattr(arguments,'hub_folder',None);root=getattr(arguments,'hub_root',None)
+    try:command=json.loads(getattr(arguments,'hub_command',None) or 'null')
+    except ValueError:command=None
+    if not folder or not root or not isinstance(command,list) or not all(isinstance(part,str) for part in command):return last
+    now=time.monotonic()
+    if last is not None and now-last<HUB_KICK_SECONDS:return last
+    hub=Path(folder)
+    try:
+        finished=read_json(hub/STATUS,optional=True)
+        if isinstance(finished,dict) and finished.get('state')=='final-published':return last
+        owner=read_json(hub/OWNER,optional=True)
+        if owner is not None and locked(hub/LOCK) and process_matches(owner):return last
+    except (PublishError,OSError):pass
+    environment={k:v for k,v in os.environ.items() if k not in inputs.config['scrubEnv'] or k==inputs.config['hosted']['tokenEnv']}
+    try:
+        hub.mkdir(parents=True,exist_ok=True)
+        with open(hub/HUB_LOG,'ab') as sink:
+            subprocess.Popen(command,cwd=root,env=environment,stdin=subprocess.DEVNULL,stdout=sink,stderr=subprocess.STDOUT,
+                             start_new_session=True)
+    except OSError:pass
+    return now
+
+
 def watch(arguments,inputs):
     directory=inputs.state_directory;config=inputs.config
     owned_directory=directory.stat()
@@ -1073,6 +1139,7 @@ def watch(arguments,inputs):
     approved=Path(arguments.archive_root).resolve() if getattr(arguments,'archive_root',None) else directory
     schedule=Schedule(time.monotonic());previous=None;running=True
     program=getattr(arguments,'program_plan',None) is not None
+    kicked=None
     def alive():
         try:
             current=directory.stat()
@@ -1154,6 +1221,9 @@ def watch(arguments,inputs):
                             drawn.append(value);return value
                         result=publisher.step(cut,resume=resume)
                         resume=False;attempt=0;schedule.completed(time.monotonic())
+                        # The hub links its members up once the viewer holds its cut; a member's pass publishes its hub.
+                        if program:program_links(arguments,fresh)
+                        else:kicked=kick_hub(arguments,fresh,kicked)
                         # A Complete hub's cut is its last: once the viewer holds it, the hub's watcher stops for good.
                         if program and drawn and drawn[-1]['program']['state']=='Complete':
                             if alive():atomic(directory/STATUS,{'spec':'hosted-delivery-status/1',**result,'state':'final-published'})
@@ -1214,6 +1284,8 @@ def start(arguments,inputs):
         if getattr(arguments,'archive_root',None):command.extend(['--archive-root',arguments.archive_root])
         if getattr(arguments,'record_root',None):command.extend(['--record-root',arguments.record_root])
         if getattr(arguments,'program_plan',None):command.extend(['--program-plan',arguments.program_plan])
+        for name in ('hub_folder','hub_root','hub_command'):
+            if getattr(arguments,name,None):command.extend(['--'+name.replace('_','-'),getattr(arguments,name)])
         environment={k:v for k,v in os.environ.items() if k not in inputs.config['scrubEnv'] or k==inputs.config['hosted']['tokenEnv']}
         child=subprocess.Popen(command,cwd=inputs.root,env=environment,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL,start_new_session=True)
@@ -1240,6 +1312,9 @@ def main(argv=None):
     parser.add_argument('--record-root')
     parser.add_argument('--resume',action='store_true')
     parser.add_argument('--program-plan',help="a program hub's plan: the watcher publishes its program cut")
+    parser.add_argument('--hub-folder',help="a member's program hub folder: each pass publishes the hub when its watcher is down")
+    parser.add_argument('--hub-root',help='where the hub publishes from')
+    parser.add_argument('--hub-command',help='the command that publishes the hub, as a JSON list')
     arguments=parser.parse_args(argv)
     if arguments.operation=='siblings':
         # Reads only other deliveries' public cuts: no configuration, key or credential of this repository's.

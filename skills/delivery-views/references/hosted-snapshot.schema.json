@@ -122,6 +122,27 @@
           "type": "string",
           "minLength": 1,
           "description": "The repository the delivery's work lands in, when the configuration names exactly one forge repository."
+        },
+        "program": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "href"
+          ],
+          "description": "The program hub this delivery belongs to, on the same hosted viewer: present only once the hub's own cut was accepted there.",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "href": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^https://[^/?#@:]+(?::[0-9]{1,5})?/p/[a-f0-9]{64}$"
+            }
+          }
         }
       },
       "required": [

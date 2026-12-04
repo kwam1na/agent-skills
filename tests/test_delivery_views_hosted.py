@@ -96,8 +96,12 @@ class PublisherTests(unittest.TestCase):
         self.assertFalse(any(call[1]=='snapshots' for call in self.api.calls))
         # A program's identity read back as a delivery's is refused: its receipt names the program renderer.
         with self.assertRaises(hosted.PublishError) as mixed:hosted.Publisher(self.root/'program',self.config['hosted'],'program.admin',FakeAPI(),kind='delivery')
-        # Named by its key, a hub's publisher is the program kind without being told.
+        # Named by its key, a hub's publisher is the program kind without being told, and its status names its /p/ page.
         self.assertEqual(hosted.Publisher(self.root/'program',self.config['hosted'],'program.admin',FakeAPI()).renderer,'program-hub/1')
+        hosted.atomic(self.root/'program'/hosted.STATUS,{'spec':'hosted-delivery-status/1','state':'current',
+            'sourceConfirmedAt':1,'receipt':publisher.identity['receipt']})
+        said=hosted.status(self.root/'program',self.config['hosted'],'program.admin')
+        self.assertEqual(said['url'],self.config['hosted']['origin']+'/p/'+publisher.identity['publicId'])
         self.assertEqual(mixed.exception.code,'identity_corrupt')
         with self.assertRaises(hosted.PublishError) as kind:hosted.Publisher(self.root/'other',self.config['hosted'],'program.admin',FakeAPI(),kind='hub')
         self.assertEqual(kind.exception.code,'kind_invalid')
@@ -273,6 +277,48 @@ class PublisherTests(unittest.TestCase):
             self.assertEqual(hosted.main(['collect','--config','views.json','--binding','binding.json',
                                           '--state-dir',str(self.state),'--key','APP-1']),0)
         self.assertEqual(json.loads(printed.call_args.args[0]),{'refused':'snapshot.credential_field'})
+class MemberHubKickTests(unittest.TestCase):
+    """A member's watcher pass publishes its program's hub, the plan's fourth trigger: it starts the hub's publish in
+    the background when the hub's own watcher isn't running and the hub hasn't published its Complete cut, at most
+    once a minute, with the publishing credential and its output in the hub's log."""
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name).resolve();self.hub=self.root/'program'/'admin'
+        self.arguments=SimpleNamespace(hub_folder=str(self.hub),hub_root=str(self.root),hub_command=json.dumps(['publish','hub']))
+        self.inputs=SimpleNamespace(config={'scrubEnv':['SCRUBBED'],'hosted':CFG['hosted']})
+    def kick(self,last=None,**arguments):
+        started=[]
+        with mock.patch.object(hosted.subprocess,'Popen',side_effect=lambda argv,**kw:started.append((argv,kw))), \
+                mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN,'SCRUBBED':'x'}):
+            when=hosted.kick_hub(SimpleNamespace(**{**vars(self.arguments),**arguments}),self.inputs,last)
+        return when,started
+    def test_a_member_pass_starts_the_hubs_publish_when_its_watcher_is_down(self):
+        when,started=self.kick()
+        (argv,kw),=started
+        self.assertEqual((argv,kw['cwd'],kw['start_new_session']),(['publish','hub'],str(self.root),True))
+        self.assertEqual((kw['env']['FIXTURE_PUBLISH_TOKEN'],'SCRUBBED' in kw['env']),(TOKEN,False))
+        self.assertEqual((kw['stdout'].name,kw['stderr']),(str(self.hub/hosted.HUB_LOG),hosted.subprocess.STDOUT))
+        # Within the minute nothing more starts; after it, a pass starts it again.
+        self.assertEqual(self.kick(last=when)[1],[])
+        self.assertEqual(len(self.kick(last=when-hosted.HUB_KICK_SECONDS)[1]),1)
+    def test_a_running_hub_a_complete_hub_or_no_program_starts_nothing(self):
+        with mock.patch.object(hosted,'locked',return_value=True),mock.patch.object(hosted,'process_matches',return_value=True):
+            self.hub.mkdir(parents=True);hosted.atomic(self.hub/hosted.OWNER,{'pid':2,'started':'x','scriptDigest':'a','generation':'b'})
+            self.assertEqual(self.kick()[1],[])
+        # A hub whose watcher died leaves its owner record behind: a member's pass starts it all the same.
+        for lock_held,matches in ((False,True),(True,False)):
+            with self.subTest(lock_held=lock_held,matches=matches), mock.patch.object(hosted,'locked',return_value=lock_held), \
+                    mock.patch.object(hosted,'process_matches',return_value=matches):
+                self.assertEqual(len(self.kick()[1]),1)
+        (self.hub/hosted.OWNER).unlink()
+        hosted.atomic(self.hub/hosted.STATUS,{'spec':'hosted-delivery-status/1','state':'final-published'})
+        self.assertEqual(self.kick()[1],[])
+        (self.hub/hosted.STATUS).unlink()
+        for missing in ({'hub_folder':None},{'hub_command':None},{'hub_command':'not json'},{'hub_command':'[1]'}):
+            with self.subTest(**{k:str(v) for k,v in missing.items()}):
+                self.assertEqual(self.kick(**missing),(None,[]))
+
+
 class ConfigTests(unittest.TestCase):
     def test_explicit_origins_and_environment_names_fail_closed(self):
         self.assertIsNone(views_common.validate_config({'spec':'delivery-views-config/1'})['hosted'])
@@ -418,6 +464,30 @@ class CollectionTests(unittest.TestCase):
         self.inputs=views_common.Inputs(self.root,self.config,{'state':{'publishers':[{'argv':['should-never-run']}] }},self.state)
     def write_state(self):
         render.review_state._write_atomically(self.state/'state.json',json.dumps(self.document))
+    def test_a_member_cut_carries_its_hub_only_once_that_same_viewer_accepted_the_hubs_own_cut(self):
+        """The safety of `view.program` for a viewer deployed before it: the link is taken only from what the hub's
+        publisher left once the hub's own cut was accepted, by this same viewer origin, for this same repository. A
+        viewer that took the hub takes the field; any other link file is left out."""
+        origin,repo=self.config['hosted']['origin'],self.config['hosted']['repositoryId']
+        accepted={'protocolVersion':hosted.PROTOCOL,'rendererVersion':'program-hub/1','epoch':1,'sequence':1,'digest':'a'*64,
+                  'sourceFingerprint':'b'*64,'publishedAt':1,'sourceConfirmedAt':1}
+        link={'spec':'hosted-program-link/1','origin':origin,'repositoryId':repo,'name':'Admin data layer',
+              'href':origin+'/p/'+'c'*64,'receipt':accepted}
+        alone=hosted.collect(self.inputs)
+        self.assertNotIn('program',alone['view'])
+        def carried(value):
+            hosted.atomic(self.state/hosted.PROGRAM_LINK,value)
+            return hosted.collect(self.inputs)['view'].get('program')
+        self.assertEqual(carried(link),{'name':'Admin data layer','href':origin+'/p/'+'c'*64})
+        for change in ({'origin':'https://older.example.com'},{'repositoryId':'repo_B'},{'receipt':None},
+                       {'receipt':{**accepted,'rendererVersion':'delivery-line-map/3'}},
+                       {'href':'https://older.example.com/p/'+'c'*64},{'href':origin+'/d/'+'c'*64},
+                       {'spec':'hosted-program-link/0'},{'name':''}):
+            with self.subTest(change=change):self.assertIsNone(carried({**link,**change}))
+        (self.state/hosted.PROGRAM_LINK).write_text('not json')
+        self.assertIsNone(hosted.collect(self.inputs)['view'].get('program'))
+        # The link file is part of the record's inventory: adding it is a change the watcher republishes.
+        self.assertIn(hosted.PROGRAM_LINK,hosted.selected_files(self.state))
     def test_continuous_fixture_writes_are_valid_at_concurrent_read_boundaries(self):
         """Read while a writer is open and before each rename, without a timing race."""
         target=self.state/'state.json';observed=[];errors=[]

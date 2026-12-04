@@ -70,6 +70,16 @@
       "file": "invalid-credential-field.json",
       "valid": false,
       "layer": "boundary"
+    },
+    {
+      "file": "valid-program-link.json",
+      "valid": true,
+      "layer": "schema"
+    },
+    {
+      "file": "invalid-program-link.json",
+      "valid": false,
+      "layer": "schema"
     }
   ]
 }

@@ -1295,10 +1295,13 @@ release sends a hub; the conformance row `program-hub` fails against such a
 viewer.
 
 The workflows publish it; the operator runs nothing for it. `program-view` on
-the program plan, `plan-view` on a member's plan, and `lead-init` and
-`lead-close` of a member start the hub's watcher, or adopt the running one, and
-register it beside the delivery registry in the repository's git common
-directory. The watcher re-reads the program through `run-delivery program-cut`
+the program plan, `plan-view` on a member's plan, `lead-init` and `lead-close`
+of a member, and each pass of a member's own hosted watcher start the hub's
+watcher, or adopt the running one, and register it beside the delivery registry
+in the repository's git common directory. A member's watcher starts it only
+while the hub's watcher isn't running and the hub hasn't published its Complete
+cut, at most once a minute. A hub publish started in the background writes what
+it says to `hosted-hub.log` in the hub's folder. The watcher re-reads the program through `run-delivery program-cut`
 whenever `program.json` or a member's record moves, and confirms its cut every
 30 seconds while nothing does. Any run-delivery command run in the repository,
 `doctor` included, restarts a registered hub whose watcher died, unless the hub
@@ -1312,6 +1315,30 @@ A line links its member's hosted delivery page only when this publisher holds
 that member's hosted identity, in its record or archive. Anyone with the hub's
 link can open the hosted page of every member it links to; `program-view` says
 so beside the link it prints.
+
+A delivery's cut may carry `view.program`, `{name, href}`, the hub it belongs
+to on the same viewer. Its collect takes it only from a `hosted-program.json`
+the hub's own publisher left beside the record, naming this viewer and
+repository and holding the hub's accepted `program-hub/1` receipt, so no member
+cut carries the field to a viewer that has not taken the hub.
+
+Each time the viewer accepts a hub cut, the hub's watcher runs `run-delivery
+program-links`, which leaves that link beside each member record whose hosted
+identity this publisher holds, and no other. A live member's watcher sees the
+file and publishes its next cut with the link; a member that closes after the
+hub was published carries it in its final cut: close copies the link into the
+archive with the record's hosted identity. A member already archived when
+the hub first publishes is republished once from its archive, as `hosted-retry
+--archive --resume` does, with one cut that adds only `view.program`. The
+archive's `hosted-program-republish.lock` keeps two publishers from resuming it
+at once, and `hosted-program-republish.json` records the republish only once
+the viewer accepted the cut that carries the link; a republish that failed is
+started again on the hub's next pass. A sibling delivery's hosted link stays
+left out of every member cut.
+
+The hub reads its members from this machine's records and archives. A member
+delivered from another machine has no record or archive here, so its line shows
+what its plan says, with no hosted link, and its page gets no link to the hub.
 
 ### Reading sibling deliveries
 

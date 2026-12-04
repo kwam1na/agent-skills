@@ -320,6 +320,23 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(value['document']['state']['meta']['seen'], {'web': 'read'})
         self.assertEqual(doc, original)
 
+    def test_a_record_holding_a_siblings_link_and_its_hubs_keeps_only_the_hub_link(self):
+        doc, runs, plan, needs, files = full_record()
+        last = doc['journal'][-1]
+        doc['journal'].append({'id': last['id'] + 1, 'at': last['at'], 'kind': 'sibling.added', 'lane': None,
+                               'subject': None, 'data': {'sibling': 'web', 'link': SIBLING}})
+        doc['across'] = {'groups': [{'name': 'web', 'link': SIBLING, 'fresh': True}], 'held': {}}
+        hub = {'name': 'Admin data layer', 'href': 'https://deliveries.example.com/p/' + 'c' * 64}
+        value = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, program=hub)
+        public.validate(value)
+        self.assertNotIn('e' * 64, json.dumps(value))
+        self.assertEqual(value['view']['program'], hub)
+        self.assertEqual(value['document']['journal'][-1]['data'], {'sibling': 'web'})
+        # A hub on another port is no link the viewer serves: the cut is refused, though its pattern alone would pass.
+        with self.assertRaisesRegex(public.ProjectionError, '^snapshot.unsafe_link$'):
+            public.project(doc, runs, FORGE, source_fingerprint='1' * 64,
+                           program={**hub, 'href': 'https://deliveries.example.com:8443/p/' + 'c' * 64})
+
     def test_byte_text_and_list_bounds_stay(self):
         value = self.project()
         self.assertEqual(public.MAX_BYTES, 16 * 1024 * 1024)
