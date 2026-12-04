@@ -214,11 +214,19 @@
         },
         {
           "path": "skills/delivery-views/assets/line-map.js",
-          "sha256": "657df146929a5db1a9a3e500134198fbe4f4419981a3946057f14af9b972e8a1"
+          "sha256": "6f03b4580b5a4d1bede931b697fc0e7615907b88352360e4a370fc128c6c4769"
         },
         {
           "path": "skills/delivery-views/assets/page.js",
-          "sha256": "203fe695537be0b07f993d48b99bdcfa5f1b982b2d784b184a97c0f863eec68c"
+          "sha256": "e512f02ec9282d6e90b628f803bb71c48abaf6ec7d0bad78887a36bb3d9c7e1c"
+        },
+        {
+          "path": "skills/delivery-views/assets/program.css",
+          "sha256": "e4234ee10a27acf8cfa606198ad038ef572e545e3cefda4e446ef4b90ece7c0b"
+        },
+        {
+          "path": "skills/delivery-views/assets/program.js",
+          "sha256": "9b339a4de670ba10cc7daca050fb10b2cbfdd4d2a6c79ba1dae22a6bca6db3fb"
         },
         {
           "path": "skills/delivery-views/assets/run-summary.css",
@@ -258,7 +266,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/program_state.py",
-          "sha256": "fe1494091b147fd2f90f85e764f6dabbae0f8bdcf4daa297e124aa5d7a6cf714"
+          "sha256": "297e452157e7b9c5671e582360f2f183b3cd802b4ffde85cc701fd150fced01f"
         },
         {
           "path": "skills/delivery-views/scripts/public_projection.py",
@@ -266,7 +274,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/render.py",
-          "sha256": "dc83c4b076760251689946c2486d8d728bcb0d8890dc4e61be4f693b7c86823c"
+          "sha256": "4ee799ac9ae9bf253c46cfd6c8e35086ac7169bed1b6c52801990a49fc0b6796"
         },
         {
           "path": "skills/delivery-views/scripts/review_projection.py",
@@ -586,7 +594,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/render_state.py",
-          "sha256": "c4a88206a8d204fd3efadf85877a3a52b68d4d3e0371f01ee11d73de536f7a71"
+          "sha256": "8cd8af4dff9bd3d2cb632c42c82bad2dadf4995ead44ccac80e05424025f15b2"
         }
       ],
       "owner": "delivery-agent/user-delegated",

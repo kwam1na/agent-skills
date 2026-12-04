@@ -2384,6 +2384,47 @@ def _live_handler(view: LiveView, accepts: Callable[[str], bool], flags: tuple[s
             elif path == "/supervisor" and view.status_file is not None:
                 said = json.dumps({"banner": supervisor_banner(view.status_file)}, ensure_ascii=True)
                 self._plain(200, said.encode("ascii"), "application/json")
+            elif path.startswith("/program/"):
+                # A program's hub, drawn on request by delivery-views' render.py from the program.json program-view
+                # keeps in the main checkout, each member's state read from its record as it is now. Only a plain
+                # folder name is matched. The page checks back with the tag of what it was drawn from: a 304 while
+                # program.json, every member's record and the minute stand still.
+                name = urllib.parse.unquote(path[len("/program/"):].rstrip("/"))
+                drawer = Path(__file__).resolve().parents[2] / "delivery-views" / "scripts" / "render.py"
+                if view.common is None or not drawer.is_file() or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}", name):
+                    self._plain(404, b"not found\n")
+                    return
+                servers = json.dumps([{"stateDirectory": entry["stateDirectory"], "live": _address(entry["host"], entry["port"])}
+                                      for entry in verified_entries(view.common) if isinstance(entry.get("stateDirectory"), str)])
+                ask = [sys.executable, "-B", str(drawer), "program", "--folder", name]
+                env = {**os.environ, "DELIVERY_LIVE_SERVERS": servers}
+                try:
+                    tagged = subprocess.run([*ask, "--stamp"], cwd=view.common.parent, env=env, capture_output=True,
+                                            timeout=30, check=False)
+                    tag = f'"{tagged.stdout.decode("ascii", "replace").strip()}"' if tagged.returncode == 0 else None
+                    if tag is not None and self.headers.get("If-None-Match") == tag:
+                        self.send_response(304)
+                        self.send_header("ETag", tag)
+                        self.send_header("Cache-Control", "no-cache")
+                        self.end_headers()
+                        return
+                    drawn = subprocess.run(ask, cwd=view.common.parent, env=env, capture_output=True, timeout=60,
+                                           check=False) if tag is not None else None
+                except (OSError, subprocess.SubprocessError):
+                    drawn = None
+                page = drawn.stdout.decode("utf-8", "replace") if drawn is not None and drawn.returncode == 0 else ""
+                if LIVE_OPT_IN not in page:
+                    self._plain(503, b"the hub is not built: run-delivery program-view builds it from the program plan\n")
+                    return
+                body = page.replace(LIVE_OPT_IN, LIVE_OPT_IN + f"\n<script>\n{_LIVE_ADAPTER}\n</script>", 1).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("ETag", tag)
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(body)
             elif path.startswith("/view/"):
                 # A browser encodes an output's name; only a configured output is ever matched.
                 name = _view_name(path[len("/view/"):])

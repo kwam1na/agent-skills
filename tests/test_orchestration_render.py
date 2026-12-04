@@ -2000,6 +2000,121 @@ store.onRuns((said) => {
 """
 
 
+class LiveProgramHubTests(unittest.TestCase):
+    """The live server serves a program's hub at /program/<folder>, drawn on request by delivery-views' render.py from
+    the program.json program-view keeps in the main checkout, each member's state read from its record as it is."""
+
+    def serve(self) -> tuple[str, Path, Path]:
+        # A server with no record of its own serves the hub all the same.
+        root = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        main = root / "main"
+        main.mkdir()
+        subprocess.run(["git", "init", "-q", str(main)], check=True)
+        (root / "state").mkdir()
+        view = render_state.LiveView(root / "state", None, common=main / ".git")
+        view.refresh()
+        server = render_state._LiveServer(("127.0.0.1", 0), render_state._live_handler(view, lambda header: True))
+        serving = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        serving.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(view.stop)
+        return f"http://127.0.0.1:{server.server_address[1]}", main / ".orchestration" / "program", root
+
+    def get(self, address: str, headers: dict | None = None) -> tuple[int, dict, bytes]:
+        request = urllib.request.Request(address, headers=headers or {})
+        try:
+            with urllib.request.urlopen(request, timeout=60) as answer:
+                return answer.status, dict(answer.headers), answer.read()
+        except urllib.error.HTTPError as refused:
+            return refused.code, dict(refused.headers), refused.read()
+
+    def hub(self, programs: Path, member: Path) -> None:
+        doc = {"schemaVersion": "delivery-program/1", "updated": "2026-12-03T12:00:00Z",
+               "program": {"name": "Admin data layer", "plan": "docs/plans/admin/plan.md", "folder": "admin",
+                           "default": "main", "state": "Underway", "headline": "Line 1 is running: 0 of 1 stops.",
+                           "note": None},
+               "lines": [{"row": 1, "key": "PH-1", "title": "Epic 1", "plan": "docs/plans/admin/epic-1.md", "scope": "",
+                          "dependsOn": [], "cutFrom": None, "member": True, "found": {"source": "record", "path": str(member)},
+                          "planFile": True, "reviewAligned": True, "state": "Running", "flags": [], "stops": [0, 1],
+                          "release": None, "from": None, "dashed": False}],
+               "warnings": []}
+        (programs / "admin").mkdir(parents=True)
+        (programs / "admin" / "program.json").write_text(json.dumps(doc), encoding="utf-8")
+
+    def test_the_hub_is_drawn_from_the_records_as_they_are_and_answers_304_until_one_moves(self) -> None:
+        address, programs, root = self.serve()
+        member = root / "member"
+        member.mkdir()
+        (member / "state.json").write_text(json.dumps({"queue": [{"subject": "PH-11", "stage": "review"}]}), encoding="utf-8")
+        self.hub(programs, member)
+        # The live servers the route names, as verified_entries gives them: the member's own, and another on ::1.
+        entries = [{"stateDirectory": str(member), "host": "127.0.0.1", "port": 8123},
+                   {"stateDirectory": str(root / "elsewhere"), "host": "::1", "port": 9000}]
+        listed = mock.patch.object(render_state, "verified_entries", return_value=entries)
+        listed.start()
+        self.addCleanup(listed.stop)
+        status, headers, body = self.get(f"{address}/program/admin")
+        page = body.decode("utf-8")
+        self.assertEqual(status, 200)
+        lines = json.loads(re.search(r'id="program-lines">([^<]*)<', page).group(1))
+        self.assertEqual({key: lines["1"][key] for key in ("live", "opens")}, {"live": "http://127.0.0.1:8123/", "opens": "live"})
+        self.assertIn("deliveryStateStore", page)
+        self.assertEqual(headers["Cache-Control"], "no-cache")
+        doc = json.loads(re.search(r'id="delivery-program">([^<]*)<', page).group(1))
+        self.assertEqual(doc["lines"][0]["stops"], [0, 1])
+        tag = headers["ETag"]
+        # A 304 asks only for the stamp: the page is never drawn for it.
+        ran, real = [], subprocess.run
+
+        def run(argv, *args, **kwargs):
+            ran.append("--stamp" in argv)
+            return real(argv, *args, **kwargs)
+
+        with mock.patch.object(render_state.subprocess, "run", run):
+            self.assertEqual(self.get(f"{address}/program/admin/", {"If-None-Match": tag})[0], 304)
+            self.assertEqual(ran, [True])
+            self.assertEqual(self.get(f"{address}/program/admin", {"If-None-Match": '"other"'})[0], 200)
+            self.assertEqual(ran, [True, True, False])
+        # The member's record moves: its story lands and it closes. The next check draws it so.
+        (member / "state.json").write_text(json.dumps({"queue": [{"subject": "PH-11", "stage": "merged"}],
+                                                       "finish": [{"met": True}]}), encoding="utf-8")
+        (member / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": "2026-12-03T12:10:00Z"}) + "\n",
+                                              encoding="utf-8")
+        status, headers, body = self.get(f"{address}/program/admin", {"If-None-Match": tag})
+        self.assertEqual(status, 200)
+        self.assertNotEqual(headers["ETag"], tag)
+        doc = json.loads(re.search(r'id="delivery-program">([^<]*)<', body.decode("utf-8")).group(1))
+        self.assertEqual((doc["lines"][0]["state"], doc["lines"][0]["stops"], doc["program"]["state"]),
+                         ("Closed", [1, 1], "Releasing"))
+        # program.json is program-view's: the server only read it.
+        self.assertEqual(sorted(path.name for path in (programs / "admin").iterdir()), ["program.json"])
+
+    def test_a_server_outside_any_repository_serves_no_hub(self) -> None:
+        root = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        (root / "state").mkdir()
+        view = render_state.LiveView(root / "state", None, common=None)
+        view.refresh()
+        server = render_state._LiveServer(("127.0.0.1", 0), render_state._live_handler(view, lambda header: True))
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(view.stop)
+        self.assertEqual(self.get(f"http://127.0.0.1:{server.server_address[1]}/program/admin")[0], 404)
+
+    def test_a_hub_not_built_says_so_and_no_name_reaches_outside_the_program_folder(self) -> None:
+        address, programs, _ = self.serve()
+        status, _, body = self.get(f"{address}/program/drafting")
+        self.assertEqual(status, 503)
+        self.assertIn(b"program-view builds it", body)
+        self.assertFalse(programs.exists(), "serving a hub never makes its folder")
+        for name in ("..", "%2e%2e", "a/b", "..%2fprogram", "", ".hidden", "%00"):
+            with self.subTest(name=name):
+                self.assertEqual(self.get(f"{address}/program/{name}")[0], 404)
+
+
 class LiveRunsTests(DeliveryStateFixture):
     """`live` with no record, the run store it follows through liveRuns, and the entries that make it one server per
     repository. Each case's state folders sit in its own git repository, whose common directory keeps the entries."""

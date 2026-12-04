@@ -12,6 +12,7 @@ Standard library only.
 from __future__ import annotations
 
 import datetime
+import json
 import subprocess
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -50,6 +51,14 @@ def latest(values: Iterable[object]) -> str | None:
 
 # -- what a record holds -------------------------------------------------------------------------------------------
 
+def need_words(item: dict) -> str:
+    """How a "Needs you" item is said in a headline: the supervisor's own headline for it when it words one, since
+    the item's text is written for a row and repeats what waits on it; its text otherwise."""
+    said = item.get("said")
+    headline = said.get("headline") if isinstance(said, dict) else None
+    return headline.strip() if isinstance(headline, str) and headline.strip() else item["text"]
+
+
 def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, live: bool) -> dict:
     """What the sheet reads from a member's record (`live`) or its archived copy: whether it closed, whether every
     finish line is met, its "Needs you" items, its last journal entry, when anything was last heard from it, its stops
@@ -61,7 +70,7 @@ def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, li
     last_entry = latest(entry.get("at") for entry in entries)
     items = []
     if isinstance(needs, dict) and needs.get("running") is not False:
-        items = [item["text"] for item in needs.get("items") or []
+        items = [need_words(item) for item in needs.get("items") or []
                  if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip()]
     heard = latest([last_entry, needs.get("at") if isinstance(needs, dict) else None])
     planned = [entry for entry in state.get("planned") or [] if isinstance(entry, dict)]
@@ -78,6 +87,34 @@ def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, li
             "needsYou": items, "lastEntry": last_entry, "lastHeard": heard,
             "stops": [len(done & total), len(total)], "queued": queued,
             "integration": integration if isinstance(integration, str) and integration else None}
+
+
+NEEDS_FILE = "needs-you.json"
+
+
+def folder_facts(folder: Path, *, live: bool) -> dict | None:
+    """`record_facts` for the record (`live`) or archived copy in `folder`: its state.json, its journal.jsonl (lines
+    that aren't JSON are skipped) and its "Needs you" list. None when its state.json can't be read as JSON."""
+    folder = Path(folder)
+    try:
+        state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError, RecursionError):
+        return None
+    journal = []
+    try:
+        lines = (folder / "journal.jsonl").read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        lines = []
+    for text in lines:
+        try:
+            journal.append(json.loads(text))
+        except (ValueError, RecursionError):
+            continue
+    try:
+        needs = json.loads((folder / NEEDS_FILE).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError, RecursionError):
+        needs = None
+    return record_facts(state, journal, needs, live=live)
 
 
 # -- a line --------------------------------------------------------------------------------------------------------

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -1693,3 +1695,361 @@ class LiveRunsPageTests(unittest.TestCase):
                 live.wait(10)
                 for stream in (live.stdout, live.stderr):
                     stream.close()
+
+
+class ProgramHubTests(unittest.TestCase):
+    """`render.py program`: the hub's page from program.json, with what each line draws beyond it."""
+
+    def member(self, folder: Path, queue: list, planned: list = (), journal: list = (), wrapped: bool = False) -> Path:
+        folder.mkdir(parents=True)
+        state = {"queue": queue, "planned": list(planned), "tickets": {"PH-9": {"title": "From the ticket"}}}
+        (folder / "state.json").write_text(json.dumps({"state": state} if wrapped else state), encoding="utf-8")
+        (folder / "journal.jsonl").write_text("".join(json.dumps(entry) + "\n" for entry in journal) + "not json\n",
+                                              encoding="utf-8")
+        return folder
+
+    def test_a_members_stories_are_its_queue_by_order_then_its_planned_work_less_a_stopped_candidate(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            for wrapped in (False, True):
+                folder = self.member(Path(temporary) / str(wrapped), [
+                    {"order": 2, "subject": "PH-2", "stage": "review", "lane": "lane-2", "title": "Second"},
+                    {"order": 1, "subject": "PH-1", "stage": "merged", "lane": "lane-1", "title": "  First \n story "},
+                    {"order": 3, "subject": "PH-3", "stage": "stopped", "lane": "lane-1"},
+                    {"order": 4, "subject": "PH-1", "stage": "merged", "lane": "lane-1"},
+                ], planned=[{"subject": "PH-9", "stage": "settled", "lane": "lane-3"}, {"subject": "PH-8", "stage": "planned"}],
+                    journal=[{"kind": "candidate.merged", "subject": "PH-1", "at": "2026-12-01T00:30:00Z"},
+                             {"kind": "candidate.handed", "subject": "PH-2", "at": "2026-12-01T00:10:00Z"}],
+                    wrapped=wrapped)
+                self.assertEqual(render.member_stories(folder), [
+                    {"subject": "PH-1", "title": "First story", "lane": "lane-1", "landed": True,
+                     "landedAt": "2026-12-01T00:30:00Z"},
+                    {"subject": "PH-2", "title": "Second", "lane": "lane-2", "landed": False, "landedAt": None},
+                    {"subject": "PH-9", "title": "From the ticket", "lane": "lane-3", "landed": True, "landedAt": None},
+                    {"subject": "PH-8", "title": "PH-8", "lane": None, "landed": False, "landedAt": None},
+                ])
+
+    def test_a_record_that_cannot_be_read_or_is_over_its_bound_draws_no_stories(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.assertEqual(render.member_stories(root / "absent"), [])
+            (root / "broken").mkdir()
+            (root / "broken" / "state.json").write_text("{", encoding="utf-8")
+            self.assertEqual(render.member_stories(root / "broken"), [])
+            big = self.member(root / "big", [{"order": 0, "subject": "PH-1", "stage": "merged"}])
+            with mock.patch.object(render, "PROGRAM_RECORD_BYTES", 10):
+                self.assertEqual(render.member_stories(big), [])
+            landed = self.member(root / "landed", [{"order": 0, "subject": "PH-1", "stage": "merged"}],
+                                 journal=[{"kind": "candidate.merged", "subject": "PH-1", "at": "2026-12-01T00:30:00Z"}])
+            self.assertEqual(render.member_stories(landed)[0]["landedAt"], "2026-12-01T00:30:00Z")
+            # A journal over its bound is not read: the story still landed, when is not known.
+            with mock.patch.object(render, "PROGRAM_JOURNAL_BYTES", 10):
+                self.assertEqual(render.member_stories(landed)[0]["landedAt"], None)
+            many = self.member(root / "many", [{"order": n, "subject": f"PH-{n}", "stage": "review"} for n in range(300)])
+            self.assertEqual(len(render.member_stories(many)), render.PROGRAM_STORIES)
+
+    def test_live_servers_keep_only_well_formed_addresses_by_resolved_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            listed = json.dumps([{"stateDirectory": str(folder / "a"), "live": "127.0.0.1:8123"},
+                                 {"stateDirectory": str(folder / "b"), "live": "[::1]:9000"},
+                                 {"stateDirectory": str(folder / "c"), "live": "evil.example/x:1"},
+                                 {"stateDirectory": str(folder / "d"), "live": "javascript:alert(1)"},
+                                 {"stateDirectory": 7, "live": "127.0.0.1:1"}, "nonsense"])
+            self.assertEqual(render.live_servers(listed), {str((folder / "a").resolve()): "127.0.0.1:8123",
+                                                            str((folder / "b").resolve()): "[::1]:9000"})
+            self.assertEqual(render.live_servers("not json"), {})
+            self.assertEqual(render.live_servers(None), {})
+
+    def test_a_line_opens_its_live_view_or_plan_preview_only_where_a_server_shows_it(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            record = self.member(root / "record", [{"order": 0, "subject": "PH-1", "stage": "merged"}])
+            doc = {"lines": [
+                {"row": 1, "found": {"source": "record", "path": str(record)}},
+                {"row": 2, "found": {"source": "preview", "path": str(root / "preview")}},
+                {"row": 3, "found": {"source": "archive", "path": str(root / "archive")}},
+                {"row": 4, "found": {"source": "plan"}},
+                {"row": 5, "found": {"source": "record", "path": str(root / "unserved")}},
+            ]}
+            servers = {str(record.resolve()): "127.0.0.1:1", str((root / "preview").resolve()): "127.0.0.1:2",
+                       str((root / "archive").resolve()): "127.0.0.1:3"}
+            lines = render.program_lines(doc, servers)
+            self.assertEqual({row: (line["live"], line["opens"]) for row, line in lines.items()}, {
+                "1": ("http://127.0.0.1:1/", "live"), "2": ("http://127.0.0.1:2/", "preview"),
+                # An archive has no live view: whatever a list says serves it, it opens nothing.
+                "3": (None, None), "4": (None, None), "5": (None, None)})
+            self.assertEqual([story["subject"] for story in lines["1"]["stories"]], ["PH-1"])
+            self.assertEqual(lines["2"]["stories"], [])
+
+    def test_the_page_embeds_the_document_its_lines_and_a_theme_key_of_its_own_folder(self) -> None:
+        doc = {"schemaVersion": "delivery-program/1", "updated": "2026-12-03T12:00:00Z",
+               "program": {"name": "A </script> plan", "plan": "docs/plans/p/plan.md", "folder": "p", "default": "main",
+                           "state": "Drafting", "headline": "Planning line 1.", "note": None},
+               "lines": [{"row": 1, "key": None, "title": "Reports", "plan": None, "scope": "", "dependsOn": [],
+                          "cutFrom": None, "member": False, "found": {"source": "none"}, "state": "Proposed",
+                          "flags": [], "stops": None, "release": None, "from": None, "dashed": True}],
+               "warnings": []}
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "program" / "p" / "program.json"
+            target.parent.mkdir(parents=True)
+            target.write_text(json.dumps(doc), encoding="utf-8")
+            done = subprocess.run([sys.executable, "-B", str(Path(render.__file__)), "program", "--program", str(target)],
+                                  capture_output=True, text=True, cwd=temporary, env={"PATH": "/usr/bin:/bin"})
+            self.assertEqual(done.returncode, 0, done.stderr)
+            page = done.stdout
+            # The name reaches the page escaped everywhere: no text in it closes a script element.
+            self.assertNotIn("A </script> plan", page)
+            self.assertEqual(block(page, "delivery-program"), doc)
+            self.assertEqual(block(page, "program-lines"), {"1": {"stories": [], "live": None, "opens": None}})
+            self.assertEqual(block(page, "delivery-view"), {"title": "A </script> plan",
+                                                            "themeKey": views_common.theme_key(target.parent)})
+            self.assertIn('<meta name="delivery-state-live">', page)
+            self.assertIn("<title>A &lt;/script&gt; plan</title>", page)
+            # Refused: a document the contract refuses, and none at all.
+            target.write_text(json.dumps({**doc, "lines": [{**doc["lines"][0], "state": "Running"}]}), encoding="utf-8")
+            refused = subprocess.run([sys.executable, "-B", str(Path(render.__file__)), "program", "--program", str(target)],
+                                     capture_output=True, text=True, cwd=temporary)
+            self.assertEqual((refused.returncode, refused.stdout), (1, ""))
+            self.assertIn("is no delivery-program/1 document: $.lines[0]", refused.stderr)
+            missing = subprocess.run([sys.executable, "-B", str(Path(render.__file__)), "program", "--program",
+                                      str(target.with_name("none.json"))], capture_output=True, text=True, cwd=temporary)
+            self.assertEqual(missing.returncode, 1)
+            self.assertIn("no program document at", missing.stderr)
+
+
+class ProgramHubRedrawTests(unittest.TestCase):
+    """`render.py program --folder`, as the live server runs it on request: the hub program-view keeps, each record
+    and archive line read afresh from its member's record."""
+
+    NOW = "2026-12-03T12:00:00Z"
+
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name).resolve() / "repo"
+        self.root.mkdir()
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        self.programs = self.root / ".orchestration" / "program"
+
+    def record(self, name: str, queue: list, journal: list = (), needs: dict | None = None) -> Path:
+        folder = Path(self.temporary.name) / "records" / name
+        folder.mkdir(parents=True)
+        (folder / "state.json").write_text(json.dumps({"queue": queue, "planned": [], "finish": [{"met": True}]}),
+                                           encoding="utf-8")
+        (folder / "journal.jsonl").write_text("".join(json.dumps(entry) + "\n" for entry in journal), encoding="utf-8")
+        if needs is not None:
+            (folder / "needs-you.json").write_text(json.dumps(needs), encoding="utf-8")
+        return folder
+
+    def line(self, row: int, state: str, folder: Path | None = None, **extra) -> dict:
+        delivered = folder is not None
+        return {"row": row, "key": f"PH-{row}", "title": f"Epic {row}", "plan": f"docs/plans/p/epic-{row}.md",
+                "scope": "", "dependsOn": [], "cutFrom": None, "member": True,
+                "found": {"source": "record", "path": str(folder)} if delivered else {"source": "plan"},
+                "planFile": True, "reviewAligned": True, "state": state, "flags": [],
+                "stops": [0, 0] if delivered else None, "release": None, "from": None, "dashed": not delivered, **extra}
+
+    def program(self, folder: str, lines: list, state: str = "Underway", headline: str = "Line 1 is running: 0 of 0 stops.") -> Path:
+        doc = {"schemaVersion": "delivery-program/1", "updated": self.NOW,
+               "program": {"name": "Hub", "plan": f"docs/plans/{folder}/plan.md", "folder": folder, "default": "main",
+                           "state": state, "headline": headline, "note": None},
+               "lines": [{**line, "plan": f"docs/plans/{folder}/epic-{line['row']}.md"} for line in lines],
+               "warnings": []}
+        target = self.programs / folder / "program.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        return target
+
+    def draw(self, folder: str, *extra: str, binding: dict | None = None, now: str = "2026-12-03T12:30:00Z",
+             env: dict | None = None) -> subprocess.CompletedProcess:
+        """`render.py program --folder`, run at the repository's top level as the live server runs it."""
+        if binding is not None:
+            (self.root / ".agents").mkdir(exist_ok=True)
+            (self.root / ".agents" / "orchestration.json").write_text(json.dumps(binding), encoding="utf-8")
+        return subprocess.run([sys.executable, "-B", str(Path(render.__file__)), "program", "--folder", folder,
+                               "--now", now, *extra], capture_output=True, text=True, cwd=self.root,
+                              env={"PATH": "/usr/bin:/bin", **(env or {})})
+
+    def test_folder_facts_reads_a_record_as_record_facts_does_and_none_for_one_it_cannot_read(self) -> None:
+        sheet = render._program_model().program_state
+        folder = self.record("one", [{"subject": "PH-11", "stage": "merged"}, {"subject": "PH-12", "stage": "review"}],
+                             journal=[{"kind": "lane.assigned", "at": "2026-12-03T11:00:00Z"}],
+                             needs={"running": True, "at": "2026-12-03T11:59:00Z", "items": [{"text": "Approve it"}]})
+        with (folder / "journal.jsonl").open("a", encoding="utf-8") as journal:
+            journal.write("not json\n")
+        self.assertEqual(sheet.folder_facts(folder, live=True), sheet.record_facts(
+            json.loads((folder / "state.json").read_text()), [{"kind": "lane.assigned", "at": "2026-12-03T11:00:00Z"}],
+            {"running": True, "at": "2026-12-03T11:59:00Z", "items": [{"text": "Approve it"}]}, live=True))
+        (folder / "state.json").write_text("{", encoding="utf-8")
+        self.assertIsNone(sheet.folder_facts(folder, live=True))
+        self.assertIsNone(sheet.folder_facts(folder / "absent", live=False))
+
+    def test_the_hub_reads_every_record_line_afresh_and_keeps_program_views_releases_and_stacking(self) -> None:
+        one = self.record("one", [{"subject": "PH-11", "stage": "merged"}, {"subject": "PH-12", "stage": "review"}],
+                          journal=[{"kind": "lane.assigned", "at": "2026-12-03T12:10:00Z"}],
+                          needs={"running": True, "at": "2026-12-03T12:20:00Z", "items": [{"text": "Approve the base merge"}]})
+        two = self.record("two", [{"subject": "PH-21", "stage": "merged"}],
+                          journal=[{"kind": "delivery.closed", "at": "2026-12-02T10:00:00Z"}])
+        # As program-view last built it: line 1 Running with nothing flagged, line 2 still Running.
+        target = self.program("p", [self.line(1, "Running", one),
+                                    self.line(2, "Running", two, **{"from": 1, "cutFrom": "integration-PH-1"}),
+                                    self.line(3, "Ready")])
+        before = target.read_bytes()
+        done = self.draw("p")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        doc = block(done.stdout, "delivery-program")
+        self.assertEqual([(line["state"], line["flags"], line["stops"], line["from"]) for line in doc["lines"]], [
+            ("Running", ["Needs you"], [1, 2], None), ("Closed", [], [1, 1], 1), ("Ready", [], None, None)])
+        self.assertEqual((doc["program"]["state"], doc["program"]["headline"]),
+                         ("Needs you", "Line 1 needs you: Approve the base merge."))
+        self.assertEqual(block(done.stdout, "program-lines")["1"]["stories"][0]["subject"], "PH-11")
+        # A release program-view found stays: the closed line is In QA, and once nothing needs you the program is
+        # Underway, line 1 still running.
+        on_disk = json.loads(before)
+        on_disk["lines"][1].update(state="In QA", release={"state": "In QA", "branch": "dev-alt-8", "waiting": False})
+        target.write_text(json.dumps(on_disk), encoding="utf-8")
+        (one / "needs-you.json").write_text(json.dumps({"running": True, "at": "2026-12-03T12:25:00Z", "items": []}),
+                                            encoding="utf-8")
+        again = block(self.draw("p").stdout, "delivery-program")
+        self.assertEqual([(line["state"], line["release"]) for line in again["lines"][:2]],
+                         [("Running", None), ("In QA", {"state": "In QA", "branch": "dev-alt-8", "waiting": False})])
+        self.assertEqual(again["program"]["state"], "Underway")
+        # Read, never written: nothing new beside it.
+        self.assertEqual(sorted(path.name for path in target.parent.iterdir()), ["program.json"])
+
+    def test_an_archive_line_is_read_afresh_too_and_a_record_it_cannot_read_reads_as_running(self) -> None:
+        archived = self.record("archived", [{"subject": "PH-11", "stage": "merged"}],
+                               journal=[{"kind": "delivery.closed", "at": "2026-12-02T10:00:00Z"}])
+        broken = self.record("broken", [])
+        (broken / "state.json").write_text("{", encoding="utf-8")
+        # program-view built both while they ran; one has since closed into its archive, one can't be read now.
+        archive_line = self.line(1, "Running", archived)
+        archive_line["found"] = {"source": "archive", "path": str(archived)}
+        self.program("p", [archive_line, self.line(2, "Closed", broken)], state="Underway")
+        doc = block(self.draw("p").stdout, "delivery-program")
+        self.assertEqual([(line["state"], line["stops"]) for line in doc["lines"]], [("Closed", [1, 1]), ("Running", [0, 0])])
+        # As program-view reads a record it can't read: still a delivery under way, heard from never.
+        self.assertEqual(doc["lines"][1]["flags"], ["Out of date"])
+        before = self.draw("p", "--stamp").stdout
+        stat = (archived / "state.json").stat()
+        os.utime(archived / "state.json", ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+        self.assertNotEqual(self.draw("p", "--stamp").stdout, before)
+
+    def test_the_hubs_folder_is_under_the_bindings_work_directory_and_names_only_a_plain_folder(self) -> None:
+        one = self.record("one", [])
+        self.program("p", [self.line(1, "Running", one)])
+        self.assertEqual(self.draw("p").returncode, 0)
+        moved = self.root / "work" / "program"
+        moved.mkdir(parents=True)
+        (self.programs / "p").rename(moved / "p")
+        missing = self.draw("p")
+        self.assertEqual(missing.returncode, 1)
+        self.assertIn("no program document at", missing.stderr)
+        self.assertEqual(self.draw("p", binding={"workRoot": "work/runs"}).returncode, 0)
+        for name in ("..", "a/b", ".hidden", ""):
+            with self.subTest(name=name):
+                self.assertEqual(self.draw(name).returncode, 2)
+
+    def test_the_stamp_moves_with_program_json_a_members_files_the_live_servers_and_the_minute_and_nothing_else(self) -> None:
+        one = self.record("one", [{"subject": "PH-11", "stage": "review"}])
+        target = self.program("p", [self.line(1, "Running", one), self.line(2, "Ready")])
+
+        def stamp(**given) -> str:
+            return self.draw("p", "--stamp", **given).stdout.strip()
+
+        first = stamp()
+        self.assertRegex(first, r"^[0-9a-f]{32}$")
+        self.assertEqual(stamp(now="2026-12-03T12:30:59Z"), first)
+        self.assertNotEqual(stamp(now="2026-12-03T12:31:00Z"), first)
+        self.assertNotEqual(stamp(env={"DELIVERY_LIVE_SERVERS": "[]"}), first)
+        for touched in (one / "state.json", one / "journal.jsonl", target):
+            with self.subTest(touched=touched.name):
+                before = stamp()
+                stat = touched.stat()
+                os.utime(touched, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+                self.assertNotEqual(stamp(), before)
+        before = stamp()
+        (one / "needs-you.json").write_text("{}", encoding="utf-8")
+        self.assertNotEqual(stamp(), before)
+        # A file beside the record that the hub doesn't read moves nothing.
+        before = stamp()
+        (one / "lane-changes.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(stamp(), before)
+
+    def test_the_stamp_only_looks_at_files_and_never_checks_program_json_or_reads_a_record(self) -> None:
+        one = self.record("one", [{"subject": "PH-11", "stage": "review"}])
+        target = self.program("p", [self.line(1, "Running", one)])
+        model = render._program_model()
+        refuse = lambda what: mock.Mock(side_effect=AssertionError(f"the stamp {what}"))
+        read = []
+        real = render._bounded_text
+
+        def bounded(path, limit):
+            read.append(Path(path))
+            return real(path, limit)
+
+        with mock.patch.object(model, "validate", refuse("checked program.json")), \
+                mock.patch.object(model.program_state, "folder_facts", refuse("read a record")), \
+                mock.patch.object(render, "member_stories", refuse("read a record's stories")), \
+                mock.patch.object(render, "render_program", refuse("drew the page")), \
+                mock.patch.object(render, "_bounded_text", bounded), \
+                mock.patch.object(render, "programs_folder", return_value=self.programs), \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as printed:
+            done = render.main(["program", "--folder", "p", "--now", "2026-12-03T12:30:00Z", "--stamp"])
+        self.assertEqual(done, 0)
+        self.assertRegex(printed.getvalue(), r"^[0-9a-f]{32}\n$")
+        self.assertEqual(read, [target])
+        # A record that isn't even JSON stamps all the same: it is looked at, not read.
+        (one / "state.json").write_text("{", encoding="utf-8")
+        self.assertRegex(self.draw("p", "--stamp").stdout.strip(), r"^[0-9a-f]{32}$")
+
+    def test_the_line_map_renderer_writes_nothing_for_the_hub(self) -> None:
+        state = self.root / ".orchestration" / "state"
+        state.mkdir(parents=True)
+        (state / "state.json").write_text(json.dumps({"queue": [], "planned": []}), encoding="utf-8")
+        self.program("p", [self.line(1, "Running", state)])
+        (self.root / ".agents").mkdir()
+        (self.root / ".agents" / "delivery-views.json").write_text(json.dumps({"spec": "delivery-views-config/1"}),
+                                                                   encoding="utf-8")
+        (self.root / ".agents" / "orchestration.json").write_text(
+            json.dumps({"state": {"directory": ".orchestration/state"}}), encoding="utf-8")
+        done = subprocess.run([sys.executable, "-B", str(Path(render.__file__)), "line-map", "--config",
+                               ".agents/delivery-views.json", "--binding", ".agents/orchestration.json"],
+                              input=json.dumps({"spec": "delivery-state/1", "state": {}}), capture_output=True,
+                              text=True, cwd=self.root)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(sorted(path.name for path in (self.programs / "p").iterdir()), ["program.json"])
+
+
+    def test_an_open_ship_pull_request_keeps_a_closed_line_waiting_and_a_merged_one_keeps_it_on_main(self) -> None:
+        closed = self.record("closed", [{"subject": "PH-11", "stage": "merged"}],
+                             journal=[{"kind": "delivery.closed", "at": "2026-12-02T10:00:00Z"}])
+        shipped = self.record("shipped", [{"subject": "PH-21", "stage": "merged"}],
+                              journal=[{"kind": "delivery.closed", "at": "2026-12-01T10:00:00Z"}])
+        self.program("p", [
+            self.line(1, "Closed", closed, flags=["Waiting"], release={"state": None, "branch": None, "waiting": True}),
+            self.line(2, "On main", shipped, release={"state": "On main", "branch": None, "waiting": False})],
+            state="Releasing", headline="1 line closed; 0 in QA.")
+        done = self.draw("p")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        doc = block(done.stdout, "delivery-program")
+        self.assertEqual([(line["state"], line["flags"], line["release"]) for line in doc["lines"]], [
+            ("Closed", ["Waiting"], {"state": None, "branch": None, "waiting": True}),
+            ("On main", [], {"state": "On main", "branch": None, "waiting": False})])
+        self.assertEqual(doc["program"]["headline"], "2 lines closed; 0 in QA.")
+
+class NeedsHeadlineTests(unittest.TestCase):
+    def test_the_programs_needs_you_headline_says_the_items_own_headline_and_its_text_without_one(self) -> None:
+        sheet = render._program_model().program_state
+        repeated = "lane-1 waits on you: SHFT-7809 review round 3 1 piece waits on it. 1 piece waits on it."
+        worded = {"running": True, "items": [{"text": repeated, "said": {"headline": "Review round 3 of SHFT-7809"}}]}
+        plain = {"running": True, "items": [{"text": "Approve the base merge."}]}
+        worded["items"][0]["said"]["headline"] = "  Review round 3 of SHFT-7809 \n"
+        blank = {"running": True, "items": [{"text": "Approve it.", "said": {"headline": "  "}}]}
+        heard = []
+        for needs in (worded, plain, blank):
+            facts = sheet.record_facts({}, [], needs, live=True)
+            heard.append(sheet.program_state([sheet.line(4, "Running", facts, None, render.datetime.now(render.timezone.utc))])["headline"])
+        self.assertEqual(heard, ["Line 4 needs you: Review round 3 of SHFT-7809.", "Line 4 needs you: Approve the base merge.",
+                                 "Line 4 needs you: Approve it."])
+
