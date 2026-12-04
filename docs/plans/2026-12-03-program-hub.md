@@ -345,6 +345,10 @@ Sensor-only, after every other story.
 
 Lane 1, tier 1, after V26-4068 and V26-4069. Added mid-delivery: V26-4069 delivers the program-mode snapshot and release_of without touching lane-1's run_delivery.py, and V26-4068 hands off with an empty release map, so the wiring between them is its own story (decision 50)
 
+### V26-4076. Publish the program hub from the workflows and keep it current with its own watcher until the program is complete
+
+Lane 3, tier 1, after V26-4071. Added mid-delivery: V26-4071 split into three sequential reviewed hand-offs at lane-3 request (decision to follow); this is the second
+
 ## Sensors
 
 | Story | Scoped tests |
