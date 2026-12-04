@@ -1,5 +1,6 @@
 """Owned hosted lifecycle and terminal/archive boundaries; local proof only."""
 from __future__ import annotations
+import collections
 import copy
 import atexit
 import contextlib
@@ -1028,14 +1029,14 @@ class ProgramLinkTests(unittest.TestCase):
         self.assertEqual(said,[]);call.assert_not_called()
     def test_two_publishers_reaching_an_archived_member_at_once_resume_it_once(self):
         link=self.publish_hub()
-        module=flow.hosted_module(ROOT);order=[]
+        module=flow.hosted_module(ROOT);outcomes=[]
         def resumed(*args,**kw):
             # The first resume holds the archive's republish lock until its cut is accepted.
-            order.append('resume');time.sleep(.2)
+            time.sleep(.2)
             self.finish(self.archive,'APP-2',module.program_link(self.archive,self.member))
             return {'state':'final-published'}
         with mock.patch.object(flow,'hosted_call',side_effect=resumed) as call:
-            threads=[threading.Thread(target=lambda:order.append(flow.republish_archived(self.c,self.archive,
+            threads=[threading.Thread(target=lambda:outcomes.append(flow.republish_archived(self.c,self.archive,
                      {**link,'spec':'hosted-program-link/1','origin':self.member['origin'],'repositoryId':self.member['repositoryId'],
                       'receipt':hosted.read_json(self.hub/hosted.IDENTITY)['receipt']},module))) for _ in range(2)]
             (self.archive/hosted.PROGRAM_LINK).write_text(json.dumps({'spec':'hosted-program-link/1','origin':self.member['origin'],
@@ -1043,8 +1044,10 @@ class ProgramLinkTests(unittest.TestCase):
             for thread in threads:thread.start()
             for thread in threads:thread.join(10)
         self.assertEqual(call.call_count,1)
-        # The second waited on the lock and found the cut accepted: it records the republish, and makes no cut.
-        self.assertEqual(order[0],'resume');self.assertEqual(order[-1],'hosted hub: archive links to its hub')
+        # Whichever took the lock first resumed it; the other waited on the lock and found the cut accepted: it
+        # records the republish, and makes no cut. Threads may finish in either order.
+        self.assertEqual(collections.Counter(outcomes),collections.Counter([
+            'hosted hub: republishing archive with its hub link (final-published)','hosted hub: archive links to its hub']))
         self.assertTrue((self.archive/flow.HUB_REPUBLISH).exists())
 
 
