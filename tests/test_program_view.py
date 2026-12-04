@@ -323,6 +323,21 @@ class MembershipTests(unittest.TestCase):
         elsewhere = table("| 1 | [PH-3](../other/PH-3-infinite.md): Three | s | none |")
         self.assertEqual(Repository().build(others={second: elsewhere})["program"]["plan"], PLAN)
 
+    def test_a_record_or_archive_that_cannot_be_read_is_a_delivery_under_way_and_out_of_date(self) -> None:
+        """A member whose record or archive gives no facts is still a delivery under way: Running, out of date, with
+        no stops counted, and the program Underway with the out-of-date note. Never read as a closed delivery."""
+        text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |")
+        repository = Repository(found={"PH-1": {"source": "record", "path": ".orchestration/state"},
+                                       "PH-2": {"source": "archive", "path": "archives/PH-2/state"}})
+        repository.facts = lambda key, found: None
+        doc = repository.build(text)
+        for row in (1, 2):
+            with self.subTest(row=row):
+                line = by_row(doc)[row]
+                self.assertEqual((line["state"], line["flags"], line["stops"]), ("Running", ["Out of date"], [0, 0]))
+        self.assertEqual(doc["program"]["state"], "Underway")
+        self.assertEqual(doc["program"]["note"], "Lines 1 and 2 are out of date: nothing new from them for over an hour.")
+
     def test_the_document_is_what_the_contract_and_the_schema_name(self) -> None:
         doc = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}).build(STACKED)
         self.assertEqual(program.validate(copy.deepcopy(doc)), doc)
