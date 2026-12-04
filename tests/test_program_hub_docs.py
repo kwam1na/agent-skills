@@ -156,6 +156,9 @@ class ProgramHubDocsTests(unittest.TestCase):
             "The hub's heading is the program's name in `--display` at weight 300, 76px on a wide page, line-height "
             "1.02 and letter-spacing -0.02em.",
             "gets a line's hue only through its style object (`style.setProperty`), never a `style` attribute.",
+            "A closed line runs on as a thin stroke in its hue into its QA station or into main: solid once merged, "
+            "dotted while its ship pull request is open.",
+            "A running line's mark sits between the stories that have landed and those to come",
             f"There is one tempo, `--beat` ({beat}).",
             "Motion marks only what is happening now. Everything rests under `prefers-reduced-motion: reduce`.",
         )

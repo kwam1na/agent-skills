@@ -283,6 +283,28 @@ Scenarios:
 - A short design note for the live view's Quiet Signal language (marks, colour, motion), which exists today only in
   CSS comments.
 
+## Direction A, as drawn (V26-4097)
+
+The canvas's lane design, written into the plan so the build reads it here rather than from the canvas:
+
+- **Lines:** each started line a 3px track in its row's lane hue (`--l1` to `--l6`; dark `#6ea6e6`, `#6cc28c`,
+  `#ec7398`, `#b48ee0`; light `#2f6fb3`, `#2f7d4f`, `#b8395f`, `#7f52ad`), its stories as ticks 3 wide and 12 tall
+  across it in that hue, rows 90 apart. A line cut from another leaves that line's end on a 90-long S-curve.
+- **Words:** above a line, its row and title in Geist 14px 500 in ink; under it, its key and progress in Geist Mono
+  11px in the faint colour, in the held colour while it needs you.
+- **Ends:** a closed line ends in a 6px ink dot and runs on as a 1.5px stroke in its hue into its QA station (solid
+  at .55 once merged, dotted at .7 while its ship pull request is open) or main. A running line's mark (a ring with a
+  halo, held while it needs you) sits between its landed stories and those to come, which sit on a hair track as
+  short edge ticks. A Proposed, Planning or Ready line is a 2px dashed edge track ending in a dashed ring.
+- **Stations:** QA an 11px ring with an ink core once merged into, named under it with a mono note; main a 10px edge
+  ring after a dashed edge trunk, named above.
+- **Heading:** a mono 12px meta line in the faint colour; the program's name in Newsreader 300 at 76px, line-height
+  1.02, letter-spacing -0.02em; the rest of its title as a 17px tagline in the soft colour; the program's sentence in
+  Newsreader 26px, a Needs you line's lead in the held colour.
+- **Strip and Lines:** three open columns (a 44px Newsreader 300 count over a bar of one segment per line; where it
+  is; what needs you, on a held wash); a Lines list of rows with a lane dot, the row and title over its key, progress,
+  state and an open link.
+
 ## Out of scope
 
 - Programs that span repositories. A program's members are in one repository; siblings keep covering one epic across
