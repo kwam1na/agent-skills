@@ -132,11 +132,7 @@
       "criteria": [
         {
           "id": "v26-4071-1",
-          "text": "Every scenario below passes, in the hosted viewer's tests and conformance where they are viewer-side."
-        },
-        {
-          "id": "v26-4071-2",
-          "text": "For the admin data layer, the workflows publish the hub with no operator step; it opens each existing member page, and each links back, the three archived members through their one republish."
+          "text": "The hosted viewer serves the program page type at /p/<publicId> (hosted-program-snapshot/1, projection, sourceConfirmedAt and STALE_MS staleness, terminal Complete read as retained); the publisher is type-aware; an old viewer refuses a program cut with unsupported_renderer (conformance row); program-view, plan-view, lead-init and lead-close publish the hub; the hub watcher and its registry confirm each pass, restart from any run-delivery command unless Complete, and stop after the Complete cut; the plan V26-4071 scenarios for these pass"
         }
       ],
       "after": [
@@ -196,6 +192,24 @@
       "after": [
         "V26-4068",
         "V26-4069"
+      ]
+    },
+    "V26-4077": {
+      "title": "Link the hosted hub and its members both ways, and republish archived members once with the hub link",
+      "lane": "lane-3",
+      "why": "V26-4071 split into three sequential reviewed hand-offs; this is the third and carries the admin data layer hosted criterion",
+      "criteria": [
+        {
+          "id": "v26-4077-1",
+          "text": "Hub-to-member and member-to-hub links for held identities only, sibling links stripped, the archived members one locked republish; the admin data layer hub opens each member page and each links back"
+        },
+        {
+          "id": "v26-4077-3",
+          "text": "Each member hosted watcher pass publishes the hub, as the plan fourth trigger says"
+        }
+      ],
+      "after": [
+        "V26-4076"
       ]
     }
   },
