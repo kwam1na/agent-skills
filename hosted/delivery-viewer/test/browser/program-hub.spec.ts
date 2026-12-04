@@ -1,0 +1,135 @@
+import { test, expect, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { credentials, startServer } from "../launcher.mjs";
+// The local hub's page, as `render.py program` draws it from the page tests' own program documents.
+import { BOARDS, renderProgram } from "../../../../tests/delivery_views_page/program-fixtures.mjs";
+
+// Direction A on the program hub, in a real browser: each started line in its own lane colour, stops as ticks in that
+// colour, state colour only on Needs you and Waiting, plan-side lines dashed in the edge colour, and the heading set as
+// the program's name over a tagline. The hosted page runs under the viewer's own CSP, which refuses style attributes,
+// so a colour set any other way than through the style object is caught here and nowhere else.
+
+const [{ repository, token }] = credentials;
+const LANES = {
+  dark: ["rgb(110, 166, 230)", "rgb(108, 194, 140)", "rgb(236, 115, 152)", "rgb(180, 142, 224)"],
+  light: ["rgb(47, 111, 179)", "rgb(47, 125, 79)", "rgb(184, 57, 95)", "rgb(127, 82, 173)"],
+} as const;
+const EDGE = { dark: "rgb(93, 101, 105)", light: "rgb(135, 143, 147)" } as const;
+
+let runtime: Awaited<ReturnType<typeof startServer>> | undefined, origin: string;
+test.beforeAll(async () => {
+  runtime = await startServer();
+  origin = runtime.origin;
+});
+test.afterAll(async () => {
+  await runtime?.dispose();
+});
+
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+const cut = () => JSON.parse(readFileSync(new URL("../../../../tests/fixtures/delivery-views/hosted/program/valid-releasing.json",
+  import.meta.url), "utf8"));
+async function publishProgram(value: unknown): Promise<string> {
+  const id = randomBytes(32).toString("hex");
+  const route = (action: string) => `${origin}/api/v1/repos/${repository}/deliveries/${id}/${action}`;
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const opened = await fetch(route("session"), { method: "POST", headers,
+    body: JSON.stringify({ mode: "acquire", deliveryKey: "program.admin", ownerId: randomBytes(32).toString("hex") }) });
+  expect(opened.status).toBe(200);
+  const body = JSON.stringify(value);
+  const sent = await fetch(route("snapshots"), { method: "POST", body, headers: { ...headers, "X-Writer-Epoch": "1",
+    "X-Snapshot-Sequence": "1", "X-Snapshot-Digest": hash(body), "X-Renderer-Version": "program-hub/1" } });
+  expect(sent.status).toBe(200);
+  return `${origin}/p/${id}`;
+}
+/** The local hub's page served at a local address, as the live server answers /program/<folder>. */
+async function openLocal(page: Page, html: string) {
+  const address = "http://hub.localhost/program/program";
+  await page.route(address, (request) => request.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: html }));
+  await page.goto(address);
+}
+async function drawn(page: Page) {
+  await expect(page.locator(".map-line").first()).toBeVisible();
+  return page.evaluate(() => {
+    const css = (node: Element | null, name: string) => (node ? getComputedStyle(node).getPropertyValue(name).trim() : null);
+    return [...document.querySelectorAll(".map-line")].map((group) => ({
+      row: Number(group.getAttribute("data-row")),
+      track: css(group.querySelector(".map-track"), "stroke"),
+      ticks: [...group.querySelectorAll(".map-stop")].map((tick) => css(tick, "stroke")),
+      mark: css(group.querySelector(".map-mark .fill, .map-mark .ring"), group.querySelector(".map-mark .fill") ? "fill" : "stroke"),
+      held: group.querySelector(".map-mark")?.classList.contains("held") ?? false,
+      wait: group.querySelector(".map-mark")?.classList.contains("wait") ?? false,
+    }));
+  });
+}
+async function heading(page: Page) {
+  return page.evaluate(() => {
+    const style = (selector: string) => {
+      const node = document.querySelector(selector);
+      if (!node) return null;
+      const s = getComputedStyle(node);
+      return { text: node.textContent, family: s.fontFamily, weight: s.fontWeight, size: s.fontSize, lineHeight: s.lineHeight,
+        spacing: s.letterSpacing, colour: s.color };
+    };
+    const root = getComputedStyle(document.documentElement);
+    return { name: style("h1.program-name"), tagline: style("p.program-tagline"), meta: style("p.program-meta"),
+      soft: root.getPropertyValue("--soft").trim(), faint: root.getPropertyValue("--faint").trim() };
+  });
+}
+
+for (const theme of ["dark", "light"] as const) {
+  test(`the hosted hub draws each started line in its lane colour under the viewer's CSP (${theme})`, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: theme });
+    const value = cut();
+    value.program.name = "Admin data layer: one way to load, cache and show server data";
+    await page.goto(await publishProgram(value));
+    const lines = await drawn(page);
+    // Three lines in QA, each its row's lane colour on the track and on every tick; the Ready line in the edge colour.
+    expect(lines.map((line) => line.track)).toEqual([LANES[theme][0], LANES[theme][1], LANES[theme][2], EDGE[theme]]);
+    for (const line of lines.slice(0, 3)) {
+      expect(line.ticks.length).toBeGreaterThan(0);
+      for (const tick of line.ticks) expect(tick).toBe(line.track);
+    }
+    const head = await heading(page);
+    expect([head.name?.text, head.tagline?.text]).toEqual(["Admin data layer", "One way to load, cache and show server data"]);
+    expect(head.name?.family).toContain("Newsreader");
+    expect(head.name?.weight).toBe("300");
+    if (info.project.name === "desktop") {
+      expect([head.name?.size, head.name?.lineHeight]).toEqual(["76px", `${(76 * 1.02).toFixed(2).replace(/0$/, "")}px`]);
+      expect(head.name?.spacing).toBe("-1.52px");
+    }
+    expect([head.tagline?.size, head.tagline?.colour]).toEqual(["17px", await page.evaluate((v) => {
+      const probe = document.createElement("span"); probe.style.color = v; document.body.append(probe);
+      const got = getComputedStyle(probe).color; probe.remove(); return got; }, head.soft)]);
+    expect(head.meta?.family).toContain("Geist Mono");
+    expect(head.meta?.size).toBe("12px");
+    await info.attach(`hosted-hub-${theme}`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+  });
+
+  test(`the local hub draws lane colours, and Needs you and Waiting keep their state colours (${theme})`, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await openLocal(page, renderProgram(BOARDS.releasing()));
+    const lines = await drawn(page);
+    expect(lines.map((line) => line.track)).toEqual([LANES[theme][0], LANES[theme][1], LANES[theme][2], EDGE[theme]]);
+    for (const line of lines.slice(0, 3)) for (const tick of line.ticks) expect(tick).toBe(line.track);
+    const head = await heading(page);
+    expect([head.name?.text, head.name?.weight, head.tagline]).toEqual(["Admin data layer", "300", null]);
+    await info.attach(`local-hub-releasing-${theme}`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+
+    // Line 1 Closed and Waiting, line 2 Running and Needs you: each mark in its state colour, never its lane colour,
+    // while each track keeps its lane colour.
+    await openLocal(page, renderProgram(BOARDS.needsYou()));
+    const asking = await drawn(page);
+    const states = await page.evaluate(() => {
+      const root = getComputedStyle(document.documentElement);
+      const probe = (v: string) => { const s = document.createElement("span"); s.style.color = v; document.body.append(s);
+        const got = getComputedStyle(s).color; s.remove(); return got; };
+      return { held: probe(root.getPropertyValue("--held").trim()), wait: probe(root.getPropertyValue("--wait").trim()) };
+    });
+    expect([asking[0].wait, asking[0].mark]).toEqual([true, states.wait]);
+    expect([asking[1].held, asking[1].mark]).toEqual([true, states.held]);
+    expect([asking[0].track, asking[1].track]).toEqual([LANES[theme][0], LANES[theme][1]]);
+    expect([asking[2].track, asking[3].track]).toEqual([EDGE[theme], EDGE[theme]]);
+    await info.attach(`local-hub-needs-you-${theme}`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+  });
+}

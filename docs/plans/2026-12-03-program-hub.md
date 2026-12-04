@@ -15,7 +15,8 @@ approved: 2026-12-03
 
 An operator running a program (one plan delivered as several epics, each its own delivery) has one page that shows
 every delivery under that plan and takes them to any of them. The page builds on the live view: each epic is a line
-on one network map, its shape says where it is, colour appears only on what is wrong, and a sentence at the top says
+on one network map in its own lane colour, a mark's shape says where it is, state colour appears only on what is wrong, and
+a sentence at the top says
 where the whole program stands. It runs locally and on the hosted viewer. Every delivery in a program links up to the
 hub and across to its neighbours.
 

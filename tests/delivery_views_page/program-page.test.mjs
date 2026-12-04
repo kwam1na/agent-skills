@@ -113,7 +113,7 @@ test("a member's stories are its stops: hover names the story, lane and when it 
   const [shown, pointed, left] = await open(page, { steps: [{ hover: '.map-line[data-row="2"] [data-subject="PH-21"]' },
     { leave: '.map-line[data-row="2"] [data-subject="PH-21"]' }] });
   const stops = [...shown.app.querySelectorAll('.map-line[data-row="2"] .map-stop-at')];
-  expect(stops.map((stop) => [stop.getAttribute("data-subject"), stop.querySelector("circle").getAttribute("class")]))
+  expect(stops.map((stop) => [stop.getAttribute("data-subject"), stop.querySelector(".map-stop").getAttribute("class")]))
     .toEqual([["PH-21", "map-stop done"], ["PH-22", "map-stop done"], ["PH-23", "map-stop todo"]]);
   expect(stops.map((stop) => stop.getAttribute("href"))).toEqual(["http://127.0.0.1:8123/?story=PH-21#line",
     "http://127.0.0.1:8123/?story=PH-22#line", "http://127.0.0.1:8123/?story=PH-23#line"]);
@@ -328,4 +328,29 @@ test("on the hosted viewer, a held member's line opens its hosted page, nothing 
   expect(shown.app.querySelectorAll('.map-line[data-row="1"] a.map-stop-at')).toHaveLength(0);
   expect(pushed.app.querySelector(".program-headline").textContent).toBe("Delivered: 4 lines on main.");
   expect(pushed.source).toBe("hosted");
+});
+
+test("direction A's heading: the program's name alone in the display type, the rest of its title as a tagline, and a quiet meta line", async () => {
+  const split = await open(renderProgram(program([line(1, "Closed", { stops: [2, 2], dashed: false }), line(2, "Proposed")],
+    { state: "Releasing", headline: "1 line closed; 0 in QA.", name: "Admin data layer: one way to load, cache and show server data" })));
+  const app = split[0].app;
+  expect(app.querySelector("h1.program-name").textContent).toBe("Admin data layer");
+  expect(app.querySelector("p.program-tagline").textContent).toBe("One way to load, cache and show server data");
+  // The meta line names the plan and how many of the deliveries have closed, in that order.
+  expect(app.querySelector("p.program-meta").textContent).toBe("docs/plans/program/plan.md · 1 of 2 deliveries closed");
+  // A title with no ": " stays whole, with no tagline.
+  const [whole] = await open(renderProgram(BOARDS.releasing()));
+  expect(whole.app.querySelector("h1.program-name").textContent).toBe("Admin data layer");
+  expect(whole.app.querySelector("p.program-tagline")).toBeNull();
+});
+
+test("direction A's map: each started line in its row's lane colour, set through the style object, plan-side lines in the edge colour, stops as ticks", async () => {
+  const [shown] = await open(renderProgram(BOARDS.releasing()));
+  const groups = [1, 2, 3, 4].map((row) => shown.app.querySelector(`.map-line[data-row="${row}"]`));
+  // Lines 1 to 3 have started: their lane colours, one each; line 4 is Ready, dashed in the edge colour, never a lane colour.
+  expect(groups.map((group) => group.style.getPropertyValue("--line"))).toEqual(["var(--l1)", "var(--l2)", "var(--l3)", "var(--edge)"]);
+  // Stops are ticks across the line, not dots.
+  const ticks = [...groups[0].querySelectorAll(".map-stop")];
+  expect(ticks).toHaveLength(4);
+  for (const tick of ticks) expect(tick.tagName.toLowerCase()).toBe("line");
 });

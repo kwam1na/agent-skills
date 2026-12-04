@@ -17,13 +17,14 @@
   var SVG = "http://www.w3.org/2000/svg";
   var STATES = ["Running", "On main", "In QA", "Ended", "Closed", "Ready", "Planning", "Proposed"];
   var PLAN_STATES = { Proposed: true, Planning: true, Ready: true };
+  var CLOSED_STATES = ["Closed", "Ended", "In QA", "On main"];
   // A mark's shape for each state: the state sheet's marks, drawn in ink.
   var SHAPES = { Running: "live", "On main": "main", "In QA": "station", Ended: "ended", Closed: "closed",
     Ready: "ready", Planning: "planning", Proposed: "proposed" };
   var STATE_WORDS = { Running: "Running", "On main": "On main", "In QA": "In QA", Ended: "Ended", Closed: "Closed",
     Ready: "Ready", Planning: "Planning", Proposed: "Proposed" };
   // Where things sit on the map, in the map's own units: along the line, then across the lines.
-  var STEP = 34, ROW = 56, LEAD = 40, TURN = 30, GAP = 64, EMPTY = 3;
+  var STEP = 34, ROW = 56, LEAD = 40, TURN = 30, GAP = 64, EMPTY = 3, TICK = 6;
 
   function el(tag, className, text) {
     var node = document.createElement(tag);
@@ -59,6 +60,8 @@
 
   /** A line's colour is its row's lane colour, so no line moving changes another's colour. */
   function colour(row) { return "var(--l" + (((Number(row) || 1) - 1) % 6 + 1) + ")"; }
+  /** A started line takes its lane colour; a plan-side line, not yet started, stays in the edge colour. */
+  function lineColour(line) { return line.dashed || PLAN_STATES[line.state] === true ? "var(--edge)" : colour(line.row); }
   function drawnOf(line) { return isObject(shown.lines[String(line.row)]) ? shown.lines[String(line.row)] : {}; }
   // A line opens a local live view or plan preview (`http://host:port/`), or, on the hosted hub, its member's hosted
   // delivery page (`https://host/d/<publicId>`).
@@ -72,6 +75,19 @@
   function storyHref(line, subject) {
     var link = linkOf(line);
     return link && drawnOf(line).opens === "live" ? link + "?story=" + encodeURIComponent(subject) + "#line" : null;
+  }
+  /** The program's title: its name up to the first ": ", and the rest, its first letter raised, as a tagline. */
+  function titleParts(title) {
+    var at = String(title).indexOf(": ");
+    if (at <= 0 || at + 2 >= String(title).length) { return { name: String(title), tagline: null }; }
+    var rest = String(title).slice(at + 2);
+    return { name: String(title).slice(0, at), tagline: rest.charAt(0).toUpperCase() + rest.slice(1) };
+  }
+  /** The meta line: the program plan, where the document names it, and how many of its deliveries have closed. */
+  function metaOf(doc) {
+    var closed = doc.lines.filter(function (line) { return CLOSED_STATES.indexOf(line.state) >= 0; }).length;
+    var parts = typeof doc.program.plan === "string" && doc.program.plan ? [doc.program.plan] : [];
+    return parts.concat([closed + " of " + plural(doc.lines.length, "delivery", "deliveries") + " closed"]).join(" · ");
   }
   function nameOf(line) { return line.key ? line.key + ": " + line.title : line.title; }
   function trouble(line) {
@@ -182,9 +198,11 @@
   /** One line on the map: its track, its stops, its mark, and where it runs into a station or main. */
   function drawLine(map, shape, held) {
     var line = held.line;
-    var group = svg("g", { "class": "map-line", "data-row": line.row, "data-state": line.state, style: "--line: " + colour(line.row) });
+    var group = svg("g", { "class": "map-line", "data-row": line.row, "data-state": line.state });
     if (line.key) { group.setAttribute("data-key", page.key("line", line.key)); }
     var dashed = line.dashed || PLAN_STATES[line.state] === true;
+    // Through the style object, never a style attribute: the hosted viewer's CSP refuses style attributes.
+    group.style.setProperty("--line", lineColour(line));
     var parent = held.parent !== null ? shape.placed[held.parent] : null;
     var d = parent ? moveTo(held.start, parent.across) + curveTo([held.start, parent.across], [held.start + TURN, held.across])
       : moveTo(held.start, held.across);
@@ -202,7 +220,9 @@
     add(group, svg("path", { "class": "map-track" + (dashed ? " dashed" : ""), d: d }));
     held.stops.forEach(function (story, index) {
       var p = at(runFrom + STEP / 2 + index * STEP, held.across);
-      var dot = svg("circle", { "class": "map-stop " + (story.landed ? "done" : "todo"), cx: p.x, cy: p.y, r: 4.5 });
+      // A stop is a tick across the line, in the line's own colour.
+      var dot = down() ? svg("line", { "class": "map-stop " + (story.landed ? "done" : "todo"), x1: p.x - TICK, y1: p.y, x2: p.x + TICK, y2: p.y })
+        : svg("line", { "class": "map-stop " + (story.landed ? "done" : "todo"), x1: p.x, y1: p.y - TICK, x2: p.x, y2: p.y + TICK });
       var href = story.subject ? storyHref(line, story.subject) : null;
       var holder = href ? svg("a", { href: href }) : svg("g", { tabindex: story.subject ? 0 : null });
       holder.setAttribute("class", "map-stop-at");
@@ -262,7 +282,7 @@
   /** The strip under the map: deliveries closed, where the program is, and what needs you. */
   function drawStrip(doc) {
     var members = doc.lines.filter(function (line) { return line.member; });
-    var closed = doc.lines.filter(function (line) { return ["Closed", "Ended", "In QA", "On main"].indexOf(line.state) >= 0; });
+    var closed = doc.lines.filter(function (line) { return CLOSED_STATES.indexOf(line.state) >= 0; });
     var asking = doc.lines.filter(function (line) { return list(line.flags).indexOf("Needs you") >= 0; });
     var strip = el("div", "program-strip");
     var part = function (name, label, said) {
@@ -303,7 +323,7 @@
       row.id = "line-" + line.row;
       row.setAttribute("data-row", String(line.row));
       row.setAttribute("data-state", line.state);
-      row.style.setProperty("--line", colour(line.row));
+      row.style.setProperty("--line", lineColour(line));
       var pick = el("button", "line-pick");
       pick.type = "button";
       pick.setAttribute("data-key", page.key("pick", line.key || "row-" + line.row));
@@ -362,9 +382,11 @@
     var top = el("section", "chapter program-top");
     top.id = "program";
     var headline = el("p", "program-headline", doc.program.headline);
+    var titled = titleParts(doc.program.name);
     var inner = add(el("div", "inner"),
-      el("p", "kicker", "Program · " + doc.program.folder),
-      el("h1", "title", doc.program.name),
+      el("p", "program-meta", metaOf(doc)),
+      el("h1", "title program-name", titled.name),
+      titled.tagline ? el("p", "program-tagline", titled.tagline) : null,
       headline,
       doc.program.note ? el("p", "program-note", doc.program.note) : null);
     var held = add(el("div", "program-map-holder"), drawMap(doc), tip);

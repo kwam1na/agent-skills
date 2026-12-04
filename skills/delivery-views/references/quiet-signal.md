@@ -76,9 +76,21 @@ On the program hub, each line ends in a mark drawn in ink:
 | Faint dashed ring | Planning |
 | Smaller faint dashed ring | Proposed |
 
-A Proposed, Planning or Ready line is drawn dashed, as is any line with no
-integration branch yet. A line's mark takes `--held` while it needs you and `--wait` while it is
-waiting. Nothing else on it is coloured.
+Each line that has started is drawn in its row's lane hue, `--l1` to `--l6`, and
+its stories are thick ticks across it in that hue, faint while not yet landed.
+A Proposed, Planning or Ready line is drawn dashed in `--edge`, never a lane hue,
+as is any line with no integration branch yet. A line's mark takes `--held` while
+it needs you and `--wait` while it is waiting, over its lane hue.
+
+The hub's heading is the program's name in `--display` at weight 300, 76px on a
+wide page, line-height 1.02 and letter-spacing -0.02em. The plan title's rest,
+after its first `: `, sits under it as a 17px tagline in `--soft`, and a meta line
+above it, in `--mono` at 12px in `--faint`, names the plan and how many
+deliveries have closed. A title with no `: ` is the heading whole.
+
+A page served under a policy that refuses style attributes, as the hosted viewer
+is, gets a line's hue only through its style object (`style.setProperty`), never
+a `style` attribute.
 
 ## Motion
 
