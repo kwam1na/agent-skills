@@ -951,11 +951,25 @@ class HubTriggerTests(unittest.TestCase):
         self.assertEqual(publish.call_args.args[:2],(self.c,'docs/plans/admin/plan.md'))
         self.assertIn('program-view: hosted hub: https://deliveries.example.com/p/'+'d'*64,printed_lines)
     def test_a_member_command_whose_configuration_names_no_plan_or_fails_still_ends_as_it_would(self):
-        for config in (SimpleNamespace(root=self.root),RuntimeError('no configuration')):
-            with self.subTest(config=type(config).__name__), mock.patch.object(flow,'cfg',side_effect=[config] if isinstance(config,Exception) else None,return_value=config), \
-                    mock.patch.object(flow,'kick_hub') as kick:
+        """hub_after never fails the command, and an error it swallows is said on stderr, never lost."""
+        member=SimpleNamespace(plan=Path('docs/plans/admin/epic-1.md'),root=self.root)
+        for name,config,kick_effect,said in (
+                ('no plan',SimpleNamespace(root=self.root),None,''),
+                ('no configuration',RuntimeError('no configuration'),None,'hosted hub: not published: RuntimeError: no configuration\n'),
+                ('kick fails',member,KeyError('tokenEnv'),"hosted hub: not published: KeyError: 'tokenEnv'\n")):
+            stderr=io.StringIO()
+            with self.subTest(case=name), mock.patch.object(flow,'cfg',side_effect=[config] if isinstance(config,Exception) else None,return_value=config), \
+                    mock.patch.object(flow,'kick_hub',side_effect=kick_effect) as kick,mock.patch('sys.stderr',stderr):
                 flow.hub_after(SimpleNamespace(command='lead-init'))
-            kick.assert_not_called()
+                self.assertEqual(stderr.getvalue(),said)
+                self.assertEqual(kick.called,config is member)
+    def test_a_background_publish_that_cannot_start_says_so(self):
+        flow.HOSTED_TOKENS[('FIXTURE_PUBLISH_TOKEN',self.MEMBER['origin'],'repo_A')]=TOKEN
+        self.addCleanup(flow.HOSTED_TOKENS.pop,('FIXTURE_PUBLISH_TOKEN',self.MEMBER['origin'],'repo_A'),None)
+        with mock.patch.object(flow,'hosted_settings',return_value=({},self.MEMBER)), \
+                mock.patch.object(flow.subprocess,'Popen',side_effect=PermissionError('denied')):
+            self.assertEqual(flow.kick_hub(self.c,'docs/plans/admin/epic-1.md'),
+                             'hosted hub: not published: program-view for docs/plans/admin/plan.md could not start (PermissionError)')
     def test_lead_close_restarts_a_dead_hub_only_after_it_decided_whether_its_checkout_stays(self):
         here=os.getcwd();os.chdir(self.root);self.addCleanup(os.chdir,here)
         self.registered('publishing')

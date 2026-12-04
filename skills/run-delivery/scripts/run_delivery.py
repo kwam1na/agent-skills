@@ -7884,11 +7884,12 @@ def kick_hub(c, plan) -> str | None:
     if token is not None:
         environment[member["tokenEnv"]] = token
     home, command = hub_home(c, program)
-    with contextlib.suppress(OSError):
+    try:
         subprocess.Popen(command, cwd=home, env=environment, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        return f"hosted hub: publishing {program}'s hub"
-    return None
+    except OSError as error:
+        return f"hosted hub: not published: program-view for {program} could not start ({type(error).__name__})"
+    return f"hosted hub: publishing {program}'s hub"
 
 
 def hub_alive(c, folder: Path) -> bool:
@@ -7915,11 +7916,14 @@ def hub_rooted_in(c, checkout: Path) -> str | None:
 def hub_after(args) -> None:
     """After a member's start or close: publish its program's hub, and say so. Never fails the command, whatever the
     configuration it finds holds: one naming no plan publishes nothing."""
-    with contextlib.suppress(Exception):
+    try:
         c = cfg()
         plan = getattr(c, "plan", None)
         if plan is not None and (said := kick_hub(c, plan)):
             print(said)
+    except Exception as error:  # noqa: BLE001 - the command stands; the reason is said, never lost
+        print(f"hosted hub: not published: {type(error).__name__}: {' '.join(str(error).split())[:200]}",
+              file=sys.stderr)
     if args.command == "lead-close":
         # Its pre-command restart was held until now, so a dead hub restarts from a checkout that stays.
         with contextlib.suppress(Exception):
