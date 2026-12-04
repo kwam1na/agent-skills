@@ -923,14 +923,23 @@ class HubTriggerTests(unittest.TestCase):
         # A member's start and close publish its program's hub once the command has done its work; other lead commands
         # don't. Run through main, with the commands themselves stubbed.
         member=SimpleNamespace(plan=Path('docs/plans/admin/epic-1.md'),root=self.root)
-        for command,name,kicked in ((['lead-init'],'lead_init',True),(['lead-close'],'lead_close',True),(['lead-assign','PH-1','lane-1'],'lead_assign',False)):
-            with self.subTest(command=command[0]), mock.patch.object(flow,name), mock.patch.object(flow,'cfg',return_value=member), \
+        def leaves(_args):raise SystemExit(1)
+        for command,name,kicked,stub in ((['lead-init'],'lead_init',True,None),(['lead-close'],'lead_close',True,None),
+                                         (['lead-close'],'lead_close',True,leaves),
+                                         (['lead-assign','PH-1','--lane','lane-1','--title','One'],'lead_assign',False,None)):
+            with self.subTest(command=command[0],exits=stub is not None), mock.patch.object(flow,name,side_effect=stub) as ran, mock.patch.object(flow,'cfg',return_value=member), \
                     mock.patch.object(flow,'hubs_registered',return_value=False),mock.patch.object(flow,'listener_lines',return_value=[]), \
                     mock.patch.object(flow,'open_view_lines',return_value=[]),mock.patch.object(flow,'supervisor_line',return_value=None), \
                     mock.patch.object(flow,'hosted_line',return_value=None),mock.patch.object(flow,'hosted_info',return_value={'state':'disabled'}), \
                     mock.patch.object(flow,'kick_hub',return_value="hosted hub: publishing docs/plans/admin/plan.md's hub") as kick, \
                     mock.patch('builtins.print') as printed:
-                with contextlib.suppress(SystemExit):flow.main(command)
+                code=None
+                try:flow.main(command)
+                except SystemExit as leaving:code=leaving.code
+                # The command ran: the kick, or its absence, is the hook's doing, not a usage error's.
+                ran.assert_called_once()
+                # A close that leaves something open exits 1 as it said, and its hub is published all the same.
+                if stub is leaves:self.assertEqual(code,1)
                 self.assertEqual([call.args for call in kick.call_args_list],[(member,member.plan)] if kicked else [])
                 if kicked:printed.assert_any_call("hosted hub: publishing docs/plans/admin/plan.md's hub")
         # program-view publishes what it built, and says so.
@@ -941,6 +950,19 @@ class HubTriggerTests(unittest.TestCase):
             flow.program_view_command(SimpleNamespace(plan='docs/plans/admin/plan.md'))
         self.assertEqual(publish.call_args.args[:2],(self.c,'docs/plans/admin/plan.md'))
         self.assertIn('program-view: hosted hub: https://deliveries.example.com/p/'+'d'*64,printed_lines)
+    def test_lead_close_restarts_a_dead_hub_only_after_it_decided_whether_its_checkout_stays(self):
+        here=os.getcwd();os.chdir(self.root);self.addCleanup(os.chdir,here)
+        self.registered('publishing')
+        order=[]
+        member=SimpleNamespace(plan=Path('docs/plans/admin/epic-1.md'),root=self.root)
+        with mock.patch.object(flow,'lead_close',side_effect=lambda args:order.append('close')), \
+                mock.patch.object(flow,'cfg',return_value=member),mock.patch.object(flow,'kick_hub',return_value=None), \
+                mock.patch.object(flow,'Config',return_value=self.c),mock.patch.object(flow,'repo',return_value=self.root), \
+                mock.patch.object(flow,'supervisor_line',return_value=None),mock.patch.object(flow,'hosted_line',return_value=None), \
+                mock.patch.object(flow,'hosted_info',return_value={'state':'disabled'}), \
+                mock.patch.object(flow,'restart_hubs',side_effect=lambda c:order.append('restart') or []):
+            with contextlib.suppress(SystemExit):flow.main(['lead-close'])
+        self.assertEqual(order,['close','restart'])
     def test_any_command_but_the_hubs_own_runs_the_restart_check(self):
         here=os.getcwd();os.chdir(self.root);self.addCleanup(os.chdir,here)
         self.registered('publishing')

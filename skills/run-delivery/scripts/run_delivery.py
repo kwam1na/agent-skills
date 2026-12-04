@@ -7912,6 +7912,20 @@ def hub_rooted_in(c, checkout: Path) -> str | None:
     return None
 
 
+def hub_after(args) -> None:
+    """After a member's start or close: publish its program's hub, and say so. Never fails the command."""
+    with contextlib.suppress(Stop, ValueError, OSError):
+        c = cfg()
+        if (said := kick_hub(c, c.plan)):
+            print(said)
+    if args.command == "lead-close":
+        # Its pre-command restart was held until now, so a dead hub restarts from a checkout that stays.
+        with contextlib.suppress(Exception):
+            if hubs_registered():
+                for said in restart_hubs(Config(repo(), need_delivery=False, pick=False)):
+                    print(said, file=sys.stderr)
+
+
 def hubs_registered() -> bool:
     """Whether the repository registers any hub, asked with one git call, so a command in a repository with none pays
     nothing more for the restart check."""
@@ -20227,13 +20241,20 @@ def main(argv: list[str] | None = None) -> None:
     try:
         if not (args.command=='view' and args.archive):quarantine_hosted_checkout()
         # Any command run in the repository brings back a hub whose watcher died; the hub's own commands are what it
-        # runs, so they never do.
-        if args.command not in ("program-cut", "program-view"):
+        # runs, so they never do. lead-close does after it has decided whether its checkout stays, not before.
+        if args.command not in ("program-cut", "program-view", "lead-close"):
             with contextlib.suppress(Exception):
                 if hubs_registered():
                     for said in restart_hubs(Config(repo(), need_delivery=False, pick=False)):
                         print(said, file=sys.stderr)
-        args.fn(args)
+        try:
+            args.fn(args)
+        except SystemExit:
+            # A close that leaves something open still closed its delivery, and exits non-zero to say so: its hub is
+            # published all the same, then it exits as it said.
+            if args.command in HUB_TRIGGER_COMMANDS:
+                hub_after(args)
+            raise
     except Stop as error:
         print(f"run-delivery: {error}", file=sys.stderr)
         sys.exit(SILENT_EXIT if isinstance(error, Silent) else 2)
@@ -20248,10 +20269,7 @@ def main(argv: list[str] | None = None) -> None:
     # A member's start and close publish its program's hub. After the command: a close has decided by then whether
     # its lead checkout stays, so the hub is never published from a checkout the close is removing.
     if args.command in HUB_TRIGGER_COMMANDS:
-        with contextlib.suppress(Stop, ValueError, OSError):
-            c = cfg()
-            if (said := kick_hub(c, c.plan)):
-                print(said)
+        hub_after(args)
     # A lead command run for a plan before any delivery names it, as lead-plan endorse --plan, has no supervisor.
     if args.command.startswith("lead-") and args.command not in ("lead-setup", "lead-init", "lead-run", "lead-wait") \
             and (CFG is None or hasattr(CFG, "state")):
