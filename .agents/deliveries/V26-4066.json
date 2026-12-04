@@ -229,11 +229,12 @@
     {
       "id": "admin-data-layer",
       "label": "Admin data layer",
-      "text": "Run from eshyft-admin-dashboard's admin data layer plan (with its Cut from column): program-view builds the hub with SHFT-7683, SHFT-7691 and SHFT-7750 In QA at dev-alt-8, each branching off the one before, and SHFT-7807 Ready or Running; the workflows publish the hosted hub with no operator step, each existing member page links back (the archived three through their one republish), and each member shows the crumb and its neighbours",
+      "text": "Read-only, from a scratch worktree of eshyft-admin-dashboard with the Cut from column and a release built from the integration head: program-view shows SHFT-7683, SHFT-7691 and SHFT-7750 In QA at dev-alt-8, each branching off the one before, and SHFT-7807 Ready or Running; the local hub serves; member views show the crumb, neighbour steps and Go to. The hosted half follows the release, viewer redeploy and eshyft adoption, as its own follow-up",
       "covers": {
         "criteria": [],
         "proofs": []
-      }
+      },
+      "at": "2026-12-04T17:09:00.723171Z"
     },
     {
       "id": "local-suite",
