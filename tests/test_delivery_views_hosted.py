@@ -285,7 +285,7 @@ class MemberHubKickTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name).resolve();self.hub=self.root/'program'/'admin'
         self.arguments=SimpleNamespace(hub_folder=str(self.hub),hub_root=str(self.root),hub_command=json.dumps(['publish','hub']))
-        self.inputs=SimpleNamespace(config={'scrubEnv':['SCRUBBED'],'hosted':CFG['hosted']})
+        self.inputs=SimpleNamespace(config={'scrubEnv':['SCRUBBED'],'hosted':CFG['hosted']},binding={})
     def kick(self,last=None,**arguments):
         started=[]
         with mock.patch.object(hosted.subprocess,'Popen',side_effect=lambda argv,**kw:started.append((argv,kw))), \
@@ -947,5 +947,27 @@ http.client.HTTPSConnection=Connection
                 # identity recovery is covered separately by the protocol tests.
                 for name in (hosted.IDENTITY,hosted.STATUS,hosted.OWNER):
                     with contextlib.suppress(FileNotFoundError):(self.state/name).unlink()
+
+class WatcherEnvironmentTests(unittest.TestCase):
+    """Which scrubbed names a watcher keeps: the publishing credential always; the forge credentials the binding's
+    `state.forgeSnapshot` passes with --token-env and --user-env only for a hub's watcher (--program-plan) or a
+    member's watcher that publishes its hub (--hub-command), so the hub's watcher it starts holds them too. A plain
+    delivery watcher keeps none of them."""
+    def test_only_a_hub_or_a_member_publishing_its_hub_keeps_the_forge_credentials(self):
+        inputs=SimpleNamespace(config={'scrubEnv':['FORGE_X','FORGE_USER','OTHER'],'hosted':CFG['hosted']},
+            binding={'state':{'forgeSnapshot':{'argv':['python3','snapshot.py','--kind','github','--token-env','FORGE_X',
+                                                       '--user-env=FORGE_USER']}}})
+        token=CFG['hosted']['tokenEnv']
+        values={'FORGE_X':'x','FORGE_USER':'u','OTHER':'o',token:TOKEN}
+        cases={'delivery':(SimpleNamespace(),set()),
+               'program':(SimpleNamespace(program_plan='docs/plans/admin/plan.md'),{'FORGE_X','FORGE_USER'}),
+               'member publishing its hub':(SimpleNamespace(hub_command='["program-view"]'),{'FORGE_X','FORGE_USER'})}
+        with mock.patch.dict(os.environ,values):
+            for name,(arguments,kept) in cases.items():
+                with self.subTest(name):
+                    self.assertEqual(hosted.forge_credentials(arguments,inputs),kept)
+                    environment=hosted.watcher_environment(arguments,inputs)
+                    self.assertEqual(environment[token],TOKEN)
+                    self.assertEqual({key for key in ('FORGE_X','FORGE_USER','OTHER') if key in environment},kept)
 
 if __name__=='__main__':unittest.main()

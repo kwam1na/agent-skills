@@ -1379,7 +1379,8 @@ there what its passes find: a forge snapshot that failed, or members it couldn't
 link. The hub's watcher and its `program-cut` keep the forge credentials the
 binding's `state.forgeSnapshot` passes with `--token-env` and `--user-env`, even
 when `scrubEnv` lists them, so forge merges reach the hub; `program-cut` never
-holds the publishing credential. The watcher re-reads the program through `run-delivery program-cut`
+holds the publishing credential. A member's watcher keeps them too, so a hub its
+pass starts has them; no collect a member's watcher runs holds them. The watcher re-reads the program through `run-delivery program-cut`
 whenever `program.json` or a member's record moves, and confirms its cut every
 30 seconds while nothing does. Any run-delivery command run in the repository,
 `doctor` included, restarts a registered hub whose watcher died, unless the hub

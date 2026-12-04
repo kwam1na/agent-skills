@@ -825,20 +825,52 @@ class ProgramHubWatcherTests(unittest.TestCase):
         self.assertTrue(all(token for argv,token in said if 'program-links' in argv))
         hosted.stop(self.hub)
         self.wait_for(lambda:not flow.hub_alive(release,self.hub))
-    def test_a_hub_keeps_the_forge_credentials_its_program_snapshot_reads_and_logs_what_the_cut_warns(self):
-        """With `scrubEnv` listing the forge token, as this repository's own config does, the hub's watcher and its
-        `program-cut` still hold the names the binding's forge snapshot passes with --token-env and --user-env, so
-        forge merges reach the hub; the publishing credential and every other scrubbed name stay out of the cut.
-        What the cut warns on stderr reaches hosted-hub.log."""
+    def forge_fixture(self):
+        """`scrubEnv` lists the forge token, its user and one other secret, and both bindings' forge snapshot passes
+        the token as `--token-env NAME` and the user as `--user-env=NAME`; each child logs which of the publishing
+        token, the forge token, its user and the other secret it holds."""
         views=copy.deepcopy(CFG);views['scrubEnv']=['FIXTURE_FORGE_TOKEN','FIXTURE_FORGE_USER','FIXTURE_OTHER_SECRET']
         (self.root/'views.json').write_text(json.dumps(views))
-        (self.root/'hub-binding.json').write_text(json.dumps({'state':{'directory':'program/admin','forgeSnapshot':{'argv':[
-            'python3','-B','snapshot.py','--kind','github','--token-env','FIXTURE_FORGE_TOKEN','--user-env=FIXTURE_FORGE_USER']}}}))
+        forge={'argv':['python3','-B','snapshot.py','--kind','github','--token-env','FIXTURE_FORGE_TOKEN','--user-env=FIXTURE_FORGE_USER']}
+        (self.root/'hub-binding.json').write_text(json.dumps({'state':{'directory':'program/admin','forgeSnapshot':forge}}))
+        (self.root/'binding.json').write_text(json.dumps({'state':{'directory':'state','forgeSnapshot':forge}}))
         self.environment.update(FIXTURE_FORGE_TOKEN='FORGE_CANARY_'+'f'*30,FIXTURE_FORGE_USER='FORGE_USER_CANARY_'+'u'*30,
                                 FIXTURE_OTHER_SECRET='OTHER_CANARY_'+'o'*30)
         with (self.root/'sitecustomize.py').open('a') as out:
             out.write(f'with open({str(self.root/"forge-environment.jsonl")!r},"a") as out:out.write(json.dumps([sys.argv,'
                       '[name in os.environ for name in ("FIXTURE_PUBLISH_TOKEN","FIXTURE_FORGE_TOKEN","FIXTURE_FORGE_USER","FIXTURE_OTHER_SECRET")]])+"\\n")\n')
+    def forge_rows(self):
+        log=self.root/'forge-environment.jsonl'
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    def test_a_hub_its_member_watcher_starts_keeps_the_forge_credentials_and_the_member_collect_holds_none(self):
+        """After a release apply restarts a member's watcher before its hub's, the member's pass starts the hub's
+        publish: the environment its kick gives that command (program-view, here a stub recording it) still holds the
+        forge credentials, so the hub's watcher started with it keeps them and its `program-cut` holds them, without
+        the publishing credential. The member's own collects hold neither. The fixture viewer serves one delivery, so
+        the hub is started with the recorded environment once the member stops, against a fresh viewer."""
+        self.forge_fixture()
+        given=self.root/'kick-environment.json'
+        record=[sys.executable,'-c','import json,os,sys;open(sys.argv[1],"w").write(json.dumps(dict(os.environ)))',str(given)]
+        self.command('start','--hub-folder',str(self.hub),'--hub-root',str(self.root),'--hub-command',json.dumps(record))
+        self.wait_for(lambda:given.exists() and given.stat().st_size>0)
+        member=[present for argv,present in self.forge_rows() if 'collect' in argv and 'APP-1' in argv]
+        self.assertTrue(member);self.assertTrue(all(present==[False,False,False,False] for present in member),member)
+        hosted.stop(self.state);self.api=FakeAPI()
+        argv=[sys.executable,'-B',str(ROOT/'skills/delivery-views/scripts/hosted.py'),'start','--config','views.json',
+              '--binding','hub-binding.json','--key','program.admin','--generation',str(self.gen),
+              '--record-root',str(self.hub),'--program-plan',str(self.root/'docs/plans/admin/plan.md')]
+        done=subprocess.run(argv,cwd=self.root,env=json.loads(given.read_text()),capture_output=True,text=True,timeout=8,
+                            start_new_session=True)
+        self.assertEqual(done.returncode,0,done.stdout+done.stderr)
+        self.wait_for(lambda:any('program-cut' in argv for argv,_ in self.forge_rows()))
+        cut=[present for argv,present in self.forge_rows() if 'program-cut' in argv]
+        self.assertTrue(all(present==[False,True,True,False] for present in cut),cut)
+    def test_a_hub_keeps_the_forge_credentials_its_program_snapshot_reads_and_logs_what_the_cut_warns(self):
+        """With `scrubEnv` listing the forge token, as this repository's own config does, the hub's watcher and its
+        `program-cut` still hold the names the binding's forge snapshot passes with --token-env and --user-env, so
+        forge merges reach the hub; the publishing credential and every other scrubbed name stay out of the cut.
+        What the cut warns on stderr reaches hosted-hub.log."""
+        self.forge_fixture()
         stub=self.gen/'skills/run-delivery/scripts/run_delivery.py'
         stub.write_text(stub.read_text().replace('sys.stdout.write(pathlib.Path("cut.json")',
             'sys.stderr.write("program-cut: the program\'s forge snapshot failed (1): bad credentials\\n")\n'

@@ -1088,8 +1088,9 @@ def program_members(directory):
 
 def forge_credentials(arguments,inputs):
     """The names a hub's watcher keeps for its program's forge snapshot: those the binding's `state.forgeSnapshot` argv
-    passes with `--token-env` and `--user-env`; none outside program mode, where nothing takes the program's snapshot."""
-    if not getattr(arguments,'program_plan',None):return set()
+    passes with `--token-env` and `--user-env`. A member's watcher that publishes its hub keeps them too, so the hub's
+    watcher its kick starts has them; any other watcher keeps none. No collect a member's watcher runs holds them."""
+    if not getattr(arguments,'program_plan',None) and not getattr(arguments,'hub_command',None):return set()
     spec=((inputs.binding or {}).get('state') or {}).get('forgeSnapshot') if isinstance(inputs.binding,dict) else None
     argv=spec.get('argv') if isinstance(spec,dict) else None
     if not isinstance(argv,list):return set()
@@ -1155,7 +1156,7 @@ def kick_hub(arguments,inputs,last):
         owner=read_json(hub/OWNER,optional=True)
         if owner is not None and locked(hub/LOCK) and process_matches(owner):return last
     except (PublishError,OSError):pass
-    environment={k:v for k,v in os.environ.items() if k not in inputs.config['scrubEnv'] or k==inputs.config['hosted']['tokenEnv']}
+    environment=watcher_environment(arguments,inputs)
     try:
         hub.mkdir(parents=True,exist_ok=True)
         with open(hub/HUB_LOG,'ab') as sink:
