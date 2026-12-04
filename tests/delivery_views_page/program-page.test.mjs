@@ -481,3 +481,46 @@ test("QA stands past the furthest started line, a station not yet started stands
   const note = done.app.querySelector(".map-station.main .map-station-note");
   expect([note.getAttribute("class"), note.getAttribute("x"), note.getAttribute("y"), note.textContent]).toEqual(["map-station-note beside", "20", "4", "4 lines merged"]);
 });
+
+test("with nothing in QA or on main, main sits on the last closed line's row, and the calm strip says what waits last", async () => {
+  const doc = program([line(1, "Closed", { stops: [2, 2], dashed: false }), line(2, "Closed", { stops: [1, 1], dashed: false }),
+    line(3, "Running", { stops: [1, 2], dashed: false })], { state: "Underway", headline: "Line 3 is running: 1 of 2 stops." });
+  const [shown] = await open(renderProgram(doc));
+  expect(centre(shown.app.querySelector(".map-station.main"))[1]).toBe(160);
+  expect(shown.app.querySelectorAll(".map-station.qa")).toHaveLength(0);
+  // Calm: Deliveries, then where it is in the program's own sentence, then Needs you saying nothing.
+  expect([...shown.app.querySelectorAll(".strip-part")].map((part) => part.getAttribute("data-part"))).toEqual(["closed", "where", "needs"]);
+  // A waiting line with nothing needing you takes the third part.
+  const waits = program([line(1, "Closed", { flags: ["Waiting"], stops: [2, 2], dashed: false, release: { state: null, branch: null, waiting: true } })],
+    { state: "Releasing", headline: "1 line closed; 0 in QA." });
+  const [waiting] = await open(renderProgram(waits));
+  expect([...waiting.app.querySelectorAll(".strip-part")].map((part) => part.getAttribute("data-part"))).toEqual(["closed", "where", "waiting"]);
+});
+
+test("a running line's mark sits at its start before anything has landed and at its end once everything has, and the strip names what landed last", async () => {
+  const none = program([line(1, "Running", { stops: [0, 2], dashed: false })], { state: "Underway", headline: "Line 1 is running: 0 of 2 stops." });
+  const all = program([line(1, "Running", { stops: [2, 2], dashed: false })], { state: "Underway", headline: "Line 1 is running: 2 of 2 stops." });
+  for (const [doc, before] of [[none, true], [all, false]]) {
+    const [shown] = await open(renderProgram(doc));
+    const ticks = [...shown.app.querySelectorAll(".map-stop")].map((tick) => Number(tick.getAttribute("x1")));
+    const mark = centre(shown.app.querySelector(".map-mark"))[0];
+    expect(before ? mark < ticks[0] : mark > ticks[ticks.length - 1]).toBe(true);
+  }
+  const held = program([line(1, "Running", { flags: ["Needs you"], stops: [2, 3], dashed: false })],
+    { state: "Needs you", headline: "Line 1 needs you: Approve the base merge." });
+  const [shown] = await open(renderProgram(held));
+  expect(shown.app.querySelector('.strip-part[data-part="running"] .strip-note').textContent).toMatch(/^last landed \d+ \w{3} \d\d:\d\d UTC · PH-1-2$/);
+});
+
+test("the Lines list's words: a closed line's stories and lanes, its state with where it was merged, and a plan-side line's dependency", async () => {
+  const [done] = await open(renderProgram(BOARDS.complete()));
+  expect(rows(done.app).map((row) => row[2])).toEqual(["Closed · on main", "Closed · on main", "Closed · on main", "Closed · on main"]);
+  expect(done.app.querySelector('.program-line[data-row="1"] .line-stops').textContent).toBe("2 stories · 1 lane");
+  const doc = program([line(1, "Closed", { stops: [1, 1], dashed: false }), line(2, "Proposed", { dependsOn: [1] })],
+    { state: "Releasing", headline: "1 line closed; 0 in QA." });
+  const [shown] = await open(renderProgram(doc));
+  expect(shown.app.querySelector('.program-line[data-row="2"] .line-span').textContent).toBe("Depends on 1");
+  expect(shown.app.querySelector('.program-line[data-row="2"] .line-stops')).toBeNull();
+  // Six cells per row, as the board lays them out.
+  expect(shown.app.querySelector('.program-line[data-row="1"]').children).toHaveLength(6);
+});
