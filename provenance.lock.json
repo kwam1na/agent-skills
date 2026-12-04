@@ -222,11 +222,11 @@
         },
         {
           "path": "skills/delivery-views/assets/program.css",
-          "sha256": "13b1e64bfe26d3100188ad06942284f22c7475d01390797e347c8e01d58bcf65"
+          "sha256": "96bdf3cea983646e5a228886c1aad5a78a02ee4bd4d0b66b50db3847f9a762ea"
         },
         {
           "path": "skills/delivery-views/assets/program.js",
-          "sha256": "ea7f001f436804a1d67d1eb09cd4f88adeeef91b395620fc2d4d9b5d437afc7b"
+          "sha256": "b8165deb264bbe3c62e1e65348031bd3286adec1873929f7b29cdafdf33f019e"
         },
         {
           "path": "skills/delivery-views/assets/run-summary.css",
@@ -262,7 +262,7 @@
         },
         {
           "path": "skills/delivery-views/references/quiet-signal.md",
-          "sha256": "0d29fd540fd7abd112906487d3f21b5032a072ba6b2712b1381897bd76af65d8"
+          "sha256": "45d3bffa0a49103b137f6d7b23127b1c3714c015938dc6dbccc1a163ead7d091"
         },
         {
           "path": "skills/delivery-views/scripts/hosted.py",

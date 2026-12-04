@@ -295,15 +295,23 @@ The canvas's lane design, written into the plan so the build reads it here rathe
 - **Ends:** a closed line ends in a 6px ink dot and runs on as a 1.5px stroke in its hue into its QA station (solid
   at .55 once merged, dotted at .7 while its ship pull request is open) or main. A running line's mark (a ring with a
   halo, held while it needs you) sits between its landed stories and those to come, which sit on a hair track as
-  short edge ticks. A Proposed, Planning or Ready line is a 2px dashed edge track ending in a dashed ring.
+  short edge ticks. A Proposed, Planning or Ready line is a 2px dashed edge track ending in a dashed ring; a started
+  line with no integration branch yet is dashed in its own hue.
 - **Stations:** QA an 11px ring with an ink core once merged into, named under it with a mono note; main a 10px edge
-  ring after a dashed edge trunk, named above.
+  ring after a dashed edge trunk, named above, on the first station's row. Before anything has merged into QA, a
+  closed line waiting on its ship pull request runs dotted into a QA station not yet started, drawn as main is.
+- **Rhythm:** a line's stops spread evenly from 30 in (10 after a curve) to 18 short of its end, and a running line's
+  mark sits halfway between its last landed stop and its first still to come. A plan-side line's note follows its ring
+  on its row. The map fills its holder from its viewBox, never narrower than the boards' 1080, so its stations are
+  always in view.
 - **Heading:** a mono 12px meta line in the faint colour; the program's name in Newsreader 300 at 76px, line-height
-  1.02, letter-spacing -0.02em; the rest of its title as a 17px tagline in the soft colour; the program's sentence in
-  Newsreader 26px, a Needs you line's lead in the held colour.
-- **Strip and Lines:** three open columns (a 44px Newsreader 300 count over a bar of one segment per line; where it
-  is; what needs you, on a held wash); a Lines list of rows with a lane dot, the row and title over its key, progress,
-  state and an open link.
+  1.02, letter-spacing -0.02em; the rest of its title as a 17px tagline in the soft colour. While a line needs you, the
+  program's sentence follows in Newsreader 26px, its lead in the held colour; otherwise the sentence says where the
+  program is, in the strip.
+- **Strip and Lines:** three open columns: calm, a 44px Newsreader 300 count over a bar of one segment per line,
+  where it is, and what waits; while a line needs you, that on a held wash, the running line's stops, and what waits.
+  A Lines list in six columns: a lane dot, the row and title over its key, stories and lanes, when or what it depends
+  on, its state ("Closed · in QA", "Not planned"), and an open link.
 
 ## Out of scope
 

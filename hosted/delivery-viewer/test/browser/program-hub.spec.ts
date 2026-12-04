@@ -68,6 +68,16 @@ async function shot(page: Page, info: import("@playwright/test").TestInfo, name:
   await page.screenshot({ path, fullPage: true });
   await info.attach(name, { path, contentType: "image/png" });
 }
+/** Every station's box lies inside the map's holder: the network converges somewhere the reader can see. */
+async function stationsInView(page: Page) {
+  return page.evaluate(() => {
+    const holder = document.querySelector(".program-map-holder")!.getBoundingClientRect();
+    return [...document.querySelectorAll(".map-station")].map((station) => {
+      const box = station.getBoundingClientRect();
+      return box.left >= holder.left - 0.5 && box.right <= holder.right + 0.5;
+    });
+  });
+}
 async function heading(page: Page) {
   return page.evaluate(() => {
     const style = (selector: string) => {
@@ -109,6 +119,7 @@ for (const theme of ["dark", "light"] as const) {
       const got = getComputedStyle(probe).color; probe.remove(); return got; }, head.soft)]);
     expect(head.meta?.family).toContain("Geist Mono");
     expect(head.meta?.size).toBe("12px");
+    if (info.project.name === "desktop") expect(await stationsInView(page)).toEqual([true, true]);
     await shot(page, info, `hosted-hub-${theme}`);
   });
 
@@ -120,6 +131,9 @@ for (const theme of ["dark", "light"] as const) {
     for (const line of lines.slice(0, 3)) for (const tick of line.ticks) expect(tick).toBe(line.track);
     const head = await heading(page);
     expect([head.name?.text, head.name?.weight, head.tagline]).toEqual(["Admin data layer", "300", null]);
+    if (info.project.name === "desktop") expect(await stationsInView(page)).toEqual([true, true]);
+    // A merged line's run into its station is solid.
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('.map-line[data-row="1"] .map-run')!).strokeDasharray)).toBe("none");
     await shot(page, info, `local-hub-releasing-${theme}`);
 
     // Line 1 Closed and Waiting, line 2 Running and Needs you: each mark in its state colour, never its lane colour,
@@ -130,12 +144,22 @@ for (const theme of ["dark", "light"] as const) {
       const root = getComputedStyle(document.documentElement);
       const probe = (v: string) => { const s = document.createElement("span"); s.style.color = v; (document.body as unknown as { appendChild(node: unknown): void }).appendChild(s);
         const got = getComputedStyle(s).color; s.remove(); return got; };
-      return { held: probe(root.getPropertyValue("--held").trim()), wait: probe(root.getPropertyValue("--wait").trim()) };
+      const css = (selector: string, name: string) => getComputedStyle(document.querySelector(selector)!).getPropertyValue(name).trim();
+      return { held: probe(root.getPropertyValue("--held").trim()), wait: probe(root.getPropertyValue("--wait").trim()),
+        wash: probe(root.getPropertyValue("--held-wash").trim()), edge: probe(root.getPropertyValue("--edge").trim()),
+        lead: css(".program-headline-ask", "color"), note: css('.map-line[data-row="2"] .map-note', "fill"),
+        todo: css('.map-line[data-row="2"] .map-stop.todo', "stroke"), panel: css('.strip-part[data-part="needs"]', "background-color"),
+        dash: css('.map-line[data-row="1"] .map-run', "stroke-dasharray") };
     });
     expect([asking[0].wait, asking[0].mark]).toEqual([true, states.wait]);
     expect([asking[1].held, asking[1].mark]).toEqual([true, states.held]);
     expect([asking[0].track, asking[1].track]).toEqual([LANES[theme][0], LANES[theme][1]]);
     expect([asking[2].track, asking[3].track]).toEqual([EDGE[theme], EDGE[theme]]);
+    // The headline's lead, the held line's note and the strip's Needs you panel in the held colours; the stories still
+    // to come in the edge colour; a run waiting on its ship pull request dotted.
+    expect([states.lead, states.note, states.panel]).toEqual([states.held, states.held, states.wash]);
+    expect(states.todo).toBe(states.edge);
+    expect(states.dash).not.toBe("none");
     await shot(page, info, `local-hub-needs-you-${theme}`);
   });
 }

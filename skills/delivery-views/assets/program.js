@@ -30,7 +30,9 @@
   var TOP = 70, ROW = 90, LEAD = 40, TURN = 90, INSET = 30, INSET_TURNED = 10, PERIOD = 32, TAIL = 18, PLANNED = 150,
     GAP = 70, MAIN_GAP = 122, BEND = 70, MARK_GAP = 9, LABEL = 30, NOTE = 30, TICK = 6, TICK_TODO = 4,
     // A character's rough width in the label's 14px Geist and the note's 11px Geist Mono, and room after the words.
-    LABEL_CHAR = 7.4, NOTE_CHAR = 6.7, WORDS_PAD = 24;
+    LABEL_CHAR = 7.4, NOTE_CHAR = 6.7, WORDS_PAD = 24, PLAN_NOTE = 20,
+    // The boards' own width: a shorter map is drawn at it, a longer one shrinks to fit the page.
+    MAP_WIDTH = 1080;
 
   function el(tag, className, text) {
     var node = document.createElement(tag);
@@ -67,7 +69,7 @@
   /** A line's colour is its row's lane colour, so no line moving changes another's colour. */
   function colour(row) { return "var(--l" + (((Number(row) || 1) - 1) % 6 + 1) + ")"; }
   /** A started line takes its lane colour; a plan-side line, not yet started, stays in the edge colour. */
-  function lineColour(line) { return line.dashed || PLAN_STATES[line.state] === true ? "var(--edge)" : colour(line.row); }
+  function lineColour(line) { return PLAN_STATES[line.state] === true ? "var(--edge)" : colour(line.row); }
   function drawnOf(line) { return isObject(shown.lines[String(line.row)]) ? shown.lines[String(line.row)] : {}; }
   // A line opens a local live view or plan preview (`http://host:port/`), or, on the hosted hub, its member's hosted
   // delivery page (`https://host/d/<publicId>`).
@@ -132,19 +134,23 @@
       var start = parent === null ? LEAD : place(parent, seen).end;
       var run = start + (parent === null ? 0 : TURN);
       var stops = PLAN_STATES[line.state] === true ? [] : stopsOf(line);
-      var spots = [], markAt = null;
-      var x = run + (parent === null ? INSET : INSET_TURNED);
-      stops.forEach(function (story) {
-        if (line.state === "Running" && markAt === null && !story.landed) { markAt = x - PERIOD / 4; x += PERIOD * 0.55; }
-        spots.push(x);
-        x += PERIOD;
-      });
-      var end = stops.length ? x - PERIOD + TAIL : run + PLANNED;
+      var first = run + (parent === null ? INSET : INSET_TURNED);
+      var end = stops.length ? first + (stops.length - 1) * PERIOD + TAIL : run + PLANNED;
       // A line runs at least as far as its words above and under it, so no line leaves it beneath them.
       var words = Math.max(String(line.row + " · " + line.title).length * LABEL_CHAR,
-        noteOf(line, { stops: stops }).length * NOTE_CHAR) + (parent === null ? 0 : INSET_TURNED) + WORDS_PAD;
+        PLAN_STATES[line.state] === true ? 0 : noteOf(line, { stops: stops }).length * NOTE_CHAR) +
+        (parent === null ? 0 : INSET_TURNED) + WORDS_PAD;
       end = Math.max(end, run + Math.round(words));
-      if (line.state === "Running" && markAt === null) { markAt = end; }
+      // The stops spread evenly over the line, from its first place to just short of its end, as the boards space them.
+      var period = stops.length > 1 ? (end - TAIL - first) / (stops.length - 1) : 0;
+      var spots = stops.map(function (story, index) { return Math.round((first + index * period) * 10) / 10; });
+      // A running line's mark sits in the gap between the last story that has landed and the first still to come.
+      var markAt = null;
+      if (line.state === "Running") {
+        var next = stops.map(function (story) { return Boolean(story.landed); }).indexOf(false);
+        markAt = next < 0 ? end : next === 0 ? run + (spots.length ? (spots[0] - run) / 2 : PLANNED / 2)
+          : Math.round((spots[next - 1] + spots[next]) / 2 * 10) / 10;
+      }
       placed[row] = { line: line, stops: stops, spots: spots, parent: parent, start: start, run: run, end: end,
         markAt: markAt, across: TOP + held.index * ROW };
       return placed[row];
@@ -156,9 +162,20 @@
     lines.forEach(function (line) {
       if (line.state !== "In QA") { return; }
       var branch = isObject(line.release) && line.release.branch ? line.release.branch : "QA";
-      if (!named[branch]) { named[branch] = { branch: branch, rows: [] }; stations.push(named[branch]); }
+      if (!named[branch]) { named[branch] = { branch: branch, rows: [], started: true }; stations.push(named[branch]); }
       named[branch].rows.push(line.row);
     });
+    // A closed line whose ship pull request is open runs on toward QA even before anything has merged into it: the
+    // station is drawn then, not started, on the rows of the lines that are moving.
+    if (!stations.length) {
+      var waiting = lines.filter(function (line) { return !PLAN_STATES[line.state] && line.state !== "Running" &&
+        list(line.flags).indexOf("Waiting") >= 0; });
+      if (waiting.length) {
+        var moving = lines.filter(function (line) { return line.state === "Running" || waiting.indexOf(line) >= 0; });
+        stations.push({ branch: isObject(waiting[0].release) && waiting[0].release.branch ? waiting[0].release.branch : "QA",
+          rows: moving.map(function (line) { return line.row; }), started: false });
+      }
+    }
     var qaAt = furthest + GAP;
     var mainAt = qaAt + (stations.length ? MAIN_GAP : 0);
     var mean = function (values) { return values.reduce(function (sum, n) { return sum + n; }, 0) / values.length; };
@@ -167,8 +184,11 @@
       station.across = mean(station.rows.map(function (row) { return placed[row].across; }));
     });
     var onMain = lines.filter(function (line) { return line.state === "On main"; }).map(function (line) { return placed[line.row].across; });
+    var closedRows = lines.filter(function (line) { return CLOSED_STATES.indexOf(line.state) >= 0; })
+      .map(function (line) { return placed[line.row].across; });
+    // Main sits on the first station's row, else among the lines on main, else on the last closed line's row.
     var main = { along: mainAt, across: stations.length ? stations[0].across : onMain.length ? mean(onMain)
-      : TOP + Math.max(0, lines.length - 1) * ROW / 2 };
+      : closedRows.length ? closedRows[closedRows.length - 1] : TOP };
     return { placed: placed, stations: stations, main: main, length: mainAt + 60,
       breadth: TOP + Math.max(0, lines.length - 1) * ROW + 56 };
   }
@@ -255,6 +275,7 @@
     var group = svg("g", { "class": "map-line", "data-row": line.row, "data-state": line.state });
     if (line.key) { group.setAttribute("data-key", page.key("line", line.key)); }
     var planned = line.dashed || PLAN_STATES[line.state] === true;
+    var planSide = PLAN_STATES[line.state] === true;
     // Through the style object, never a style attribute: the hosted viewer's CSP refuses style attributes.
     group.style.setProperty("--line", lineColour(line));
     var parent = held.parent !== null ? shape.placed[held.parent] : null;
@@ -313,8 +334,10 @@
     markShape(mark, shapeName);
     add(group, mark);
     var labelAt = at(held.run + (parent ? INSET_TURNED : 0), held.across - (down() ? -16 : LABEL));
-    var noteAt = at(held.run + (parent ? INSET_TURNED : 0), held.across + (down() ? 16 : NOTE));
-    var label = svg("text", { "class": "map-label" + (planned ? " plan" : ""), x: labelAt.x, y: labelAt.y + (down() ? -4 : 0) });
+    // Under a started line its note; a plan-side line's note follows its ring along its row, as the boards set it.
+    var noteAt = planSide && !down() ? at(held.end + PLAN_NOTE, held.across + 4)
+      : at(held.run + (parent ? INSET_TURNED : 0), held.across + (down() ? 16 : NOTE));
+    var label = svg("text", { "class": "map-label" + (planSide ? " plan" : ""), x: labelAt.x, y: labelAt.y + (down() ? -4 : 0) });
     add(group, add(label, line.row + " · " + line.title));
     add(group, add(svg("text", { "class": "map-note" + (trouble(line) ? " " + trouble(line) : ""), x: noteAt.x,
       y: noteAt.y + (down() ? 12 : 0) }), noteOf(line, held)));
@@ -326,7 +349,7 @@
     } else if (shape === "closed" || shape === "main" || shape === "station") { add(mark, svg("circle", { "class": "fill", r: 6 })); }
     else if (shape === "ended") { add(mark, svg("rect", { "class": "fill", x: -5.5, y: -5.5, width: 11, height: 11, rx: 1.5 })); }
     else if (shape === "ready") { add(mark, svg("circle", { "class": "ring plan", r: 7 })); }
-    else { add(mark, svg("circle", { "class": "ring plan faint", r: shape === "planning" ? 7 : 5.5 })); }
+    else { add(mark, svg("circle", { "class": "ring plan faint", r: 7 })); }
   }
   /** A station: QA as a ring with a filled core once anything has merged into it, main as a plain ring. */
   function drawStation(map, along, across, name, kind, note) {
@@ -334,6 +357,7 @@
     var group = svg("g", { "class": "map-station " + kind, "data-branch": name, transform: "translate(" + p.x + " " + p.y + ")" });
     add(group, svg("circle", { "class": "plate", r: kind === "main" ? 10 : 11 }));
     if (kind === "qa" || kind === "main reached") { add(group, svg("circle", { "class": "core", r: 5 })); }
+    // A station nothing has merged into yet is drawn as main is, a plain ring in the edge colour.
     var nameAt = kind.indexOf("main") === 0 && !down() ? -28 : 40;
     add(group, add(svg("text", { "class": "map-station-name", x: down() ? 20 : 0, y: down() ? 4 : nameAt }), name));
     if (note) { add(group, add(svg("text", { "class": "map-station-note", x: down() ? 20 : 0, y: down() ? 20 : 40 + (nameAt === 40 ? 16 : 0) }), note)); }
@@ -343,9 +367,10 @@
   function drawMap(doc) {
     var shape = layout(doc);
     var size = at(shape.length, shape.breadth);
-    // One map unit is one pixel, as direction A draws it; a map wider than the page scrolls in its holder.
-    var map = svg("svg", { "class": "program-map", viewBox: (down() ? "-8 0 " : "0 0 ") + size.x + " " + size.y,
-      width: size.x, height: size.y,
+    // The map fills its holder from its viewBox, as the boards draw it, so the stations it converges on are always in
+    // view; a short map keeps the boards' own width rather than growing its words past them.
+    var wide = down() ? size.x : Math.max(size.x, MAP_WIDTH);
+    var map = svg("svg", { "class": "program-map", viewBox: (down() ? "-8 0 " : "0 0 ") + wide + " " + size.y,
       role: "group", "aria-label": "The program's lines", "data-orientation": down() ? "down" : "across" });
     // Released work runs on from each QA station to main, dashed until it has reached main.
     shape.stations.forEach(function (station) {
@@ -355,7 +380,8 @@
     });
     doc.lines.forEach(function (line) { drawLine(map, shape, shape.placed[line.row]); });
     shape.stations.forEach(function (station) {
-      drawStation(map, station.along, station.across, station.branch, "qa", plural(station.rows.length, "line", "lines") + " in QA");
+      drawStation(map, station.along, station.across, station.branch, station.started ? "qa" : "qa idle",
+        station.started ? plural(station.rows.length, "line", "lines") + " in QA" : "QA not started");
     });
     var reached = doc.lines.filter(function (line) { return line.state === "On main"; }).length;
     drawStation(map, shape.main.along, shape.main.across, doc.program["default"], reached ? "main reached" : "main",
@@ -364,14 +390,17 @@
   }
 
   /**
-   * The strip under the map, three parts as direction A sets them: how many deliveries have closed, as a large number
-   * over a bar of one segment per line; where the program is; and what needs you, or what waits, or nothing.
+   * The strip under the map, three open parts as the boards set them. While nothing needs you: how many deliveries
+   * have closed, as a large number over a bar of one segment per line; where the program is, in its own sentence; and
+   * what waits, or nothing. While a line needs you: that first, on a held wash, then the running line's stops, then
+   * what waits.
    */
   function drawStrip(doc) {
     var members = doc.lines.filter(function (line) { return line.member; });
     var closed = doc.lines.filter(function (line) { return CLOSED_STATES.indexOf(line.state) >= 0; });
     var asking = doc.lines.filter(function (line) { return list(line.flags).indexOf("Needs you") >= 0; });
-    var waiting = doc.lines.filter(function (line) { return list(line.flags).indexOf("Waiting") >= 0; });
+    var waiting = doc.lines.filter(function (line) { return list(line.flags).indexOf("Waiting") >= 0 && line.state !== "Running"; });
+    var running = doc.lines.filter(function (line) { return line.state === "Running"; });
     var landed = doc.lines.reduce(function (sum, line) { return sum + (Array.isArray(line.stops) ? line.stops[0] : 0); }, 0);
     var strip = el("div", "program-strip");
     var part = function (name, label, said, note) {
@@ -381,30 +410,42 @@
       one.setAttribute("data-part", name);
       return one;
     };
-    var count = add(el("div", "strip-said strip-count"), el("span", "strip-number", String(closed.length)), " ",
-      el("span", "strip-of", "of " + doc.lines.length + " closed · " + plural(landed, "story", "stories") + " landed"));
-    var bar = el("div", "strip-bar");
-    bar.setAttribute("aria-hidden", "true");
-    doc.lines.forEach(function (line) { bar.appendChild(el("span", "strip-segment" + (CLOSED_STATES.indexOf(line.state) >= 0 ? " closed" : ""))); });
-    var byState = {};
-    doc.lines.forEach(function (line) { byState[line.state] = (byState[line.state] || 0) + 1; });
-    var where = STATES.filter(function (state) { return byState[state]; }).map(function (state) { return byState[state] + " " + (state === "In QA" || state === "On main" ? STATE_WORDS[state].replace(/^In /, "in ").replace(/^On /, "on ") : STATE_WORDS[state].toLowerCase()); });
-    var needs;
+    var big = function (number, of) {
+      return add(el("div", "strip-said strip-count"), el("span", "strip-number", String(number)), " ", el("span", "strip-of", of));
+    };
+    var rows = function (lines) { return lines.map(function (line) { return "line " + line.row; }).join(", "); };
+    var waitPart = waiting.length ? part("waiting", [icon("wait"), el("span", null, "Waiting · " + rows(waiting))],
+      el("span", "strip-said", waiting.length === 1 ? "Its ship pull request is open" : "Their ship pull requests are open")) : null;
+    if (waitPart) { waitPart.classList.add("wait"); }
+    var parts;
     if (asking.length) {
       var said = doc.program.state === "Needs you" ? doc.program.headline.replace(/^Line \d+ needs you: /, "") : "Open the line's Needs you";
-      needs = part("needs", [icon("held"), el("span", null, "Needs you · " + asking.map(function (line) { return "line " + line.row; }).join(", "))],
-        el("span", "strip-said", said));
+      var needs = part("needs", [icon("held"), el("span", null, "Needs you · " + rows(asking))], el("span", "strip-said", said));
       needs.classList.add("held");
-    } else if (waiting.length) {
-      needs = part("needs", [icon("wait"), el("span", null, "Waiting · " + waiting.map(function (line) { return "line " + line.row; }).join(", "))],
-        el("span", "strip-said", waiting.length === 1 ? "Its ship pull request is open" : "Their ship pull requests are open"));
-      needs.classList.add("wait");
+      var lead = running[0];
+      var lanes = lead ? stopsOf(lead).map(function (story) { return story.lane; }).filter(function (lane, at, all) {
+        return lane && all.indexOf(lane) === at; }).length : 0;
+      var last = lead ? stopsOf(lead).filter(function (story) { return story.landed && story.landedAt; })
+        .sort(function (x, y) { return Date.parse(x.landedAt) - Date.parse(y.landedAt); }).pop() : null;
+      var runPart = lead && Array.isArray(lead.stops) ? part("running", "Running", big(lead.stops[0], "of " + lead.stops[1] +
+        " stops on line " + lead.row + (lanes ? " · " + plural(lanes, "lane", "lanes") : "")),
+        last ? "last landed " + when(last.landedAt) + " · " + last.subject : null) : null;
+      parts = [needs, runPart, waitPart];
     } else {
-      needs = part("needs", "Needs you", el("span", "strip-said", "Nothing"));
+      var bar = el("div", "strip-bar");
+      bar.setAttribute("aria-hidden", "true");
+      doc.lines.forEach(function (line) { bar.appendChild(el("span", "strip-segment" + (CLOSED_STATES.indexOf(line.state) >= 0 ? " closed" : ""))); });
+      var byState = {};
+      doc.lines.forEach(function (line) { byState[line.state] = (byState[line.state] || 0) + 1; });
+      var where = STATES.filter(function (state) { return byState[state]; }).map(function (state) {
+        return byState[state] + " " + (state === "In QA" || state === "On main" ? STATE_WORDS[state].replace(/^In /, "in ").replace(/^On /, "on ")
+          : STATE_WORDS[state].toLowerCase()); });
+      parts = [part("closed", "Deliveries", add(el("div", null), big(closed.length, "of " + doc.lines.length + " closed · " +
+          plural(landed, "story", "stories") + " landed"), bar)),
+        part("where", "Where it is", el("span", "strip-said", doc.program.headline), doc.program.state + " · " + where.join(" · ")),
+        waitPart || part("needs", "Needs you", el("span", "strip-said", "Nothing"))];
     }
-    [part("closed", "Deliveries", add(el("div", null), count, bar)),
-      part("where", "Where it is", el("span", "strip-said", doc.program.state), where.join(" · ")), needs]
-      .forEach(function (one) { strip.appendChild(one); });
+    parts.forEach(function (one) { if (one) { strip.appendChild(one); } });
     strip.setAttribute("data-members", String(members.length));
     return strip;
   }
@@ -437,7 +478,7 @@
     var rows = el("ol", "program-lines");
     var now = picked.get();
     doc.lines.forEach(function (line) {
-      var planned = line.dashed || PLAN_STATES[line.state] === true;
+      var planned = PLAN_STATES[line.state] === true;
       var row = el("li", "program-line" + (trouble(line) ? " " + trouble(line) : "") + (now === line.row ? " picked" : ""));
       row.id = "line-" + line.row;
       row.setAttribute("data-row", String(line.row));
@@ -456,10 +497,17 @@
         picked.set(picked.get() === line.row ? null : line.row);
         page.redraw(draw, "reader");
       });
-      var span = spanOf(stopsOf(line));
-      var progress = add(el("span", "line-progress"), stopWords(line) ? el("span", "line-stops", stopWords(line)) : null,
-        span ? el("span", "line-span", span) : null);
-      var state = add(el("span", "line-facts"), el("span", "line-state", STATE_WORDS[line.state] || line.state),
+      // The board's columns: stories and lanes; when, or what the line waits on; and its state in a word or two.
+      var stories = stopsOf(line);
+      var lanes = stories.map(function (story) { return story.lane; }).filter(function (lane, at, all) { return lane && all.indexOf(lane) === at; }).length;
+      var count = Array.isArray(line.stops) ? (line.state === "Running" ? line.stops[0] + " of " + plural(line.stops[1], "story", "stories")
+        : plural(line.stops[1], "story", "stories")) : null;
+      var span = planned ? (list(line.dependsOn).length ? "Depends on " + line.dependsOn.join(", ") : null) : spanOf(stories);
+      var progress = el("span", "line-progress");
+      if (count) { add(progress, el("span", "line-stops", count + (lanes ? " · " + plural(lanes, "lane", "lanes") : ""))); }
+      var when = el("span", "line-span", span || "");
+      var words = { "In QA": "Closed · in QA", "On main": "Closed · on main", Proposed: "Not planned" }[line.state] || STATE_WORDS[line.state] || line.state;
+      var state = add(el("span", "line-facts"), el("span", "line-state", words),
         isObject(line.release) && line.release.branch ? el("span", "line-release", "at " + line.release.branch) : null,
         flagWords(line) ? el("span", "line-flags", flagWords(line)) : null);
       var link = linkOf(line);
@@ -471,7 +519,7 @@
         open.setAttribute("data-key", page.key("open", line.key || "row-" + line.row));
         open.setAttribute("title", { live: "Open its live view", preview: "Open its plan preview", hosted: "Open its hosted page" }[opens] || "Open it");
       }
-      add(row, dot, pick, progress, state, open);
+      add(row, dot, pick, progress, when, state, open);
       rows.appendChild(row);
     });
     add(inner, rows);
@@ -505,11 +553,15 @@
     }
     var top = el("section", "chapter program-top");
     top.id = "program";
-    // The program's sentence, in the display face; a line that needs you leads it in the held colour.
-    var headline = el("p", "program-headline");
+    // The program's sentence stands in the heading, in the display face, only while a line needs you, its lead in the
+    // held colour; otherwise it says where the program is, in the strip.
+    var headline = null;
     var asks = doc.program.state === "Needs you" ? /^(Line \d+ needs you:)\s*(.*)$/.exec(doc.program.headline) : null;
-    if (asks) { add(headline, el("span", "program-headline-ask", asks[1]), " " + asks[2]); }
-    else { headline.textContent = doc.program.headline; }
+    if (doc.program.state === "Needs you") {
+      headline = el("p", "program-headline");
+      if (asks) { add(headline, el("span", "program-headline-ask", asks[1]), " " + asks[2]); }
+      else { headline.textContent = doc.program.headline; }
+    }
     var titled = titleParts(doc.program.name);
     var inner = add(el("div", "inner"),
       el("p", "program-meta", metaOf(doc)),

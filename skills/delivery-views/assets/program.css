@@ -15,10 +15,11 @@
 
 /* The map. */
 .program-map-holder { position: relative; overflow-x: auto; margin-top: 26px; padding-top: 28px; border-top: 1px solid var(--hair); }
-/* One map unit is one pixel: a map wider than the page scrolls in its holder rather than shrinking its words. */
-.program-map { display: block; max-width: none; height: auto; overflow: visible; font-family: var(--text); }
+/* The map fills its holder from its viewBox, as the boards draw it, so its stations are always in view. */
+.program-map { display: block; width: 100%; height: auto; overflow: visible; font-family: var(--text); }
 .map-track { fill: none; stroke: var(--line); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-.map-track.dashed { stroke: var(--edge); stroke-width: 2; stroke-dasharray: 5 6; stroke-linecap: butt; }
+/* A plan-side line's --line is --edge; a started line with no integration branch yet is dashed in its own hue. */
+.map-track.dashed { stroke-width: 2; stroke-dasharray: 5 6; stroke-linecap: butt; }
 /* A running line's stops still to come, on a faint track after its mark. */
 .map-rest { fill: none; stroke: var(--hair); stroke-width: 3; stroke-linecap: round; }
 /* A closed line runs on, thin, into its QA station or main: solid once merged, dotted while its QA pull request is open. */
@@ -55,7 +56,8 @@
 /* Stations: QA a ring with an ink core once merged into, main a plain ring in the edge colour, filled once reached. */
 .map-station .plate { fill: var(--paper); stroke: var(--ink); stroke-width: 2.5; }
 .map-station .core { fill: var(--ink); }
-.map-station.main .plate { stroke: var(--edge); stroke-width: 2; }
+.map-station.main .plate, .map-station.idle .plate { stroke: var(--edge); stroke-width: 2; }
+.map-station.idle .map-station-name { fill: var(--soft); }
 .map-station-name { font-size: 13px; font-weight: 500; fill: var(--ink); text-anchor: middle; }
 .map-station.main .map-station-name { fill: var(--soft); }
 .map-station-note { font-family: var(--mono); font-size: 11px; fill: var(--faint); text-anchor: middle; }
@@ -90,7 +92,7 @@
 .program-section-title { margin: 0; font-family: var(--display); font-weight: 400; font-size: 26px; }
 .program-lines-hint { font-size: 12.5px; color: var(--faint); }
 .program-lines { list-style: none; margin: 0; padding: 0; display: grid; }
-.program-line { display: grid; grid-template-columns: 28px minmax(0, 1fr) 170px 210px 110px; align-items: center; gap: 16px;
+.program-line { display: grid; grid-template-columns: 28px minmax(0, 1fr) 170px 210px 130px 110px; align-items: center; gap: 16px;
   padding: 16px 12px; border-bottom: 1px solid var(--hair); border-radius: 8px; }
 .program-line.picked { background: var(--well); }
 .line-dot circle { fill: var(--line); }
@@ -99,8 +101,8 @@
   background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .line-name { font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
 .line-key, .line-note { font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
-.line-progress, .line-facts { display: flex; flex-direction: column; gap: 2px; color: var(--soft); font-size: 14px; min-width: 0; }
-.line-span, .line-release { font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
+.line-progress, .line-span, .line-facts { display: flex; flex-direction: column; gap: 2px; color: var(--soft); font-size: 14px; min-width: 0; }
+.line-release { font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
 .program-line[data-state="Proposed"] .line-state, .program-line[data-state="Planning"] .line-state { color: var(--faint); }
 .program-line.held .line-flags { color: var(--held); }
 .program-line.wait .line-flags { color: var(--wait); }
@@ -112,7 +114,7 @@
 .program-skeleton .bone:nth-child(3) { width: 45%; }
 @media (max-width: 900px) {
   .program-line { grid-template-columns: 28px minmax(0, 1fr) auto; }
-  .line-progress { display: none; }
+  .line-progress, .line-span { display: none; }
   .line-open { grid-column: 2 / -1; justify-self: start; }
 }
 @media (max-width: 560px) {
