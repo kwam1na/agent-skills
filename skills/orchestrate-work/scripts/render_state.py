@@ -2142,6 +2142,8 @@ class LiveView:
         # The git common directory whose entries name the plan previews the runs page lists; None lists none.
         self.common = common
         self.previews_seen: list | None = None
+        # What a program member's crumb was last drawn from (`program_key`).
+        self.program_seen: object = None
         # Whether the views were last drawn with no record, so a record that goes is drawn once as absent.
         self.absent_drawn = False
         self.refreshed = False
@@ -2241,6 +2243,26 @@ class LiveView:
         """Whether the state directory holds no record at all, as against one caught half-written."""
         return not (self.directory / STATE_FILE).exists()
 
+    def program_key(self) -> object:
+        """What a program member's crumb is drawn from, as sizes and times, never opened: the hubs program-view keeps
+        beside the repository's main checkout, and the live servers' entries, which name its neighbours' addresses.
+        None without a git common directory."""
+        if self.common is None:
+            return None
+        keys = []
+        folder = _entries_folder(self.common)
+        try:
+            paths = sorted(self.common.parent.glob("*/program/*/program.json")) + sorted(folder.glob("*.json"))
+        except OSError:
+            return None
+        for path in paths:
+            try:
+                stat = path.stat()
+                keys.append((str(path), stat.st_size, stat.st_mtime_ns))
+            except OSError:
+                keys.append((str(path), None))
+        return tuple(keys)
+
     def refresh(self) -> bool | None:
         """Re-render the views when the record or the run store moved, then push: the record to open pages, or
         that the runs moved. None when a record is there but could not be read."""
@@ -2257,13 +2279,21 @@ class LiveView:
         store_moved = self.refreshed and store != self.store_seen
         previews = self.previews()
         previews_moved = self.refreshed and previews != self.previews_seen
-        if self.refreshed and not record_moved and not store_moved and not previews_moved and plan == self.plan_seen:
+        program = self.program_key()
+        if (self.refreshed and not record_moved and not store_moved and not previews_moved and plan == self.plan_seen
+                and program == self.program_seen):
             return False
         self.refreshed, self.plan_seen, self.store_seen, self.absent_drawn = True, plan, store, absent
-        self.previews_seen = previews
+        self.previews_seen, self.program_seen = previews, program
         # Views first, then the pushes: a page told of a change finds the views that show it.
         env = ({RUNS_FLAG: "watched" if self.runs_watched(store) else "unwatched"}
                if self.live_runs is not None else None)
+        if self.common is not None and not absent:
+            # The live servers up now, as the hub's route names them, so a program member's crumb links its neighbours'
+            # live views. Empty, rather than unset, while there is none.
+            servers = [{"stateDirectory": entry["stateDirectory"], "live": _address(entry["host"], entry["port"])}
+                       for entry in verified_entries(self.common) if isinstance(entry.get("stateDirectory"), str)]
+            env = {**(env or {}), LIVE_SERVERS_FLAG: json.dumps(servers, ensure_ascii=True, sort_keys=True) if servers else ""}
         # Empty, rather than unset, while there is none, so nothing the server inherited stands in for the list.
         env_for = ({self.live_runs["renderer"]: {PREVIEWS_FLAG: json.dumps(previews, ensure_ascii=True,
                                                                            sort_keys=True) if previews else ""}}
@@ -2384,6 +2414,47 @@ def _live_handler(view: LiveView, accepts: Callable[[str], bool], flags: tuple[s
             elif path == "/supervisor" and view.status_file is not None:
                 said = json.dumps({"banner": supervisor_banner(view.status_file)}, ensure_ascii=True)
                 self._plain(200, said.encode("ascii"), "application/json")
+            elif path.startswith("/program/"):
+                # A program's hub, drawn on request by delivery-views' render.py from the program.json program-view
+                # keeps in the main checkout, each member's state read from its record as it is now. Only a plain
+                # folder name is matched. The page checks back with the tag of what it was drawn from: a 304 while
+                # program.json, every member's record and the minute stand still.
+                name = urllib.parse.unquote(path[len("/program/"):].rstrip("/"))
+                drawer = Path(__file__).resolve().parents[2] / "delivery-views" / "scripts" / "render.py"
+                if view.common is None or not drawer.is_file() or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}", name):
+                    self._plain(404, b"not found\n")
+                    return
+                servers = json.dumps([{"stateDirectory": entry["stateDirectory"], "live": _address(entry["host"], entry["port"])}
+                                      for entry in verified_entries(view.common) if isinstance(entry.get("stateDirectory"), str)])
+                ask = [sys.executable, "-B", str(drawer), "program", "--folder", name]
+                env = {**os.environ, "DELIVERY_LIVE_SERVERS": servers}
+                try:
+                    tagged = subprocess.run([*ask, "--stamp"], cwd=view.common.parent, env=env, capture_output=True,
+                                            timeout=30, check=False)
+                    tag = f'"{tagged.stdout.decode("ascii", "replace").strip()}"' if tagged.returncode == 0 else None
+                    if tag is not None and self.headers.get("If-None-Match") == tag:
+                        self.send_response(304)
+                        self.send_header("ETag", tag)
+                        self.send_header("Cache-Control", "no-cache")
+                        self.end_headers()
+                        return
+                    drawn = subprocess.run(ask, cwd=view.common.parent, env=env, capture_output=True, timeout=60,
+                                           check=False) if tag is not None else None
+                except (OSError, subprocess.SubprocessError):
+                    drawn = None
+                page = drawn.stdout.decode("utf-8", "replace") if drawn is not None and drawn.returncode == 0 else ""
+                if LIVE_OPT_IN not in page:
+                    self._plain(503, b"the hub is not built: run-delivery program-view builds it from the program plan\n")
+                    return
+                body = page.replace(LIVE_OPT_IN, LIVE_OPT_IN + f"\n<script>\n{_LIVE_ADAPTER}\n</script>", 1).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("ETag", tag)
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(body)
             elif path.startswith("/view/"):
                 # A browser encodes an output's name; only a configured output is ever matched.
                 name = _view_name(path[len("/view/"):])
@@ -2576,6 +2647,8 @@ def _live_hosts(host: str, port: int) -> Callable[[str], bool]:
 LIVE_ENTRIES = "delivery-live"
 # What a live server's /health says it is, so a check can tell it from any other listener.
 LIVE_SERVER = "render_state.py live"
+# The live servers up in this repository, as delivery-views' render.py reads them: [{stateDirectory, live}] in JSON.
+LIVE_SERVERS_FLAG = "DELIVERY_LIVE_SERVERS"
 HEALTH_TIMEOUT_SECONDS = 2.0
 STOP_WAIT_SECONDS = 10.0
 

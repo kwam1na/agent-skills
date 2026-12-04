@@ -49,7 +49,7 @@ class FakeAPI:
             answer=copy.deepcopy(self.session_value)
         elif operation=='snapshots':
             payload=json.loads(body);epoch=int(headers['X-Writer-Epoch']);seq=int(headers['X-Snapshot-Sequence'])
-            receipt={'protocolVersion':hosted.PROTOCOL,'rendererVersion':hosted.RENDERER,'epoch':epoch,'sequence':seq,
+            receipt={'protocolVersion':hosted.PROTOCOL,'rendererVersion':headers['X-Renderer-Version'],'epoch':epoch,'sequence':seq,
                 'digest':hashlib.sha256(body).hexdigest(),'sourceFingerprint':payload['sourceFingerprint'],
                 'publishedAt':1000+seq,'sourceConfirmedAt':1000+seq}
             self.session_value.update(sequence=seq,receipt=receipt)
@@ -76,6 +76,35 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(self.publisher.identity['publicId'],first['publicId'])
         encoded=''.join(p.read_text() for p in self.state.glob('*.json'))
         self.assertNotIn(TOKEN,encoded)
+    def test_a_program_publisher_sends_its_own_renderer_and_contract_and_refuses_the_other_kind(self):
+        program=json.loads((ROOT/'tests/fixtures/delivery-views/hosted/program/valid-releasing.json').read_text())
+        (self.root/'program').mkdir()
+        publisher=hosted.Publisher(self.root/'program',self.config['hosted'],'program.admin',FakeAPI(),kind='program')
+        publisher.step(lambda:copy.deepcopy(program))
+        sent=next(call for call in publisher.api.calls if call[1]=='snapshots')
+        self.assertEqual((sent[3]['X-Renderer-Version'],json.loads(sent[2])['schemaVersion']),
+                         ('program-hub/1','hosted-program-snapshot/1'))
+        self.assertEqual(publisher.identity['receipt']['rendererVersion'],'program-hub/1')
+        publisher.step(lambda:copy.deepcopy(program))
+        self.assertEqual(publisher.api.calls[-1][1],'confirm')
+        # Neither kind sends the other's cut: each is refused before anything leaves.
+        before=len(publisher.api.calls)
+        with self.assertRaises(hosted.PublishError) as refused:publisher.step(lambda:copy.deepcopy(VALID))
+        self.assertTrue(refused.exception.code.startswith('snapshot.'))
+        self.assertEqual([call[1] for call in publisher.api.calls[before:]],['status'])
+        with self.assertRaises(hosted.PublishError):self.publisher.step(lambda:copy.deepcopy(program))
+        self.assertFalse(any(call[1]=='snapshots' for call in self.api.calls))
+        # A program's identity read back as a delivery's is refused: its receipt names the program renderer.
+        with self.assertRaises(hosted.PublishError) as mixed:hosted.Publisher(self.root/'program',self.config['hosted'],'program.admin',FakeAPI(),kind='delivery')
+        # Named by its key, a hub's publisher is the program kind without being told, and its status names its /p/ page.
+        self.assertEqual(hosted.Publisher(self.root/'program',self.config['hosted'],'program.admin',FakeAPI()).renderer,'program-hub/1')
+        hosted.atomic(self.root/'program'/hosted.STATUS,{'spec':'hosted-delivery-status/1','state':'current',
+            'sourceConfirmedAt':1,'receipt':publisher.identity['receipt']})
+        said=hosted.status(self.root/'program',self.config['hosted'],'program.admin')
+        self.assertEqual(said['url'],self.config['hosted']['origin']+'/p/'+publisher.identity['publicId'])
+        self.assertEqual(mixed.exception.code,'identity_corrupt')
+        with self.assertRaises(hosted.PublishError) as kind:hosted.Publisher(self.root/'other',self.config['hosted'],'program.admin',FakeAPI(),kind='hub')
+        self.assertEqual(kind.exception.code,'kind_invalid')
     def test_lost_ack_restart_reconciles_without_duplicate_or_false_freshness(self):
         self.publisher.step(lambda:copy.deepcopy(VALID))
         changed=copy.deepcopy(VALID);changed['sourceFingerprint']='b'*64
@@ -248,6 +277,48 @@ class PublisherTests(unittest.TestCase):
             self.assertEqual(hosted.main(['collect','--config','views.json','--binding','binding.json',
                                           '--state-dir',str(self.state),'--key','APP-1']),0)
         self.assertEqual(json.loads(printed.call_args.args[0]),{'refused':'snapshot.credential_field'})
+class MemberHubKickTests(unittest.TestCase):
+    """A member's watcher pass publishes its program's hub, the plan's fourth trigger: it starts the hub's publish in
+    the background when the hub's own watcher isn't running and the hub hasn't published its Complete cut, at most
+    once a minute, with the publishing credential and its output in the hub's log."""
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name).resolve();self.hub=self.root/'program'/'admin'
+        self.arguments=SimpleNamespace(hub_folder=str(self.hub),hub_root=str(self.root),hub_command=json.dumps(['publish','hub']))
+        self.inputs=SimpleNamespace(config={'scrubEnv':['SCRUBBED'],'hosted':CFG['hosted']},binding={})
+    def kick(self,last=None,**arguments):
+        started=[]
+        with mock.patch.object(hosted.subprocess,'Popen',side_effect=lambda argv,**kw:started.append((argv,kw))), \
+                mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN,'SCRUBBED':'x'}):
+            when=hosted.kick_hub(SimpleNamespace(**{**vars(self.arguments),**arguments}),self.inputs,last)
+        return when,started
+    def test_a_member_pass_starts_the_hubs_publish_when_its_watcher_is_down(self):
+        when,started=self.kick()
+        (argv,kw),=started
+        self.assertEqual((argv,kw['cwd'],kw['start_new_session']),(['publish','hub'],str(self.root),True))
+        self.assertEqual((kw['env']['FIXTURE_PUBLISH_TOKEN'],'SCRUBBED' in kw['env']),(TOKEN,False))
+        self.assertEqual((kw['stdout'].name,kw['stderr']),(str(self.hub/hosted.HUB_LOG),hosted.subprocess.STDOUT))
+        # Within the minute nothing more starts; after it, a pass starts it again.
+        self.assertEqual(self.kick(last=when)[1],[])
+        self.assertEqual(len(self.kick(last=when-hosted.HUB_KICK_SECONDS)[1]),1)
+    def test_a_running_hub_a_complete_hub_or_no_program_starts_nothing(self):
+        with mock.patch.object(hosted,'locked',return_value=True),mock.patch.object(hosted,'process_matches',return_value=True):
+            self.hub.mkdir(parents=True);hosted.atomic(self.hub/hosted.OWNER,{'pid':2,'started':'x','scriptDigest':'a','generation':'b'})
+            self.assertEqual(self.kick()[1],[])
+        # A hub whose watcher died leaves its owner record behind: a member's pass starts it all the same.
+        for lock_held,matches in ((False,True),(True,False)):
+            with self.subTest(lock_held=lock_held,matches=matches), mock.patch.object(hosted,'locked',return_value=lock_held), \
+                    mock.patch.object(hosted,'process_matches',return_value=matches):
+                self.assertEqual(len(self.kick()[1]),1)
+        (self.hub/hosted.OWNER).unlink()
+        hosted.atomic(self.hub/hosted.STATUS,{'spec':'hosted-delivery-status/1','state':'final-published'})
+        self.assertEqual(self.kick()[1],[])
+        (self.hub/hosted.STATUS).unlink()
+        for missing in ({'hub_folder':None},{'hub_command':None},{'hub_command':'not json'},{'hub_command':'[1]'}):
+            with self.subTest(**{k:str(v) for k,v in missing.items()}):
+                self.assertEqual(self.kick(**missing),(None,[]))
+
+
 class ConfigTests(unittest.TestCase):
     def test_explicit_origins_and_environment_names_fail_closed(self):
         self.assertIsNone(views_common.validate_config({'spec':'delivery-views-config/1'})['hosted'])
@@ -294,6 +365,9 @@ class ReceiverTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.state=Path(self.temp.name);self.api=FakeAPI();self.mode='normal';self.observed=[]
+        # A viewer with the program type takes a hub's cuts too; one without refuses its renderer, as a viewer
+        # deployed before the type does. `renderers` records each commit's and confirmation's.
+        self.programs=False;self.renderers=[]
         fixture=self
         class Handler(BaseHTTPRequestHandler):
             def log_message(self,*args):pass
@@ -307,7 +381,8 @@ class ReceiverTests(unittest.TestCase):
                 if fixture.mode=='oversize':answer={'padding':'x'*(hosted.MAX_RESPONSE+1)}
                 else:
                     if operation in ('snapshots','confirm'):
-                        if self.headers.get('X-Renderer-Version')!='delivery-line-map/3':
+                        fixture.renderers.append(self.headers.get('X-Renderer-Version'))
+                        if self.headers.get('X-Renderer-Version') not in ('delivery-line-map/3',*(('program-hub/1',) if fixture.programs else ())):
                             self.send_response(422);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(b'{"error":"unsupported_renderer"}');return
                         if operation=='snapshots' and self.headers.get('X-Snapshot-Digest')!=hashlib.sha256(body).hexdigest():
                             self.send_error(422);return
@@ -317,9 +392,9 @@ class ReceiverTests(unittest.TestCase):
                         self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(json.dumps({'error':error.code}).encode());return
                     if isinstance(answer,dict) and 'protocolVersion' in answer:
                         answer['protocolVersion']='hosted-delivery-api/1'
-                        if 'rendererVersion' in answer:answer['rendererVersion']='delivery-line-map/3'
+                        if 'rendererVersion' in answer:answer['rendererVersion']=self.headers.get('X-Renderer-Version') or 'delivery-line-map/3'
                         if answer.get('receipt'):
-                            answer['receipt']['protocolVersion']='hosted-delivery-api/1';answer['receipt']['rendererVersion']='delivery-line-map/3'
+                            answer['receipt']['protocolVersion']='hosted-delivery-api/1'
                 if fixture.mode=='lost' and operation=='snapshots':
                     fixture.mode='normal';self.connection.shutdown(socket.SHUT_RDWR);self.connection.close();return
                 self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(json.dumps(answer).encode())
@@ -389,6 +464,45 @@ class CollectionTests(unittest.TestCase):
         self.inputs=views_common.Inputs(self.root,self.config,{'state':{'publishers':[{'argv':['should-never-run']}] }},self.state)
     def write_state(self):
         render.review_state._write_atomically(self.state/'state.json',json.dumps(self.document))
+    def test_a_member_cut_carries_its_hub_only_once_that_same_viewer_accepted_the_hubs_own_cut(self):
+        """The safety of `view.program` for a viewer deployed before it: the link is taken only from what the hub's
+        publisher left once the hub's own cut was accepted, by this same viewer origin, for this same repository. A
+        viewer that took the hub takes the field; any other link file is left out."""
+        origin,repo=self.config['hosted']['origin'],self.config['hosted']['repositoryId']
+        accepted={'protocolVersion':hosted.PROTOCOL,'rendererVersion':'program-hub/1','epoch':1,'sequence':1,'digest':'a'*64,
+                  'sourceFingerprint':'b'*64,'publishedAt':1,'sourceConfirmedAt':1}
+        link={'spec':'hosted-program-link/1','origin':origin,'repositoryId':repo,'name':'Admin data layer',
+              'href':origin+'/p/'+'c'*64,'receipt':accepted}
+        alone=hosted.collect(self.inputs)
+        self.assertNotIn('program',alone['view'])
+        def carried(value):
+            hosted.atomic(self.state/hosted.PROGRAM_LINK,value)
+            return hosted.collect(self.inputs)['view'].get('program')
+        self.assertEqual(carried(link),{'name':'Admin data layer','href':origin+'/p/'+'c'*64})
+        for change in ({'origin':'https://older.example.com'},{'repositoryId':'repo_B'},{'receipt':None},
+                       {'receipt':{**accepted,'rendererVersion':'delivery-line-map/3'}},
+                       {'href':'https://older.example.com/p/'+'c'*64},{'href':origin+'/d/'+'c'*64},
+                       {'spec':'hosted-program-link/0'},{'name':''}):
+            with self.subTest(change=change):self.assertIsNone(carried({**link,**change}))
+        # A link may name the member's neighbours and every member, each linking a hosted delivery page on this viewer or
+        # nothing. A link written before them stays good.
+        page=origin+'/d/'+'d'*64
+        steps={'previous':{'name':'PH-1: One','href':page},'next':{'name':'PH-3: Three','href':None},
+               'members':[{'name':'PH-1: One','href':page,'current':False},{'name':'PH-2: Two','href':None,'current':True}]}
+        self.assertEqual(carried({**link,**steps}),{'name':'Admin data layer','href':origin+'/p/'+'c'*64,**steps})
+        self.assertEqual(carried({**link,'previous':None,'next':None}),
+                         {'name':'Admin data layer','href':origin+'/p/'+'c'*64,'previous':None,'next':None})
+        for change in ({'previous':{'name':'PH-1','href':origin+'/p/'+'d'*64}},
+                       {'next':{'name':'PH-1','href':'https://older.example.com/d/'+'d'*64}},
+                       {'next':{'name':'','href':None}},{'previous':{'name':'PH-1'}},
+                       {'previous':{'name':'PH-1','href':None,'current':True}},
+                       {'members':[{'name':'PH-1','href':None}]},{'members':[{'name':'PH-1','href':None,'current':'yes'}]},
+                       {'members':[{'name':'PH-1','href':None,'current':False}]*201},{'members':{}},{'elsewhere':1}):
+            with self.subTest(change=change):self.assertIsNone(carried({**link,**change}))
+        (self.state/hosted.PROGRAM_LINK).write_text('not json')
+        self.assertIsNone(hosted.collect(self.inputs)['view'].get('program'))
+        # The link file is part of the record's inventory: adding it is a change the watcher republishes.
+        self.assertIn(hosted.PROGRAM_LINK,hosted.selected_files(self.state))
     def test_continuous_fixture_writes_are_valid_at_concurrent_read_boundaries(self):
         """Read while a writer is open and before each rename, without a timing race."""
         target=self.state/'state.json';observed=[];errors=[]
@@ -833,5 +947,27 @@ http.client.HTTPSConnection=Connection
                 # identity recovery is covered separately by the protocol tests.
                 for name in (hosted.IDENTITY,hosted.STATUS,hosted.OWNER):
                     with contextlib.suppress(FileNotFoundError):(self.state/name).unlink()
+
+class WatcherEnvironmentTests(unittest.TestCase):
+    """Which scrubbed names a watcher keeps: the publishing credential always; the forge credentials the binding's
+    `state.forgeSnapshot` passes with --token-env and --user-env only for a hub's watcher (--program-plan) or a
+    member's watcher that publishes its hub (--hub-command), so the hub's watcher it starts holds them too. A plain
+    delivery watcher keeps none of them."""
+    def test_only_a_hub_or_a_member_publishing_its_hub_keeps_the_forge_credentials(self):
+        inputs=SimpleNamespace(config={'scrubEnv':['FORGE_X','FORGE_USER','OTHER'],'hosted':CFG['hosted']},
+            binding={'state':{'forgeSnapshot':{'argv':['python3','snapshot.py','--kind','github','--token-env','FORGE_X',
+                                                       '--user-env=FORGE_USER']}}})
+        token=CFG['hosted']['tokenEnv']
+        values={'FORGE_X':'x','FORGE_USER':'u','OTHER':'o',token:TOKEN}
+        cases={'delivery':(SimpleNamespace(),set()),
+               'program':(SimpleNamespace(program_plan='docs/plans/admin/plan.md'),{'FORGE_X','FORGE_USER'}),
+               'member publishing its hub':(SimpleNamespace(hub_command='["program-view"]'),{'FORGE_X','FORGE_USER'})}
+        with mock.patch.dict(os.environ,values):
+            for name,(arguments,kept) in cases.items():
+                with self.subTest(name):
+                    self.assertEqual(hosted.forge_credentials(arguments,inputs),kept)
+                    environment=hosted.watcher_environment(arguments,inputs)
+                    self.assertEqual(environment[token],TOKEN)
+                    self.assertEqual({key for key in ('FORGE_X','FORGE_USER','OTHER') if key in environment},kept)
 
 if __name__=='__main__':unittest.main()

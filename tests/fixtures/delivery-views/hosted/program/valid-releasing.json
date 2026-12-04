@@ -1,0 +1,130 @@
+{
+  "schemaVersion": "hosted-program-snapshot/1",
+  "sourceFingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "program": {
+    "name": "Admin data layer",
+    "folder": "admin",
+    "default": "main",
+    "state": "Releasing",
+    "headline": "3 lines closed; 3 in QA.",
+    "note": null,
+    "updated": "2026-12-03T12:00:00Z"
+  },
+  "lines": [
+    {
+      "row": 1,
+      "key": "SHFT-7681",
+      "title": "Admin data layer 1",
+      "scope": "Move the reads onto the data layer.",
+      "dependsOn": [],
+      "cutFrom": null,
+      "member": true,
+      "source": "archive",
+      "state": "In QA",
+      "flags": [],
+      "stops": [
+        2,
+        2
+      ],
+      "release": {
+        "state": "In QA",
+        "branch": "dev-alt-8",
+        "waiting": false
+      },
+      "from": null,
+      "dashed": false,
+      "stories": [
+        {
+          "subject": "SHFT-7700",
+          "title": "Read the table",
+          "lane": "lane-1",
+          "landed": true,
+          "landedAt": "2026-11-20T10:00:00Z"
+        },
+        {
+          "subject": "SHFT-7701",
+          "title": "Write the table",
+          "lane": "lane-2",
+          "landed": true,
+          "landedAt": null
+        }
+      ],
+      "href": "https://deliveries.example.com/d/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "row": 2,
+      "key": "SHFT-7682",
+      "title": "Admin data layer 2",
+      "scope": "Move the reads onto the data layer.",
+      "dependsOn": [
+        1
+      ],
+      "cutFrom": "ship/SHFT-7681-main",
+      "member": true,
+      "source": "archive",
+      "state": "In QA",
+      "flags": [],
+      "stops": [
+        2,
+        2
+      ],
+      "release": {
+        "state": "In QA",
+        "branch": "dev-alt-8",
+        "waiting": false
+      },
+      "from": 1,
+      "dashed": false,
+      "stories": [],
+      "href": null
+    },
+    {
+      "row": 3,
+      "key": "SHFT-7683",
+      "title": "Admin data layer 3",
+      "scope": "Move the reads onto the data layer.",
+      "dependsOn": [
+        2
+      ],
+      "cutFrom": "integration-SHFT-7682",
+      "member": true,
+      "source": "archive",
+      "state": "In QA",
+      "flags": [],
+      "stops": [
+        2,
+        2
+      ],
+      "release": {
+        "state": "In QA",
+        "branch": "dev-alt-8",
+        "waiting": false
+      },
+      "from": 2,
+      "dashed": false,
+      "stories": [],
+      "href": "https://deliveries.example.com/d/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "row": 4,
+      "key": "SHFT-7684",
+      "title": "Admin data layer 4",
+      "scope": "Move the reads onto the data layer.",
+      "dependsOn": [
+        3
+      ],
+      "cutFrom": "integration-SHFT-7683",
+      "member": true,
+      "source": "plan",
+      "state": "Ready",
+      "flags": [],
+      "stops": null,
+      "release": null,
+      "from": 3,
+      "dashed": true,
+      "stories": [],
+      "href": null
+    }
+  ],
+  "warnings": []
+}

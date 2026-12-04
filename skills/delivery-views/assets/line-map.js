@@ -1,56 +1,10 @@
-// The reader's light or dark pick, kept in this browser only; with none, the page follows the system.
+// The corner's theme switch and whose checkout drew the page are the page controller's; the theme is keyed by the
+// state directory, so two repositories served from one address never share it.
 (function () {
   "use strict";
-  // Keyed by the state directory, so two repositories served from one address never share it.
-  var KEY = "delivery-views:theme";
-  try { KEY = JSON.parse(document.getElementById("delivery-view").textContent).themeKey || KEY; } catch (error) { /* the default key */ }
-  var root = document.documentElement;
-  var picks = Array.prototype.slice.call(document.querySelectorAll("[data-theme-pick]"));
-  function stored() { try { return localStorage.getItem(KEY); } catch (error) { return null; } }
-  function current() {
-    var picked = root.getAttribute("data-theme");
-    if (picked === "light" || picked === "dark") { return picked; }
-    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  }
-  // The mode in use is the pressed one, whether the reader picked it or the system did.
-  function mark() { picks.forEach(function (pick) { pick.setAttribute("aria-pressed", String(pick.getAttribute("data-theme-pick") === current())); }); }
-  var saved = stored();
-  if (saved === "light" || saved === "dark") { root.setAttribute("data-theme", saved); }
-  mark();
-  if (window.matchMedia) {
-    var system = window.matchMedia("(prefers-color-scheme: dark)");
-    if (system.addEventListener) { system.addEventListener("change", mark); }
-  }
-  picks.forEach(function (pick) {
-    pick.addEventListener("click", function () {
-      var next = pick.getAttribute("data-theme-pick");
-      root.setAttribute("data-theme", next);
-      try { localStorage.setItem(KEY, next); } catch (error) { /* the pick lasts until the page reloads */ }
-      mark();
-    });
-  });
-})();
-// On a phone the corner's person icon stands for whose checkout drew the page; a tap shows the address, and a tap
-// anywhere else, or Escape, puts it away.
-(function () {
-  "use strict";
-  var mark = document.querySelector(".operator-mark");
-  if (!mark) { return; }
-  var holder = mark.parentNode;
-  function show(open) {
-    holder.classList.toggle("open", open);
-    mark.setAttribute("aria-expanded", String(open));
-  }
-  mark.addEventListener("click", function (event) {
-    event.stopPropagation();
-    show(mark.getAttribute("aria-expanded") !== "true");
-  });
-  document.addEventListener("click", function (event) {
-    if (!holder.contains(event.target)) { show(false); }
-  });
-  document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && mark.getAttribute("aria-expanded") === "true") { show(false); mark.focus(); }
-  });
+  var key = null;
+  try { key = JSON.parse(document.getElementById("delivery-view").textContent).themeKey || null; } catch (error) { /* the default key */ }
+  page.corner({ themeKey: key });
 })();
 (function () {
   "use strict";
@@ -61,6 +15,14 @@
   var shown = embedded;
   // The stop the reader picked, by its subject: a click, Enter, Space or keyboard focus picks; pointing never does.
   var picked = page.state("line:selected");
+  // A link from the program hub names a story in the address's query, `?story=<subject>`: the page opens picking it.
+  (function () {
+    var asked = /(?:^\?|&)story=([^&]*)/.exec(typeof location === "object" && location ? location.search || "" : "");
+    if (!asked) { return; }
+    var subject = asked[1];
+    try { subject = decodeURIComponent(subject.replace(/\+/g, " ")); } catch (error) { return; }
+    if (subject) { picked.set(subject); }
+  })();
   function selected() { var key = picked.get(); return key === undefined ? null : key; }
   // Every control the page draws carries its key, page.key(kind, id): the record's own id for what it stands for, never
   // its place on the page. A redraw puts focus back on the same key (page.js).
@@ -599,7 +561,11 @@
   var whereTitle = el("span", "page-where-title");
   var whereNote = el("span", "page-where-note");
   add(where, mark, whereTitle, whereNote);
-  document.body.appendChild(where);
+  // The top-left corner holds, in order, the program this delivery belongs to (its crumb, drawn by drawCrumb) and the
+  // delivery's own name.
+  var topLeft = el("div", "page-left");
+  topLeft.appendChild(where);
+  document.body.appendChild(topLeft);
   /** The delivery's name in the corner: its title, and a closing parenthetical (its status) set apart. */
   function fillWhere(name) {
     var words = name.replace(/\s+/g, " ").trim();
@@ -709,160 +675,9 @@
       (id === ids[0] ? "" : " · " + chapterName(id));
   }
 
-  // The launcher: one place to reach anything on the page by name. It is a registry of commands, each
-  // { id, group, title, detail?, keywords?, current?(), run() }, read afresh each time it opens, so a feature adds what
-  // it offers with launcher.add(...) and nothing else changes. Opened with Cmd/Ctrl-K, with / when not typing, or from
-  // the corner; arrows move, Enter runs, Escape closes and gives focus back.
-  var launcher = (function () {
-    var sources = [];
-    var shown = [];
-    var active = 0;
-    var before = null;
-    var root = el("div", "launcher");
-    root.hidden = true;
-    var scrim = el("div", "launcher-scrim");
-    var panel = el("div", "launcher-panel");
-    panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-modal", "true");
-    panel.setAttribute("aria-label", "Go to");
-    var field = el("div", "launcher-field");
-    var glass = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    glass.setAttribute("viewBox", "0 0 24 24");
-    glass.setAttribute("aria-hidden", "true");
-    glass.innerHTML = '<path d="M10.5 18a7.5 7.5 0 1 0 0 -15a7.5 7.5 0 0 0 0 15z"/><path d="M21 21l-5.2 -5.2"/>';
-    var input = el("input", "launcher-input");
-    input.type = "text";
-    input.setAttribute("role", "combobox");
-    input.setAttribute("aria-expanded", "true");
-    input.setAttribute("aria-controls", "launcher-list");
-    input.setAttribute("aria-autocomplete", "list");
-    input.setAttribute("autocomplete", "off");
-    input.setAttribute("spellcheck", "false");
-    input.placeholder = "Go to a page…";
-    var esc = el("kbd", "launcher-esc", "esc");
-    add(field, glass, input, esc);
-    var listing = el("div", "launcher-list");
-    listing.id = "launcher-list";
-    listing.setAttribute("role", "listbox");
-    var hints = el("div", "launcher-hints");
-    hints.innerHTML = "<span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span>";
-    add(panel, field, listing, hints);
-    add(root, scrim, panel);
-    document.body.appendChild(root);
-
-    function commands() {
-      var all = [];
-      sources.forEach(function (source) { (typeof source === "function" ? source() : [source]).forEach(function (command) { if (command) { all.push(command); } }); });
-      return all;
-    }
-    /** How well a command answers what's typed: 0 for not at all, higher for a closer match. */
-    function score(command, query) {
-      if (!query) { return 1; }
-      var hay = [command.title, command.detail || "", (command.keywords || []).join(" ")].join(" ").toLowerCase();
-      var title = command.title.toLowerCase();
-      var words = query.toLowerCase().split(/\s+/).filter(Boolean);
-      var total = 0;
-      for (var i = 0; i < words.length; i += 1) {
-        var word = words[i];
-        if (title.indexOf(word) === 0) { total += 4; }
-        else if ((" " + title).indexOf(" " + word) >= 0) { total += 3; }
-        else if (hay.indexOf(word) >= 0) { total += 1; }
-        else { return 0; }
-      }
-      return total;
-    }
-    function draw() {
-      var query = input.value.trim();
-      shown = commands().map(function (command, order) { return { command: command, rank: score(command, query), order: order }; })
-        .filter(function (entry) { return entry.rank > 0; })
-        .sort(function (a, b) { return query ? b.rank - a.rank || a.order - b.order : a.order - b.order; })
-        .map(function (entry) { return entry.command; });
-      if (active >= shown.length) { active = Math.max(0, shown.length - 1); }
-      listing.replaceChildren();
-      if (!shown.length) { listing.appendChild(el("p", "launcher-none", "Nothing matches “" + query + "”.")); }
-      var group = null;
-      shown.forEach(function (command, index) {
-        if (command.group !== group && !query) { group = command.group; listing.appendChild(el("div", "launcher-group", group)); }
-        var row = el("div", "launcher-item" + (command.current && command.current() ? " is-here" : ""));
-        row.id = "launcher-item-" + index;
-        row.setAttribute("role", "option");
-        row.setAttribute("aria-selected", String(index === active));
-        add(row, el("span", "launcher-lead", command.lead || ""), el("span", "launcher-title", command.title),
-          command.detail ? el("span", "launcher-detail", command.detail) : null,
-          command.current && command.current() ? el("span", "launcher-here", "You’re here") : null);
-        row.addEventListener("pointermove", function () { if (active !== index) { active = index; mark(); } });
-        row.addEventListener("click", function () { runAt(index); });
-        listing.appendChild(row);
-      });
-      mark();
-    }
-    function mark() {
-      Array.prototype.forEach.call(listing.querySelectorAll(".launcher-item"), function (row, index) {
-        row.setAttribute("aria-selected", String(index === active));
-        if (index === active && typeof row.scrollIntoView === "function") { row.scrollIntoView({ block: "nearest" }); }
-      });
-      input.setAttribute("aria-activedescendant", shown.length ? "launcher-item-" + active : "");
-    }
-    function runAt(index) {
-      var command = shown[index];
-      if (!command) { return; }
-      close(false);
-      command.run();
-    }
-    function open() {
-      if (!root.hidden) { return; }
-      before = document.activeElement;
-      openTab(false);
-      input.value = "";
-      active = 0;
-      var here = commands().findIndex(function (command) { return command.current && command.current(); });
-      if (here >= 0) { active = here; }
-      root.hidden = false;
-      document.documentElement.classList.add("launcher-open");
-      draw();
-      input.focus();
-    }
-    function close(giveBack) {
-      if (root.hidden) { return; }
-      root.hidden = true;
-      document.documentElement.classList.remove("launcher-open");
-      if (giveBack !== false && before && typeof before.focus === "function") { before.focus(); }
-    }
-    input.addEventListener("input", function () { active = 0; draw(); });
-    input.addEventListener("keydown", function (event) {
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        event.preventDefault();
-        if (shown.length) { active = (active + (event.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length; mark(); }
-      } else if (event.key === "Enter") {
-        event.preventDefault();
-        runAt(active);
-      } else if (event.key === "Escape") {
-        event.preventDefault();
-        close();
-      } else if (event.key === "Tab") {
-        event.preventDefault();
-      }
-    });
-    scrim.addEventListener("click", function () { close(); });
-    document.addEventListener("keydown", function (event) {
-      if ((event.metaKey || event.ctrlKey) && !event.altKey && (event.key === "k" || event.key === "K")) {
-        event.preventDefault();
-        if (root.hidden) { open(); } else { close(); }
-        return;
-      }
-      var typing = event.target && (/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || event.target.isContentEditable);
-      if (event.key === "/" && !typing && root.hidden && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        event.preventDefault();
-        open();
-      }
-    });
-    return {
-      add: function (source) { sources.push(source); },
-      open: open,
-      close: close,
-      isOpen: function () { return !root.hidden; }
-    };
-  })();
+  // The launcher, Go to: the page controller's, which this page fills with its pages and the history. Opening it
+  // shuts the chapter tab.
+  var launcher = page.launcher({ beforeOpen: function () { openTab(false); } });
   function launcherOpen() { return launcher.isOpen(); }
 
   // The pages, numbered as the chapter tab numbers them.
@@ -876,17 +691,40 @@
   });
   if (historyHref) {
     launcher.add({ id: "history", group: "Elsewhere", lead: "↺", title: "Past deliveries and runs", keywords: ["history", "archive", "runs"],
-      run: function () { location.href = historyHref; } });
+      href: historyHref });
   }
+  // The program this delivery belongs to: its hub, and each of its members, in the program's table order, with this
+  // delivery marked as where the reader is. A member with no page to open (no live view locally; no hosted page this
+  // publisher holds) is listed by name and opens the program's hub, where its line is.
+  launcher.add(function () {
+    var program = programOf();
+    if (!program) { return []; }
+    var rows = [];
+    var hub = linkOf(program.href);
+    if (hub) {
+      rows.push({ id: "program:hub", group: program.name, lead: "◎", title: program.name, detail: "The program's hub",
+        keywords: ["program", "hub"], href: hub });
+    }
+    (Array.isArray(program.members) ? program.members : []).forEach(function (member, index) {
+      if (!isObject(member) || !text(member.name)) { return; }
+      var href = linkOf(member.href);
+      if (member.current === true) {
+        rows.push({ id: "program:member:" + index, group: program.name, lead: String(index + 1).padStart(2, "0"), title: member.name,
+          keywords: ["program"], current: function () { return true; }, run: function () { page.go({ chapter: "now" }, "turn"); } });
+      } else if (href) {
+        rows.push({ id: "program:member:" + index, group: program.name, lead: String(index + 1).padStart(2, "0"), title: member.name,
+          keywords: ["program"], href: href });
+      } else {
+        rows.push({ id: "program:member:" + index, group: program.name, lead: String(index + 1).padStart(2, "0"), title: member.name,
+          keywords: ["program"], detail: hub ? "No page to open here; opens the program's hub" : "No page to open here",
+          href: hub || undefined, run: function () {} });
+      }
+    });
+    return rows;
+  });
 
   // The corner's way in, for a reader who doesn't know the shortcut.
-  var launchButton = el("button", "launch-button");
-  launchButton.type = "button";
-  var isMac = typeof navigator === "object" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
-  launchButton.setAttribute("aria-label", "Go to… (" + (isMac ? "Command" : "Control") + " K)");
-  launchButton.setAttribute("aria-keyshortcuts", isMac ? "Meta+K" : "Control+K");
-  add(launchButton, el("span", "launch-label", "Go to"), el("kbd", "launch-key", (isMac ? "⌘" : "Ctrl ") + "K"));
-  launchButton.addEventListener("click", function () { launcher.open(); });
+  var launchButton = launcher.button();
   if (corner) { corner.insertBefore(launchButton, tab); }
 
   // Scrolling on past a page's end turns to the next page, and on past its top back to the one before, landing at its
@@ -6153,6 +5991,52 @@
 
   function usable(doc) { return isObject(doc) && isObject(doc.state); }
 
+  // Up and across: a delivery that belongs to a program carries `view.program`, {name, href, previous, next, members},
+  // drawn as a crumb in the top-left corner: the program's name, opening its hub, between steps to the members before
+  // and after this one in the program's table. Locally the hub is the live server's /program/ page and a member's link
+  // its live view; hosted, they are the hub's /p/ page and the member's /d/ page, present only where the publisher holds
+  // that member's identity. A step without a link names its member and opens nothing. No program, no crumb.
+  function programOf() {
+    var program = isObject(VIEW.program) ? VIEW.program : null;
+    return program && text(program.name) ? program : null;
+  }
+  /** A link the crumb may follow: https, a plain http live view on this machine, or a path on this server. */
+  function linkOf(value) {
+    if (typeof value !== "string" || !value) { return null; }
+    if (/^https:\/\/[^\s"'<>]+$/.test(value)) { return value; }
+    if (/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?\/[^\s"'<>]*$/.test(value)) { return value; }
+    if (/^\/(?!\/)[^\s"'<>]*$/.test(value)) { return value; }
+    return null;
+  }
+  var crumbNode = null;
+  function crumbStep(member, rel) {
+    if (!isObject(member) || !text(member.name)) { return null; }
+    var href = linkOf(member.href);
+    var node = el(href ? "a" : "span", "crumb-step crumb-" + rel + (href ? "" : " is-unlinked"));
+    if (href) { node.setAttribute("href", href); node.setAttribute("rel", rel); }
+    node.setAttribute("aria-label", (rel === "prev" ? "Previous delivery: " : "Next delivery: ") + member.name);
+    node.setAttribute("title", member.name);
+    var arrow = el("span", "crumb-arrow", rel === "prev" ? "‹" : "›");
+    arrow.setAttribute("aria-hidden", "true");
+    var name = el("span", "crumb-name", member.name);
+    return rel === "prev" ? add(node, arrow, name) : add(node, name, arrow);
+  }
+  function drawCrumb() {
+    var program = programOf();
+    if (!program) {
+      if (crumbNode) { crumbNode.remove(); crumbNode = null; }
+      return;
+    }
+    var nav = el("nav", "crumb");
+    nav.setAttribute("aria-label", "Program");
+    var hub = linkOf(program.href);
+    var name = el(hub ? "a" : "span", "crumb-program", program.name);
+    if (hub) { name.setAttribute("href", hub); name.setAttribute("aria-label", program.name + ", the program's hub"); }
+    add(nav, crumbStep(program.previous, "prev"), name, crumbStep(program.next, "next"));
+    if (crumbNode) { crumbNode.replaceWith(nav); } else { topLeft.insertBefore(nav, topLeft.firstChild); }
+    crumbNode = nav;
+  }
+
   function draw(doc) {
     if (!usable(doc)) {
       parts.now.replaceChildren(el("div", "kicker", pageTitle()), el("h1", "title", "The delivery record could not be read."));
@@ -6162,6 +6046,7 @@
     // A redraw can remove the id under the pointer without a mouseleave, so its card goes too.
     hideCard();
     shown = doc;
+    drawCrumb();
     var all = pieces(doc);
     drawNow(doc, all);
     drawLine(doc, all);

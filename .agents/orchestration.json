@@ -1367,6 +1367,60 @@
         "timeoutSeconds": 3600
       },
       {
+        "id": "tests.test_program_hub_docs",
+        "argv": [
+          ".venv/bin/python",
+          "-B",
+          "scripts/run-tests.py",
+          "--workers",
+          "4",
+          "-p",
+          "test_program_hub_docs.py"
+        ],
+        "cwd": ".",
+        "reasons": [
+          "The tests in tests/test_program_hub_docs.py."
+        ],
+        "prerequisites": [],
+        "timeoutSeconds": 3600
+      },
+      {
+        "id": "tests.test_program_state",
+        "argv": [
+          ".venv/bin/python",
+          "-B",
+          "scripts/run-tests.py",
+          "--workers",
+          "4",
+          "-p",
+          "test_program_state.py"
+        ],
+        "cwd": ".",
+        "reasons": [
+          "The tests in tests/test_program_state.py."
+        ],
+        "prerequisites": [],
+        "timeoutSeconds": 3600
+      },
+      {
+        "id": "tests.test_program_view",
+        "argv": [
+          ".venv/bin/python",
+          "-B",
+          "scripts/run-tests.py",
+          "--workers",
+          "4",
+          "-p",
+          "test_program_view.py"
+        ],
+        "cwd": ".",
+        "reasons": [
+          "The tests in tests/test_program_view.py."
+        ],
+        "prerequisites": [],
+        "timeoutSeconds": 3600
+      },
+      {
         "id": "tests.test_provenance",
         "argv": [
           ".venv/bin/python",
@@ -2496,6 +2550,7 @@
           "skills/delivery-views/scripts/hosted.py",
           "skills/delivery-views/scripts/views_common.py",
           "skills/delivery-views/references/hosted-snapshot.schema.json",
+          "skills/delivery-views/references/hosted-program-snapshot.schema.json",
           "tests/fixtures/delivery-views/hosted/**",
           ".nvmrc",
           ".github/workflows/hosted-delivery-viewer.yml"

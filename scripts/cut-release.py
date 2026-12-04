@@ -59,6 +59,7 @@ SERVICE_ROOTS = (
     "skills/delivery-views/assets/",
     "skills/delivery-views/scripts/render.py",
     "skills/delivery-views/references/hosted-snapshot.schema.json",
+    "skills/delivery-views/references/hosted-program-snapshot.schema.json",
     "tests/fixtures/delivery-views/hosted/",
     ".nvmrc",
 )

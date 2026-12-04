@@ -426,6 +426,62 @@ and `history` each print one page that says no delivery is under way, links
 to the runs page and reloads once a record reaches it. The history also links
 to the runs page when the binding declares one.
 
+## The program hub
+
+A program is a plan whose `## Epics` table names its member deliveries
+(plan-work's **Plan Format for a Program**). Its hub draws every member as one
+network map: each member is a line in its row's lane colour, with its stories as
+stops. A line cut from another branch branches off it, and the lines converge on
+each QA station and then on the default branch. Above the map are the program's
+state and headline. Under it are a strip (deliveries closed, where the program
+is, what needs you) and the Lines list. Each row opens that delivery's live view
+or its plan preview. The page's marks, colour and motion follow the line map's
+(`references/quiet-signal.md`).
+
+`render.py program --folder <name>` prints the hub from the `delivery-program/1`
+that run-delivery's `program-view` keeps at `<main checkout>/<work
+directory>/program/<name>/program.json` (`--program <path>` names one directly).
+Every live server serves it locally at `/program/<name>`. The page asks again
+every 3 seconds, and the server answers 304 while `program.json`, every member's
+record and the minute stand still. Each record and archive line is read afresh
+from its member's record on every draw. Where each member was found, its
+release and how the lines stack stay as `program-view` built them.
+
+The hub reads its members from this machine's records and archives only. A
+member led from another machine shows only once its record or archive reaches
+this checkout; until then its line shows what its plan says.
+
+A line's state is the first that holds:
+
+| State | When |
+| --- | --- |
+| Running | It has a record or archive that hasn't closed. A record that can't be read counts as one. |
+| On main | It closed, and a ship pull request merged into the default branch. |
+| In QA | It closed, and a ship pull request merged into a `dev-alt-*` branch, named with the line. |
+| Ended | It closed without every finish line met. |
+| Closed | It closed with every finish line met. |
+| Ready | Its plan file's review record says every lens aligned. |
+| Planning | It has a plan file. |
+| Proposed | It has no plan file yet, or no key. |
+
+A Ready, Planning or Proposed line is dashed, and so is any line whose
+integration branch doesn't exist yet. A line also carries flags:
+
+- **Needs you:** its "Needs you" list isn't empty.
+- **Waiting:** a ship pull request is open, or a candidate is with a reviewer or
+  a pipeline.
+- **Quiet:** it is Running with no journal entry for 6 hours.
+- **Out of date:** it is Running and nothing new has been heard from it for
+  over an hour. A member record that can't be read reads as Running and Out of
+  date.
+
+The program's state is the first that holds: Needs you (a line needs you),
+Underway (a line is running), Releasing (a line is Closed or In QA), Drafting
+(no lines, or a line not started), then Complete. An Out of date line adds a
+note under the headline.
+
+The hosted hub is described under **The hosted program hub**.
+
 ## The plan chapter
 
 A delivery may also say what it committed to. The line map then gains a
@@ -859,6 +915,23 @@ its page, kept only on `--host`; `head` is its head commit, left out when it
 is not a full hash. A pull request created before the since time, for a
 ticket moved into the epic later, needs `--since`.
 
+**Ship pull requests** (Bitbucket and GitHub). A forge snapshot's items carry
+each pull request's `sourceBranch` and `destinationBranch` when the forge names
+them. Each `--ship-key <KEY>`, repeatable, also keeps every ship pull request
+for that key in full, in `ships`, with the repository's `defaultBranch`. A ship
+pull request is one whose source branch is `ship/<KEY>` or starts
+`ship/<KEY>-`. `--program <program.json>` reads a program hub's
+`delivery-program/1` in place of a record. It needs no `--binding`, and it
+refuses `--state-dir` and `--ship-key`. Its members' keys are the ship keys,
+its items are empty, and its since time, unless `--since` gives one, is the
+earliest first journal entry of its members' live records and archives. With
+no member started, it prints an empty snapshot without asking the forge. Only
+ship pull requests are kept, and only they count toward the 500 cap.
+`program-view` runs the binding's `forgeSnapshot` this way for the hub. Read
+from the ships, an epic is On main once a ship pull request merged into the
+default branch. Otherwise it is In QA at the `dev-alt-*` branch merged into
+last. An open or draft ship pull request marks it waiting either way.
+
 ## Adopting the views
 
 A repository adopts these views with configuration alone: install a release
@@ -1281,6 +1354,98 @@ by the terminal deadline. Only the selected terminal metadata and referenced
 bodies enter archives. Live pending status retains the public URL and preceding
 receipt; active archive polling tolerates bounded unavailability before strict
 post-exit identity/status checks.
+
+### The hosted program hub
+
+A program's hub is published to the same viewer as its deliveries, at
+`/p/<publicId>`, as `hosted-program-snapshot/1` under renderer
+`program-hub/1`, by the same publisher in its program kind: the key
+`program.<folder>`, its identity and status beside `program.json` in the
+program's folder. A viewer serves a program only at `/p/` and a delivery only
+at `/d/`. A viewer deployed before the program type refuses the renderer with
+`unsupported_renderer`, so redeploy the viewer before any publisher at this
+release sends a hub; the conformance row `program-hub` fails against such a
+viewer.
+
+The workflows publish it; the operator runs nothing for it. `program-view` on
+the program plan, `plan-view` on a member's plan, `lead-init` and `lead-close`
+of a member, and each pass of a member's own hosted watcher start the hub's
+watcher, or adopt the running one, and register it beside the delivery registry
+in the repository's git common directory. A member's watcher starts it only
+while the hub's watcher isn't running and the hub hasn't published its Complete
+cut, at most once a minute. A hub publish started in the background writes what
+it says to `hosted-hub.log` in the hub's folder, and the hub's watcher writes
+there what its passes find: a forge snapshot that failed, or members it couldn't
+link. The hub's watcher and its `program-cut` keep the forge credentials the
+binding's `state.forgeSnapshot` passes with `--token-env` and `--user-env`, even
+when `scrubEnv` lists them, so forge merges reach the hub; `program-cut` never
+holds the publishing credential. A member's watcher keeps them too, so a hub its
+pass starts has them; no collect a member's watcher runs holds them. The watcher re-reads the program through `run-delivery program-cut`
+whenever `program.json` or a member's record moves, and confirms its cut every
+30 seconds while nothing does. Any run-delivery command run in the repository,
+`doctor` included, restarts a registered hub whose watcher died, unless the hub
+published its Complete cut: that cut is its last, its watcher stops for good,
+and the hosted page reads it as retained, never stale. A hub that stops
+confirming reads as stale on the hosted page, with when it was last heard from.
+
+The cut holds the program's state, headline and lines, each line's stories, and
+where each member was found as its kind alone: no local path or local address.
+A line links its member's hosted delivery page only when this publisher holds
+that member's hosted identity, in its record or archive. Anyone with the hub's
+link can open the hosted page of every member it links to; `program-view` says
+so beside the link it prints.
+
+A delivery's cut may carry `view.program`, `{name, href}`, the hub it belongs
+to on the same viewer. Its collect takes it only from a `hosted-program.json`
+the hub's own publisher left beside the record, naming this viewer and
+repository and holding the hub's accepted `program-hub/1` receipt, so no member
+cut carries the field to a viewer that has not taken the hub.
+
+Each time the viewer accepts a hub cut, the hub's watcher runs `run-delivery
+program-links`, which leaves that link beside each member record whose hosted
+identity this publisher holds, and no other. A live member's watcher sees the
+file and publishes its next cut with the link; a member that closes after the
+hub was published carries it in its final cut: close copies the link into the
+archive with the record's hosted identity. A member already archived when
+the hub first publishes is republished once from its archive, as `hosted-retry
+--archive --resume` does, with one cut that adds only `view.program`. The
+archive's `hosted-program-republish.lock` keeps two publishers from resuming it
+at once, and `hosted-program-republish.json` records the republish only once
+the viewer accepted the cut that carries the link; a republish that failed is
+started again on the hub's next pass. A sibling delivery's hosted link stays
+left out of every member cut.
+
+The hub reads its members from this machine's records and archives. A member
+delivered from another machine has no record or archive here, so its line shows
+what its plan says, with no hosted link, and its page gets no link to the hub.
+
+### Up and across from a member
+
+A delivery that belongs to a program shows, in its page's top-left corner, a
+crumb: the program's name, opening its hub, between steps to the members before
+and after it in the program's Epics table. Go to lists the hub and every
+member, with this one marked as where the reader is. A member with no page to
+open is named in its step, and in Go to it opens the program's hub, where its
+line is. A delivery in no program, or one two program plans name, shows
+neither.
+
+Locally, `render.py line-map` finds the one hub under the program folder
+(`<main checkout>/<work directory>/program/<folder>/program.json`) whose line
+names this record as its live record. The hub is the live server's
+`/program/<folder>/` page, and a member's link is the live view a live server
+shows it in, as the server names them in `DELIVERY_LIVE_SERVERS`. The live
+server draws the views again when a hub's `program.json` or the set of live
+servers changes, so a reloaded page shows the current crumb. A page already
+open keeps the crumb it loaded with until it is reloaded.
+
+Hosted, the crumb is the cut's `view.program`: the hub's `/p/` page, and its
+neighbours and members from the link the hub's publisher leaves beside the
+record. A member's `/d/` page appears there only where this publisher holds that
+member's identity, as the hub's own lines link them; any other member is named
+alone. `view.program`'s `previous`, `next` and `members` are optional, so a cut
+and a link written before them stay valid. An archived member's hosted steps and
+members are those of its one republish: a neighbour this publisher comes to hold
+later is linked from live members' pages, not from that archived page.
 
 ### Reading sibling deliveries
 

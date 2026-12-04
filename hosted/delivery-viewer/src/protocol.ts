@@ -1,4 +1,5 @@
 import validateSchema from './generated-validator.js';
+import validateProgramSchema from './generated-validator-program.js';
 
 export const API_VERSION = 'hosted-delivery-api/1';
 export const MAX_BYTES = 16 * 1024 * 1024;
@@ -9,9 +10,11 @@ export const LEASE_MS = 180_000;
 export const STALE_MS = 120_000;
 export const RENDERER = 'delivery-line-map/3';
 export const LEGACY_RENDERER = 'delivery-line-map/2';
-export type RendererVersion = typeof RENDERER | typeof LEGACY_RENDERER;
+/** A program hub's cut, served at /p/<publicId>: its own contract, kept apart from a delivery's at every route. */
+export const PROGRAM_RENDERER = 'program-hub/1';
+export type RendererVersion = typeof RENDERER | typeof LEGACY_RENDERER | typeof PROGRAM_RENDERER;
 export function supportedRenderer(value: string | null): RendererVersion {
-  if (value === RENDERER || value === LEGACY_RENDERER) return value;
+  if (value === RENDERER || value === LEGACY_RENDERER || value === PROGRAM_RENDERER) return value;
   return fail('unsupported_renderer', 422);
 }
 export const ID = /^[a-f0-9]{64}$/;
@@ -113,6 +116,25 @@ export function projection(value: unknown): { sourceFingerprint: string } {
   if (!urls.every(safeUrl)) fail('invalid_projection');
   // A file link opens its file at a line, so its address keeps a fragment; its key's path is held by the schema.
   if (links.files !== undefined && !Object.values(object(links.files)).every(safeFileUrl)) fail('invalid_projection');
+  // The program hub a member links up to: a hosted /p/ page, which the schema's pattern holds, over https alone.
+  // Its neighbours and members link hosted delivery pages, over https alone, where they link at all.
+  const program = object(body.view).program;
+  if (program !== undefined) {
+    const hub = object(program);
+    const steps = [hub.previous, hub.next, ...(Array.isArray(hub.members) ? hub.members : [])]
+      .filter((step) => step !== null && step !== undefined).map((step) => object(step).href)
+      .filter((href) => href !== null);
+    if (![hub.href, ...steps].every(safeUrl)) fail('invalid_projection');
+  }
+  return { sourceFingerprint: identifier(body.sourceFingerprint) };
+}
+/** A program hub's cut: its closed contract, no credential-named field, and each member link a hosted delivery page. */
+export function programProjection(value: unknown): { sourceFingerprint: string } {
+  if (!validateProgramSchema(value)) fail('invalid_projection');
+  scan(value);
+  const body = object(value);
+  const lines = Array.isArray(body.lines) ? body.lines : [];
+  if (!lines.every(line => object(line).href === null || safeUrl(object(line).href))) fail('invalid_projection');
   return { sourceFingerprint: identifier(body.sourceFingerprint) };
 }
 export const headers = {

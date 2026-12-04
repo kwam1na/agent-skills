@@ -482,6 +482,250 @@ var page = (function () {
     }
   }
 
+  /**
+   * The corner, once a page has drawn it: the reader's light or dark pick, kept in this browser only under `themeKey` (with
+   * none, the page follows the system), and, on a phone, the person icon that stands for whose checkout drew the page: a
+   * tap shows the address, and a tap anywhere else, or Escape, puts it away.
+   */
+  var cornered = false;
+  function corner(options) {
+    if (cornered) { return; }
+    cornered = true;
+    var KEY = options && typeof options.themeKey === "string" && options.themeKey ? options.themeKey : "delivery-views:theme";
+    var root = document.documentElement;
+    var picks = Array.prototype.slice.call(document.querySelectorAll("[data-theme-pick]"));
+    function stored() { try { return localStorage.getItem(KEY); } catch (error) { return null; } }
+    function current() {
+      var picked = root.getAttribute("data-theme");
+      if (picked === "light" || picked === "dark") { return picked; }
+      return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    // The mode in use is the pressed one, whether the reader picked it or the system did.
+    function mark() { picks.forEach(function (pick) { pick.setAttribute("aria-pressed", String(pick.getAttribute("data-theme-pick") === current())); }); }
+    var saved = stored();
+    if (saved === "light" || saved === "dark") { root.setAttribute("data-theme", saved); }
+    mark();
+    if (window.matchMedia) {
+      var system = window.matchMedia("(prefers-color-scheme: dark)");
+      if (system.addEventListener) { system.addEventListener("change", mark); }
+    }
+    picks.forEach(function (pick) {
+      pick.addEventListener("click", function () {
+        var next = pick.getAttribute("data-theme-pick");
+        root.setAttribute("data-theme", next);
+        try { localStorage.setItem(KEY, next); } catch (error) { /* the pick lasts until the page reloads */ }
+        mark();
+      });
+    });
+    operatorMark();
+  }
+  function operatorMark() {
+    var mark = document.querySelector(".operator-mark");
+    if (!mark) { return; }
+    var holder = mark.parentNode;
+    function show(open) {
+      holder.classList.toggle("open", open);
+      mark.setAttribute("aria-expanded", String(open));
+    }
+    mark.addEventListener("click", function (event) {
+      event.stopPropagation();
+      show(mark.getAttribute("aria-expanded") !== "true");
+    });
+    document.addEventListener("click", function (event) {
+      if (!holder.contains(event.target)) { show(false); }
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && mark.getAttribute("aria-expanded") === "true") { show(false); mark.focus(); }
+    });
+  }
+
+  // The launcher: one place to reach anything on the page by name. It is a registry of commands, each
+  // { id, group, title, detail?, keywords?, current?(), run() or href }, read afresh each time it opens, so a feature adds what
+  // it offers with launcher.add(...) and nothing else changes. One page has one: a second call returns it. `beforeOpen()`,
+  // when given, runs as it opens, so the page can put away what the panel would cover. Opened with Cmd/Ctrl-K, with / when not typing, or from
+  // the corner; arrows move, Enter runs, Escape closes and gives focus back.
+  var made = null;
+  function launcher(options) {
+    if (made) { return made; }
+    var beforeOpen = options && options.beforeOpen;
+    function el(tag, className, text) {
+      var node = document.createElement(tag);
+      if (className) { node.className = className; }
+      if (text !== undefined && text !== null) { node.textContent = String(text); }
+      return node;
+    }
+    function add(parent) {
+      for (var i = 1; i < arguments.length; i += 1) {
+        var child = arguments[i];
+        if (child === null || child === undefined || child === false) { continue; }
+        parent.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+      }
+      return parent;
+    }
+    var sources = [];
+    var shown = [];
+    var active = 0;
+    var before = null;
+    var root = el("div", "launcher");
+    root.hidden = true;
+    var scrim = el("div", "launcher-scrim");
+    var panel = el("div", "launcher-panel");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
+    panel.setAttribute("aria-label", "Go to");
+    var field = el("div", "launcher-field");
+    var glass = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    glass.setAttribute("viewBox", "0 0 24 24");
+    glass.setAttribute("aria-hidden", "true");
+    glass.innerHTML = '<path d="M10.5 18a7.5 7.5 0 1 0 0 -15a7.5 7.5 0 0 0 0 15z"/><path d="M21 21l-5.2 -5.2"/>';
+    var input = el("input", "launcher-input");
+    input.type = "text";
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-expanded", "true");
+    input.setAttribute("aria-controls", "launcher-list");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("autocomplete", "off");
+    input.setAttribute("spellcheck", "false");
+    input.placeholder = "Go to a page…";
+    var esc = el("kbd", "launcher-esc", "esc");
+    add(field, glass, input, esc);
+    var listing = el("div", "launcher-list");
+    listing.id = "launcher-list";
+    listing.setAttribute("role", "listbox");
+    var hints = el("div", "launcher-hints");
+    hints.innerHTML = "<span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span>";
+    add(panel, field, listing, hints);
+    add(root, scrim, panel);
+    document.body.appendChild(root);
+
+    function commands() {
+      var all = [];
+      sources.forEach(function (source) { (typeof source === "function" ? source() : [source]).forEach(function (command) { if (command) { all.push(command); } }); });
+      return all;
+    }
+    /** How well a command answers what's typed: 0 for not at all, higher for a closer match. */
+    function score(command, query) {
+      if (!query) { return 1; }
+      var hay = [command.title, command.detail || "", (command.keywords || []).join(" ")].join(" ").toLowerCase();
+      var title = command.title.toLowerCase();
+      var words = query.toLowerCase().split(/\s+/).filter(Boolean);
+      var total = 0;
+      for (var i = 0; i < words.length; i += 1) {
+        var word = words[i];
+        if (title.indexOf(word) === 0) { total += 4; }
+        else if ((" " + title).indexOf(" " + word) >= 0) { total += 3; }
+        else if (hay.indexOf(word) >= 0) { total += 1; }
+        else { return 0; }
+      }
+      return total;
+    }
+    function draw() {
+      var query = input.value.trim();
+      shown = commands().map(function (command, order) { return { command: command, rank: score(command, query), order: order }; })
+        .filter(function (entry) { return entry.rank > 0; })
+        .sort(function (a, b) { return query ? b.rank - a.rank || a.order - b.order : a.order - b.order; })
+        .map(function (entry) { return entry.command; });
+      if (active >= shown.length) { active = Math.max(0, shown.length - 1); }
+      listing.replaceChildren();
+      if (!shown.length) { listing.appendChild(el("p", "launcher-none", "Nothing matches “" + query + "”.")); }
+      var group = null;
+      shown.forEach(function (command, index) {
+        if (command.group !== group && !query) { group = command.group; listing.appendChild(el("div", "launcher-group", group)); }
+        var row = el("div", "launcher-item" + (command.current && command.current() ? " is-here" : ""));
+        row.id = "launcher-item-" + index;
+        row.setAttribute("role", "option");
+        row.setAttribute("aria-selected", String(index === active));
+        add(row, el("span", "launcher-lead", command.lead || ""), el("span", "launcher-title", command.title),
+          command.detail ? el("span", "launcher-detail", command.detail) : null,
+          command.current && command.current() ? el("span", "launcher-here", "You’re here") : null);
+        row.addEventListener("pointermove", function () { if (active !== index) { active = index; mark(); } });
+        row.addEventListener("click", function () { runAt(index); });
+        listing.appendChild(row);
+      });
+      mark();
+    }
+    function mark() {
+      Array.prototype.forEach.call(listing.querySelectorAll(".launcher-item"), function (row, index) {
+        row.setAttribute("aria-selected", String(index === active));
+        if (index === active && typeof row.scrollIntoView === "function") { row.scrollIntoView({ block: "nearest" }); }
+      });
+      input.setAttribute("aria-activedescendant", shown.length ? "launcher-item-" + active : "");
+    }
+    function runAt(index) {
+      var command = shown[index];
+      if (!command) { return; }
+      close(false);
+      // A command that leaves for another document names it: the page goes there as a link away does.
+      if (typeof command.href === "string" && command.href) { location.href = command.href; return; }
+      command.run();
+    }
+    function open() {
+      if (!root.hidden) { return; }
+      before = document.activeElement;
+      if (typeof beforeOpen === "function") { beforeOpen(); }
+      input.value = "";
+      active = 0;
+      var here = commands().findIndex(function (command) { return command.current && command.current(); });
+      if (here >= 0) { active = here; }
+      root.hidden = false;
+      document.documentElement.classList.add("launcher-open");
+      draw();
+      input.focus();
+    }
+    function close(giveBack) {
+      if (root.hidden) { return; }
+      root.hidden = true;
+      document.documentElement.classList.remove("launcher-open");
+      if (giveBack !== false && before && typeof before.focus === "function") { before.focus(); }
+    }
+    input.addEventListener("input", function () { active = 0; draw(); });
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        if (shown.length) { active = (active + (event.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length; mark(); }
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        runAt(active);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+      } else if (event.key === "Tab") {
+        event.preventDefault();
+      }
+    });
+    scrim.addEventListener("click", function () { close(); });
+    document.addEventListener("keydown", function (event) {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && (event.key === "k" || event.key === "K")) {
+        event.preventDefault();
+        if (root.hidden) { open(); } else { close(); }
+        return;
+      }
+      var typing = event.target && (/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || event.target.isContentEditable);
+      if (event.key === "/" && !typing && root.hidden && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault();
+        open();
+      }
+    });
+    made = {
+      // The corner's way in, for a reader who doesn't know the shortcut: a new button that opens it, for the page to place.
+      button: function () {
+        var launchButton = el("button", "launch-button");
+        launchButton.type = "button";
+        var isMac = typeof navigator === "object" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
+        launchButton.setAttribute("aria-label", "Go to… (" + (isMac ? "Command" : "Control") + " K)");
+        launchButton.setAttribute("aria-keyshortcuts", isMac ? "Meta+K" : "Control+K");
+        add(launchButton, el("span", "launch-label", "Go to"), el("kbd", "launch-key", (isMac ? "⌘" : "Ctrl ") + "K"));
+        launchButton.addEventListener("click", function () { open(); });
+        return launchButton;
+      },
+      add: function (source) { sources.push(source); },
+      open: open,
+      close: close,
+      isOpen: function () { return !root.hidden; }
+    };
+    return made;
+  }
+
   return { motion: motion, key: key, redraw: redraw, reasons: reasons, go: go, here: where, start: start, sideways: sideways,
-    state: state, fold: fold, open: open };
+    state: state, fold: fold, open: open, corner: corner, launcher: launcher };
 }());

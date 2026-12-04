@@ -56,7 +56,8 @@ class ReleaseIntegrationTests(unittest.TestCase):
         outputs=[row['path'] for entry in lock['entries'] if entry['id']=='delivery-views' for row in entry['outputs']]
         required={'skills/delivery-views/scripts/hosted.py',
                   'skills/delivery-views/scripts/public_projection.py',
-                  'skills/delivery-views/references/hosted-snapshot.schema.json'}
+                  'skills/delivery-views/references/hosted-snapshot.schema.json',
+                  'skills/delivery-views/references/hosted-program-snapshot.schema.json'}
         self.assertLessEqual(required,set(outputs))
         for profile in ('delivery-views','run-delivery','linear','jira'):
             with self.subTest(profile=profile):
@@ -130,12 +131,15 @@ class ReleaseIntegrationTests(unittest.TestCase):
             "skills/delivery-views/scripts/snapshot.py",
             "skills/delivery-views/scripts/hosted.py",
             "skills/delivery-views/scripts/public_projection.py",
+            "skills/delivery-views/references/hosted-program-snapshot.schema.json",
             "skills/delivery-views/references/hosted-snapshot.schema.json",
             "skills/delivery-views/assets/history.css",
             "skills/delivery-views/assets/history.js",
             "skills/delivery-views/assets/line-map.css",
             "skills/delivery-views/assets/line-map.js",
             "skills/delivery-views/assets/page.js",
+            "skills/delivery-views/assets/program.css",
+            "skills/delivery-views/assets/program.js",
             "skills/delivery-views/assets/run-summary.css",
             "skills/delivery-views/assets/run-summary.js",
             "skills/delivery-views/assets/runs.css",
@@ -144,6 +148,10 @@ class ReleaseIntegrationTests(unittest.TestCase):
             "skills/delivery-views/scripts/review_projection.py",
             "skills/delivery-views/scripts/views_common.py",
             "skills/delivery-views/references/delivery-plan.schema.json",
+            "skills/delivery-views/scripts/program.py",
+            "skills/delivery-views/scripts/program_state.py",
+            "skills/delivery-views/references/program.schema.json",
+            "skills/delivery-views/references/quiet-signal.md",
             "skills/create-linear-ticket/SKILL.md",
             "skills/create-linear-ticket/agents/openai.yaml",
             "skills/create-linear-ticket/references/atomic-plan-template.md",

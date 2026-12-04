@@ -25,6 +25,14 @@ command lists, read with ``runs show``, and every export in the configured
 A run in both is listed once, from the product. It also opts in to the live
 stream, and links back to the binding's line map.
 
+``program --folder <name>`` prints the program hub: every delivery under a program plan as one network map, from
+the `delivery-program/1` document `run-delivery program-view` keeps at
+``<main checkout>/<workRoot's folder>/program/<name>/program.json`` (``--program <path>`` names one directly). Each
+record and archive line is read afresh from its member's record, its state and flags and the program's state with it,
+while where each member was found, its release and how the lines stack stay as program-view built them. Each line
+opens the live view or plan preview a live server shows it at, as the server names them in ``DELIVERY_LIVE_SERVERS``.
+The live server draws it on request at ``/program/<name>``; ``--stamp`` prints the tag of what it is drawn from.
+
 Each page's script and styles are the skill's ``assets/`` files, inlined as they are.
 
 A stop whose queue or planned element names a ``runId`` also shows that run's
@@ -1823,11 +1831,15 @@ def line_map_data(document: object, runs: dict, config: dict, *, theme_key: str,
 def render_line_map(document: object, runs: dict, config: dict, *, theme_key: str, history: str | None,
                     plan: dict | None = None, needs: dict | None = None, files: dict | None = None,
                     operator: str | None = None, repository: Path | None = None, forge: dict | None = None,
-                    viewer: str | None = None) -> str:
-    """The local page. ``viewer`` is the seat it is drawn for, embedded on its own: the hosted cut never carries one."""
+                    viewer: str | None = None, program: dict | None = None) -> str:
+    """The local page. ``viewer`` is the seat it is drawn for, embedded on its own: the hosted cut never carries one.
+    ``program`` is the crumb of the program the delivery belongs to (`program_crumb`), the local page's own: the hosted
+    cut takes its `view.program` from the hub's link instead."""
     data = line_map_data(document, runs, config, theme_key=theme_key, history=history, plan=plan, needs=needs,
                          files=files, repository=repository, forge=forge)
     document, runs, reviews, view = (data[key] for key in ("document", "runs", "reviews", "view"))
+    if program is not None:
+        view = {**view, "program": program}
     return "\n".join([
         "<!doctype html>",
         '<html lang="en">',
@@ -1941,7 +1953,9 @@ def line_map(arguments: argparse.Namespace) -> int:
                            files=read_lane_changes_block(inputs.state_directory),
                            forge=read_forge_block(inputs.state_directory, document),
                            operator=checkout_operator(inputs.root), repository=inputs.root,
-                           viewer=viewer_seat(inputs.state_directory, document))
+                           viewer=viewer_seat(inputs.state_directory, document),
+                           program=program_crumb(inputs.state_directory, inputs.root, inputs.binding,
+                                                 live_servers(os.environ.get(LIVE_SERVERS_FLAG))))
     sys.stdout.write(page)
     return 0
 
@@ -1988,6 +2002,310 @@ def runs(arguments: argparse.Namespace) -> int:
     return 0
 
 
+# The program hub
+
+# Tells `program` where this repository's live servers serve, as JSON: a list of {"stateDirectory", "live"}, the
+# address each serves its state directory at. A member's line opens its live view, or its plan preview, only through it.
+LIVE_SERVERS_FLAG = "DELIVERY_LIVE_SERVERS"
+# What the hub reads of a member's record, at most: its state.json and its journal.
+PROGRAM_RECORD_BYTES = 8 * 1024 * 1024
+PROGRAM_JOURNAL_BYTES = 32 * 1024 * 1024
+PROGRAM_STORIES = 200
+PROGRAM_TEXT = 200
+
+
+def _program_model():
+    """delivery-views' program model, program.py beside this file, loaded on first use: only the hub needs it."""
+    import program as model  # noqa: E402  (program.py sits beside this file)
+    return model
+
+
+def _bounded_text(path: Path, limit: int) -> str | None:
+    """A regular file's text when it is at most `limit` bytes, else None."""
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > limit:
+            return None
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
+
+
+def _short_text(value: object, limit: int = PROGRAM_TEXT) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    value = " ".join(value.split())
+    return value if len(value) <= limit else value[:limit - 1] + "…"
+
+
+def member_stories(folder: Path) -> list[dict]:
+    """A member's stories, as the hub's stops draw them, from its record or archived copy at `folder`: each story in
+    the order it lands (the queue by its order, then the planned work), less a candidate the queue stopped, with its
+    title, lane, whether it landed and when. Empty when the record can't be read."""
+    text = _bounded_text(folder / "state.json", PROGRAM_RECORD_BYTES)
+    try:
+        state = json.loads(text) if text is not None else None
+    except (ValueError, RecursionError):
+        state = None
+    state = state.get("state") if _is_object(state) and _is_object(state.get("state")) else state
+    if not _is_object(state):
+        return []
+    landed_at: dict[str, str] = {}
+    journal = _bounded_text(folder / "journal.jsonl", PROGRAM_JOURNAL_BYTES) or ""
+    for line in journal.splitlines():
+        try:
+            entry = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if _is_object(entry) and entry.get("kind") == "candidate.merged" and isinstance(entry.get("subject"), str) \
+                and isinstance(entry.get("at"), str):
+            landed_at[entry["subject"]] = entry["at"]
+    tickets = state.get("tickets") if _is_object(state.get("tickets")) else {}
+    queue = sorted((item for item in state.get("queue") or [] if _is_object(item)),
+                   key=lambda item: item.get("order") if isinstance(item.get("order"), (int, float)) else 0)
+    planned = [item for item in state.get("planned") or [] if _is_object(item)]
+    stories, seen = [], set()
+    for item, is_planned in [(item, False) for item in queue] + [(item, True) for item in planned]:
+        subject = item.get("subject")
+        if not isinstance(subject, str) or not subject or subject in seen or item.get("stage") == "stopped":
+            continue
+        seen.add(subject)
+        ticket = tickets.get(subject) if _is_object(tickets.get(subject)) else {}
+        landed = item.get("stage") == ("settled" if is_planned else "merged")
+        stories.append({"subject": _short_text(subject, ISSUE_LENGTH), "title": _short_text(item.get("title"))
+                        or _short_text(ticket.get("title")) or _short_text(subject, ISSUE_LENGTH),
+                        "lane": _short_text(item.get("lane"), ISSUE_LENGTH), "landed": landed,
+                        "landedAt": landed_at.get(subject) if landed else None})
+        if len(stories) == PROGRAM_STORIES:
+            break
+    return stories
+
+
+def live_servers(given: str | None) -> dict[str, str]:
+    """{resolved state directory: address} from the live servers the server says serve; empty when it says none."""
+    try:
+        listed = json.loads(given) if given else []
+    except (ValueError, RecursionError):
+        return {}
+    found = {}
+    for entry in listed if isinstance(listed, list) else ():
+        if _is_object(entry) and isinstance(entry.get("stateDirectory"), str) and isinstance(entry.get("live"), str) \
+                and re.fullmatch(r"(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}", entry["live"]):
+            found[str(Path(entry["stateDirectory"]).resolve())] = entry["live"]
+    return found
+
+
+def program_lines(doc: dict, servers: dict[str, str]) -> dict[str, dict]:
+    """What the hub draws for each line beyond program.json: its stories, from its record or archive, and the
+    address of the live server showing it (its live view, or its plan preview), when one serves it."""
+    lines = {}
+    for line in doc["lines"]:
+        found = line["found"]
+        path = found.get("path")
+        delivered = found["source"] in ("record", "archive")
+        live = servers.get(str(Path(path).resolve())) if isinstance(path, str) and found["source"] in (
+            "record", "preview") else None
+        lines[str(line["row"])] = {"stories": member_stories(Path(path)) if delivered and isinstance(path, str) else [],
+                                   "live": f"http://{live}/" if live else None,
+                                   "opens": ("live" if found["source"] == "record" else "preview") if live else None}
+    return lines
+
+
+def member_name(line: dict) -> str:
+    """A line as the hub names it: its key and title, or its title while it has no key."""
+    return f"{line['key']}: {line['title']}" if line.get("key") else line["title"]
+
+
+def program_crumb(state_directory: Path, root: Path, binding: object, servers: dict[str, str]) -> dict | None:
+    """The crumb of the one program whose hub names this record as a line's live record: the program's name, its hub
+    on this live server (`/program/<folder>/`), the members before and after this one in the program's table, and
+    every member, each with its live view's address when a live server shows it. None when no hub names the record,
+    or more than one does, as for a delivery two program plans name, which program-view refuses."""
+    folder = programs_folder(root, binding)
+    try:
+        hubs = sorted(path for path in folder.iterdir() if path.is_dir()) if folder is not None else []
+    except OSError:
+        return None
+    here = str(Path(state_directory).resolve())
+    model = None
+    found = []
+    for hub in hubs:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}", hub.name):
+            continue
+        model = model or _program_model()
+        text = _bounded_text(hub / PROGRAM_DOCUMENT, model.PROGRAM_LIMIT_BYTES)
+        try:
+            doc = model.validate(json.loads(text)) if text is not None else None
+        except (ValueError, RecursionError):
+            doc = None
+        if doc is None:
+            continue
+        mine = [index for index, line in enumerate(doc["lines"]) if line["found"]["source"] == "record"
+                and isinstance(line["found"].get("path"), str) and str(Path(line["found"]["path"]).resolve()) == here]
+        if len(mine) == 1:
+            found.append((hub.name, doc, mine[0]))
+    if len(found) != 1:
+        return None
+    name, doc, at = found[0]
+    lines = doc["lines"]
+
+    def member(index: int) -> dict:
+        line = lines[index]
+        path = line["found"].get("path")
+        live = servers.get(str(Path(path).resolve())) if isinstance(path, str) and line["found"]["source"] in (
+            "record", "preview") else None
+        return {"name": member_name(line), "href": f"http://{live}/" if live else None}
+
+    return {"name": doc["program"]["name"], "href": f"/program/{name}/",
+            "previous": member(at - 1) if at > 0 else None,
+            "next": member(at + 1) if at + 1 < len(lines) else None,
+            "members": [{**member(index), "current": index == at} for index in range(len(lines))]}
+
+
+def render_program(doc: dict, lines: dict[str, dict], *, theme_key: str, operator: str | None = None) -> str:
+    """The hub's page: the program's document and what each line draws, embedded, drawn by program.js."""
+    view = {"title": doc["program"]["name"], "themeKey": theme_key}
+    return "\n".join([
+        "<!doctype html>",
+        '<html lang="en">',
+        "<head>",
+        '<meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        '<meta name="color-scheme" content="light dark">',
+        '<meta name="delivery-state-live">',
+        f"<title>{_html_text(doc['program']['name'])}</title>",
+        f'<link rel="stylesheet" href="{FONTS}">',
+        f"<style>\n{_asset('line-map.css')}{_asset('program.css')}</style>",
+        "</head>",
+        "<body>",
+        corner(operator),
+        '<main id="app" class="program" data-source="embedded"></main>',
+        f'<script type="application/json" id="delivery-program">{embed(doc)}</script>',
+        f'<script type="application/json" id="program-lines">{embed(lines)}</script>',
+        f'<script type="application/json" id="delivery-view">{embed(view)}</script>',
+        f"<script>\n{_asset('page.js')}{_asset('program.js')}</script>",
+        "</body>",
+        "</html>",
+        "",
+    ])
+
+
+PROGRAM_DOCUMENT = "program.json"
+
+
+def refreshed_program(doc: dict, now: datetime) -> dict:
+    """The hub's document with each record and archive line read again: its state, flags and stops from what its
+    folder holds now, and the program's state, headline and note from the lines. Where each member was found, its
+    release from its ship pull requests (its state, branch and whether one is open) and how the lines stack stay as
+    program-view built them."""
+    model = _program_model()
+    sheet = model.program_state
+    lines, read = [], []
+    for line in doc["lines"]:
+        found = line["found"]
+        if found["source"] not in ("record", "archive"):
+            lines.append(line)
+            read.append({"row": line["row"], "state": line["state"], "flags": list(line["flags"]), "stops": [0, 0],
+                         "needsYou": []})
+            continue
+        live = found["source"] == "record"
+        facts = sheet.folder_facts(Path(found["path"]), live=live) or sheet.record_facts({}, [], None, live=live)
+        release = line["release"] if _is_object(line["release"]) else None
+        drawn = sheet.line(line["row"], line["state"], facts, release, now)
+        lines.append({**line, "state": drawn["state"], "flags": drawn["flags"], "stops": drawn["stops"]})
+        read.append(drawn)
+    return model.validate({**doc, "program": {**doc["program"], **sheet.program_state(read)}, "lines": lines})
+
+
+def _git_common(root: Path) -> Path | None:
+    try:
+        found = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=root,
+                               capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return Path(found.stdout.strip()) if found.returncode == 0 and found.stdout.strip() else None
+
+
+def programs_folder(root: Path, binding: object) -> Path | None:
+    """Where program-view keeps the hubs, `<main checkout>/<work directory>/program`: the work directory is the
+    binding's workRoot's folder, `.orchestration` without one. None outside a git repository."""
+    common = _git_common(root)
+    if common is None:
+        return None
+    work_root = binding.get("workRoot") if _is_object(binding) else None
+    work = str(PurePosixPath(work_root).parent) if isinstance(work_root, str) and work_root.strip() else ".orchestration"
+    return common.parent / work / "program"
+
+
+PROGRAM_MEMBER_FILES = ("state.json", "journal.jsonl", "needs-you.json")
+
+
+def hub_stamp(path: Path, doc: dict | None, servers: str | None, now: datetime) -> str:
+    """What the hub's page is drawn from, as one tag: program.json's and each record and archive line's files, by size
+    and mtime, the live servers the server named, and the minute, since Quiet and Out of date move with the clock. The
+    live server answers a page's check with 304 while it stands."""
+    def seen(file: Path) -> list:
+        try:
+            stat = file.stat()
+        except OSError:
+            return [str(file), None]
+        return [str(file), stat.st_size, stat.st_mtime_ns]
+    parts: list = [seen(path), servers or "", int(now.timestamp() // 60)]
+    for line in (doc or {}).get("lines") or []:
+        found = line.get("found") if _is_object(line) else None
+        if _is_object(found) and found.get("source") in ("record", "archive") and isinstance(found.get("path"), str):
+            parts.extend(seen(Path(found["path"]) / name) for name in PROGRAM_MEMBER_FILES)
+    return hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()[:32]
+
+
+def program(arguments: argparse.Namespace) -> int:
+    """`program --program PATH`, or `program --folder NAME` for the hub program-view keeps under the binding's work
+    directory: the hub's page, its record and archive lines read afresh from the members' records now. With
+    `--stamp`, only the tag of what that page would be drawn from."""
+    model = _program_model()
+    if arguments.program:
+        path = Path(arguments.program)
+    elif not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}", arguments.folder or ""):
+        print("program: --folder must name one program folder", file=sys.stderr)
+        return 2
+    else:
+        root = Path.cwd()
+        try:
+            binding = json.loads((root / arguments.binding).read_text(encoding="utf-8")) if arguments.binding else {}
+        except (OSError, UnicodeError, ValueError, RecursionError):
+            binding = {}
+        folder = programs_folder(root, binding)
+        if folder is None:
+            print("program: not inside a git repository, so there is no program folder", file=sys.stderr)
+            return 1
+        path = folder / arguments.folder / PROGRAM_DOCUMENT
+    text = _bounded_text(path, model.PROGRAM_LIMIT_BYTES + 1)
+    now = datetime.fromisoformat(arguments.now.replace("Z", "+00:00")) if arguments.now else datetime.now(timezone.utc)
+    servers = os.environ.get(LIVE_SERVERS_FLAG)
+    if arguments.stamp:
+        # Cheap, as the server asks it every few seconds for every open hub: program.json is read only for the folders
+        # it names, never checked, and each member's files are only looked at, never read.
+        try:
+            listed = json.loads(text) if text is not None else None
+        except (ValueError, RecursionError):
+            listed = None
+        sys.stdout.write(hub_stamp(path, listed if _is_object(listed) else None, servers, now) + "\n")
+        return 0
+    try:
+        doc = model.validate(json.loads(text)) if text is not None else None
+    except (ValueError, RecursionError) as error:
+        said = error if isinstance(error, model.ProgramError) else "not JSON"
+        print(f"program: {path} is no {model.SCHEMA_VERSION} document: {said}", file=sys.stderr)
+        return 1
+    if doc is None:
+        print(f"program: no program document at {path}", file=sys.stderr)
+        return 1
+    doc = refreshed_program(doc, now)
+    folder = path.resolve().parent
+    sys.stdout.write(render_program(doc, program_lines(doc, live_servers(servers)), theme_key=views_common.theme_key(folder),
+                                    operator=checkout_operator(folder)))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     # The pages are UTF-8 with plain newlines whatever the console uses: a Windows default can't hold their characters.
     if hasattr(sys.stdout, "reconfigure"):
@@ -2008,9 +2326,18 @@ def main(argv: list[str] | None = None) -> int:
     paged.add_argument("--deadline-seconds", type=float, default=DEFAULT_DEADLINE_SECONDS,
                        help="the time all runs commands share, capped at the renderer's timeout less 5 seconds")
     paged.add_argument("--now", help="the page's as-of time, for tests; the clock otherwise")
+    hub = commands.add_parser("program", help="the program hub, from a program document program-view built")
+    where = hub.add_mutually_exclusive_group(required=True)
+    where.add_argument("--program", help="the delivery-program/1 document, program.json")
+    where.add_argument("--folder", help="the program's folder name, under the binding's work directory's program/")
+    hub.add_argument("--binding", default=".agents/orchestration.json",
+                     help="the orchestration binding, relative to the repository top level, for --folder")
+    hub.add_argument("--now", help="the clock, for tests; the clock otherwise")
+    hub.add_argument("--stamp", action="store_true", help="print only the tag of what the page is drawn from")
     arguments = parser.parse_args(argv)
     try:
-        return {"line-map": line_map, "history": history, "runs": runs}[arguments.command](arguments)
+        return {"line-map": line_map, "history": history, "runs": runs,
+                "program": program}[arguments.command](arguments)
     except ConfigError as error:
         print(f"{arguments.command}: {error}", file=sys.stderr)
         return 2

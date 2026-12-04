@@ -142,6 +142,42 @@ Make the thing.
 - Making it twice.
 """
 
+PROGRAM = """---
+reviewSlug: {slug}
+---
+
+# A hub of epics
+
+## Goal
+
+Every epic in one place.
+
+## Epics
+
+| # | Epic | Scope | Depends on | Cut from |
+| --- | --- | --- | --- | --- |
+| 1 | [PH-1](PH-1-live.md): Live | <ul><li>one</li><li>two</li></ul> | none | |
+| 2 | [PH-2](PH-2-archived.md): Archived | b | 1 | `integration-PH-1` |
+| 3 | [PH-3](PH-3-previewed.md): Previewed | c | 2 | integration-PH-2 |
+| 4 | [PH-4](PH-4-ready.md): Ready | d | 1 | |
+| 5 | Not yet named | e | 4 | |
+| 6 | [PH-6](../elsewhere/PH-6.md): Elsewhere | f | none | |
+| 7 | [PH-7](PH-7-apart.md): Kept apart | g | 1 | |
+| 8 | [PH-8](PH-8-own.md): Its own directory | h | 1 | |
+| 9 | [PH-10](PH-10-copied.md): Copied under another name | i | 1 | |
+
+## Finish line
+
+- Every epic is delivered.
+"""
+
+MEMBER = """---
+reviewSlug: {slug}
+---
+
+# {title}
+"""
+
 
 def folder(fx: Fixture, slug: str) -> Path:
     return fx.main.resolve() / ".orchestration/plan-preview" / slug
@@ -273,6 +309,18 @@ class PlanPreviewTests(unittest.TestCase):
         self.assertEqual([line["text"] for line in plan["finish"]], ["The thing is made."])
         self.assertEqual(plan["preview"]["decisions"], [])
         self.assertNotIn("approvals", plan)
+
+    def test_a_program_plan_previews_as_any_plan_does_and_builds_no_program(self) -> None:
+        self.write("docs/plans/hub/plan.md", PROGRAM.format(slug="hub-program"), "hub: the program plan")
+        self.view("docs/plans/hub/plan.md")
+        plan, state, facts = self.built("hub-program")
+        self.views.validate_plan(plan)
+        # Today's output: no Stories section, so the other layout, with no units drawn from the Epics table.
+        self.assertEqual((plan["preview"]["layout"], plan["units"], state.get("planned", [])), ("other", [], []))
+        self.assertEqual(plan["outcome"], {"summary": PREFIX + "A hub of epics",
+                                           "text": "Every epic in one place."})
+        self.assertEqual(facts["plan"], "docs/plans/hub/plan.md")
+        self.assertFalse((self.fx.main / ".orchestration/program").exists())
 
     def test_a_long_title_and_lists_past_the_caps_are_cut_and_said(self) -> None:
         title = "T" * 700
@@ -560,6 +608,437 @@ def runs(pid: int) -> bool:
     except ProcessLookupError:
         return False
     return sh("ps", "-o", "stat=", "-p", pid, check=False).stdout.strip()[:1] not in ("", "Z")
+
+
+FAKE_SNAPSHOT = """import json, os, pathlib, sys
+tmp = pathlib.Path(os.environ["TMPDIR"]).parent
+with (tmp / "forge-asked.jsonl").open("a") as asked:
+    asked.write(json.dumps(sys.argv[1:]) + "\\n")
+# The program's document as the snapshot reads it, to prove what program-view wrote before running it.
+program = sys.argv[sys.argv.index("--program") + 1]
+(tmp / "forge-program-seen.json").write_text(pathlib.Path(program).read_text())
+answer = tmp / "forge-answer.json"
+if not answer.exists():
+    sys.stderr.write("snapshot: the forge answered 503\\n")
+    sys.exit(1)
+sys.stdout.write(answer.read_text())
+"""
+
+
+def program_binding(kind: str) -> dict:
+    """A binding whose only declaration is its forge snapshot, as a record's: with --state-dir, which a program's
+    snapshot drops."""
+    return {"state": {"forgeSnapshot": {"timeoutSeconds": 30, "argv": [
+        sys.executable, "-B", "tools/fake_snapshot.py", "--kind", kind, "--workspace", "w", "--repo", "r",
+        "--binding", ".agents/orchestration.json", "--state-dir", "{stateDirectory}", "--subject-pattern",
+        "PH-[0-9]+", "--token-env", "FIXTURE_FORGE_TOKEN", "--timeout-seconds", "20"]}}}
+
+
+def ship(key: str, state: str, destination: str, source: str | None = None) -> dict:
+    return {"key": key, "title": f"Ship {key}", "state": state, "sourceBranch": source or f"ship/{key}-{destination}",
+            "destinationBranch": destination}
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class ProgramViewTests(unittest.TestCase):
+    """`program-view --plan`: the hub's document from a program plan and what the repository holds for each member.
+
+    One fixture repository for the class, holding one program: PH-1 with a live record in the lead's checkout and an
+    archive, PH-2 with an archive and a preview, PH-3 with a preview, PH-4 with its plan and an aligned review record,
+    a title-only row, a row whose plan sits outside the folder, PH-7 with its record kept apart under the work
+    directory, PH-8 with its record where its delivery file's stateDirectory says and an archive, PH-10 with an archive
+    whose record folder has another name, and a plan in the folder the table doesn't name."""
+
+    PLAN = "docs/plans/hub/plan.md"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        for name, value in vars(installed_release()).items():
+            setattr(cls, name, value)
+        cls.fx = fx = Fixture(cls.generation, cls.receipt)
+        cls.addClassCleanup(fx.close)
+        hub = fx.main / "docs/plans/hub"
+        hub.mkdir(parents=True)
+        (hub / "plan.md").write_text(PROGRAM.format(slug="hub"))
+        for key, name, title in (("PH-1", "live", "Live"), ("PH-2", "archived", "Archived"),
+                                 ("PH-3", "previewed", "Previewed"), ("PH-4", "ready", "Ready"),
+                                 ("PH-7", "apart", "Kept apart"), ("PH-8", "own", "Its own directory"),
+                                 ("PH-10", "copied", "Copied under another name"),
+                                 ("PH-9", "stray", "A plan the table doesn't name")):
+            (hub / f"{key}-{name}.md").write_text(MEMBER.format(slug=f"hub-{name}", title=title))
+        aligned = {"schemaVersion": "plan-review-evidence/1", "outcome": "unanimous-alignment"}
+        (hub / "PH-4-ready.review.json").write_text(json.dumps(aligned, indent=2) + "\n")
+        (fx.main / "docs/plans/elsewhere").mkdir()
+        (fx.main / "docs/plans/elsewhere/PH-6.md").write_text(MEMBER.format(slug="elsewhere", title="Elsewhere"))
+        (fx.main / ".agents/deliveries").mkdir(parents=True)
+        (fx.main / ".agents/deliveries/PH-8.json").write_text(json.dumps({"stateDirectory": "records/PH-8"}) + "\n")
+        # The program's forge snapshot, as a binding declares it for a record: a stand-in that answers with
+        # <tmp>/forge-answer.json, or fails while there is none, and records the argv it was given.
+        (fx.main / "tools/fake_snapshot.py").write_text(FAKE_SNAPSHOT)
+        (fx.main / ".agents/orchestration.json").write_text(json.dumps(program_binding("bitbucket"), indent=2) + "\n")
+        cls.answer_file, cls.asked = fx.tmp / "forge-answer.json", fx.tmp / "forge-asked.jsonl"
+        cls.answer_file.write_text(json.dumps({"schemaVersion": "work-snapshot/1", "items": [], "ships": [],
+                                          "defaultBranch": "main"}) + "\n")
+        commit(fx.main, "hub: the program and its members")
+        cls.record = fx.main / "lanes/PH-1/.orchestration/state"
+        cls.records = {"PH-7": fx.main.resolve() / ".orchestration/deliveries/PH-7/.orchestration/state",
+                       "PH-8": fx.main.resolve() / "records/PH-8"}
+        cls.archives = {key: fx.tmp / "archive" / key / "latest/state" for key in ("PH-1", "PH-2", "PH-8")}
+        cls.archives["PH-10"] = fx.tmp / "archive/PH-10/latest/record-copy"
+        cls.previews = {key: fx.main.resolve() / ".orchestration/plan-preview" / slug
+                        for key, slug in (("PH-2", "hub-archived"), ("PH-3", "hub-previewed"))}
+        for folder in (cls.record, *cls.records.values(), *cls.archives.values()):
+            folder.mkdir(parents=True)
+            (folder / "state.json").write_text("{}\n")
+        for folder in cls.previews.values():
+            folder.mkdir(parents=True)
+            (folder / "preview.json").write_text("{}\n")
+        # What the state sheet reads: PH-1 running and heard from just now, 1 of 2 stories landed; PH-2 closed with
+        # every finish line met; PH-8 running with something for the operator. PH-7's and PH-10's empty records were
+        # never heard from, so they are out of date.
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        (cls.record / "state.json").write_text(json.dumps({
+            "planned": [{"subject": "PH-11", "stage": "settled"}, {"subject": "PH-12", "stage": "building"}]}))
+        for folder in (cls.record, cls.records["PH-8"]):
+            (folder / "journal.jsonl").write_text(json.dumps({"kind": "lane.assigned", "at": stamp}) + "\n")
+            (folder / "needs-you.json").write_text(json.dumps({"spec": "delivery-needs-you/1", "running": True,
+                                                               "at": stamp, "items": []}))
+        (cls.records["PH-8"] / "needs-you.json").write_text(json.dumps({
+            "spec": "delivery-needs-you/1", "running": True, "at": stamp,
+            "items": [{"text": "Accept PH-8's hand-off."}]}))
+        (cls.archives["PH-2"] / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": True}]}))
+        (cls.archives["PH-2"] / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": stamp}))
+        # PH-1's and PH-2's integration branches, both cut from main, pushed from another clone: the lead's checkout
+        # sees them only once program-view fetches, and PH-2's Cut from names PH-1's branch it shares no work with.
+        other = fx.tmp / "pusher"
+        sh("git", "clone", "-q", fx.origin, other)
+        for key in ("PH-1", "PH-2"):
+            sh("git", "checkout", "-q", "-b", f"integration-{key}", "origin/main", cwd=other)
+            (other / f"{key}.txt").write_text(key + "\n")
+            commit(other, f"{key}: its own work")
+            sh("git", "push", "-q", "origin", f"integration-{key}", cwd=other)
+        scripts = str(fx.release / "skills/delivery-views/scripts")
+        sys.path.insert(0, scripts)
+        cls.addClassCleanup(sys.path.remove, scripts)
+        import program
+        cls.model = program
+
+    def program_view(self, plan: str | Path = PLAN, cwd: Path | None = None, code: int = 0) -> str:
+        done, out = self.fx.flow("program-view", "--plan", plan, cwd=cwd or self.fx.main)
+        self.assertEqual(done, code, out)
+        return out
+
+    def document(self) -> dict:
+        return json.loads((self.fx.main.resolve() / ".orchestration/program/hub/program.json").read_text())
+
+    def test_the_hubs_cut_links_only_the_members_this_publisher_holds_and_no_local_path(self) -> None:
+        """`program-cut`, the hub's watcher's collect: the program as its members are now, projected for the hosted
+        viewer. PH-1's live record holds this publisher's hosted identity, so its line opens PH-1's hosted page; PH-2's
+        archive holds another repository's, so its line opens nothing."""
+        views = self.fx.main / ".agents/delivery-views.json"
+        before = views.read_bytes() if views.exists() else None
+        self.addCleanup(lambda: views.write_bytes(before) if before is not None else views.unlink(missing_ok=True))
+        views.write_text(json.dumps(publisher_fixtures.CFG))
+        identity = {"spec": "hosted-delivery-identity/1", "origin": publisher_fixtures.CFG["hosted"]["origin"],
+                    "repositoryId": publisher_fixtures.CFG["hosted"]["repositoryId"], "publicId": "a" * 64,
+                    "receipt": {"sequence": 1}}
+        for folder, change in ((self.record, {}), (self.archives["PH-2"], {"repositoryId": "another", "publicId": "b" * 64})):
+            path = folder / "hosted-identity.json"
+            path.write_text(json.dumps({**identity, **change}))
+            self.addCleanup(path.unlink, missing_ok=True)
+        done, out = self.fx.flow("program-cut", "--plan", self.PLAN, cwd=self.fx.main)
+        self.assertEqual(done, 0, out)
+        cut = json.loads(out.strip().splitlines()[-1])
+        self.assertEqual(cut["schemaVersion"], "hosted-program-snapshot/1")
+        lines = {line["key"]: line for line in cut["lines"] if line["key"]}
+        self.assertEqual({key: line["href"] for key, line in lines.items() if line["href"]},
+                         {"PH-1": publisher_fixtures.CFG["hosted"]["origin"] + "/d/" + "a" * 64})
+        self.assertEqual((lines["PH-1"]["source"], lines["PH-2"]["source"], lines["PH-3"]["source"]),
+                         ("record", "archive", "preview"))
+        said = json.dumps(cut)
+        for local in (str(self.fx.main.resolve()), str(self.fx.tmp), "plan-preview", '"path"'):
+            self.assertNotIn(local, said)
+        # It publishes nothing itself, and writes no hub registry: the watcher it serves does the publishing.
+        self.assertFalse(any((self.fx.main / ".git/agent-skills/programs").glob("*.json")))
+
+    def test_each_member_is_found_where_its_delivery_is_first(self) -> None:
+        out = self.program_view()
+        doc = self.document()
+        self.model.validate(doc)
+        target = self.fx.main.resolve() / ".orchestration/program/hub/program.json"
+        self.assertIn(f"program-view: A hub of epics: 8 lines, 7 members; ", out)
+        self.assertIn(str(target), out)
+        self.assertIn("program-view: warning: row 6 names PH-6 with a plan outside docs/plans/hub/, so it is no "
+                      "member of this program", out)
+        self.assertEqual(doc["program"], {
+            "name": "A hub of epics", "plan": self.PLAN, "folder": "hub", "default": "main", "state": "Needs you",
+            "headline": "Line 8 needs you: Accept PH-8's hand-off.",
+            "note": "Lines 7 and 9 are out of date: nothing new from them for over an hour."})
+        self.assertIn("program-view: Needs you: Line 8 needs you: Accept PH-8's hand-off.\n", out)
+        lines = {line["row"]: line for line in doc["lines"]}
+        self.assertEqual(sorted(lines), [1, 2, 3, 4, 5, 7, 8, 9])
+        self.assertNotIn("PH-9", [line["key"] for line in doc["lines"]])
+        # The live record wins over the archive; the archive over the preview.
+        self.assertEqual(lines[1]["found"], {"source": "record", "path": str(self.record.resolve())})
+        self.assertEqual(lines[2]["found"]["source"], "archive")
+        self.assertEqual(Path(lines[2]["found"]["path"]).resolve(), self.archives["PH-2"].resolve())
+        self.assertEqual(lines[3]["found"], {"source": "preview", "path": str(self.previews["PH-3"])})
+        # The record kept apart, and the one its delivery file places (over its archive), are live records too.
+        self.assertEqual(lines[7]["found"], {"source": "record", "path": str(self.records["PH-7"])})
+        self.assertEqual(lines[8]["found"], {"source": "record", "path": str(self.records["PH-8"])})
+        # An archive whose record folder isn't named after the state directory is still the archive.
+        self.assertEqual(lines[9]["found"]["source"], "archive")
+        self.assertEqual(Path(lines[9]["found"]["path"]).resolve(), self.archives["PH-10"].resolve())
+        self.assertEqual((lines[3]["state"], lines[3]["reviewAligned"]), ("Planning", False))
+        self.assertEqual((lines[4]["found"], lines[4]["state"], lines[4]["reviewAligned"]),
+                         ({"source": "plan"}, "Ready", True))
+        self.assertEqual((lines[5]["key"], lines[5]["member"], lines[5]["state"]), (None, False, "Proposed"))
+        self.assertEqual([lines[n]["cutFrom"] for n in (1, 2, 3)], [None, "integration-PH-1", "integration-PH-2"])
+        self.assertEqual(lines[1]["scope"], "one; two")
+        # The state sheet, read from each record or archive, and stacking from Cut from and Depends on.
+        self.assertEqual({n: (lines[n]["state"], lines[n]["flags"], lines[n]["stops"]) for n in lines}, {
+            1: ("Running", [], [1, 2]), 2: ("Closed", [], [0, 0]), 3: ("Planning", [], None),
+            4: ("Ready", [], None), 5: ("Proposed", [], None), 7: ("Running", ["Out of date"], [0, 0]),
+            8: ("Running", ["Needs you"], [0, 0]), 9: ("Running", ["Out of date"], [0, 0])})
+        # PH-1 and PH-2 have integration branches on the remote, found by the fetch; the rest are dashed.
+        self.assertEqual({n: (lines[n]["from"], lines[n]["dashed"]) for n in lines}, {
+            1: (None, False), 2: (1, False), 3: (2, True), 4: (1, True), 5: (4, True), 7: (1, True), 8: (1, True),
+            9: (1, True)})
+        self.assertIn("program-view: warning: row 2 shares no work with integration-PH-1, which its Cut from names: "
+                      "its integration branch was cut from main's history, so check its Cut from\n", out)
+        # Built again with nothing changed, the document is left as it was.
+        self.assertIn("; unchanged ", self.program_view())
+        self.assertEqual(self.document(), doc)
+
+    def test_it_reads_the_working_tree_that_holds_the_plan_wherever_it_is_run(self) -> None:
+        tree = self.fx.tmp / "other-tree"
+        sh("git", "worktree", "add", "-q", "--detach", tree, "HEAD", cwd=self.fx.main)
+        self.addCleanup(sh, "git", "worktree", "remove", "--force", tree, cwd=self.fx.main)
+        # Uncommitted there: the working tree is what is read, never HEAD. PH-3's plan is gone, so it is Proposed.
+        (tree / "docs/plans/hub/PH-3-previewed.md").unlink()
+        (tree / "docs/plans/hub/PH-4-ready.review.json").unlink()
+        self.program_view(tree / self.PLAN, cwd=self.fx.tmp)
+        lines = {line["row"]: line for line in self.document()["lines"]}
+        self.assertEqual((lines[3]["found"], lines[3]["state"]), ({"source": "none"}, "Proposed"))
+        self.assertEqual(lines[4]["state"], "Planning")
+        self.assertEqual(lines[1]["found"]["source"], "record")
+        self.program_view()  # and back, for the other cases
+
+    def test_a_delivery_named_by_two_program_plans_refuses_both_builds(self) -> None:
+        second = self.fx.main / "docs/plans/hub/plan-next.md"
+        second.write_text("# Next\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+                          "| 1 | [PH-4](PH-4-ready.md): Ready, again | d | none |\n")
+        self.addCleanup(second.unlink)
+        for plan in (self.PLAN, "docs/plans/hub/plan-next.md"):
+            out = self.program_view(plan, code=2)
+            self.assertIn("PH-4 is also a member of", out)
+            self.assertIn(self.PLAN, out)
+            self.assertIn("docs/plans/hub/plan-next.md", out)
+
+    def test_a_hub_is_never_overwritten_by_another_program_plan_of_the_same_folder_name(self) -> None:
+        self.program_view()
+        before = self.document()
+        table = ("# Another\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+                 "| 1 | [PH-11](PH-11.md): Eleven | k | none |\n")
+        for plan in ("docs/plans/hub/plan-next.md", "docs/elsewhere/hub/plan.md"):
+            path = self.fx.main / plan
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(table)
+            self.addCleanup(path.unlink)
+            out = self.program_view(plan, code=2)
+            self.assertIn(f"is the hub of {self.PLAN}, and {plan} would take its place", out)
+            self.assertEqual(self.document(), before)
+
+    def test_a_hub_whose_plan_is_gone_or_unreadable_is_rebuilt(self) -> None:
+        table = ("# Solo {n}\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+                 "| 1 | Unnamed | s | none |\n")
+        first, second = self.fx.main / "docs/first/solo/plan.md", self.fx.main / "docs/second/solo/plan.md"
+        hub = self.fx.main.resolve() / ".orchestration/program/solo/program.json"
+        for path, n in ((first, 1), (second, 2)):
+            path.parent.mkdir(parents=True)
+            path.write_text(table.format(n=n))
+        self.addCleanup(second.unlink)
+        self.program_view(first.relative_to(self.fx.main))
+        first.unlink()  # renamed away: the hub it named no longer holds a program plan in the tree
+        self.program_view(second.relative_to(self.fx.main))
+        self.assertEqual(json.loads(hub.read_text())["program"]["plan"], "docs/second/solo/plan.md")
+        hub.write_text("{not json")
+        self.assertIn("; wrote ", self.program_view(second.relative_to(self.fx.main)))
+        self.assertEqual(json.loads(hub.read_text())["program"]["name"], "Solo 2")
+
+    def closed(self, folder: Path) -> None:
+        """Close the record or archive in `folder` with every finish line met, for this case only."""
+        saved = {name: (folder / name).read_text() if (folder / name).exists() else None
+                 for name in ("state.json", "journal.jsonl")}
+
+        def restore() -> None:
+            for name, text in saved.items():
+                if text is None:
+                    (folder / name).unlink(missing_ok=True)
+                else:
+                    (folder / name).write_text(text)
+        self.addCleanup(restore)
+        (folder / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": True}]}))
+        (folder / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": "2026-12-01T00:00:00Z"}))
+
+    def answer(self, ships: list[dict] | None, raw: str | None = None) -> None:
+        """What the forge answers from now on, for this case only; None fails the snapshot, and `raw` is answered as
+        it is."""
+        before = self.answer_file.read_text() if self.answer_file.exists() else None
+        self.addCleanup(lambda: self.answer_file.write_text(before) if before is not None
+                        else self.answer_file.unlink(missing_ok=True))
+        if raw is not None:
+            self.answer_file.write_text(raw)
+        elif ships is None:
+            self.answer_file.unlink(missing_ok=True)
+        else:
+            self.answer_file.write_text(json.dumps({"schemaVersion": "work-snapshot/1", "items": [],
+                                                         "ships": ships, "defaultBranch": "main"}))
+
+    def forge(self) -> Path:
+        return self.fx.main.resolve() / ".orchestration/program/hub/forge.json"
+
+    def test_each_line_reads_its_release_from_the_program_s_forge_snapshot(self) -> None:
+        self.closed(self.records["PH-7"])
+        self.closed(self.archives["PH-10"])
+        self.answer([ship("PH-2", "merged", "dev-alt-8"), ship("PH-7", "merged", "main"),
+                     ship("PH-10", "merged", "dev-alt-8"), ship("PH-10", "open", "main"),
+                     ship("PH-1", "merged", "main"), ship("PH-12", "merged", "main")])
+        asked = self.asked.read_text().count("\n") if self.asked.exists() else 0
+        out = self.program_view()
+        lines = {line["row"]: line for line in self.document()["lines"]}
+        self.assertEqual({n: (lines[n]["state"], lines[n]["release"], "Waiting" in lines[n]["flags"]) for n in
+                          (1, 2, 7, 9)}, {
+            # A live record wins whatever its ship pull requests say, which its release still reports.
+            1: ("Running", {"state": "On main", "branch": None, "waiting": False}, False),
+            2: ("In QA", {"state": "In QA", "branch": "dev-alt-8", "waiting": False}, False),
+            7: ("On main", {"state": "On main", "branch": None, "waiting": False}, False),
+            9: ("In QA", {"state": "In QA", "branch": "dev-alt-8", "waiting": True}, True)})
+        self.assertNotIn("warning: the program's forge snapshot", out)
+        # The binding's own snapshot, in program mode: no --state-dir, and the program's document to read.
+        argv = json.loads(self.asked.read_text().splitlines()[asked])
+        self.assertNotIn("--state-dir", argv)
+        self.assertEqual(argv[-2:], ["--program", str(self.fx.main.resolve() / ".orchestration/program/hub/program.json")])
+        self.assertEqual(argv[:4], ["--kind", "bitbucket", "--workspace", "w"])
+        self.assertEqual(json.loads(self.forge().read_text())["ships"][0]["key"], "PH-2")
+
+    def test_a_record_s_snapshot_command_becomes_the_program_s(self) -> None:
+        argv = ["python3", "-B", ".agent-skills/current/skills/delivery-views/scripts/snapshot.py", "--kind",
+                "bitbucket", "--workspace", "eshyft", "--binding", ".agents/orchestration.json", "--state-dir",
+                "{stateDirectory}", "--ship-key", "PH-1", "--ship-key=PH-2", "--state-dir=/x", "--program", "/old",
+                "--token-env", "T", "--timeout-seconds", "40"]
+        made = self.fx.call("program_forge_command", argv, "/p/program.json", "/gen", cwd=self.fx.main)
+        self.assertEqual(made, ["python3", "-B", "/gen/skills/delivery-views/scripts/snapshot.py", "--kind",
+                                "bitbucket", "--workspace", "eshyft", "--binding", ".agents/orchestration.json",
+                                "--token-env", "T", "--timeout-seconds", "40", "--program", "/p/program.json"])
+        # A snapshot command of the repository's own is run as it is.
+        own = self.fx.call("program_forge_command", ["sh", "tools/snapshot.sh", "--kind", "github"], "/p", "/gen",
+                           cwd=self.fx.main)
+        self.assertEqual(own, ["sh", "tools/snapshot.sh", "--kind", "github", "--program", "/p"])
+        bare = self.fx.call("program_forge_command", ["python3", "skills/delivery-views/scripts/snapshot.py"], "/p",
+                            "/gen", cwd=self.fx.main)
+        self.assertEqual(bare, ["python3", "/gen/skills/delivery-views/scripts/snapshot.py", "--program", "/p"])
+
+    def test_a_closed_member_with_only_an_open_ship_pull_request_is_closed_and_waiting(self) -> None:
+        self.closed(self.archives["PH-10"])
+        self.answer([ship("PH-10", "open", "dev-alt-8")])
+        self.program_view()
+        line = {line["row"]: line for line in self.document()["lines"]}[9]
+        self.assertEqual((line["state"], line["flags"], line["release"]),
+                         ("Closed", ["Waiting"], {"state": None, "branch": None, "waiting": True}))
+
+    def test_a_snapshot_that_fails_keeps_the_last_one_and_the_program_still_builds(self) -> None:
+        self.closed(self.archives["PH-10"])
+        self.answer([ship("PH-10", "merged", "dev-alt-8")])
+        self.program_view()
+        kept = self.forge().read_text()
+        self.answer(None)
+        out = self.program_view()
+        self.assertEqual(out.count("program-view: warning: the program's forge snapshot failed (1): snapshot: the "
+                                   "forge answered 503; kept the last forge.json\n"), 1, out)
+        self.assertEqual(self.forge().read_text(), kept)
+        lines = {line["row"]: line for line in self.document()["lines"]}
+        self.assertEqual(lines[9]["state"], "In QA")  # read from the kept snapshot
+        # An answer that is no JSON object is kept out the same way.
+        self.answer(None, raw="[]\n")
+        out = self.program_view()
+        self.assertEqual(out.count("program-view: warning: the program's forge snapshot answered with something "
+                                   "other than a JSON object; kept the last forge.json\n"), 1, out)
+        self.assertEqual(self.forge().read_text(), kept)
+
+    def test_the_hubs_cut_says_a_failed_snapshot_on_stderr_and_prints_only_its_cut(self) -> None:
+        """`program-cut` with the program's forge snapshot due and failing: it says so on stderr, which the hub's
+        watcher keeps in hosted-hub.log, and its stdout is the cut alone."""
+        views = self.fx.main / ".agents/delivery-views.json"
+        before = views.read_bytes() if views.exists() else None
+        self.addCleanup(lambda: views.write_bytes(before) if before is not None else views.unlink(missing_ok=True))
+        views.write_text(json.dumps(publisher_fixtures.CFG))
+        self.closed(self.archives["PH-10"])
+        self.answer([ship("PH-10", "merged", "dev-alt-8")])
+        self.program_view()
+        self.answer(None)
+        # The kept snapshot is older than the watcher's interval, so this pass takes another.
+        stale = time.time() - 600
+        os.utime(self.forge(), (stale, stale))
+        done = subprocess.run([sys.executable, "-B", str(self.fx.tool), "program-cut", "--plan", self.PLAN],
+                              cwd=self.fx.main, env=self.fx.env, text=True, capture_output=True, timeout=300)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("program-cut: the program's forge snapshot failed (1): snapshot: the forge answered 503; kept "
+                      "the last forge.json\n", done.stderr)
+        cut = json.loads(done.stdout)
+        self.assertEqual(cut["schemaVersion"], "hosted-program-snapshot/1")
+        self.assertEqual(done.stdout, json.dumps(cut, separators=(",", ":")) + "\n")
+
+    def test_the_first_build_reads_the_last_snapshot_so_the_program_never_loses_its_releases(self) -> None:
+        self.closed(self.archives["PH-10"])
+        self.answer([ship("PH-10", "merged", "dev-alt-8")])
+        self.program_view()
+        out = self.program_view()
+        # The document the snapshot read already carried PH-10's release, from the last forge.json, and nothing was
+        # rewritten on this second run.
+        seen = json.loads((self.fx.tmp / "forge-program-seen.json").read_text())
+        self.assertEqual({line["row"]: line["release"] for line in seen["lines"]}[9],
+                         {"state": "In QA", "branch": "dev-alt-8", "waiting": False})
+        self.assertIn("; unchanged ", out)
+
+    def test_a_forge_snapshot_that_is_neither_github_nor_bitbucket_is_not_run(self) -> None:
+        self.closed(self.archives["PH-10"])
+        self.answer([ship("PH-10", "merged", "dev-alt-8")])
+        binding = self.fx.main / ".agents/orchestration.json"
+        before = binding.read_text()
+        self.addCleanup(binding.write_text, before)
+        binding.write_text(json.dumps(program_binding("github")) + "\n")
+        asked = self.asked.read_text() if self.asked.exists() else ""
+        self.program_view()
+        self.assertEqual(json.loads(self.asked.read_text()[len(asked):].splitlines()[0])[:2], ["--kind", "github"])
+        self.assertEqual({line["row"]: line["state"] for line in self.document()["lines"]}[9], "In QA")
+        # A binding that names delivery-views' snapshot.py by the installed generation's path runs this generation's
+        # own: the real snapshot, which here has no token to read the forge with.
+        real = program_binding("github")
+        real["state"]["forgeSnapshot"]["argv"][2] = ".agent-skills/current/skills/delivery-views/scripts/snapshot.py"
+        real["state"]["forgeSnapshot"]["argv"][5:9] = ["--owner", "o", "--repo", "r"]
+        binding.write_text(json.dumps(real) + "\n")
+        out = self.program_view()
+        self.assertIn("program-view: warning: the program's forge snapshot failed (1): snapshot: ", out)
+        for kind in ("jira", None):
+            with self.subTest(kind=kind):
+                binding.write_text(json.dumps(program_binding(kind) if kind else {"state": {}}) + "\n")
+                self.forge().unlink(missing_ok=True)
+                asked = self.asked.read_text() if self.asked.exists() else ""
+                out = self.program_view()
+                said = ("the binding's forge snapshot is --kind jira, not github or bitbucket" if kind else
+                        "the binding declares no state.forgeSnapshot")
+                self.assertIn(f"program-view: warning: {said}, so no line reads a release state\n", out)
+                self.assertEqual(self.asked.read_text() if self.asked.exists() else "", asked)
+                self.assertFalse(self.forge().exists())
+                lines = {line["row"]: line for line in self.document()["lines"]}
+                self.assertEqual((lines[9]["state"], lines[9]["release"]), ("Closed", None))
+
+    def test_a_plan_with_no_epics_table_is_refused(self) -> None:
+        out = self.program_view("docs/plans/hub/PH-4-ready.md", code=2)
+        self.assertIn("has no Epics table, so it is no program plan", out)
+        out = self.program_view("docs/plans/hub/missing.md", code=2)
+        self.assertIn("no program plan at", out)
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)

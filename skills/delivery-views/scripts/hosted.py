@@ -39,6 +39,18 @@ import views_common as views
 
 PROTOCOL = 'hosted-delivery-api/1'
 RENDERER = 'delivery-line-map/3'
+# A program hub's cut: its own renderer, which a viewer without the program type refuses as unsupported.
+PROGRAM_RENDERER = 'program-hub/1'
+PROGRAM_KEY_PREFIX = 'program.'
+PROGRAM_DOCUMENT = 'program.json'
+PROGRAM_CAPTURE_SECONDS = 300
+# The program hub a member's record links up to, left beside the record by the hub's own publisher.
+PROGRAM_LINK = 'hosted-program.json'
+# What a link may carry beside the hub: the member's neighbours in the program's table, and every member.
+PROGRAM_STEPS = frozenset({'previous','next','members'})
+# A member's watcher publishes its program's hub when the hub's own watcher isn't running, at most this often.
+HUB_KICK_SECONDS = 60
+HUB_LOG = 'hosted-hub.log'
 IDENTITY = 'hosted-identity.json'
 STATUS = 'hosted-status.json'
 OWNER = 'hosted-owner.json'
@@ -216,16 +228,16 @@ class Transport:
         finally:connection.close()
 
 
-def receipt(value):
+def receipt(value,renderer=RENDERER):
     fields={'protocolVersion','rendererVersion','epoch','sequence','digest','sourceFingerprint','publishedAt','sourceConfirmedAt'}
     if (not isinstance(value,dict) or set(value)!=fields or value['protocolVersion']!=PROTOCOL
-        or value['rendererVersion']!=RENDERER or not integer(value['epoch'],1) or not integer(value['sequence'],1)
+        or value['rendererVersion']!=renderer or not integer(value['epoch'],1) or not integer(value['sequence'],1)
         or not all(isinstance(value[k],str) and HEX.fullmatch(value[k]) for k in ('digest','sourceFingerprint'))
         or not all(integer(value[k]) for k in ('publishedAt','sourceConfirmedAt'))):raise PublishError('receipt_invalid')
     return copy.deepcopy(value)
 
 
-def session(value):
+def session(value,renderer=RENDERER):
     fields={'protocolVersion','deliveryKey','ownerId','epoch','sequence','leaseUntil','receipt'}
     if (not isinstance(value,dict) or set(value)!=fields or value['protocolVersion']!=PROTOCOL
         or not isinstance(value['deliveryKey'],str) or not KEY.fullmatch(value['deliveryKey'])
@@ -233,7 +245,7 @@ def session(value):
         or not integer(value['epoch'],1) or not integer(value['sequence']) or not integer(value['leaseUntil'])):
         raise PublishError('session_invalid')
     if value['receipt'] is not None:
-        entry=receipt(value['receipt'])
+        entry=receipt(value['receipt'],renderer)
         if entry['epoch']>value['epoch'] or entry['epoch']==value['epoch'] and entry['sequence']>value['sequence']:
             raise PublishError('session_invalid')
         if value['sequence']>0 and (entry['epoch'],entry['sequence'])!=(value['epoch'],value['sequence']):raise PublishError('session_invalid')
@@ -241,11 +253,21 @@ def session(value):
     return value
 
 
+def kind_of(key):
+    """What a key publishes: a program's hub is published under `program.<folder>`, which no delivery key takes."""
+    return 'program' if isinstance(key,str) and key.startswith(PROGRAM_KEY_PREFIX) else 'delivery'
+
+
 class Publisher:
-    """One local owner. Caller holds LOCK for every mutation and network step."""
-    def __init__(self,state,config,key,api=None,*,secret_values=(),alive=lambda:True):
+    """One local owner. Caller holds LOCK for every mutation and network step. `kind` is what it publishes: a
+    delivery's line map, or a program's hub, which has its own renderer and its own snapshot contract."""
+    def __init__(self,state,config,key,api=None,*,secret_values=(),alive=lambda:True,kind=None):
         self.state,self.config,self.key,self.api,self.secrets=state,config,key,api,tuple(secret_values)
         self.alive=alive
+        kind=kind_of(key) if kind is None else kind
+        if kind not in ('delivery','program'):raise PublishError('kind_invalid')
+        self.renderer=PROGRAM_RENDERER if kind=='program' else RENDERER
+        self.validate=public.validate_program if kind=='program' else public.validate
         if not isinstance(key,str) or not KEY.fullmatch(key):raise PublishError('delivery_key_invalid')
         try:self.identity=read_json(state/IDENTITY,optional=True)
         except PublishError:raise PublishError('identity_corrupt') from None
@@ -269,7 +291,7 @@ class Publisher:
         if d['epoch'] is None and (d['sequence']!=0 or d['receipt'] is not None or d['pending'] is not None):raise PublishError('identity_corrupt')
         try:
             if d['receipt'] is not None:
-                r=receipt(d['receipt'])
+                r=receipt(d['receipt'],self.renderer)
                 if r['epoch']>d['epoch'] or r['epoch']==d['epoch'] and r['sequence']>d['sequence']:raise ValueError()
             if d['pending'] is not None:
                 p=d['pending']
@@ -277,7 +299,7 @@ class Publisher:
                 if any(not isinstance(p[k],str) or not HEX.fullmatch(p[k]) for k in ('digest','sourceFingerprint')):raise ValueError()
                 data=regular(self.pending_path(p['digest']),public.MAX_BYTES)
                 if data is None or hashlib.sha256(data).hexdigest()!=p['digest']:raise ValueError()
-                payload=json.loads(data);public.validate(payload,secret_values=self.secrets)
+                payload=json.loads(data);self.validate(payload,secret_values=self.secrets)
                 if payload['sourceFingerprint']!=p['sourceFingerprint']:raise ValueError()
             request=d['sessionRequest']
             if request is not None:
@@ -310,7 +332,7 @@ class Publisher:
                 self.reconcile()  # no implicit resume or acquisition at a known epoch
             raise
     def adopt(self,remote):
-        remote=session(remote);d=self.identity
+        remote=session(remote,self.renderer);d=self.identity
         if remote['ownerId']!=d['ownerId'] or remote['deliveryKey']!=self.key:raise PublishError('writer_fenced')
         request=d['sessionRequest']
         allowed=(remote['epoch']==d['epoch'] or request is not None and
@@ -319,7 +341,7 @@ class Publisher:
         if remote['epoch']==d['epoch'] and remote['sequence']<d['sequence']:raise PublishError('session_regressed')
         d['epoch'],d['sequence']=remote['epoch'],remote['sequence']
         if remote['receipt'] is not None:
-            new=receipt(remote['receipt']);old=d['receipt']
+            new=receipt(remote['receipt'],self.renderer);old=d['receipt']
             if old is not None and (new['epoch'],new['sequence'])<(old['epoch'],old['sequence']):raise PublishError('receipt_regressed')
             if old is not None and (new['epoch'],new['sequence'])==(old['epoch'],old['sequence']) and new!=old:raise PublishError('receipt_conflict')
             d['receipt']=new
@@ -349,19 +371,19 @@ class Publisher:
         # Reconciliation alone never confirms a source. Even a durable pending
         # body is re-collected before any snapshot/confirmation request.
         self.guard()
-        try:value=collect();public.validate(value,secret_values=self.secrets)
+        try:value=collect();self.validate(value,secret_values=self.secrets)
         except (public.ProjectionError,views.ConfigError,views.RunUnavailable,OSError,ValueError) as error:
             raise refused(error) from None
         self.guard()
         data=public.encode(value);digest=hashlib.sha256(data).hexdigest();d=self.identity
         previous=d['receipt']
-        headers={'X-Writer-Epoch':str(d['epoch']),'X-Renderer-Version':RENDERER}
+        headers={'X-Writer-Epoch':str(d['epoch']),'X-Renderer-Version':self.renderer}
         if previous and previous['epoch']==d['epoch'] and previous['digest']==digest:
             headers.update({'X-Snapshot-Sequence':str(previous['sequence']),'X-Snapshot-Digest':digest})
             answer=self.commit_request('POST','confirm',public.encode({'sourceFingerprint':value['sourceFingerprint']}),headers)
             if (not isinstance(answer,dict) or set(answer)!={'protocolVersion','sourceConfirmedAt','leaseUntil','receipt'}
                 or answer['protocolVersion']!=PROTOCOL or not integer(answer['sourceConfirmedAt']) or not integer(answer['leaseUntil'])
-                or receipt(answer['receipt'])!=previous):raise PublishError('confirmation_invalid')
+                or receipt(answer['receipt'],self.renderer)!=previous):raise PublishError('confirmation_invalid')
             return {'state':'current','sourceConfirmedAt':answer['sourceConfirmedAt'],'receipt':previous}
         p=d['pending']
         if not p or p['epoch']!=d['epoch'] or p['digest']!=digest or p['sequence']<=d['sequence']:
@@ -373,7 +395,7 @@ class Publisher:
             d['pending']=p;self.save()
         atomic(self.state/STATUS,{'spec':'hosted-delivery-status/1','state':'pending'})
         headers.update({'X-Snapshot-Sequence':str(p['sequence']),'X-Snapshot-Digest':digest})
-        accepted=receipt(self.commit_request('POST','snapshots',data,headers))
+        accepted=receipt(self.commit_request('POST','snapshots',data,headers),self.renderer)
         if not all(accepted[k]==p[k] for k in p):raise PublishError('receipt_mismatch')
         d['sequence']=accepted['sequence'];d['receipt']=accepted;d['pending']=None;self.save()
         with contextlib.suppress(FileNotFoundError):self.pending_path(digest).unlink()
@@ -531,10 +553,14 @@ def mirror_locked(source,destination):
             public.validate(json.loads(data));bodies[name]=data
         status_raw=regular(source/STATUS)
         owner_raw=regular(source/OWNER)
+        # The hub's link travels with the record, so a member closed after its hub was published captures its final
+        # cut, from the archive, with the link it carried while live. Its collect checks it as it checks any link.
+        link_raw=regular(source/PROGRAM_LINK)
         if owner_raw is not None and not owner_shape(json.loads(owner_raw)):raise PublishError('owner_identity_mismatch')
         if (regular(source/IDENTITY)!=identity_raw or terminal_record(source)!=terminal
-            or regular(source/STATUS)!=status_raw):continue
+            or regular(source/STATUS)!=status_raw or regular(source/PROGRAM_LINK)!=link_raw):continue
         for name,data in bodies.items():atomic(destination/name,data)
+        if link_raw is not None:atomic(destination/PROGRAM_LINK,link_raw)
         if identity_raw is not None:atomic(destination/IDENTITY,identity_raw)
         if status_raw is not None:atomic(destination/STATUS,status_raw)
         if owner_raw is not None:atomic(destination/OWNER,owner_raw)
@@ -622,7 +648,7 @@ def retry_delay(attempt,random_value=random.random):
 
 def selected_files(directory):
     """Only canonical files and referenced native review artifacts, including absent optional inputs."""
-    names=['state.json','journal.jsonl','plan.json',render.NEEDS_FILE]
+    names=['state.json','journal.jsonl','plan.json',render.NEEDS_FILE,PROGRAM_LINK]
     if any((directory/name).is_symlink() or not (directory/name).resolve().is_relative_to(directory)
            for name in [*names,'review-artifacts']):raise PublishError('source_path')
     # The files view's reads, and the forge's checks on the change request, which the local page leaves out when they
@@ -636,6 +662,33 @@ def selected_files(directory):
         if not HEX.fullmatch(digest):raise PublishError('source_invalid')
         names.append('review-artifacts/'+digest+'.json')
     return names
+
+
+def program_link(directory,config):
+    """The program hub this delivery links up to, as `view.program`, or None. Taken only from a link the hub's own
+    publisher left beside the record once the hub's cut was accepted, on this same viewer, for this same repository:
+    a viewer that took the hub takes the link, so no member cut carries one an older viewer would refuse."""
+    try:value=read_json(directory/PROGRAM_LINK,optional=True)
+    except PublishError:return None
+    required={'spec','origin','repositoryId','name','href','receipt'}
+    if (not isinstance(value,dict) or not required<=set(value)<=required|PROGRAM_STEPS
+        or value['spec']!='hosted-program-link/1' or value['origin']!=config['origin']
+        or value['repositoryId']!=config['repositoryId'] or not isinstance(value['name'],str)
+        or not 0<len(value['name'])<=200 or not isinstance(value['href'],str)
+        or not re.fullmatch(re.escape(config['origin'].rstrip('/'))+r'/p/[a-f0-9]{64}',value['href'])):return None
+    try:receipt(value['receipt'],PROGRAM_RENDERER)
+    except PublishError:return None
+    page=re.escape(config['origin'].rstrip('/'))+r'/d/[a-f0-9]{64}'
+    def member(step,*,listed=False):
+        fields={'name','href','current'} if listed else {'name','href'}
+        return (isinstance(step,dict) and set(step)==fields and isinstance(step['name'],str) and 0<len(step['name'])<=200
+                and (step['href'] is None or isinstance(step['href'],str) and re.fullmatch(page,step['href']) is not None)
+                and (not listed or type(step['current']) is bool))
+    if any(name in value and value[name] is not None and not member(value[name]) for name in ('previous','next')):return None
+    if 'members' in value and not (isinstance(value['members'],list) and len(value['members'])<=200
+                                   and all(member(step,listed=True) for step in value['members'])):return None
+    # Its neighbours and members, for the page's crumb and Go to, when the hub's publisher wrote them.
+    return {'name':value['name'],'href':value['href'],**{name:value[name] for name in sorted(PROGRAM_STEPS) if name in value}}
 
 
 def load_inputs(arguments):
@@ -699,7 +752,7 @@ def collect(inputs,arguments=None):
                     if summary is None:raise PublishError('source_invalid',transient=True)
                     runs[run_id]=summary
         # The same cut the local live view renders: its files view and the forge's checks on the change request, read here as there.
-        value=public.project(doc,runs,config,source_fingerprint='0'*64,
+        value=public.project(doc,runs,config,source_fingerprint='0'*64,program=program_link(directory,config['hosted']) if config['hosted'] else None,
               plan=render.read_plan_block(directory,doc),needs=render.read_needs_block(directory),
               files=render.read_lane_changes_block(directory),repository=root,forge=render.read_forge_block(directory,doc))
         # Close the complete collection interval, including optional inputs and
@@ -994,11 +1047,12 @@ def status(directory,config,key):
         or 'sourceConfirmedAt' in value and not integer(value['sourceConfirmedAt'])):raise PublishError('status_corrupt')
     if value['state'] in ('current','final-published') and not {'receipt','sourceConfirmedAt'}<=set(value):raise PublishError('status_corrupt')
     if value['state'] in ('failed','retrying') and 'code' not in value:raise PublishError('status_corrupt')
-    if 'receipt' in value:receipt(value['receipt'])
+    if 'receipt' in value:receipt(value['receipt'],PROGRAM_RENDERER if kind_of(key)=='program' else RENDERER)
     identity=read_json(directory/IDENTITY,optional=True)
     if identity is not None:
         Publisher(directory,config,key).check_identity()
-        value={**value,'url':config['origin']+'/d/'+identity['publicId']}
+        page='/p/' if kind_of(key)=='program' else '/d/'
+        value={**value,'url':config['origin']+page+identity['publicId']}
     return value
 
 
@@ -1019,6 +1073,99 @@ def monitor_liveness(alive,stop):
         done.set();thread.join(1);CANCELLED.clear()
 
 
+def program_members(directory):
+    """The files a hub's cut is drawn from: its program.json, and each record and archive line's state.json, journal
+    and Needs you list. Read only for the folders it names, so a change to any of them is seen without collecting."""
+    names=[directory/PROGRAM_DOCUMENT]
+    try:doc=json.loads(regular(directory/PROGRAM_DOCUMENT,16*1024*1024) or b'null')
+    except ValueError:doc=None
+    for line in (doc or {}).get('lines') or [] if isinstance(doc,dict) else []:
+        found=line.get('found') if isinstance(line,dict) else None
+        if isinstance(found,dict) and found.get('source') in ('record','archive') and isinstance(found.get('path'),str):
+            names.extend(Path(found['path'])/name for name in ('state.json','journal.jsonl',render.NEEDS_FILE))
+    return names
+
+
+def forge_credentials(arguments,inputs):
+    """The names a hub's watcher keeps for its program's forge snapshot: those the binding's `state.forgeSnapshot` argv
+    passes with `--token-env` and `--user-env`. A member's watcher that publishes its hub keeps them too, so the hub's
+    watcher its kick starts has them; any other watcher keeps none. No collect a member's watcher runs holds them."""
+    if not getattr(arguments,'program_plan',None) and not getattr(arguments,'hub_command',None):return set()
+    spec=((inputs.binding or {}).get('state') or {}).get('forgeSnapshot') if isinstance(inputs.binding,dict) else None
+    argv=spec.get('argv') if isinstance(spec,dict) else None
+    if not isinstance(argv,list):return set()
+    names=set()
+    for index,part in enumerate(argv):
+        if not isinstance(part,str):continue
+        for flag in ('--token-env','--user-env'):
+            if part==flag and index+1<len(argv) and isinstance(argv[index+1],str):names.add(argv[index+1])
+            elif part.startswith(flag+'='):names.add(part[len(flag)+1:])
+    return names
+
+
+def watcher_environment(arguments,inputs):
+    """A watcher's environment: without the configured scrubbed names, but with the publishing credential, and, for a
+    hub, the forge credentials its program's snapshot reads."""
+    kept={inputs.config['hosted']['tokenEnv']}|forge_credentials(arguments,inputs)
+    return {k:v for k,v in os.environ.items() if k not in inputs.config['scrubEnv'] or k in kept}
+
+
+def program_collect(arguments,inputs):
+    """A hub's cut, from this release's run-delivery `program-cut` on its program plan: the program as its members
+    are now. Run without the publishing credential, as every collect is, but with the forge credentials the program's
+    forge snapshot reads, so forge merges reach the hub."""
+    if CANCELLED.is_set():raise PublishError('source_missing')
+    script=generation(arguments)/'skills/run-delivery/scripts/run_delivery.py'
+    argv=[sys.executable,'-B',str(script),'program-cut','--plan',arguments.program_plan]
+    scrub=(set(inputs.config['scrubEnv'])-forge_credentials(arguments,inputs))|{inputs.config['hosted']['tokenEnv']}
+    # A pass may fetch (up to 120 s) and take the forge snapshot (its own timeout) before it projects.
+    # Its warnings go to the watcher's stderr, the hub's log.
+    try:answer=views.run_json(argv,timeout=PROGRAM_CAPTURE_SECONDS,scrub=list(scrub),cwd=inputs.root,limit=public.MAX_BYTES,process_registry=CHILDREN,cancelled=CANCELLED,stderr=None)
+    except views.RunUnavailable:raise PublishError('source_unavailable',transient=True) from None
+    return answer
+
+
+def program_links(arguments,inputs):
+    """After the viewer accepts a hub cut, this release's run-delivery `program-links` leaves the hub's link beside each
+    member record this publisher holds and republishes each such archived member once. It resumes archived members'
+    publishers, so it keeps the publishing credential. What it says goes to the hub's log; it never stops the hub."""
+    script=generation(arguments)/'skills/run-delivery/scripts/run_delivery.py'
+    argv=[sys.executable,'-B',str(script),'program-links','--plan',arguments.program_plan]
+    scrub=set(inputs.config['scrubEnv'])-{inputs.config['hosted']['tokenEnv']}
+    try:answer=views.run_json(argv,timeout=PROGRAM_CAPTURE_SECONDS,scrub=list(scrub),cwd=inputs.root,process_registry=CHILDREN,cancelled=CANCELLED)
+    except views.RunUnavailable as error:answer={'said':[f'hosted hub: members not linked: {error}']}
+    said=answer.get('said') if isinstance(answer,dict) else None
+    for line in said if isinstance(said,list) else []:print(line,file=sys.stderr,flush=True)
+
+
+def kick_hub(arguments,inputs,last):
+    """A member's watcher pass publishes its program's hub, as the workflow commands do: when the hub's own watcher
+    isn't running and the hub hasn't published its Complete cut, start the hub's publish in the background, at most
+    once a minute. A running hub watcher sees the member's record move by itself, so nothing is started then.
+    Returns when it last started one."""
+    folder=getattr(arguments,'hub_folder',None);root=getattr(arguments,'hub_root',None)
+    try:command=json.loads(getattr(arguments,'hub_command',None) or 'null')
+    except ValueError:command=None
+    if not folder or not root or not isinstance(command,list) or not all(isinstance(part,str) for part in command):return last
+    now=time.monotonic()
+    if last is not None and now-last<HUB_KICK_SECONDS:return last
+    hub=Path(folder)
+    try:
+        finished=read_json(hub/STATUS,optional=True)
+        if isinstance(finished,dict) and finished.get('state')=='final-published':return last
+        owner=read_json(hub/OWNER,optional=True)
+        if owner is not None and locked(hub/LOCK) and process_matches(owner):return last
+    except (PublishError,OSError):pass
+    environment=watcher_environment(arguments,inputs)
+    try:
+        hub.mkdir(parents=True,exist_ok=True)
+        with open(hub/HUB_LOG,'ab') as sink:
+            subprocess.Popen(command,cwd=root,env=environment,stdin=subprocess.DEVNULL,stdout=sink,stderr=subprocess.STDOUT,
+                             start_new_session=True)
+    except OSError:pass
+    return now
+
+
 def watch(arguments,inputs):
     directory=inputs.state_directory;config=inputs.config
     owned_directory=directory.stat()
@@ -1030,11 +1177,15 @@ def watch(arguments,inputs):
     halted=False;attempt=0;retry_at=0;resume=arguments.resume;terminal_done=False
     approved=Path(arguments.archive_root).resolve() if getattr(arguments,'archive_root',None) else directory
     schedule=Schedule(time.monotonic());previous=None;running=True
+    program=getattr(arguments,'program_plan',None) is not None
+    kicked=None
     def alive():
         try:
             current=directory.stat()
-            return ((current.st_dev,current.st_ino)==(owned_directory.st_dev,owned_directory.st_ino)
-                    and (directory/'state.json').is_file() and (directory/'journal.jsonl').is_file()
+            # A hub lives while its program.json does; a delivery while its record does.
+            held=((directory/PROGRAM_DOCUMENT).is_file() if program
+                  else (directory/'state.json').is_file() and (directory/'journal.jsonl').is_file())
+            return ((current.st_dev,current.st_ino)==(owned_directory.st_dev,owned_directory.st_ino) and held
                     and generation_path.exists() and generation_path.resolve()==resolved==expected and Path(__file__).is_file())
         except OSError:return False
     def within_window():
@@ -1055,7 +1206,8 @@ def watch(arguments,inputs):
         token=os.environ.get(config['hosted']['tokenEnv'],'')
         secret_values=[value for name in set(config['scrubEnv'])|{config['hosted']['tokenEnv']}
                        if (value:=os.environ.get(name))]
-        publisher=Publisher(directory,config['hosted'],arguments.key,secret_values=secret_values,alive=lambda:running and alive())
+        publisher=Publisher(directory,config['hosted'],arguments.key,secret_values=secret_values,alive=lambda:running and alive(),
+                            kind='program' if program else 'delivery')
         status(directory,config['hosted'],arguments.key)
         if not (directory/STATUS).exists():atomic(directory/STATUS,{'spec':'hosted-delivery-status/1','state':'pending'})
         atomic(directory/OWNER,{'pid':os.getpid(),'started':process_started(os.getpid()),'scriptDigest':script_digest,
@@ -1085,7 +1237,7 @@ def watch(arguments,inputs):
                         raise PublishError('configuration_changed')
                     publisher.secrets=tuple(value for name in set(fresh.config['scrubEnv'])|{config['hosted']['tokenEnv']}
                                             if (value:=os.environ.get(name)))
-                    intent=read_terminal(directory,approved)
+                    intent=None if program else read_terminal(directory,approved)
                     if intent is not None:
                         # A reopened live record supersedes its old terminal request.
                         if directory!=approved and finished_entry(record_document(directory))!=intent['entry']:
@@ -1097,13 +1249,24 @@ def watch(arguments,inputs):
                             if result['state'] in ('final-published','final-publication-pending'):
                                 terminal_done=True;break
                             continue
-                    inventory=selected_files(directory)
-                    signature=[(name,(directory/name).stat().st_mtime_ns,(directory/name).stat().st_size)
-                               if (directory/name).exists() else (name,None) for name in inventory]
+                    inventory=program_members(directory) if program else [directory/name for name in selected_files(directory)]
+                    signature=[(str(path),path.stat().st_mtime_ns,path.stat().st_size)
+                               if path.exists() else (str(path),None) for path in inventory]
                     if signature!=previous:schedule.changed(now);previous=signature
                     if not halted and now>=retry_at and schedule.due(now):
-                        result=publisher.step(lambda:child_collect(arguments,fresh),resume=resume)
+                        drawn=[]
+                        def cut():
+                            value=program_collect(arguments,fresh) if program else child_collect(arguments,fresh)
+                            drawn.append(value);return value
+                        result=publisher.step(cut,resume=resume)
                         resume=False;attempt=0;schedule.completed(time.monotonic())
+                        # The hub links its members up once the viewer holds its cut; a member's pass publishes its hub.
+                        if program:program_links(arguments,fresh)
+                        else:kicked=kick_hub(arguments,fresh,kicked)
+                        # A Complete hub's cut is its last: once the viewer holds it, the hub's watcher stops for good.
+                        if program and drawn and drawn[-1]['program']['state']=='Complete':
+                            if alive():atomic(directory/STATUS,{'spec':'hosted-delivery-status/1',**result,'state':'final-published'})
+                            terminal_done=True;break
                         if alive():atomic(directory/STATUS,{'spec':'hosted-delivery-status/1',**result})
                 except (PublishError,public.ProjectionError,views.ConfigError,render.review_state.StateError,OSError) as error:
                     code=error.code if isinstance(error,PublishError) else refused(error).code
@@ -1134,6 +1297,10 @@ def start(arguments,inputs):
         if intent and directory!=approved and finished_entry(record_document(directory))!=intent['entry']:
             (directory/TERMINAL).unlink();intent=None
         if intent and intent['state']=='published':return status(directory,inputs.config['hosted'],arguments.key)
+        # A hub that published its Complete cut stopped for good: that cut stands, and nothing starts it again.
+        finished=read_json(directory/STATUS,optional=True)
+        if kind_of(arguments.key)=='program' and isinstance(finished,dict) and finished.get('state')=='final-published':
+            return status(directory,inputs.config['hosted'],arguments.key)
         if intent and arguments.resume:
             at=int(time.time()*1000)
             intent.update(requestedAt=at,retryUntil=at+FINAL_RETRY_SECONDS*1000,
@@ -1155,9 +1322,14 @@ def start(arguments,inputs):
         if getattr(arguments,'generation_target',None):command.extend(['--generation-target',arguments.generation_target])
         if getattr(arguments,'archive_root',None):command.extend(['--archive-root',arguments.archive_root])
         if getattr(arguments,'record_root',None):command.extend(['--record-root',arguments.record_root])
-        environment={k:v for k,v in os.environ.items() if k not in inputs.config['scrubEnv'] or k==inputs.config['hosted']['tokenEnv']}
-        child=subprocess.Popen(command,cwd=inputs.root,env=environment,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL,start_new_session=True)
+        if getattr(arguments,'program_plan',None):command.extend(['--program-plan',arguments.program_plan])
+        for name in ('hub_folder','hub_root','hub_command'):
+            if getattr(arguments,name,None):command.extend(['--'+name.replace('_','-'),getattr(arguments,name)])
+        environment=watcher_environment(arguments,inputs)
+        # A hub's watcher says what its passes found (a forge snapshot that failed, members not linked) in the hub's log.
+        with (open(directory/HUB_LOG,'ab') if getattr(arguments,'program_plan',None) else contextlib.nullcontext(subprocess.DEVNULL)) as said:
+            child=subprocess.Popen(command,cwd=inputs.root,env=environment,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
+                                   stderr=said,start_new_session=True)
         deadline=time.monotonic()+3
         while time.monotonic()<deadline:
             if child.poll() is not None:raise PublishError('owner_start_failed')
@@ -1180,6 +1352,10 @@ def main(argv=None):
     parser.add_argument('--archive-root')
     parser.add_argument('--record-root')
     parser.add_argument('--resume',action='store_true')
+    parser.add_argument('--program-plan',help="a program hub's plan: the watcher publishes its program cut")
+    parser.add_argument('--hub-folder',help="a member's program hub folder: each pass publishes the hub when its watcher is down")
+    parser.add_argument('--hub-root',help='where the hub publishes from')
+    parser.add_argument('--hub-command',help='the command that publishes the hub, as a JSON list')
     arguments=parser.parse_args(argv)
     if arguments.operation=='siblings':
         # Reads only other deliveries' public cuts: no configuration, key or credential of this repository's.

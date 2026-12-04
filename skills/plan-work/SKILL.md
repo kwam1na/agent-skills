@@ -190,6 +190,56 @@ Lane 2, tier 1, after EX-2. Test-first. Files: `src/web/front.py`,
 Lane 2, tier 2, after EX-2 and EX-3. Test-first. Files: `src/api/visitor.py`.
 ```
 
+## Plan Format for a Program
+
+A program is one plan delivered as several epics, each its own delivery. The
+program plan is the only place a program is recorded: no delivery records its
+program, and run-delivery's `program-view` builds the program hub from the plan
+alone, with each member's record or archive.
+
+- A plan is a program plan when it has a `## Epics` section holding a table with
+  the columns `#`, `Epic`, `Scope` and `Depends on`, and optionally `Cut from`,
+  in any order and any case. Other columns are ignored.
+- `#` is a positive whole number, unique in the table. A table holds at most
+  100 rows.
+- `Epic` is a Markdown link whose text is the epic's tracker key and whose
+  target is its plan file, then a colon and the title, once the epic has a key.
+  While it has none, the cell is the title alone, and the row is a Proposed line
+  on the hub with no delivery behind it.
+- `Scope` is the epic's scope in a sentence or a short HTML list.
+- `Depends on` is row numbers, separated by commas, spaces or `and`, or `none`.
+  A row number the table doesn't have is refused.
+- `Cut from` names the branch the epic's integration branch was cut from,
+  written when the epic's base is chosen. Empty, or a table without the column,
+  means the default branch. Git only checks it. When a line's integration
+  branch shares no work with the branch its `Cut from` names, the hub warns and
+  still draws the line as written. When `Cut from` names no line's branch, the
+  line's own, or a cycle, the hub warns and draws the line from the default
+  branch.
+
+Membership:
+
+- A delivery is a member when the table names its key and its link names a plan
+  file in the program plan's own folder, not a subfolder or another folder. A
+  keyed row whose plan sits elsewhere is no member: the hub leaves it out and
+  says so in a warning.
+- A member with no record or archive is Proposed while its plan file is
+  missing, Planning while it has one, and Ready once its review record,
+  `<plan>.review.json`, says every lens aligned. Once it has a record or an
+  archive, its state comes from that.
+- A key that two program plans in one folder both name belongs to neither, and
+  a build of either plan is refused, naming both.
+- The program plan's folder name names its hub. Keep one program plan per
+  folder name: `program-view` refuses a plan that would take the hub of another
+  program plan the tree still holds.
+- The hub's name is the plan's front matter `title`, else its `# ` heading
+  without a trailing ` - Plan`, else its folder name.
+
+Each member's own plan keeps the delivery format above. Where the run-delivery
+tool is installed and the repository publishes a hosted view, `plan-view` on
+the program plan or on a member's plan also rebuilds and publishes the hub; run
+`program-view --plan <program plan>` to build it locally.
+
 ## Resolve Optional Operations
 
 Tracking is optional unless repository authority or the user makes it required.

@@ -30,6 +30,9 @@ CATALOGUE_MODULES = (
     "orchestration_state", "own_deliveries", "ownership_lock_race", "product_descriptors", "product_launcher", "product_release",
     "plan_sync",
     "planning_record",
+    "program_hub_docs",
+    "program_state",
+    "program_view",
     "collab_join",
     "collab_two_machines",
     "profile_inventory", "provenance", "provider_qualification", "qualification", "readme", "receipt", "region_claims", "region_grants", "registry",
@@ -779,6 +782,7 @@ class HostedServiceBoundaryTests(unittest.TestCase):
         required=['hosted/delivery-viewer/**','hosted/protocol/**','hosted/conformance/**','skills/delivery-views/assets/**',
                   'skills/delivery-views/scripts/render.py',
                   'skills/delivery-views/references/hosted-snapshot.schema.json',
+                  'skills/delivery-views/references/hosted-program-snapshot.schema.json',
                   'tests/fixtures/delivery-views/hosted/**','.nvmrc','.github/workflows/hosted-delivery-viewer.yml']
         for event in ('push','pull_request'):
             self.assertEqual(workflow['on'][event]['paths'],required)
@@ -871,6 +875,7 @@ class HostedServiceBoundaryTests(unittest.TestCase):
                         'skills/delivery-views/scripts/hosted.py','skills/delivery-views/scripts/views_common.py',
                         'skills/delivery-views/scripts/render.py',
                         'skills/delivery-views/references/hosted-snapshot.schema.json',
+                        'skills/delivery-views/references/hosted-program-snapshot.schema.json',
                         'tests/fixtures/delivery-views/hosted/valid-plan-review.json',
                         '.github/workflows/hosted-delivery-viewer.yml','docs/own-deliveries.md',
                         # The service bundle's builder is covered by tests.test_cut_release; by the delivery's decision it
