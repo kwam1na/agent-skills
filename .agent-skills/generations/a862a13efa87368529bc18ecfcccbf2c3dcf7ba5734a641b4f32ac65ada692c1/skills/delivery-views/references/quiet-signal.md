@@ -1,0 +1,103 @@
+# Quiet Signal
+
+Quiet Signal is the visual language every delivery view uses: the line map, the
+history, the runs page and the program hub. Each page's stylesheet starts from
+the line map's tokens in `line-map.css`, in the skill's assets. A page that follows these rules
+reads as part of the same product, in both themes.
+
+Three rules come before everything else:
+
+- Work floats on sheets over the ground.
+- A mark's shape is its state.
+- Success is ink. Colour is spent only on trouble.
+
+## Ground, ink and sheets
+
+The ground is `--paper`. Work that can be picked, opened or read as one thing
+sits on a sheet, `--lift` with `--shadow-sheet`. Anything not on a sheet, such
+as pieces waiting their turn under a stop, sits flat in a `--well`. Text is
+`--ink`, with `--soft` and `--faint` for what steps back. Rules are
+`--hair` and `--edge`.
+
+There are three faces. `--display` (Newsreader) is for names and headlines.
+`--text` (Geist) is for everything read. `--mono` (Geist Mono) is for
+identities: keys, branches, addresses and stop labels.
+
+Keyboard focus is one ring everywhere, 2px of `--ink`. A row the page moves
+focus to is tinted instead, since nothing was typed.
+
+## Colour
+
+- **Lanes.** `--l1` to `--l6` are the lane hues. A lane's thread, stops and
+  owner take its hue. On the program hub, a line takes its row's hue, so moving
+  one line never recolours another.
+- **Trouble.** `--held` is a stop, a failure or "Needs you", with
+  `--held-wash` behind a standing setback. `--wait` is waiting: a candidate
+  with a reviewer or a pipeline, or an open ship pull request. These two are
+  the only colours that mean something is wrong or waiting.
+- **Success.** Success is ink, and a done mark is filled ink. The one
+  exception is `--landed`, the green of a story landing, because landing is a
+  story's one good outcome. It is used only for landing and the way to it: the
+  stories track under Now, a moving story's dot, and the merge glyph and
+  landing chapter in what happened.
+- **Themes.** Light and dark redefine the same tokens, under
+  `prefers-color-scheme: dark` and under `data-theme`. A page uses only the
+  tokens, so both themes hold without their own rules.
+
+## Marks
+
+A mark's shape says its state, so a page can be read without its colours.
+
+On the line map, a stop is an 18px mark in its lane's hue:
+
+| Shape | State |
+| --- | --- |
+| Dotted ring | Not started |
+| Ring with a ripple pulsing out | Being built or reviewed |
+| Ring whose arc turns | Being checked |
+| Half filled | Ready |
+| Hollow diamond | Waiting on the lead |
+| Filled | Landed |
+| Triangle, in `--held` | Stopped |
+
+On Now, the status row draws its marks on one thread: done is filled ink, live
+is a ring with a halo, a stop is in the stop colour, and todo is a faint ring.
+The thread is solid where the work has passed and dashed ahead of it.
+
+On the program hub, each line ends in a mark drawn in ink:
+
+| Shape | Line state |
+| --- | --- |
+| Ring with a halo | Running |
+| Filled circle | Closed, or On main |
+| Square | Ended |
+| Diamond, at its QA station | In QA |
+| Ring | Ready |
+| Faint dashed ring | Planning |
+| Smaller faint dashed ring | Proposed |
+
+A Proposed, Planning or Ready line is drawn dashed, as is any line with no
+integration branch yet. A line's mark takes `--held` while it needs you and `--wait` while it is
+waiting. Nothing else on it is coloured.
+
+## Motion
+
+Motion marks only what is happening now. Everything rests under
+`prefers-reduced-motion: reduce`. A mark that moves then keeps a still frame
+that says the same thing: a ring with a faint halo, or the legend's frame of
+the pulse.
+
+There is one tempo, `--beat` (1.2s). Every loop keeps to it, counted from the
+page's own clock, so loops stay in step with each other and through every
+redraw:
+
+- What turns, such as a check running or a queue stage at work, turns once a
+  beat.
+- What ripples, breathes or flows takes whole beats. The pulse of work in
+  progress is two beats. A setback still standing breathes on the page's one
+  slow pulse.
+
+What moves once takes one of three lengths, `--quick` (.35s), `--move` (.7s)
+or `--slow` (1.1s), on the one curve, `--ease`. A stop that lands grows past
+its size and settles. A folded bar grows to take a landed story in. A chapter
+that comes into view fades its rows in one after another, and never slides.
