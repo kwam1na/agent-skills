@@ -7963,8 +7963,11 @@ def publish_hub(c, plan: str, doc: dict) -> list[str]:
 
 def hub_troubles(c) -> list[str]:
     """Each registered hub, not yet Complete, whose watcher last failed: its plan and the code, for doctor."""
+    root = getattr(c, "root", None)
+    if root is None:
+        return []
     try:
-        entries = sorted((registry_folder(c.root).parent / HUB_REGISTRY).glob("*.json"))
+        entries = sorted((registry_folder(root).parent / HUB_REGISTRY).glob("*.json"))
     except (Stop, OSError, subprocess.SubprocessError):
         return []
     said = []
