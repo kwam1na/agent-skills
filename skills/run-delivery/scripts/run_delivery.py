@@ -7937,7 +7937,9 @@ def publish_hub(c, plan: str, doc: dict) -> list[str]:
     folder = hub_folder(c, plan)
     key = hub_key(folder.name)
     adopted = hub_alive(c, folder)
-    answer = hosted_call(c, "start", folder, key, archive=False, program=plan)
+    # A watcher that stopped on a failure stays stopped while it runs: a retry starts it again, where start adopts it.
+    failed = (load_json_quietly(folder / "hosted-status.json") or {}).get("state") == "failed"
+    answer = hosted_call(c, "retry" if failed else "start", folder, key, archive=False, program=plan)
     registry = hub_registry_path(c, folder.name)
     # The registry names the checkout the watcher runs from: the one that started it, kept when a later call adopts it.
     before = load_json_quietly(registry) or {}
@@ -7951,8 +7953,30 @@ def publish_hub(c, plan: str, doc: dict) -> list[str]:
     url = answer.get("url")
     if not isinstance(url, str):
         return [f"hosted hub not published: {answer.get('code') or answer.get('state') or 'publisher_unavailable'}"]
-    return [f"hosted hub: {url}",
+    said = [f"hosted hub: {url}",
             "anyone with the hub's link can open the hosted page of every member it links to"]
+    if answer.get("state") in ("failed", "retrying"):
+        said.append(f"hosted hub: {answer['state']} ({answer.get('code') or 'unknown'}); the page shows its last "
+                    f"accepted cut until a pass publishes; {folder / HUB_LOG} says what its passes found")
+    return said
+
+
+def hub_troubles(c) -> list[str]:
+    """Each registered hub, not yet Complete, whose watcher last failed: its plan and the code, for doctor."""
+    try:
+        entries = sorted((registry_folder(c.root).parent / HUB_REGISTRY).glob("*.json"))
+    except (Stop, OSError, subprocess.SubprocessError):
+        return []
+    said = []
+    for path in entries:
+        entry = load_json_quietly(path) or {}
+        if entry.get("state") == "complete" or not isinstance(entry.get("folder"), str):
+            continue
+        status = load_json_quietly(Path(entry["folder"]) / "hosted-status.json") or {}
+        if status.get("state") == "failed":
+            said.append(f"the hub for {entry.get('plan')} stopped publishing ({status.get('code') or 'unknown'}); "
+                        f"run program-view --plan {entry.get('plan')} from {entry.get('root')} to start it again")
+    return said
 
 
 def program_plan_of(c, plan) -> str | None:
@@ -18622,6 +18646,8 @@ class Doctor:
             token=HOSTED_TOKENS.get((member['tokenEnv'],member['origin'],member['repositoryId']))
             said=hosted_line(self.c) or 'hosted: pending'
             if not token:return 'warn',said+'; '+member['tokenEnv']+' is unset; export it to start or retry publishing'
+            hubs=hub_troubles(self.c)
+            if hubs:return 'warn','; '.join([said,*hubs])
             return 'ok',said
         except (Stop,ValueError,OSError):return 'wrong','hosted configuration is invalid; correct .agents/delivery-views.json'
 

@@ -1273,6 +1273,28 @@ class HubTriggerTests(unittest.TestCase):
         with mock.patch.object(flow,'hosted_settings',return_value=None),mock.patch.object(flow,'hosted_call') as call:
             self.assertEqual(flow.publish_hub(self.c,'docs/plans/admin/plan.md',{}),[])
         call.assert_not_called()
+    def test_a_failed_hub_is_retried_said_by_program_view_and_named_by_doctor(self):
+        url='https://deliveries.example.com/p/'+'d'*64
+        folder=self.root/'.orchestration/program/admin';folder.mkdir(parents=True)
+        (folder/'hosted-status.json').write_text(json.dumps({'spec':'hosted-delivery-status/1','state':'failed','code':'resume_required'}))
+        patches=(mock.patch.object(flow,'registry_folder',return_value=self.root/'.git/agent-skills/deliveries'),
+                 mock.patch.object(flow,'hosted_settings',return_value=({},self.MEMBER)))
+        with patches[0],patches[1]:
+            # doctor names the stopped hub, by its plan and the checkout it publishes from
+            with mock.patch.object(flow,'hosted_call',return_value={'state':'current','url':url}):
+                flow.publish_hub(self.c,'docs/plans/admin/plan.md',{})
+            (folder/'hosted-status.json').write_text(json.dumps({'spec':'hosted-delivery-status/1','state':'failed','code':'resume_required'}))
+            self.assertEqual(flow.hub_troubles(self.c),[
+                'the hub for docs/plans/admin/plan.md stopped publishing (resume_required); run program-view --plan '
+                f'docs/plans/admin/plan.md from {self.root} to start it again'])
+            # program-view asks the stopped watcher to retry, where start would adopt it, and says what it answered
+            with mock.patch.object(flow,'hosted_call',return_value={'state':'failed','code':'lease_held','url':url}) as call:
+                said=flow.publish_hub(self.c,'docs/plans/admin/plan.md',{})
+            self.assertEqual(call.call_args.args[1],'retry')
+            self.assertIn('hosted hub: failed (lease_held)',said[-1])
+            # a publishing hub, or a Complete one, is no trouble
+            (folder/'hosted-status.json').write_text(json.dumps({'spec':'hosted-delivery-status/1','state':'pending'}))
+            self.assertEqual(flow.hub_troubles(self.c),[])
     def test_each_workflow_command_publishes_its_programs_hub(self):
         """plan-view, lead-init and lead-close each kick the hub with their plan; plan-view says so."""
         printed=[]
