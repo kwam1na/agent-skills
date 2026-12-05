@@ -128,6 +128,22 @@ class PublisherTests(unittest.TestCase):
         for resume in (False,True):
             with self.assertRaisesRegex(hosted.PublishError,'writer_fenced'):self.publisher.step(lambda:copy.deepcopy(VALID),resume=resume)
         self.assertEqual(before,len([c for c in self.api.calls if c[1]=='session']))
+    def test_a_hub_resumes_its_own_expired_lease_but_never_another_owners(self):
+        program=json.loads((ROOT/'tests/fixtures/delivery-views/hosted/program/valid-releasing.json').read_text())
+        (self.root/'program').mkdir();api=FakeAPI()
+        publisher=hosted.Publisher(self.root/'program',self.config['hosted'],'program.admin',api)
+        publisher.step(lambda:copy.deepcopy(program))
+        # The viewer was redeployed: the lease lapsed with nobody else holding it. The next pass resumes and publishes.
+        api.session_value['leaseUntil']=1
+        changed=copy.deepcopy(program);changed['sourceFingerprint']='c'*64
+        publisher.step(lambda:changed)
+        self.assertEqual((publisher.identity['epoch'],publisher.identity['receipt']['sourceFingerprint']),(2,'c'*64))
+        self.assertEqual([json.loads(c[2])['mode'] for c in api.calls if c[1]=='session'],['acquire','resume'])
+        # Another owner's session is never taken, expired or not.
+        api.session_value.update(ownerId='f'*64,leaseUntil=1)
+        before=len([c for c in api.calls if c[1]=='session'])
+        with self.assertRaisesRegex(hosted.PublishError,'writer_fenced'):publisher.step(lambda:copy.deepcopy(program))
+        self.assertEqual(before,len([c for c in api.calls if c[1]=='session']))
     def test_corrupt_mismatched_sidecars_and_secret_payloads_never_overwrite(self):
         self.publisher.step(lambda:copy.deepcopy(VALID));saved=(self.state/hosted.IDENTITY).read_bytes()
         with self.assertRaises(hosted.PublishError):hosted.Publisher(self.state,self.config['hosted'],'OTHER',self.api)

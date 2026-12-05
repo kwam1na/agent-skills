@@ -228,6 +228,8 @@ checkout, as `program-view` run by hand does. The watcher re-reads the program t
 repository's hub registry, `agent-skills/programs/` beside the delivery registry in the git common directory. Any
 run-delivery command run in the repository brings back a registered hub whose watcher died, unless its program is
 Complete. Once the viewer holds a Complete cut, that cut is the hub's last, and its watcher stops for good.
+The hub's watcher resumes its own lease when it lapsed, as a viewer redeploy leaves it. A watcher that stopped on a
+failure is retried by the next `program-view`, which says the failure and its code, and `doctor` names each such hub.
 `lead-retire` keeps a checkout a hub publishes from until its program is Complete.
 
 After each hub cut the viewer accepts, the watcher runs `program-links`, which leaves the hub's link beside each member
