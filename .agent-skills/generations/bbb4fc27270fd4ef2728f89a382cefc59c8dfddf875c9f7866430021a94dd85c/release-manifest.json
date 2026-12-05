@@ -1,5 +1,5 @@
 {
-  "contentSha256": "189d3f2c7d96e787317fc7b33fbb30b2723d57c991bd63266d0c16e6b43afd12",
+  "contentSha256": "a9737345409657c64dd77e17af19cad13b20e9a04839de5693ba75260be16e55",
   "entryPoint": "python -m agent_skills.validate --root .",
   "files": [
     {
@@ -285,7 +285,7 @@
     {
       "group": "linear",
       "path": "provenance.lock.json",
-      "sha256": "7204384589cdb0255a275d03bb625229a95a4b654b18f013779184db9c347dd0"
+      "sha256": "3fa33d709fee8c5cc4fa14feac307aa1a4105dc4bb2db55c3ab07a13558dab93"
     },
     {
       "group": "linear",
@@ -340,7 +340,7 @@
     {
       "group": "linear",
       "path": "runtime/runtime.json",
-      "sha256": "edb71a885ac953373b2bc11d018319f2cc5c5d04baddd5ba8553ea0d03eecc07"
+      "sha256": "7d55ee101d281f7b905d3470bff72724d0e43b85eae21dcdea9f7fddde54a66c"
     },
     {
       "group": "linear",
@@ -465,12 +465,12 @@
     {
       "group": "linear",
       "path": "skills/delivery-views/assets/program.css",
-      "sha256": "e4234ee10a27acf8cfa606198ad038ef572e545e3cefda4e446ef4b90ece7c0b"
+      "sha256": "a6f021127eb04f49a135781f26a62d315aae22df70fada5fbd2d92ecc7d0fdcf"
     },
     {
       "group": "linear",
       "path": "skills/delivery-views/assets/program.js",
-      "sha256": "02720927a3dca51c73c55110c10e61d70ea6f555d2519a76363314c82890f55e"
+      "sha256": "7504b4b4330f6f93082cd7c1a090223d94463c212afd95bdbfd82eb4f15b15ca"
     },
     {
       "group": "linear",
@@ -515,7 +515,7 @@
     {
       "group": "linear",
       "path": "skills/delivery-views/references/quiet-signal.md",
-      "sha256": "b37f12d2a074a6575c653bd7f82fd896aedeb399426195ec55468f6c9b84a292"
+      "sha256": "45d3bffa0a49103b137f6d7b23127b1c3714c015938dc6dbccc1a163ead7d091"
     },
     {
       "group": "linear",
@@ -690,7 +690,7 @@
     {
       "group": "linear",
       "path": "skills/plan-work/SKILL.md",
-      "sha256": "c186ed18c0fa0f2a35c5a765c1c48efb2570f0cf8b8ebc1955b7cb6817307fa3"
+      "sha256": "e0788d4fd285126fb1a4a3fac33d62330e81a70c61a5c89f51d5421d7a00d660"
     },
     {
       "group": "linear",
@@ -1081,10 +1081,10 @@
         "validation-inventory.json",
         "workflows/delivery-v1.json"
       ],
-      "sha256": "189d3f2c7d96e787317fc7b33fbb30b2723d57c991bd63266d0c16e6b43afd12"
+      "sha256": "a9737345409657c64dd77e17af19cad13b20e9a04839de5693ba75260be16e55"
     }
   },
   "profile": "linear",
-  "releaseId": "linear-v4.7.0-rc.1",
+  "releaseId": "linear-v4.8.0",
   "schemaVersion": "agent-skills-release/1"
 }
