@@ -226,11 +226,11 @@
     },
     {
       "path": "provenance.lock.json",
-      "sha256": "7204384589cdb0255a275d03bb625229a95a4b654b18f013779184db9c347dd0"
+      "sha256": "3fa33d709fee8c5cc4fa14feac307aa1a4105dc4bb2db55c3ab07a13558dab93"
     },
     {
       "path": "release-manifest.json",
-      "sha256": "a73ac064d23b71ece2e17d6161cae2bd58439a057ab24d9ad5cca1ec06da8aed"
+      "sha256": "0e13855c16d1563f19b9dad2a90c18dc6157abafbebc337a726aa40228a2bd29"
     },
     {
       "path": "runtime/LICENSE",
@@ -274,7 +274,7 @@
     },
     {
       "path": "runtime/runtime.json",
-      "sha256": "edb71a885ac953373b2bc11d018319f2cc5c5d04baddd5ba8553ea0d03eecc07"
+      "sha256": "7d55ee101d281f7b905d3470bff72724d0e43b85eae21dcdea9f7fddde54a66c"
     },
     {
       "path": "schemas/catalog.schema.json",
@@ -374,11 +374,11 @@
     },
     {
       "path": "skills/delivery-views/assets/program.css",
-      "sha256": "e4234ee10a27acf8cfa606198ad038ef572e545e3cefda4e446ef4b90ece7c0b"
+      "sha256": "a6f021127eb04f49a135781f26a62d315aae22df70fada5fbd2d92ecc7d0fdcf"
     },
     {
       "path": "skills/delivery-views/assets/program.js",
-      "sha256": "02720927a3dca51c73c55110c10e61d70ea6f555d2519a76363314c82890f55e"
+      "sha256": "7504b4b4330f6f93082cd7c1a090223d94463c212afd95bdbfd82eb4f15b15ca"
     },
     {
       "path": "skills/delivery-views/assets/run-summary.css",
@@ -414,7 +414,7 @@
     },
     {
       "path": "skills/delivery-views/references/quiet-signal.md",
-      "sha256": "b37f12d2a074a6575c653bd7f82fd896aedeb399426195ec55468f6c9b84a292"
+      "sha256": "45d3bffa0a49103b137f6d7b23127b1c3714c015938dc6dbccc1a163ead7d091"
     },
     {
       "path": "skills/delivery-views/scripts/hosted.py",
@@ -554,7 +554,7 @@
     },
     {
       "path": "skills/plan-work/SKILL.md",
-      "sha256": "c186ed18c0fa0f2a35c5a765c1c48efb2570f0cf8b8ebc1955b7cb6817307fa3"
+      "sha256": "e0788d4fd285126fb1a4a3fac33d62330e81a70c61a5c89f51d5421d7a00d660"
     },
     {
       "path": "skills/review-work/SKILL.md",
@@ -721,7 +721,7 @@
       "sha256": "49630e23374f0375cb7d019ea024bcd5ea0c284feb8dc124b393b60f6e8d9aa7"
     }
   ],
-  "generation": "68f746190108a788df60b5e48e784b342f59c2f2a03988f874c562421d0a5723",
+  "generation": "bbb4fc27270fd4ef2728f89a382cefc59c8dfddf875c9f7866430021a94dd85c",
   "ownership": "agent-skills-managed",
   "schemaVersion": "agent-skills-generation/1"
 }
