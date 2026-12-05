@@ -3,8 +3,9 @@
 
 start/status/retry/stop are the lifecycle seam; collect and watch are private
 bounded child operations. Local sidecars never hold credentials. Only the
-transport process receives the configured bearer. Expired sessions need explicit
-retry --resume; an owner fenced by another owner never reacquires automatically.
+transport process receives the configured bearer. An expired delivery session needs
+explicit retry --resume; a program hub's watcher resumes its own expired session. An
+owner fenced by another owner never reacquires automatically.
 """
 from __future__ import annotations
 import argparse
@@ -266,6 +267,7 @@ class Publisher:
         self.alive=alive
         kind=kind_of(key) if kind is None else kind
         if kind not in ('delivery','program'):raise PublishError('kind_invalid')
+        self.kind=kind
         self.renderer=PROGRAM_RENDERER if kind=='program' else RENDERER
         self.validate=public.validate_program if kind=='program' else public.validate
         if not isinstance(key,str) or not KEY.fullmatch(key):raise PublishError('delivery_key_invalid')
@@ -360,7 +362,10 @@ class Publisher:
             remote=self.request('POST','session',public.encode(request))
         remote=self.adopt(remote)
         if remote['leaseUntil']<=int(time.time()*1000):
-            if not resume:raise PublishError('resume_required')
+            # A hub's lease that lapsed while its own owner held it, as a viewer redeploy or outage leaves it, is
+            # resumed by its watcher: a hub has one publisher, and adopt() has already refused any other owner.
+            # A delivery's needs `retry --resume`, since a seat that passed delivery on must not take it back.
+            if not resume and self.kind!='program':raise PublishError('resume_required')
             request={'mode':'resume','deliveryKey':self.key,'ownerId':d['ownerId'],'epoch':d['epoch']}
             d['sessionRequest']=request;self.save()
             remote=self.adopt(self.request('POST','session',public.encode(request)))

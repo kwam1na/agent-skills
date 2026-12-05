@@ -55,6 +55,12 @@ Use `characterization-first` when existing or unclear behavior must be captured
 before it changes. Use `test-first` for a new behavior with a clear expected
 outcome. Use `sensor-only` only when no runtime behavior changes.
 
+When a plan follows a design input, such as a canvas, a mock or a style sheet,
+write the decisions it settles into the plan itself: its palette, where each
+colour is used, and its type (face, weight, size, line-height and spacing). A
+plan that defers to the canvas leaves the build to read a sentence of the plan
+instead, and the two can disagree.
+
 If scope or the finish line is unresolved, return a concise handoff naming the
 missing decision. Do not hide an assumption that would materially change the
 outcome. Plans contain decisions and evidence targets, not implementation code

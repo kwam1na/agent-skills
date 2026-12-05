@@ -1302,7 +1302,9 @@ or upload runs at a time; a full source check confirms unchanged content every
 and 30 seconds. Transient failures retry with jittered backoff from 2 to 60
 seconds. Permanent errors stop network retries until explicit `retry`; credential
 changes require `stop` then `start` so the uploader receives the new environment.
-An expired session requires explicit `retry --resume`. A fenced owner does not
+An expired delivery session requires explicit `retry --resume`. A program hub has
+one publisher, so its watcher resumes its own expired session, as a viewer
+redeploy or an outage longer than the lease leaves it. A fenced owner does not
 reacquire or take over another owner, even with that flag. Operator takeover is
 not offered by this command.
 
