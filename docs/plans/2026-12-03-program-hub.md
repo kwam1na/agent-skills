@@ -15,7 +15,8 @@ approved: 2026-12-03
 
 An operator running a program (one plan delivered as several epics, each its own delivery) has one page that shows
 every delivery under that plan and takes them to any of them. The page builds on the live view: each epic is a line
-on one network map, its shape says where it is, colour appears only on what is wrong, and a sentence at the top says
+on one network map in its own lane colour, a mark's shape says where it is, state colour appears only on what is wrong, and
+a sentence at the top says
 where the whole program stands. It runs locally and on the hosted viewer. Every delivery in a program links up to the
 hub and across to its neighbours.
 
@@ -281,6 +282,38 @@ Scenarios:
 - `run-delivery`: `program-view`, and which workflow commands publish the hub and republish archived members.
 - A short design note for the live view's Quiet Signal language (marks, colour, motion), which exists today only in
   CSS comments.
+
+## Direction A, as drawn (V26-4097)
+
+The canvas's lane design, written into the plan so the build reads it here rather than from the canvas:
+
+- **Lines:** each started line a 3px track in its row's lane hue (`--l1` to `--l6`; dark `#6ea6e6`, `#6cc28c`,
+  `#ec7398`, `#b48ee0`; light `#2f6fb3`, `#2f7d4f`, `#b8395f`, `#7f52ad`), its stories as ticks 3 wide and 12 tall
+  across it in that hue, rows 90 apart. A line cut from another leaves that line's end on a 90-long S-curve.
+- **Words:** above a line, its row and title in Geist 14px 500 in ink; under it, its key and progress in Geist Mono
+  11px in the faint colour, in the held colour while it needs you.
+- **Ends:** a closed line ends in a 6px ink dot and runs on as a 1.5px stroke in its hue into its QA station (solid
+  at .55 once merged, dotted at .7 while its ship pull request is open) or main. A running line's mark (a ring with a
+  halo, held while it needs you) sits between its landed stories and those to come, which sit on a hair track as
+  short edge ticks. A Proposed, Planning or Ready line is a 2px dashed edge track ending in a dashed ring; a started
+  line with no integration branch yet is dashed in its own hue.
+- **Stations:** QA an 11px ring with an ink core once merged into, named under it with a mono note; main a 10px edge
+  ring after a dashed edge trunk, named above, on the first station's row; a reached main's note stands beside it. QA
+  stands past the furthest started line, so a plan-side line may run on under it. Before anything has merged into QA,
+  a closed line waiting on its ship pull request runs dotted into a QA station not yet started, drawn as main is, on
+  the running line's row.
+- **Rhythm:** a line's stops spread evenly from 30 in (10 after a curve) to 18 short of its end, and a running line's
+  mark sits halfway between its last landed stop and its first still to come. A plan-side line's note follows its ring
+  on its row when it fits inside the map, and otherwise stands under the line. The map fills its holder from its viewBox, never narrower than the boards' 1080, so its stations are
+  always in view.
+- **Heading:** a mono 12px meta line in the faint colour; the program's name in Newsreader 300 at 76px, line-height
+  1.02, letter-spacing -0.02em; the rest of its title as a 17px tagline in the soft colour. While a line needs you, the
+  program's sentence follows in Newsreader 26px, its lead in the held colour; otherwise the sentence says where the
+  program is, in the strip.
+- **Strip and Lines:** three open columns: calm, a 44px Newsreader 300 count over a bar of one segment per line,
+  where it is, and what waits; while a line needs you, that on a held wash, the running line's stops, and what waits.
+  A Lines list in six columns: a lane dot, the row and title over its key, stories and lanes, when or what it depends
+  on, its state ("Closed · in QA", "Not planned"), and an open link.
 
 ## Out of scope
 

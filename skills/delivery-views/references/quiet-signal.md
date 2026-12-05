@@ -64,21 +64,43 @@ On Now, the status row draws its marks on one thread: done is filled ink, live
 is a ring with a halo, a stop is in the stop colour, and todo is a faint ring.
 The thread is solid where the work has passed and dashed ahead of it.
 
-On the program hub, each line ends in a mark drawn in ink:
+On the program hub, a started line ends in a mark drawn in ink, and a plan-side
+line in a 7px ring in `--edge`:
 
 | Shape | Line state |
 | --- | --- |
 | Ring with a halo | Running |
-| Filled circle | Closed, or On main |
+| Filled circle | Closed, In QA or On main |
 | Square | Ended |
-| Diamond, at its QA station | In QA |
 | Ring | Ready |
-| Faint dashed ring | Planning |
-| Smaller faint dashed ring | Proposed |
+| Dashed ring | Planning or Proposed |
 
-A Proposed, Planning or Ready line is drawn dashed, as is any line with no
-integration branch yet. A line's mark takes `--held` while it needs you and `--wait` while it is
-waiting. Nothing else on it is coloured.
+Each line that has started is drawn in its row's lane hue, `--l1` to `--l6`, and
+its stories are thick ticks across it in that hue, faint while not yet landed.
+A Proposed, Planning or Ready line is drawn dashed in `--edge`, never a lane hue;
+a started line with no integration branch yet is dashed in its own hue. A line's mark takes `--held` while
+it needs you and `--wait` while it is waiting, over its lane hue.
+
+Each line has its row and title above it, in the text face at 14px, and its key
+and progress under it, in `--mono` at 11px in `--faint`, or in `--held` while it
+needs you. A line cut from another leaves that line's end on an S-curve. A closed
+line runs on as a thin stroke in its hue into its QA station or into main: solid
+once merged, dotted while its ship pull request is open. A running line's mark
+sits between the stories that have landed and those to come, which sit on a
+`--hair` track after it as short ticks in `--edge`. A QA station is a ring with
+an ink core once work has merged into it, or a ring in `--edge` before; main is
+a ring in `--edge` on the first station's row. The map fills its holder from its
+viewBox, never narrower than the boards' 1080 units, so its stations stay in view.
+
+The hub's heading is the program's name in `--display` at weight 300, 76px on a
+wide page, line-height 1.02 and letter-spacing -0.02em. The plan title's rest,
+after its first `: `, sits under it as a 17px tagline in `--soft`, and a meta line
+above it, in `--mono` at 12px in `--faint`, names the plan and how many
+deliveries have closed. A title with no `: ` is the heading whole.
+
+A page served under a policy that refuses style attributes, as the hosted viewer
+is, gets a line's hue only through its style object (`style.setProperty`), never
+a `style` attribute.
 
 ## Motion
 

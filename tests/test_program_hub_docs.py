@@ -67,6 +67,8 @@ class ProgramHubDocsTests(unittest.TestCase):
             "hub warns and draws the line from the default branch.",
             "A key that two program plans in one folder both name belongs to neither, and a build of either plan is "
             "refused, naming both.",
+            "When a plan follows a design input, such as a canvas, a mock or a style sheet, write the decisions it "
+            "settles into the plan itself: its palette, where each colour is used, and its type",
         )
 
     def test_run_delivery_documents_program_view_and_its_decisions(self) -> None:
@@ -146,8 +148,20 @@ class ProgramHubDocsTests(unittest.TestCase):
             "spent only on trouble.",
             "These two are the only colours that mean something is wrong or waiting.",
             "| Ring with a halo | Running |",
-            "| Diamond, at its QA station | In QA |",
-            "A Proposed, Planning or Ready line is drawn dashed, as is any line with no integration branch yet.",
+            "| Filled circle | Closed, In QA or On main |",
+            "| Dashed ring | Planning or Proposed |",
+            "Each line that has started is drawn in its row's lane hue, `--l1` to `--l6`, and its stories are thick "
+            "ticks across it in that hue, faint while not yet landed.",
+            "A Proposed, Planning or Ready line is drawn dashed in `--edge`, never a lane hue; a started line with no "
+            "integration branch yet is dashed in its own hue.",
+            "The hub's heading is the program's name in `--display` at weight 300, 76px on a wide page, line-height "
+            "1.02 and letter-spacing -0.02em.",
+            "gets a line's hue only through its style object (`style.setProperty`), never a `style` attribute.",
+            "A closed line runs on as a thin stroke in its hue into its QA station or into main: solid once merged, "
+            "dotted while its ship pull request is open.",
+            "The map fills its holder from its viewBox, never narrower than the boards' 1080 units, so its stations stay "
+            "in view.",
+            "A running line's mark sits between the stories that have landed and those to come",
             f"There is one tempo, `--beat` ({beat}).",
             "Motion marks only what is happening now. Everything rests under `prefers-reduced-motion: reduce`.",
         )

@@ -1,0 +1,185 @@
+import { test, expect, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { credentials, startServer } from "../launcher.mjs";
+// The local hub's page, as `render.py program` draws it from the page tests' own program documents.
+import { BOARDS, line, program, renderProgram } from "../../../../tests/delivery_views_page/program-fixtures.mjs";
+
+// Direction A on the program hub, in a real browser: each started line in its own lane colour, stops as ticks in that
+// colour, state colour only on Needs you and Waiting, plan-side lines dashed in the edge colour, and the heading set as
+// the program's name over a tagline. The hosted page runs under the viewer's own CSP, which refuses style attributes,
+// so a colour set any other way than through the style object is caught here and nowhere else.
+
+const [{ repository, token }] = credentials;
+const LANES = {
+  dark: ["rgb(110, 166, 230)", "rgb(108, 194, 140)", "rgb(236, 115, 152)", "rgb(180, 142, 224)"],
+  light: ["rgb(47, 111, 179)", "rgb(47, 125, 79)", "rgb(184, 57, 95)", "rgb(127, 82, 173)"],
+} as const;
+const EDGE = { dark: "rgb(93, 101, 105)", light: "rgb(135, 143, 147)" } as const;
+
+let runtime: Awaited<ReturnType<typeof startServer>> | undefined, origin: string;
+test.beforeAll(async () => {
+  runtime = await startServer();
+  origin = runtime.origin;
+});
+test.afterAll(async () => {
+  await runtime?.dispose();
+});
+
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+const cut = () => JSON.parse(readFileSync(new URL("../../../../tests/fixtures/delivery-views/hosted/program/valid-releasing.json",
+  import.meta.url), "utf8"));
+async function publishProgram(value: unknown): Promise<string> {
+  const id = randomBytes(32).toString("hex");
+  const route = (action: string) => `${origin}/api/v1/repos/${repository}/deliveries/${id}/${action}`;
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const opened = await fetch(route("session"), { method: "POST", headers,
+    body: JSON.stringify({ mode: "acquire", deliveryKey: "program.admin", ownerId: randomBytes(32).toString("hex") }) });
+  expect(opened.status).toBe(200);
+  const body = JSON.stringify(value);
+  const sent = await fetch(route("snapshots"), { method: "POST", body, headers: { ...headers, "X-Writer-Epoch": "1",
+    "X-Snapshot-Sequence": "1", "X-Snapshot-Digest": hash(body), "X-Renderer-Version": "program-hub/1" } });
+  expect(sent.status).toBe(200);
+  return `${origin}/p/${id}`;
+}
+/** The local hub's page served at a local address, as the live server answers /program/<folder>. */
+async function openLocal(page: Page, html: string) {
+  const address = "http://hub.localhost/program/program";
+  await page.route(address, (request) => request.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: html }));
+  await page.goto(address);
+}
+async function drawn(page: Page) {
+  await expect(page.locator(".map-line").first()).toBeVisible();
+  return page.evaluate(() => {
+    const css = (node: Element | null, name: string) => (node ? getComputedStyle(node).getPropertyValue(name).trim() : null);
+    return [...document.querySelectorAll(".map-line")].map((group) => ({
+      row: Number(group.getAttribute("data-row")),
+      track: css(group.querySelector(".map-track"), "stroke"),
+      ticks: [...group.querySelectorAll(".map-stop")].map((tick) => css(tick, "stroke")),
+      mark: css(group.querySelector(".map-mark .fill, .map-mark .ring"), group.querySelector(".map-mark .fill") ? "fill" : "stroke"),
+      held: group.querySelector(".map-mark")?.classList.contains("held") ?? false,
+      wait: group.querySelector(".map-mark")?.classList.contains("wait") ?? false,
+    }));
+  });
+}
+/** A full-page screenshot, kept with the run's results as evidence of what the test read. */
+async function shot(page: Page, info: import("@playwright/test").TestInfo, name: string) {
+  const path = info.outputPath(`${name}.png`);
+  await page.screenshot({ path, fullPage: true });
+  await info.attach(name, { path, contentType: "image/png" });
+}
+/** Every station's box lies inside the map's holder: the network converges somewhere the reader can see. */
+async function stationsInView(page: Page) {
+  return page.evaluate(() => {
+    const holder = document.querySelector(".program-map-holder")!.getBoundingClientRect();
+    return [...document.querySelectorAll(".map-station")].map((station) => {
+      const box = station.getBoundingClientRect();
+      return box.left >= holder.left - 0.5 && box.right <= holder.right + 0.5;
+    });
+  });
+}
+async function heading(page: Page) {
+  return page.evaluate(() => {
+    const style = (selector: string) => {
+      const node = document.querySelector(selector);
+      if (!node) return null;
+      const s = getComputedStyle(node);
+      return { text: node.textContent, family: s.fontFamily, weight: s.fontWeight, size: s.fontSize, lineHeight: s.lineHeight,
+        spacing: s.letterSpacing, colour: s.color };
+    };
+    const root = getComputedStyle(document.documentElement);
+    return { name: style("h1.program-name"), tagline: style("p.program-tagline"), meta: style("p.program-meta"),
+      soft: root.getPropertyValue("--soft").trim(), faint: root.getPropertyValue("--faint").trim() };
+  });
+}
+
+for (const theme of ["dark", "light"] as const) {
+  test(`the hosted hub draws each started line in its lane colour under the viewer's CSP (${theme})`, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: theme });
+    const value = cut();
+    value.program.name = "Admin data layer: one way to load, cache and show server data";
+    await page.goto(await publishProgram(value));
+    const lines = await drawn(page);
+    // Three lines in QA, each its row's lane colour on the track and on every tick; the Ready line in the edge colour.
+    expect(lines.map((line) => line.track)).toEqual([LANES[theme][0], LANES[theme][1], LANES[theme][2], EDGE[theme]]);
+    for (const line of lines.slice(0, 3)) {
+      expect(line.ticks.length).toBeGreaterThan(0);
+      for (const tick of line.ticks) expect(tick).toBe(line.track);
+    }
+    const head = await heading(page);
+    expect([head.name?.text, head.tagline?.text]).toEqual(["Admin data layer", "One way to load, cache and show server data"]);
+    expect(head.name?.family).toContain("Newsreader");
+    expect(head.name?.weight).toBe("300");
+    if (info.project.name === "desktop") {
+      expect([head.name?.size, head.name?.lineHeight]).toEqual(["76px", `${(76 * 1.02).toFixed(2).replace(/0$/, "")}px`]);
+      expect(head.name?.spacing).toBe("-1.52px");
+    }
+    expect([head.tagline?.size, head.tagline?.colour]).toEqual(["17px", await page.evaluate((v) => {
+      const probe = document.createElement("span"); probe.style.color = v; (document.body as unknown as { appendChild(node: unknown): void }).appendChild(probe);
+      const got = getComputedStyle(probe).color; probe.remove(); return got; }, head.soft)]);
+    expect(head.meta?.family).toContain("Geist Mono");
+    expect(head.meta?.size).toBe("12px");
+    if (info.project.name === "desktop") expect(await stationsInView(page)).toEqual([true, true]);
+    await shot(page, info, `hosted-hub-${theme}`);
+  });
+
+  test(`the local hub draws lane colours, and Needs you and Waiting keep their state colours (${theme})`, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await openLocal(page, String(renderProgram(BOARDS.releasing())));
+    const lines = await drawn(page);
+    expect(lines.map((line) => line.track)).toEqual([LANES[theme][0], LANES[theme][1], LANES[theme][2], EDGE[theme]]);
+    for (const line of lines.slice(0, 3)) for (const tick of line.ticks) expect(tick).toBe(line.track);
+    const head = await heading(page);
+    expect([head.name?.text, head.name?.weight, head.tagline]).toEqual(["Admin data layer", "300", null]);
+    if (info.project.name === "desktop") expect(await stationsInView(page)).toEqual([true, true]);
+    // A merged line's run into its station is solid.
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('.map-line[data-row="1"] .map-run')!).strokeDasharray)).toBe("none");
+    await shot(page, info, `local-hub-releasing-${theme}`);
+
+    // Line 1 Closed and Waiting, line 2 Running and Needs you: each mark in its state colour, never its lane colour,
+    // while each track keeps its lane colour.
+    await openLocal(page, String(renderProgram(BOARDS.needsYou())));
+    const asking = await drawn(page);
+    const states = await page.evaluate(() => {
+      const root = getComputedStyle(document.documentElement);
+      const probe = (v: string) => { const s = document.createElement("span"); s.style.color = v; (document.body as unknown as { appendChild(node: unknown): void }).appendChild(s);
+        const got = getComputedStyle(s).color; s.remove(); return got; };
+      const css = (selector: string, name: string) => getComputedStyle(document.querySelector(selector)!).getPropertyValue(name).trim();
+      return { held: probe(root.getPropertyValue("--held").trim()), wait: probe(root.getPropertyValue("--wait").trim()),
+        wash: probe(root.getPropertyValue("--held-wash").trim()), edge: probe(root.getPropertyValue("--edge").trim()),
+        lead: css(".program-headline-ask", "color"), note: css('.map-line[data-row="2"] .map-note', "fill"),
+        todo: css('.map-line[data-row="2"] .map-stop.todo', "stroke"), panel: css('.strip-part[data-part="needs"]', "background-color"),
+        dash: css('.map-line[data-row="1"] .map-run', "stroke-dasharray") };
+    });
+    expect([asking[0].wait, asking[0].mark]).toEqual([true, states.wait]);
+    expect([asking[1].held, asking[1].mark]).toEqual([true, states.held]);
+    expect([asking[0].track, asking[1].track]).toEqual([LANES[theme][0], LANES[theme][1]]);
+    expect([asking[2].track, asking[3].track]).toEqual([EDGE[theme], EDGE[theme]]);
+    // The headline's lead, the held line's note and the strip's Needs you panel in the held colours; the stories still
+    // to come in the edge colour; a run waiting on its ship pull request dotted.
+    expect([states.lead, states.note, states.panel]).toEqual([states.held, states.held, states.wash]);
+    expect(states.todo).toBe(states.edge);
+    expect(states.dash).not.toBe("none");
+    // The QA station nothing has merged into yet is a ring in the edge colour; the Lines list has the board's six columns.
+    const plain = await page.evaluate(() => ({ ring: getComputedStyle(document.querySelector(".map-station.qa.idle .plate")!).stroke,
+      columns: getComputedStyle(document.querySelector(".program-line")!).gridTemplateColumns.split(" ").length }));
+    expect(plain.ring).toBe(states.edge);
+    if (info.project.name === "desktop") expect(plain.columns).toBe(6);
+
+    // A started line with no integration branch yet is dashed in its own lane colour, never the edge colour.
+    await openLocal(page, String(renderProgram(program([line(1, "Running", { stops: [1, 3], dashed: true })],
+      { state: "Underway", headline: "Line 1 is running: 1 of 3 stops." }))));
+    const dashed = await drawn(page);
+    expect(dashed[0].track).toBe(LANES[theme][0]);
+
+    // On the Complete board main's reached note stands beside its ring, clear of the runs converging into it.
+    await openLocal(page, String(renderProgram(BOARDS.complete())));
+    const beside = await page.evaluate(() => {
+      const ring = document.querySelector(".map-station.main .plate")!.getBoundingClientRect();
+      const note = document.querySelector(".map-station.main .map-station-note")!.getBoundingClientRect();
+      return note.left >= ring.right;
+    });
+    if (info.project.name === "desktop") expect(beside).toBe(true);
+    await shot(page, info, `local-hub-needs-you-${theme}`);
+  });
+}

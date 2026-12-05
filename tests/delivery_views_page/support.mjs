@@ -7,29 +7,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { JSDOM, VirtualConsole } from "jsdom";
 
-export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-export const RENDER = path.join(ROOT, "skills", "delivery-views", "scripts", "render.py");
+import { ROOT, RENDER, runSync } from "./render-tools.mjs";
+export { ROOT, RENDER, runSync };
 export const CORPUS = path.join(ROOT, "tests", "fixtures", "delivery-views", "line-map");
 const PYTHON = process.env.PYTHON || "python3";
-
-/**
- * spawnSync, with any `input` given to the child as a file it reads for stdin rather than through a pipe: on macOS a
- * pipe that `input` writes into can leave the child waiting on stdin for an end that never comes, and the page lane
- * then runs out its whole limit. A child that still runs past `timeout` is stopped, so the row fails and says so.
- */
-export function runSync(command, args, { input, timeout = 120000, ...options } = {}) {
-  if (input === undefined) return spawnSync(command, args, { timeout, ...options });
-  const folder = mkdtempSync(path.join(tmpdir(), "page-input-"));
-  const file = path.join(folder, "stdin");
-  writeFileSync(file, input);
-  const fd = openSync(file, "r");
-  try {
-    return spawnSync(command, args, { timeout, ...options, stdio: [fd, "pipe", "pipe"] });
-  } finally {
-    closeSync(fd);
-    rmSync(folder, { recursive: true, force: true });
-  }
-}
 
 export function readJson(file) {
   return JSON.parse(readFileSync(file, "utf8"));
