@@ -7,6 +7,7 @@ import { createViewStore, type PublicProjection } from "../src/view-store";
 import { cases } from "./fixtures.generated";
 import { digest, RENDERER, PROGRAM_RENDERER, projection } from "../src/protocol";
 import { cutBlock } from "../src/core/service";
+import { pendingBar } from "../src/pending";
 import { awkwardSnapshot } from "../../conformance/page.mjs";
 import programFixture from "../../../tests/fixtures/delivery-views/hosted/program/valid-releasing.json";
 const publicId = "a".repeat(64);
@@ -1560,7 +1561,7 @@ describe("the hosting status in the hero's live line", () => {
     const served = { now: Error("offline") as Served };
     const { dom, store, document } = await hostedPage(served, false);
     try {
-      // While loading, the page's own loading words say it; the region only announces.
+      // While loading, the page shows its skeleton and pending bar, never words: the region only announces them.
       expect(status(document).textContent).toBe("Loading hosted progress…");
       expect(status(document).classList.contains("hosted-announce")).toBe(true);
       expect(store).toBeUndefined();
@@ -1854,4 +1855,160 @@ describe("booting from the cut the page was served with", () => {
       }
     },
   );
+});
+
+describe("the pending state: a skeleton and a delayed bar, never loading words", () => {
+  type Built = { viewer: string; programViewer: string; shell: string; programShell: string; paths: Record<string, string> };
+  const built = () =>
+    JSON.parse(readFileSync(new URL("./assets.generated.json", import.meta.url), "utf8")) as Built;
+  /** A shell as served, its scripts not run, so the test runs the viewer itself. */
+  function shellPage(html: string, path: string, fetcher: (url: string) => Promise<Response>) {
+    const dom = new JSDOM(html, { url: `https://service.test${path}`, runScripts: "outside-only", pretendToBeVisual: true });
+    Object.assign(dom.window, { matchMedia: () => ({ matches: true }), scrollTo: () => {}, TextEncoder, TextDecoder, Response,
+      AbortController, structuredClone, fetch: fetcher, setInterval: () => 0, clearInterval: () => {} });
+    Object.defineProperty(dom.window, "crypto", { value: globalThis.crypto });
+    return dom;
+  }
+  /** The words a sighted reader can see on the page: everything but the status node while it only announces. */
+  function seenWords(document: Document) {
+    const copy = document.body.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll(".hosted-announce, noscript, script").forEach((node) => node.remove());
+    return copy.textContent!.replace(/\s+/g, " ").trim();
+  }
+  it.each([
+    ["delivery", "shell", "Loading hosted progress…", "delivery-skeleton"],
+    ["hub", "programShell", "Loading the hosted hub…", "hub-skeleton"],
+  ] as const)("serves the %s shell with its skeleton and pending bar, its words only for assistive technology", (_kind, name, words, skeleton) => {
+    const html = built()[name];
+    expect(html).not.toContain("hosted-loading");
+    const { document } = new JSDOM(html).window;
+    const app = document.getElementById("app")!;
+    expect(app.querySelector(`.hosted-skeleton.${skeleton}[aria-hidden="true"]`)).not.toBeNull();
+    expect(app.querySelectorAll(".bone").length).toBeGreaterThan(4);
+    expect(app.textContent).toBe("");
+    expect(document.querySelector('.hosted-pending[aria-hidden="true"]')).not.toBeNull();
+    const status = document.getElementById("hosting-status")!;
+    expect([status.textContent, status.classList.contains("hosted-announce")]).toEqual([words, true]);
+    expect(seenWords(document)).not.toMatch(/Loading/);
+  });
+  it.each([
+    ["delivery", "shell", "viewer"],
+    ["hub", "programShell", "programViewer"],
+  ] as const)("render-blocks the %s viewer, so a cold first move onto the page keeps its view transition", (_kind, name, viewer) => {
+    // Chromium refuses a cross-document view transition to a page whose viewer arrives after its first render; the
+    // skeleton then shows once the small, immutable viewer has run, not before.
+    const tag = new JSDOM(built()[name]).window.document.querySelector("script[data-renderer]")!;
+    expect(tag.getAttribute("blocking")).toBe("render");
+    expect(tag.hasAttribute("defer")).toBe(true);
+    expect(tag.getAttribute("src")).toBe(built().paths[viewer === "viewer" ? "viewerPath" : "programViewerPath"]);
+  });
+  it("ends the bar at once when it never showed, and keeps it 400ms once shown", () => {
+    vi.useFakeTimers();
+    try {
+      const { document, Event } = new JSDOM('<div class="hosted-pending"></div><div class="hosted-pending"></div>').window;
+      const [early, late] = [...document.querySelectorAll<HTMLElement>(".hosted-pending")];
+      let clock = 1000;
+      const endEarly = pendingBar(early, () => clock);
+      endEarly();
+      expect(early.isConnected).toBe(false);
+      const endLate = pendingBar(late, () => clock);
+      // The sweep's start is not the bar showing; only its own show animation is. Taken for it, the bar would leave
+      // 100ms early.
+      late.dispatchEvent(Object.assign(new Event("animationstart"), { animationName: "hosted-pending-sweep" }));
+      clock += 100;
+      late.dispatchEvent(Object.assign(new Event("animationstart"), { animationName: "hosted-pending-show" }));
+      clock += 150;
+      endLate();
+      // Ended once: a later call schedules nothing sooner.
+      clock += 1000;
+      endLate();
+      vi.advanceTimersByTime(1);
+      expect(late.isConnected).toBe(true);
+      vi.advanceTimersByTime(248);
+      expect(late.isConnected).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(late.isConnected).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("ends the delivery's bar when its renderer has drawn, or when its assets fail", async () => {
+    const body = fixture();
+    const text = JSON.stringify(body);
+    const meta = { ...(await revision(1, body)).meta };
+    for (const outcome of ["load", "error"]) {
+      const dom = shellPage(built().shell, `/d/${publicId}`, async (url) =>
+        new Response(url.endsWith("/current") ? JSON.stringify(meta) : text, { headers: { "Content-Type": "application/json" } }));
+      try {
+        const document = dom.window.document;
+        dom.window.eval(built().viewer);
+        const renderer = await vi.waitFor(() => {
+          const node = document.querySelector<HTMLScriptElement>(`script[src="${built().paths.rendererPath}"]`);
+          expect(node).not.toBeNull();
+          return node!;
+        });
+        expect(document.querySelector(".hosted-pending")).not.toBeNull();
+        renderer.dispatchEvent(new dom.window.Event(outcome));
+        expect(document.querySelector(".hosted-pending")).toBeNull();
+        if (outcome === "error") {
+          expect(document.getElementById("app")!.textContent).toBe("Viewer assets unavailable. Reload this page to retry.");
+          expect(document.getElementById("hosting-status")!.textContent).toBe("Viewer assets unavailable · reload to retry");
+        }
+      } finally {
+        dom.window.close();
+      }
+    }
+  });
+  it.each([
+    ["delivery", "shell", "viewer", `/d/${publicId}`, "offline", "Hosted progress unavailable"],
+    ["hub", "programShell", "programViewer", `/p/${publicId}`, "offline", "Hosted hub unavailable"],
+    ["delivery", "shell", "viewer", `/d/${publicId}`, "unreadable", "This hosted view requires a compatible snapshot"],
+    ["hub", "programShell", "programViewer", `/p/${publicId}`, "unreadable", "This hosted view requires a compatible hub"],
+  ] as const)("ends the %s's bar and says why, seen, when it can't get its cut (%s), keeping its skeleton", async (_kind, name, viewer, path, how, said) => {
+    // Offline, the page's cut is unavailable; a current receipt it can't read makes it incompatible.
+    const dom = shellPage(built()[name], path, async () => {
+      if (how === "offline") throw new Error("offline");
+      return new Response("{}", { headers: { "Content-Type": "application/json" } });
+    });
+    try {
+      const document = dom.window.document;
+      dom.window.eval(built()[viewer]);
+      await vi.waitFor(() => expect(document.getElementById("hosting-status")!.textContent).toBe(said));
+      expect(document.querySelector(".hosted-pending")).toBeNull();
+      expect(document.querySelector("#app .hosted-skeleton")).not.toBeNull();
+      expect(seenWords(document)).not.toMatch(/Loading/);
+      expect(seenWords(document)).toContain(said);
+    } finally {
+      dom.window.close();
+    }
+  });
+  it("keeps the hub's skeleton until the hub's own script draws or fails, then ends its bar", async () => {
+    const body = structuredClone(programFixture) as Record<string, any>;
+    const text = JSON.stringify(body);
+    const bytes = new TextEncoder().encode(text);
+    const meta = { protocolVersion: "hosted-delivery-api/1", rendererVersion: PROGRAM_RENDERER, epoch: 1, sequence: 1,
+      digest: await digest(bytes), sourceFingerprint: body.sourceFingerprint, publishedAt: 1000000, sourceConfirmedAt: 1000000,
+      serverNow: 1000000, staleAfterMs: 120000, stale: false };
+    for (const outcome of ["load", "error"]) {
+      const dom = shellPage(built().programShell, `/p/${publicId}`, async (url) =>
+        new Response(url.endsWith("/current") ? JSON.stringify(meta) : text));
+      try {
+        const document = dom.window.document;
+        dom.window.eval(built().programViewer);
+        const script = await vi.waitFor(() => {
+          const node = document.querySelector<HTMLScriptElement>(`script[src="${built().paths.programRendererPath}"]`);
+          expect(node).not.toBeNull();
+          return node!;
+        });
+        expect(document.querySelector("#app .hosted-skeleton")).not.toBeNull();
+        expect(document.querySelector(".hosted-pending")).not.toBeNull();
+        script.dispatchEvent(new dom.window.Event(outcome));
+        expect(document.querySelector(".hosted-pending")).toBeNull();
+        // Its own script failing, the hub says so where it would have drawn.
+        if (outcome === "error") expect(document.getElementById("app")!.textContent).toBe("Hub assets unavailable. Reload this page to retry.");
+      } finally {
+        dom.window.close();
+      }
+    }
+  });
 });

@@ -11,6 +11,12 @@ export default defineConfig({
       name: "desktop",
       use: { browserName: "chromium", viewport: { width: 1280, height: 900 } },
     },
+    // WebKit runs what must hold in every browser: drawing with no data request first, and the pending state.
+    {
+      name: "webkit",
+      testMatch: /everywhere\.spec\.ts$/,
+      use: { browserName: "webkit", viewport: { width: 1280, height: 900 } },
+    },
     {
       name: "mobile",
       use: {
