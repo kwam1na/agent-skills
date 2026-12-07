@@ -155,7 +155,7 @@ for (const [version, { archive, sha256 }] of Object.entries(retained)) {
 }
 await writeFile(
   new URL("../src/generated-assets.ts", import.meta.url),
-  `// Generated from trusted corpus assets; do not edit.\nexport const assets: Record<string,{body:string;type:string;encoding?:"base64"}> = ${JSON.stringify(assets)};\nexport const shell = ${JSON.stringify(shell)};\nexport const programShell = ${JSON.stringify(programShell)};\nexport const retainedShells: Record<string,string> = ${JSON.stringify(shells)};\n`,
+  `// Generated from trusted corpus assets; do not edit.\nexport const assets: Record<string,{body:string;type:string;encoding?:"base64"}> = ${JSON.stringify(assets)};\nexport const shell = ${JSON.stringify(shell)};\nexport const programShell = ${JSON.stringify(programShell)};\nexport const retainedShells: Record<string,string> = ${JSON.stringify(shells)};\n// The renderer each current shell adds once it holds a cut, which its response asks the browser to preload.\nexport const shellRenderer = ${JSON.stringify(rendererPath)};\nexport const programShellRenderer = ${JSON.stringify(programRendererPath)};\n`,
 );
 await writeFile(
   new URL("../test/assets.generated.json", import.meta.url),

@@ -207,3 +207,21 @@ test("a map longer than the page keeps its words at their size and opens scrolle
   expect(await stationsInView(page)).toEqual([true, true]);
   await shot(page, info, "local-hub-long");
 });
+
+test("the hosted hub draws from the cut it was served with, asking for no data first", async ({ page }) => {
+  const data: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (/\/(current|snapshots\/[a-f0-9]{64})$/.test(path)) data.push(path);
+  });
+  const address = await publishProgram(cut());
+  const built = JSON.parse(readFileSync(new URL("../assets.generated.json", import.meta.url), "utf8"));
+  const response = await page.goto(address);
+  expect(response!.headers().link).toBe(`<${built.paths.programRendererPath}>; rel=preload; as=script`);
+  await expect(page.locator(".map-line").first()).toBeVisible();
+  await expect(page.locator("#hosting-status")).toHaveAttribute("data-hosting", "current");
+  expect(data).toEqual([]);
+  await expect.poll(() => data.length, { timeout: 8000 }).toBe(1);
+  await page.waitForTimeout(500);
+  expect(data).toEqual([`${new URL(address).pathname}/current`]);
+});
