@@ -183,3 +183,27 @@ for (const theme of ["dark", "light"] as const) {
     await shot(page, info, `local-hub-needs-you-${theme}`);
   });
 }
+
+test("a map longer than the page keeps its words at their size and opens scrolled to its stations", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "the phone draws the map top to bottom");
+  await openLocal(page, String(renderProgram(BOARDS.long())));
+  const read = await page.evaluate(() => {
+    const holder = document.querySelector(".program-map-holder") as unknown as { scrollWidth: number; clientWidth: number; scrollLeft: number };
+    const map = document.querySelector(".program-map")!;
+    const label = document.querySelector(".map-line .map-label")!;
+    return { scale: map.getBoundingClientRect().width / Number(map.getAttribute("viewBox")!.split(" ")[2]),
+      scrolls: holder.scrollWidth > holder.clientWidth, atEnd: holder.scrollWidth - holder.clientWidth - holder.scrollLeft <= 1,
+      label: label.getBoundingClientRect().height,
+      // No scrollbar is drawn: the holder's box is as tall as its content area.
+      bar: (holder as unknown as { offsetHeight: number; clientHeight: number }).offsetHeight - (holder as unknown as { clientHeight: number }).clientHeight
+        - 1 /* its top border */ };
+  });
+  expect(read.scale).toBeGreaterThanOrEqual(1);
+  expect(read.scrolls).toBe(true);
+  expect(read.atEnd).toBe(true);
+  // The line's 14px label is drawn at 14px or more, not shrunk to fit.
+  expect(read.label).toBeGreaterThanOrEqual(13);
+  expect(read.bar).toBe(0);
+  expect(await stationsInView(page)).toEqual([true, true]);
+  await shot(page, info, "local-hub-long");
+});
