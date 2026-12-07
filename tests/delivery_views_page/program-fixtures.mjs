@@ -53,6 +53,13 @@ export const BOARDS = {
     line(3, "In QA", { stops: [5, 5], from: 2, dashed: false, cutFrom: "integration-PH-2" }),
     line(4, "Ready", { from: 3, cutFrom: "integration-PH-3" })],
     { state: "Releasing", headline: "3 lines closed; 3 in QA." }),
+  // The admin data layer as it closed: four stacked lines with their own titles, longer than the boards' width.
+  long: () => program([
+    line(1, "In QA", { stops: [8, 8], dashed: false, title: "Lists show skeleton rows on every load, with cached lookups" }),
+    line(2, "In QA", { stops: [7, 7], from: 1, dashed: false, cutFrom: "ship/PH-1-main", title: "Remaining paginated lists onto the cache" }),
+    line(3, "In QA", { stops: [10, 10], from: 2, dashed: false, cutFrom: "integration-PH-2", title: "Infinite-scroll payroll lists read through the cache" }),
+    line(4, "In QA", { stops: [7, 7], from: 3, dashed: false, cutFrom: "integration-PH-3", title: "Detail, edit, form and dialog reads through queries" })],
+    { state: "Releasing", headline: "4 lines closed; 4 in QA." }),
   complete: () => program([1, 2, 3, 4].map((row) => line(row, "On main", { stops: [2, 2], dashed: false })),
     { state: "Complete", headline: "Delivered: 4 lines on main." }),
 };

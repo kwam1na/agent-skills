@@ -466,6 +466,17 @@ test("the heading leads a needs-you sentence in the held span, an In QA line end
   const [short] = await open(renderProgram(program([line(1, "Closed", { stops: [1, 1], dashed: false })], { state: "Releasing", headline: "1 line closed; 0 in QA." })));
   expect(Number(short.app.querySelector(".program-map").getAttribute("viewBox").split(" ")[2])).toBe(1080);
   expect(short.app.querySelector(".program-map").hasAttribute("width")).toBe(false);
+  expect(short.app.querySelector(".program-map").hasAttribute("data-fit")).toBe(false);
+  expect(short.app.querySelector(".program-map").style.minWidth).toBe("");
+});
+
+test("a map longer than the boards is never drawn smaller than its own units, so it scrolls sideways rather than shrinking its words", async () => {
+  const [long] = await open(renderProgram(BOARDS.long()));
+  const map = long.app.querySelector(".program-map");
+  const wide = Number(map.getAttribute("viewBox").split(" ")[2]);
+  expect(wide).toBeGreaterThan(1080);
+  expect(map.getAttribute("data-fit")).toBe("own");
+  expect(map.style.minWidth).toBe(`${wide}px`);
 });
 
 test("QA stands past the furthest started line, a station not yet started stands on the running line's row, and main's reached note stands beside it", async () => {

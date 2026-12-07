@@ -31,7 +31,8 @@
     GAP = 70, MAIN_GAP = 122, BEND = 100, MARK_GAP = 9, LABEL = 30, NOTE = 30, TICK = 6, TICK_TODO = 4,
     // A character's rough width in the label's 14px Geist and the note's 11px Geist Mono, and room after the words.
     LABEL_CHAR = 7.4, NOTE_CHAR = 6.7, WORDS_PAD = 24, PLAN_NOTE = 20,
-    // The boards' own width: a shorter map is drawn at it, a longer one shrinks to fit the page.
+    // The boards' own width: a shorter map is drawn at it, filling the page; a longer one is drawn at its own size,
+    // never smaller, and scrolls sideways where the page is narrower than it.
     MAP_WIDTH = 1080;
 
   function el(tag, className, text) {
@@ -237,7 +238,8 @@
     var holder = tip.parentNode;
     if (holder && typeof node.getBoundingClientRect === "function" && typeof holder.getBoundingClientRect === "function") {
       var box = node.getBoundingClientRect(), origin = holder.getBoundingClientRect();
-      tip.style.left = Math.max(0, box.left - origin.left - 20) + "px";
+      // In the holder's own coordinates, which run on past its edge when the map scrolls sideways.
+      tip.style.left = Math.max(0, box.left - origin.left + (holder.scrollLeft || 0) - 20) + "px";
       tip.style.top = (box.bottom - origin.top + 8) + "px";
     }
   }
@@ -379,11 +381,16 @@
   function drawMap(doc) {
     var shape = layout(doc);
     var size = at(shape.length, shape.breadth);
-    // The map fills its holder from its viewBox, as the boards draw it, so the stations it converges on are always in
-    // view; a short map keeps the boards' own width rather than growing its words past them.
+    // The map fills its holder from its viewBox, as the boards draw it; a short map keeps the boards' own width rather
+    // than growing its words past them. A map longer than the boards is never drawn smaller than its own units, so its
+    // words keep their size: where the page is narrower, the holder scrolls sideways and opens at the stations.
     var wide = down() ? size.x : Math.max(size.x, MAP_WIDTH);
     var map = svg("svg", { "class": "program-map", viewBox: (down() ? "-8 0 " : "0 0 ") + wide + " " + size.y,
       role: "group", "aria-label": "The program's lines", "data-orientation": down() ? "down" : "across" });
+    if (!down() && wide > MAP_WIDTH) {
+      map.setAttribute("data-fit", "own");
+      map.style.minWidth = wide + "px";
+    }
     // Released work runs on from each QA station to main, dashed until it has reached main.
     shape.stations.forEach(function (station) {
       add(map, svg("path", { "class": "map-trunk", d: moveTo(station.along + 11, station.across) +
@@ -585,6 +592,8 @@
     add(inner, held, drawStrip(doc));
     add(top, inner);
     app.replaceChildren(top, drawLines(doc));
+    // A map wider than the page opens at its stations, where the lines converge, and keeps the reader's place after.
+    page.sideways("program-map", held);
     app.setAttribute("data-state", doc.program.state);
     var now = picked.get();
     var known = doc.lines.some(function (line) { return line.row === now; });
