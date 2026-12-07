@@ -5,7 +5,10 @@ import { fileURLToPath } from "node:url";
 import { describe, it, expect, vi } from "vitest";
 import { createViewStore, type PublicProjection } from "../src/view-store";
 import { cases } from "./fixtures.generated";
-import { digest, RENDERER, projection } from "../src/protocol";
+import { digest, RENDERER, PROGRAM_RENDERER, projection } from "../src/protocol";
+import { cutBlock } from "../src/core/service";
+import { awkwardSnapshot } from "../../conformance/page.mjs";
+import programFixture from "../../../tests/fixtures/delivery-views/hosted/program/valid-releasing.json";
 const publicId = "a".repeat(64);
 const fixture = () =>
   structuredClone(cases.find((row) => row.valid)!.body) as PublicProjection;
@@ -1571,4 +1574,284 @@ describe("the hosting status in the hero's live line", () => {
       close(dom);
     }
   });
+});
+
+describe("booting from the cut the page was served with", () => {
+  type Built = { renderer: string; viewer: string; programViewer: string; paths: Record<string, string> };
+  const built = () =>
+    JSON.parse(readFileSync(new URL("./assets.generated.json", import.meta.url), "utf8")) as Built;
+  type Meta = Record<string, unknown>;
+  /** A receipt as /current answers it, for `text` exactly, under `renderer`. */
+  async function receiptFor(text: string, fingerprint: string, renderer: string, now = 1000000): Promise<Meta> {
+    return {
+      protocolVersion: "hosted-delivery-api/1",
+      rendererVersion: renderer,
+      epoch: 1,
+      sequence: 1,
+      digest: await digest(new TextEncoder().encode(text)),
+      sourceFingerprint: fingerprint,
+      publishedAt: 1000000,
+      sourceConfirmedAt: 1000000,
+      serverNow: now,
+      staleAfterMs: 120000,
+      stale: now >= 1120000,
+    };
+  }
+  /**
+   * A served page: `markup` with the cut block the service writes, a fetch that records every request and answers
+   * from `text`, and timers held so the test decides when a poll comes due.
+   */
+  function servedPage(markup: string, path: string, meta: Meta, text: string, block: string | null = cutBlock(meta as never, text)) {
+    const dom = new JSDOM(`<!doctype html><body>${markup}${block ?? ""}</body>`, {
+      url: `https://service.test${path}`,
+      runScripts: "outside-only",
+      pretendToBeVisual: true,
+    });
+    const requests: string[] = [];
+    const timers: { run: () => void; ms: number }[] = [];
+    let hold = false;
+    Object.assign(dom.window, {
+      matchMedia: () => ({ matches: true }),
+      scrollTo: () => {},
+      TextEncoder,
+      TextDecoder,
+      Response,
+      AbortController,
+      structuredClone,
+      setInterval: (run: () => void, ms: number) => timers.push({ run, ms }),
+      clearInterval: () => {},
+      fetch: async (url: string) => {
+        requests.push(url);
+        if (hold) return new Promise(() => {});
+        return url.endsWith("/current")
+          ? new Response(JSON.stringify(meta), { headers: { "Content-Type": "application/json" } })
+          : new Response(text, { headers: { "Content-Type": "application/json" } });
+      },
+    });
+    Object.defineProperty(dom.window, "crypto", { value: globalThis.crypto });
+    return { dom, requests, timers, holdRequests: () => (hold = true), document: dom.window.document };
+  }
+  const DELIVERY =
+    '<p id="hosting-status" class="hosting-status hosted-announce" role="status" aria-live="polite"></p><main id="app"></main><script data-renderer="/assets/renderer.js"></script>';
+  const HUB =
+    '<p id="hosting-status" class="hosting-status hosted-announce" role="status" aria-live="polite"></p><main id="app" class="program"></main><script data-renderer="/assets/hub.js"></script>';
+  const deliveryPath = `/d/${publicId}`;
+  const hubPath = `/p/${publicId}`;
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+  /** The delivery page booted: the viewer, then the renderer once the viewer has added it. */
+  async function bootDelivery(page: ReturnType<typeof servedPage>, draw = true) {
+    page.dom.window.eval(built().viewer);
+    if (!draw) return;
+    await vi.waitFor(() => expect(page.document.querySelector('script[src="/assets/renderer.js"]')).not.toBeNull());
+    page.dom.window.eval(built().renderer);
+    await vi.waitFor(() => expect(page.document.querySelector(".fact.since[data-hosting]")).not.toBeNull());
+  }
+  const store = (page: ReturnType<typeof servedPage>) =>
+    Reflect.get(page.dom.window, "deliveryStateStore") as ReturnType<typeof createViewStore>;
+
+  it("draws the delivery from it with no request, and its first poll, with the receipt unchanged, fetches no snapshot", async () => {
+    const body = auxiliaryProjection("served");
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, RENDERER);
+    const page = servedPage(DELIVERY, deliveryPath, meta, text);
+    try {
+      await bootDelivery(page);
+      expect(page.requests).toEqual([]);
+      expect(page.document.getElementById("hosted-cut")).toBeNull();
+      expect(store(page).status().kind).toBe("current");
+      expect(page.document.querySelector("#app")!.textContent).toContain("served");
+      // The store has started: its five-second read is set, and none was sent at once, since the receipt is new.
+      await settle();
+      expect(page.requests).toEqual([]);
+      const poll = page.timers.find((timer) => timer.ms === 5000)!;
+      expect(poll).toBeDefined();
+      poll.run();
+      await vi.waitFor(() => expect(page.requests).toEqual([`/d/${publicId}/current`]));
+      await settle();
+      expect(page.requests).toEqual([`/d/${publicId}/current`]);
+      expect(store(page).status().kind).toBe("current");
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it.each([
+    ["marked stale", 1000000, true],
+    ["past its staleness by server time", 1120000, false],
+  ])("shows a delivery's stale embedded receipt (%s) as stale on its first draw, with no request", async (_name, now, stale) => {
+    const body = underway(auxiliaryProjection("stale"));
+    const text = JSON.stringify(body);
+    const meta = { ...(await receiptFor(text, body.sourceFingerprint, RENDERER, now)), stale };
+    const page = servedPage(DELIVERY, deliveryPath, meta, text);
+    try {
+      await bootDelivery(page);
+      expect(page.requests).toEqual([]);
+      expect(store(page).status().kind).toBe("stale");
+      expect(page.document.getElementById("hosting-status")!.dataset.state).toBe("stale");
+      expect(page.document.querySelector<HTMLElement>(".fact.since")!.dataset.hosting).toBe("stale");
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it("validates and draws bytes JavaScript would re-serialize differently, as the publisher wrote them", async () => {
+    const body = fixture();
+    const text = awkwardSnapshot(body);
+    // Parsing and writing it again would give other bytes, so only the exact string can match the digest.
+    expect(JSON.stringify(JSON.parse(text))).not.toBe(text);
+    const meta = await receiptFor(text, body.sourceFingerprint, RENDERER);
+    const page = servedPage(DELIVERY, deliveryPath, meta, text);
+    try {
+      await bootDelivery(page);
+      expect(page.requests).toEqual([]);
+      expect(store(page).projection()!.document).toMatchObject({ hostedCutProbe: { "-a": expect.stringContaining("</script>"), 1: 1e-7 } });
+      expect(store(page).status().kind).toBe("current");
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  const tampered: [string, (meta: Meta, text: string) => [Meta, string]][] = [
+    ["a digest the snapshot doesn't have", (meta, text) => [{ ...meta, digest: "0".repeat(64) }, text]],
+    ["a snapshot changed after its digest", (meta, text) => [meta, text.replace('"schemaVersion"', ' "schemaVersion"')]],
+    ["another cut's fingerprint", (meta, text) => [{ ...meta, sourceFingerprint: "f".repeat(64) }, text]],
+    ["a malformed identifier", (meta, text) => [{ ...meta, digest: "not-an-id" }, text]],
+    ["another kind's receipt", (meta, text) => [{ ...meta, rendererVersion: "program-hub/1" }, text]],
+    ["the retained renderer's receipt", (meta, text) => [{ ...meta, rendererVersion: "delivery-line-map/2" }, text]],
+    ["a snapshot that isn't a string", (meta) => [meta, null as unknown as string]],
+  ];
+  it.each(tampered)("never draws a delivery block with %s, and reads the cut instead", async (_name, spoil) => {
+    const body = auxiliaryProjection("tampered");
+    const text = JSON.stringify(body);
+    const [meta, served] = spoil(await receiptFor(text, body.sourceFingerprint, RENDERER), text);
+    const block = `<script type="application/json" id="hosted-cut">${JSON.stringify({ receipt: meta, snapshot: served }).replace(/</g, "\\u003c")}</script>`;
+    const page = servedPage(DELIVERY, deliveryPath, meta, text, block);
+    page.holdRequests();
+    try {
+      await bootDelivery(page, false);
+      await vi.waitFor(() => expect(page.requests).toEqual([`/d/${publicId}/current`]));
+      await settle();
+      expect(Reflect.get(page.dom.window, "deliveryStateStore")).toBeUndefined();
+      expect(page.document.querySelector('script[src="/assets/renderer.js"]')).toBeNull();
+      expect(page.document.querySelector("script#delivery-state")).toBeNull();
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it("sends no read when the load's own pageshow comes before the served cut is adopted", async () => {
+    const body = auxiliaryProjection("early-pageshow");
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, RENDERER);
+    const page = servedPage(DELIVERY, deliveryPath, meta, text);
+    try {
+      page.dom.window.eval(built().viewer);
+      // Adoption is still digesting: the page's pageshow arrives first, and must not start the store early.
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pageshow"));
+      await vi.waitFor(() => expect(page.document.querySelector('script[src="/assets/renderer.js"]')).not.toBeNull());
+      await settle();
+      expect(page.requests).toEqual([]);
+      expect(page.timers.filter((timer) => timer.ms === 5000)).toHaveLength(1);
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it.each([
+    ["delivery", DELIVERY, deliveryPath, RENDERER, "/assets/renderer.js"],
+    ["hub", HUB, hubPath, PROGRAM_RENDERER, "/assets/hub.js"],
+  ])("never draws a %s block over the fetched snapshot's size cap, though its digest matches", async (kind, markup, path, renderer, script) => {
+    const body = kind === "hub" ? hubBody() : (auxiliaryProjection("oversized") as Record<string, any>);
+    const valid = JSON.stringify(body);
+    // Still a valid cut once parsed: only its size, one byte over 16 MiB, refuses it.
+    const text = valid + " ".repeat(16 * 1024 * 1024 + 1 - valid.length);
+    const meta = await receiptFor(text, body.sourceFingerprint, renderer);
+    const page = servedPage(markup, path, meta, text);
+    page.holdRequests();
+    try {
+      page.dom.window.eval(kind === "hub" ? built().programViewer : built().viewer);
+      await vi.waitFor(() => expect(page.requests).toEqual([`${path}/current`]), { timeout: 10000 });
+      await settle();
+      expect(page.document.querySelector(`script[src="${script}"]`)).toBeNull();
+    } finally {
+      page.dom.window.close();
+    }
+  }, 30000);
+  it("reads the cut as before when the page was served without a block", async () => {
+    const body = auxiliaryProjection("fetched");
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, RENDERER);
+    const page = servedPage(DELIVERY, deliveryPath, meta, text, null);
+    try {
+      await bootDelivery(page);
+      expect(page.requests).toEqual([`/d/${publicId}/current`, `/d/${publicId}/snapshots/${meta.digest}`]);
+    } finally {
+      page.dom.window.close();
+    }
+  });
+
+  /** The hub page booted from its viewer; the hub's own script is the renderer it adds, read here from the page. */
+  function bootHub(page: ReturnType<typeof servedPage>) {
+    page.dom.window.eval(built().programViewer);
+  }
+  const hubBody = () => structuredClone(programFixture) as Record<string, any>;
+  it("draws the hub from it with no request, and its first poll, with the receipt unchanged, fetches no snapshot", async () => {
+    const body = hubBody();
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, PROGRAM_RENDERER);
+    const page = servedPage(HUB, hubPath, meta, text);
+    try {
+      bootHub(page);
+      await vi.waitFor(() => expect(page.document.querySelector('script[src="/assets/hub.js"]')).not.toBeNull());
+      expect(page.requests).toEqual([]);
+      expect(page.document.getElementById("hosted-cut")).toBeNull();
+      expect(JSON.parse(page.document.getElementById("delivery-program")!.textContent!).program.name).toBe(body.program.name);
+      expect(page.document.getElementById("hosting-status")!.getAttribute("data-hosting")).toBe("current");
+      await settle();
+      expect(page.requests).toEqual([]);
+      page.timers.find((timer) => timer.ms === 5000)!.run();
+      await vi.waitFor(() => expect(page.requests).toEqual([`/p/${publicId}/current`]));
+      await settle();
+      expect(page.requests).toEqual([`/p/${publicId}/current`]);
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it.each([
+    ["marked stale", 1000000, true],
+    ["past its staleness by server time", 1120000, false],
+  ])("shows a hub's stale embedded receipt (%s) as stale on its first draw, with no request", async (_name, now, stale) => {
+    const body = hubBody();
+    const text = JSON.stringify(body);
+    const meta = { ...(await receiptFor(text, body.sourceFingerprint, PROGRAM_RENDERER, now)), stale };
+    const page = servedPage(HUB, hubPath, meta, text);
+    try {
+      bootHub(page);
+      await vi.waitFor(() => expect(page.document.querySelector('script[src="/assets/hub.js"]')).not.toBeNull());
+      expect(page.requests).toEqual([]);
+      const status = page.document.getElementById("hosting-status")!;
+      expect(status.getAttribute("data-hosting")).toBe("stale");
+      expect(status.textContent).toMatch(/^Progress is stale/);
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it.each(tampered.filter(([name]) => name !== "the retained renderer's receipt"))(
+    "never draws a hub block with %s, and reads the cut instead",
+    async (name, spoil) => {
+      const body = hubBody();
+      const text = JSON.stringify(body);
+      const base = await receiptFor(text, body.sourceFingerprint, PROGRAM_RENDERER);
+      const [meta, served] = name === "another kind's receipt"
+        ? [{ ...base, rendererVersion: RENDERER }, text]
+        : spoil(base, text);
+      const block = `<script type="application/json" id="hosted-cut">${JSON.stringify({ receipt: meta, snapshot: served }).replace(/</g, "\\u003c")}</script>`;
+      const page = servedPage(HUB, hubPath, meta, text, block);
+      page.holdRequests();
+      try {
+        bootHub(page);
+        await vi.waitFor(() => expect(page.requests).toEqual([`/p/${publicId}/current`]));
+        await settle();
+        expect(page.document.querySelector('script[src="/assets/hub.js"]')).toBeNull();
+        expect(page.document.getElementById("delivery-program")).toBeNull();
+      } finally {
+        page.dom.window.close();
+      }
+    },
+  );
 });

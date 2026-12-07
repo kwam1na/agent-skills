@@ -196,7 +196,9 @@ export function createViewStore(
     controller: AbortController | null = null,
     generation = 0;
   let pollTimer: ReturnType<typeof setInterval> | null = null,
-    tickTimer: ReturnType<typeof setInterval> | null = null;
+    tickTimer: ReturnType<typeof setInterval> | null = null,
+    // Set by a cut the page was served with: the next start's first read waits its turn, since the receipt is new.
+    adopted = false;
   const subscribers = new Set<(doc: PublicProjection["document"]) => void>();
   const statuses = new Set<(value: ViewStatus) => void>();
   const connections = new Set<(live: boolean) => void>();
@@ -292,6 +294,38 @@ export function createViewStore(
       for (const listener of subscribers) listener(held.document);
     announce();
   }
+  /**
+   * Takes the cut the page was served with, checked exactly as a fetched one: the receipt as /current's is, the
+   * snapshot's UTF-8 bytes against its digest, then its contract and fingerprint. True when it is now held and its
+   * subscribers told; false, changing nothing, when anything fails or a cut is already held.
+   */
+  async function adopt(value: unknown, snapshot: unknown): Promise<boolean> {
+    if (receipt || typeof snapshot !== "string") return false;
+    const sampledAt = now();
+    const cut = generation;
+    let meta: Metadata, body: PublicProjection;
+    try {
+      meta = metadata(value);
+      const bytes = new TextEncoder().encode(snapshot);
+      if (bytes.length > MAX_BYTES || (await digest(bytes)) !== meta.digest)
+        return false;
+      const parsed = parse(bytes);
+      if (projection(parsed).sourceFingerprint !== meta.sourceFingerprint)
+        return false;
+      body = presentation(parsed as PublicProjection, publicId);
+    } catch {
+      return false;
+    }
+    if (receipt || cut !== generation) return false;
+    held = body;
+    receipt = observed = meta;
+    receivedAt = sampledAt;
+    problem = null;
+    adopted = true;
+    for (const listener of subscribers) listener(held.document);
+    announce();
+    return true;
+  }
   function poll(): Promise<void> {
     if (inFlight) return inFlight;
     controller = new AbortController();
@@ -312,6 +346,7 @@ export function createViewStore(
     return inFlight;
   }
   return {
+    adopt,
     poll,
     status,
     read: () => held?.document ?? null,
@@ -331,11 +366,13 @@ export function createViewStore(
     },
     start() {
       if (pollTimer) return;
-      void poll();
+      if (!adopted) void poll();
+      adopted = false;
       pollTimer = setInterval(() => void poll(), 5000);
       tickTimer = setInterval(announce, 1000);
     },
     stop() {
+      adopted = false;
       generation++;
       controller?.abort();
       if (pollTimer) clearInterval(pollTimer);

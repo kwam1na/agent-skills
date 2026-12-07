@@ -638,3 +638,25 @@ test("first render uses the newest coherent projection after a delayed renderer 
     release();
   }
 });
+
+test("draws from the cut it was served with, asking for no data first, and first polls at its cadence", async ({ page }) => {
+  const id = randomBytes(32).toString("hex");
+  const body = underway(fixture());
+  body.document.state.meta.headline = "Served with its cut";
+  await publish(id, body);
+  const built = JSON.parse(readFileSync(new URL("../assets.generated.json", import.meta.url), "utf8"));
+  const data: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (/\/(current|snapshots\/[a-f0-9]{64})$/.test(path)) data.push(path);
+  });
+  const response = await page.goto(`${origin}/d/${id}`);
+  expect(response!.headers().link).toBe(`<${built.paths.rendererPath}>; rel=preload; as=script`);
+  await expect(page.locator("#app")).toContainText("Served with its cut");
+  await expect(page.locator(".fact.since[data-hosting='current']")).toBeVisible();
+  expect(data).toEqual([]);
+  // The first read comes at the five-second cadence, and with the receipt unchanged it asks for no snapshot.
+  await expect.poll(() => data.length, { timeout: 8000 }).toBe(1);
+  await page.waitForTimeout(500);
+  expect(data).toEqual([`/d/${id}/current`]);
+});

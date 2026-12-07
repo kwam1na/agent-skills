@@ -4,7 +4,8 @@ import { describe, it, expect } from 'vitest';
 import programFixture from '../../../tests/fixtures/delivery-views/hosted/program/valid-releasing.json';
 import { id, session, request, route, upload, fixture, TOKEN } from './helpers';
 import { PROGRAM_RENDERER, RENDERER, digest } from '../src/protocol';
-import { programShell, shell } from '../src/generated-assets';
+import { programShell, programShellRenderer, shell } from '../src/generated-assets';
+import { readPage } from '../../conformance/page.mjs';
 
 type Loose = Record<string, any>;
 const program = () => structuredClone(programFixture) as Loose;
@@ -19,10 +20,22 @@ describe('program hub ingestion', () => {
     const publicId = id();
     expect((await session(publicId, { deliveryKey: 'program.admin' })).status).toBe(200);
     expect((await send(publicId, program(), PROGRAM_RENDERER)).status).toBe(200);
+    const before = await (await request(`/p/${publicId}/current`, {}, null)).json() as Loose;
     const page = await request(`/p/${publicId}`, {}, null);
     expect(page.status).toBe(200);
-    expect(await page.text()).toBe(programShell);
+    // The hub's page is its built shell with the current cut added: the receipt /current answers, stamped as it was
+    // served, and the stored bytes. Its renderer is preloaded.
+    const cut = readPage(await page.text());
+    expect(cut.outside).toBe(programShell);
     const current = await (await request(`/p/${publicId}/current`, {}, null)).json() as Loose;
+    expect({ ...cut.receipt, serverNow: 0 }).toEqual({ ...before, serverNow: 0 });
+    expect(cut.receipt.serverNow).toBeGreaterThanOrEqual(before.serverNow);
+    expect(cut.receipt.serverNow).toBeLessThanOrEqual(current.serverNow);
+    expect(cut.snapshot).toBe(JSON.stringify(program()));
+    expect(cut.outside).not.toContain(publicId);
+    expect(cut.outside).not.toContain(program().program.name);
+    expect(page.headers.get('Link')).toBe(`<${programShellRenderer}>; rel=preload; as=script`);
+    expect(programShell).toContain(`data-renderer="${programShellRenderer}"`);
     expect([current.rendererVersion, current.stale, current.staleAfterMs]).toEqual([PROGRAM_RENDERER, false, 120000]);
     expect(JSON.parse(await (await request(`/p/${publicId}/snapshots/${current.digest}`, {}, null)).text())).toEqual(program());
     // Never as a delivery's page.
@@ -33,7 +46,7 @@ describe('program hub ingestion', () => {
     const publicId = id();
     await session(publicId);
     expect((await upload(publicId, 1, fixture())).status).toBe(200);
-    expect(await (await request(`/d/${publicId}`, {}, null)).text()).toBe(shell);
+    expect(readPage(await (await request(`/d/${publicId}`, {}, null)).text()).outside).toBe(shell);
     const current = await (await request(`/d/${publicId}/current`, {}, null)).json() as Loose;
     for (const path of [`/p/${publicId}`, `/p/${publicId}/current`, `/p/${publicId}/snapshots/${current.digest}`])
       expect((await request(path, {}, null)).status).toBe(404);
