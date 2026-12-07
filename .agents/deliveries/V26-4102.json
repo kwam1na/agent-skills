@@ -1,0 +1,245 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4102",
+  "headline": "Move between live view pages without a loading label",
+  "baseBranch": "integrate/live-view-router-mechanics",
+  "integrationTarget": "main",
+  "plan": "docs/plans/2026-12-07-live-view-router-mechanics.md",
+  "laneBrief": "docs/plans/2026-12-07-live-view-router-mechanics.lane-brief.md",
+  "brief": {
+    "notes": "Lane 1 runs V26-4103, V26-4104, V26-4106 and V26-4107 in that order: they share the shell markup, the service, the viewers and the README. Lane 2 runs V26-4105 alongside, touching only the shared CSS and its own specs. Lane 2's navigation.spec.ts reads pages served by lane 1's viewer, so it is checked again at the base once V26-4103 merges. Every story refreshes provenance.lock.json for its own outputs with scripts/update-provenance.py. Install WebKit for the browser suite with PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install webkit. Browser and suite runs go through the delivery's gate and check, which claim machine slots."
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "hosted/delivery-viewer/src/*",
+        "hosted/delivery-viewer/scripts/build-assets.mjs",
+        "hosted/conformance/*",
+        "hosted/delivery-viewer/test/conformance/*",
+        "hosted/delivery-viewer/test/viewer-routes.test.ts",
+        "hosted/delivery-viewer/test/program-ingestion.test.ts",
+        "hosted/delivery-viewer/test/viewer.test.ts",
+        "hosted/delivery-viewer/test/browser/hosted-viewer.spec.ts",
+        "hosted/delivery-viewer/test/browser/program-hub.spec.ts",
+        "hosted/delivery-viewer/playwright.config.ts",
+        "hosted/delivery-viewer/test/browser/everywhere.spec.ts",
+        "hosted/delivery-viewer/test/browser/preload.spec.ts",
+        "skills/delivery-views/assets/page.js",
+        "tests/delivery_views_page/page-controller.test.mjs",
+        "hosted/delivery-viewer/README.md",
+        "docs/hosted-deliveries.md",
+        "skills/delivery-views/SKILL.md",
+        "docs/solutions/*"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        "skills/delivery-views/assets/line-map.css",
+        "skills/delivery-views/assets/program.css",
+        "hosted/delivery-viewer/test/browser/navigation.spec.ts",
+        "tests/delivery_views_page/view-transition.test.mjs"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4103": {
+      "title": "Serve each hosted page with its current snapshot embedded, and boot from it",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4103-1",
+          "text": "A served current /d/ and /p/ page holds exactly one inline script, the hosted-cut block with keys receipt and snapshot. The receipt matches /current within the before/after bounds, and the snapshot string's UTF-8 equals the stored snapshot byte for byte."
+        },
+        {
+          "id": "v26-4103-2",
+          "text": "Outside the block, the page holds no public id, title or fingerprint."
+        },
+        {
+          "id": "v26-4103-3",
+          "text": "The renderer preload header names the same asset as the shell's renderer src."
+        },
+        {
+          "id": "v26-4103-4",
+          "text": "A failed snapshot read serves the shell with 200 and no block. A v2 page gets its frozen shell with no block and no header. An id with no cut answers 404."
+        },
+        {
+          "id": "v26-4103-5",
+          "text": "Both viewers draw from a valid block with no /current or snapshot request, and their first poll on an unchanged receipt fetches no snapshot."
+        },
+        {
+          "id": "v26-4103-6",
+          "text": "A tampered block is never drawn, and the page falls back to fetching."
+        },
+        {
+          "id": "v26-4103-7",
+          "text": "A stale embedded receipt shows the stale status on first draw, for the delivery and the hub viewer."
+        },
+        {
+          "id": "v26-4103-8",
+          "text": "Conformance passes against the Worker and the portable server, and fails against every planted server."
+        }
+      ]
+    },
+    "V26-4104": {
+      "title": "Show a skeleton and a delayed progress bar while a hosted page waits, never loading words",
+      "lane": "lane-1",
+      "after": [
+        "V26-4103"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4104-1",
+          "text": "With the block held back and the snapshot delayed, the page shows its skeleton. The bar appears after 300ms, not before, and once shown stays at least 400ms after the page draws."
+        },
+        {
+          "id": "v26-4104-2",
+          "text": "No loading words are visible at any point, and the status node still announces them."
+        },
+        {
+          "id": "v26-4104-3",
+          "text": "The asset-failure message still shows."
+        },
+        {
+          "id": "v26-4104-4",
+          "text": "In WebKit and Chromium, hub and delivery draw their content with no data request first, and show no loading words."
+        }
+      ]
+    },
+    "V26-4106": {
+      "title": "Preload a hosted hub or delivery page when the reader points at its link",
+      "lane": "lane-1",
+      "after": [
+        "V26-4103",
+        "V26-4104"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4106-1",
+          "text": "The rules asset is content-addressed, immutable and correctly typed. It matches same-origin /p/ and /d/ hrefs, and no external href."
+        },
+        {
+          "id": "v26-4106-2",
+          "text": "Current shell responses carry the header, and a v2 response carries none. A v2 prerender request answers 503 with no body, and the same request without the header serves the frozen shell."
+        },
+        {
+          "id": "v26-4106-3",
+          "text": "In Chromium, pointing at a hub Lines row, the delivery's crumb up to /p/, or a Go to entry pointing at a hosted page prerenders the target. Opening it activates with activationStart > 0 and #app already drawn. No request is made before activation beyond the page load and its assets."
+        },
+        {
+          "id": "v26-4106-4",
+          "text": "A prerendered page polls only after activation."
+        },
+        {
+          "id": "v26-4106-5",
+          "text": "Pointing at a hub row for a v2 delivery makes no /d//current request until the reader opens it. Opening it loads as now."
+        },
+        {
+          "id": "v26-4106-6",
+          "text": "A Go to entry with an href is a link, and opening it is still one navigation through the page controller."
+        },
+        {
+          "id": "v26-4106-7",
+          "text": "The hub viewer stops polling on pagehide and resumes on pageshow."
+        }
+      ]
+    },
+    "V26-4105": {
+      "title": "Move between hosted pages as one view changing",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-4105-1",
+          "text": "On the served hub and delivery pages, the corner and title have their computed view-transition-names."
+        },
+        {
+          "id": "v26-4105-2",
+          "text": "In Chromium with reduced motion set to no-preference, a move from hub to delivery runs a view transition (pagereveal with a viewTransition)."
+        },
+        {
+          "id": "v26-4105-3",
+          "text": "Under the suite's default reduce, no view transition runs."
+        }
+      ]
+    },
+    "V26-4107": {
+      "title": "Document how hosted pages load and move",
+      "lane": "lane-1",
+      "after": [
+        "V26-4103",
+        "V26-4104",
+        "V26-4106",
+        "V26-4105"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4107-1",
+          "text": "Each document describes the mechanics as built, with no claims beyond what the tests pin."
+        },
+        {
+          "id": "v26-4107-2",
+          "text": "Corpus pins and the banned-word list stay green (tests/test_delivery_views_hosted_projection.py)."
+        },
+        {
+          "id": "v26-4107-3",
+          "text": "Provenance is refreshed."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "stories",
+      "label": "The stories",
+      "text": "V26-4103 to V26-4107 land on integrate/live-view-router-mechanics through its merge queue, each with every criterion met",
+      "covers": {
+        "criteria": "all",
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "local-suite",
+      "label": "Local suite",
+      "text": "The full local suite passes on macOS with Python 3.11 at the integration head, with --workers 4 --budget tests/suite-budget.json, and the hosted viewer's typecheck, unit, browser (Chromium and WebKit) and conformance tests pass",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "integration-review",
+      "label": "Into main",
+      "text": "The integration base is reviewed for main, as the orchestrate-work guide's integration review says, merged into main, and CI's cut-release passes on the change request",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "dev-deliveries",
+      "label": "ESHYFT's viewer",
+      "text": "With the operator's approval, a candidate is cut and rolled out on ESHYFT's dev-deliveries viewer, and the plan's finish line holds there in desktop Chromium on the admin data layer hub and its current-renderer delivery pages: no loading words and no data request on first load, a prerendered page on pointing at a Lines row or the crumb, one view changing hub to delivery and back with none under reduced motion, retained v2 pages still loading, and first load and the pending state holding in WebKit",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "grantedBy": "operator, in chat 2026-12-07",
+    "grantedOn": "2026-12-07"
+  },
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}
