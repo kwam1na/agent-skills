@@ -47,8 +47,11 @@ if (match && statusNode && app && entry) {
   let started = false;
   const endPending = pendingBar(document.querySelector<HTMLElement>(".hosted-pending"));
   store.onStatus((value) => {
-    // With nothing to draw, a hub that can't get its cut stops waiting: its words say why.
-    if (!store.held() && (value.kind === "unavailable" || value.kind === "incompatible")) endPending();
+    // With nothing to draw, a hub that can't get its cut stops waiting, and its words, seen, say why. Otherwise they are
+    // there for assistive technology only.
+    const stuck = !store.held() && (value.kind === "unavailable" || value.kind === "incompatible");
+    if (stuck) endPending();
+    statusNode.classList.toggle("hosted-announce", !stuck);
     statusNode.textContent = value.detail;
     statusNode.setAttribute("data-hosting", value.kind);
     statusNode.hidden = value.kind === "current";
@@ -67,7 +70,10 @@ if (match && statusNode && app && entry) {
     const script = document.createElement("script");
     script.src = entry.dataset.renderer!;
     script.addEventListener("load", endPending);
-    script.addEventListener("error", endPending);
+    script.addEventListener("error", () => {
+      endPending();
+      app.textContent = "Hub assets unavailable. Reload this page to retry.";
+    });
     document.body.appendChild(script);
   });
   // The page was served with its current cut: drawn from it at once, with no request. Without one, or with one that

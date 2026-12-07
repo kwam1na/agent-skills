@@ -45,12 +45,13 @@ const PAGES = [
 /**
  * Watches the page from its first script on: whether loading words are ever seen (anywhere but the status node while
  * it only announces), when the pending bar's animation started and when it showed, when the bar left, and when the
- * page drew.
+ * page drew. Each frame, it samples how the bar looks: its opacity and the colour of its sweep.
  */
 async function watch(page: Page, drawn: string) {
   await page.addInitScript((selector: string) => {
     const seen = { loadingSeen: [] as string[], skeleton: false, startAt: null as number | null, shownAt: null as number | null,
-      removedAt: null as number | null, drawnAt: null as number | null };
+      removedAt: null as number | null, drawnAt: null as number | null,
+      looks: [] as { at: number; opacity: number; sweep: string }[] };
     Object.assign(window, { __seen: seen });
     document.addEventListener("animationstart", (event) => {
       if (event.animationName !== "hosted-pending-show" || seen.shownAt !== null) return;
@@ -58,7 +59,11 @@ async function watch(page: Page, drawn: string) {
       const own = (event.target as Element).getAnimations().find((a) => (a as CSSAnimation).animationName === "hosted-pending-show");
       seen.startAt = own?.startTime === null || own?.startTime === undefined ? null : Number(own.startTime);
     }, true);
-    const look = () => {
+    const look = (framed: boolean) => {
+      const bar = document.querySelector(".hosted-pending");
+      // Sampled in a frame, after the frame's animation events, so a bar seen showing has already said so.
+      if (framed && bar) seen.looks.push({ at: performance.now(), opacity: Number(getComputedStyle(bar).opacity),
+        sweep: getComputedStyle(bar, "::after").backgroundColor });
       const status = document.getElementById("hosting-status");
       const app = document.getElementById("app");
       if (app && /Loading/.test(app.innerText)) seen.loadingSeen.push(`#app: ${app.innerText.slice(0, 80)}`);
@@ -68,13 +73,15 @@ async function watch(page: Page, drawn: string) {
       if (seen.removedAt === null && document.body && !document.querySelector(".hosted-pending") && seen.skeleton)
         seen.removedAt = performance.now();
       if (seen.drawnAt === null && document.querySelector(selector)) seen.drawnAt = performance.now();
-      if (seen.drawnAt === null || seen.removedAt === null) requestAnimationFrame(look);
+      if (seen.drawnAt === null || seen.removedAt === null) requestAnimationFrame(() => look(true));
     };
-    new MutationObserver(look).observe(document, { childList: true, subtree: true });
-    requestAnimationFrame(look);
+    new MutationObserver(() => look(false)).observe(document, { childList: true, subtree: true });
+    requestAnimationFrame(() => look(true));
   }, drawn);
 }
-type Seen = { loadingSeen: string[]; skeleton: boolean; startAt: number | null; shownAt: number | null; removedAt: number | null; drawnAt: number | null };
+type Seen = { loadingSeen: string[]; skeleton: boolean; startAt: number | null; shownAt: number | null; removedAt: number | null;
+  drawnAt: number | null; looks: { at: number; opacity: number; sweep: string }[] };
+const CLEAR = "rgba(0, 0, 0, 0)";
 const seen = (page: Page) => page.evaluate(() => Reflect.get(window, "__seen") as Seen);
 
 for (const kind of PAGES) {
@@ -92,9 +99,10 @@ for (const kind of PAGES) {
     expect(data).toEqual([]);
     const result = await seen(page);
     expect(result.loadingSeen).toEqual([]);
-    // Drawn this soon, the pending bar never showed.
+    // Drawn this soon, the pending bar never showed: never seen above nothing.
     await expect(page.locator(".hosted-pending")).toHaveCount(0);
     expect(result.shownAt).toBeNull();
+    expect(result.looks.filter((look) => look.opacity > 0)).toEqual([]);
   });
 
   test(`a hosted ${kind.kind} page served without its cut shows its skeleton, and its bar only after 300ms`, async ({ page }) => {
@@ -114,6 +122,10 @@ for (const kind of PAGES) {
     await watch(page, kind.drawn);
     await page.goto(address, { waitUntil: "commit" });
     await expect(page.locator(".hosted-skeleton")).toBeVisible();
+    // Its bones are painted, not just laid out.
+    const bone = page.locator(".hosted-skeleton .bone").first();
+    await expect(bone).toBeVisible();
+    expect(await bone.evaluate((node) => getComputedStyle(node).backgroundColor)).not.toBe(CLEAR);
     // The words are there for assistive technology only.
     await expect(page.locator("#hosting-status")).toHaveClass(/hosted-announce/);
     await expect(page.locator(kind.drawn).first()).toBeVisible();
@@ -128,6 +140,13 @@ for (const kind of PAGES) {
     // Shown no sooner than 300ms into its own animation, and kept at least 400ms once shown, though drawn sooner.
     expect(result.shownAt! - result.startAt!).toBeGreaterThanOrEqual(295);
     expect(result.removedAt! - result.shownAt!).toBeGreaterThanOrEqual(395);
+    // Unseen through its first 300ms, then seen: fully opaque, with a coloured sweep, until it leaves.
+    const before = result.looks.filter((look) => look.at < result.startAt! + 290);
+    const after = result.looks.filter((look) => look.at > result.shownAt! + 20);
+    expect(before.length).toBeGreaterThan(0);
+    expect(before.filter((look) => look.opacity !== 0)).toEqual([]);
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.filter((look) => look.opacity !== 1 || look.sweep === CLEAR)).toEqual([]);
     expect(result.drawnAt).not.toBeNull();
   });
 }
