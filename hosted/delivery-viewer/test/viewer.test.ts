@@ -1735,6 +1735,43 @@ describe("booting from the cut the page was served with", () => {
       page.dom.window.close();
     }
   });
+  it("sends no read when the load's own pageshow comes before the served cut is adopted", async () => {
+    const body = auxiliaryProjection("early-pageshow");
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, RENDERER);
+    const page = servedPage(DELIVERY, deliveryPath, meta, text);
+    try {
+      page.dom.window.eval(built().viewer);
+      // Adoption is still digesting: the page's pageshow arrives first, and must not start the store early.
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pageshow"));
+      await vi.waitFor(() => expect(page.document.querySelector('script[src="/assets/renderer.js"]')).not.toBeNull());
+      await settle();
+      expect(page.requests).toEqual([]);
+      expect(page.timers.filter((timer) => timer.ms === 5000)).toHaveLength(1);
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it.each([
+    ["delivery", DELIVERY, deliveryPath, RENDERER, "/assets/renderer.js"],
+    ["hub", HUB, hubPath, PROGRAM_RENDERER, "/assets/hub.js"],
+  ])("never draws a %s block over the fetched snapshot's size cap, though its digest matches", async (kind, markup, path, renderer, script) => {
+    const body = kind === "hub" ? hubBody() : (auxiliaryProjection("oversized") as Record<string, any>);
+    const valid = JSON.stringify(body);
+    // Still a valid cut once parsed: only its size, one byte over 16 MiB, refuses it.
+    const text = valid + " ".repeat(16 * 1024 * 1024 + 1 - valid.length);
+    const meta = await receiptFor(text, body.sourceFingerprint, renderer);
+    const page = servedPage(markup, path, meta, text);
+    page.holdRequests();
+    try {
+      page.dom.window.eval(kind === "hub" ? built().programViewer : built().viewer);
+      await vi.waitFor(() => expect(page.requests).toEqual([`${path}/current`]), { timeout: 10000 });
+      await settle();
+      expect(page.document.querySelector(`script[src="${script}"]`)).toBeNull();
+    } finally {
+      page.dom.window.close();
+    }
+  }, 30000);
   it("reads the cut as before when the page was served without a block", async () => {
     const body = auxiliaryProjection("fetched");
     const text = JSON.stringify(body);

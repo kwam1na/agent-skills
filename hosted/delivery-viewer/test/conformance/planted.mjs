@@ -132,6 +132,18 @@ export const PLANTED = Object.freeze([
     fails: ["program-hub", "anonymous-read"],
   },
   {
+    name: "cut-stale-flipped",
+    rule: "the page's stale is stamped as the page is served, as /current stamps it",
+    patches: [{ file: "core/service.ts", find: "cutBlock(pointer, text)", replace: "cutBlock({ ...pointer, stale: !pointer.stale }, text)" }],
+    fails: ["program-hub", "anonymous-read"],
+  },
+  {
+    name: "cut-from-the-future",
+    rule: "the page's serverNow is no later than /current read just after the page",
+    patches: [{ file: "core/service.ts", find: "cutBlock(pointer, text)", replace: "cutBlock({ ...pointer, serverNow: pointer.serverNow + 600000 }, text)" }],
+    fails: ["program-hub", "anonymous-read"],
+  },
+  {
     name: "cut-unescaped",
     rule: "the page's cut block escapes <, >, &, U+2028 and U+2029",
     patches: [{ file: "core/service.ts", find: ".replace(/[<>&\\u2028\\u2029]/g, (c) => ESCAPES[c])", replace: "" }],
