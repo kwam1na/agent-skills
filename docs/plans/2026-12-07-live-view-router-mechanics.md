@@ -5,7 +5,8 @@ date: 2026-12-07
 topic: live-view-router-mechanics
 reviewSlug: live-view-router-mechanics
 execution: code
-status: draft
+status: approved
+approved: 2026-12-07
 ---
 
 # Moving between live view pages without a loading label - Plan
@@ -28,7 +29,7 @@ These are a client router's mechanics, borrowed without a single-page app:
 The operator chose this over a full client-side router on 2026-12-07. Each page stays its own document, so a page pinned
 to an older renderer keeps working.
 
-Story keys below are provisional (`RM-1` to `RM-5`). They are re-keyed to tracker items once the plan is approved.
+This plan answers epic V26-4102. Its stories are V26-4103 to V26-4107.
 
 ## How pages load today
 
@@ -99,11 +100,11 @@ These facts were read from main at 0f927fc3.
 5. **The renderer script is preloaded** with a `Link: <renderer>; rel=preload; as=script` header on a current shell's
    response. It downloads in parallel with the viewer, so the skeleton shows only for as long as the renderer takes to
    run, not to arrive. This is a header, so the shell's bytes and the content security policy are unchanged.
-6. **Local live views are left as they are**, apart from the shared CSS in RM-4 and Go to entries becoming links (RM-3).
+6. **Local live views are left as they are**, apart from the shared CSS in V26-4105 and Go to entries becoming links (V26-4106).
    They already draw at once. Their members are separate origins, so prerendering and same-origin view transitions
    don't apply to them.
 7. **An id with no cut still answers 404.** No page is served before a delivery or program has committed a cut, as
-   conformance requires now (`suite.mjs:158`). The pending state (RM-2) covers a served page whose block is missing or
+   conformance requires now (`suite.mjs:158`). The pending state (V26-4104) covers a served page whose block is missing or
    fails its checks.
 8. **Release:**
    - **Version:** minor. A protocol server must now embed the cut to pass conformance, but every adopter runs the
@@ -114,7 +115,7 @@ These facts were read from main at 0f927fc3.
 
 ## Scope
 
-### The page carries its snapshot (RM-1)
+### The page carries its snapshot (V26-4103)
 
 - **Serving:**
   - `/d/<id>` and `/p/<id>` on a current shell serve that shell with the `hosted-cut` block (decision 2) and the
@@ -124,7 +125,7 @@ These facts were read from main at 0f927fc3.
     missing blob (`503`). The viewer then fetches as it does now.
   - Headers otherwise stay as they are: `no-store`, the same content security policy.
 - **Retained renderers:** a delivery on a retained renderer (v2) keeps its frozen shell, unchanged, with no block and
-  neither header. Its page fetches as it does now. A prerender request for it is refused (decision 3), and RM-3 adds
+  neither header. Its page fetches as it does now. A prerender request for it is refused (decision 3), and V26-4106 adds
   that refusal.
 - **Booting:** the delivery and hub viewers read `hosted-cut` first.
   - **When it validates:**
@@ -163,7 +164,7 @@ These facts were read from main at 0f927fc3.
     to the cut.
   - The conformance rule above (`suite.mjs:582-583`).
 
-### A pending state, not a loading label (RM-2)
+### A pending state, not a loading label (V26-4104)
 
 - **Shell markup:** both current shells replace `<p class="hosted-loading">` with a skeleton of the page's own shape.
   For a delivery, that is the rail and the lines. For a hub, it is the name, the map and the strip, reusing
@@ -176,7 +177,7 @@ These facts were read from main at 0f927fc3.
 - **WebKit:** `playwright.config.ts` gains a WebKit project that runs the "Everywhere" spec (below).
 - **Pins that move:** `viewer.test.ts:786` and `:1556`.
 
-### Preload on intent (RM-3)
+### Preload on intent (V26-4106)
 
 - **Rules:** the build writes the speculation rules file as a content-addressed asset, served as
   `application/speculationrules+json`. The service adds the `Speculation-Rules` header to current `/d/` and `/p/` shell
@@ -196,17 +197,17 @@ These facts were read from main at 0f927fc3.
 - **The hub viewer stops and starts like the delivery viewer:** it stops its store on `pagehide` and starts it on
   `pageshow`, as the delivery viewer already does.
 
-### One view changing (RM-4)
+### One view changing (V26-4105)
 
 - **The transition:** the shared `line-map.css` and `program.css` declare `@view-transition { navigation: auto; }`.
   The corner (Go to and the theme switch) and the page title carry `view-transition-name`s.
   - Same-origin moves between `/p/` and `/d/` animate those in place and cross-fade the rest.
-  - The browser keeps the current page painted until the next one renders. With RM-1 and RM-3, that render is the
+  - The browser keeps the current page painted until the next one renders. With V26-4103 and V26-4106, that render is the
     drawn page.
 - **Reduced motion:** under `prefers-reduced-motion`, there is no animation.
 - **Local pages** carry the same CSS and are unaffected, because their moves are cross-origin.
 
-### Documentation (RM-5)
+### Documentation (V26-4107)
 
 - **`hosted/delivery-viewer/README.md`:** the served page, the embedded cut, the headers, the pending state and view
   transitions.
@@ -246,18 +247,18 @@ layer hub, and its delivery pages on the current renderer, are what is checked.
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | RM-1 | `hosted/delivery-viewer/src/`, `hosted/delivery-viewer/scripts/build-assets.mjs`, `hosted/conformance/`, `hosted/delivery-viewer/test/conformance/`, `hosted/delivery-viewer/test/viewer-routes.test.ts`, `hosted/delivery-viewer/test/program-ingestion.test.ts`, `hosted/delivery-viewer/test/viewer.test.ts`, `hosted/delivery-viewer/test/browser/hosted-viewer.spec.ts`, `hosted/delivery-viewer/test/browser/program-hub.spec.ts` |
-| 1 | 2 | RM-4 | `skills/delivery-views/assets/line-map.css`, `skills/delivery-views/assets/program.css`, `hosted/delivery-viewer/test/browser/navigation.spec.ts`, `tests/delivery_views_page/view-transition.test.mjs` |
-| 2 | 1 | RM-2, RM-3 | `hosted/delivery-viewer/playwright.config.ts`, `hosted/delivery-viewer/test/browser/everywhere.spec.ts`, `hosted/delivery-viewer/test/browser/preload.spec.ts`, `skills/delivery-views/assets/page.js`, `tests/delivery_views_page/page-controller.test.mjs` |
-| 3 | 1 | RM-5 | `hosted/delivery-viewer/README.md`, `docs/hosted-deliveries.md`, `skills/delivery-views/SKILL.md`, `docs/solutions/` |
+| 1 | 1 | V26-4103 | `hosted/delivery-viewer/src/`, `hosted/delivery-viewer/scripts/build-assets.mjs`, `hosted/conformance/`, `hosted/delivery-viewer/test/conformance/`, `hosted/delivery-viewer/test/viewer-routes.test.ts`, `hosted/delivery-viewer/test/program-ingestion.test.ts`, `hosted/delivery-viewer/test/viewer.test.ts`, `hosted/delivery-viewer/test/browser/hosted-viewer.spec.ts`, `hosted/delivery-viewer/test/browser/program-hub.spec.ts` |
+| 1 | 2 | V26-4105 | `skills/delivery-views/assets/line-map.css`, `skills/delivery-views/assets/program.css`, `hosted/delivery-viewer/test/browser/navigation.spec.ts`, `tests/delivery_views_page/view-transition.test.mjs` |
+| 2 | 1 | V26-4104, V26-4106 | `hosted/delivery-viewer/playwright.config.ts`, `hosted/delivery-viewer/test/browser/everywhere.spec.ts`, `hosted/delivery-viewer/test/browser/preload.spec.ts`, `skills/delivery-views/assets/page.js`, `tests/delivery_views_page/page-controller.test.mjs` |
+| 3 | 1 | V26-4107 | `hosted/delivery-viewer/README.md`, `docs/hosted-deliveries.md`, `skills/delivery-views/SKILL.md`, `docs/solutions/` |
 
-RM-1, RM-2, RM-3 and RM-5 share the shell markup, the service, the viewers and the README, so they run in turn in
-lane 1. RM-4 touches only shared CSS and its own specs, and runs beside them. Every story refreshes
+V26-4103, V26-4104, V26-4106 and V26-4107 share the shell markup, the service, the viewers and the README, so they run in turn in
+lane 1. V26-4105 touches only shared CSS and its own specs, and runs beside them. Every story refreshes
 `provenance.lock.json` for its own outputs.
 
 ## Stories
 
-### RM-1. Serve each hosted page with its current snapshot embedded, and boot from it
+### V26-4103. Serve each hosted page with its current snapshot embedded, and boot from it
 
 Lane 1, tier 1, not blocked. Test-first. Files: `hosted/delivery-viewer/src/core/service.ts`,
 `hosted/delivery-viewer/src/viewer.ts`, `hosted/delivery-viewer/src/view-store.ts`,
@@ -267,35 +268,35 @@ Lane 1, tier 1, not blocked. Test-first. Files: `hosted/delivery-viewer/src/core
 `hosted/delivery-viewer/test/viewer.test.ts`, `hosted/delivery-viewer/test/browser/hosted-viewer.spec.ts` and
 `hosted/delivery-viewer/test/browser/program-hub.spec.ts`.
 
-### RM-2. Show a skeleton and a delayed progress bar while a hosted page waits, never loading words
+### V26-4104. Show a skeleton and a delayed progress bar while a hosted page waits, never loading words
 
-Lane 1, tier 2, after RM-1. Test-first. Files: `hosted/delivery-viewer/scripts/build-assets.mjs`,
+Lane 1, tier 2, after V26-4103. Test-first. Files: `hosted/delivery-viewer/scripts/build-assets.mjs`,
 `hosted/delivery-viewer/src/viewer.css`, `hosted/delivery-viewer/src/viewer.ts`,
 `hosted/delivery-viewer/src/program-viewer.ts`, `hosted/delivery-viewer/playwright.config.ts`,
 `hosted/delivery-viewer/test/viewer.test.ts` and `hosted/delivery-viewer/test/browser/everywhere.spec.ts`.
 
-### RM-3. Preload a hosted hub or delivery page when the reader points at its link
+### V26-4106. Preload a hosted hub or delivery page when the reader points at its link
 
-Lane 1, tier 2, after RM-1 and RM-2. Test-first. Files: `hosted/delivery-viewer/scripts/build-assets.mjs`,
+Lane 1, tier 2, after V26-4103 and V26-4104. Test-first. Files: `hosted/delivery-viewer/scripts/build-assets.mjs`,
 `hosted/delivery-viewer/src/core/service.ts`, `hosted/delivery-viewer/src/viewer.ts`,
 `hosted/delivery-viewer/src/program-viewer.ts`, `hosted/delivery-viewer/src/program-store.ts`,
 `hosted/delivery-viewer/test/viewer-routes.test.ts`, `hosted/delivery-viewer/test/browser/preload.spec.ts`,
 `skills/delivery-views/assets/page.js` and `tests/delivery_views_page/page-controller.test.mjs`.
 
-### RM-4. Move between hosted pages as one view changing
+### V26-4105. Move between hosted pages as one view changing
 
 Lane 2, tier 1, not blocked. Test-first. Files: `skills/delivery-views/assets/line-map.css`,
 `skills/delivery-views/assets/program.css`, `hosted/delivery-viewer/test/browser/navigation.spec.ts` and
 `tests/delivery_views_page/view-transition.test.mjs`.
 
-### RM-5. Document how hosted pages load and move
+### V26-4107. Document how hosted pages load and move
 
-Lane 1, tier 3, after RM-1, RM-2, RM-3 and RM-4. Sensor-only. Files: `hosted/delivery-viewer/README.md`,
+Lane 1, tier 3, after V26-4103, V26-4104, V26-4106 and V26-4105. Sensor-only. Files: `hosted/delivery-viewer/README.md`,
 `docs/hosted-deliveries.md`, `skills/delivery-views/SKILL.md` and `docs/solutions/`.
 
 ## Test scenarios
 
-- **RM-1, serving:**
+- **V26-4103, serving:**
   - A served current `/d/` and `/p/` page holds exactly one inline script. It is the `hosted-cut` block, with keys
     exactly `receipt` and `snapshot`.
   - The receipt equals the `/current` body apart from `serverNow` and `stale`. Those two are bounded by `/current` read
@@ -308,9 +309,9 @@ Lane 1, tier 3, after RM-1, RM-2, RM-3 and RM-4. Sensor-only. Files: `hosted/del
   - A v2 delivery gets its frozen shell with no block and no header.
   - A commit landing between the pointer read and the snapshot read, and a missing blob, each serve the shell with
     status 200 and no block.
-- **RM-1, the inline-script guard:** it rejects planted inline scripts with no type, `type="module"` and
+- **V26-4103, the inline-script guard:** it rejects planted inline scripts with no type, `type="module"` and
   `type="text/javascript"`, and accepts only the `hosted-cut` block.
-- **RM-1, booting:**
+- **V26-4103, booting:**
   - The viewer's first draw makes no request to `/current` or a snapshot.
   - Its first poll, with the receipt unchanged, fetches no snapshot.
   - **A stale embedded receipt:** for the delivery and the hub viewer alike, a block whose receipt is stale (`stale:
@@ -320,34 +321,34 @@ Lane 1, tier 3, after RM-1, RM-2, RM-3 and RM-4. Sensor-only. Files: `hosted/del
     `"1"`, which JavaScript reorders). That block
     validates and is drawn, with no `/current` or snapshot request. Conformance carries the same fixture.
   - A tampered block (bad digest, wrong id, wrong kind) is never drawn, and the page fetches instead.
-- **RM-1, conformance:**
+- **V26-4103, conformance:**
   - The new rules pass against the Worker and the portable server.
   - They fail against each planted server: one embedding an extra key, one with no block while a cut exists, one
     embedding a stale cut, and one embedding unescaped.
-- **RM-2:**
+- **V26-4104:**
   - With the block held back and the snapshot delayed, the page shows the skeleton, and the bar appears after 300ms,
     not before.
   - The bar, once shown, stays at least 400ms after the page draws.
   - No loading words are visible at any point, and the status node still announces them.
   - The asset-failure message still shows.
-- **RM-3, the rules:**
+- **V26-4106, the rules:**
   - The rules asset is content-addressed, immutable and typed `application/speculationrules+json`.
   - It matches a same-origin `/p/` and a `/d/` href, and no external href.
   - Current shell responses carry the header, and a v2 shell's response carries none.
   - A v2 `/d/` request with `Sec-Purpose: prefetch;prerender` answers 503 with no body. The same request without it
     serves the frozen shell.
-- **RM-3, in Chromium:**
+- **V26-4106, in Chromium:**
   - **From a hub Lines row, the delivery's crumb up to `/p/`, and a Go to entry pointing at a hosted page:** pointing
     prerenders the target, and opening it activates with `activationStart > 0`, `#app` already drawn, and no request
     before activation beyond the page load and its assets.
   - A prerendered page polls only after activation.
   - Pointing at a hub row for a v2 delivery makes no `/d/<id>/current` request while the reader hasn't opened it.
     Opening it loads it as now.
-- **RM-3, page.js:**
+- **V26-4106, page.js:**
   - A Go to entry with an `href` is rendered as a link.
   - Enter and a click on it still go through the page controller (one navigation).
-- **RM-3, the hub viewer:** it stops polling on `pagehide` and resumes on `pageshow`.
-- **RM-4:**
+- **V26-4106, the hub viewer:** it stops polling on `pagehide` and resumes on `pageshow`.
+- **V26-4105:**
   - On the served hub and delivery pages, the corner and the title have the computed `view-transition-name`s.
   - In Chromium with reduced motion overridden to `no-preference`, a move from hub to delivery runs a view transition
     (`pagereveal` with a `viewTransition`).
@@ -370,13 +371,13 @@ Lane 1, tier 3, after RM-1, RM-2, RM-3 and RM-4. Sensor-only. Files: `hosted/del
 - **The machine:** each lane claims slots for browser and suite runs through the delivery's `gate` and `check`, which
   serialize them by machine claim.
 - **Review against the base:** lane 2's `navigation.spec.ts` reads pages served by lane 1's viewer, so it is checked
-  again at the base once RM-1 merges.
+  again at the base once V26-4103 merges.
 
 ## Approval handoffs
 
 1. **The operator approves this plan.** They approved decisions 2 to 4 on 2026-12-07, before review, and approve the
    reviewed plan as a whole.
-2. **Tickets:** RM-1 to RM-5 are filed under one epic and the plan is re-keyed.
+2. **Tickets:** V26-4103 to V26-4107 are filed under epic V26-4102, and the plan is re-keyed.
 3. **Candidate rollout:** the operator approves cutting the candidate, and rolling it out on ESHYFT's viewer, before
    the finish line is checked there.
 4. **Promotion:** the operator approves promoting the final.
