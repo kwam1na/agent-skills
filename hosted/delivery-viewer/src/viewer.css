@@ -69,10 +69,89 @@
   visibility: visible;
   opacity: 1;
 }
-.hosted-loading {
-  padding: 48px 24px;
+/* While a page waits for its cut: a skeleton of its own shape, never words. A delivery's is its opening chapter, its
+   lines and its rail; a hub's is its name, its map and its strip. */
+.hosted-skeleton {
+  box-sizing: border-box;
   max-width: 980px;
-  margin: auto;
+  margin: 0 auto;
+  padding: 64px 24px;
+  display: grid;
+  gap: 48px;
+}
+.hosted-skeleton .bone {
+  display: block;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--well);
+}
+.skeleton-now,
+.skeleton-lines,
+.skeleton-map {
+  display: grid;
+  gap: 16px;
+}
+.skeleton-now {
+  min-height: 50vh;
+  align-content: center;
+}
+.hosted-skeleton .bone-kicker { width: 120px; height: 12px; }
+.hosted-skeleton .bone-title { width: min(560px, 90%); height: 44px; border-radius: 10px; }
+.hosted-skeleton .bone-title + .bone-title { width: min(380px, 60%); }
+.hosted-skeleton .bone-say { width: min(440px, 75%); margin-top: 8px; }
+.hosted-skeleton .bone-line { height: 40px; border-radius: 8px; }
+.hosted-skeleton .bone-line:nth-child(even) { width: 82%; }
+.hosted-skeleton .bone-track { height: 28px; border-radius: 14px; }
+.hosted-skeleton .bone-track:nth-child(2) { width: 76%; }
+.hosted-skeleton .bone-track:nth-child(3) { width: 58%; }
+.hosted-skeleton .bone-strip:nth-child(1) { width: 100%; }
+.skeleton-rail {
+  position: fixed;
+  right: max(18px, env(safe-area-inset-right, 0px));
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  gap: 14px;
+}
+.skeleton-rail i {
+  display: block;
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1.5px solid var(--well);
+}
+/* The pending bar shows only after 300ms, so a page that draws sooner never shows it; the viewer keeps it at least
+   400ms once shown. Under reduced motion it stands still. */
+.hosted-pending {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  height: 2px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  animation: hosted-pending-show 1ms linear 300ms forwards;
+}
+.hosted-pending::after {
+  content: "";
+  display: block;
+  width: 40%;
+  height: 100%;
+  background: var(--ink);
+  animation: hosted-pending-sweep 1.2s ease-in-out 300ms infinite;
+}
+@keyframes hosted-pending-show {
+  to { opacity: 1; }
+}
+@keyframes hosted-pending-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hosted-pending::after { animation: none; width: 100%; opacity: 0.4; }
 }
 .hosted-skip {
   position: absolute;
@@ -93,6 +172,12 @@
   .hosting-status {
     padding: 0 20px;
     margin-top: 58px;
+  }
+  .skeleton-rail {
+    display: none;
+  }
+  .hosted-skeleton {
+    padding: 72px 20px 48px;
   }
   .theme-switch {
     top: 12px;

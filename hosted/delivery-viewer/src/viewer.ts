@@ -3,6 +3,7 @@ import {
   type PublicProjection,
   type ViewStatus,
 } from "./view-store";
+import { pendingBar } from "./pending";
 
 const match = /^\/d\/([a-f0-9]{64})$/.exec(location.pathname);
 const statusNode = document.getElementById("hosting-status");
@@ -37,6 +38,7 @@ function servedCut(): { receipt: unknown; snapshot: unknown } | null {
 }
 if (match && statusNode && app && entry) {
   const store = createViewStore(match[1]);
+  const endPending = pendingBar(document.querySelector<HTMLElement>(".hosted-pending"));
   let started = false;
   let assetFailed = false;
   let current: ViewStatus = store.status();
@@ -97,13 +99,16 @@ if (match && statusNode && app && entry) {
     const { kind, detail } = words(value);
     if (statusNode!.textContent !== detail) statusNode!.textContent = detail;
     statusNode!.dataset.state = kind;
+    // With nothing to draw, a page that can't get its cut stops waiting: its words say why.
+    if (!store.projection() && (kind === "unavailable" || kind === "incompatible")) endPending();
     const line = drawn();
     if (line) paint(line);
     place();
   }
   /**
    * The live region is always there to announce. It is seen on its own only while no live line is drawn, and not when
-   * the page's own words already say the same: its loading line, or its note that the viewer assets failed.
+   * the page already says it: while loading, its skeleton and pending bar, never words; or its note that the viewer
+   * assets failed.
    */
   function place() {
     const said = !!drawn() || assetFailed || current.kind === "loading";
@@ -157,11 +162,13 @@ if (match && statusNode && app && entry) {
     Object.assign(globalThis, { deliveryStateStore: store });
     const renderer = document.createElement("script");
     renderer.src = entry!.dataset.renderer!;
-    renderer.addEventListener("load", () =>
-      app!.setAttribute("aria-busy", "false"),
-    );
+    renderer.addEventListener("load", () => {
+      app!.setAttribute("aria-busy", "false");
+      endPending();
+    });
     renderer.addEventListener("error", () => {
       assetFailed = true;
+      endPending();
       app!.textContent =
         "Viewer assets unavailable. Reload this page to retry.";
       app!.setAttribute("aria-busy", "false");

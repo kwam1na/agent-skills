@@ -1,6 +1,7 @@
 // The hosted program hub's page: reads the hub through the program store, hands each cut to the hub's own page script
 // (program.js) in the blocks the local page embeds, and says the hosting status above it.
 import { createProgramStore, type ProgramCut } from "./program-store";
+import { pendingBar } from "./pending";
 
 // Loaded outside a page (a test importing `blocks`), it draws nothing.
 const paged = typeof location !== "undefined" && typeof document !== "undefined";
@@ -44,7 +45,10 @@ if (match && statusNode && app && entry) {
   const store = createProgramStore(match[1]);
   const listeners: ((doc: unknown, lines: unknown) => void)[] = [];
   let started = false;
+  const endPending = pendingBar(document.querySelector<HTMLElement>(".hosted-pending"));
   store.onStatus((value) => {
+    // With nothing to draw, a hub that can't get its cut stops waiting: its words say why.
+    if (!store.held() && (value.kind === "unavailable" || value.kind === "incompatible")) endPending();
     statusNode.textContent = value.detail;
     statusNode.setAttribute("data-hosting", value.kind);
     statusNode.hidden = value.kind === "current";
@@ -57,11 +61,13 @@ if (match && statusNode && app && entry) {
     seed("program-lines", lines);
     seed("delivery-view", view);
     app.removeAttribute("aria-busy");
-    app.replaceChildren();
+    // The skeleton stays until the hub's own script draws over it.
     // The hub's own script redraws from each later cut through this, rather than reading its address again.
     (globalThis as Record<string, unknown>).deliveryProgramHosted = { subscribe: (fn: (doc: unknown, lines: unknown) => void) => listeners.push(fn) };
     const script = document.createElement("script");
     script.src = entry.dataset.renderer!;
+    script.addEventListener("load", endPending);
+    script.addEventListener("error", endPending);
     document.body.appendChild(script);
   });
   // The page was served with its current cut: drawn from it at once, with no request. Without one, or with one that
