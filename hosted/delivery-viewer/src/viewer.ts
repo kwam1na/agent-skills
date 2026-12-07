@@ -21,6 +21,20 @@ function hostingTimes(value: ViewStatus): string {
     ? `Source confirmed ${new Date(r.sourceConfirmedAt).toLocaleString()} · Published ${new Date(r.publishedAt).toLocaleString()} · Revision ${r.epoch}.${r.sequence}`
     : "";
 }
+/** The cut block the page was served with, read once and taken off the page, or null when there is none to read. */
+function servedCut(): { receipt: unknown; snapshot: unknown } | null {
+  const block = document.getElementById("hosted-cut");
+  if (!block) return null;
+  block.remove();
+  try {
+    const value = JSON.parse(block.textContent ?? "");
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? { receipt: value.receipt, snapshot: value.snapshot }
+      : null;
+  } catch {
+    return null;
+  }
+}
 if (match && statusNode && app && entry) {
   const store = createViewStore(match[1]);
   let started = false;
@@ -155,7 +169,23 @@ if (match && statusNode && app && entry) {
     });
     document.head.appendChild(renderer);
   });
-  store.start();
-  addEventListener("pagehide", () => store.stop());
-  addEventListener("pageshow", () => store.start());
+  // The page was served with its current cut: drawn from it at once, with no request. Without one, or with one that
+  // fails a check, the store reads the cut as it always has.
+  // The store starts once that is settled, so the load's own pageshow can't send a read ahead of the served cut.
+  const served = servedCut();
+  let booted = false,
+    hidden = false;
+  void (served ? store.adopt(served.receipt, served.snapshot) : Promise.resolve(false))
+    .then(() => {
+      booted = true;
+      if (!hidden) store.start();
+    });
+  addEventListener("pagehide", () => {
+    hidden = true;
+    store.stop();
+  });
+  addEventListener("pageshow", () => {
+    hidden = false;
+    if (booted) store.start();
+  });
 }

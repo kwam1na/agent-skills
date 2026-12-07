@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClient, json } from "./client.mjs";
+import { awkwardSnapshot, readPage } from "./page.mjs";
 import {
   API_VERSION, LEASE_MS, LEGACY_RENDERER_VERSION, LEGACY_SNAPSHOT_VERSION, MAX_CONFIRM_BYTES, MAX_NESTING,
   MAX_SESSION_BYTES, MAX_SNAPSHOT_BYTES, PROGRAM_RENDERER_VERSION, PROGRAM_SNAPSHOT_VERSION, RENDERER_VERSION,
@@ -148,6 +149,41 @@ function harness(client, credentials, fixtures, run) {
   }
   return { first, second, auth, api, snapshot, session, acquire, commit, confirm, status, read, begin, committed,
     envelope, control, fixtures, client };
+}
+
+/**
+ * The served page holds the current cut: exactly one inline script, the hosted-cut block, whose receipt is the /current
+ * body read just before the page, its serverNow and stale stamped as the page was served, between the reads around it,
+ * and whose snapshot string encodes to the stored bytes. Outside that block the page holds no id, title or fingerprint.
+ */
+async function pageHoldsCut(h, kind, id, cut, title, step) {
+  let before = ok(await h.read(`/${kind}/${id}/current`, { label: `${step}: current before` }), `${step}: current before the page`);
+  // A receipt stamped at its commit can't pass for one stamped as the page was served once the server's clock moves on.
+  while (before.serverNow <= before.publishedAt) {
+    await sleep(2);
+    before = ok(await h.read(`/${kind}/${id}/current`, { label: `${step}: current before` }), `${step}: current before the page`);
+  }
+  const page = await h.read(`/${kind}/${id}`, { label: step });
+  const after = ok(await h.read(`/${kind}/${id}/current`, { label: `${step}: current after` }), `${step}: current after the page`);
+  check(!page.closed && page.status === 200, `${step}: ${described(page)}`);
+  check(page.headers["content-type"] === "text/html; charset=utf-8", `${step}: the page is served as UTF-8 HTML`);
+  let served;
+  try {
+    served = readPage(page.text);
+  } catch (error) {
+    check(false, `${step}: the page holds the current cut: ${error.message}`);
+  }
+  const { receipt, snapshot, outside } = served;
+  same({ ...receipt, serverNow: 0, stale: false }, { ...before, serverNow: 0, stale: false },
+    `${step}: the page's receipt is /current's`);
+  check(Number.isSafeInteger(receipt.serverNow) && before.serverNow <= receipt.serverNow && receipt.serverNow <= after.serverNow,
+    `${step}: the page's serverNow is stamped as it is served, between ${before.serverNow} and ${after.serverNow}, got ${show(receipt.serverNow)}`);
+  check(typeof receipt.stale === "boolean" && (before.stale !== after.stale || receipt.stale === before.stale),
+    `${step}: the page's stale is stamped as it is served, got ${show(receipt.stale)}`);
+  check(Buffer.from(snapshot, "utf8").equals(cut.bytes), `${step}: the page's snapshot encodes to the stored bytes`);
+  check(!outside.includes(id) && (!title || !outside.includes(title)) && !outside.includes(cut.fingerprint),
+    `${step}: outside its cut, the page embeds no publisher data and no capability`);
+  return { page, outside };
 }
 
 async function roundTrip(h, credential) {
@@ -369,8 +405,7 @@ async function programHub(h) {
   const receipt = isReceipt(ok(await h.commit(h.first, id, cut, { sequence: 1, renderer: PROGRAM_RENDERER_VERSION, label: "a program cut" }),
     "a program cut"), "a program cut");
   same(receipt.rendererVersion, PROGRAM_RENDERER_VERSION, "a program cut's receipt names the program renderer");
-  const page = await h.read(`/p/${id}`, { label: "the program page" });
-  same(page.status, 200, "the program page is served at /p/");
+  await pageHoldsCut(h, "p", id, cut, h.fixtures.program.program.name, "the program page");
   const current = ok(await h.read(`/p/${id}/current`, { label: "the program's current" }), "the program's current");
   same([current.rendererVersion, current.digest], [PROGRAM_RENDERER_VERSION, cut.digest], "the program's current names its cut");
   refused(await h.read(`/d/${id}`, { label: "the program as a delivery page" }), 404, "not_found", "a program is never a delivery page");
@@ -574,15 +609,15 @@ async function noDirectory(h) {
 
 async function anonymousRead(h) {
   const { id } = await h.begin();
-  const cut = h.snapshot();
-  const title = h.fixtures.valid[0].body.document.state.queue?.[0]?.title;
+  // The cut as the publisher's Python writes it, holding what a page must escape and JavaScript would write otherwise.
+  const body = structuredClone(h.fixtures.valid[0].body);
+  body.sourceFingerprint = sha256(`${id}:awkward`);
+  const stored = Buffer.from(awkwardSnapshot(body), "utf8");
+  const cut = { bytes: stored, digest: sha256(stored), fingerprint: body.sourceFingerprint };
+  const title = body.document.state.queue?.[0]?.title;
   await h.committed(h.first, id, 1, { cut });
-  const page = await h.read(`/d/${id}`);
-  check(!page.closed && page.status === 200, `the page: ${described(page)}`);
-  check(page.headers["content-type"] === "text/html; charset=utf-8", "the page is served as UTF-8 HTML");
-  check(!page.text.includes(id) && (!title || !page.text.includes(title)) && !page.text.includes(cut.fingerprint),
-    "the page shell embeds no publisher data and no capability");
-  const assets = [...new Set(page.text.match(/\/assets\/[a-f0-9]{64}\.(?:js|css)/g) ?? [])];
+  const { outside } = await pageHoldsCut(h, "d", id, cut, title, "the delivery page");
+  const assets = [...new Set(outside.match(/\/assets\/[a-f0-9]{64}\.(?:js|css)/g) ?? [])];
   check(assets.length > 0, "the page loads content-addressed assets");
   for (const path of assets) {
     const asset = await h.read(path);

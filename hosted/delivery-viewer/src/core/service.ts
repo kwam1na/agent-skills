@@ -1,11 +1,11 @@
 // The request handler for hosted-delivery-api/1: routing, authentication, validation and the viewer's asset table,
 // on Web-standard Request and Response only. Each adapter supplies the deliveries and the publishers.
-import { assets, shell, programShell, retainedShells } from '../generated-assets';
+import { assets, shell, programShell, retainedShells, shellRenderer, programShellRenderer } from '../generated-assets';
 import { timingSafeEqual } from 'node:crypto';
 import { unwrap, digest, identifier, integer, object, exact, parse, projection, readBytes, MAX_BYTES, MAX_SESSION_BYTES, MAX_CONFIRM_BYTES, KEY, REPOSITORY,
   LEGACY_RENDERER, PROGRAM_RENDERER, programProjection, supportedRenderer, fail, json, errorResponse, headers, type Commit } from '../protocol';
 import { projectionV2 } from '../projection-v2';
-import type { DeliveryEndpoint, Session } from './deliveries';
+import type { Current, DeliveryEndpoint, Session } from './deliveries';
 import type { Publishers } from './ports';
 
 export interface ServiceOptions {
@@ -15,6 +15,31 @@ export interface ServiceOptions {
 }
 
 const SHELL_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'none'; connect-src 'self'; img-src 'none'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+// Inside the page's cut block these are escaped, so the block can neither end early nor break a script parser.
+const ESCAPES: Record<string, string> = { '<': '\\u003c', '>': '\\u003e', '&': '\\u0026', '\u2028': '\\u2028', '\u2029': '\\u2029' };
+
+/**
+ * The current cut a page is served with: one inert JSON block holding the receipt, as /current answers it now, and the
+ * stored snapshot's exact bytes as one string, so the viewer can check them against the receipt's digest.
+ */
+export function cutBlock(receipt: Current, snapshot: string): string {
+  const text = JSON.stringify({ receipt, snapshot }).replace(/[<>&\u2028\u2029]/g, (c) => ESCAPES[c]);
+  return `<script type="application/json" id="hosted-cut">${text}</script>`;
+}
+
+/** The stored snapshot `pointer` names, as text, or null when it cannot be read now: the page then fetches it. */
+async function storedText(delivery: DeliveryEndpoint, pointer: Current): Promise<string | null> {
+  try {
+    const stored = await delivery.snapshot(pointer.digest);
+    if (!stored.ok) return null;
+    const bytes = new Uint8Array(await new Response(stored.value).arrayBuffer());
+    // A leading byte-order mark is kept, so the string encodes back to exactly these bytes.
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
 // Binary assets (the fonts) are generated as base64; each is decoded once, when the service module loads.
 const bodies = new Map<string, Uint8Array<ArrayBuffer>>();
 for (const [path, asset] of Object.entries(assets))
@@ -82,11 +107,19 @@ export function createService({ deliveries, publishers }: ServiceOptions) {
       // never opens as a delivery page, nor a delivery's as a hub.
       const page = /^\/(d|p)\/([a-f0-9]{64})$/.exec(url.pathname);
       if (page && request.method === 'GET') {
-        const pointer = unwrap(await deliveries(page[2]).current());
+        const delivery = deliveries(page[2]);
+        const pointer = unwrap(await delivery.current());
         if ((pointer.rendererVersion === PROGRAM_RENDERER) !== (page[1] === 'p')) fail('not_found', 404);
-        const selected = page[1] === 'p' ? programShell
-          : Object.hasOwn(retainedShells, pointer.rendererVersion) ? retainedShells[pointer.rendererVersion] : shell;
-        return new Response(selected, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': SHELL_CSP } });
+        const served = { ...headers, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': SHELL_CSP };
+        // A retained renderer's shell is frozen: its page fetches its cut, as it always has.
+        if (page[1] === 'd' && Object.hasOwn(retainedShells, pointer.rendererVersion))
+          return new Response(retainedShells[pointer.rendererVersion], { headers: served });
+        const [selected, renderer] = page[1] === 'p' ? [programShell, programShellRenderer] : [shell, shellRenderer];
+        // A current shell carries its cut, so the page draws without asking for it. When the snapshot can't be read
+        // now (a commit moved the pointer since, or its blob is missing), the shell goes out alone and the page fetches.
+        const text = await storedText(delivery, pointer);
+        const body = text === null ? selected : selected.replace('</body>', () => `${cutBlock(pointer, text)}</body>`);
+        return new Response(body, { headers: { ...served, Link: `<${renderer}>; rel=preload; as=script` } });
       }
       const read = /^\/(d|p)\/([a-f0-9]{64})\/(current|snapshots\/([a-f0-9]{64}))$/.exec(url.pathname);
       if (read && request.method === 'GET') {

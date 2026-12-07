@@ -27,6 +27,19 @@ function seed(id: string, value: unknown) {
   document.body.appendChild(node);
 }
 
+/** The cut block the page was served with, read once and taken off the page, or null when there is none to read. */
+function servedCut(): { receipt: unknown; snapshot: unknown } | null {
+  const block = document.getElementById("hosted-cut");
+  if (!block) return null;
+  block.remove();
+  try {
+    const value = JSON.parse(block.textContent ?? "");
+    return value && typeof value === "object" && !Array.isArray(value) ? { receipt: value.receipt, snapshot: value.snapshot } : null;
+  } catch {
+    return null;
+  }
+}
+
 if (match && statusNode && app && entry) {
   const store = createProgramStore(match[1]);
   const listeners: ((doc: unknown, lines: unknown) => void)[] = [];
@@ -51,5 +64,8 @@ if (match && statusNode && app && entry) {
     script.src = entry.dataset.renderer!;
     document.body.appendChild(script);
   });
-  store.start();
+  // The page was served with its current cut: drawn from it at once, with no request. Without one, or with one that
+  // fails a check, the store reads the cut as it always has.
+  const served = servedCut();
+  void (served ? store.adopt(served.receipt, served.snapshot) : Promise.resolve(false)).then(() => store.start());
 }

@@ -107,6 +107,36 @@ export const PLANTED = Object.freeze([
     ],
     fails: ["host-headers-ignored"],
   },
+  {
+    name: "cut-with-extra-key",
+    rule: "the page's cut block holds exactly the receipt and the snapshot, nothing of the publisher's or the session's",
+    patches: [{ file: "core/service.ts", find: "JSON.stringify({ receipt, snapshot })", replace: "JSON.stringify({ receipt, snapshot, session: receipt.digest })" }],
+    fails: ["program-hub", "anonymous-read"],
+  },
+  {
+    name: "cut-at-commit-time",
+    rule: "the page's receipt is stamped as the page is served, not frozen at its commit",
+    patches: [{ file: "core/service.ts", find: "cutBlock(pointer, text)", replace: "cutBlock({ ...pointer, serverNow: pointer.publishedAt }, text)" }],
+    fails: ["program-hub", "anonymous-read"],
+  },
+  {
+    name: "no-cut-while-committed",
+    rule: "a page served while a cut exists holds that cut",
+    patches: [{ file: "core/service.ts", find: "const text = await storedText(delivery, pointer);", replace: "const text = null;" }],
+    fails: ["program-hub", "anonymous-read"],
+  },
+  {
+    name: "cut-not-current",
+    rule: "the page's receipt is the one /current answers",
+    patches: [{ file: "core/service.ts", find: "cutBlock(pointer, text)", replace: "cutBlock({ ...pointer, sequence: pointer.sequence + 1 }, text)" }],
+    fails: ["program-hub", "anonymous-read"],
+  },
+  {
+    name: "cut-unescaped",
+    rule: "the page's cut block escapes <, >, &, U+2028 and U+2029",
+    patches: [{ file: "core/service.ts", find: ".replace(/[<>&\\u2028\\u2029]/g, (c) => ESCAPES[c])", replace: "" }],
+    fails: ["anonymous-read"],
+  },
 ]);
 
 const occurrences = (text, find) => text.split(find).length - 1;
