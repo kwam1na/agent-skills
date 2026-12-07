@@ -126,7 +126,7 @@
         },
         {
           "id": "v26-4106-3",
-          "text": "In Chromium, pointing at a hub Lines row, the delivery's crumb up to /p/, or a Go to entry pointing at a hosted page prerenders the target. Opening it activates with activationStart > 0 and #app already drawn. No request is made before activation beyond the page load and its assets."
+          "text": "In Chromium, pointing at a hub Lines row, the delivery crumb up to /p/, or a Go to entry pointing at a hosted page makes Chromium list that page as a prerender candidate from the served rules. A page loaded with document.prerendering true draws #app from its cut with no /current, snapshot or timer read, and reads only after prerenderingchange. Real activation (activationStart > 0 with #app already drawn) is checked by hand in desktop Chrome on dev-deliveries under the dev-deliveries finish line."
         },
         {
           "id": "v26-4106-4",
