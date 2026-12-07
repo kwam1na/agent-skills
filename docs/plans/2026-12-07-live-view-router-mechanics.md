@@ -143,10 +143,14 @@ These facts were read from main at 0f927fc3.
     - Its parsed value has exactly the keys `receipt` and `snapshot`.
     - The receipt equals the `/current` body apart from `serverNow` and `stale`, which `/current` stamps per request.
       The suite already compares receipts that way.
+    - Those two fields are stamped at serve time, as `/current` stamps them, and are bounded rather than skipped.
+      `/current` is read just before and just after the page, and `before.serverNow <= block.receipt.serverNow <=
+      after.serverNow` holds. When `before.stale` equals `after.stale`, the block's `stale` equals it too.
     - The UTF-8 encoding of the `snapshot` string equals the stored snapshot byte for byte.
   - **Outside the block:** the page holds no id, title or fingerprint.
   - **Planted servers it must fail against:**
     - one that embeds an extra key (a publisher id or a session)
+    - one that embeds the stored receipt with `serverNow` frozen at commit time
     - one that serves no block while a cut exists
     - one that embeds a cut whose receipt differs from `/current`
     - one that embeds unescaped
@@ -294,7 +298,8 @@ Lane 1, tier 3, after RM-1, RM-2, RM-3 and RM-4. Sensor-only. Files: `hosted/del
 - **RM-1, serving:**
   - A served current `/d/` and `/p/` page holds exactly one inline script. It is the `hosted-cut` block, with keys
     exactly `receipt` and `snapshot`.
-  - The receipt equals the `/current` body apart from `serverNow` and `stale`.
+  - The receipt equals the `/current` body apart from `serverNow` and `stale`. Those two are bounded by `/current` read
+    just before and after the page, as the conformance rule says.
   - The UTF-8 encoding of the `snapshot` string equals the stored snapshot byte for byte.
   - Outside the block, the page holds no public id, title or fingerprint.
   - A snapshot holding `</script>`, `>`, `&`, U+2028 or U+2029 comes out escaped, and its `snapshot` string encodes
@@ -308,8 +313,11 @@ Lane 1, tier 3, after RM-1, RM-2, RM-3 and RM-4. Sensor-only. Files: `hosted/del
 - **RM-1, booting:**
   - The viewer's first draw makes no request to `/current` or a snapshot.
   - Its first poll, with the receipt unchanged, fetches no snapshot.
+  - **A stale embedded receipt:** for the delivery and the hub viewer alike, a block whose receipt is stale (`stale:
+    true`, or `serverNow - sourceConfirmedAt >= 120000`) shows the stale status on its first draw, with no request.
   - **Bytes JavaScript would re-serialize differently:** the snapshot holds `&`, `</script>`, U+2028, a float written
-    `1e-07`, and an integer-like key sorted after a string key, as the publisher's Python writes them. That block
+    `1e-07`, and an integer-like key sorted after a string key, as the publisher's Python writes them (for example `"-a"` then
+    `"1"`, which JavaScript reorders). That block
     validates and is drawn, with no `/current` or snapshot request. Conformance carries the same fixture.
   - A tampered block (bad digest, wrong id, wrong kind) is never drawn, and the page fetches instead.
 - **RM-1, conformance:**
