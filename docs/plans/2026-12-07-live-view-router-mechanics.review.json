@@ -1,0 +1,130 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/2026-12-07-live-view-router-mechanics.md",
+  "planSha256": "d5fc61e140119d5613b4c577216d291ee028f3e809d93ac6bb26938eefe7361e",
+  "planCommit": "0bf84bb8c69cfba915c6f551fed01d955add8b04",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "615bf076bd3c47e7f8e0e77edd06eb8f3219a94b",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-07T13:23:39.793327Z",
+      "finishedAt": "2026-12-07T13:28:02.782122Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "outcome-correctness-r1-4",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "243fd1c1dbf4587b8c8b85d25831b1f1f5939898",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-07T13:29:59.180773Z",
+      "finishedAt": "2026-12-07T13:33:09.759606Z",
+      "open": [
+        "outcome-correctness-r2-1",
+        "adversarial-testing-r2-1",
+        "adversarial-testing-r2-2"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "ab84db24e65c7ad60c23ecea7a6c67578a3586dd",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-07T13:33:51.283371Z",
+      "finishedAt": "2026-12-07T13:35:44.680219Z",
+      "open": [
+        "adversarial-testing-r3-1"
+      ]
+    },
+    {
+      "round": 4,
+      "candidate": "0bf84bb8c69cfba915c6f551fed01d955add8b04",
+      "outcome": "aligned",
+      "startedAt": "2026-12-07T13:36:07.079186Z",
+      "finishedAt": "2026-12-07T13:37:19.189180Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 4,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "live-view-router-mechanics.plan",
+        "candidateRef": "0bf84bb8c69cfba915c6f551fed01d955add8b04",
+        "round": 4,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Reviewed tree 5fec5ad00c157c3bbcbbb847b42f8e09e6f346de at candidateRef 0bf84bb8c69cfba915c6f551fed01d955add8b04 in the lens's private checkout. The start checks passed (`git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty), and both passed again at the end. I made no mutations or probes and ran no sensors or tests, because the brief names no scoped checks for a plan review.",
+          "Verification round. I derived the delta myself with `git diff ab84db24e65c7ad60c23ecea7a6c67578a3586dd..0bf84bb8c69cfba915c6f551fed01d955add8b04`. It touches only docs/plans/2026-12-07-live-view-router-mechanics.md (+10/-2), and I reviewed all of it.",
+          "Carried findings re-checked: none are open for this lens. outcome-correctness-r1-1 to r1-4 and r2-1 were closed in earlier rounds, and the delta does not reopen any of them. The block shape, the UTF-8 digest check, the no-cut 404, the failed-snapshot-read fallback and the prerender boot are unchanged.",
+          "Delta facts that hold. (a) The conformance rule now bounds the block's `serverNow` and `stale` rather than skipping them (docs/plans/2026-12-07-live-view-router-mechanics.md:146-148). That matches how `/current` stamps them, `serverNow: now` and `stale: now - confirmedAt >= STALE_MS` (hosted/delivery-viewer/src/core/deliveries.ts:128-130). With `confirmedAt` fixed, `stale` only goes from false to true over time, so 'when `before.stale` equals `after.stale`, the block's equals it' is sound. The suite runs against the real clock with no clock hook (hosted/conformance/suite.mjs:2), so the before/after bound is the right form. (b) The new stale-receipt booting scenario (:316-317) is reachable in both viewers. Each store computes `expired` from `receipt.stale || receipt.serverNow - receipt.sourceConfirmedAt + ... >= 120000` (hosted/delivery-viewer/src/view-store.ts:205-212; hosted/delivery-viewer/src/program-store.ts:90), so an embedded stale receipt shows stale on its first draw with no request. (c) The `\"-a\"` then `\"1\"` example is correct: Python's `sort_keys` puts `-` (0x2D) before `1` (0x31), and JavaScript moves the integer-like key `\"1\"` first. (d) The RM-1 serving test now points at the conformance bound (:301-302) and weakens no check.",
+          "P3 note, not filed: the planted server that embeds 'the stored receipt with `serverNow` frozen at commit time' (:153) is caught only when the commit and the 'before' `/current` read fall in different milliseconds. On a fast local run they could share one, and the suite would then pass that server. Committing, waiting a few milliseconds, then reading closes the gap. A lane would see it as a flaky planted-server case, and no finish-line item depends on it.",
+          "P3 note, not filed: the stale-receipt scenario has to use a non-terminal fixture. A terminal delivery reads as `retained` (hosted/delivery-viewer/src/view-store.ts:217), and so does a Complete hub (hosted/delivery-viewer/src/program-store.ts:86-89), not as stale. A lane picks such a fixture without being told to.",
+          "No new finding in the delta. I found nothing to raise late against unchanged lines.",
+          "Model class: Claude Opus-class (claude-opus-5-5). Realization basis: host-convention. The host is a native subagent that exposes no progress or permission signals; I record that limitation here. Run ID: none. activityId `review-live-view-router-mechanics.plan`, attemptId `1`, roundId `live-view-router-mechanics.plan-r4`.",
+          "Declined: nothing in the delta touches performance. The embedded snapshot's size and the cost of prerendering remain the performance lens's.",
+          "Approval conditions: this round raises no findings, so there are no conditions to state."
+        ]
+      },
+      "resultSha256": "68bb2583c1aca2f4fdcd93127261328c9f47bc726f17e9f9936de6ceeb1fab84"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 4,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "live-view-router-mechanics.plan",
+        "candidateRef": "0bf84bb8c69cfba915c6f551fed01d955add8b04",
+        "round": 4,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r3-1",
+            "state": "fixed",
+            "resolution": "Adopted as written. The equality exemption stays, and the two fields are now bounded rather than skipped: `/current` is read just before and just after the page, `before.serverNow <= block.receipt.serverNow <= after.serverNow` must hold, and the block's `stale` must equal `before.stale` when it equals `after.stale` (docs/plans/2026-12-07-live-view-router-mechanics.md:146-148). The RM-1 serving row applies the same bound (docs/plans/2026-12-07-live-view-router-mechanics.md:301-302). A planted server embedding the stored receipt with `serverNow` frozen at commit time is added to the servers the rule must fail against (docs/plans/2026-12-07-live-view-router-mechanics.md:153). An RM-1 boot row for the delivery and the hub viewer draws a stale embedded receipt (`stale: true`, or `serverNow - sourceConfirmedAt >= 120000`) as stale on first draw with no request (docs/plans/2026-12-07-live-view-router-mechanics.md:316-317). The mutation that builds the block from the commit receipt with a frozen `serverNow` and `stale: false` now fails the lower bound and the planted-server rule. Because `stale` is derived from `serverNow` in `current` (hosted/delivery-viewer/src/core/deliveries.ts:128-130), and the viewer ORs it with its own time check, a correct `serverNow` with a hard-coded `stale: false` still draws stale."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA 5fec5ad00c157c3bbcbbb847b42f8e09e6f346de. Start identity check: `git rev-parse HEAD^{tree}` = 5fec5ad00c157c3bbcbbb847b42f8e09e6f346de and `git status --porcelain` empty, in the private checkout. End identity check: both repeated after the review with the same tree SHA and a clean status.",
+          "Delta derived with `git diff ab84db24e65c7ad60c23ecea7a6c67578a3586dd..0bf84bb8c69cfba915c6f551fed01d955add8b04`: one file, docs/plans/2026-12-07-live-view-router-mechanics.md (+10/-2). It adds the serverNow/stale bound to the conformance rule and the serving row, a frozen-serverNow planted server, a stale-receipt boot row for both viewers, and a concrete key pair (`\"-a\"` then `\"1\"`) for the re-serialization fixture.",
+          "Carried findings re-checked: adversarial-testing-r3-1 fixed as written. The round-3 P3 note on naming a concrete key pair was also taken up (docs/plans/2026-12-07-live-view-router-mechanics.md:319-320).",
+          "Delta reviewed for new findings: none at P0 or P1. Mutations considered against the new lines: a block with `serverNow` frozen at commit time (caught by the lower bound and its planted server), a block with `stale` hard-coded false (caught by the bound when both reads agree on stale, and harmless to the viewer since `stale` follows `serverNow`), and a viewer that ignores the embedded `stale` or its time check (caught by the new boot row, which names both stale forms).",
+          "Model class: Opus-class (claude-opus-5-5), as a native subagent. Realization basis: host-convention. The host exposes no progress or permission signals to this lens.",
+          "Scoped checks: none, since a plan review runs no checks. No tests or mutants were run, and no file in the checkout was modified. Mutations were stated against the plan's changed lines and the code they cite. Reads: the plan's delta and its surrounding sections (docs/plans/2026-12-07-live-view-router-mechanics.md:125-170, 290-330), hosted/delivery-viewer/src/core/deliveries.ts:120-131, and the `stale` sites in hosted/conformance/suite.mjs.",
+          "P2 note (not a finding): the RM-1 conformance test-scenario row lists four planted servers (docs/plans/2026-12-07-live-view-router-mechanics.md:323-324) and omits the new frozen-`serverNow` server that the decision text requires (:153). The decision text binds it, but an implementer working from the scenario list could skip it, leaving a lower-bound mutation unproven. Add it to the scenario row.",
+          "P3 note: `current` reads an injected `this.clock` (hosted/delivery-viewer/src/core/deliveries.ts:128). If a test fixture's clock does not advance between the commit and the `before` read, the frozen-at-commit planted server satisfies `before.serverNow <= block.receipt.serverNow` and the rule passes against it. The planted-server row should advance the clock between commit and page read.",
+          "Declined: a finding that the `stale` bound is unconstrained when `before.stale` and `after.stale` differ, because that window is inherently ambiguous and `stale` is derived from `serverNow`, which stays bounded.",
+          "Approval conditions: no finding is raised this round, so none applies."
+        ]
+      },
+      "resultSha256": "54f2d421466c0a43baab6fe05fc1912d30a726d76aed7f259d77f8c4415cf8a3"
+    }
+  ],
+  "residualRisks": [
+    "4 review rounds; findings open after each round: 10, 3, 1, 0."
+  ]
+}
