@@ -86,6 +86,15 @@
 @media (max-width: 560px) and (prefers-reduced-motion: reduce) {
   .operator-email, .operator::after { transition: none; }
 }
+/* Moving to another page of the same site reads as one view changing: the browser keeps this page painted until the
+   next has drawn, moves the corner and the page's title in place, and cross-fades the rest. Only for a reader who has
+   not asked for less motion; the names hold either way, and each is held by one element on a drawn page, since a name
+   two elements share stops the move. Before the renderer gathers it into the corner, the theme switch stands alone. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+}
+.corner, body > .theme-switch { view-transition-name: page-corner; }
+h1.title { view-transition-name: page-title; }
 * { box-sizing: border-box; }
 /* Keyboard focus is one ring everywhere; a row the page moves focus to is tinted instead, since nothing was typed. */
 a:focus-visible, button:focus-visible, summary:focus-visible, .issue-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
