@@ -4,7 +4,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { JSDOM } from "jsdom";
+import { JSDOM, VirtualConsole } from "jsdom";
 
 import { CORPUS, REPLAYED_RUNS, ROOT, RUNS_CORPUS, expect, openPage, pageWithRuns, readJson, renderHistoryPage, renderRunsPage } from "./support.mjs";
 import { finishLine, item, journal, planFor, record, unit } from "./plan-fixtures.mjs";
@@ -361,4 +361,39 @@ test("no delivery-views script holds a literal </script>, which would end the sc
   const planted = closesScript({ ...sources, "runs.js": `${sources["runs.js"]}\nvar end = "</script>";` });
   expect([closesScript(sources), planted].map((names) => names.length ? `${names.join(", ")}: write <\\/script> in a string or pattern, as the HTML parser ends the script at </script>` : ""))
     .toEqual(["", "runs.js: write <\\/script> in a string or pattern, as the HTML parser ends the script at </script>"]);
+});
+
+// A Go to entry that leaves for another page is a real link, so the hosted page's speculation rules can match it and
+// prerender its page while the reader points at it. It still opens through the launcher: Enter or a click is one
+// navigation, the launcher's own.
+test("a Go to entry with an href is a link to it, and Enter or a click opens it once, through the launcher", () => {
+  for (const how of ["Enter", "click"]) {
+    const navigations = [];
+    const virtualConsole = new VirtualConsole();
+    virtualConsole.on("jsdomError", (error) => { if (/navigation/.test(error.message)) navigations.push(error.message); });
+    const dom = new JSDOM("<!doctype html><body></body>", { url: "https://service.test/p/" + "a".repeat(64), runScripts: "outside-only", virtualConsole,
+      beforeParse(window) { window.matchMedia = () => ({ matches: false }); } });
+    const { window } = dom;
+    window.eval(asset("page.js"));
+    const went = [];
+    const launcher = window.page.launcher();
+    launcher.add(() => [
+      { id: "line:1", group: "Lines", title: "Admin data layer", href: "/d/" + "b".repeat(64) },
+      { id: "here", group: "This page", title: "What's left", run: () => went.push("run") },
+    ]);
+    launcher.open();
+    const rows = [...window.document.querySelectorAll(".launcher-item")];
+    expect(rows.map((row) => [row.tagName, row.getAttribute("href"), row.getAttribute("role")])).toEqual([
+      ["A", "/d/" + "b".repeat(64), "option"], ["DIV", null, "option"]]);
+    // A link, styled as the row it was, not as a link.
+    expect(rows[0].style.textDecoration).toBe("none");
+    expect(rows[0].querySelector(".launcher-title").textContent).toBe("Admin data layer");
+    if (how === "Enter") {
+      window.document.querySelector(".launcher-input").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    } else {
+      rows[0].dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+    }
+    expect([how, navigations.length, launcher.isOpen(), went]).toEqual([how, 1, false, []]);
+    dom.window.close();
+  }
 });

@@ -1,6 +1,6 @@
 // The request handler for hosted-delivery-api/1: routing, authentication, validation and the viewer's asset table,
 // on Web-standard Request and Response only. Each adapter supplies the deliveries and the publishers.
-import { assets, shell, programShell, retainedShells, shellRenderer, programShellRenderer } from '../generated-assets';
+import { assets, shell, programShell, retainedShells, shellRenderer, programShellRenderer, speculationRules } from '../generated-assets';
 import { timingSafeEqual } from 'node:crypto';
 import { unwrap, digest, identifier, integer, object, exact, parse, projection, readBytes, MAX_BYTES, MAX_SESSION_BYTES, MAX_CONFIRM_BYTES, KEY, REPOSITORY,
   LEGACY_RENDERER, PROGRAM_RENDERER, programProjection, supportedRenderer, fail, json, errorResponse, headers, type Commit } from '../protocol';
@@ -111,15 +111,21 @@ export function createService({ deliveries, publishers }: ServiceOptions) {
         const pointer = unwrap(await delivery.current());
         if ((pointer.rendererVersion === PROGRAM_RENDERER) !== (page[1] === 'p')) fail('not_found', 404);
         const served = { ...headers, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': SHELL_CSP };
-        // A retained renderer's shell is frozen: its page fetches its cut, as it always has.
-        if (page[1] === 'd' && Object.hasOwn(retainedShells, pointer.rendererVersion))
+        // A retained renderer's shell is frozen: its page fetches its cut, as it always has. It is never prerendered:
+        // a page linking to it can't tell it from a current delivery, and its frozen viewer would poll while hidden, so
+        // a prerender request for it is refused, which cancels the prerender. Opened, it is served.
+        if (page[1] === 'd' && Object.hasOwn(retainedShells, pointer.rendererVersion)) {
+          if (/(^|[\s;,])prerender($|[\s;,])/.test(request.headers.get('Sec-Purpose') ?? ''))
+            return new Response(null, { status: 503, headers: { ...headers, 'Cache-Control': 'no-store' } });
           return new Response(retainedShells[pointer.rendererVersion], { headers: served });
+        }
         const [selected, renderer] = page[1] === 'p' ? [programShell, programShellRenderer] : [shell, shellRenderer];
         // A current shell carries its cut, so the page draws without asking for it. When the snapshot can't be read
         // now (a commit moved the pointer since, or its blob is missing), the shell goes out alone and the page fetches.
         const text = await storedText(delivery, pointer);
         const body = text === null ? selected : selected.replace('</body>', () => `${cutBlock(pointer, text)}</body>`);
-        return new Response(body, { headers: { ...served, Link: `<${renderer}>; rel=preload; as=script` } });
+        return new Response(body, { headers: { ...served, Link: `<${renderer}>; rel=preload; as=script`,
+          'Speculation-Rules': `"${speculationRules}"` } });
       }
       const read = /^\/(d|p)\/([a-f0-9]{64})\/(current|snapshots\/([a-f0-9]{64}))$/.exec(url.pathname);
       if (read && request.method === 'GET') {
