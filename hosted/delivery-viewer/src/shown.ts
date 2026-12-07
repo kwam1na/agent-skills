@@ -13,7 +13,11 @@ export function runWhileShown(store: { start(): void; stop(): void }): () => voi
   const begin = () => {
     if (settled && !hidden && !prerendering()) store.start();
   };
-  document.addEventListener("prerenderingchange", begin);
+  // Opened, a prerendered page reads at once: its cut may be as old as the prerender, however long it was held.
+  document.addEventListener("prerenderingchange", () => {
+    store.stop();
+    begin();
+  });
   addEventListener("pagehide", () => {
     hidden = true;
     store.stop();

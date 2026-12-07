@@ -1895,12 +1895,9 @@ describe("booting from the cut the page was served with", () => {
       expect(page.requests).toEqual([]);
       expect([page.running(5000), page.running(1000)].map((set) => set.length)).toEqual([0, 0]);
       page.shown();
-      await settle();
-      expect([page.running(5000), page.running(1000)].map((set) => set.length)).toEqual([1, 1]);
-      // Its receipt is new to it, so its first read waits its turn.
-      expect(page.requests).toEqual([]);
-      page.running(5000)[0].run();
+      // Opened, it reads at once: its cut may be as old as the prerender, however long that was held.
       await vi.waitFor(() => expect(page.requests).toEqual([`${path}/current`]));
+      expect([page.running(5000), page.running(1000)].map((set) => set.length)).toEqual([1, 1]);
     } finally {
       page.dom.window.close();
     }
@@ -1947,6 +1944,29 @@ describe("booting from the cut the page was served with", () => {
       // A second pageshow sets no second pair of timers.
       page.dom.window.dispatchEvent(new page.dom.window.Event("pageshow"));
       expect([page.running(5000), page.running(1000)].map((set) => set.length)).toEqual([1, 1]);
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it.each([
+    ["delivery", DELIVERY, deliveryPath, RENDERER],
+    ["hub", HUB, hubPath, PROGRAM_RENDERER],
+  ])("keeps a %s put away before its served cut settles from reading until it is shown again", async (kind, markup, path, renderer) => {
+    const body = kind === "hub" ? hubBody() : (auxiliaryProjection("hidden-early") as Record<string, any>);
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, renderer);
+    const page = servedPage(markup, path, meta, text);
+    try {
+      // The page's own load, and its pageshow, come first, as in a browser.
+      if (page.document.readyState !== "complete") await new Promise((resolve) => page.dom.window.addEventListener("load", resolve));
+      await settle();
+      page.dom.window.eval(kind === "hub" ? built().programViewer : built().viewer);
+      // Adoption is still digesting when the page is put away.
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pagehide"));
+      await settle();
+      expect([page.running(5000).length, page.requests]).toEqual([0, []]);
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pageshow"));
+      await vi.waitFor(() => expect(page.running(5000)).toHaveLength(1));
     } finally {
       page.dom.window.close();
     }

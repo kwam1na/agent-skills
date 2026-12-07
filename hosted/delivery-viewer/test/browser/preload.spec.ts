@@ -178,8 +178,7 @@ for (const kind of [
       (window as unknown as { prerendered: boolean }).prerendered = false;
       document.dispatchEvent(new Event("prerenderingchange"));
     });
-    // Shown, it reads on its next turn: its receipt is new to it.
-    await page.clock.runFor(6000);
+    // Shown, it reads at once: its cut may be as old as the prerender.
     await expect.poll(() => reads).toEqual([`/${kind.path}/${id}/current`]);
   });
 }

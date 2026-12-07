@@ -391,7 +391,8 @@ test("a Go to entry with an href is a link to it, and Enter or a click opens it 
     if (how === "Enter") {
       window.document.querySelector(".launcher-input").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     } else {
-      rows[0].dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      // The launcher takes the click: the link's own navigation is cancelled, so the launcher's is the only one.
+      expect(rows[0].dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }))).toBe(false);
     }
     expect([how, navigations.length, launcher.isOpen(), went]).toEqual([how, 1, false, []]);
     dom.window.close();

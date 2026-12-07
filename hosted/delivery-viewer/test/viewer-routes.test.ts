@@ -124,9 +124,12 @@ describe("trusted hosted shell boundary", () => {
       expect(await refused.text()).toBe("");
       expect(refused.headers.get("Speculation-Rules")).toBeNull();
     }
-    const opened = await request(`/d/${publicId}`, {}, null);
-    expect(opened.status).toBe(200);
-    expect(await opened.text()).toBe(retainedShells[LEGACY_RENDERER]);
+    // Opened, or only prefetched, it is served.
+    for (const purpose of [null, "prefetch"]) {
+      const opened = await request(`/d/${publicId}`, purpose ? { headers: { "Sec-Purpose": purpose } } : {}, null);
+      expect(opened.status).toBe(200);
+      expect(await opened.text()).toBe(retainedShells[LEGACY_RENDERER]);
+    }
     // A current delivery's page is prerendered like any other request.
     const current = id();
     await session(current);
@@ -147,6 +150,7 @@ describe("trusted hosted shell boundary", () => {
     expect(response.status).toBe(200);
     expect(await response.text()).toBe(shell);
     expect(response.headers.get("Link")).toBe(`<${shellRenderer}>; rel=preload; as=script`);
+    expect(response.headers.get("Speculation-Rules")).toBe(RULES_HEADER);
   });
   it("serves the shell alone, with status 200, when a commit lands between the pointer read and the snapshot read", async () => {
     const publicId = id();
@@ -165,6 +169,7 @@ describe("trusted hosted shell boundary", () => {
     expect(await response.text()).toBe(shell);
     expect(response.headers.get("Content-Security-Policy")).toBe(SHELL_CSP);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Speculation-Rules")).toBe(RULES_HEADER);
   });
   it("lets no inline script but the cut block through the page guard", () => {
     const page = shell.replace("</body>", () => `${CUT_OPEN}{"receipt":{},"snapshot":""}</script></body>`);
