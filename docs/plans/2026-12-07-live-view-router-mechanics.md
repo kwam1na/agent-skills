@@ -71,8 +71,11 @@ These facts were read from main at 0f927fc3.
 2. **The served page carries its current snapshot** (the operator, 2026-12-07). The service already reads the current
    pointer when it serves a page. It now also reads the snapshot that pointer names.
    - **Where it goes:** one JSON data block, `<script type="application/json" id="hosted-cut">`, whose value is exactly
-     `{"receipt": <the /current body>, "snapshot": <the snapshot's JSON>}`.
-   - **Escaping:** `<`, `>`, `&`, U+2028 and U+2029 are escaped.
+     `{"receipt": <the /current body>, "snapshot": "<the stored snapshot bytes, decoded as UTF-8, as one JSON string>"}`.
+   - **Why a string:** the snapshot's digest covers its exact stored bytes. A parsed value can't give those back:
+     escaping rewrites characters, and JavaScript re-serializes floats and integer-like keys differently from the
+     publisher's Python. The string carries the bytes unchanged.
+   - **Escaping:** `<`, `>`, `&`, U+2028 and U+2029 are escaped inside the JSON text.
    - **Exposure:** the block holds nothing a reader of the same URL can't already fetch from `/current` and
      `snapshots/<digest>`. Outside the block, the page holds no id, title or fingerprint, as now.
    - **Policy:** a JSON data block is not executed, so `script-src 'self'` stands unchanged.
@@ -86,8 +89,10 @@ These facts were read from main at 0f927fc3.
      both stand.
    - **Browsers:** Chromium prerenders. Other browsers ignore the header and load as now, still drawing from the
      embedded snapshot.
-   - **Retained shells:** a v2 shell's response carries no header, because its frozen viewer can't hold its polling
-     back while prerendered.
+   - **Retained shells are never prerendered:** the rules match by link, and a hub or delivery page can't tell a link
+     to a v2 delivery from one to a current delivery. So the service answers a `/d/` request for a retained shell that
+     carries `Sec-Purpose: prefetch;prerender` with a non-2xx status (503, no body), which cancels the prerender. Its
+     frozen viewer would otherwise poll while hidden. A retained shell's own response carries no header either.
 4. **Pages stay `no-store`** (the operator, 2026-12-07). Back and forward still load the page again, which by decision 2
    needs no data request. Taking the shell to `no-cache` for the back/forward cache is left out: it would change what a
    shared machine keeps of a capability URL.
@@ -119,18 +124,26 @@ These facts were read from main at 0f927fc3.
     missing blob (`503`). The viewer then fetches as it does now.
   - Headers otherwise stay as they are: `no-store`, the same content security policy.
 - **Retained renderers:** a delivery on a retained renderer (v2) keeps its frozen shell, unchanged, with no block and
-  neither header. Its page fetches as it does now.
+  neither header. Its page fetches as it does now. A prerender request for it is refused (decision 3), and RM-3 adds
+  that refusal.
 - **Booting:** the delivery and hub viewers read `hosted-cut` first.
-  - **When it validates:** the receipt passes the checks `/current` gets, and the snapshot passes the checks a fetched
-    snapshot gets, digest included. The viewer projects it and adds the renderer at once, then polls as now, starting
-    from that receipt.
+  - **When it validates:**
+    - The receipt passes the checks `/current` gets.
+    - The viewer encodes the `snapshot` string as UTF-8 and checks its SHA-256 against the receipt's `digest` before
+      parsing it, the same as a fetched snapshot.
+    - The viewer then projects it and adds the renderer at once.
+    - It polls as now, starting from that receipt, so its first poll fetches no snapshot while the receipt is
+      unchanged.
   - **When it is missing or fails a check:** the page falls back to fetching, as now. A block that fails a check is
     never drawn.
 - **Conformance** replaces "the page shell embeds no publisher data and no capability" (`suite.mjs:582-583`) with
   rules that bind both sides:
-  - **The page holds the current cut:** the served page holds exactly one inline script, the `hosted-cut` block. Its
-    parsed value has exactly the keys `receipt` and `snapshot`, the receipt equals the `/current` body, and the snapshot
-    equals the stored snapshot byte for byte.
+  - **The page holds the current cut:**
+    - The served page holds exactly one inline script, the `hosted-cut` block.
+    - Its parsed value has exactly the keys `receipt` and `snapshot`.
+    - The receipt equals the `/current` body apart from `serverNow` and `stale`, which `/current` stamps per request.
+      The suite already compares receipts that way.
+    - The UTF-8 encoding of the `snapshot` string equals the stored snapshot byte for byte.
   - **Outside the block:** the page holds no id, title or fingerprint.
   - **Planted servers it must fail against:**
     - one that embeds an extra key (a publisher id or a session)
@@ -280,18 +293,24 @@ Lane 1, tier 3, after RM-1, RM-2, RM-3 and RM-4. Sensor-only. Files: `hosted/del
 
 - **RM-1, serving:**
   - A served current `/d/` and `/p/` page holds exactly one inline script. It is the `hosted-cut` block, with keys
-    exactly `receipt` and `snapshot`. The receipt equals the `/current` body, and the snapshot equals the stored
-    snapshot byte for byte.
+    exactly `receipt` and `snapshot`.
+  - The receipt equals the `/current` body apart from `serverNow` and `stale`.
+  - The UTF-8 encoding of the `snapshot` string equals the stored snapshot byte for byte.
   - Outside the block, the page holds no public id, title or fingerprint.
-  - A snapshot holding `</script>`, U+2028 or `&` comes out escaped and parses back to the same bytes.
-  - The response carries the renderer preload header.
+  - A snapshot holding `</script>`, `>`, `&`, U+2028 or U+2029 comes out escaped, and its `snapshot` string encodes
+    back to the same bytes.
+  - The response's renderer preload header names the same asset as the shell's renderer `src`.
   - A v2 delivery gets its frozen shell with no block and no header.
   - A commit landing between the pointer read and the snapshot read, and a missing blob, each serve the shell with
     status 200 and no block.
 - **RM-1, the inline-script guard:** it rejects planted inline scripts with no type, `type="module"` and
   `type="text/javascript"`, and accepts only the `hosted-cut` block.
 - **RM-1, booting:**
-  - The viewer's first draw makes no request to `/current` or a snapshot, then it polls from that receipt.
+  - The viewer's first draw makes no request to `/current` or a snapshot.
+  - Its first poll, with the receipt unchanged, fetches no snapshot.
+  - **Bytes JavaScript would re-serialize differently:** the snapshot holds `&`, `</script>`, U+2028, a float written
+    `1e-07`, and an integer-like key sorted after a string key, as the publisher's Python writes them. That block
+    validates and is drawn, with no `/current` or snapshot request. Conformance carries the same fixture.
   - A tampered block (bad digest, wrong id, wrong kind) is never drawn, and the page fetches instead.
 - **RM-1, conformance:**
   - The new rules pass against the Worker and the portable server.
@@ -307,11 +326,15 @@ Lane 1, tier 3, after RM-1, RM-2, RM-3 and RM-4. Sensor-only. Files: `hosted/del
   - The rules asset is content-addressed, immutable and typed `application/speculationrules+json`.
   - It matches a same-origin `/p/` and a `/d/` href, and no external href.
   - Current shell responses carry the header, and a v2 shell's response carries none.
+  - A v2 `/d/` request with `Sec-Purpose: prefetch;prerender` answers 503 with no body. The same request without it
+    serves the frozen shell.
 - **RM-3, in Chromium:**
   - **From a hub Lines row, the delivery's crumb up to `/p/`, and a Go to entry pointing at a hosted page:** pointing
     prerenders the target, and opening it activates with `activationStart > 0`, `#app` already drawn, and no request
     before activation beyond the page load and its assets.
   - A prerendered page polls only after activation.
+  - Pointing at a hub row for a v2 delivery makes no `/d/<id>/current` request while the reader hasn't opened it.
+    Opening it loads it as now.
 - **RM-3, page.js:**
   - A Go to entry with an `href` is rendered as a link.
   - Enter and a click on it still go through the page controller (one navigation).
