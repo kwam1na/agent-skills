@@ -2,8 +2,8 @@
   "schemaVersion": "plan-review-evidence/1",
   "writtenBy": "run-delivery plan-review",
   "plan": "docs/plans/2026-12-08-operator-messaging.md",
-  "planSha256": "0b7283dd4e95f68521f220880befb9c579c4cb55d8a256928b5af3556566936b",
-  "planCommit": "61294af210c0d717ff3ff2863112c689873d6c97",
+  "planSha256": "36fe484f9a2242d0e5548a83544aa64a74841572d80046fbe4201a10ec3efb1d",
+  "planCommit": "703b2a6aa8d2f8e1a89227b61ebef38164efc721",
   "outcome": "unanimous-alignment",
   "requiredLenses": [
     "lens.outcome-correctness",
@@ -96,75 +96,117 @@
       "startedAt": "2026-12-08T21:46:44.491247Z",
       "finishedAt": "2026-12-08T21:47:36.056118Z",
       "open": []
+    },
+    {
+      "round": 8,
+      "candidate": "cb950e23310824cabcceda85511076d33c233d20",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-08T22:35:03.142723Z",
+      "finishedAt": "2026-12-08T22:38:23.149375Z",
+      "open": [
+        "outcome-correctness-r8-1",
+        "outcome-correctness-r8-2",
+        "adversarial-testing-r8-1",
+        "adversarial-testing-r8-2",
+        "adversarial-testing-r8-3",
+        "adversarial-testing-r8-4",
+        "adversarial-testing-r8-5"
+      ]
+    },
+    {
+      "round": 9,
+      "candidate": "aed49fa8d258fd1707d79f7c76aad550191a7b87",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-08T22:39:03.472672Z",
+      "finishedAt": "2026-12-08T22:41:11.070581Z",
+      "open": [
+        "outcome-correctness-r9-1",
+        "adversarial-testing-r9-1"
+      ]
+    },
+    {
+      "round": 10,
+      "candidate": "703b2a6aa8d2f8e1a89227b61ebef38164efc721",
+      "outcome": "aligned",
+      "startedAt": "2026-12-08T22:41:33.450049Z",
+      "finishedAt": "2026-12-08T22:43:10.473544Z",
+      "open": []
     }
   ],
   "reviews": [
     {
       "lens": "lens.outcome-correctness",
-      "round": 7,
+      "round": 10,
       "findings": [],
       "result": {
         "schemaVersion": "review-lens-result/1",
         "lensId": "lens.outcome-correctness",
         "subjectRef": "operator-messaging.plan",
-        "candidateRef": "61294af210c0d717ff3ff2863112c689873d6c97",
-        "round": 7,
+        "candidateRef": "703b2a6aa8d2f8e1a89227b61ebef38164efc721",
+        "round": 10,
         "outcome": "aligned",
         "findings": [],
-        "resolvedFindings": [],
+        "resolvedFindings": [
+          {
+            "id": "outcome-correctness-r9-1",
+            "state": "fixed",
+            "resolution": "Adopted in substance as round 9's proposed change. The Discord adapter now reports the setting as a failure only for a roster message that the confirmed fields show was withheld for want of it. Where no field shows that, it reports it only when the application's own settings show the setting disabled. Any other roster message with no text, including one carrying only an attachment, a sticker, an embed, a poll or a forwarded message, is returned with empty `text`, so it never stops a fetch (docs/plans/2026-12-08-operator-messaging.md:189-193). 'Contract, Discord' now has the setting-off row exit non-zero naming the setting. With the setting on, it covers an attachment-only reply, a sticker-only reply, an embed-only reply, a poll and a forwarded message with empty text, one subtest each, and in each the next reply in the same fetch is returned too (docs/plans/2026-12-08-operator-messaging.md:336-341). So a forward or a poll sent with the setting on can no longer stall inbound. The clause that drops a shape MSG-4 finds cannot occur on a member's message removes only that shape's row. The adapter rule itself still covers every other textless roster message by its general wording, so the guarantee does not depend on the list."
+          }
+        ],
         "evidence": [
-          "Reviewed tree SHA 4e40a97499c282f668d5bc409bc6bfe3a6f928ce. Start check: `git rev-parse HEAD^{tree}` gave that SHA at HEAD 61294af210c0d717ff3ff2863112c689873d6c97 and `git status --porcelain` was empty. End check: both repeated, same SHA, still empty. Nothing was written to the checkout, and the result file was not written, since the prompt did not ask for it.",
-          "Delta: `git diff f65ea42e85fe133671f79794e1cbf544cc5c2a8c..61294af210c0d717ff3ff2863112c689873d6c97` touches only docs/plans/2026-12-08-operator-messaging.md, 4 insertions and 4 deletions, in two places: the first Not listening row (docs/plans/2026-12-08-operator-messaging.md:272-275) and the last sentence of MSG-5's scope (docs/plans/2026-12-08-operator-messaging.md:391). I read the diff and the whole revised plan.",
-          "Carried findings: none is open for this lens. Rounds 5 and 6 were aligned with no finding, and the ten findings of rounds 1 to 4 were closed in earlier rounds, so `resolvedFindings` is empty. I re-checked that this delta re-opens none of them. In particular, for `outcome-correctness-r4-1`, `auto: not-listening` is still decided only on the pass that fetches the message (docs/plans/2026-12-08-operator-messaging.md:145-146), and its row still stands (docs/plans/2026-12-08-operator-messaging.md:277-279).",
-          "Model class: Fable 5.2 (claude-fable-5-2), run as a native subagent. The host exposed no progress or permission signals. Realization basis: host-convention.",
-          "No sensors or tests were run, as the brief directs for a plan review. No mutation or fault injection was run. Evidence is from reading the plan and its delta, plus one read-only `grep` of the plan for `listener`; no code was re-read this round.",
-          "Checked in the delta and found sound: the reworded Not listening row agrees with Inbound. Two roster messages returned by one `fetch` and a third on a later pass of the same stretch get one `auto: not-listening` reply, naming the oldest (docs/plans/2026-12-08-operator-messaging.md:272-275). Inbound handles a fetch's messages in order and allows that reply once per stretch (docs/plans/2026-12-08-operator-messaging.md:136, 144-146), and the contract's `fetch` returns oldest first (docs/plans/2026-12-08-operator-messaging.md:165-167), so the oldest is the one named. The lease is sampled once as the fetch begins (docs/plans/2026-12-08-operator-messaging.md:131-132), so both messages of one fetch are judged on the same sample. The row now covers the case within one fetch, which the round 6 wording, two messages on separate passes, left unpinned.",
-          "Checked in the delta and found sound: MSG-5 now takes the Not listening scenarios less each row's `listener` clause, which is MSG-3's (docs/plans/2026-12-08-operator-messaging.md:391). That settles round 5's P3 note on the first-start and restart rows, which mix a `listener` clause with a message clause (docs/plans/2026-12-08-operator-messaging.md:284-288). MSG-3 lands before MSG-5 in lane 1 and both own `tests/test_run_delivery_messaging.py`, so each clause has one owner and nothing is blocked.",
-          "P3 note, not filed: MSG-3's scope still says 'the `listener` row of Not listening' (docs/plans/2026-12-08-operator-messaging.md:376), while MSG-5 now speaks of each row's `listener` clause. Three rows carry one (docs/plans/2026-12-08-operator-messaging.md:283-288). MSG-5's sentence names MSG-3 as their owner, so the reading is not in doubt.",
-          "P2 notes, carried from round 6 and not filed: a loop that restarts within a stretch in which it already journalled an `auto: not-listening` reply can send a second one after `quietSeconds`, which the restart row pins (docs/plans/2026-12-08-operator-messaging.md:287-288). A loop stopped after journalling a `message.received` and before its `auto: not-listening` reply never sends that reply; the message stays listed as `unansweredMessage`, so the lead still sees it.",
-          "P3 notes, carried from round 5 and not filed: the plan does not say when an outbound-only adapter, which never fetches, samples the lease for the `listener` item (docs/plans/2026-12-08-operator-messaging.md:131). A `sessionOnly` list changed mid-delivery can still draw one late `auto: session-only` reply through the recovery clause.",
-          "Declined: in the reworded row, the second message of one fetch gets no reply of its own and is not named in the one reply. That is what once per stretch means in Decision 7 and Inbound, the message is still journalled and listed as `unansweredMessage`, and so it is the intended behaviour, not a defect.",
+          "Reviewed tree SHA db3764bae2173286c1e4487af79e88edea0cb862. Start check in the private checkout: `git rev-parse HEAD` gave 703b2a6aa8d2f8e1a89227b61ebef38164efc721, `git rev-parse HEAD^{tree}` gave db3764bae2173286c1e4487af79e88edea0cb862, and `git status --porcelain` was empty. End check: all three repeated with the same results, and status was still empty. Nothing was written to the checkout. The result file was not written, because the prompt did not ask for it.",
+          "Candidate resolutions were matched by exact text from the brief. The delta is `git diff aed49fa8d258fd1707d79f7c76aad550191a7b87..703b2a6aa8d2f8e1a89227b61ebef38164efc721`. It touches only docs/plans/2026-12-08-operator-messaging.md, with 14 insertions and 10 deletions, in four places. First, the `fetch` cursor is now taken by the provider's own clock where it has one, and otherwise a little early. Second, the Discord facts bullet's rule on when the setting is reported changed. Third, 'Contract, values' gains a row in which a `fetch` naming a root with no replies exits 0, and 'Contract, Discord' now has one subtest per textless message shape. Fourth, MSG-6's scope names the Contract, shape and Contract, values scenarios explicitly. I read the diff and the plan's contract, adapter, Contract and Units sections.",
+          "Carried findings: the one open finding, `outcome-correctness-r9-1`, was re-checked against the revision and is fixed. The detail is in `resolvedFindings`. The twelve findings closed in earlier rounds are not listed. The delta does not touch the Inbound, Outbound or Not listening text they rest on. In particular, `outcome-correctness-r8-2`'s cursor guarantee still stands and is now made more specific, and `outcome-correctness-r8-1`'s attachment-only row is kept.",
+          "Model class: Opus 5.5 (claude-opus-5-5), run as a native subagent. The host exposed no progress or permission signals to this lens. Run ID: none, since the repository declares no run-event command for this round. activityId `review-operator-messaging.plan`, attemptId `1`, roundId `operator-messaging.plan-r10`. Realization basis: host-convention.",
+          "No sensors or tests were run, as the brief directs for a plan review. No mutation or fault injection was run. Evidence comes from reading the plan and its delta, plus read-only `grep` and `sed` of the plan. The Discord behaviour I relied on comes from my own knowledge of the provider, not from a run. These facts are: when the message-content setting is off, a withheld message carries no field marking it withheld; the application's flags report whether the setting is on; and the setting gates reading, not posting. So a message re-read after the setting is enabled comes back with its text. Because the setting-off failure prints no `cursor`, the loop retries the same message, and it is heard once the operator enables the setting.",
+          "Checked in the delta and found sound. The cursor taken 'by the provider's own clock' closes round 9's P2 note on local clock skew. The new 'Contract, values' row for a root with no replies binds all three adapters, the fake included, and MSG-2 can meet it, since MSG-2 owns the fake's value rows. MSG-6's restated scope is the same set as round 9's 'both Contract scenarios', now named, and it rightly leaves 'Contract, Discord' to MSG-4.",
+          "P2 note, not filed: the plan does not say how an adapter reads the provider's clock before its first read. If an implementer took the Date header of the first read's own response, that time comes slightly after the read's snapshot. HTTP dates are whole seconds, so the truncation usually makes it earlier than the snapshot, and Inbound drops duplicates. I could not state a concrete loss.",
+          "P3 note, not filed: a forwarded message is returned with empty `text`, so the lead sees an `unansweredMessage` with no text and not the forwarded content. Nothing stalls, and the operator can still be answered.",
+          "P2 and P3 notes carried from rounds 5 to 9, not filed. A loop that restarts within a stretch can send a second `auto: not-listening` reply. A loop stopped between journalling a message and sending its `auto: not-listening` reply never sends that reply. The plan does not say when an outbound-only adapter samples the lease. A `sessionOnly` list changed mid-delivery can draw one late `auto: session-only` reply.",
+          "Declined: the clause letting MSG-4 drop a row for a shape that cannot occur on a member's message. It could narrow the rows if MSG-4 judged wrongly. But the adapter rule returns every textless roster message the confirmed fields do not show as withheld, so the behaviour does not depend on the rows' list, and I could not state a failure.",
           "Approval conditions: none, since this round raises no finding."
         ]
       },
-      "resultSha256": "b111a4709121e634019201c142cddb0d127ec860ea069df7c886dcfb1fa076a2"
+      "resultSha256": "51f9b4a762206ad84791dcb63f412b34ee2c312131beca7f0f3673731dd4e39e"
     },
     {
       "lens": "lens.adversarial-testing",
-      "round": 7,
+      "round": 10,
       "findings": [],
       "result": {
         "schemaVersion": "review-lens-result/1",
         "lensId": "lens.adversarial-testing",
         "subjectRef": "operator-messaging.plan",
-        "candidateRef": "61294af210c0d717ff3ff2863112c689873d6c97",
-        "round": 7,
+        "candidateRef": "703b2a6aa8d2f8e1a89227b61ebef38164efc721",
+        "round": 10,
         "outcome": "aligned",
         "findings": [],
-        "evidence": [
-          "Reviewed tree SHA 4e40a97499c282f668d5bc409bc6bfe3a6f928ce. Start identity check passed: in the private checkout, `git rev-parse HEAD` gave 61294af210c0d717ff3ff2863112c689873d6c97, `git rev-parse HEAD^{tree}` gave 4e40a97499c282f668d5bc409bc6bfe3a6f928ce, and `git status --porcelain` was empty. End identity check passed with the same commit, the same tree SHA and empty status.",
-          "Candidate resolutions were matched by exact text from the brief: `f65ea42e85fe133671f79794e1cbf544cc5c2a8c` to commit f65ea42e85fe133671f79794e1cbf544cc5c2a8c and `61294af210c0d717ff3ff2863112c689873d6c97` to commit 61294af210c0d717ff3ff2863112c689873d6c97. The delta was derived with `git diff f65ea42e85fe133671f79794e1cbf544cc5c2a8c..61294af210c0d717ff3ff2863112c689873d6c97`: one file, docs/plans/2026-12-08-operator-messaging.md, 4 insertions and 4 deletions, in two hunks (the first Not listening row, and MSG-5's scope sentence). The whole revised plan was read as well.",
-          "Carried finding re-checked against the revision: adversarial-testing-r6-1 is fixed, adopted as written. The fourteen findings closed in earlier rounds are not listed.",
-          "Review of the delta, hunk 1 (docs/plans/2026-12-08-operator-messaging.md:272-275). The round 6 mutant, which decides the stretch's reply once as a fetch begins and journals one for every message of that fetch, now gives two replies for the two messages one `fetch` returns and fails the row. The round 5 mutant, a mark that lives for one pass, gives the third message a reply on the later pass and fails it too. A mutant that replies under the last message of a fetch, not the first, fails 'naming the oldest in its `inReplyTo`', since `fetch` returns oldest first (docs/plans/2026-12-08-operator-messaging.md:165-167). The rest of the row, the body naming `lead-wait` with no absolute path and the new reply after the lead has listened and gone quiet again, is unchanged. No surviving mutation was found against the rewritten row.",
-          "Review of the delta, hunk 2 (docs/plans/2026-12-08-operator-messaging.md:391). MSG-5's scope now reads 'less each row's `listener` clause, which is MSG-3's', which answers this lens's round 5 and round 6 P3 note on MSG-5's side: every `listener` half of a Not listening row now has a named owner, so none is left to neither story. This is an ownership sentence, and no mutation bears on it.",
-          "Declined as P3 (marginal), not filed. (a) MSG-3's own scope still says 'the `listener` row of Not listening' in the singular (docs/plans/2026-12-08-operator-messaging.md:376), while three rows hold a `listener` clause; MSG-5's sentence now assigns them all to MSG-3, so the ownership is stated once and the leftover is wording. (b) The not-listening body is not asserted to name the delivery, though Inbound says it does. (c) A journalled-but-unledgered message fetched again while the lead has not been listening is not said to be, or not to be, 'a message of the current fetch'. (d) Where the stretch's 'a reply was sent' mark lives across a loop restart is not stated; the cost is one more courtesy reply after at least `quietSeconds`. (e) When the first message of a quiet stretch is secret-bearing and gets `auto: secret`, no row says whether a second plain message in the same fetch still gets the stretch's `auto: not-listening`; the plan's 'at most one automatic `message.sent` for the message' and 'once per stretch' read together say it does, and the harm either way is one courtesy reply. (b) to (d) were noted in earlier rounds, are against unchanged lines and stay marginal. Discord on recordings only remains a stated risk.",
-          "Lateness: no finding is raised, so there are no `lateFindings`.",
-          "Scope: a plan review, so no sensor commands or test files were in scope and none was run. No mutants were planted and no file was written in the checkout or elsewhere. The mutations named are paper mutations against the not-listening decision in `messaging.py` whose row the delta rewrites, so they kept to the candidate's changed lines. No subagent was spawned. The result file was not written, because the prompt did not ask for it.",
-          "Model class: Fable 5.2 (claude-fable-5-2), run as a native subagent. Realization basis: host-convention. Limitation: the host exposes no progress or permission signals to this lens, and there is no run ID because the repository declares no run-event command for this round. activityId `review-operator-messaging.plan`, attemptId `1`, roundId `operator-messaging.plan-r7`.",
-          "Approval conditions. No finding is raised in this round, so none is outstanding. adversarial-testing-r6-1's condition, the proposed change adopted as written, is met. This lens has no open finding against the plan and judges it ready to approve on its evidence."
-        ],
         "resolvedFindings": [
           {
-            "id": "adversarial-testing-r6-1",
+            "id": "adversarial-testing-r9-1",
             "state": "fixed",
-            "resolution": "Adopted as written. The first Not listening row now reads: with no lease for longer than `quietSeconds`, two roster messages returned by one `fetch` and a third fetched on a later pass of the same stretch get one `auto: not-listening` reply between them, naming the oldest in its `inReplyTo` (docs/plans/2026-12-08-operator-messaging.md:272-274). The round 6 mutation, which reads the stretch's mark once as the fetch begins and journals a reply for every message of that fetch, now journals two replies for the one `fetch` and fails the row. The separate-pass case the round 5 finding asked for is kept by the third message, so a mark that lives for one pass still fails it."
+            "resolution": "Adopted as written, and widened. The setting-on half of 'Contract, Discord' now has one subtest for each shape: an attachment-only reply, a sticker-only reply, an embed-only reply, a poll, and a forwarded message with empty text. Each is returned with empty `text`, and the next reply in the same fetch is returned too (docs/plans/2026-12-08-operator-messaging.md:336-341). The row also states the drop rule from the round 9 condition: a shape MSG-4 finds cannot occur on a member's message is taken out of the sentence that names it, and is not left without a row (docs/plans/2026-12-08-operator-messaging.md:340-341). The mechanism sentence lists the same five shapes (docs/plans/2026-12-08-operator-messaging.md:191-193). The round 9 mutation decided 'withheld' as 'no text and no attachment'. It now fails the sticker, embed, poll and forwarded subtests. Every shape the sentence names has a setting-on row, which meets the approval condition."
           }
+        ],
+        "evidence": [
+          "Reviewed tree SHA db3764bae2173286c1e4487af79e88edea0cb862. The start identity check passed in the private checkout: `git rev-parse HEAD` gave 703b2a6aa8d2f8e1a89227b61ebef38164efc721, `git rev-parse HEAD^{tree}` gave db3764bae2173286c1e4487af79e88edea0cb862, and `git status --porcelain` was empty. The end identity check passed with the same commit, the same tree SHA and an empty status.",
+          "Candidate resolutions were matched by exact text from the brief: `aed49fa8d258fd1707d79f7c76aad550191a7b87` resolves to commit aed49fa8d258fd1707d79f7c76aad550191a7b87, and `703b2a6aa8d2f8e1a89227b61ebef38164efc721` resolves to commit 703b2a6aa8d2f8e1a89227b61ebef38164efc721. The delta came from `git diff aed49fa8d258fd1707d79f7c76aad550191a7b87..703b2a6aa8d2f8e1a89227b61ebef38164efc721`. It touches one file, docs/plans/2026-12-08-operator-messaging.md, with 14 insertions and 10 deletions, in five hunks: (1) the `fetch` cursor is taken by the provider's own clock where it has one, and otherwise a little early; (2) the Discord setting-failure rule is rewritten; (3) a 'for each adapter' row in 'Contract, values' says a `fetch` naming a root with no replies exits 0; (4) the setting-on subtests in 'Contract, Discord'; (5) MSG-6's scope wording. The sections of the revised plan that these hunks touch were read too: the contract, the Discord mechanism and facts step, the Contract scenarios, Not listening, Shared record and the story scopes.",
+          "Re-check of the carried finding: `adversarial-testing-r9-1` is fixed, adopted as written and widened to poll and forwarded messages. The twenty findings closed in rounds 2 to 9 are not listed.",
+          "Round 9's declined notes, re-checked. The P2 note is now pinned by hunk 3: 'a named root that has no replies yet is not a failure' was pinned for Discord only, and now has a row for each adapter (docs/plans/2026-12-08-operator-messaging.md:327). Of the P3 notes, (a) is answered by hunk 5: MSG-6's scope now names the Contract, shape and Contract, values scenarios rather than the stale 'both' (docs/plans/2026-12-08-operator-messaging.md:442-443). P3 (b) still stands: no story is named for the fake's half of the new 'for each adapter' rows. P3 (c) also still stands, unchanged.",
+          "Review of the delta, hunk 2, the rewritten setting-failure rule (docs/plans/2026-12-08-operator-messaging.md:189-193). The adapter now fails in one of two cases. Either the confirmed fields show a message was withheld, or, where no field shows that, the application's own settings show the setting disabled. MSG-4's confirmation decides which of the two the adapter builds. Each side is pinned for either branch. A mutant that never fails fails the setting-off row (docs/plans/2026-12-08-operator-messaging.md:336-337). A mutant that fails on every message with no text, or that skips the settings read and treats every message with no text as withheld, fails the five setting-on subtests. No surviving mutation was found.",
+          "Review of the delta, hunk 1, the cursor's clock (docs/plans/2026-12-08-operator-messaging.md:167-169). A mutant that takes the cursor from the local clock when the provider has one fails the mid-fetch row (docs/plans/2026-12-08-operator-messaging.md:325-327) in the natural fixture. The recorded messages carry capture-time stamps or ids, so a local-now cursor lands after the reply recorded mid-fetch, and the next `fetch` leaves it out. A mutant that never advances the cursor fails 'a cursor past them all' (docs/plans/2026-12-08-operator-messaging.md:335-336). A mutant whose margin is too large returns messages twice, and Inbound's per-`messageRef` check drops the copies. Not filed, as P2 below.",
+          "Declined as P2 (real gap, off the central claim). This is recorded here because a plan review has no deferral path. The cursor's provider-clock rule survives only if the adapter test freezes the adapter's local clock at the recording's time, and the plan neither asks for that nor forbids it. Under that fixture, a local-clock mutant stays green. In production, a machine clock running ahead of the provider's then silently loses every reply posted in the skew window before each fetch. It is not filed, because the mutant is killed in the natural fixture, so it does not meet the finding bar. One row would close it either way: with the adapter's local clock set ahead of the recorded provider time, the reply recorded mid-fetch is still returned by the next `fetch`. The 'otherwise a little early' branch has no row on its margin. It applies only to a provider with no clock, and the plan names none.",
+          "Declined as P3 (marginal). (a) In the settings-fallback branch, no row has the setting off with no roster message in the fetch. So a mutant that fails a fetch only because the settings show the setting disabled survives. Its harm is an earlier failure in a channel that cannot work anyway. (b) A forwarded message's own text, kept in the forward's snapshot, is returned as empty `text` by the plan's choice, and a row pins that choice. (c) Carried from earlier rounds and unchanged: the not-listening body is not asserted to name the delivery; a message journalled but not ledgered, fetched again while the lead is not listening, is not placed in or out of 'the current fetch'; and where the stretch's reply mark lives across a restart is not stated. That Slack is proven on recordings only remains a stated risk.",
+          "Lateness: no finding is raised, so there are no `lateFindings`.",
+          "Scope: this is a plan review, so no sensor commands or test files were in scope, and none was run. No mutants were planted, and no file was written in the checkout or elsewhere. The mutations named are paper mutations against the delta's changed lines only: the `fetch` cursor rule and the Discord adapter's setting-failure rule in `messaging_discord.py`. No subagent was spawned. The result file was not written, because the prompt did not ask for it.",
+          "Model class: Opus 5.5 (claude-opus-5-5), run as a native subagent. Realization basis: host-convention. Limitation: the host exposes no progress or permission signals to this lens, and there is no run ID because the repository declares no run-event command for this round. activityId `review-operator-messaging.plan`, attemptId `1`, roundId `operator-messaging.plan-r10`.",
+          "Approval conditions. No finding is raised in this round, so none is outstanding. The condition for `adversarial-testing-r9-1` is met: every shape the plan's sentence names has a setting-on row that returns the message with empty `text` and lets the fetch continue. This lens has no open finding against the plan, and judges it ready to approve on its evidence."
         ]
       },
-      "resultSha256": "46f68d11ee499e8104ea31d709954e0ae95912684bbcbe29b572c2ae6eb351f1"
+      "resultSha256": "df682413100c0a139d0efc23312e6af00fbc9c5ec0625113d1ef744015ff7312"
     }
   ],
   "residualRisks": [
-    "7 review rounds; findings open after each round: 14, 2, 3, 3, 2, 1, 0."
+    "10 review rounds; findings open after each round: 14, 2, 3, 3, 2, 1, 0, 7, 2, 0."
   ]
 }
