@@ -1,0 +1,119 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/delivery-commands/setup-start.md",
+  "planSha256": "373b61502aadd704808fbc8c58f8a051eb15195efe2506f38d5bb0aa1846a4f3",
+  "planCommit": "eb0ba4ba27bd1ce7dcb7b025e98df00e852b76a0",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "64e30a110babe31d899e15a89aa107b48db16a2f",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-08T21:55:51.760745Z",
+      "finishedAt": "2026-12-08T22:02:12.077044Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6",
+        "adversarial-testing-r1-7",
+        "adversarial-testing-r1-8"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "d199ac3d044913598932836d6fd93f8c1804e0d0",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-08T22:04:11.520398Z",
+      "finishedAt": "2026-12-08T22:05:57.987228Z",
+      "open": [
+        "adversarial-testing-r2-1"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "eb0ba4ba27bd1ce7dcb7b025e98df00e852b76a0",
+      "outcome": "aligned",
+      "startedAt": "2026-12-08T22:06:56.537287Z",
+      "finishedAt": "2026-12-08T22:07:55.886360Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "delivery-commands-setup-start.plan",
+        "candidateRef": "eb0ba4ba27bd1ce7dcb7b025e98df00e852b76a0",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Reviewed tree SHA 0e223f8ecc7d9a623726c1a8d8890160ade178ee. The start identity check passed: HEAD eb0ba4ba27bd1ce7dcb7b025e98df00e852b76a0, `git rev-parse HEAD^{tree}` 0e223f8ecc7d9a623726c1a8d8890160ade178ee, `git status --porcelain` empty. The end identity check passed with the same three values. No file was written, no probe or mutant was made, and no process was started beyond read-only git and grep commands.",
+          "Delta derived with `git diff d199ac3d044913598932836d6fd93f8c1804e0d0..eb0ba4ba27bd1ce7dcb7b025e98df00e852b76a0`: three files. docs/plans/delivery-commands/setup-start.md changed by 43 lines and is this round's subject. docs/plans/delivery-commands/check-selection.md and docs/plans/delivery-commands/check-selection.review.json belong to another plan's review and were not reviewed here. No code or test changed, so round 1's reading of skills/run-delivery/scripts/run_delivery.py and the tests still applies.",
+          "Carried findings: none open. outcome-correctness-r1-1 was closed as fixed in round 2 and is not listed in `resolvedFindings`, as the brief requires. Its fix is still in place: the second interrupted state, the ancestry reading of 'the start' and the scenario stand at docs/plans/delivery-commands/setup-start.md:309-318 and 366-367, and the delta only tightens them.",
+          "Model class: Fable 5.2 (claude-fable-5-2). Realization basis: host-convention. Host: a native subagent; no progress or permission signals are exposed to this lens. No subagent was spawned. This round's prompt did not ask for the result file, so none was written.",
+          "Scoped checks: none run, as the brief says for a plan review. No test module was run, and no mutation or fault injection was done.",
+          "Round 2's notes are each taken up in the delta. Rule 1 now says a target with no branch on the remote is refused, naming the push, with a scenario (docs/plans/delivery-commands/setup-start.md:233-235, 275). A rerun with no `--merge` is refused only when the checkout holds merges, so a plain setup interrupted before its delivery file still resumes as it does today, with a scenario (docs/plans/delivery-commands/setup-start.md:307-308, 361-362). On a completed interrupted draft, each `mergedAtSetup` `head` and `commit`, and `stackedOn.head`, are read from the lead checkout's own commits and never from the refetched tips, with a scenario for each (docs/plans/delivery-commands/setup-start.md:313-315, 367-369, 395-396).",
+          "Delta review, the rest. 'Any commit on top is refused' in the delivery-file-written state (docs/plans/delivery-commands/setup-start.md:311) matches what the ancestry check already refuses today and does not touch tests/test_run_delivery_supervisor.py:5482, whose lead checkout holds no commit of its own at that point. The two new 'none is recorded' refusals follow decisions 13 and 14 as written. A stacked draft interrupted before its delivery file and rerun without `--stacked-on` is refused, which follows from the ancestry check against the target. The new guide pin `test_the_guide_says_what_a_stacked_delivery_s_change_request_carries` sits in tests/test_run_delivery.py, which lane 1 owns.",
+          "P3 note on the delta, not a finding: in the no-setup-file state the plan says the existing merges must be 'of the refs the rerun names' and that a ref may have advanced since, but not how a merge commit under HEAD is matched to a named ref. The scenarios fix the outcomes that matter (same refs complete, other refs refuse, an advanced ref completes with the old head recorded), so the lane can choose the test, for example the second parent being an ancestor of the named ref's fetched tip.",
+          "Declined: nothing new. The larger scenario lists against the suite budget remain the performance lens's subject, as in round 2.",
+          "Approval conditions: this round raises no finding, nothing is open for this lens, and the P3 note above does not hold approval."
+        ]
+      },
+      "resultSha256": "ab7712e7c26e0f0346564c60e3e79d227fc04452f2a2ff6cf4d654a3bd5ec9a4"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "delivery-commands-setup-start.plan",
+        "candidateRef": "eb0ba4ba27bd1ce7dcb7b025e98df00e852b76a0",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r2-1",
+            "state": "fixed",
+            "resolution": "Adopted as written. All three scenarios are present: a rerun with the recorded refs plus one more is refused (docs/plans/delivery-commands/setup-start.md:354-355); a rerun with `--merge REF` where no `mergedAtSetup` is recorded is refused, the delivery file unchanged (docs/plans/delivery-commands/setup-start.md:356-357); and a rerun with `--stacked-on BRANCH` where no `stackedOn` is recorded is refused, the delivery file unchanged (docs/plans/delivery-commands/setup-start.md:455-456). A comparison guarded on the recorded value being present, or one that stops at the recorded list's length, now fails."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA 0e223f8ecc7d9a623726c1a8d8890160ade178ee. Start identity check passed: `git rev-parse HEAD^{tree}` returned that SHA and `git status --porcelain` was empty, in the private checkout detached at eb0ba4ba27bd1ce7dcb7b025e98df00e852b76a0. End identity check passed with the same tree SHA and empty status.",
+          "Delta derived with `git diff d199ac3d044913598932836d6fd93f8c1804e0d0..eb0ba4ba27bd1ce7dcb7b025e98df00e852b76a0`: three files. Only docs/plans/delivery-commands/setup-start.md (43 lines changed) is this review's subject. The other two, docs/plans/delivery-commands/check-selection.md and docs/plans/delivery-commands/check-selection.review.json, belong to another plan and were not reviewed. The candidate reference resolutions were matched by exact text.",
+          "Re-check of the carried finding: adversarial-testing-r2-1 is fixed, adopted as its approval condition stated. The line citations are in `resolvedFindings`. The eight round 1 findings were closed in round 2 and are not listed.",
+          "Delta review, new behaviour traced to a failing row. The refusal when the target has no branch on the remote (docs/plans/delivery-commands/setup-start.md:233-234) has its scenario (docs/plans/delivery-commands/setup-start.md:275). The rule that a plain interrupted setup resumes with no `--merge` while one holding merges refuses (docs/plans/delivery-commands/setup-start.md:307-308) has both sides (docs/plans/delivery-commands/setup-start.md:358-362). \"Any commit on top is refused\" after the delivery file (docs/plans/delivery-commands/setup-start.md:311) has its case (docs/plans/delivery-commands/setup-start.md:365-366). The rule that a completed rerun reads `head`, `commit` and `stackedOn.head` from the lead checkout's own commits (docs/plans/delivery-commands/setup-start.md:313-315) is asserted against a ref that advanced from another clone, for merges (docs/plans/delivery-commands/setup-start.md:367-369) and for the stack (docs/plans/delivery-commands/setup-start.md:448-450). A stacked rerun without `--stacked-on` before the delivery file is refused (docs/plans/delivery-commands/setup-start.md:446-447).",
+          "The round 2 P2 and P3 notes were taken up: the commit-on-top case after the delivery file, the refused stacked rerun without `--stacked-on`, and a pin for the guide's stacked-delivery paragraph in the new case `test_the_guide_says_what_a_stacked_delivery_s_change_request_carries` (docs/plans/delivery-commands/setup-start.md:412-414, 466-467).",
+          "No surviving mutation was found in the delta, so no finding is raised and none is late.",
+          "Model class: Fable 5.2 (claude-fable-5-2), run as a native subagent. Realization basis: host-convention. Limitation: the host exposes no progress or permission signals to this lens. No subagents were spawned, and nothing was committed, pushed or written.",
+          "No checks were run and no mutants were planted: the brief names no scoped sensor commands and no test files for a plan review. The mutations reasoned about kept to the functions the plan changes (`setup_head`, `integration_checkout`, `verify_integration_checkout`, the new `setup_start`, and the `lead_integrate` line). None was executed.",
+          "Observation, not a finding and outside this lens: decision 13 still says that before the delivery file exists a rerun naming none is refused (docs/plans/delivery-commands/setup-start.md:143-144), while the story now says that holds only when the checkout holds merges (docs/plans/delivery-commands/setup-start.md:307-308). The scenarios follow the story and pin both sides, so the evidence is unambiguous; the decision's wording could be brought into line.",
+          "Declined: reviewing the check-selection plan's changes in the same commit range (not this round's subject); re-arguing decisions 13 to 15 on their merits (not this lens's subject).",
+          "Memory: no stored notes were listed for this session, and nothing in this report came from memory.",
+          "Approval conditions: none. This result raises no finding."
+        ]
+      },
+      "resultSha256": "ec70e3ab970575b2b53e4e28fd174b1e20bc75a2d904bdd4f552b3721256d812"
+    }
+  ],
+  "residualRisks": [
+    "3 review rounds; findings open after each round: 9, 1, 0."
+  ]
+}

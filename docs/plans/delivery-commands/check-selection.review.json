@@ -1,0 +1,148 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/delivery-commands/check-selection.md",
+  "planSha256": "56c6d76485fac8573ec7fec0cb235ba6a510b6150ad430e84c24e7de144a50c2",
+  "planCommit": "194eecbdf0e8df6c4944efdcabe00067f85fb9c3",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "64e30a110babe31d899e15a89aa107b48db16a2f",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-08T21:55:36.704059Z",
+      "finishedAt": "2026-12-08T22:03:02.716633Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6",
+        "adversarial-testing-r1-7"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "194eecbdf0e8df6c4944efdcabe00067f85fb9c3",
+      "outcome": "aligned",
+      "startedAt": "2026-12-08T22:04:45.175802Z",
+      "finishedAt": "2026-12-08T22:06:16.686051Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "delivery-commands-check-selection.plan",
+        "candidateRef": "194eecbdf0e8df6c4944efdcabe00067f85fb9c3",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "outcome-correctness-r1-1",
+            "state": "fixed",
+            "resolution": "Adopted as written. V26-3435's \"The proposal\" bullet now says the helper first applies the state tool's `catalogue_problems` to the binding, as `select_checks` does, gives those problems as the line's reason, and only otherwise calls `resolve_selection` (docs/plans/delivery-commands/check-selection.md:422-428). The unknown-profile scenario now asserts the reason on the line under `proposed:`, \"not merely somewhere in the output\" (docs/plans/delivery-commands/check-selection.md:447-448). A new scenario also holds the printed line against the `added` list of the `check.selected` entry the acceptance journals (docs/plans/delivery-commands/check-selection.md:449-450). The order matches `select_checks` (skills/orchestrate-work/scripts/delivery_state.py:2957-2966), so the criterion now has an honest red case."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA cc2d90de56c3fe46eb4b3c5067d3ab87c450b498. Start identity check passed: HEAD 194eecbdf0e8df6c4944efdcabe00067f85fb9c3, HEAD^{tree} cc2d90de56c3fe46eb4b3c5067d3ab87c450b498, `git status --porcelain` empty. End identity check passed with the same three results. No probe, mutant or test was run this round, and nothing in the checkout was changed.",
+          "Carried finding outcome-correctness-r1-1 re-checked against the revision and found fixed as its approval condition asked; see `resolvedFindings`.",
+          "Model class: Claude Fable 5.2 (claude-fable-5-2). Realization basis: host-convention. Host: a native subagent; no progress or permission signals are exposed to this lens. The result file was not written, because this round's prompt did not ask for it.",
+          "Delta derived with `git diff 64e30a110babe31d899e15a89aa107b48db16a2f..194eecbdf0e8df6c4944efdcabe00067f85fb9c3`. It changes docs/plans/delivery-commands/check-selection.md and docs/plans/delivery-commands/setup-start.md. Only the first is this round's subject and was reviewed; setup-start.md is another plan and was not reviewed.",
+          "Scoped check set: none, as the brief says for a plan review. Delta claims were checked by reading code only.",
+          "Round 1 notes the revision took up, each re-checked. The journal-kinds registry is now in V26-3674's reader entry, its pin, finish-line item 1 and the tracker criteria; tests/test_journal_shape.py:21 names that file as `REGISTRY`. The test modules that test also reads are left out as a recorded risk. V26-3671's mutant proof now requires the provenance digest refresh, which matches what round 1's run showed. `lead-accept` now derives the unrun list from the lane's kept records through `kept_records`, not from the queue item's evidence, with a scenario for a check the story's own catalogue entry adds.",
+          "New V26-3950 scenarios checked against `select_checks`: a `--reuse` naming a check the hand-off carries no record of is refused by `grant_problems` before the grant's `decision.recorded` entry or any state write (skills/orchestrate-work/scripts/delivery_state.py:2984-2989), so \"the journal is byte for byte\" holds. `check.selection.cleared` is an existing kind that `select_checks` journals on a clear.",
+          "New V26-3980 text checked against `gate`: gates named by check id run as one `run-checks` group and a failure there ends the loop (skills/run-delivery/scripts/run_delivery.py:3922-3940), so the added sentence and its scenario describe a real path `--keep-going` must cover.",
+          "P2 note, not filed: V26-3983's two new command-level scenarios say they run \"on a fixture `LeadAcceptChoosesChecksTests` already builds\" (docs/plans/delivery-commands/check-selection.md:248-253). Every fixture that class builds has an empty `alwaysRun`, from `doctor_binding` (tests/test_run_delivery.py:6809), and a binding with `alwaysRun` also needs explicit gates in the fixture's configuration (tests/test_run_delivery.py:4028-4030). The scenarios need a new fixture variant, which the plan's budget paragraph says no story adds. That class is in tests/test_run_delivery_supervisor.py, which V26-3983's Files and its Sensors line do not name. Lane 1 owns the file, and a changed test file is in a lens's scope, so the outcome is not threatened.",
+          "P3 note, not filed: the `handoff` bullet and V26-3592's third criterion still say a check the hand-off \"holds no record of\", while the new scenario also names a check whose only record at the head is failed. The scenario and the `--proposed` bullet (\"a record ... that passed\") agree with each other; the bullet's wording lags.",
+          "Round 1's two P3 notes on unchanged lines stand as recorded: finish-line item 2 depends on the lead not naming `tests.test_journal_shape` in `--checks`, and decision 1's refusal suggests `--full-suite` even where a provider makes it refused.",
+          "Nothing was declined this round beyond the notes above, and no new finding is raised, late or otherwise.",
+          "Approval conditions: no finding is raised this round, so none applies. outcome-correctness-r1-1 is fixed and no finding is open."
+        ]
+      },
+      "resultSha256": "7994cfb381f5d3a9e4133be2e8e0e25769a920a504f83eb8008e1dfcf976bd1e"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "delivery-commands-check-selection.plan",
+        "candidateRef": "194eecbdf0e8df6c4944efdcabe00067f85fb9c3",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r1-1",
+            "state": "fixed",
+            "resolution": "Adopted as written. V26-3983 gains two command-level scenarios on a fixture `LeadAcceptChoosesChecksTests` already builds (docs/plans/delivery-commands/check-selection.md:248-253). The `lead-accept` case asserts the `leadSelection` checks and the always-runs note in the last `handoff.checked` entry. The `handoff --checks <alwaysRun id>` case asserts it hands off, prints the line and records no named check, with `lead-accept` refusing the same list. Mutations A and B now fail."
+          },
+          {
+            "id": "adversarial-testing-r1-2",
+            "state": "fixed",
+            "resolution": "Adopted as written. V26-3950 gains a re-queue with `--full-suite` after an accepted selection (`leadSelection` gone, one `check.selection.cleared`, the fallback line, the queue's `checkSelection`) and a re-queue with `--checks X --reuse X --why <text>` whose recorded selection carries the grant (docs/plans/delivery-commands/check-selection.md:352-354). A re-queue that ignores `args.full_suite` or drops `--reuse` now fails."
+          },
+          {
+            "id": "adversarial-testing-r1-3",
+            "state": "fixed",
+            "resolution": "Adopted as written. A scenario now has ids that pass `check_ids` while `select` itself refuses, asserting the item still `stopped`, an earlier `leadSelection` unchanged and the journal byte for byte. An in-process case makes the re-queue write refuse after the selection was written and asserts the earlier selection is restored (docs/plans/delivery-commands/check-selection.md:355-358). Ignoring `select`'s return code, or deleting the put-back, now fails."
+          },
+          {
+            "id": "adversarial-testing-r1-4",
+            "state": "fixed",
+            "resolution": "Adopted as written. The named-failed-gate scenario now asserts the printed hand-off and the tracker post hold `<failed id> BLOCKED` with the reason and `<other id> ok`, do not hold `<failed id> ok`, and that the in-app lines hold no `BLOCKED gate:<id>` line while an in-app label beside it still prints (docs/plans/delivery-commands/check-selection.md:399-402). A `gates_summary` that renders the blocked gate as `ok` now fails."
+          },
+          {
+            "id": "adversarial-testing-r1-5",
+            "state": "fixed",
+            "resolution": "Adopted, with the lead side changed in design. The proposal gains a failed-record-at-head case whose line says not passed and whose closing `check <key> <ids>` command includes it (docs/plans/delivery-commands/check-selection.md:503-504). The hand-off scenario now carries an unrun check, one whose only record is failed and one whose record is at an ancestor, all three asserted in the message, the tracker post and the `handoff.checked` note (docs/plans/delivery-commands/check-selection.md:518-520). `lead-accept` now derives its list from the lane's `kept_records`, not the queue item's evidence (docs/plans/delivery-commands/check-selection.md:470-474); the three-record scenario pins that derivation at the note, and the added-entry case (docs/plans/delivery-commands/check-selection.md:521) pins the stated reason for the change. Mutations A and B now fail."
+          },
+          {
+            "id": "adversarial-testing-r1-6",
+            "state": "fixed",
+            "resolution": "Adopted as written. The fixture binding's root prerequisite declares a non-root `cwd`, writes its marker relative to its working directory and records a variable from the binding's `environment`. The test asserts the marker at `<checkout>/<cwd>/<marker>`, its absence at the checkout root and the variable in it (docs/plans/delivery-commands/check-selection.md:508-511). A `ready_lens_checkout` that runs the step at the checkout root now fails."
+          },
+          {
+            "id": "adversarial-testing-r1-7",
+            "state": "fixed",
+            "resolution": "Adopted as written. The same lens scenario asserts that `review-prepare`'s output holds the proposal line for the reader's check, with `reads <path>` and whether it passed at the candidate, and that the written `brief-r1-*.md` names that check with its `cwd` and argv and says the checkout is set up for it (docs/plans/delivery-commands/check-selection.md:511-513). A `review_prepare` that prints nothing, or a brief fill that omits the reader checks, now fails."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA cc2d90de56c3fe46eb4b3c5067d3ab87c450b498. Start identity check passed: `git rev-parse HEAD^{tree}` gave that SHA at HEAD 194eecbdf0e8df6c4944efdcabe00067f85fb9c3 and `git status --porcelain` was empty. End identity check passed with the same tree and an empty status.",
+          "Verification round 2. The delta was derived with `git diff 64e30a110babe31d899e15a89aa107b48db16a2f..194eecbdf0e8df6c4944efdcabe00067f85fb9c3`. It changes docs/plans/delivery-commands/check-selection.md, the subject, and docs/plans/delivery-commands/setup-start.md, another plan outside this subject, which was not reviewed.",
+          "Re-check of carried findings: adversarial-testing-r1-1, r1-2, r1-3, r1-4, r1-6 and r1-7 are adopted as their approval conditions were written. r1-5 is adopted with the lead-side source changed from the queue item's evidence to the lane's `kept_records`; the scenarios pin the new derivation. All seven are fixed.",
+          "Round 1's P2 and P3 notes were also taken up in the delta: a case at exactly twenty ids (V26-4063); separate guard-only and line-absent scenarios with a `guards` fixture setting, and the printed line compared with the `added` list of the journalled `check.selected` entry (V26-3435); `gate --keep-going` over a `run-checks` group with an inline gate after it (V26-3980); `check <key> --proposed` with ids as a usage error (V26-3592).",
+          "Delta review, V26-3674: the reader entry now also names the kinds registry. Confirmed `REGISTRY` in tests/test_journal_shape.py is `skills/orchestrate-work/references/journal-kinds.json` and the file exists. The scenarios cover each of the five paths alone and hold the entry's paths equal to `SCRIPTS` and `REGISTRY`, so allow, deny and drift are pinned. The left-out `tests/**/*.py` readers are a declared limit under Risks, not an evidence gap.",
+          "Delta review, V26-3671: the mutant is now planted with `run_delivery.py`'s provenance digest refreshed and must fail on the new assertion, which matches the repository's rule that a red run showing `release.source_validation` is a failed proof.",
+          "Delta review, V26-3435: the helper now applies `catalogue_problems` before `resolve_selection`. Confirmed `catalogue_problems` exists in skills/orchestrate-work/scripts/delivery_state.py and `select_checks` calls it. The unknown-profile scenario asserts the reason on the line under `proposed:`, so a helper that skips that step fails.",
+          "P3 note, V26-3983: the new command-level scenarios need an `alwaysRun` id in a fixture `LeadAcceptChoosesChecksTests` builds, and tests/test_run_delivery_supervisor.py names no `alwaysRun` today. If the shared fixture's binding has none, the story adds it as a fixture setting; this is a cost note, not a surviving mutation.",
+          "P3 notes carried from round 1 and still unpinned: `lead-accept`'s no-catalogue refusal 'keeps its present words' has no assertion that it lacks the hand-off's 'drop --checks' fix; 'runs only what is missing' for the prepared stamp is covered only by the newly-touched case.",
+          "Model class: Fable 5.2 (claude-fable-5-2), run as a native subagent. Realization basis: host-convention. The host exposes no progress or permission signals to this lens; no subagents were spawned.",
+          "No checks were run, as the brief names no scoped sensors or test files for a plan review. No mutants were planted, so nothing left the candidate's scope; each mutation was reasoned against the revised scenarios and the code read at the candidate. Files read this round: docs/plans/delivery-commands/check-selection.md, tests/test_journal_shape.py, skills/orchestrate-work/scripts/delivery_state.py, tests/test_run_delivery_supervisor.py. The result file was not written, because the prompt did not ask for it.",
+          "Declined: fixture-cost and suite-budget effects of the added scenarios belong to another lens and name no surviving mutation.",
+          "Approval conditions: this round raises no finding, so none is outstanding. All seven carried findings are fixed and the plan is aligned for this lens."
+        ]
+      },
+      "resultSha256": "df5dd3eeaae678c46844d472fe2d3a0cf6c07a04c5bb780dbd34b6e542494650"
+    }
+  ],
+  "residualRisks": [
+    "2 review rounds; findings open after each round: 8, 0."
+  ]
+}

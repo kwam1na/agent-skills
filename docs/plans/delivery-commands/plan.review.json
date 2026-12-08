@@ -1,0 +1,105 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/delivery-commands/plan.md",
+  "planSha256": "28b5f8a54fd618b9505f7e4c887707c968fcaf52cbf787ad6bd95adcce880655",
+  "planCommit": "f195f2602a2dcdc9d0caad10ccc6904beb160d67",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "74ed5aed763e8a8bbe274de98aed0d2eacf88d1d",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-08T21:21:54.726877Z",
+      "finishedAt": "2026-12-08T21:27:48.035526Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "f195f2602a2dcdc9d0caad10ccc6904beb160d67",
+      "outcome": "aligned",
+      "startedAt": "2026-12-08T21:28:12.074899Z",
+      "finishedAt": "2026-12-08T21:29:02.499243Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "delivery-commands.plan",
+        "candidateRef": "f195f2602a2dcdc9d0caad10ccc6904beb160d67",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "outcome-correctness-r1-1",
+            "state": "fixed",
+            "resolution": "The Risks bullet now reads as the approval condition asked, word for word (docs/plans/delivery-commands/plan.md:176-180): the second epic of a wave takes the first's merge at its own integration step (`lead-integrate merged`), and no epic runs `lead-sync --merge` on a base that holds a squash-merged story until epic 3's release is applied here. The plan no longer relies on the command its own item V26-3839 says refuses such a base."
+          },
+          {
+            "id": "outcome-correctness-r1-2",
+            "state": "fixed",
+            "resolution": "The Out of scope bullet now reads as the approval condition asked, word for word (docs/plans/delivery-commands/plan.md:126-128): it excludes only other backlog items about the views, releases, the harness runtime's scoped checks and test steadiness, and says the view changes the items name in their own acceptance criteria, and the releases the Releases section describes, are in scope. It no longer contradicts epic 6's delivery views work or the finish line's release."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA f6bbc636d668ec97c405f089b2dbc67d8792c595 in the private checkout at HEAD f195f2602a2dcdc9d0caad10ccc6904beb160d67. Start identity check passed: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty. End identity check passed with the same tree and an empty status.",
+          "Delta derived with `git diff 74ed5aed763e8a8bbe274de98aed0d2eacf88d1d..f195f2602a2dcdc9d0caad10ccc6904beb160d67`: one commit, one file, docs/plans/delivery-commands/plan.md, 9 insertions and 4 deletions in three hunks (Out of scope, Releases, Risks).",
+          "Re-check of outcome-correctness-r1-1: fixed. The replacement sentence was adopted as written. `lead-integrate merged` exists in the installed release's command set (skills/run-delivery/scripts/run_delivery.py:20214), so the route the plan now names is a command and not a hand step.",
+          "Re-check of outcome-correctness-r1-2: fixed. The reworded bullet was adopted as written.",
+          "Delta review, Releases hunk (docs/plans/delivery-commands/plan.md:152-155): 'Three epics' became 'At least three epics', and each epic's plan now says whether it changes a record's shape. This takes up round 1's P2 note and leaves the wave rule intact. No finding.",
+          "Delta review, whole: the Epics table is unchanged and `program.program_rows` still reads eight rows with dependsOn [], [1], [1], [], [], [5], [5], []. The delta adds no scope, item, epic or dependency, so the round 1 arithmetic and code checks still hold. No new finding, and none late.",
+          "Still standing from round 1 as notes, not findings: the function table omits three overlaps (P3), and the wave 3 and 4 setups will meet V26-3688's stop on stories that lack the ticket template's sections unless `--why` is passed or the bodies are brought to the template (P3). Neither threatens the plan's outcome.",
+          "Scoped sensors: none declared for a plan review and none run. No mutation or fault injection. The checkout was only read, plus one in-memory parse with `python3 -B`; no file was written and no result file was requested this round.",
+          "Model class: Claude Fable 5.2 (claude-fable-5-2), run as a native subagent. Realization basis: host-convention. The host exposes no progress or permission signals to this lens. No run ID; activityId review-delivery-commands.plan, attemptId 1, roundId delivery-commands.plan-r2.",
+          "Approval conditions: none; this result raises no finding."
+        ]
+      },
+      "resultSha256": "b1e7415f7509da3f3fe36d21eef3e0585f2aada770a273b37c4a1944f54a15fd"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "delivery-commands.plan",
+        "candidateRef": "f195f2602a2dcdc9d0caad10ccc6904beb160d67",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Reviewed tree SHA f6bbc636d668ec97c405f089b2dbc67d8792c595. Start identity check passed in the private checkout: `git rev-parse HEAD` gave f195f2602a2dcdc9d0caad10ccc6904beb160d67, `git rev-parse HEAD^{tree}` gave f6bbc636d668ec97c405f089b2dbc67d8792c595, and `git status --porcelain` was empty. End identity check passed the same way: same tree SHA, empty status.",
+          "Carried findings: round 1 raised none, so there is no finding or approval condition to re-check and `resolvedFindings` is empty. The round 1 notes were not findings; the one the delta touches is re-read below.",
+          "Model class: Claude Fable 5.2 (claude-fable-5-2), run as a native subagent. Realization basis: host-convention. The host exposed no progress or permission signals to this lens. No run ID, since the repository declares no run-event command for this round.",
+          "Delta derived with `git diff 74ed5aed763e8a8bbe274de98aed0d2eacf88d1d..f195f2602a2dcdc9d0caad10ccc6904beb160d67`: one file, docs/plans/delivery-commands/plan.md, 9 insertions and 4 deletions in three hunks (Out of scope, Releases, Risks). No scoped sensor commands or test files were in scope, so none were run. No mutants were planted and no file was changed, so mutation stayed trivially inside the candidate's scope. No subagents were spawned, and the result file was not written because the prompt did not ask for it.",
+          "Out of scope hunk (docs/plans/delivery-commands/plan.md:126-128): the bullet now excludes only other backlog items about views, releases, the harness runtime's scoped checks and test steadiness, and says the view changes the carried items name in their own acceptance criteria, and the Releases section's releases, are in scope. This narrows an exclusion and removes no evidence requirement.",
+          "Releases hunk (docs/plans/delivery-commands/plan.md:152-155): 'At least three epics' replaces 'Three epics', and each epic's plan now says whether it changes a record's shape. That adopts the round 1 P3 note on a fourth shape change shipping without a candidate; each epic plan's review can now hold the plan to the statement.",
+          "Risks hunk (docs/plans/delivery-commands/plan.md:176-180): the second epic of a wave now takes the first's merge at its own integration step and records it with `lead-integrate merged`, and no epic runs `lead-sync --merge` on a base holding a squash-merged story until epic 3's release is applied. Checked against the checkout: `lead-integrate merged` is a documented command (skills/run-delivery/SKILL.md:277), `lead-sync` takes `--merge` (skills/run-delivery/scripts/run_delivery.py:20103), and the guide's Integrate step merges the target, fixes what the merged tree breaks, then runs `lead-suite --at <commit>` before the integration review (skills/orchestrate-work/references/orchestration-guide.md:781-800). The combined tree of two same-wave epics therefore still gets a full suite run and a review, so a break that appears only when the two are merged does not pass unseen.",
+          "Why no findings: none of the three hunks adds, removes or weakens a sensor, a finish-line condition or a test row, and I could not name a wrong implementation that the revised plan's program-level sensors leave green and that an epic plan's review would not have to settle. Nothing is raised late against lines unchanged since round 1.",
+          "Round 1 notes still standing as guidance for the epic plans, none filed: epic 1 runs beside epic 5 before the `tests.test_journal_shape` reader entry lands (P3); V26-3948's 'no tests to run' wording is wider than the ticket's absent-check condition and epic 6's plan should pin both sides (P2); V26-3674's reader entry should be proven against a real diff, not by reading the entry (P2); fitting 41 items' tests inside a fixed budget can be met by deleting coverage, which each delivery's test-diff review must watch (P3). Each was declined in round 1 for the reason recorded there, and the delta does not change those reasons.",
+          "Approval conditions: no findings are raised, so there is no proposed change to adopt. The revised plan is ready to approve from this lens."
+        ]
+      },
+      "resultSha256": "6f7904dbd9138a13209e58a3dc99e8206a9c9c0695e44a752ff9e2086bb0bccf"
+    }
+  ],
+  "residualRisks": [
+    "2 review rounds; findings open after each round: 2, 0."
+  ]
+}
