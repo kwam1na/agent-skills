@@ -185,8 +185,9 @@ Each is proposed, the operator's to rule on at approval, unless it says the oper
     prints each unread wake and, for a one-shot wait, the exact `lead-wait` to start next.
 11. **An unread wake is shown under the existing `listener` kind.** Proposed. It adds one sentence to the `listening`
     table in `wait-words.json`, not a "Needs you" kind, so no view changes.
-12. **Order.** The operator's program ruling stands: V26-3806 goes first in the close lane. V26-3437 follows it, since
-    both edit `tracker_publisher.py`. V26-3762 is last, on the close that no longer waits.
+12. **Order.** Proposed. V26-3806 goes first in the close lane: it comes from the operator's ruling of 2026-11-24 that
+    a close never waits on tracker posts, and the other two build on that close. V26-3437 follows it, since both edit
+    `tracker_publisher.py`. V26-3762 is last: it rewrites the close-out's `followups_step` again and its removal step.
 
 ## Out of scope
 
@@ -754,7 +755,7 @@ are in-process, over git fixtures. Lane 2's cases use the fakes and the injected
 
 ## Approval handoffs
 
-1. The operator rules on decisions 1 to 11, and on the two questions under Risks, when approving this plan.
+1. The operator rules on decisions 1 to 12, and on the two questions under Risks, when approving this plan.
 2. The plan's review runs to alignment before approval.
 3. The tracker items are edited as "Tracker changes before setup" says, before `lead-setup`.
 4. The operator grants lanes their authority at setup, as for every delivery.

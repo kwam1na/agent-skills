@@ -44,8 +44,7 @@ Read from main at `16e8f879`.
   that isn't ignored.
 - `skills/delivery-views/assets/line-map.js` draws a failure in two places: `failures(item)` for a stopped piece, and
   the checking panel's failure list (`.ck-failures`), which prints `Failing: ` and the ids, then `Log: `. The story's
-  words for `check.failed` come from the registry: `{check} failed` and `Failing: {failing:list}`. No page script
-  parses an identifier today.
+  words for `check.failed` come from the registry: `{check} failed` and `Failing: {failing:list}`.
 - `check.failed` posts nothing to the tracker. Its outcome posts with `candidate.stopped`, whose `because` names the
   `check.failed` entries (`Runner.cause`). `tracker_publisher.py` builds that post in `said` and `body_of` from the
   registry's words, with `notes` added under them.
