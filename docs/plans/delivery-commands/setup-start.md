@@ -230,7 +230,9 @@ Lane 1, tier 1, after V26-3860. Test-first. Files: `skills/run-delivery/scripts/
 This story adds `setup_start` with rule 1 and rule 5. For a new base, setup fetches the target from the remote and
 compares its tip with the checkout's HEAD. Equal, on any branch or detached: setup goes on, and the start is that
 commit. Not equal: setup refuses, naming the remote tip, the checkout's HEAD and one of the words behind, ahead or
-diverged, and creates nothing. The branch-name refusal is removed. The cleanliness check runs first (decision 3).
+diverged, and creates nothing. When the target has no branch on the remote, there is no tip to compare: setup
+refuses, saying the target is not on the remote and to push it first, and creates nothing. The branch-name refusal
+is removed. The cleanliness check runs first (decision 3).
 
 A rerun that finds the lead checkout, or the branch with a matching setup, resumes without looking at HEAD or the
 branch. In `verify_integration_checkout`, the two history checks for an interrupted first draft read the fetched
@@ -270,6 +272,7 @@ The scenarios:
   is created.
 - The remote target advanced from another clone, the checkout's HEAD equal to its stale `origin/<target>`: refused,
   naming the new tip, and nothing is created.
+- The target has no branch on the remote: refused, saying so and naming the push, and nothing is created.
 - A dirty checkout that is also off the tip: refused for its files, as today.
 - Resume through the branch: the base branch exists with a matching setup and there is no lead checkout. A rerun
   from a detached worktree resumes, and so does a rerun from a checkout off the tip.
@@ -301,9 +304,15 @@ An interrupted first draft is resumed in one of two states:
 
 - **No setup file yet.** The lead checkout is accepted only when it is clean and its HEAD is the start with nothing
   on top but merges of the refs the rerun names, in the order it names them. Any other commit on top, a subset, a
-  longer list, another order or no `--merge` is refused.
+  longer list or another order is refused. A rerun with no `--merge` is refused only when the checkout holds merges:
+  a plain setup interrupted here still resumes with no `--merge`, as it does today.
 - **The delivery file written, the binding untouched.** The lead checkout is completed when it is clean apart from
   that file and its HEAD is the last `commit` in the file's `mergedAtSetup`, or the start when the file records none.
+  Any commit on top is refused.
+
+Whenever a rerun completes an interrupted draft, each `mergedAtSetup` `head` and `commit` it writes or keeps is read
+from the lead checkout's own commits: the merge commits under its HEAD and their second parents. It is never taken
+from the tips the rerun fetches, so a ref that advanced between the two runs changes neither the base nor the record.
 
 In both states "the start" is judged as V26-3639 judges it: an ancestor of the start branch's fetched remote tip. A
 target that moved on still resumes.
@@ -342,11 +351,22 @@ moves from a second clone, and the setup checkout is observed in every scenario.
 - Completed setup: a rerun with the same refs in the same order resumes, and so does a rerun with no `--merge`. A
   rerun with a different ref, with a subset, and with the same refs reordered is each refused, naming the recorded
   list, and the delivery file is unchanged.
+- Completed setup with recorded merges: a rerun with the recorded refs plus one more is refused, naming the recorded
+  list.
+- Completed setup whose delivery file has no `mergedAtSetup`: a rerun with `--merge REF` is refused, naming that none
+  is recorded, and the delivery file is unchanged.
 - Interruption: setup stopped after the lead checkout exists and before the delivery file. A rerun with the same
   `--merge` completes it. A rerun naming other refs is refused, and so is a rerun with no `--merge`.
 - Interruption, a commit on top: the same state with one more non-merge commit on the lead checkout: refused.
+- Interruption, no merges: a setup without `--merge` stopped before the delivery file. A rerun with no `--merge`
+  completes it.
 - Interruption: setup with `--merge` stopped after the delivery file and before the binding. A rerun with the same
   `--merge` completes it.
+- Interruption, a commit on top after the delivery file: the same state with one more commit on the lead checkout:
+  refused.
+- Interruption, a ref that advanced: setup with `--merge` stopped before the delivery file, then the merged branch
+  advanced on the remote from another clone. The rerun completes it, the lead checkout's HEAD has not moved, and
+  each recorded `head` equals its merge commit's second parent, not the branch's new `git ls-remote` tip.
 - `--force` on the lead checkout keeps `mergedAtSetup`.
 
 ### V26-4061. Let lead-setup --integration stack an epic on another epic's unmerged candidate branch
@@ -372,6 +392,9 @@ the mark of a binding not yet rewritten. For ancestry they take the start's bran
 while no delivery file exists, and from the delivery file's `stackedOn` once it is written. The binding test becomes:
 the binding is unchanged from HEAD and does not yet name the new base. It no longer asks which base it names.
 
+When a rerun completes an interrupted stacked draft, `stackedOn.head` is read from the lead checkout's own commits:
+the commit its base was cut at. It is never taken from the tip the rerun fetches.
+
 A rerun on a stacked setup reads `stackedOn` (decision 14). With no `--stacked-on`, or naming the recorded branch, it
 resumes. Naming another branch, or naming one where none is recorded, is refused, naming what is recorded.
 
@@ -386,7 +409,9 @@ carries that branch's work too until it lands. Neither refuses, and no journal e
 
 The orchestration guide's "Reviewing an integration base for the default branch" gains a paragraph on a stacked
 delivery: what the change request carries while the epic under it is unmerged, to merge the target in once it lands,
-and that a squash-merged epic is never shown as held. Its pinned close-out order sentence stays as it is.
+and that a squash-merged epic is never shown as held. Its pinned close-out order sentence stays as it is. The story
+pins the new paragraph by a phrase of its own, in a new case
+`test_the_guide_says_what_a_stacked_delivery_s_change_request_carries` (new) in `tests/test_run_delivery.py`.
 
 Acceptance criteria:
 
@@ -419,11 +444,16 @@ scenario.
 - `--stacked-on` without `--integration`: refused with exit 2, and nothing is drafted.
 - `--stacked-on` with `--merge`: the merge sits on the candidate's tip.
 - Interruption before the delivery file, on the candidate whose binding names another base: a rerun with
-  `--stacked-on` completes it.
+  `--stacked-on` completes it. A rerun without `--stacked-on` in that state is refused.
+- The same interruption, then the candidate advanced on the remote from another clone: the rerun completes it, the
+  lead checkout's HEAD has not moved, and `stackedOn.head` equals that HEAD, not the candidate's new `git ls-remote`
+  tip.
 - Interruption after the delivery file and before the binding, on the same candidate: the rerun omits
   `--stacked-on`, so only the recorded `stackedOn` can complete it, and it does.
 - A rerun naming a different `--stacked-on` than the recorded one: refused, naming the recorded branch, and the
   delivery file is unchanged.
+- Completed setup whose delivery file has no `stackedOn`: a rerun with `--stacked-on BRANCH` is refused, naming that
+  none is recorded, and the delivery file is unchanged.
 - `--force` on a stacked lead checkout keeps `stackedOn` byte for byte.
 - The integration step, before the candidate is on the target: the output of `lead-integrate requested` and of
   `lead-integrate merged` contains the "does not hold" sentence and not the "holds" one. After it is merged there
@@ -433,6 +463,8 @@ scenario.
 - A delivery with no `stackedOn` prints neither sentence.
 - The `lead-integrate` cases plant `stackedOn` in the literal `{branch, head}` shape setup's cases assert.
 - A hand-cut branch with no setup: refused, the message naming `--stacked-on`.
+- The guide's stacked-delivery paragraph holds its pinned phrase, under "Reviewing an integration base for the
+  default branch".
 
 No new record-building fixture is added for the integration step's cases.
 
@@ -560,7 +592,8 @@ Execution Posture, Expected Sensors, Compounding Opportunity and Dependencies, w
 
 - **V26-3860, V26-3639, V26-3840:** `tests.test_run_delivery` and `tests.test_run_delivery_supervisor`.
 - **V26-4061:** those two, `tests.test_journal_shape`, and `tests.test_run_delivery_compounding`, which pins the
-  guide section it edits.
+  guide section it edits. That module pins the section, not the new paragraph, so the story's own new case in
+  `tests.test_run_delivery` pins the paragraph.
 - **V26-3639, V26-3840 and V26-4061, for the documents:** `tests.test_declared_mechanics_corpus` and
   `tests.test_own_deliveries`. No pin there names the new options today, so V26-3840 and V26-4061 each add one case
   to `tests/test_run_delivery.py`, beside `test_every_command_the_guide_names_exists`: `SKILL.md`'s `lead-setup` row
