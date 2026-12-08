@@ -13321,6 +13321,9 @@ class AddedCatalogueEntryTests(unittest.TestCase):
         self.assertEqual(self.tool.always_run_named(self.c, "validate-registry, tests.test_run_delivery", {}),
                          ["validate-registry"])
         self.assertEqual(self.tool.always_run_note(["validate-registry"]), self.ALWAYS_NOTE)
+        self.assertEqual(self.tool.always_run_note(["a", "b"]),
+                         "a, b run on every candidate through the binding's alwaysRun, so --checks needn't select "
+                         "them: left out of the checks")
         self.assertEqual(self.tool.always_run_named(self.c, "tests.test_run_delivery", {}), [])
 
     def test_an_always_run_id_beside_an_unknown_id_is_refused_for_the_unknown_one(self) -> None:
