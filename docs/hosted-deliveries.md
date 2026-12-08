@@ -213,6 +213,21 @@ passes both tiers is a valid origin. The suite pins the API, snapshot and render
 versions, so run the suite from the same release as the generation your
 publishers apply.
 
+The fast tier also reads each served hub and delivery page, which must carry its
+current cut:
+- **One block:** the page holds exactly one inline script, the `hosted-cut` JSON
+  data block, with exactly the keys `receipt` and `snapshot`.
+- **The receipt** equals the `/current` body, apart from `serverNow` and `stale`.
+  Those are stamped as the page is served, between `/current` read just before
+  and just after it.
+- **The snapshot** is a string whose UTF-8 encoding equals the stored snapshot,
+  byte for byte, with `<`, `>`, `&`, U+2028 and U+2029 escaped.
+- **Outside the block**, the page holds no id, title or fingerprint.
+
+An origin whose page shell carries no cut fails the tier. The suite doesn't
+require the renderer preload or the `Speculation-Rules` header; the shipped
+service sends both (see "How a hosted page loads").
+
 ## What a hosted link shows
 
 A hosted link shows what the local live view shows, from the same record: every
@@ -247,6 +262,42 @@ a service built from the release that carries previews: an older one draws its
 approval line as approved, beside the "Plan preview (agent review only)"
 headline. Redeploy the service from that release before publishing previews.
 
+## How a hosted page loads
+
+A viewer redeployed from a release that carries these mechanics draws a hub or
+delivery page without a loading label. Nothing in the publisher, the snapshot or
+the record changes, and a page served by an older viewer keeps working as it did.
+What the redeploy brings:
+
+- **The cut comes with the page.** A current page is served with its current cut
+  embedded, so it draws with no data request first. When the snapshot can't be
+  read as the page is served, the page is served alone and fetches its cut, as
+  before. An id with no committed cut still answers 404.
+- **A skeleton, not words.** Until it draws, a page shows a skeleton of its own
+  shape, and a thin progress bar only after 300ms, which then stays at least
+  400ms. The loading words are left to screen readers. A page that can't get its
+  cut shows why, in words, as before.
+- **Preloading on intent.** In Chromium, pointing at a hub's Lines row, a
+  delivery's crumb or a Go to entry for about 200ms prerenders that page, so
+  opening it shows it already drawn. A prerendered page reads nothing until it is
+  opened. Other browsers ignore the rules and load as before, still drawing from
+  the embedded cut. A finished `delivery-line-map/2` page is never prerendered.
+- **One view changing.** Moving between a hub and its deliveries animates the
+  corner and title in place and cross-fades the rest, except under reduced motion.
+  A browser without cross-document view transitions moves as before.
+
+The viewer script blocks the first render, so Chromium keeps a first move's
+view transition. The page's first paint waits for that small, immutable script.
+The hosted viewer's README has the details: the block's format, the headers,
+the checks the viewer makes before drawing, and the browser tests.
+
+Prerender activation is not in the automated suite: Chromium won't prerender
+while a test drives it. After deploying a viewer from a new release, check it by
+hand in desktop Chrome. Point at a Lines row on a hub for about a second, then
+open it. The delivery should show already drawn, and
+`performance.getEntriesByType("navigation")[0].activationStart` on it should be
+above 0.
+
 ## Service checks
 
 Use Node 24 via the repository’s `.nvmrc` for development and CI. The service supports Node 22.22.2+ on the 22 line and Node 24.15 or newer. Run the service's own
@@ -261,8 +312,10 @@ readers, the protocol spec and the conformance suite among them.
 copies must each fail it. `hosted.conformance-node` builds the portable server
 from an extracted service bundle and runs the fast tier against it. The service
 CI adds the slow tier for both servers and the container check, each in its own
-job. A local merge runner needs supported Node on PATH and Chromium's
-OS prerequisites; CI installs those with Playwright. No Python suite implicitly
+job. A local merge runner needs supported Node on PATH and Chromium's and
+WebKit's OS prerequisites; CI installs those with Playwright. `hosted.browser` also runs a
+WebKit project, and `hosted.browser-install` installs WebKit beside Chromium, so
+the queue needs no browser installed by hand. No Python suite implicitly
 installs the service package. The lead verifies this separate service job at the
 exact main-push commit before release/deploy; the publish command reads no CI
 result, and the local suite before a tag does not attest service CI.

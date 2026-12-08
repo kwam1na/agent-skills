@@ -130,12 +130,27 @@ const programCss = fonts + (await corpus("line-map.css")) + "\n" + (await corpus
 const programRendererPath = asset(programRenderer, "js", "text/javascript; charset=utf-8");
 const programViewerPath = asset(programViewer, "js", "text/javascript; charset=utf-8");
 const programCssPath = asset(programCss, "css", "text/css; charset=utf-8");
+// Prerenders a same-origin hub or delivery link once the reader points at it (about 200ms) or presses it. A current
+// shell's response names this file in its Speculation-Rules header, so the shell and its content security policy are
+// unchanged. A path pattern matches only on the page's own origin, so external links are never prerendered.
+const speculationRules = asset(
+  JSON.stringify({ prerender: [{ source: "document", where: { or: [{ href_matches: "/d/*" }, { href_matches: "/p/*" }] }, eagerness: "moderate" }] }),
+  "json",
+  "application/speculationrules+json",
+);
 const theme = JSON.parse(
   source.match(/^THEME_SWITCH = \((".*")\)$/m)?.[1] ?? "null",
 );
 if (typeof theme !== "string") throw Error("hosted.theme_hook_drift");
-const shell = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow,noarchive"><title>Hosted delivery</title><link rel="stylesheet" href="${cssPath}"><script defer src="${viewerPath}" data-renderer="${rendererPath}"></script></head><body><a href="#app" class="hosted-skip">Skip to delivery</a>${theme}<p id="hosting-status" class="hosting-status hosted-announce" role="status" aria-live="polite">Loading hosted progress…</p><main id="app" tabindex="-1" aria-busy="true"><p class="hosted-loading">Loading hosted progress…</p></main><noscript>This read-only delivery view requires JavaScript.</noscript></body></html>`;
-const programShell = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow,noarchive"><title>Hosted program</title><link rel="stylesheet" href="${programCssPath}"><script defer src="${programViewerPath}" data-renderer="${programRendererPath}"></script></head><body><a href="#app" class="hosted-skip">Skip to the program</a>${theme}<p id="hosting-status" class="hosting-status hosted-announce" role="status" aria-live="polite">Loading the hosted hub…</p><main id="app" class="program" tabindex="-1" aria-busy="true"><p class="hosted-loading">Loading the hosted hub…</p></main><noscript>This read-only program view requires JavaScript.</noscript></body></html>`;
+// While a page waits for its cut it shows a skeleton of its own shape and, only after 300ms, a thin pending bar; never
+// words. The words stay in the status node for assistive technology. The viewer is render-blocking: a cold first move
+// onto a page whose viewer arrives after its first render is refused its view transition by Chromium.
+const bar = '<div class="hosted-pending" aria-hidden="true"></div>';
+const bones = (count, name) => `<span class="bone ${name}"></span>`.repeat(count);
+const deliverySkeleton = `<div class="hosted-skeleton delivery-skeleton" aria-hidden="true"><div class="skeleton-now">${bones(1, "bone-kicker")}${bones(2, "bone-title")}${bones(1, "bone-say")}</div><div class="skeleton-lines">${bones(4, "bone-line")}</div><div class="skeleton-rail">${"<i></i>".repeat(5)}</div></div>`;
+const hubSkeleton = `<div class="hosted-skeleton hub-skeleton" aria-hidden="true">${bones(1, "bone-title")}<div class="skeleton-map">${bones(4, "bone-track")}</div><div class="program-skeleton">${bones(3, "bone-strip")}</div></div>`;
+const shell = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow,noarchive"><title>Hosted delivery</title><link rel="stylesheet" href="${cssPath}"><script defer blocking="render" src="${viewerPath}" data-renderer="${rendererPath}"></script></head><body>${bar}<a href="#app" class="hosted-skip">Skip to delivery</a>${theme}<p id="hosting-status" class="hosting-status hosted-announce" role="status" aria-live="polite">Loading hosted progress…</p><main id="app" tabindex="-1" aria-busy="true">${deliverySkeleton}</main><noscript>This read-only delivery view requires JavaScript.</noscript></body></html>`;
+const programShell = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow,noarchive"><title>Hosted program</title><link rel="stylesheet" href="${programCssPath}"><script defer blocking="render" src="${programViewerPath}" data-renderer="${programRendererPath}"></script></head><body>${bar}<a href="#app" class="hosted-skip">Skip to the program</a>${theme}<p id="hosting-status" class="hosting-status hosted-announce" role="status" aria-live="polite">Loading the hosted hub…</p><main id="app" class="program" tabindex="-1" aria-busy="true">${hubSkeleton}</main><noscript>This read-only program view requires JavaScript.</noscript></body></html>`;
 // Preserve assets referenced by old HTML or in-flight requests during a deployment.
 const retained = JSON.parse(await readFile(new URL("../renderers/index.json", import.meta.url), "utf8"));
 const shells = {};
@@ -155,7 +170,7 @@ for (const [version, { archive, sha256 }] of Object.entries(retained)) {
 }
 await writeFile(
   new URL("../src/generated-assets.ts", import.meta.url),
-  `// Generated from trusted corpus assets; do not edit.\nexport const assets: Record<string,{body:string;type:string;encoding?:"base64"}> = ${JSON.stringify(assets)};\nexport const shell = ${JSON.stringify(shell)};\nexport const programShell = ${JSON.stringify(programShell)};\nexport const retainedShells: Record<string,string> = ${JSON.stringify(shells)};\n`,
+  `// Generated from trusted corpus assets; do not edit.\nexport const assets: Record<string,{body:string;type:string;encoding?:"base64"}> = ${JSON.stringify(assets)};\nexport const shell = ${JSON.stringify(shell)};\nexport const programShell = ${JSON.stringify(programShell)};\nexport const retainedShells: Record<string,string> = ${JSON.stringify(shells)};\n// The renderer each current shell adds once it holds a cut, which its response asks the browser to preload.\nexport const shellRenderer = ${JSON.stringify(rendererPath)};\nexport const programShellRenderer = ${JSON.stringify(programRendererPath)};\n// The rules a current shell's response names in its Speculation-Rules header.\nexport const speculationRules = ${JSON.stringify(speculationRules)};\n`,
 );
 await writeFile(
   new URL("../test/assets.generated.json", import.meta.url),

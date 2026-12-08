@@ -83,7 +83,7 @@
           "run": "npm run test:node"
         },
         {
-          "run": "npx playwright install --with-deps chromium"
+          "run": "npx playwright install --with-deps chromium webkit"
         },
         {
           "run": "npm run test:browser"

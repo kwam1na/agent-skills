@@ -117,6 +117,10 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
         "node hosted/conformance/cli.mjs --origin https://deliveries.example.com --credentials credentials.json"
         " node hosted/conformance/cli.mjs --origin https://deliveries.example.com --credentials credentials.json --slow",
         "`hosted.browser`, `hosted.conformance`, `hosted.node-test` and `hosted.conformance-node` for those readers",
+        # How a hosted page loads: the fast tier's page check, and the by-hand prerender activation check.
+        "An origin whose page shell carries no cut fails the tier.",
+        "Point at a Lines row on a hub for about a second, then open it. The delivery should show already drawn, and"
+        " `performance.getEntriesByType(\"navigation\")[0].activationStart` on it should be above 0.",
     ),
     "docs/product-generation.md": (
         "Tag a commit merged to `main`; a merge commit is the usual one",

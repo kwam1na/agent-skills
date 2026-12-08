@@ -1,7 +1,7 @@
 // A program hub's hosted page, read: its current cut from /p/<publicId>, checked against its digest, its contract
 // and its fingerprint, and the page's status from the receipt. A hub its watcher stopped confirming reads as stale,
 // with when it was last heard; a Complete hub is terminal and reads as retained, never stale.
-import { API_VERSION, ID, PROGRAM_RENDERER, STALE_MS, programProjection } from "./protocol";
+import { API_VERSION, ID, PROGRAM_RENDERER, STALE_MS, parse, programProjection } from "./protocol";
 
 export interface ProgramLine {
   row: number;
@@ -42,6 +42,7 @@ export interface ProgramStoreOptions {
   now?: () => number;
 }
 const MAX_CURRENT = 4096;
+const MAX_SNAPSHOT = 16 * 1024 * 1024;
 
 async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
@@ -73,6 +74,10 @@ export function createProgramStore(publicId: string, options: ProgramStoreOption
   let receipt: Metadata | null = null;
   let receivedAt = 0;
   let problem: "unavailable" | "incompatible" | null = null;
+  // Set by a cut the page was served with: the first read then waits its turn, since the receipt is new.
+  let adopted = false;
+  let reading: ReturnType<typeof setInterval> | null = null,
+    ticking: ReturnType<typeof setInterval> | null = null;
   const subscribers = new Set<(cut: ProgramCut) => void>();
   const statuses = new Set<(value: ProgramStatus) => void>();
 
@@ -110,7 +115,7 @@ export function createProgramStore(publicId: string, options: ProgramStoreOption
       const meta = metadata(JSON.parse(new TextDecoder().decode(await read(`/p/${publicId}/current`, MAX_CURRENT))));
       if (!meta) { problem = "incompatible"; return announce(); }
       if (!held || !receipt || meta.digest !== receipt.digest) {
-        const bytes = await read(`/p/${publicId}/snapshots/${meta.digest}`, 16 * 1024 * 1024);
+        const bytes = await read(`/p/${publicId}/snapshots/${meta.digest}`, MAX_SNAPSHOT);
         if (await sha256(bytes) !== meta.digest) { problem = "incompatible"; return announce(); }
         const value = JSON.parse(new TextDecoder().decode(bytes));
         try {
@@ -127,7 +132,38 @@ export function createProgramStore(publicId: string, options: ProgramStoreOption
     }
     announce();
   }
+  /**
+   * Takes the cut the page was served with, checked exactly as a fetched one: the receipt as /current's is, the
+   * snapshot's UTF-8 bytes against its digest, then the hub's contract and fingerprint. True when it is now held and
+   * its subscribers told; false, changing nothing, when anything fails or a cut is already held.
+   */
+  async function adopt(value: unknown, snapshot: unknown): Promise<boolean> {
+    if (held || typeof snapshot !== "string") return false;
+    const sampledAt = now();
+    const meta = metadata(value);
+    if (!meta) return false;
+    let cut: ProgramCut;
+    try {
+      const bytes = new TextEncoder().encode(snapshot);
+      if (bytes.length > MAX_SNAPSHOT || await sha256(bytes) !== meta.digest) return false;
+      const parsed = parse(bytes);
+      if (programProjection(parsed).sourceFingerprint !== meta.sourceFingerprint) return false;
+      cut = parsed as ProgramCut;
+    } catch {
+      return false;
+    }
+    if (held) return false;
+    held = cut;
+    receipt = meta;
+    receivedAt = sampledAt;
+    problem = null;
+    adopted = true;
+    for (const listener of subscribers) listener(held);
+    announce();
+    return true;
+  }
   return {
+    adopt,
     load,
     status,
     held: () => held,
@@ -135,9 +171,18 @@ export function createProgramStore(publicId: string, options: ProgramStoreOption
     onStatus(listener: (value: ProgramStatus) => void) { statuses.add(listener); },
     /** Reads the hub again every five seconds, and says its status every second, so staleness shows without a read. */
     start() {
-      void load();
-      setInterval(() => void load(), 5000);
-      setInterval(announce, 1000);
+      if (reading) return;
+      if (!adopted) void load();
+      adopted = false;
+      reading = setInterval(() => void load(), 5000);
+      ticking = setInterval(announce, 1000);
+    },
+    /** Stops reading and saying, while the page is hidden; start() reads again at once. */
+    stop() {
+      adopted = false;
+      if (reading) clearInterval(reading);
+      if (ticking) clearInterval(ticking);
+      reading = ticking = null;
     },
   };
 }

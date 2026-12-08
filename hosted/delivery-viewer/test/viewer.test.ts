@@ -5,7 +5,11 @@ import { fileURLToPath } from "node:url";
 import { describe, it, expect, vi } from "vitest";
 import { createViewStore, type PublicProjection } from "../src/view-store";
 import { cases } from "./fixtures.generated";
-import { digest, RENDERER, projection } from "../src/protocol";
+import { digest, RENDERER, PROGRAM_RENDERER, projection } from "../src/protocol";
+import { cutBlock } from "../src/core/service";
+import { pendingBar } from "../src/pending";
+import { awkwardSnapshot } from "../../conformance/page.mjs";
+import programFixture from "../../../tests/fixtures/delivery-views/hosted/program/valid-releasing.json";
 const publicId = "a".repeat(64);
 const fixture = () =>
   structuredClone(cases.find((row) => row.valid)!.body) as PublicProjection;
@@ -1557,7 +1561,7 @@ describe("the hosting status in the hero's live line", () => {
     const served = { now: Error("offline") as Served };
     const { dom, store, document } = await hostedPage(served, false);
     try {
-      // While loading, the page's own loading words say it; the region only announces.
+      // While loading, the page shows its skeleton and pending bar, never words: the region only announces them.
       expect(status(document).textContent).toBe("Loading hosted progress…");
       expect(status(document).classList.contains("hosted-announce")).toBe(true);
       expect(store).toBeUndefined();
@@ -1569,6 +1573,579 @@ describe("the hosting status in the hero's live line", () => {
       expect(document.querySelector(".fact.since")).toBeNull();
     } finally {
       close(dom);
+    }
+  });
+});
+
+describe("booting from the cut the page was served with", () => {
+  type Built = { renderer: string; viewer: string; programViewer: string; paths: Record<string, string> };
+  const built = () =>
+    JSON.parse(readFileSync(new URL("./assets.generated.json", import.meta.url), "utf8")) as Built;
+  type Meta = Record<string, unknown>;
+  /** A receipt as /current answers it, for `text` exactly, under `renderer`. */
+  async function receiptFor(text: string, fingerprint: string, renderer: string, now = 1000000): Promise<Meta> {
+    return {
+      protocolVersion: "hosted-delivery-api/1",
+      rendererVersion: renderer,
+      epoch: 1,
+      sequence: 1,
+      digest: await digest(new TextEncoder().encode(text)),
+      sourceFingerprint: fingerprint,
+      publishedAt: 1000000,
+      sourceConfirmedAt: 1000000,
+      serverNow: now,
+      staleAfterMs: 120000,
+      stale: now >= 1120000,
+    };
+  }
+  /**
+   * A served page: `markup` with the cut block the service writes, a fetch that records every request and answers
+   * from `text`, and timers held so the test decides when a poll comes due.
+   */
+  function servedPage(markup: string, path: string, meta: Meta, text: string, block: string | null = cutBlock(meta as never, text)) {
+    const dom = new JSDOM(`<!doctype html><body>${markup}${block ?? ""}</body>`, {
+      url: `https://service.test${path}`,
+      runScripts: "outside-only",
+      pretendToBeVisual: true,
+    });
+    const requests: string[] = [];
+    const timers: { run: () => void; ms: number; cleared?: boolean }[] = [];
+    let hold = false,
+      fail = false,
+      prerendering = false;
+    // A page loading as a prerender says so, until the reader opens it and `shown()` fires its prerenderingchange.
+    Object.defineProperty(dom.window.document, "prerendering", { get: () => prerendering, configurable: true });
+    Object.assign(dom.window, {
+      matchMedia: () => ({ matches: true }),
+      scrollTo: () => {},
+      TextEncoder,
+      TextDecoder,
+      Response,
+      AbortController,
+      structuredClone,
+      setInterval: (run: () => void, ms: number) => timers.push({ run, ms }),
+      clearInterval: (handle: number) => {
+        if (timers[handle - 1]) timers[handle - 1].cleared = true;
+      },
+      fetch: async (url: string) => {
+        requests.push(url);
+        if (hold) return new Promise(() => {});
+        if (fail) throw new Error("offline");
+        return url.endsWith("/current")
+          ? new Response(JSON.stringify(meta), { headers: { "Content-Type": "application/json" } })
+          : new Response(text, { headers: { "Content-Type": "application/json" } });
+      },
+    });
+    Object.defineProperty(dom.window, "crypto", { value: globalThis.crypto });
+    return {
+      dom,
+      requests,
+      timers,
+      holdRequests: () => (hold = true),
+      failRequests: () => (fail = true),
+      prerender: () => (prerendering = true),
+      shown: () => {
+        prerendering = false;
+        dom.window.document.dispatchEvent(new dom.window.Event("prerenderingchange"));
+      },
+      /** The timers still set at `ms`. */
+      running: (ms: number) => timers.filter((timer) => timer.ms === ms && !timer.cleared),
+      document: dom.window.document,
+    };
+  }
+  const DELIVERY =
+    '<p id="hosting-status" class="hosting-status hosted-announce" role="status" aria-live="polite"></p><main id="app"></main><script data-renderer="/assets/renderer.js"></script>';
+  const HUB =
+    '<p id="hosting-status" class="hosting-status hosted-announce" role="status" aria-live="polite"></p><main id="app" class="program"></main><script data-renderer="/assets/hub.js"></script>';
+  const deliveryPath = `/d/${publicId}`;
+  const hubPath = `/p/${publicId}`;
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+  /** The delivery page booted: the viewer, then the renderer once the viewer has added it. */
+  async function bootDelivery(page: ReturnType<typeof servedPage>, draw = true) {
+    page.dom.window.eval(built().viewer);
+    if (!draw) return;
+    await vi.waitFor(() => expect(page.document.querySelector('script[src="/assets/renderer.js"]')).not.toBeNull());
+    page.dom.window.eval(built().renderer);
+    await vi.waitFor(() => expect(page.document.querySelector(".fact.since[data-hosting]")).not.toBeNull());
+  }
+  const store = (page: ReturnType<typeof servedPage>) =>
+    Reflect.get(page.dom.window, "deliveryStateStore") as ReturnType<typeof createViewStore>;
+
+  it("draws the delivery from it with no request, and its first poll, with the receipt unchanged, fetches no snapshot", async () => {
+    const body = auxiliaryProjection("served");
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, RENDERER);
+    const page = servedPage(DELIVERY, deliveryPath, meta, text);
+    try {
+      await bootDelivery(page);
+      expect(page.requests).toEqual([]);
+      expect(page.document.getElementById("hosted-cut")).toBeNull();
+      expect(store(page).status().kind).toBe("current");
+      expect(page.document.querySelector("#app")!.textContent).toContain("served");
+      // The store has started: its five-second read is set, and none was sent at once, since the receipt is new.
+      await settle();
+      expect(page.requests).toEqual([]);
+      const poll = page.timers.find((timer) => timer.ms === 5000)!;
+      expect(poll).toBeDefined();
+      poll.run();
+      await vi.waitFor(() => expect(page.requests).toEqual([`/d/${publicId}/current`]));
+      await settle();
+      expect(page.requests).toEqual([`/d/${publicId}/current`]);
+      expect(store(page).status().kind).toBe("current");
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it.each([
+    ["marked stale", 1000000, true],
+    ["past its staleness by server time", 1120000, false],
+  ])("shows a delivery's stale embedded receipt (%s) as stale on its first draw, with no request", async (_name, now, stale) => {
+    const body = underway(auxiliaryProjection("stale"));
+    const text = JSON.stringify(body);
+    const meta = { ...(await receiptFor(text, body.sourceFingerprint, RENDERER, now)), stale };
+    const page = servedPage(DELIVERY, deliveryPath, meta, text);
+    try {
+      await bootDelivery(page);
+      expect(page.requests).toEqual([]);
+      expect(store(page).status().kind).toBe("stale");
+      expect(page.document.getElementById("hosting-status")!.dataset.state).toBe("stale");
+      expect(page.document.querySelector<HTMLElement>(".fact.since")!.dataset.hosting).toBe("stale");
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it("validates and draws bytes JavaScript would re-serialize differently, as the publisher wrote them", async () => {
+    const body = fixture();
+    const text = awkwardSnapshot(body);
+    // Parsing and writing it again would give other bytes, so only the exact string can match the digest.
+    expect(JSON.stringify(JSON.parse(text))).not.toBe(text);
+    const meta = await receiptFor(text, body.sourceFingerprint, RENDERER);
+    const page = servedPage(DELIVERY, deliveryPath, meta, text);
+    try {
+      await bootDelivery(page);
+      expect(page.requests).toEqual([]);
+      expect(store(page).projection()!.document).toMatchObject({ hostedCutProbe: { "-a": expect.stringContaining("</script>"), 1: 1e-7 } });
+      expect(store(page).status().kind).toBe("current");
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  const tampered: [string, (meta: Meta, text: string) => [Meta, string]][] = [
+    ["a digest the snapshot doesn't have", (meta, text) => [{ ...meta, digest: "0".repeat(64) }, text]],
+    ["a snapshot changed after its digest", (meta, text) => [meta, text.replace('"schemaVersion"', ' "schemaVersion"')]],
+    ["another cut's fingerprint", (meta, text) => [{ ...meta, sourceFingerprint: "f".repeat(64) }, text]],
+    ["a malformed identifier", (meta, text) => [{ ...meta, digest: "not-an-id" }, text]],
+    ["another kind's receipt", (meta, text) => [{ ...meta, rendererVersion: "program-hub/1" }, text]],
+    ["the retained renderer's receipt", (meta, text) => [{ ...meta, rendererVersion: "delivery-line-map/2" }, text]],
+    ["a snapshot that isn't a string", (meta) => [meta, null as unknown as string]],
+  ];
+  it.each(tampered)("never draws a delivery block with %s, and reads the cut instead", async (_name, spoil) => {
+    const body = auxiliaryProjection("tampered");
+    const text = JSON.stringify(body);
+    const [meta, served] = spoil(await receiptFor(text, body.sourceFingerprint, RENDERER), text);
+    const block = `<script type="application/json" id="hosted-cut">${JSON.stringify({ receipt: meta, snapshot: served }).replace(/</g, "\\u003c")}</script>`;
+    const page = servedPage(DELIVERY, deliveryPath, meta, text, block);
+    page.holdRequests();
+    try {
+      await bootDelivery(page, false);
+      await vi.waitFor(() => expect(page.requests).toEqual([`/d/${publicId}/current`]));
+      await settle();
+      expect(Reflect.get(page.dom.window, "deliveryStateStore")).toBeUndefined();
+      expect(page.document.querySelector('script[src="/assets/renderer.js"]')).toBeNull();
+      expect(page.document.querySelector("script#delivery-state")).toBeNull();
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it("sends no read when the load's own pageshow comes before the served cut is adopted", async () => {
+    const body = auxiliaryProjection("early-pageshow");
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, RENDERER);
+    const page = servedPage(DELIVERY, deliveryPath, meta, text);
+    try {
+      page.dom.window.eval(built().viewer);
+      // Adoption is still digesting: the page's pageshow arrives first, and must not start the store early.
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pageshow"));
+      await vi.waitFor(() => expect(page.document.querySelector('script[src="/assets/renderer.js"]')).not.toBeNull());
+      await settle();
+      expect(page.requests).toEqual([]);
+      expect(page.timers.filter((timer) => timer.ms === 5000)).toHaveLength(1);
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it.each([
+    ["delivery", DELIVERY, deliveryPath, RENDERER, "/assets/renderer.js"],
+    ["hub", HUB, hubPath, PROGRAM_RENDERER, "/assets/hub.js"],
+  ])("never draws a %s block over the fetched snapshot's size cap, though its digest matches", async (kind, markup, path, renderer, script) => {
+    const body = kind === "hub" ? hubBody() : (auxiliaryProjection("oversized") as Record<string, any>);
+    const valid = JSON.stringify(body);
+    // Still a valid cut once parsed: only its size, one byte over 16 MiB, refuses it.
+    const text = valid + " ".repeat(16 * 1024 * 1024 + 1 - valid.length);
+    const meta = await receiptFor(text, body.sourceFingerprint, renderer);
+    const page = servedPage(markup, path, meta, text);
+    page.holdRequests();
+    try {
+      page.dom.window.eval(kind === "hub" ? built().programViewer : built().viewer);
+      await vi.waitFor(() => expect(page.requests).toEqual([`${path}/current`]), { timeout: 10000 });
+      await settle();
+      expect(page.document.querySelector(`script[src="${script}"]`)).toBeNull();
+    } finally {
+      page.dom.window.close();
+    }
+  }, 30000);
+  it("reads the cut as before when the page was served without a block", async () => {
+    const body = auxiliaryProjection("fetched");
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, RENDERER);
+    const page = servedPage(DELIVERY, deliveryPath, meta, text, null);
+    try {
+      await bootDelivery(page);
+      expect(page.requests).toEqual([`/d/${publicId}/current`, `/d/${publicId}/snapshots/${meta.digest}`]);
+    } finally {
+      page.dom.window.close();
+    }
+  });
+
+  /** The hub page booted from its viewer; the hub's own script is the renderer it adds, read here from the page. */
+  function bootHub(page: ReturnType<typeof servedPage>) {
+    page.dom.window.eval(built().programViewer);
+  }
+  const hubBody = () => structuredClone(programFixture) as Record<string, any>;
+  it("draws the hub from it with no request, and its first poll, with the receipt unchanged, fetches no snapshot", async () => {
+    const body = hubBody();
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, PROGRAM_RENDERER);
+    const page = servedPage(HUB, hubPath, meta, text);
+    try {
+      bootHub(page);
+      await vi.waitFor(() => expect(page.document.querySelector('script[src="/assets/hub.js"]')).not.toBeNull());
+      expect(page.requests).toEqual([]);
+      expect(page.document.getElementById("hosted-cut")).toBeNull();
+      expect(JSON.parse(page.document.getElementById("delivery-program")!.textContent!).program.name).toBe(body.program.name);
+      expect(page.document.getElementById("hosting-status")!.getAttribute("data-hosting")).toBe("current");
+      await settle();
+      expect(page.requests).toEqual([]);
+      page.timers.find((timer) => timer.ms === 5000)!.run();
+      await vi.waitFor(() => expect(page.requests).toEqual([`/p/${publicId}/current`]));
+      await settle();
+      expect(page.requests).toEqual([`/p/${publicId}/current`]);
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it.each([
+    ["marked stale", 1000000, true],
+    ["past its staleness by server time", 1120000, false],
+  ])("shows a hub's stale embedded receipt (%s) as stale on its first draw, with no request", async (_name, now, stale) => {
+    const body = hubBody();
+    const text = JSON.stringify(body);
+    const meta = { ...(await receiptFor(text, body.sourceFingerprint, PROGRAM_RENDERER, now)), stale };
+    const page = servedPage(HUB, hubPath, meta, text);
+    try {
+      bootHub(page);
+      await vi.waitFor(() => expect(page.document.querySelector('script[src="/assets/hub.js"]')).not.toBeNull());
+      expect(page.requests).toEqual([]);
+      const status = page.document.getElementById("hosting-status")!;
+      expect(status.getAttribute("data-hosting")).toBe("stale");
+      expect(status.textContent).toMatch(/^Progress is stale/);
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it.each(tampered.filter(([name]) => name !== "the retained renderer's receipt"))(
+    "never draws a hub block with %s, and reads the cut instead",
+    async (name, spoil) => {
+      const body = hubBody();
+      const text = JSON.stringify(body);
+      const base = await receiptFor(text, body.sourceFingerprint, PROGRAM_RENDERER);
+      const [meta, served] = name === "another kind's receipt"
+        ? [{ ...base, rendererVersion: RENDERER }, text]
+        : spoil(base, text);
+      const block = `<script type="application/json" id="hosted-cut">${JSON.stringify({ receipt: meta, snapshot: served }).replace(/</g, "\\u003c")}</script>`;
+      const page = servedPage(HUB, hubPath, meta, text, block);
+      page.holdRequests();
+      try {
+        bootHub(page);
+        await vi.waitFor(() => expect(page.requests).toEqual([`/p/${publicId}/current`]));
+        await settle();
+        expect(page.document.querySelector('script[src="/assets/hub.js"]')).toBeNull();
+        expect(page.document.getElementById("delivery-program")).toBeNull();
+      } finally {
+        page.dom.window.close();
+      }
+    },
+  );
+  it.each([
+    ["delivery", DELIVERY, deliveryPath, RENDERER, "/assets/renderer.js"],
+    ["hub", HUB, hubPath, PROGRAM_RENDERER, "/assets/hub.js"],
+  ])("draws a prerendered %s from its cut, but reads nothing and sets no timer until it is shown", async (kind, markup, path, renderer, script) => {
+    const body = kind === "hub" ? hubBody() : (auxiliaryProjection("prerendered") as Record<string, any>);
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, renderer);
+    const page = servedPage(markup, path, meta, text);
+    page.prerender();
+    try {
+      page.dom.window.eval(kind === "hub" ? built().programViewer : built().viewer);
+      // Drawn before it is shown: the renderer is added from the cut.
+      await vi.waitFor(() => expect(page.document.querySelector(`script[src="${script}"]`)).not.toBeNull());
+      // A prerendered page loads as any page does, its pageshow included; that starts nothing either.
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pageshow"));
+      await settle();
+      expect(page.requests).toEqual([]);
+      expect([page.running(5000), page.running(1000)].map((set) => set.length)).toEqual([0, 0]);
+      page.shown();
+      // Opened, it reads at once: its cut may be as old as the prerender, however long that was held.
+      await vi.waitFor(() => expect(page.requests).toEqual([`${path}/current`]));
+      expect([page.running(5000), page.running(1000)].map((set) => set.length)).toEqual([1, 1]);
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it.each([
+    ["delivery", DELIVERY, deliveryPath, RENDERER],
+    ["hub", HUB, hubPath, PROGRAM_RENDERER],
+  ])("reads a prerendered %s served without its cut only once it is shown", async (kind, markup, path, renderer) => {
+    const body = kind === "hub" ? hubBody() : (auxiliaryProjection("prerendered-bare") as Record<string, any>);
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, renderer);
+    const page = servedPage(markup, path, meta, text, null);
+    page.prerender();
+    try {
+      page.dom.window.eval(kind === "hub" ? built().programViewer : built().viewer);
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pageshow"));
+      await settle();
+      expect(page.requests).toEqual([]);
+      expect(page.running(5000)).toHaveLength(0);
+      page.shown();
+      await vi.waitFor(() => expect(page.requests[0]).toBe(`${path}/current`));
+      expect(page.running(5000)).toHaveLength(1);
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it("stops the hub's reads on pagehide and resumes them on pageshow, as the delivery's", async () => {
+    const body = hubBody();
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, PROGRAM_RENDERER);
+    const page = servedPage(HUB, hubPath, meta, text);
+    try {
+      bootHub(page);
+      await vi.waitFor(() => expect(page.running(5000)).toHaveLength(1));
+      expect(page.running(1000)).toHaveLength(1);
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pagehide"));
+      expect([page.running(5000), page.running(1000)].map((set) => set.length)).toEqual([0, 0]);
+      // Hidden, a second pagehide or a stray tick changes nothing; shown again, it reads at once and keeps reading.
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pagehide"));
+      expect(page.requests).toEqual([]);
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pageshow"));
+      await vi.waitFor(() => expect(page.requests).toEqual([`/p/${publicId}/current`]));
+      expect([page.running(5000), page.running(1000)].map((set) => set.length)).toEqual([1, 1]);
+      // A second pageshow sets no second pair of timers.
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pageshow"));
+      expect([page.running(5000), page.running(1000)].map((set) => set.length)).toEqual([1, 1]);
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it.each([
+    ["delivery", DELIVERY, deliveryPath, RENDERER],
+    ["hub", HUB, hubPath, PROGRAM_RENDERER],
+  ])("keeps a %s put away before its served cut settles from reading until it is shown again", async (kind, markup, path, renderer) => {
+    const body = kind === "hub" ? hubBody() : (auxiliaryProjection("hidden-early") as Record<string, any>);
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, renderer);
+    const page = servedPage(markup, path, meta, text);
+    try {
+      // The page's own load, and its pageshow, come first, as in a browser.
+      if (page.document.readyState !== "complete") await new Promise((resolve) => page.dom.window.addEventListener("load", resolve));
+      await settle();
+      page.dom.window.eval(kind === "hub" ? built().programViewer : built().viewer);
+      // Adoption is still digesting when the page is put away.
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pagehide"));
+      await settle();
+      expect([page.running(5000).length, page.requests]).toEqual([0, []]);
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pageshow"));
+      await vi.waitFor(() => expect(page.running(5000)).toHaveLength(1));
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it("keeps a drawn hub's words for assistive technology when a later read fails", async () => {
+    // Only a hub stuck with nothing held shows its words; one that holds its cut keeps drawing it, and says the rest
+    // only to assistive technology, as before.
+    const body = hubBody();
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, PROGRAM_RENDERER);
+    const page = servedPage(HUB, hubPath, meta, text);
+    try {
+      bootHub(page);
+      await vi.waitFor(() => expect(page.running(5000)).toHaveLength(1));
+      const status = page.document.getElementById("hosting-status")!;
+      expect(status.classList.contains("hosted-announce")).toBe(true);
+      page.failRequests();
+      page.running(5000)[0].run();
+      await vi.waitFor(() => expect(status.getAttribute("data-hosting")).toBe("unavailable"));
+      expect(status.textContent).toBe("Update unavailable · showing the last saved hub");
+      expect(status.classList.contains("hosted-announce")).toBe(true);
+    } finally {
+      page.dom.window.close();
+    }
+  });
+});
+
+describe("the pending state: a skeleton and a delayed bar, never loading words", () => {
+  type Built = { viewer: string; programViewer: string; shell: string; programShell: string; paths: Record<string, string> };
+  const built = () =>
+    JSON.parse(readFileSync(new URL("./assets.generated.json", import.meta.url), "utf8")) as Built;
+  /** A shell as served, its scripts not run, so the test runs the viewer itself. */
+  function shellPage(html: string, path: string, fetcher: (url: string) => Promise<Response>) {
+    const dom = new JSDOM(html, { url: `https://service.test${path}`, runScripts: "outside-only", pretendToBeVisual: true });
+    Object.assign(dom.window, { matchMedia: () => ({ matches: true }), scrollTo: () => {}, TextEncoder, TextDecoder, Response,
+      AbortController, structuredClone, fetch: fetcher, setInterval: () => 0, clearInterval: () => {} });
+    Object.defineProperty(dom.window, "crypto", { value: globalThis.crypto });
+    return dom;
+  }
+  /** The words a sighted reader can see on the page: everything but the status node while it only announces. */
+  function seenWords(document: Document) {
+    const copy = document.body.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll(".hosted-announce, noscript, script").forEach((node) => node.remove());
+    return copy.textContent!.replace(/\s+/g, " ").trim();
+  }
+  it.each([
+    ["delivery", "shell", "Loading hosted progress…", "delivery-skeleton"],
+    ["hub", "programShell", "Loading the hosted hub…", "hub-skeleton"],
+  ] as const)("serves the %s shell with its skeleton and pending bar, its words only for assistive technology", (_kind, name, words, skeleton) => {
+    const html = built()[name];
+    expect(html).not.toContain("hosted-loading");
+    const { document } = new JSDOM(html).window;
+    const app = document.getElementById("app")!;
+    expect(app.querySelector(`.hosted-skeleton.${skeleton}[aria-hidden="true"]`)).not.toBeNull();
+    expect(app.querySelectorAll(".bone").length).toBeGreaterThan(4);
+    expect(app.textContent).toBe("");
+    expect(document.querySelector('.hosted-pending[aria-hidden="true"]')).not.toBeNull();
+    const status = document.getElementById("hosting-status")!;
+    expect([status.textContent, status.classList.contains("hosted-announce")]).toEqual([words, true]);
+    expect(seenWords(document)).not.toMatch(/Loading/);
+  });
+  it.each([
+    ["delivery", "shell", "viewer"],
+    ["hub", "programShell", "programViewer"],
+  ] as const)("render-blocks the %s viewer, so a cold first move onto the page keeps its view transition", (_kind, name, viewer) => {
+    // Chromium refuses a cross-document view transition to a page whose viewer arrives after its first render; the
+    // skeleton then shows once the small, immutable viewer has run, not before.
+    const tag = new JSDOM(built()[name]).window.document.querySelector("script[data-renderer]")!;
+    expect(tag.getAttribute("blocking")).toBe("render");
+    expect(tag.hasAttribute("defer")).toBe(true);
+    expect(tag.getAttribute("src")).toBe(built().paths[viewer === "viewer" ? "viewerPath" : "programViewerPath"]);
+  });
+  it("ends the bar at once when it never showed, and keeps it 400ms once shown", () => {
+    vi.useFakeTimers();
+    try {
+      const { document, Event } = new JSDOM('<div class="hosted-pending"></div><div class="hosted-pending"></div>').window;
+      const [early, late] = [...document.querySelectorAll<HTMLElement>(".hosted-pending")];
+      let clock = 1000;
+      const endEarly = pendingBar(early, () => clock);
+      endEarly();
+      expect(early.isConnected).toBe(false);
+      const endLate = pendingBar(late, () => clock);
+      // The sweep's start is not the bar showing; only its own show animation is. Taken for it, the bar would leave
+      // 100ms early.
+      late.dispatchEvent(Object.assign(new Event("animationstart"), { animationName: "hosted-pending-sweep" }));
+      clock += 100;
+      late.dispatchEvent(Object.assign(new Event("animationstart"), { animationName: "hosted-pending-show" }));
+      clock += 150;
+      endLate();
+      // Ended once: a later call schedules nothing sooner.
+      clock += 1000;
+      endLate();
+      vi.advanceTimersByTime(1);
+      expect(late.isConnected).toBe(true);
+      vi.advanceTimersByTime(248);
+      expect(late.isConnected).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(late.isConnected).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("ends the delivery's bar when its renderer has drawn, or when its assets fail", async () => {
+    const body = fixture();
+    const text = JSON.stringify(body);
+    const meta = { ...(await revision(1, body)).meta };
+    for (const outcome of ["load", "error"]) {
+      const dom = shellPage(built().shell, `/d/${publicId}`, async (url) =>
+        new Response(url.endsWith("/current") ? JSON.stringify(meta) : text, { headers: { "Content-Type": "application/json" } }));
+      try {
+        const document = dom.window.document;
+        dom.window.eval(built().viewer);
+        const renderer = await vi.waitFor(() => {
+          const node = document.querySelector<HTMLScriptElement>(`script[src="${built().paths.rendererPath}"]`);
+          expect(node).not.toBeNull();
+          return node!;
+        });
+        expect(document.querySelector(".hosted-pending")).not.toBeNull();
+        renderer.dispatchEvent(new dom.window.Event(outcome));
+        expect(document.querySelector(".hosted-pending")).toBeNull();
+        if (outcome === "error") {
+          expect(document.getElementById("app")!.textContent).toBe("Viewer assets unavailable. Reload this page to retry.");
+          expect(document.getElementById("hosting-status")!.textContent).toBe("Viewer assets unavailable · reload to retry");
+        }
+      } finally {
+        dom.window.close();
+      }
+    }
+  });
+  it.each([
+    ["delivery", "shell", "viewer", `/d/${publicId}`, "offline", "Hosted progress unavailable"],
+    ["hub", "programShell", "programViewer", `/p/${publicId}`, "offline", "Hosted hub unavailable"],
+    ["delivery", "shell", "viewer", `/d/${publicId}`, "unreadable", "This hosted view requires a compatible snapshot"],
+    ["hub", "programShell", "programViewer", `/p/${publicId}`, "unreadable", "This hosted view requires a compatible hub"],
+  ] as const)("ends the %s's bar and says why, seen, when it can't get its cut (%s), keeping its skeleton", async (_kind, name, viewer, path, how, said) => {
+    // Offline, the page's cut is unavailable; a current receipt it can't read makes it incompatible.
+    const dom = shellPage(built()[name], path, async () => {
+      if (how === "offline") throw new Error("offline");
+      return new Response("{}", { headers: { "Content-Type": "application/json" } });
+    });
+    try {
+      const document = dom.window.document;
+      dom.window.eval(built()[viewer]);
+      await vi.waitFor(() => expect(document.getElementById("hosting-status")!.textContent).toBe(said));
+      expect(document.querySelector(".hosted-pending")).toBeNull();
+      expect(document.querySelector("#app .hosted-skeleton")).not.toBeNull();
+      expect(seenWords(document)).not.toMatch(/Loading/);
+      expect(seenWords(document)).toContain(said);
+    } finally {
+      dom.window.close();
+    }
+  });
+  it("keeps the hub's skeleton until the hub's own script draws or fails, then ends its bar", async () => {
+    const body = structuredClone(programFixture) as Record<string, any>;
+    const text = JSON.stringify(body);
+    const bytes = new TextEncoder().encode(text);
+    const meta = { protocolVersion: "hosted-delivery-api/1", rendererVersion: PROGRAM_RENDERER, epoch: 1, sequence: 1,
+      digest: await digest(bytes), sourceFingerprint: body.sourceFingerprint, publishedAt: 1000000, sourceConfirmedAt: 1000000,
+      serverNow: 1000000, staleAfterMs: 120000, stale: false };
+    for (const outcome of ["load", "error"]) {
+      const dom = shellPage(built().programShell, `/p/${publicId}`, async (url) =>
+        new Response(url.endsWith("/current") ? JSON.stringify(meta) : text));
+      try {
+        const document = dom.window.document;
+        dom.window.eval(built().programViewer);
+        const script = await vi.waitFor(() => {
+          const node = document.querySelector<HTMLScriptElement>(`script[src="${built().paths.programRendererPath}"]`);
+          expect(node).not.toBeNull();
+          return node!;
+        });
+        expect(document.querySelector("#app .hosted-skeleton")).not.toBeNull();
+        expect(document.querySelector(".hosted-pending")).not.toBeNull();
+        script.dispatchEvent(new dom.window.Event(outcome));
+        expect(document.querySelector(".hosted-pending")).toBeNull();
+        // Its own script failing, the hub says so where it would have drawn.
+        if (outcome === "error") expect(document.getElementById("app")!.textContent).toBe("Hub assets unavailable. Reload this page to retry.");
+      } finally {
+        dom.window.close();
+      }
     }
   });
 });

@@ -454,7 +454,7 @@ readers, and so do the protocol spec, the conformance suite and the corpus
 publisher's transport (`hosted.py` and `views_common.py`). The catalogue IDs are
 `hosted.install`, `hosted.typecheck`, `hosted.build`, `hosted.test`,
 `hosted.browser-install`, `hosted.browser` (Chromium against the Worker and the
-portable server), `hosted.conformance`, which runs the conformance suite's fast
+portable server, and a WebKit project), `hosted.conformance`, which runs the conformance suite's fast
 tier against the built Worker and its planted-failure copies, `hosted.node-test`,
 the portable server's tests, and `hosted.conformance-node`, which builds the
 release's service bundle with `scripts/cut-release.py --service-bundle`, extracts
@@ -467,8 +467,8 @@ slow tier, and the container image built from an extracted bundle, which runs
 read-only against the fast tier. Docker is optional locally:
 `node test/conformance/container.mjs` exits 3 and says the check is unavailable
 where Docker is missing, never that it passed. Use supported Node
-22.22.2+ or 24.15+ on the merge runner's PATH, and install Chromium's operating
-system prerequisites there. The separate Ubuntu service CI installs them itself.
+22.22.2+ or 24.15+ on the merge runner's PATH, and install Chromium's and WebKit's
+operating system prerequisites there. The separate Ubuntu service CI installs them itself.
 The lead must verify its exact main-push result before publishing a candidate or
 deploying; the corpus's own CI jobs inform and hold neither. The service and the
 publishing generation move together: a snapshot or renderer version change

@@ -3,6 +3,8 @@ import {
   type PublicProjection,
   type ViewStatus,
 } from "./view-store";
+import { pendingBar } from "./pending";
+import { runWhileShown } from "./shown";
 
 const match = /^\/d\/([a-f0-9]{64})$/.exec(location.pathname);
 const statusNode = document.getElementById("hosting-status");
@@ -21,8 +23,23 @@ function hostingTimes(value: ViewStatus): string {
     ? `Source confirmed ${new Date(r.sourceConfirmedAt).toLocaleString()} · Published ${new Date(r.publishedAt).toLocaleString()} · Revision ${r.epoch}.${r.sequence}`
     : "";
 }
+/** The cut block the page was served with, read once and taken off the page, or null when there is none to read. */
+function servedCut(): { receipt: unknown; snapshot: unknown } | null {
+  const block = document.getElementById("hosted-cut");
+  if (!block) return null;
+  block.remove();
+  try {
+    const value = JSON.parse(block.textContent ?? "");
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? { receipt: value.receipt, snapshot: value.snapshot }
+      : null;
+  } catch {
+    return null;
+  }
+}
 if (match && statusNode && app && entry) {
   const store = createViewStore(match[1]);
+  const endPending = pendingBar(document.querySelector<HTMLElement>(".hosted-pending"));
   let started = false;
   let assetFailed = false;
   let current: ViewStatus = store.status();
@@ -83,13 +100,16 @@ if (match && statusNode && app && entry) {
     const { kind, detail } = words(value);
     if (statusNode!.textContent !== detail) statusNode!.textContent = detail;
     statusNode!.dataset.state = kind;
+    // With nothing to draw, a page that can't get its cut stops waiting: its words say why.
+    if (!store.projection() && (kind === "unavailable" || kind === "incompatible")) endPending();
     const line = drawn();
     if (line) paint(line);
     place();
   }
   /**
    * The live region is always there to announce. It is seen on its own only while no live line is drawn, and not when
-   * the page's own words already say the same: its loading line, or its note that the viewer assets failed.
+   * the page already says it: while loading, its skeleton and pending bar, never words; or its note that the viewer
+   * assets failed.
    */
   function place() {
     const said = !!drawn() || assetFailed || current.kind === "loading";
@@ -143,11 +163,13 @@ if (match && statusNode && app && entry) {
     Object.assign(globalThis, { deliveryStateStore: store });
     const renderer = document.createElement("script");
     renderer.src = entry!.dataset.renderer!;
-    renderer.addEventListener("load", () =>
-      app!.setAttribute("aria-busy", "false"),
-    );
+    renderer.addEventListener("load", () => {
+      app!.setAttribute("aria-busy", "false");
+      endPending();
+    });
     renderer.addEventListener("error", () => {
       assetFailed = true;
+      endPending();
       app!.textContent =
         "Viewer assets unavailable. Reload this page to retry.";
       app!.setAttribute("aria-busy", "false");
@@ -155,7 +177,11 @@ if (match && statusNode && app && entry) {
     });
     document.head.appendChild(renderer);
   });
-  store.start();
-  addEventListener("pagehide", () => store.stop());
-  addEventListener("pageshow", () => store.start());
+  // The page was served with its current cut: drawn from it at once, with no request. Without one, or with one that
+  // fails a check, the store reads the cut as it always has.
+  // The store starts once that is settled, so the load's own pageshow can't send a read ahead of the served cut, and
+  // a prerendered page, drawn from its cut, reads nothing until it is shown.
+  const served = servedCut();
+  const settled = runWhileShown(store);
+  void (served ? store.adopt(served.receipt, served.snapshot) : Promise.resolve(false)).then(settled);
 }
