@@ -613,14 +613,15 @@ class StandingBinding(unittest.TestCase):
         finally:
             sys.dont_write_bytecode = previous
         read = [path.relative_to(ROOT).as_posix() for path in (*walk.SCRIPTS.values(), walk.REGISTRY)]
-        self.assertEqual(len(read), 5, read)
         binding = json.loads((ROOT / ".agents/orchestration.json").read_text(encoding="utf-8"))
         readers = binding["selection"]["readers"]
-        entry = readers[3]
-        self.assertEqual(entry["checks"], ["tests.test_journal_shape"])
-        unmapped = [path for path in read if path not in entry["paths"]]
+        mapped = [path for entry in readers if "tests.test_journal_shape" in entry["checks"] for path in entry["paths"]]
+        unmapped = [path for path in read if path not in mapped]
         self.assertEqual(unmapped, [], f"read by tests/test_journal_shape.py with no reader entry: {unmapped}")
-        self.assertEqual(entry["paths"], read)
+        # One entry, fourth: after the skill-prose reader and before the test-module reader the position pins name.
+        entry = readers[3]
+        self.assertEqual(entry, {"paths": read, "checks": ["tests.test_journal_shape"]})
+        self.assertEqual(len(read), 5, read)
         for changed, brought in (*(([path], True) for path in read),
                                  (["README.md", "skills/run-delivery/scripts/run_delivery.py"], True),
                                  (["docs/own-deliveries.md"], False),
