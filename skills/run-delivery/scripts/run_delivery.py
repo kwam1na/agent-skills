@@ -5756,21 +5756,43 @@ def handed_additions(c, key: str, head: str, cwd: Path | None = None) -> dict[st
     return catalogue_additions(c, head, cwd=cwd)
 
 
+def always_run_ids(c) -> list[str]:
+    return [str(entry.get("id")) for entry in (c.binding or {}).get("alwaysRun") or [] if isinstance(entry, dict)]
+
+
+def always_run_named(c, text: str, added: dict[str, dict] | None = None) -> list[str]:
+    """The ids in a --checks list that run on every candidate through the binding's alwaysRun, in no catalogue: the
+    ones `check_ids` leaves out."""
+    known, added, always = set(catalogue_ids(c)), added or {}, set(always_run_ids(c))
+    return [name for name in dict.fromkeys(name.strip() for name in text.split(","))
+            if name in always and name not in known and name not in added]
+
+
+def always_run_note(names: list[str]) -> str:
+    """The one line said for the alwaysRun ids a --checks list named."""
+    one = len(names) == 1
+    return (f"{', '.join(names)} {'runs' if one else 'run'} on every candidate through the binding's alwaysRun, so "
+            f"--checks needn't select {'it' if one else 'them'}: left out of the checks")
+
+
 def check_ids(c, text: str, what: str, added: dict[str, dict] | None = None) -> list[str]:
     """A comma-separated list of catalogue ids, each once, in the order given: the base's catalogue ids and the
-    entries the candidate adds (`catalogue_additions`); refused naming any other, and both catalogues."""
+    entries the candidate adds (`catalogue_additions`); refused naming any other, and both catalogues. An id that
+    runs on every candidate through the binding's alwaysRun is left out (`always_run_named`), and the caller says so;
+    a fallback id is refused like any other."""
     known, added = catalogue_ids(c), added or {}
     if not known and not added:
         raise Stop(f"{what} takes catalogue ids, and the binding declares no selection.catalogue")
     names = [name.strip() for name in text.split(",")]
     if not all(names) or len(set(names)) != len(names):
         raise Stop(f"{what} is a comma-separated list of catalogue ids, each once: {text!r}")
-    unknown = [name for name in names if name not in known and name not in added]
+    always = set(always_run_ids(c))
+    unknown = [name for name in names if name not in known and name not in added and name not in always]
     if unknown:
         raise Stop(f"{what} names checks in neither the base's catalogue nor the one at the candidate's head: "
                    f"{', '.join(unknown)} (the base's has {', '.join(known) or 'none'}; the head adds "
                    f"{', '.join(added) or 'none'})")
-    return names
+    return [name for name in names if name in known or name in added]
 
 
 def checks_shown(names: list[str], added: dict[str, dict]) -> str:
@@ -6142,6 +6164,9 @@ def handoff(args) -> None:
     review_conf = pr_review_config()  # refused here, before anything else, when review.pr is malformed
     added = catalogue_additions(c, "HEAD")
     ran = check_ids(c, args.checks, "--checks", added) if args.checks is not None else []
+    always = always_run_named(c, args.checks, added) if args.checks is not None else []
+    if always:
+        print(always_run_note(always))
     folder = review_dir(key)
     git("fetch", "-q", c.remote, c.base_branch)
     # The committed shared outputs first, before the checkout's cleanliness: an output that matches the sources only
@@ -12182,7 +12207,15 @@ def accept_named(c, args) -> None:
         item = _validator().handed_item(doc["state"], doc.get("journal", []), key) or item
     added = handed_additions(c, key, item["head"]) if not merged and lead_selects(c) and not args.full_suite else {}
     chosen = check_ids(c, args.checks, "--checks", added) if args.checks is not None else None
+    always = always_run_named(c, args.checks, added) if args.checks is not None else []
+    if always and not chosen:
+        raise Stop(f"--checks names only checks that run on every candidate through the binding's alwaysRun: "
+                   f"{', '.join(always)}; each always runs and needn't be selected: name a catalogue id with --checks"
+                   + ("" if provider_selects(c) else ", or pass --full-suite to run the fallback"))
     problems, decisions = [], []
+    if always:
+        print(f"  {always_run_note(always)}")
+        decisions.append(always_run_note(always))
     # Work merged outside the queue skipped the lead's acceptance; its decisions can still be recorded, once.
     if merged and item.get("reportedRounds") is None:
         raise Stop(f"{key} merged with no hand-off, so there are no claims to check: journal your decision on it")
