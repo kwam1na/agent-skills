@@ -66,6 +66,6 @@ The bisection fits this. Either warm asset shortens the window, and a delayed vi
 
 ## Related Issues
 
-- V26-4105 (delivery V26-4102) found it while adding the view transitions. The delivery's plan recorded the shell change
-  as its decision 33.
+- V26-4105 (delivery V26-4102) found it while adding the view transitions. The delivery record took the shell change
+  into V26-4104 as its decision 33.
 - `hosted/delivery-viewer/README.md` ("How a page loads") documents the attribute and its cost.
