@@ -60,8 +60,9 @@ The operator settled these on 2026-12-08, before the plan was written.
     optional `subject`.
   - `question.answered`: the `question`'s journal id, `answer`, optional `choice` (an option id), `by` (a label) and
     `via`, `session` or `message` with that message's journal id.
-  - `message.received`: `sender` (the roster label), `senderRef` and `messageRef` (opaque), `text` or
-    `withheld: secret`, `truncated`, optional `question` (the journal id it replies to) and `choice`.
+  - `message.received`: `sender` (the roster label), `senderRef` and `messageRef` (opaque), `replyTo` (the opaque
+    reference of the loop's own post it replied to), `text` or `withheld: secret`, `truncated`, optional `question`
+    (the journal id it replies to) and `choice`.
   - `message.sent`: `text`, `inReplyTo` (a `message.received` or `question.asked` journal id), and an optional
     `auto`, one of `secret`, `session-only` or `not-listening`, on a reply the loop wrote itself.
   Each gets its narrator words and wait words, and a `messaging` property saying whether and how it is posted, read
@@ -115,8 +116,8 @@ The operator settled these on 2026-12-08, before the plan was written.
   - a `question.asked` is a post of its own, never a reply, so its replies are its own; its `question.answered` is a
     reply to it reading "Recorded:" with the answer, and the question's post is amended to say it is answered;
   - a `message.sent` whose `inReplyTo` names a `question.asked` is a reply to that question's post, and one whose
-    `inReplyTo` names a `message.received` is a reply to the loop's own post that message replied to, which the
-    ledger's inbound line keeps as its `replyTo`; `--reply-to` never names a sender's message;
+    `inReplyTo` names a `message.received` is a reply to the loop's own post that message replied to, read from
+    that entry's `replyTo` in the journal and from nowhere else; `--reply-to` never names a sender's message;
   - a "Needs you" item that is `who: operator` and not of kind `question`, whose `question.asked` post stands for
     it, is a reply to the home post when it first appears and is amended when it clears; the loop keeps the item's
     identity and state in its ledger, since "Needs you" itself is derived and never stored;
@@ -128,18 +129,21 @@ The operator settled these on 2026-12-08, before the plan was written.
   item, never a post.
 - **Not listening.** The lease `lead-wait` keeps is dropped on every wake, the wake a message causes included, so a
   missing lease alone says nothing. The lead has not been listening when no lease is live as a fetch begins, sampled
-  before anything from that fetch is journalled, and none has been live for `quietSeconds`.
+  before anything from that fetch is journalled, and none has been live for `quietSeconds`. The loop keeps when it
+  last saw a lease live in its ledger; with no such line, after a first start or on a holder that never saw one, it
+  counts from its own start.
 - **Inbound.** The loop fetches the replies to its own posts since its cursor. For each, in order: a sender outside
-  the roster is counted in the ledger and dropped; a `messageRef` the ledger or the journal already holds is
-  skipped; otherwise the full text is checked for secrets, then cut to `keepCharacters`, and journalled as
-  `message.received`, with `question` only when it replies to a question's own post, and `choice` only then and only
+  the roster is counted in the ledger and dropped; a `messageRef` the ledger already holds is skipped; one the
+  journal holds and the ledger does not is not journalled again, and its ledger line is written from this fetch; otherwise the full text is checked for secrets, then cut to `keepCharacters`, and journalled as
+  `message.received`, with the `replyTo` the adapter gave, `question` only when it replies to a question's own post, and `choice` only then and only
   when its trimmed text is exactly one of that question's option ids, compared without case and recorded as the
   option's own id. The loop then journals, and so posts through Outbound with a marker and a ledger line, at most
   one automatic `message.sent` for the message: `auto: secret`, asking the sender to revoke it; else `auto:
   session-only` for a reply to a question whose reason is in `sessionOnly`, saying the answer is given in the lead's
   session; else `auto: not-listening`, once per stretch in which the lead has not been listening, saying so and
   naming `lead-wait` and the delivery, with no path on the lead's machine. Which reply a message is due is read
-  from the journal on each pass, so a loop stopped between journalling a message and journalling its `auto: secret`
+  from the journal on each pass: a message is due one only while no `message.sent` with any `auto` value names it.
+  So a loop stopped between journalling a message and journalling its `auto: secret`
   or `auto: session-only` reply journals it on its next pass.
 - **The ledger**, `messaging.jsonl` beside the record, under its own lock: one line per outbound fact or item edge
   with its `messageRef` and outcome (`post`, `amend`, `skip`, `failed`), one per inbound `messageRef` with the journal
@@ -207,8 +211,8 @@ test reaches a provider.
   vector in `tests/fixtures/journal-kinds/vectors.json` for each bracket and variant its words use;
   `test_journal_kinds.py`'s counts and literal lists are re-derived, and `test_run_delivery_tracker.py`'s sample
   facts cover the new fact types. A `question.answered` naming an entry that is not a `question.asked`, and a second
-  one for the same question, are each refused. Presence pins on `messageRef`, `senderRef` and `inReplyTo` in the kind
-  registry.
+  one for the same question, are each refused. Presence pins on `messageRef`, `senderRef`, `replyTo` and
+  `inReplyTo` in the kind registry.
 - **Asking.** `lead-ask` with two options and with six is accepted; with one, with seven, with ids differing only by
   case, with an empty recommendation and with an unknown reason, one subtest each, is refused and journals nothing.
 - **Answering in the session.** `lead-answer --session` journals `question.answered` with `via: session`; an
@@ -231,7 +235,8 @@ test reaches a provider.
 - **Outbound, where it lands.** From the fake's recorded arguments: no `--reply-to` for the home post or a
   `question.asked`; the question's `messageRef` for its `question.answered`, whose question post is also amended;
   the question's post for a `message.sent` answering a `question.asked`; for a `message.sent` answering a
-  `message.received`, the loop's own post that message replied to, never the sender's `messageRef`; the home post's for an operator item and for `delivery.closed`, which also
+  `message.received`, the post its `replyTo` names, never the sender's `messageRef`, from a `message.received` the
+  test journals itself, one under the home post and one under a question's post; the home post's for an operator item and for `delivery.closed`, which also
   amends the home post.
 - **Outbound, uncertain posts.** An uncertain post that `markers` lists is recorded and not posted again; one that
   `markers` does not list is posted on the next pass, exactly once, with the same marker.
@@ -242,17 +247,26 @@ test reaches a provider.
 - **Inbound, binding.** With two questions open, a roster reply to the first question's post carries the first
   question's id, not the second's. A roster reply to the home post, and one to an operator item's post, are
   journalled with no `question` and no `choice`, even when the text equals an option id. An exact option id sets
-  `choice` to the option's own id, in any case and with surrounding spaces, and a near match sets none.
+  `choice` to the option's own id, in any case and with surrounding spaces, and a near match sets none. End to
+  end through the fake's `fetch`: a roster reply fetched under the home post, then `lead-reply --to` its journal id,
+  is posted with `--reply-to` the home post's `messageRef`; one fetched under a question's post lands under that
+  question's post; and the `auto: secret` reply to a fetched message carries `--reply-to` the post that message
+  replied to.
 - **Inbound, what is kept.** A non-roster reply is dropped, counted and wakes nothing. A reply fetched twice is
   journalled once, and so is one whose `message.received` was journalled but whose ledger line was never written.
   Text of exactly `keepCharacters` is kept whole with `truncated` false; one character more is cut and marked. A
   secret is withheld and gets one `auto: secret` reply; a secret lying across the `keepCharacters` cut is withheld
   and answered the same way. A secret-bearing reply to a `sessionOnly` question, while the lead has not been
-  listening, gets exactly one reply, `auto: secret`. A loop stopped after journalling a secret-bearing message and
-  before its reply journals that one reply on its next pass.
+  listening, gets exactly one reply, `auto: secret`, and still exactly one after a further pass. After the pass that
+  journals an `auto: secret` reply, a further pass journals and posts no other automatic reply for that message. A
+  loop stopped after journalling a secret-bearing reply to the home post, and before its ledger line and its reply,
+  writes the line, journals that one reply on its next pass, posts it with `--reply-to` the home post's
+  `messageRef`, and journals none on the pass after.
 - **Session-only replies.** A roster reply to a question whose reason is in `sessionOnly` is journalled as
   `message.received` and gets exactly one `auto: session-only` reply naming the lead's session; the same reply to a
-  question of another reason gets none.
+  question of another reason gets none. A further pass journals no second one. A loop stopped after journalling a
+  reply to a `sessionOnly` question and before its `auto: session-only` reply journals exactly that one reply on its
+  next pass and none on the pass after.
 - **Not listening.** With no lease for longer than `quietSeconds`, several messages in the stretch get one
   `auto: not-listening` reply, whose body names `lead-wait` and holds no absolute path, and another follows after the
   lead has listened and gone quiet again. A message that wakes a running `lead-wait` gets none, though the lease is
@@ -284,8 +298,9 @@ test reaches a provider.
   the item's `saidAll` text.
 - **Doctor and setup.** Absent block: an `ok` row, exit 0. Each malformed field, one subtest, exits 1 naming it, and
   `lead-setup` and `lead-init` refuse the same block; the block's bytes are unchanged afterwards. An empty roster is
-  refused with an adapter that fetches and accepted with one that doesn't. A missing token variable is refused on the
-  seat holding `delivery` and is a warning on another.
+  refused with an adapter that fetches and accepted with one that doesn't. A missing token variable is refused on an
+  unshared record and on the seat holding `delivery`, and is a warning on another seat. A `slack` block without
+  `tokenEnv` exits 1 naming it, and an `argv` block without it is `ok`.
 - **Profiles.** The `run-delivery`, `linear` and `jira` archives ship the loop and both adapters; `core` and
   `bootstrap` do not. MSG-3 owns the loop's half, MSG-4 and MSG-6 each adapter's.
 - **No channel.** A delivery with no `messaging` block runs a supervisor pass that starts no loop and writes no
