@@ -123,7 +123,9 @@ against them.
   an unstarted story (V26-4031), waking the lead for load (V26-3952), and reusing checks across a moved base
   (V26-3812). Each is its own outcome. V26-3812's plan, when written, may change how epic 5's proposals find readers;
   epic 5 uses the reader map as it stands.
-- The live and hosted views, releases, the harness runtime's scoped checks and test steadiness.
+- Other backlog items about the live and hosted views, releases, the harness runtime's scoped checks and test
+  steadiness. The view changes the items above name in their own acceptance criteria, and the releases the Releases
+  section describes, are in scope.
 
 ## Finish line
 
@@ -147,9 +149,9 @@ An epic cut while another is unmerged names its base in a `Cut from` column, add
 
 ## Releases
 
-Three epics change a record's shape: epic 3 (`landedSha` on a merged item), epic 6 (the failure shape and a new journal
+At least three epics change a record's shape: epic 3 (`landedSha` on a merged item), epic 6 (the failure shape and a new journal
 kind) and epic 8 (unposted entries in the archive). Each goes out as a release candidate first, is applied here, and is
-promoted on the same commit. One release per wave carries the wave's epics; a wave with a shape change is a candidate
+promoted on the same commit. Each epic's plan says whether it changes a record's shape. One release per wave carries the wave's epics; a wave with a shape change is a candidate
 first.
 
 ## Sensors
@@ -172,7 +174,10 @@ Each epic's plan names its own. For every epic:
 ## Risks
 
 - **One file.** `run_delivery.py` is 20,465 lines and nearly every story edits it. Within an epic, stories that share
-  a function run in one lane, in order. Across epics, the second of a wave syncs its base when the first merges.
+  a function run in one lane, in order. Across epics, the second of a wave takes the first's merge at its own
+  integration step, where the target is merged into the candidate and reviewed (`lead-integrate merged`). Until epic
+  3's release is applied here, no epic runs `lead-sync --merge` on a base that holds a squash-merged story, because
+  that command refuses such a base today (V26-3839).
 - **Stale line numbers.** Several items cite lines that have moved. Each epic's plan re-reads the code at its own base.
 - **Size.** Seven stories need a design of their own: V26-4061, V26-3629, V26-3609, V26-3592, V26-3556, V26-3652 and
   V26-3762. Each epic's plan settles its design before its lanes start.
