@@ -223,11 +223,12 @@
     {
       "id": "dev-deliveries",
       "label": "ESHYFT's viewer",
-      "text": "With the operator's approval, a candidate is cut and rolled out on ESHYFT's dev-deliveries viewer, and the plan's finish line holds there in desktop Chromium on the admin data layer hub and its current-renderer delivery pages: no loading words and no data request on first load, a prerendered page on pointing at a Lines row or the crumb, one view changing hub to delivery and back with none under reduced motion, retained v2 pages still loading, and first load and the pending state holding in WebKit",
+      "text": "Release applied here: the integration is merged into main, a new release (the candidate v4.9.0-rc.1, minor) is tagged on that merge, published with release_channel.py, and applied to this repository installed generation with the release id and archive digest added to ATTESTED_ARCHIVES",
       "covers": {
         "criteria": [],
         "proofs": []
-      }
+      },
+      "at": "2026-12-08T15:08:14.896140Z"
     }
   ],
   "authority": {
