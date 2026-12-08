@@ -1,0 +1,759 @@
+---
+title: Refuse an under-described delivery at setup - Plan
+type: feat
+date: 2026-12-08
+topic: setup-content
+reviewSlug: delivery-commands-setup-content
+execution: code
+status: draft
+---
+
+# Refuse an under-described delivery at setup - Plan
+
+## Goal
+
+Setup stops a delivery that doesn't say what it is, and the lead publishes and amends what setup wrote with commands:
+
+- `lead-setup` drafts a headline and an outcome from the plan, and refuses when it finds no headline.
+- `lead-setup` stops on a story whose ticket lacks the ticket template's sections, unless the lead says why.
+- A plan's aligned review, and its approval, name the configured tracker's ticketing skill.
+- `lead-push` publishes setup commits before `lead-init`, and runs the setup checks when a push changes them.
+- `lead-plan change` amends a plan decision in the same commit as the change that needs it.
+
+This is epic 2 of the delivery commands program (`docs/plans/delivery-commands/plan.md`) and answers epic V26-4112.
+Its stories are V26-3804 (carrying its closed duplicate V26-3642), V26-3688, V26-3687, V26-3579, V26-3647 and
+V26-3433.
+
+## How it works today
+
+These facts were read from main at `16e8f879`, in `skills/run-delivery/scripts/run_delivery.py` unless another file
+is named.
+
+**Headline and outcome (V26-3804, V26-3642).**
+
+- `draft_delivery` writes `"headline": args.headline or key`. It drafts no `outcome`.
+- `lead_init` starts the record with `c.raw.get("headline", c.delivery)`. Nothing refuses a headline that is the key.
+- `build_plan` reads the delivery file's `outcome`, and falls back to the headline for both its `summary` and its
+  `text`. No doc names `outcome`: `skills/run-delivery/references/config.md` shows `headline` in one example only.
+- `build_preview` already reads a plan's title (front matter `title`, else the first `# ` heading) and the first
+  paragraph of its `## Goal`. It does not drop a trailing " - Plan"; the program hub's naming does.
+- No command changes a headline after `lead-init`. `lead_plan` has the actions `change`, `approval` and `why`, and
+  `lead_plan_endorse` serves `endorse`.
+- The setup check (`Doctor`) has no row for the headline or the outcome. Its `story_summaries` row shows the `warn`
+  status a new warning can use. `setup_problems` is the list both `doctor --delivery` and `lead-init` refuse on.
+
+**Ticket sections (V26-3688).**
+
+- `draft_delivery` reads the stories through `setup_tracker_snapshot`: the `--tracker-snapshot` file, else the
+  binding's `state.trackerSnapshot` command. It notes a story with no Acceptance Criteria or no Summary. It stops on
+  neither.
+- A tracker snapshot item (`work-snapshot/1`, in `skills/orchestrate-work/references/schemas.json`) carries
+  `summary` and `criteria`, and no other part of the ticket's body. Items and `parent` both refuse an unknown field.
+  `skills/delivery-views/scripts/snapshot.py` builds them, for Linear from markdown and for Jira from Atlassian
+  Document Format.
+- The Linear and Jira `atomic-ticket-template.md` files hold the same nine level-2 headings today: the eight
+  required ones and `Labels`. No test pins that they match.
+- `lead-setup` has no record to journal in: `lead-init` creates it. The ticket's "`--why` journals
+  `decision.recorded`" cannot happen at setup as written.
+
+**The ticketing step (V26-3687).**
+
+- `plan_review_reduce` ends in `plan_review_summary`, which prints "every lens aligned; the plan is ready for the
+  operator's approval" and nothing about tickets.
+- `tracker_conf` (through `tracker_publisher.settings`) already resolves the tracker: `tracker.argv`, else
+  `tracker.adapter`, else the `--kind` of the binding's `trackerSnapshot`. Its `adapter.name` is `linear`, `jira` or
+  `argv`, or there is no adapter.
+- This repository's installed generation holds `skills/create-linear-ticket` and no `skills/create-jira-ticket`.
+- No command records the approval of an unshared plan: the operator's word and a front matter edit do. On a shared
+  record, `lead_plan_endorse` journals `plan.endorsed`, and `joint_approval` counts those at `lead-init`.
+- `skills/plan-work/SKILL.md`'s Handoff names no next step.
+
+**Publishing before the record (V26-3579).**
+
+- `lead_push` refuses without `state.json`: "initialize the delivery record before publishing the base". It also
+  refuses a base the remote doesn't have yet, which every new integration branch is.
+- `setup_problems` includes `remote_base_problem`, so `lead-init` refuses until the remote base holds the
+  configuration and the delivery file. The lead must publish first, and today that is a plain `git push`, outside
+  the base's merge slot.
+- `remote_base_problem`'s fix line says "commit them on the base and push it". `plan_publish_command` prints a
+  plain `git push` while there is no record. `lead_setup --integration` ends "push BRANCH to the remote".
+- `merge_queue.py run-checks` needs no state folder, so the guards can run without a record.
+
+**Checks at `lead-push` (V26-3647).**
+
+- Shipped: `push_guards` runs the guards of the binding at the commit, through `check_runs`, and refuses on a
+  failure. `--skip-guards --why` publishes and journals `decision.recorded`. `--now --why` steps off waiting for the
+  machine.
+- Open: nothing runs when a push changes gates, the binding or `prepare`. This repository's guards are
+  `tests.test_linear_qualification` and `tests.test_registry`; neither runs the setup check in a fresh clone.
+  `tests.test_own_deliveries` does (`FreshClone`), and no reader entry in `.agents/orchestration.json` names the
+  configuration file or the binding.
+
+**Amending a decision (V26-3433).**
+
+- `lead_plan`'s `change` writes the delivery file, and for a story added whole also the plan, through
+  `plan_with_story`, in one commit. `record_plan_change` numbers the change `cN` under the plan lock.
+- It has no way to touch the plan's decisions. `plan_decisions` reads them from the level-2 section whose title
+  starts "Decisions". `skills/run-delivery/scripts/plan_sync.py` composes a shared plan's sections between seats; it
+  is not where a delivery's own plan edit is made.
+
+## Scope
+
+### A headline and an outcome at setup (V26-3804, with V26-3642)
+
+- **Drafting.** `lead-setup` takes the headline from `--headline`, else the plan's front matter `title`, else its
+  first `# ` heading, each without a trailing " - Plan". It drafts `outcome` as `{summary, text}`: the summary is
+  the headline, and the text is the epic's `## Outcome` paragraph when the tracker snapshot gives it, else the first
+  paragraph of the plan's `## Goal` (decision 3).
+- **Refusing.** With no headline from any source, or one equal to the key, `lead-setup` refuses with
+  `setup.no_headline` and writes nothing. `lead-init` refuses a delivery file whose `headline` is missing, empty or
+  the key, through `setup_problems`, so `doctor --delivery` reports the same line as `wrong`.
+- **Warning.** `doctor --delivery` warns, without failing, on a delivery file with no `outcome`. `lead-setup` notes
+  it when it drafted none.
+- **Changing it later.** `lead-plan headline --text T` changes the delivery file and `meta.headline` together, in
+  one tool commit, never a push.
+- **Docs.** `references/config.md` names `headline` and `outcome`, and what the live view shows from each.
+
+### Stop on a story without the template's sections (V26-3688)
+
+- **What the snapshot carries.** A tracker item gains `sections`: the titles of its body's level-2 headings, in
+  order, outside code fences (decision 4).
+- **The check.** `lead-setup` compares each story's `sections` with the eight required titles, by exact title:
+  Summary, Scope, Acceptance Criteria, Test Scenarios, Execution Posture, Expected Sensors, Compounding Opportunity
+  and Dependencies. The list is one constant in the tool, pinned equal to both templates (decision 6).
+- **Stopping.** A story missing a section stops `lead-setup` before it writes anything. The message names each such
+  story with its own missing sections, the configured tracker's ticketing skill, and that an existing item is fixed
+  in the tracker.
+- **Stepping past.** `lead-setup --why TEXT` proceeds. The decision is held and `lead-init` journals it (decision 5).
+- **When it can't check.** A snapshot with no `sections` on an item, or no snapshot, stops nothing: setup notes that
+  the sections weren't checked, and why.
+
+### Name the ticketing skill where the plan settles (V26-3687)
+
+- **One resolution.** A helper returns the configured tracker's ticketing skill, or none with the reason, from
+  `tracker_conf` and the installed generation. V26-3688 builds it; this story reuses it.
+- **Where it prints.** `plan-review reduce --plan`, when every lens aligned, and `lead-plan endorse`, when its
+  endorsement completes the plan's joint approval, each end with the next step (decision 8).
+- **`plan-work`'s handoff** says the next step for a delivery plan is the configured tracker's ticketing skill, by
+  role.
+
+### Publish setup commits before `lead-init` (V26-3579)
+
+- `lead-push` runs with no record. It takes the base's merge slot, takes no queue lock, journals nothing, and
+  pushes as a fast-forward. The guards run as they do with a record (decision 7).
+- It creates an integration branch the remote doesn't have, under the same slot, and refuses if the branch appears
+  while it waits.
+- `remote_base_problem`'s fix line, `plan_publish_command`, `lead-setup --integration`'s closing lines and the
+  adoption guide's delivery commit name `lead-push`.
+
+### Run the setup checks when a push changes them (V26-3647, the open half)
+
+- `lead-push` runs, with the guards, the checks of every reader entry that names the configuration file or the
+  binding, when the push changes a path such an entry names. It refuses on a failure, publishing nothing (decision
+  9).
+- This repository's binding gains that reader entry, naming `tests.test_own_deliveries`.
+- The ticket's alternative, journalling the change for the supervisor to check, is not built.
+
+### Amend a decision with the change that needs it (V26-3433)
+
+- `lead-plan change` takes `--decision N --amendment TEXT` with any `--kind`. It writes the amendment under decision
+  N of the plan, marked with the change's id, in the same commit as the delivery-file change (decision 10).
+
+## Decisions recorded here
+
+Decisions 1 and 2 are the program's. The rest are proposed, the operator's to rule on at approval.
+
+1. **A headline that is only the key is refused, not warned about** (the operator, 2026-12-08, program decision 1).
+   V26-3642's warning is kept for a missing outcome only. Its `outcome` drafting and `config.md` text are delivered
+   inside V26-3804.
+2. **Each item's own either-or is settled here** (program decision 5).
+3. **Where the outcome comes from** (proposed). The epic's `## Outcome` first paragraph, when the tracker snapshot's
+   `parent` carries it; else the first paragraph of the plan's `## Goal`, the reading `build_preview` already makes;
+   else no outcome, a note at setup and the doctor's warning. V26-3642 says "the epic's `## Outcome` section, or the
+   plan's opening" and does not say which wins. The epic wins because it is the operator's own statement.
+4. **Two optional fields on the tracker snapshot** (proposed). `items[].sections` and `parent.outcome` join
+   `work-snapshot/1`. `lead-setup` has no other route to a ticket's body: the snapshot is the only thing it reads
+   from the tracker. Both are optional, so an adopter's own snapshot command stays valid, and an absent field means
+   "not checked", never "missing". The alternative, a second tracker read inside `lead-setup`, would put tracker
+   calls where there are none.
+5. **A decision made before the record exists is held, and `lead-init` journals it** (proposed). `lead-setup --why`
+   and `lead-push --skip-guards --why` both happen before any record. Each appends `{text, why, at}` to one file in
+   the delivery's flow log folder, where a plan change made before `lead-init` already waits. `lead-init` journals
+   each as `decision.recorded` right after `record.started`, then removes the file. The alternative is to refuse
+   both until the record exists; it leaves the lead with a plain `git push` when a guard is red for another
+   delivery's reason, which is the stop V26-3579 removes.
+6. **The eight titles are a constant, not read from the generation** (proposed). V26-3688 says to read the resolved
+   tracker's template from the installed generation, and to fall back to the Linear list. A generation without the
+   Linear profile has no Linear template to fall back to. One constant, pinned by a test to both templates' level-2
+   headings without `Labels`, gives every generation the same list and keeps the templates in step.
+7. **`push_guards` runs the same with no record** (proposed). The guards protect the shared base, not the delivery,
+   and `run-checks` needs no state folder. With `--skip-guards --why` and no record, the push is published and the
+   decision is held (decision 5).
+8. **Where the approval step prints** (proposed). The ticket says "the command that records the plan's approval".
+   Only a shared record has one: `lead-plan endorse`. It prints the step when its endorsement leaves
+   `plan_sync.approval_refusal` with nothing to refuse. For an unshared plan the aligned `reduce` line and
+   `plan-work`'s handoff carry it. The step is printed for a plan reviewed in its own store (`--plan`) only: a
+   delivery's own plan review runs after its stories are tickets.
+9. **Refuse at `lead-push`, selected through the reader map** (proposed). V26-3647 offers refusing at the push, or
+   journalling the change for the supervisor to check at the new head. The second publishes the broken base first,
+   and cannot meet the ticket's own first criterion. The checks are found through `selection.readers`, the
+   mechanism that already says which checks read a path: a reader entry that names the configuration file or the
+   binding is a setup reader. No binding key is added. Running the doctor itself in a fresh checkout was considered
+   and left out: it would be a second way to run a check, outside `run-checks` and its machine slots.
+10. **An amendment rides a change; there is no decision-only kind** (proposed). V26-3433 offers flags or a new kind.
+    A new kind would add a value to the plan change's `kind`, which the plan record and its views read. A decision
+    that changes no criterion, finish line or lens is a plan edit, committed as one. The flag is `--amendment`
+    because `--text` is the criterion's.
+11. **Two lanes** (proposed). Lane 1 holds what setup drafts and prints. Lane 2 holds `lead-push`. See Shared
+    resources for the files they share by region.
+
+## Out of scope
+
+- Renaming tracker items, and judging what a ticket's sections say.
+- `Labels`, which the template makes conditional, and follow-ups that aren't the parent's children.
+- Any change to the ticketing skills, and blocking any command on whether one was used.
+- A run event or stage for the ticketing step.
+- What commit setup starts from, and where it stages the binding: epic 1.
+- Plan-review result validation and the integration review's commands: epic 4.
+- Naming the failing test inside a failed check: epic 6's failure shape. Here a refusal names the check and its
+  output.
+- Running readers for every path a push changes. Only the setup readers run.
+- `lead-push` to a protected base, which still goes through a pull request.
+
+## Finish line
+
+All of the following hold at the integration base's head when it merges into `main`:
+
+1. `lead-setup` on a plan titled "X - Plan" drafts the headline "X" and an `outcome`, with no `--headline`.
+2. `lead-setup` on a plan with no title and no heading, and `lead-init` on a delivery file whose headline is its
+   key, each refuse and write nothing.
+3. `lead-plan headline --text T` changes the delivery file and the record, and the live view's title follows.
+4. `lead-setup` stops on a story whose ticket lacks `## Compounding Opportunity`, naming the story, the section and
+   `$create-linear-ticket`. With `--why` it proceeds, and after `lead-init` the journal holds the decision.
+5. An aligned `plan-review reduce --plan` on this repository ends by naming `$create-linear-ticket` and the plan's
+   path.
+6. Before `lead-init`, `lead-push` publishes a delivery's setup commits under the base's merge slot, and creates an
+   integration branch the remote lacks. `doctor --delivery` then reports the remote base `ok`.
+7. A lead commit that breaks the setup check is refused by `lead-push`, naming the failed check. A lead commit that
+   changes only the plan publishes after the guards alone.
+8. One `lead-plan change --decision N --amendment T` makes one commit holding the delivery file and the plan, and
+   the plan's decision N shows the amendment with its change id.
+9. Catalog, profiles and provenance are refreshed, and the full suite passes on macOS with Python 3.11 inside
+   `tests/suite-budget.json`.
+
+## Units and order
+
+| Tier | Lane | Items, in order | Owns |
+| --- | --- | --- | --- |
+| 1 | 1 | V26-3688, V26-3687, V26-3804, V26-3433 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/delivery-views/scripts/snapshot.py`, `skills/delivery-views/SKILL.md`, `skills/orchestrate-work/references/schemas.json`, `skills/plan-work/SKILL.md`, `tests/test_run_delivery.py`, `tests/test_run_delivery_plan_review.py`, `tests/test_lead_plan_changes.py`, `tests/test_delivery_views_snapshots.py`, `tests/test_journal_shape.py`, `catalog.json`, `profiles/`, `docs/solutions/design-patterns/` |
+| 1 | 2 | V26-3647 | `.agents/orchestration.json`, `tests/test_own_deliveries.py`, `docs/own-deliveries.md`, `docs/solutions/test-failures/a-gate-must-resolve-in-a-fresh-clone-2026-11-19.md` |
+| 2 | 2 | V26-3579 | `skills/run-delivery/references/adopting.md`, `docs/solutions/best-practices/one-merge-slot-for-each-base-2026-11-15.md` |
+
+Lane 2 edits `run_delivery.py`, `tests/test_run_delivery.py` and `skills/run-delivery/SKILL.md` by region, which the
+lead grants after `lead-init`: see Shared resources. Every story refreshes `provenance.lock.json` for its own
+outputs.
+
+## Stories
+
+### V26-3688. Stop lead-setup on a story whose body lacks the ticket template's sections, unless the lead says why
+
+Lane 1, tier 1, not blocked. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
+`skills/delivery-views/scripts/snapshot.py`, `skills/delivery-views/SKILL.md`,
+`skills/orchestrate-work/references/schemas.json`, `skills/run-delivery/SKILL.md`, `tests/test_run_delivery.py`,
+`tests/test_delivery_views_snapshots.py`, `tests/test_journal_shape.py`, `catalog.json`, `profiles/` and
+`docs/solutions/design-patterns/`.
+
+Design:
+
+- **The snapshot.** `snapshot.py` adds `sections` to each tracker item whose body it read: the level-2 heading
+  titles, trimmed, in order, headings inside a code fence left out, for Linear markdown and for Jira's document
+  format. The schema gains the optional field with a bound on its length and on each title. An item whose body the
+  tracker didn't return carries no `sections`.
+- **The check** runs in `draft_delivery`, after the snapshot is read and before anything is written. It reads only
+  stories the plan names and the snapshot lists. Title match is exact: `### Scope` is not level 2 and never reaches
+  `sections`, and `Scope notes` is another title.
+- **The ticketing skill** comes from one helper, which V26-3687 reuses: `linear` names `$create-linear-ticket` and
+  `jira` names `$create-jira-ticket`, each only when the installed generation holds that skill's folder. An `argv`
+  adapter, no tracker, or a generation without the skill names none, and the message says no ticketing skill is
+  configured.
+- **`--why`.** `lead-setup --why TEXT` proceeds past the stop. It appends the held decision (decision 5), naming the
+  stories, their missing sections and the reason. `--why` with nothing missing, or with nothing checked, is a usage
+  error that says which. `lead-setup --force` drafting again replaces the held decision of the earlier draft rather
+  than adding a second.
+- **`lead-init`** journals each held decision as `decision.recorded` after `record.started`, and after its patch on
+  a planning record it takes over. It removes the file only once every entry is journalled.
+
+Acceptance criteria:
+
+1. A story whose ticket lacks `## Compounding Opportunity` stops `lead-setup`, which writes nothing. The message
+   names the story, the section and the configured tracker's ticketing skill, and says an existing item is fixed in
+   the tracker.
+2. `lead-setup --why TEXT` proceeds. After `lead-init`, the journal holds one `decision.recorded` naming the
+   stories, their missing sections and the reason.
+3. Stories with every section set up exactly as before, with no new output.
+4. A ticket whose heading is `### Scope` or `## Scope notes` counts as missing `## Scope`.
+5. `--why` with nothing missing, or with nothing checked, is a usage error.
+6. A snapshot that gives a story no `sections`, or no snapshot at all, stops nothing: setup notes that the
+   sections weren't checked.
+7. The Linear and Jira templates' level-2 headings, without `Labels`, equal the tool's list, and a test fails when
+   either drifts.
+8. The default stops, and a recorded reason steps past it: no rule replaces the lead's judgement.
+
+Test scenarios:
+
+- Every section present: the draft and its output are byte for byte what they were.
+- Two stories, each missing a different section: one stop names both, each with its own sections.
+- A missing section with `--why`: setup proceeds, the held decision exists, and `lead-init` journals it once.
+- `lead-init` interrupted after journalling one of two held decisions: run again, it journals the other and neither
+  twice.
+- `lead-setup --force --why` after an earlier `--why`: one held decision, the later one.
+- A heading at level 3, a near-miss title, and a heading inside a code fence: each counts as missing.
+- `--why` with nothing missing: a usage error, and no file is written.
+- A snapshot item with no `sections`, and a failed snapshot command: a note, no stop.
+- A Jira-resolved tracker in a generation holding `create-jira-ticket`: the message names `$create-jira-ticket`. The
+  same tracker with that folder removed from the fixture's copy of the generation: no skill is named.
+- The snapshot: a Linear body and a Jira document each give their level-2 titles in order; a fenced `## Not a
+  heading` is left out; a body with none gives an empty list; a missing body gives no field.
+- A record whose writer generation predates `sections` still takes a snapshot that carries it (see Risks).
+
+Pins this story moves: the `work-snapshot/1` item and its shipped examples wherever a test enumerates an item's
+fields; `tests/test_journal_shape.py`'s inventory, which gains `lead_init` as a writer of `decision.recorded`;
+`lead-setup`'s row in the commands table; and any `lead-setup` fixture whose ticket body lacks a section, which gets
+a full body rather than a looser check.
+
+### V26-3687. Name the configured tracker's ticketing skill when a plan's review aligns and when it is approved
+
+Lane 1, tier 1, after V26-3688. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
+`skills/plan-work/SKILL.md`, `skills/run-delivery/SKILL.md`, `tests/test_run_delivery_plan_review.py`,
+`tests/test_run_delivery.py`, `catalog.json`, `profiles/` and
+`docs/solutions/design-patterns/print-a-standing-rule-where-the-agent-acts-2026-11-11.md`.
+
+Design:
+
+- `plan_review_summary` adds one closing line when the round aligned and the review is the plan's own (`--plan`):
+  `next: $create-linear-ticket docs/plans/<plan>.md`, or "no ticketing skill is configured for this repository's
+  tracker" with the reason. A `reduce` run again on an aligned review prints it again. A round with open findings,
+  `plan-review end`, and a delivery's own plan review print none.
+- `lead_plan_endorse` prints the same line after an endorsement that completes the joint approval, and nothing
+  after one that doesn't.
+- `plan-work`'s Handoff gains one sentence: for a plan a delivery will run, the next step is the configured
+  tracker's ticketing skill, which the run-delivery tool names when the review aligns.
+- The solution note gains its second instance: a step between workflows.
+
+Acceptance criteria:
+
+1. For a repository whose tracker resolves to Linear, an aligned `plan-review reduce --plan` and an endorsement
+   that completes the joint approval each name `$create-linear-ticket` with the plan's path. For Jira they name
+   `$create-jira-ticket`.
+2. With an `argv` adapter, no tracker, or a generation without that tracker's ticketing skill, both say no
+   ticketing skill is configured and name none.
+3. `tracker.adapter` wins over the `trackerSnapshot` kind when the two differ.
+4. A `reduce` that isn't aligned, a `plan-review end`, and a delivery's own plan review print no ticketing step.
+5. An endorsement that leaves the plan short of joint approval prints no ticketing step.
+6. `plan-work`'s Handoff names the step by role, and never names `$create-linear-ticket`.
+7. The step is printed and nothing is refused.
+
+Test scenarios:
+
+- Linear by `trackerSnapshot` kind alone: the Linear skill and the plan's path.
+- Jira by `tracker.adapter` over a Linear `trackerSnapshot`: the Jira skill.
+- An `argv` adapter, and no tracker at all: the "no ticketing skill" line, each with its reason.
+- A Jira tracker with `create-jira-ticket` removed from the fixture's generation: no skill is named.
+- A round with open findings: no step. The same review aligned a round later: the step.
+- `reduce` run a second time with no prepared round: the summary and the step again.
+- Two approver seats: the first endorsement prints no step, the second prints it.
+- A corpus pin on the Handoff sentence, and an absence pin on `$create-linear-ticket` in `plan-work`.
+
+Pins this story moves: `plan-review`'s and `lead-plan`'s rows in the commands table, and the plan-review output
+assertions in `tests/test_run_delivery_plan_review.py` that compare the aligned summary whole.
+
+### V26-3804. Require a delivery headline at setup, never falling back to the key
+
+Lane 1, tier 1, after V26-3687. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
+`skills/delivery-views/scripts/snapshot.py`, `skills/delivery-views/SKILL.md`,
+`skills/orchestrate-work/references/schemas.json`, `skills/run-delivery/references/config.md`,
+`skills/run-delivery/SKILL.md`, `tests/test_run_delivery.py`, `tests/test_delivery_views_snapshots.py`,
+`catalog.json` and `profiles/`.
+
+Design:
+
+- **One reading of the title.** `draft_delivery` and `build_preview` share one helper for a plan's title, so the
+  preview and the delivery never name a plan differently. Only the delivery's headline drops " - Plan".
+- **The outcome.** The snapshot's `parent` gains an optional `outcome`: the first paragraph under the epic's
+  `## Outcome`, read and bounded as a summary is. `draft_delivery` writes `outcome.text` from it, else from the
+  plan's `## Goal`, within the plan record's bound. A redraft with `--force` keeps an `outcome` the lead wrote.
+- **Refusals.** `setup.no_headline` at `lead-setup`, before anything is written. At `lead-init`, one line in
+  `setup_problems` naming both fixes: `lead-setup --force --headline`, or the delivery file's `headline`.
+- **The doctor** gains one row for both fields: `wrong` on the headline, `warn` on a missing outcome, `ok` naming
+  the headline.
+- **`lead-plan headline --text T`** is its own function beside `lead_plan_endorse`. It runs in the lead's plan
+  checkout, commits the delivery file as a tool commit, patches `meta.headline` through `patch_from`, rebuilds the
+  plan and prints the publish command. With no record it changes the file alone. Run again after a patch that
+  failed, it finds the file already says T, makes no commit, and patches the record. It records no plan change: a
+  headline is not a criterion.
+- A planning record `lead-init` takes over has its `meta.headline` set to the delivery file's.
+
+Acceptance criteria:
+
+1. `lead-setup` on a plan with a front matter title drafts that title, without " - Plan", as the headline.
+   `--headline` wins over the title, and the title over the first heading.
+2. `lead-setup` with no `--headline`, no title and no heading, or with a title equal to the key, refuses with
+   `setup.no_headline` and writes nothing.
+3. `lead-setup` drafts `outcome` from the epic's `## Outcome` when the tracker snapshot gives it, else from the
+   plan's `## Goal`. With neither it drafts none and says so.
+4. `lead-init` refuses a headline that is missing, empty or equal to the key, naming the fix, and
+   `doctor --delivery` reports the same as `wrong`.
+5. `doctor --delivery` warns, without failing, on a delivery file with no `outcome`.
+6. `lead-plan headline --text T` changes the delivery file and `meta.headline` in one commit, and the live view's
+   title follows on its next render.
+7. `references/config.md` names `headline` and `outcome`, and what the live view shows from each.
+8. A delivery already initialized is unchanged: no command rewrites its headline or refuses it.
+
+Test scenarios:
+
+- Precedence: `--headline`, title, heading; " - Plan" dropped from each of the last two, and kept in a preview.
+- Refusals with nothing written: no source at all; a title equal to the key; an empty `--headline`.
+- The outcome from the epic, from the plan's Goal, and from neither; a `--force` redraft keeping a hand-written one.
+- `lead-init` on a hand-written delivery file with no headline, an empty one and the key: each refused, no record.
+- The doctor: `wrong` for the headline, `warn` for the outcome, exit 0 on the warning alone.
+- A headline change after `lead-init`, seen in the delivery file, the record and the plan chapter.
+- A headline change whose record patch fails once: the second run makes no commit and patches the record.
+- A headline change with no record: the file alone, and no refusal.
+- A running delivery whose headline is its key: `lead-plan`, `lead-assign` and the supervisor carry on.
+- The snapshot: a parent with `## Outcome`, without one, and with the heading inside a code fence.
+
+Pins this story moves: the doctor's row labels listed in `tests/test_run_delivery.py`; `lead-setup`'s, `lead-init`'s
+and `lead-plan`'s rows in the commands table; `work-snapshot/1`'s `parent`; and each fixture that hand-writes a
+delivery file with no headline and then runs `lead-init`, which gains one. The shared fixture's plan opens
+"# Fixture delivery", so its drafted headline changes from the key to that: assertions on a headline equal to the key
+move with it.
+
+### V26-3433. Let lead-plan change amend a plan decision as well as a criterion
+
+Lane 1, tier 1, after V26-3804. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
+`skills/run-delivery/SKILL.md`, `tests/test_lead_plan_changes.py`, `catalog.json` and `profiles/`.
+
+Design:
+
+- `--decision N` and `--amendment TEXT` go together and with any `--kind`. `lead_plan` refuses one without the
+  other, by name, as it refuses a flag a kind doesn't use.
+- The plan's decisions are the top-level items of its level-2 section whose title starts "Decisions", as
+  `plan_decisions` reads them. N is the item's own number in a numbered list. A plan with no such section, a list
+  that isn't numbered, or no item N is refused, and nothing is written.
+- The amendment is a nested bullet appended to decision N: "Amended during delivery (plan change cN): TEXT". A
+  second amendment to the same decision is a second bullet. A helper beside `plan_with_story` makes the edit; for a
+  story added whole, both edits land in the same plan text.
+- The change's id is taken under the plan lock before the plan is written, so the marker and the recorded change
+  agree. The plan and the delivery file are committed together. A check that fails restores both, as today.
+- The plan record gains no field: the link from change to amendment is the marker in the plan.
+
+Acceptance criteria:
+
+1. One `lead-plan change --kind changed ... --decision N --amendment T` records the criterion change and the
+   amendment in one commit that holds the delivery file and the plan.
+2. The plan's decision N shows the amendment marked with that change's id, and `plan_decisions` still reads the
+   decision.
+3. `--decision` without `--amendment`, or the reverse, a plan with no decisions section, an unnumbered list and a
+   number the list lacks are each refused by name, with nothing written.
+4. A change without `--decision` behaves as before.
+
+Test scenarios:
+
+- A criterion change with an amendment: one commit, two paths, the marker's id equal to the recorded change's.
+- Two amendments in a row, to one decision and to two: ids `cN` and `cN+1`, each under its own decision.
+- An amendment with `--kind added` on a new story: the story's section and the amendment in one commit.
+- Each refusal, with the delivery file, the plan and the change log unchanged.
+- A change the plan check refuses: both files restored, no commit, and the next change takes the id it would have.
+- A multi-line decision with its own bullets: the amendment lands after them, inside the same item.
+
+### V26-3647. Run the base's cheap guards on a lead's own commits before lead-push publishes them
+
+Lane 2, tier 1, not blocked. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
+`skills/run-delivery/SKILL.md`, `.agents/orchestration.json`, `tests/test_run_delivery.py`,
+`tests/test_own_deliveries.py`, `docs/own-deliveries.md` and
+`docs/solutions/test-failures/a-gate-must-resolve-in-a-fresh-clone-2026-11-19.md`.
+
+Only the open half is built: the guards already run.
+
+Design:
+
+- **Setup readers.** In the binding at the commit to publish, a reader entry whose `paths` match the configuration
+  file (`.agents/run-delivery.json` or a legacy name) or `.agents/orchestration.json` is a setup reader. `prepare`
+  is a key of the binding, so a change to it is a change to the binding; a script `prepare` runs is covered when
+  the entry names it.
+- **Selection.** `push_guards` lists the paths that differ between the remote base and the commit. When one matches
+  a path of a setup reader, that entry's checks join the guards in the one `check_runs` call. Otherwise only the
+  guards run. A push that changes those files where no entry names them prints one line saying no check reads the
+  delivery's setup, and publishes.
+- **Refusal.** A failed check refuses the push, naming each failed check with its record line and output, as a
+  failed guard does today. `--skip-guards --why` skips the setup checks with the guards, and the journalled decision
+  names every id skipped. `--now --why` covers them too.
+- **This repository.** `.agents/orchestration.json` gains a reader entry for `.agents/run-delivery.json`,
+  `.agents/orchestration.json` and `scripts/bootstrap-test-environment.py`, naming `tests.test_own_deliveries`, at a
+  position the reader pins in `tests/test_own_deliveries.py` leave free. `docs/own-deliveries.md`'s checks section
+  and the solution note's Prevention say what now runs.
+
+Acceptance criteria:
+
+1. A lead commit that changes a gate so the setup check fails in a fresh clone is refused by `lead-push`, which
+   publishes nothing and names the failed check and where its output is.
+2. A lead commit outside the configuration file, the binding and what their reader entries name publishes after
+   the guards alone.
+3. A binding with no setup reader publishes a change to its own setup after the guards, saying no check reads it.
+4. `--skip-guards --why` publishes without the setup checks, and the decision names each check it skipped.
+5. This repository's binding names `tests.test_own_deliveries` as the reader of its configuration file, its
+   binding and its prepare script.
+
+Test scenarios:
+
+- In `LiveLeadChangesTests`' guards fixture: a push that changes the binding, with a setup reader whose check
+  passes, then one whose check fails. The second publishes nothing and the remote base is unchanged.
+- A push that changes only the plan: the guards run, the setup check does not.
+- A reader entry added by the push itself: it is read from the commit, not from the base, and its check runs.
+- A binding the commit makes unreadable: no setup check is selected, and the queue's own refusal stands as today.
+- `--skip-guards --why` on a setup change: published, one decision, every skipped id in it.
+- A push that is already on the remote: nothing runs.
+- This repository's binding: the new entry, the catalogue id it names, and the pinned positions unchanged.
+
+### V26-3579. Let lead-push publish a delivery's setup commits before lead-init
+
+Lane 2, tier 2, after V26-3647 and V26-3688. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
+`skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`, `tests/test_run_delivery.py` and
+`docs/solutions/best-practices/one-merge-slot-for-each-base-2026-11-15.md`.
+
+Design:
+
+- **No record.** `lead_push` no longer refuses without `state.json`. It takes the base's merge slot with the same
+  wait and the same refusal naming the holder. It takes the delivery's queue lock only when the state folder
+  exists. It journals `base.published` only into a record. Every other check stands: a clean checkout, the lead's
+  branch, a fast-forward, the base unmoved while it waited.
+- **The guards** and the setup checks run as with a record (decision 7). `--skip-guards --why` publishes and holds
+  the decision through V26-3688's helper, which is why this story follows it.
+- **A branch the remote lacks.** When the delivery file names an `integrationTarget` and the remote has no base
+  branch, `lead-push` creates it at the commit, under the slot. If the branch appears while it waits, it refuses
+  and says to bring the checkout up to date. Without an `integrationTarget`, a missing base is refused as today.
+- **What names it.** `remote_base_problem`'s fix line, `plan_publish_command` with no record, the closing lines of
+  `lead-setup --integration`, and the adoption guide's delivery commit, where the base is unprotected.
+- After `lead-init`, nothing changes.
+
+Acceptance criteria:
+
+1. `lead-push` publishes committed setup changes for a delivery with no record, and waits on another delivery's
+   merge slot on the same base.
+2. Before `lead-init`, `lead-push` creates the delivery's integration branch on the remote when the remote lacks
+   it, and refuses when the branch appeared while it waited.
+3. With no record, the guards and the setup checks run and refuse as they do with one. `--skip-guards --why`
+   publishes, and after `lead-init` the journal holds the decision.
+4. `doctor --delivery`'s fix line for the remote base, `lead-plan`'s publish line with no record and
+   `lead-setup --integration`'s next step name `lead-push`.
+5. After `lead-init`, `lead-push` behaves as before: both locks, `base.published` journalled.
+
+Test scenarios:
+
+- In `RunDeliveryLeadWorktreeTests`' fixture: setup commits published with no record; no state folder is created;
+  `doctor --delivery` then reports the remote base `ok` and `lead-init` runs.
+- Another delivery holds the base's slot: `--wait-seconds 0` refuses naming it, and a waiting push lands when the
+  holder ends. The holder waits on a file the test controls and is stopped by its recorded pid.
+- A new integration branch: created at the commit; created by someone else during the wait: refused, nothing
+  pushed.
+- A failing guard with no record: refused, nothing published. With `--skip-guards --why`: published, the decision
+  held, then journalled once by `lead-init`.
+- The base moved during the wait, a dirty checkout, a story branch and a detached head: each refused as today.
+- A push interrupted after the slot is taken and before the push: the slot is free again and the remote unchanged.
+- With a record: the existing `lead-push` tests pass unchanged.
+- The adoption guide's blocks still run end to end in its test.
+
+Pins this story moves: `lead-push`'s row in the commands table, the guide's delivery-commit block and the prose
+around it, and the doctor assertions in `tests/test_run_delivery.py` that compare the remote-base fix line.
+
+## Tracker changes before setup
+
+`lead-setup` drafts each story's criteria from its ticket's Acceptance Criteria section. Each ticket below needs
+these edits before setup. Where the criteria change, the new section is the story's "Acceptance criteria" list
+above, copied in full as a numbered list.
+
+**V26-3804.**
+
+- Scope: add "5. `lead-setup` drafts `outcome` from the epic's `## Outcome`, else the plan's `## Goal`.
+  `doctor --delivery` warns on a missing outcome. `references/config.md` documents both fields." Renumber "Out of
+  scope" to 6.
+- Acceptance Criteria: replace with this plan's eight. They merge V26-3642's c1 and c3, and keep its c2 for the
+  outcome only, as the operator ruled.
+- Test Scenarios: add the outcome's three sources and the doctor's warning.
+- Expected Sensors: add `tests.test_delivery_views_snapshots`.
+- No section is missing.
+
+**V26-3688.**
+
+- Scope 1: the list is a constant in the tool, pinned to both templates; each story's level-2 headings reach
+  `lead-setup` as `sections` on its tracker snapshot item.
+- Scope 3: `--why` proceeds, and `lead-init` journals `decision.recorded`, since setup has no record.
+- Scope 4: drop "With an `argv` adapter or no shipped template, the check uses the Linear template's list and says
+  so."
+- Acceptance Criteria: replace with this plan's eight.
+- Test Scenarios: add the snapshot's cases, the interrupted `lead-init` and the unchecked story.
+- Expected Sensors: add `tests.test_delivery_views_snapshots` and `tests.test_journal_shape`.
+- No section is missing.
+
+**V26-3687.**
+
+- Scope 1: "the command that records the plan's approval" becomes "`lead-plan endorse`, when its endorsement
+  completes the joint approval"; add that the step is printed for a plan reviewed with `--plan`.
+- Acceptance Criteria: replace with this plan's seven.
+- Test Scenarios: add the two-seat endorsement and the delivery's own plan review.
+- No section is missing.
+
+**V26-3579.** The body has Problem, Outcome, Approach and Acceptance Criteria. It lacks seven of the eight sections.
+
+- Rename `## Problem` to `## Summary`, and fold Outcome's sentence into it.
+- Rename `## Approach` to `## Scope`, and add: the guards run with no record; a skipped guard's reason is journalled
+  by `lead-init`; `lead-push` creates an integration branch the remote lacks; out of scope, a protected base.
+- Acceptance Criteria: replace with this plan's five.
+- Add `## Test Scenarios`: this plan's list for the story.
+- Add `## Execution Posture`: `test-first`.
+- Add `## Expected Sensors`: `tests.test_run_delivery`; `scripts/validate-registry.py` and
+  `scripts/update-provenance.py --check`.
+- Add `## Compounding Opportunity`: the merge-slot note gains "a command that guards a shared thing must run before
+  the record that names its user exists".
+- Add `## Dependencies`: after V26-3647 and V26-3688, whose held decision it reuses.
+
+**V26-3647.** The body has Summary, Scope, Acceptance Criteria and Evidence. It lacks five sections.
+
+- Scope: replace both items with the open half: "`lead-push` runs the setup readers' checks with the guards when a
+  push changes a path they name, and refuses on a failure. The guards themselves shipped. Out of scope: journalling
+  the change for the supervisor to check."
+- Acceptance Criteria: replace with this plan's five. The first names the failed check, not the failing test: a
+  test's own name comes with epic 6's failure shape.
+- Add `## Test Scenarios`: this plan's list for the story.
+- Add `## Execution Posture`: `test-first`.
+- Add `## Expected Sensors`: `tests.test_run_delivery`, `tests.test_own_deliveries`, `scripts/validate-registry.py`
+  and `scripts/update-provenance.py --check`.
+- Add `## Compounding Opportunity`: update the fresh-clone note's Prevention, which says `lead-push` runs no check.
+- Add `## Dependencies`: none. Keep Evidence under it.
+
+**V26-3433.** The body has Summary, Scope, Acceptance Criteria and Expected Sensors. It lacks four sections.
+
+- Scope: settle on `--decision N --amendment TEXT` with any `--kind`, and no decision-only kind.
+- Acceptance Criteria: replace with this plan's four.
+- Expected Sensors: `tests.test_lead_plan_changes`, `scripts/validate-registry.py` and
+  `scripts/update-provenance.py --check`.
+- Add `## Test Scenarios`: this plan's list for the story.
+- Add `## Execution Posture`: `test-first`.
+- Add `## Compounding Opportunity`: none expected.
+- Add `## Dependencies`: after V26-3804, which adds a `lead-plan` action beside it.
+
+V26-3642 stays closed as a duplicate of V26-3804.
+
+## Shared resources
+
+- **`skills/run-delivery/scripts/run_delivery.py`.** Lane 1 owns the file. The lead grants lane 2 these spans after
+  `lead-init`, each one line wider than the edit at both ends, and regrants a span a merge has edited: `lead_push`
+  with `push_guards`; `remote_base_problem`; `plan_publish_command`; the `lead-push` lines of the argument parser;
+  and, once V26-3688 has merged, the closing lines of `lead_setup`. Lane 1 touches none of these functions.
+  `lead_init` is edited by V26-3688 and V26-3804 only, both in lane 1; V26-3579 calls the held-decision helper and
+  does not edit `lead_init`.
+- **`tests/test_run_delivery.py`.** Lane 1 owns it. Lane 2 is granted the spans of `LiveLeadChangesTests`' guards
+  test, the `lead-push` tests in `RunDeliveryLeadWorktreeTests`, and the doctor's remote-base assertions.
+- **`skills/run-delivery/SKILL.md`.** Lane 1 owns it. Lane 2 is granted `lead-push`'s table row. Each row is one
+  line, so the two lanes never edit the same line.
+- **`lead_plan` and its parser lines.** V26-3804 adds the `headline` action and V26-3433 the two flags. Both are in
+  lane 1, in that order.
+- **`plan_review_summary` beside epic 4.** Epic 4 changes plan-review result validation, in `plan_review_reduce`
+  and `plan_check_result`, in the same wave. V26-3687 edits only `plan_review_summary`'s aligned branch and
+  `lead_plan_endorse`. Whichever epic integrates second takes the other's merge at its integration step.
+- **Epic 5's reader map.** Epic 5 adds a reader entry to `.agents/orchestration.json` in wave 1. V26-3647 adds its
+  entry to the map as epic 5 left it, and re-derives no pin epic 5 set.
+- **`catalog.json` and `profiles/`.** Lane 1 holds them. No story adds a file under `skills/`, so no profile's
+  `expectedFiles` changes; a catalog entry changes only where a story adds a degraded behaviour. If V26-3647 or
+  V26-3579 needs a line in run-delivery's entry, the lead grants it that list item.
+- **`provenance.lock.json`.** Every story refreshes its own outputs with `scripts/update-provenance.py`. On a
+  conflict confined to the lock, take either side, run the writer and validate the registry, as `AGENTS.md` says.
+- **`skills/orchestrate-work/references/schemas.json` and `snapshot.py`.** V26-3688 and V26-3804 each add one
+  optional field, in lane 1, in order.
+- **The machine.** Suite and check runs claim slots through `gate` and `check`. The merge-slot tests start two real
+  processes; each holder waits on a file its test controls and is stopped by its recorded pid, never by pattern.
+- **Ports.** No story binds one.
+
+## Record shape and release
+
+- **Changed: `work-snapshot/1`.** Two optional fields: `items[].sections` (V26-3688) and `parent.outcome`
+  (V26-3804). Both objects refuse unknown fields today, so this is a shape change.
+- **Not changed.** No journal kind is added: `decision.recorded` is reused, and `lead-init` becomes a writer of it.
+  No record field, no delivery-file field (`outcome` is read today and is now drafted and documented) and no
+  binding key is added. This repository's binding gains a reader entry, which is data in an existing key.
+- **New, outside any record.** The held-decisions file in a delivery's flow log folder, written before `lead-init`
+  and removed by it. The `lead-plan headline` action, `lead-setup --why`, and `lead-plan change --decision` with
+  `--amendment`.
+- **Release.** Because of `work-snapshot/1`, the release that carries this epic goes out as a candidate first, is
+  applied here, and is promoted on the same commit. The program plan lists epics 3, 6 and 8 as shape changes, "at
+  least": this epic adds wave 2 to the waves that need a candidate.
+- **Version.** Minor for the snapshot fields and the new options. The refusals make an adopter act: a delivery with
+  no headline source, or a story without the template's sections, no longer sets up. Whether that makes the release
+  a major is the operator's call when it is cut.
+
+## Sensors
+
+Per story, on its own branch:
+
+- **V26-3688:** `.venv/bin/python scripts/run-tests.py --workers 4 -p test_run_delivery.py`, then the same with
+  `-p test_delivery_views_snapshots.py` and `-p test_journal_shape.py`.
+- **V26-3687:** `-p test_run_delivery_plan_review.py` and `-p test_run_delivery.py`.
+- **V26-3804:** `-p test_run_delivery.py` and `-p test_delivery_views_snapshots.py`.
+- **V26-3433:** `-p test_lead_plan_changes.py`.
+- **V26-3647:** `-p test_run_delivery.py` and `-p test_own_deliveries.py`.
+- **V26-3579:** `-p test_run_delivery.py`.
+
+For every story: `.venv/bin/python scripts/validate-registry.py`,
+`.venv/bin/python scripts/update-provenance.py --check`, and the binding's guards at `gate`
+(`tests.test_linear_qualification` and `tests.test_registry`). A story that changes a skill page also brings the
+corpus tests the reader map names for `skills/**/*.md`.
+
+For the epic, on the integration candidate: `.venv/bin/python scripts/run-tests.py --workers 4 --budget
+tests/suite-budget.json`, on macOS with Python 3.11.
+
+**The budget.** No story adds a test module, so no catalogue entry or serial unit is added. Each new case joins a
+class that already builds its fixture: `RunDeliveryPlanFormatTests` and `RunDeliverySetupTests` for setup,
+`RunDeliveryDoctorTests` for the doctor, `PlanReviewWithoutDeliveryTests` for the aligned line,
+`LeadPlanChangeTests` for amendments, `LiveLeadChangesTests` for the guards, `RunDeliveryLeadWorktreeTests` for the
+push, and `LinearTests` and `JiraTests` for the snapshot. The Jira and no-skill cases change a copy of the fixture's
+generation; none builds a second one. The pre-record push cases reuse the worktree fixture before its `lead-init`
+rather than starting a new repository. If the run still goes over, the story that tipped it makes its own cases
+cheaper in the same change.
+
+## Approval handoffs
+
+1. The operator rules on decisions 3 to 11 and approves this plan after its review aligns.
+2. The tickets are edited as "Tracker changes before setup" says, before `lead-setup` runs.
+3. Epic 1 (V26-4111) has merged before this delivery is set up.
+4. The operator approves cutting the wave's candidate, applying it here, and promoting it.
+
+## Risks
+
+- **This program's later epics will stop at setup.** Once a release carrying V26-3688 is applied here, `lead-setup`
+  for epics 3 to 8 stops on each of their stories whose ticket lacks a template section. Three of this epic's own
+  six tickets lack some, and the backlog's older items are written the same way. Each later epic's plan carries the
+  same "Tracker changes before setup" list, or its lead steps past with `--why`.
+- **What this plan assumes of epic 1.** `lead-setup --integration` still drafts through `draft_delivery` in the
+  lead checkout, from the committed plan there, and `lead_setup` still prints its next steps after the draft.
+  Nothing else. Epic 1's plan (`setup-start.md`) was not written when this one was, so the spans lane 2 is granted in
+  `lead_setup` are checked against epic 1's merge at setup.
+- **An older record writer and the new snapshot fields.** A record pinned to a writer generation from before this
+  epic validates snapshots with its own schema, which refuses unknown fields. Whether a running delivery's record
+  takes a snapshot that carries `sections` was not verified. V26-3688's last scenario tests it. If it is refused,
+  the snapshot emits the two fields only when `lead-setup` asks for them; that fallback is the operator's to
+  approve.
+- **Open question: `--why` at setup.** V26-3688 says `lead-setup --why` journals `decision.recorded`. Setup has no
+  record. Decision 5 answers it; if the operator prefers the delivery file to carry the reason, that adds a
+  delivery-file field.
+- **Open question: "the failing test".** V26-3647's first criterion says the refusal names the failing test. Today
+  a failed check's record names the check and its output. This plan words the criterion that way and leaves the
+  test's name to epic 6.
+- **Fixtures named by their key.** The shared test fixture's delivery is headed by its key today. V26-3804 changes
+  that for every test that drafts through `lead-setup`, so its pin moves are wider than its code change.
+- **An amendment on a shared plan.** A delivery on a shared record syncs its plan section by section. Whether
+  plan-sync lets the delivery holder's amendment into a decisions section another seat holds was not verified.
+  V26-3433 tests it, and where it is refused says so before writing.
+- **`lead-push` creating a branch.** The ticket does not ask for it. Without it, every integration delivery, which
+  is how this repository delivers, still starts with a plain `git push`.
+- **The setup checks cost a setup.** Each integration setup changes the binding, so its first `lead-push` runs
+  `tests.test_own_deliveries`. That is the point of the story, and it adds that module's time to every setup here.
