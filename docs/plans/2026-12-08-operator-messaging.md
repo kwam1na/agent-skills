@@ -165,7 +165,7 @@ The operator settled these on 2026-12-08, before the plan was written.
   - `fetch --conversation C --roots REF,... [--after CURSOR]` prints `{"messages": [{"messageRef", "senderRef",
     "replyTo", "text", "at"}], "cursor"}`: replies to the named posts only, each `replyTo` the named post it answers,
     after the cursor, oldest first, never the adapter's own posts. The `cursor` it prints is taken before its first
-    read, so a message posted while `fetch` runs is returned by this fetch or the next; Inbound's per-`messageRef`
+    read, by the provider's own clock where it has one and otherwise a little early, so a message posted while `fetch` runs is returned by this fetch or the next; Inbound's per-`messageRef`
     check drops one returned twice. A named root that has no replies yet is not a failure.
   - A failure exits non-zero and prints `{"error", "httpStatus"}`.
 - **`skills/run-delivery/adapters/messaging_discord.py`, the first adapter.** A bot token from `tokenEnv`. The
@@ -187,8 +187,10 @@ The operator settled these on 2026-12-08, before the plan was written.
   answers; how a bot edits its own message; the rate-limit answer; and whether a bot reads other members' message
   text only with a setting enabled, and which fields tell a message withheld for want of it from one that simply
   has no text. Where a setting is needed, the adapter reports it as a failure naming the setting only for a roster
-  message with no text and no attachment, sticker or embed; one that carries any of those but no text is returned
-  with empty `text`, so it never stops a fetch. `adopting.md` says how to enable the setting.
+  message that the fields so confirmed show was withheld for want of it, or, where no field shows that, only when
+  the application's own settings show it disabled. Any other roster message with no text, among them one carrying
+  only an attachment, a sticker, an embed, a poll or a forwarded message, is returned with empty `text`, so it never
+  stops a fetch. `adopting.md` says how to enable the setting.
   A fact that differs from this plan's reading changes the adapter, not the contract; one the contract can't absorb
   stops the story and comes back to the plan.
 - **`skills/run-delivery/adapters/messaging_slack.py`, the second adapter.** A bot token from `tokenEnv`. The
@@ -321,8 +323,8 @@ test reaches a provider.
   target, read from the recorded outgoing request, or for the fake from its recorded arguments. For each adapter:
   `post --reply-to P` with marker M, then `markers --reply-to P`, returns M with the same `messageRef`; `post` with a
   body of exactly its `describe` `postLimit` sends a request whose message text, marker included, is within the
-  provider's limit; and a reply recorded in one root's thread while another root's thread is read is returned by the
-  next `fetch` given the printed cursor.
+  provider's limit; a reply recorded in one root's thread while another root's thread is read is returned by the
+  next `fetch` given the printed cursor; and a `fetch` whose `--roots` names a post with no replies yet exits 0.
 - **Contract, Discord.** The Discord adapter against its recorded exchange, each request read from the recorded
   outgoing requests: `post --reply-to` a root with no thread starts the thread and posts in it; `post --reply-to` a
   root whose thread exists sends no start-thread request, once for a thread the adapter's own earlier reply started
@@ -332,9 +334,11 @@ test reaches a provider.
   naming another member's message, and one at or before `--after` are left out, and a system message pointing at a
   root is never returned. Replies interleaved in time across two roots' threads and one channel reply come back as
   one oldest-first list with a cursor past them all. A roster message as the provider returns it with the setting
-  off exits non-zero with `{"error", "httpStatus"}`, its `error` naming the setting; a roster reply carrying only
-  an attachment, with the setting on, is returned with empty `text`, and the next reply in the same fetch is
-  returned too.
+  off exits non-zero with `{"error", "httpStatus"}`, its `error` naming the setting; with the setting on, a roster
+  reply carrying only an attachment, one carrying only a sticker, one carrying only an embed, a poll, and a
+  forwarded message with empty text are each returned with empty `text`, one subtest each, and the next reply in the
+  same fetch is returned too. A shape MSG-4 finds cannot occur on a member's message is dropped from the sentence
+  that names it, not left without a row.
 - **Core boundary.** A core skill planted with "Post the question to Discord." and its digest refreshed fails with
   `core.leakage`; the same for `slack`; `slackened` and `START_SLACK_SECONDS` scan clean. Absence pins in every
   core output on the provider shapes `channel_id`, `thread_ts`, `guild` and `webhook`, none of which a core output
@@ -435,8 +439,8 @@ Session-only replies and Not listening scenarios, less each row's `listener` cla
 
 Lane 2, tier 3, after MSG-4. Test-first. Files: `skills/run-delivery/adapters/messaging_slack.py`, `catalog.json`,
 `profiles/run-delivery.json`, `profiles/linear.json`, `profiles/jira.json`, `tests/fixtures/messaging/` and
-`tests/test_messaging_adapters.py`. Scope: the Slack adapter and its recorded exchange against both Contract
-scenarios, the class unchanged, and the Profiles scenario for its file.
+`tests/test_messaging_adapters.py`. Scope: the Slack adapter and its recorded exchange against the Contract, shape
+and Contract, values scenarios, the class unchanged, and the Profiles scenario for its file.
 
 ### MSG-7. Carry the channel across a `delivery` handover
 
