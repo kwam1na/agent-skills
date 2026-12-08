@@ -9295,14 +9295,21 @@ def setup_head(c, key: str, plan: str) -> str:
                ".agents/orchestration.json", CONFIG, *(old for old, new in LEGACY_NAMES if new == CONFIG),
                ".agents/delivery-views.json", "harness.config.ts"}
     changed, colliding, elsewhere = [], [], []
-    # Not stripped: the first line's leading space is its status column.
-    for line in run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=c.root).stdout.splitlines():
-        if not line.startswith("?? "):
-            changed.append(line)
-        elif line[3:] in guarded:
-            colliding.append(line)
+    # NUL-separated, so git quotes no path: each entry is its two status letters, a space and the exact path. A rename
+    # or a copy carries its source as the next field, which belongs to that entry and is never one of its own.
+    fields = iter(run(["git", "status", "--porcelain", "-z", "--untracked-files=all"], cwd=c.root).stdout.split("\0"))
+    for entry in fields:
+        if not entry:
+            continue
+        status, path = entry[:2], entry[3:]
+        if "R" in status or "C" in status:
+            next(fields, None)
+        if status != "??":
+            changed.append(entry)
+        elif path in guarded:
+            colliding.append(entry)
         else:
-            elsewhere.append(line[3:])
+            elsewhere.append(path)
     refused = []
     if changed:
         refused.append("the checkout has uncommitted changes; commit or remove them first:\n" + "\n".join(changed)[:800])
