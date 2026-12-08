@@ -55,8 +55,8 @@ What the reading found that the items don't say:
 | 3 | [V26-4113](base-moves.md): Move a base without losing reviewed work | `lead-sync` moves a base whose stories were squash-merged, and a prepared move can be abandoned. A lane brings a reviewed story onto a new base without reworking the merge, a region is granted at the lane's fork point, and the lead moves a running delivery onto its own integration base. Items: V26-3839 with V26-3526 and V26-3529, V26-3949, V26-3951, V26-3629. | 1 |
 | 4 | [V26-4114](review-rounds.md): Run every review round through commands | The integration review's rounds are prepared and reduced by commands, a lens's final message is saved to its result path by a command, and the brief and `reduce` say how to carry a deferred or closed finding. The lead grants a story's solution note at assignment and one round past the bound. Items: V26-3609 with V26-3511, V26-3677, V26-3430, V26-3981, V26-3984, V26-3813. | none |
 | 5 | [V26-4115](check-selection.md): Select the checks a change needs, and hand off what ran | The reader map covers the journal-shape test, the lead's and the lane's proposals name the checks that read a change, and lens checkouts are prepared for them. `--checks` is explained where it is refused, kept on a requeue, and a lane hands off a gate the lead accepted as blocked. Items: V26-3674, V26-3983, V26-4063, V26-3671, V26-3950, V26-3980, V26-3435, V26-3592. | none |
-| 6 | [V26-4116](check-failures.md): Say what a failed check found, and whose failure it is | A failed check records what it found in a shape any repository's runner can fill, and `lead-suite` names its failing check. The lead routes a candidate past a check the base itself fails, and a base re-run with no tests to run stops the candidate, not the base. Items: V26-3556, V26-3982, V26-3842, V26-3948. | 5 |
-| 7 | [V26-4117](lane-checks.md): Give lanes the checks they improvise today | A lane formats through the delivery, not a git hook. It proves its specs kill named mutants with a command. The guide says how a subagent lane runs an in-app check that needs a sign-in. Items: V26-3652, V26-4062, V26-4064. | 5 |
+| 6 | [V26-4116](check-failures.md): Say what a failed check found, and whose failure it is | A failed check records what it found in a shape any repository's runner can fill, and `lead-suite` names its failing check. The lead routes a candidate past a check the base itself fails, and a base re-run of a check the base doesn't have stops the candidate, not the base. Items: V26-3556, V26-3982, V26-3842, V26-3948. | 5 |
+| 7 | [V26-4117](lane-checks.md): Give lanes the checks they improvise today | A lane formats through the delivery, not a git hook. It proves its specs kill named mutants with a command. The guide says how a lane runs an in-app check that needs a sign-in. Items: V26-3652, V26-4062, V26-4064. | 5 |
 | 8 | [V26-4118](close-and-wait.md): Close a delivery cleanly, and keep the lead's wait heard | The close never waits on tracker posts and leaves no checkout, branch or duplicate follow-up behind, and a blocker on a subject that isn't a ticket is posted to the epic. The lead's wait keeps listening across wakes, and a wake nobody reads holds the lead's stop. Items: V26-3806, V26-3762, V26-3437, V26-3615, V26-3646. | none |
 
 Each epic is filed in the tracker, with its items as sub-issues. None has its plan file yet, so each row is a Proposed
@@ -76,7 +76,7 @@ out of the same functions:
 | 4 | `review_prepare`, `review_reduce`, `lead_integrate`, `lead_assign` |
 | 5 | `check_ids`, the selection proposal, `requeue`, `handoff`, `.agents/orchestration.json` |
 | 6 | `lead_suite`, `merge_queue.py`'s base re-run, `journal-kinds.json`, the delivery views |
-| 7 | a new `format` command and binding key, a new mutant command, `skills/orchestrate-work/SKILL.md` |
+| 7 | a new `format` command and its declaration in `.agents/run-delivery.json`, a new mutant command, `skills/orchestrate-work/SKILL.md` |
 | 8 | `lead_close`, `lead_cleanup`, `followups_step`, `tracker_publisher.py`, `lead_wait`, `lead_may_stop` |
 
 The dependencies are the ones the code forces:
@@ -151,10 +151,17 @@ An epic cut while another is unmerged names its base in a `Cut from` column, add
 
 ## Releases
 
-At least three epics change a record's shape: epic 3 (`landedSha` on a merged item), epic 6 (the failure shape and a new journal
-kind) and epic 8 (unposted entries in the archive). Each goes out as a release candidate first, is applied here, and is
-promoted on the same commit. Each epic's plan says whether it changes a record's shape. One release per wave carries the wave's epics; a wave with a shape change is a candidate
-first.
+Each epic's plan says whether it changes a record's shape. As written, five do:
+
+- epic 2: the tracker snapshot gains a story's sections and the epic's outcome
+- epic 3: `landedSha` on a merged item, a journal kind for a delivery moved to another base, and a forge operation
+- epic 4: a journal kind for a round granted past the bound
+- epic 6: the failure shape, a journal kind for an excused check, and a state field for known failures
+- epic 8: two facts on a recorded decision, for a finding carried into a merged story
+
+Epics 1, 5 and 7 change none. One release per wave carries the wave's epics. Wave 1 is an ordinary release. Waves 2, 3
+and 4 each hold a shape change, so each goes out as a release candidate first, is applied here, and is promoted on the
+same commit.
 
 ## Sensors
 
@@ -165,6 +172,13 @@ Each epic's plan names its own. For every epic:
   tests/suite-budget.json` on the integration candidate
 - the suite stays inside `tests/suite-budget.json`: an epic that adds tests makes its own or others cheaper in the same
   change
+
+## Corrections since approval
+
+Writing the epic plans on 2026-12-08 corrected three things in this plan, none of them a ruling: which epics change a
+record's shape (Releases), epic 6's wording for a check the base doesn't have, and epic 7's row, which no longer says
+"subagent lane" because the repository's standing ruling is that a lane is never a subagent. Epic 7's plan raises that
+conflict for V26-4064.
 
 ## Approval handoffs
 
