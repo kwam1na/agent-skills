@@ -263,6 +263,27 @@ class FakeAdapterTests(unittest.TestCase):
         member = self.channel.post("member-1", "a member's message")
         code, answer = self.channel.run("amend", "--message", member, "--body-file", str(self.body))
         self.assertEqual((code, answer["httpStatus"]), (1, 403))
+        own = self.post("own")[1]["messageRef"]
+        elsewhere = self.channel.post("member-1", "in another conversation", conversation="elsewhere")
+        self.assertEqual(self.post("across", "--reply-to", elsewhere)[1]["httpStatus"], 404)
+        self.assertEqual(self.channel.run("markers", "--conversation", self.channel.conversation,
+                                          "--reply-to", "m42")[1]["httpStatus"], 404)
+        long = self.folder / "long.txt"
+        long.write_text("x" * 101, encoding="utf-8")
+        code, answer = self.channel.run("amend", "--message", own, "--body-file", str(long))
+        self.assertEqual((code, answer["httpStatus"]), (1, 400))
+        self.assertEqual(self.channel.message(own)["text"], "hello")
+        code, answer = self.channel.run("fetch", "--conversation", self.channel.conversation, "--roots", own,
+                                        "--after", "x")
+        self.assertEqual((code, answer["httpStatus"]), (1, 400))
+
+    def test_an_amend_replaces_only_the_named_posts_text(self) -> None:
+        first, second = self.post("first")[1]["messageRef"], self.post("second")[1]["messageRef"]
+        amended = self.folder / "amended.txt"
+        amended.write_text("answered", encoding="utf-8")
+        self.assertEqual(self.channel.run("amend", "--message", first, "--body-file", str(amended)), (0, {}))
+        self.assertEqual(self.channel.message(first)["text"], "answered")
+        self.assertEqual(self.channel.message(second)["text"], "hello")
 
     def test_an_outbound_only_setup_says_so_and_cannot_fetch(self) -> None:
         self.channel.configure(fetch=False, post_limit=500)
