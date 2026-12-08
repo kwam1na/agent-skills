@@ -129,9 +129,9 @@ The operator settled these on 2026-12-08, before the plan was written.
   item, never a post.
 - **Not listening.** The lease `lead-wait` keeps is dropped on every wake, the wake a message causes included, so a
   missing lease alone says nothing. The lead has not been listening when no lease is live as a fetch begins, sampled
-  before anything from that fetch is journalled, and none has been live for `quietSeconds`. The loop keeps when it
-  last saw a lease live as a line in its ledger, and counts `quietSeconds` from the later of that line and its own
-  start. So a loop on its first start, one restarted after a long stop, and one started by a `delivery` handover
+  before anything from that fetch is journalled, and none has been live for `quietSeconds`. The loop counts
+  `quietSeconds` from the last lease it saw live itself, or from its own start while it has seen none, and keeps
+  neither across a restart. So a loop on its first start, one restarted after a long stop, and one started by a `delivery` handover
   each wait a full `quietSeconds` before calling the lead not listening.
 - **Inbound.** The loop fetches the replies to its own posts since its cursor. For each, in order: a sender outside
   the roster is counted in the ledger and dropped; a `messageRef` the ledger already holds is skipped; one the
@@ -149,7 +149,7 @@ The operator settled these on 2026-12-08, before the plan was written.
   that reply journals it on its next pass.
 - **The ledger**, `messaging.jsonl` beside the record, under its own lock: one line per outbound fact or item edge
   with its `messageRef` and outcome (`post`, `amend`, `skip`, `failed`), one per inbound `messageRef` with the journal
-  id it became or `dropped`, the cursor, and when a lease was last seen live. Transient and permanent failures are classed as the tracker publisher
+  id it became or `dropped`, and the cursor. Transient and permanent failures are classed as the tracker publisher
   classes them. An uncertain post is settled by the adapter's `markers`: one it lists is recorded and not posted
   again, and one it doesn't list is posted on the next pass with the same marker.
 
@@ -269,21 +269,23 @@ test reaches a provider.
   question of another reason gets none. A further pass journals no second one. A loop stopped after journalling a
   reply to a `sessionOnly` question and before its `auto: session-only` reply journals exactly that one reply on its
   next pass and none on the pass after.
-- **Not listening.** With no lease for longer than `quietSeconds`, several messages in the stretch get one
-  `auto: not-listening` reply, whose body names `lead-wait` and holds no absolute path, and a new message after the
+- **Not listening.** With no lease for longer than `quietSeconds`, two roster messages fetched on
+  separate passes of one stretch get one `auto: not-listening` reply between them, naming the first in its
+  `inReplyTo`, whose body names `lead-wait` and holds no absolute path, and a new message after the
   lead has listened and gone quiet again gets another, naming the new message in its `inReplyTo`. After a stretch in
   which two messages arrived and one such reply was journalled, the lead listens, then goes quiet for `quietSeconds`
   with no new message, and further passes journal and post no automatic reply. A roster message journalled while a
   lease was live, or less than `quietSeconds` after one, gets none on any later pass, though the lead then holds no
   lease for longer than `quietSeconds`. A message that wakes a running `lead-wait` gets none, though the lease is
-  gone by the next pass. A roster message fetched when no lease is live, but one was live less than `quietSeconds`
-  ago, is journalled and gets none; the same message fetched once `quietSeconds` have passed without a lease gets
+  gone by the next pass. On a loop started more than `quietSeconds` before, a roster message fetched when no lease is
+  live, but one was live less than `quietSeconds` ago, is journalled and gets none; the same message fetched once `quietSeconds` have passed without a lease gets
   one. With a live lease, a roster message is journalled, wakes the wait, and gets none. A
-  `listener` item is posted only after `quietSeconds` without a lease, and not on a wake shorter than that. On a
+  `listener` item is posted only after `quietSeconds` without a lease, and, on a loop started more than
+  `quietSeconds` before, not on a wake shorter than that. On a
   loop's first start, with no lease ever seen, a roster message fetched less than `quietSeconds` after the start is
   journalled and gets no `auto: not-listening` reply, and no `listener` item is posted; once `quietSeconds` have
   passed since the start with no lease, the next message gets one and the `listener` item is posted. A loop
-  restarted with a ledger line older than `quietSeconds`, and no lease, does the same, counting from its restart.
+  restarted with no lease does the same, counting from its restart, however long before the last lease was.
   These rows drive the loop's clock from the test.
 - **Contract, shape.** The fake, the Slack adapter and the Discord adapter each pass one shared conformance class:
   every operation's output keys by set equality, and the failure shape.
@@ -305,7 +307,7 @@ test reaches a provider.
   question already posted by the old holder, the new holder's loop does not post that question again; posts a
   question asked after the handover, once; journals a reply fetched after the handover, once, and skips one the old
   holder journalled; and amends the old holder's question post when it is answered. A message fetched by the new holder's loop less
-  than `quietSeconds` after it starts gets no `auto: not-listening` reply, whatever the ledger it was handed says. A handover waits for a post in
+  than `quietSeconds` after it starts gets no `auto: not-listening` reply. A handover waits for a post in
   flight. A `seat:`-scoped operator item is posted when its seat holds `delivery` and not otherwise, and its body is
   the item's `saidAll` text.
 - **Doctor and setup.** Absent block: an `ok` row, exit 0. Each malformed field, one subtest, exits 1 naming it, and
