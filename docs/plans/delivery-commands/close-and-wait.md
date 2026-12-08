@@ -776,12 +776,14 @@ are in-process, over git fixtures. Lane 2's cases use the fakes and the injected
 - **`lead_may_stop` is also changed by items outside the program.** V26-3635 and V26-4032 are about the stop hook,
   and V26-3952 about what wakes the lead. This plan changes only what counts as a listener and adds the unread hold.
   Whichever lands second re-reads the hook.
-- **Epic 6 changes "Needs you" and what the wait hears.** V26-3948 changes items for a broken base and may add a
-  kind the wait wakes on. Epic 6 runs a wave earlier. This epic is cut from a base that holds it, and each lane
-  re-reads `needs_you` and the wake kinds at that base.
-- **Epic 4 may make the integration review's branch.** If `lead-integrate review-prepare` creates that branch or its
-  checkout, it should write the ledger line itself, and `lead-made` is then only for the plan's branch. Epic 4's plan
-  was not written when this one was. V26-3762's lane reads epic 4's merged code first.
+- **Epic 6 changes what the wait hears.** Its draft plan (`check-failures.md`) makes a standing base break a
+  condition the state tool's `wait` wakes on once, carried in `restart`, and edits `tests/test_lead_wait.py`. Epic 6
+  runs a wave earlier, so this epic is cut from a base that holds it. `--follow` restarts each inner wait with the
+  result's own `restart`, so it carries whatever that wait adds. Lane 2 re-reads `needs_you` and the wait at its base.
+- **Epic 4 does not make the integration review's branch.** Its draft plan (`review-rounds.md`) makes the review's
+  lens checkouts in the lead's checkout and removes them itself. The review's branch and checkout stay hand-made, so
+  `lead-made` is how they reach the ledger. If epic 4 as merged makes either, that command writes the ledger line
+  instead. V26-3762's lane reads epic 4's merged code first.
 - **Epic 2 changes `lead-push`.** V26-3762 adds a ledger line there. Epic 2 lands two waves earlier.
 - **Removing branches is destructive.** The rules above remove nothing that is not in the ledger, not merged, or not
   clean, and the remote needs the existing setting. The ledger is local, so a second machine's branches are that
