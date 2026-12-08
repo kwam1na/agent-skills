@@ -103,7 +103,8 @@ The operator settled these on 2026-12-08, before the plan was written.
 - **Configuration**, `messaging` in the delivery-flow file beside `tracker`: `adapter` (`slack`, `discord` or an
   `argv`), `conversation` (the destination, opaque to the tool), `tokenEnv`, `pollSeconds`, `quietSeconds` (default
   300, at least 60), `roster` (each a `sender` identity and a shown `label`), `sessionOnly` (reasons, default none),
-  `link` (`none`, the default, or `hosted`) and `keepCharacters`. `doctor`, `lead-setup` and `lead-init` refuse a
+  `link` (`none`, the default, or `hosted`) and `keepCharacters`. `tokenEnv` is required for `slack` and `discord` and
+  optional for an `argv` adapter. `doctor`, `lead-setup` and `lead-init` refuse a
   malformed block naming the field, and an empty roster where the adapter's `describe` says it can fetch; an empty
   roster with an adapter that cannot fetch is accepted. A missing token variable is refused on an unshared record and
   on the seat holding `delivery`, and is a warning row on any other seat, which runs no loop. None of them writes the
@@ -113,7 +114,9 @@ The operator settled these on 2026-12-08, before the plan was written.
     a record that began before the block was written, or whose first post failed, gets one;
   - a `question.asked` is a post of its own, never a reply, so its replies are its own; its `question.answered` is a
     reply to it reading "Recorded:" with the answer, and the question's post is amended to say it is answered;
-  - a `message.sent` is a reply to the post of what its `inReplyTo` names;
+  - a `message.sent` whose `inReplyTo` names a `question.asked` is a reply to that question's post, and one whose
+    `inReplyTo` names a `message.received` is a reply to the loop's own post that message replied to, which the
+    ledger's inbound line keeps as its `replyTo`; `--reply-to` never names a sender's message;
   - a "Needs you" item that is `who: operator` and not of kind `question`, whose `question.asked` post stands for
     it, is a reply to the home post when it first appears and is amended when it clears; the loop keeps the item's
     identity and state in its ledger, since "Needs you" itself is derived and never stored;
@@ -135,7 +138,9 @@ The operator settled these on 2026-12-08, before the plan was written.
   one automatic `message.sent` for the message: `auto: secret`, asking the sender to revoke it; else `auto:
   session-only` for a reply to a question whose reason is in `sessionOnly`, saying the answer is given in the lead's
   session; else `auto: not-listening`, once per stretch in which the lead has not been listening, saying so and
-  naming `lead-wait` and the delivery, with no path on the lead's machine.
+  naming `lead-wait` and the delivery, with no path on the lead's machine. Which reply a message is due is read
+  from the journal on each pass, so a loop stopped between journalling a message and journalling its `auto: secret`
+  or `auto: session-only` reply journals it on its next pass.
 - **The ledger**, `messaging.jsonl` beside the record, under its own lock: one line per outbound fact or item edge
   with its `messageRef` and outcome (`post`, `amend`, `skip`, `failed`), one per inbound `messageRef` with the journal
   id it became or `dropped`, and the cursor. Transient and permanent failures are classed as the tracker publisher
@@ -189,7 +194,8 @@ The operator settled these on 2026-12-08, before the plan was written.
 - A delivery with no `messaging` block starts no loop and writes no ledger, and the existing run-delivery scenarios
   pass unchanged.
 - One real question is asked and answered through a Slack channel in this repository's own delivery, under a
-  candidate release, before the final is tagged.
+  candidate release, before the final is tagged, with one `lead-reply` to the operator's message seen in the
+  question's thread.
 
 ## Test scenarios
 
@@ -217,19 +223,22 @@ test reaches a provider.
   `lead-reply`, an answer or a decision names it, and stays listed after an automatic reply names it.
 - **Wake.** A running `lead-wait` returns on `message.received`, and on a shared record on a peer's.
 - **Outbound, once each.** Across two loop runs, each of `question.asked`, `question.answered`, `message.sent` and
-  `delivery.closed` posts once. An open question makes exactly one post, though it is also a `who: operator` item.
+  `delivery.closed` posts once, and the fake's count of posts equals the count of those facts plus the home post,
+  though the record also holds a `message.received` and a `decision.recorded`. An open question makes exactly one post, though it is also a `who: operator` item.
   An operator item of another kind posts on appearing and amends on clearing, and one that flickers within a pass
   posts nothing. A loop started on a record that already has journal entries and no home post posts the home post
   once, before anything else.
 - **Outbound, where it lands.** From the fake's recorded arguments: no `--reply-to` for the home post or a
   `question.asked`; the question's `messageRef` for its `question.answered`, whose question post is also amended;
-  the target's post for a `message.sent`; the home post's for an operator item and for `delivery.closed`, which also
+  the question's post for a `message.sent` answering a `question.asked`; for a `message.sent` answering a
+  `message.received`, the loop's own post that message replied to, never the sender's `messageRef`; the home post's for an operator item and for `delivery.closed`, which also
   amends the home post.
 - **Outbound, uncertain posts.** An uncertain post that `markers` lists is recorded and not posted again; one that
   `markers` does not list is posted on the next pass, exactly once, with the same marker.
 - **Outbound, what a post may hold.** With `link: hosted` the home post's body holds the hosted link and no other
   post does; with `link: none` the same run's home post lacks it. A post holding a configured secret is `failed`,
-  listed in "Needs you" and never sent. A body over the adapter's `postLimit` is cut to it and ends with the pointer.
+  listed in "Needs you" and never sent. A body of exactly the adapter's `postLimit` is sent whole; one over it is cut to it and ends with the
+  pointer.
 - **Inbound, binding.** With two questions open, a roster reply to the first question's post carries the first
   question's id, not the second's. A roster reply to the home post, and one to an operator item's post, are
   journalled with no `question` and no `choice`, even when the text equals an option id. An exact option id sets
@@ -238,14 +247,18 @@ test reaches a provider.
   journalled once, and so is one whose `message.received` was journalled but whose ledger line was never written.
   Text of exactly `keepCharacters` is kept whole with `truncated` false; one character more is cut and marked. A
   secret is withheld and gets one `auto: secret` reply; a secret lying across the `keepCharacters` cut is withheld
-  and answered the same way.
+  and answered the same way. A secret-bearing reply to a `sessionOnly` question, while the lead has not been
+  listening, gets exactly one reply, `auto: secret`. A loop stopped after journalling a secret-bearing message and
+  before its reply journals that one reply on its next pass.
 - **Session-only replies.** A roster reply to a question whose reason is in `sessionOnly` is journalled as
   `message.received` and gets exactly one `auto: session-only` reply naming the lead's session; the same reply to a
   question of another reason gets none.
 - **Not listening.** With no lease for longer than `quietSeconds`, several messages in the stretch get one
   `auto: not-listening` reply, whose body names `lead-wait` and holds no absolute path, and another follows after the
   lead has listened and gone quiet again. A message that wakes a running `lead-wait` gets none, though the lease is
-  gone by the next pass. With a live lease, a roster message is journalled, wakes the wait, and gets none. A
+  gone by the next pass. A roster message fetched when no lease is live, but one was live less than `quietSeconds`
+  ago, is journalled and gets none; the same message fetched once `quietSeconds` have passed without a lease gets
+  one. With a live lease, a roster message is journalled, wakes the wait, and gets none. A
   `listener` item is posted only after `quietSeconds` without a lease, and not on a wake shorter than that.
 - **Contract, shape.** The fake, the Slack adapter and the Discord adapter each pass one shared conformance class:
   every operation's output keys by set equality, and the failure shape.
@@ -254,7 +267,7 @@ test reaches a provider.
   `post` returned for its root, and its `senderRef` the recorded sender's identity; `fetch` leaves out a reply under
   a root `--roots` doesn't name, anything at or before `--after`, and the adapter's own posts, and returns the rest
   oldest first; and the request `post --reply-to` sends names the parent, and the one `amend` sends names its
-  target, read from the recorded outgoing request.
+  target, read from the recorded outgoing request, or for the fake from its recorded arguments.
 - **Core boundary.** A core skill planted with "Post the question to Slack." and its digest refreshed fails with
   `core.leakage`; the same for `discord`; `slackened` and `START_SLACK_SECONDS` scan clean. Absence pins in every
   core output on the provider shapes `channel_id`, `thread_ts`, `guild` and `webhook`, none of which a core output
@@ -274,7 +287,9 @@ test reaches a provider.
   refused with an adapter that fetches and accepted with one that doesn't. A missing token variable is refused on the
   seat holding `delivery` and is a warning on another.
 - **Profiles.** The `run-delivery`, `linear` and `jira` archives ship the loop and both adapters; `core` and
-  `bootstrap` do not.
+  `bootstrap` do not. MSG-3 owns the loop's half, MSG-4 and MSG-6 each adapter's.
+- **No channel.** A delivery with no `messaging` block runs a supervisor pass that starts no loop and writes no
+  ledger, while `lead-ask` and `lead-answer --session` work as above.
 
 ## Delivery
 
@@ -329,7 +344,8 @@ Lane 1, tier 2, after MSG-1 and MSG-2. Test-first. Files: `skills/run-delivery/s
 `skills/run-delivery/scripts/run_delivery.py`, `catalog.json`, `profiles/run-delivery.json`, `profiles/linear.json`,
 `profiles/jira.json` and `tests/test_run_delivery_messaging.py`. Scope: the configuration and its refusals, the
 supervisor child, Outbound with the home post, Not listening as it governs the `listener` item, the ledger, and the
-four Outbound scenarios, the `listener` row of Not listening, and Doctor and setup.
+four Outbound scenarios, the `listener` row of Not listening, Doctor and setup, No channel, and the loop's half of
+Profiles.
 
 ### MSG-4. Ship the Slack adapter
 
@@ -356,7 +372,8 @@ scenarios, the class unchanged, and the Profiles scenario for its file.
 
 Lane 1, tier 4, after MSG-5. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
 `skills/run-delivery/scripts/messaging.py`, `skills/orchestrate-work/scripts/collab.py` and
-`tests/test_collab_messaging.py`. Scope: Shared records and the Shared record scenarios.
+`tests/test_collab_messaging.py`. Scope: Shared records and the Shared record scenarios. It adds no catalog or
+profile sentence: MSG-3's already says the channel travels with `delivery`.
 
 ### MSG-8. Document adopting a messaging channel
 
@@ -374,6 +391,11 @@ paragraph in the collaboration document.
   complete; a reply the provider never returns is never heard, and the open question stays in "Needs you".
 - **Slack threads are flat.** A reply can be bound only to a thread's first post, which is why every question is a
   post of its own and not a reply to the home post.
+- **On a shared record the loop sees one lead's lease.** It samples the `delivery` holder's own, so a reply to a
+  question another seat's lead asked can be told the lead isn't listening while that lead is. The reply is
+  journalled and wakes that lead all the same.
+- **A wait shorter than a poll is never sampled.** A lead working through a backlog with waits that return at once
+  can be called not listening after `quietSeconds`; raising `quietSeconds` is the control.
 - **Discord is proven on recordings only.** The finish line's real question runs through Slack; the Discord adapter
   meets its provider first in an adopter.
 - **`run_delivery.py` is one file.** Lane 1 holds it throughout, so no story in lane 2 touches it.
