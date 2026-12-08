@@ -540,6 +540,7 @@
         "tracker-operations"
       ],
       "degradedBehavior": [
+        "The lead records each question to the operator as question.asked, with its reason and recommendation, before it waits on it, and the answer as question.answered wherever it was given; message.received joins the kinds that wake the lead's wait, and question.asked, question.answered, message.sent and delivery.closed are the only kinds whose messaging property posts.",
         "On a shared record \"Needs you\" names a held peer partition, a peer on another release and this checkout's seat split on the machine that reads them, a seat asking to join for the delivery holder, and a scope asked for for its holder.",
         "On a shared record, \"you\" in \"Needs you\" is the seat that holds the call: each item names its owning scope and seat, and no seat reads \"you\" for another seat's call.",
         "target.settled joins the kinds that wake the lead's wait, and the integration recipe waits for the target to settle before a review round or a full-suite run.",
@@ -692,6 +693,7 @@
         "bounded-terminal-notification"
       ],
       "degradedBehavior": [
+        "lead-ask, lead-answer --session and lead-reply journal a question, its answer in the session and a reply; \"Needs you\" lists an open question as the operator's, holding the close unless asked --not-holding, and a recorded message no reply, answer or decision names as the lead's, holding nothing, both the delivery's on a shared record; with no messaging channel, questions and answers are still recorded and shown.",
         "On a shared record the supervisor raises peerHeld, generationDiffers and seatSplit for the seat whose pass saw them, seatRequest for the delivery holder and scopeRequest for the requested scope's holder, none holding the close.",
         "On a shared record a seat with no lead-wait running says in \"Needs you\" that its lead can't hear only the lanes it holds and the queue's pieces on them; another seat's lanes are that seat's lead's to hear.",
         "On a shared record only the seat holding delivery, once it has taken it, lists a tracker lag in \"Needs you\"; another seat, which writes no tracker ledger, lists none.",

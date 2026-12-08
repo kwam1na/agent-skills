@@ -1,5 +1,6 @@
 {
   "description": [
+    "The lead records each question to the operator as question.asked, with its reason and recommendation, before it waits on it, and the answer as question.answered wherever it was given; message.received joins the kinds that wake the lead's wait, and question.asked, question.answered, message.sent and delivery.closed are the only kinds whose messaging property posts.",
     "On a shared record \"Needs you\" names a held peer partition, a peer on another release and this checkout's seat split on the machine that reads them, a seat asking to join for the delivery holder, and a scope asked for for its holder.",
     "On a shared record, \"you\" in \"Needs you\" is the seat that holds the call: each item names its owning scope and seat, and no seat reads \"you\" for another seat's call.",
     "target.settled joins the kinds that wake the lead's wait, and the integration recipe waits for the target to settle before a review round or a full-suite run.",

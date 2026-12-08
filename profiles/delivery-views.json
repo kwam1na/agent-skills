@@ -1,5 +1,6 @@
 {
   "description": [
+    "The lead records each question to the operator as question.asked, with its reason and recommendation, before it waits on it, and the answer as question.answered wherever it was given; message.received joins the kinds that wake the lead's wait, and question.asked, question.answered, message.sent and delivery.closed are the only kinds whose messaging property posts.",
     "Ready-made delivery views and snapshot commands layered on the complete core profile: a live line map, a delivery history page and tracker and forge snapshots, configured rather than coded.",
     "Merge recovery preserves source occurrence time separately from observation, with unknown timing left unknown.",
     "Views show stage-specific recorded times and compact cross-repository pull request identities.",
