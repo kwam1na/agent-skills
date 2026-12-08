@@ -92,7 +92,8 @@ round granted past the bound) but in different functions.
 
 ## Decisions recorded here
 
-These are proposed, and the operator's to rule on. Each epic's own plan is written against the ruling.
+The operator ruled on these on 2026-12-08, and on the eight epics and their order. Each epic's own plan is written
+against them.
 
 1. **A headline that is only the key is refused, not warned about.** V26-3804 is the later item and says "never falling
    back". V26-3642's warning is kept for a missing outcome only, and its `outcome` drafting and `config.md` text are
@@ -163,7 +164,7 @@ Each epic's plan names its own. For every epic:
 
 ## Approval handoffs
 
-1. The operator rules on the decisions above and on the eight epics and their order.
+1. The operator ruled on the decisions above and on the eight epics and their order on 2026-12-08.
 2. This plan is reviewed until its lenses align, then approved.
 3. Each epic is filed in the tracker with its stories moved under it, and its plan is written, reviewed and approved
    in this folder before its delivery is set up.
