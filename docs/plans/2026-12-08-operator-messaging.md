@@ -269,9 +269,9 @@ test reaches a provider.
   question of another reason gets none. A further pass journals no second one. A loop stopped after journalling a
   reply to a `sessionOnly` question and before its `auto: session-only` reply journals exactly that one reply on its
   next pass and none on the pass after.
-- **Not listening.** With no lease for longer than `quietSeconds`, two roster messages fetched on
-  separate passes of one stretch get one `auto: not-listening` reply between them, naming the first in its
-  `inReplyTo`, whose body names `lead-wait` and holds no absolute path, and a new message after the
+- **Not listening.** With no lease for longer than `quietSeconds`, two roster messages returned by one
+  `fetch` and a third fetched on a later pass of the same stretch get one `auto: not-listening` reply between them,
+  naming the oldest in its `inReplyTo`, whose body names `lead-wait` and holds no absolute path, and a new message after the
   lead has listened and gone quiet again gets another, naming the new message in its `inReplyTo`. After a stretch in
   which two messages arrived and one such reply was journalled, the lead listens, then goes quiet for `quietSeconds`
   with no new message, and further passes journal and post no automatic reply. A roster message journalled while a
@@ -388,7 +388,7 @@ scenarios, and the Profiles scenario for its file.
 Lane 1, tier 2, after MSG-3. Test-first. Files: `skills/run-delivery/scripts/messaging.py`,
 `skills/run-delivery/scripts/run_delivery.py` and `tests/test_run_delivery_messaging.py`. Scope: Inbound, the roster,
 the three automatic replies, `lead-answer --message` with `sessionOnly`, and the Answering by message, both Inbound,
-Session-only replies and Not listening scenarios, less the `listener` row.
+Session-only replies and Not listening scenarios, less each row's `listener` clause, which is MSG-3's.
 
 ### MSG-6. Ship the Discord adapter
 
