@@ -164,23 +164,31 @@ The operator settled these on 2026-12-08, before the plan was written.
   - `markers --conversation C [--reply-to REF]` prints `{"markers": [{"marker", "messageRef"}]}`.
   - `fetch --conversation C --roots REF,... [--after CURSOR]` prints `{"messages": [{"messageRef", "senderRef",
     "replyTo", "text", "at"}], "cursor"}`: replies to the named posts only, each `replyTo` the named post it answers,
-    after the cursor, oldest first, never the adapter's own posts.
+    after the cursor, oldest first, never the adapter's own posts. The `cursor` it prints is taken before its first
+    read, so a message posted while `fetch` runs is returned by this fetch or the next; Inbound's per-`messageRef`
+    check drops one returned twice. A named root that has no replies yet is not a failure.
   - A failure exits non-zero and prints `{"error", "httpStatus"}`.
 - **`skills/run-delivery/adapters/messaging_discord.py`, the first adapter.** A bot token from `tokenEnv`. The
-  conversation is a text channel. A post is a channel message, and `post --reply-to` puts the message in a thread
-  started from that post, starting the thread when it has none. `fetch` reads the thread of each named root after
-  the cursor, so `replyTo` is the thread's root post whatever message inside the thread a sender answered; a
-  channel message that uses Discord's reply to name one of the roots is fetched too, with that root as its
-  `replyTo`. `senderRef` is the author's user id. The marker rides in a field of the bot's own message that reads
-  back on fetch, so `markers` reads it from the bot's messages; where no such field keeps it out of sight, it is a
-  short trailing code. `postLimit` is the provider's limit on a message's text.
+  conversation is a text channel. A post is a channel message, and `post --reply-to` puts the message in the thread
+  hanging from that post: it starts the thread only when the post has none, and otherwise posts in the thread that
+  exists, whether its own earlier reply or an operator's started it. `fetch` reads the thread of each named root
+  after the cursor, a root with no thread having no replies, so `replyTo` is the thread's root post whatever message
+  inside the thread a sender answered. A channel message that uses Discord's reply is fetched only when it names a
+  root `--roots` names and comes after the cursor, with that root as its `replyTo`; a channel reply to anything
+  else is never fetched. Discord's system messages are never returned. `senderRef` is the author's user id. The
+  marker rides in a field of the bot's own message that reads back on fetch; where no such field keeps it out of
+  sight, it is a short trailing code. `markers --reply-to P` reads P's thread, and without `--reply-to` the
+  channel. `postLimit` is the provider's limit on a message's text, less the trailing code wherever the code is
+  used.
 - **Discord facts confirmed before they are relied on.** The documentation could not be read when this plan was
   written, so MSG-4 starts by confirming from Discord's documentation, and records beside its recorded exchange with
   the page for each: how a bot starts a thread from a message and reads it after a cursor, and in what order; the
   message text limit; which message field persists the marker and reads back; the field naming the message a reply
   answers; how a bot edits its own message; the rate-limit answer; and whether a bot reads other members' message
-  text only with a setting enabled. Where a setting is needed, the adapter reports a roster message that arrives
-  with no text as a failure naming the setting, never as an empty message, and `adopting.md` says how to enable it.
+  text only with a setting enabled, and which fields tell a message withheld for want of it from one that simply
+  has no text. Where a setting is needed, the adapter reports it as a failure naming the setting only for a roster
+  message with no text and no attachment, sticker or embed; one that carries any of those but no text is returned
+  with empty `text`, so it never stops a fetch. `adopting.md` says how to enable the setting.
   A fact that differs from this plan's reading changes the adapter, not the contract; one the contract can't absorb
   stops the story and comes back to the plan.
 - **`skills/run-delivery/adapters/messaging_slack.py`, the second adapter.** A bot token from `tokenEnv`. The
@@ -310,7 +318,23 @@ test reaches a provider.
   a root `--roots` doesn't name, anything at or before `--after`, and the adapter's own posts, and returns the rest
   oldest first; for the Discord adapter, a reply in a root's thread that answers another message in that thread has
   the root as its `replyTo`, and a channel reply naming a root is fetched with that root as its `replyTo`; and the request `post --reply-to` sends names the parent, and the one `amend` sends names its
-  target, read from the recorded outgoing request, or for the fake from its recorded arguments.
+  target, read from the recorded outgoing request, or for the fake from its recorded arguments. For each adapter:
+  `post --reply-to P` with marker M, then `markers --reply-to P`, returns M with the same `messageRef`; `post` with a
+  body of exactly its `describe` `postLimit` sends a request whose message text, marker included, is within the
+  provider's limit; and a reply recorded in one root's thread while another root's thread is read is returned by the
+  next `fetch` given the printed cursor.
+- **Contract, Discord.** The Discord adapter against its recorded exchange, each request read from the recorded
+  outgoing requests: `post --reply-to` a root with no thread starts the thread and posts in it; `post --reply-to` a
+  root whose thread exists sends no start-thread request, once for a thread the adapter's own earlier reply started
+  and once for one an operator's reply started, and both return a `messageRef`; the marker row above holds where
+  P's thread was started by that very post; `fetch` with `--roots` naming one root that has a thread and one that
+  has none returns the first root's replies and exits 0. A channel reply naming a post `--roots` doesn't name, one
+  naming another member's message, and one at or before `--after` are left out, and a system message pointing at a
+  root is never returned. Replies interleaved in time across two roots' threads and one channel reply come back as
+  one oldest-first list with a cursor past them all. A roster message as the provider returns it with the setting
+  off exits non-zero with `{"error", "httpStatus"}`, its `error` naming the setting; a roster reply carrying only
+  an attachment, with the setting on, is returned with empty `text`, and the next reply in the same fetch is
+  returned too.
 - **Core boundary.** A core skill planted with "Post the question to Discord." and its digest refreshed fails with
   `core.leakage`; the same for `slack`; `slackened` and `START_SLACK_SECONDS` scan clean. Absence pins in every
   core output on the provider shapes `channel_id`, `thread_ts`, `guild` and `webhook`, none of which a core output
@@ -330,7 +354,7 @@ test reaches a provider.
   `lead-setup` and `lead-init` refuse the same block; the block's bytes are unchanged afterwards. An empty roster is
   refused with an adapter that fetches and accepted with one that doesn't. A missing token variable is refused on an
   unshared record and on the seat holding `delivery`, and is a warning on another seat. A `discord` block without
-  `tokenEnv` exits 1 naming it, and an `argv` block without it is `ok`.
+  `tokenEnv` exits 1 naming it, and so does a `slack` block, and an `argv` block without it is `ok`.
 - **Profiles.** The `run-delivery`, `linear` and `jira` archives ship the loop and both adapters; `core` and
   `bootstrap` do not. MSG-3 owns the loop's half, MSG-4 and MSG-6 each adapter's.
 - **No channel.** A delivery with no `messaging` block runs a supervisor pass that starts no loop and writes no
@@ -397,7 +421,8 @@ Profiles.
 Lane 2, tier 3, after MSG-3. Test-first. Files: `skills/run-delivery/adapters/messaging_discord.py`, `catalog.json`,
 `profiles/run-delivery.json`, `profiles/linear.json`, `profiles/jira.json`, `tests/fixtures/messaging/` and
 `tests/test_messaging_adapters.py`. Scope: confirming the Discord facts first, the Discord adapter and its recorded
-exchange against both Contract scenarios, and the Profiles scenario for its file.
+exchange against the Contract, shape, Contract, values and Contract, Discord scenarios, and the Profiles scenario for
+its file.
 
 ### MSG-5. Hear the operator's replies, and wake the lead on them
 
