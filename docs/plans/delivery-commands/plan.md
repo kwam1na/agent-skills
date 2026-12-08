@@ -5,7 +5,8 @@ date: 2026-12-08
 topic: delivery-commands
 reviewSlug: delivery-commands
 execution: code
-status: draft
+status: approved
+approved: 2026-12-08
 ---
 
 # Run a delivery's commands without stopping to work around them - Plan
@@ -49,16 +50,17 @@ What the reading found that the items don't say:
 
 | # | Epic | Scope | Depends on |
 | --- | --- | --- | --- |
-| 1 | Start a delivery from where the work is | `lead-setup --integration` starts from any checkout at the base's tip, from a named ref with open pull requests merged in, or stacked on another epic's unmerged candidate. Its untracked-file check reads quoted paths, and a test proves where it stages the binding. Items: V26-3860, V26-3639, V26-3840, V26-4061, V26-3475. | none |
-| 2 | Refuse an under-described delivery at setup | Setup requires a headline and drafts the outcome, stops on a story without the ticket template's sections, and the plan's aligned review names the tracker's ticketing skill. `lead-push` publishes setup commits before `lead-init` and runs the setup checks when a push touches them. `lead-plan change` amends a decision. Items: V26-3804 with V26-3642, V26-3688, V26-3687, V26-3579, V26-3647, V26-3433. | 1 |
-| 3 | Move a base without losing reviewed work | `lead-sync` moves a base whose stories were squash-merged, and a prepared move can be abandoned. A lane brings a reviewed story onto a new base without reworking the merge, a region is granted at the lane's fork point, and the lead moves a running delivery onto its own integration base. Items: V26-3839 with V26-3526 and V26-3529, V26-3949, V26-3951, V26-3629. | 1 |
-| 4 | Run every review round through commands | The integration review's rounds are prepared and reduced by commands, a lens's final message is saved to its result path by a command, and the brief and `reduce` say how to carry a deferred or closed finding. The lead grants a story's solution note at assignment and one round past the bound. Items: V26-3609 with V26-3511, V26-3677, V26-3430, V26-3981, V26-3984, V26-3813. | none |
-| 5 | Select the checks a change needs, and hand off what ran | The reader map covers the journal-shape test, the lead's and the lane's proposals name the checks that read a change, and lens checkouts are prepared for them. `--checks` is explained where it is refused, kept on a requeue, and a lane hands off a gate the lead accepted as blocked. Items: V26-3674, V26-3983, V26-4063, V26-3671, V26-3950, V26-3980, V26-3435, V26-3592. | none |
-| 6 | Say what a failed check found, and whose failure it is | A failed check records what it found in a shape any repository's runner can fill, and `lead-suite` names its failing check. The lead routes a candidate past a check the base itself fails, and a base re-run with no tests to run stops the candidate, not the base. Items: V26-3556, V26-3982, V26-3842, V26-3948. | 5 |
-| 7 | Give lanes the checks they improvise today | A lane formats through the delivery, not a git hook. It proves its specs kill named mutants with a command. The guide says how a subagent lane runs an in-app check that needs a sign-in. Items: V26-3652, V26-4062, V26-4064. | 5 |
-| 8 | Close a delivery cleanly, and keep the lead's wait heard | The close never waits on tracker posts and leaves no checkout, branch or duplicate follow-up behind, and a blocker on a subject that isn't a ticket is posted to the epic. The lead's wait keeps listening across wakes, and a wake nobody reads holds the lead's stop. Items: V26-3806, V26-3762, V26-3437, V26-3615, V26-3646. | none |
+| 1 | [V26-4111](setup-start.md): Start a delivery from where the work is | `lead-setup --integration` starts from any checkout at the base's tip, from a named ref with open pull requests merged in, or stacked on another epic's unmerged candidate. Its untracked-file check reads quoted paths, and a test proves where it stages the binding. Items: V26-3860, V26-3639, V26-3840, V26-4061, V26-3475. | none |
+| 2 | [V26-4112](setup-content.md): Refuse an under-described delivery at setup | Setup requires a headline and drafts the outcome, stops on a story without the ticket template's sections, and the plan's aligned review names the tracker's ticketing skill. `lead-push` publishes setup commits before `lead-init` and runs the setup checks when a push touches them. `lead-plan change` amends a decision. Items: V26-3804 with V26-3642, V26-3688, V26-3687, V26-3579, V26-3647, V26-3433. | 1 |
+| 3 | [V26-4113](base-moves.md): Move a base without losing reviewed work | `lead-sync` moves a base whose stories were squash-merged, and a prepared move can be abandoned. A lane brings a reviewed story onto a new base without reworking the merge, a region is granted at the lane's fork point, and the lead moves a running delivery onto its own integration base. Items: V26-3839 with V26-3526 and V26-3529, V26-3949, V26-3951, V26-3629. | 1 |
+| 4 | [V26-4114](review-rounds.md): Run every review round through commands | The integration review's rounds are prepared and reduced by commands, a lens's final message is saved to its result path by a command, and the brief and `reduce` say how to carry a deferred or closed finding. The lead grants a story's solution note at assignment and one round past the bound. Items: V26-3609 with V26-3511, V26-3677, V26-3430, V26-3981, V26-3984, V26-3813. | none |
+| 5 | [V26-4115](check-selection.md): Select the checks a change needs, and hand off what ran | The reader map covers the journal-shape test, the lead's and the lane's proposals name the checks that read a change, and lens checkouts are prepared for them. `--checks` is explained where it is refused, kept on a requeue, and a lane hands off a gate the lead accepted as blocked. Items: V26-3674, V26-3983, V26-4063, V26-3671, V26-3950, V26-3980, V26-3435, V26-3592. | none |
+| 6 | [V26-4116](check-failures.md): Say what a failed check found, and whose failure it is | A failed check records what it found in a shape any repository's runner can fill, and `lead-suite` names its failing check. The lead routes a candidate past a check the base itself fails, and a base re-run with no tests to run stops the candidate, not the base. Items: V26-3556, V26-3982, V26-3842, V26-3948. | 5 |
+| 7 | [V26-4117](lane-checks.md): Give lanes the checks they improvise today | A lane formats through the delivery, not a git hook. It proves its specs kill named mutants with a command. The guide says how a subagent lane runs an in-app check that needs a sign-in. Items: V26-3652, V26-4062, V26-4064. | 5 |
+| 8 | [V26-4118](close-and-wait.md): Close a delivery cleanly, and keep the lead's wait heard | The close never waits on tracker posts and leaves no checkout, branch or duplicate follow-up behind, and a blocker on a subject that isn't a ticket is posted to the epic. The lead's wait keeps listening across wakes, and a wake nobody reads holds the lead's stop. Items: V26-3806, V26-3762, V26-3437, V26-3615, V26-3646. | none |
 
-No epic has a tracker key or a plan file yet, so each row is a Proposed line on the hub.
+Each epic is filed in the tracker, with its items as sub-issues. None has its plan file yet, so each row is a Proposed
+line on the hub until its plan is written.
 
 ## Why these epics
 
@@ -167,7 +169,7 @@ Each epic's plan names its own. For every epic:
 ## Approval handoffs
 
 1. The operator ruled on the decisions above and on the eight epics and their order on 2026-12-08.
-2. This plan is reviewed until its lenses align, then approved.
+2. This plan's review aligned in two rounds, and the operator approved it on 2026-12-08.
 3. Each epic is filed in the tracker with its stories moved under it, and its plan is written, reviewed and approved
    in this folder before its delivery is set up.
 
