@@ -6,7 +6,7 @@ status: approved
 approved: 2026-12-08
 date: 2026-12-08
 execution_posture: test-first
-context: A lead brings the operator a question only in its own session, and "Needs you" is shown only where the operator is already looking, so a lead that needs a person waits until that person comes back. This plan records the lead's question as a fact, carries it to a messaging channel, and brings the operator's reply back as a fact the lead wakes on. Discord is the first provider and Slack the second.
+context: A lead brings the operator a question only in its own session, and "Needs you" is shown only where the operator is already looking, so a lead that needs a person waits until that person comes back. This plan records the lead's question as a fact, carries it to a messaging channel, and brings the operator's reply back as a fact the lead wakes on. Discord is the provider this delivery ships; Slack is deferred to a later delivery.
 ---
 
 # Reach the operator through a messaging channel, and hear the answer there
@@ -102,10 +102,10 @@ The operator settled these on 2026-12-08, before the plan was written.
 - **`skills/run-delivery/scripts/messaging.py`.** A supervisor child, started when the configuration names a
   messaging adapter and, on a shared record, only on the seat holding `delivery`. Every `pollSeconds` (default 15, at
   least 5) it publishes, then fetches. A loop that won't stay up is the existing "won't stay up" blocker.
-- **Configuration**, `messaging` in the delivery-flow file beside `tracker`: `adapter` (`discord`, `slack` or an
+- **Configuration**, `messaging` in the delivery-flow file beside `tracker`: `adapter` (`discord` or an
   `argv`), `conversation` (the destination, opaque to the tool), `tokenEnv`, `pollSeconds`, `quietSeconds` (default
   300, at least 60), `roster` (each a `sender` identity and a shown `label`), `sessionOnly` (reasons, default none),
-  `link` (`none`, the default, or `hosted`) and `keepCharacters`. `tokenEnv` is required for `discord` and `slack` and
+  `link` (`none`, the default, or `hosted`) and `keepCharacters`. `tokenEnv` is required for `discord` and
   optional for an `argv` adapter. `doctor`, `lead-setup` and `lead-init` refuse a
   malformed block naming the field, and an empty roster where the adapter's `describe` says it can fetch; an empty
   roster with an adapter that cannot fetch is accepted. A missing token variable is refused on an unshared record and
@@ -194,10 +194,6 @@ The operator settled these on 2026-12-08, before the plan was written.
   stops a fetch. `adopting.md` says how to enable the setting.
   A fact that differs from this plan's reading changes the adapter, not the contract; one the contract can't absorb
   stops the story and comes back to the plan.
-- **`skills/run-delivery/adapters/messaging_slack.py`, the second adapter.** A bot token from `tokenEnv`. The
-  conversation is a channel; a post is a channel message and a reply a message in its thread; `senderRef` is the
-  user id; the marker rides in message metadata. It exists to prove the contract fits a second provider, the
-  conformance class unchanged.
 - **Recorded exchanges.** Each adapter is tested against requests and responses captured from its provider, kept
   under `tests/fixtures/` with a note beside them saying when and how they were captured.
 - **Shared records.** `collab give --scope delivery` waits for no post in flight, stops the loop, and carries the
@@ -214,7 +210,9 @@ The operator settled these on 2026-12-08, before the plan was written.
 - Buttons, reactions, slash commands, files, direct messages and mentions of a person.
 - Lanes posting or reading; agents using a host's messaging connector for a delivery.
 - Posting the journal stream: story-level updates stay with the tracker.
-- Any third provider, and any change to how seats, labels or `--granted-by` establish identity.
+- The Slack adapter, deferred to V26-4126, and any other provider. `slack` stays in the core boundary pattern above,
+  so core still cannot name it. `adapter: slack` is not accepted until that adapter ships.
+- Any change to how seats, labels or `--granted-by` establish identity.
 
 ## Finish line
 
@@ -313,7 +311,7 @@ test reaches a provider.
   passed since the start with no lease, the next message gets one and the `listener` item is posted. A loop
   restarted with no lease does the same, counting from its restart, however long before the last lease was.
   These rows drive the loop's clock from the test.
-- **Contract, shape.** The fake, the Discord adapter and the Slack adapter each pass one shared conformance class:
+- **Contract, shape.** The fake and the Discord adapter each pass one shared conformance class:
   every operation's output keys by set equality, and the failure shape.
 - **Contract, values.** The same class, each adapter against its recorded exchange: `post` with a marker, then
   `markers`, returns that marker with the same `messageRef`; a fetched reply's `replyTo` equals the `messageRef`
@@ -359,15 +357,17 @@ test reaches a provider.
   `lead-setup` and `lead-init` refuse the same block; the block's bytes are unchanged afterwards. An empty roster is
   refused with an adapter that fetches and accepted with one that doesn't. A missing token variable is refused on an
   unshared record and on the seat holding `delivery`, and is a warning on another seat. A `discord` block without
-  `tokenEnv` exits 1 naming it, and so does a `slack` block, and an `argv` block without it is `ok`.
-- **Profiles.** The `run-delivery`, `linear` and `jira` archives ship the loop and both adapters; `core` and
-  `bootstrap` do not. V26-4122 owns the loop's half, V26-4123 and V26-4126 each adapter's.
+  `tokenEnv` exits 1 naming it, a block naming `adapter: slack` exits 1 naming `adapter`, and an `argv` block
+  without `tokenEnv` is `ok`.
+- **Profiles.** The `run-delivery`, `linear` and `jira` archives ship the loop and the Discord adapter; `core` and
+  `bootstrap` do not. V26-4122 owns the loop's half, V26-4123 the adapter's.
 - **No channel.** A delivery with no `messaging` block runs a supervisor pass that starts no loop and writes no
   ledger, while `lead-ask` and `lead-answer --session` work as above.
 
 ## Delivery
 
-This plan answers epic V26-4119. Its stories are V26-4120 to V26-4127.
+This plan answers epic V26-4119. Its stories are V26-4120 to V26-4125 and V26-4127. The operator deferred the Slack
+adapter (V26-4126) out of this delivery on 2026-12-08; it stays filed, outside the epic.
 
 1. **Two lanes.** Lane 1 holds the state tool, `run_delivery.py` and the loop; lane 2 the contract, the adapters and
    the documents.
@@ -387,7 +387,7 @@ This plan answers epic V26-4119. Its stories are V26-4120 to V26-4127.
 | 1 | 1 | V26-4120 | `skills/orchestrate-work/`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `catalog.json`, `profiles/`, `tests/test_journal_kinds.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_run_delivery_tracker.py`, `tests/test_run_delivery_questions.py`, `tests/test_lead_wait.py` |
 | 1 | 2 | V26-4121 | `skills/run-delivery/references/config.md`, `agent_skills/validate.py`, `tests/fixtures/messaging_adapter_fake.py`, `tests/test_messaging_contract.py`, `tests/test_core_boundary.py` |
 | 2 | 1 | V26-4122, V26-4124 | `skills/run-delivery/scripts/messaging.py`, `tests/test_run_delivery_messaging.py` |
-| 3 | 2 | V26-4123, V26-4126 | `skills/run-delivery/adapters/`, `catalog.json`, `profiles/`, `tests/fixtures/messaging/`, `tests/test_messaging_adapters.py` |
+| 3 | 2 | V26-4123 | `skills/run-delivery/adapters/`, `catalog.json`, `profiles/`, `tests/fixtures/messaging/`, `tests/test_messaging_adapters.py` |
 | 4 | 1 | V26-4125 | `tests/test_collab_messaging.py` |
 | 4 | 2 | V26-4127 | `README.md`, `skills/run-delivery/references/adopting.md`, `docs/collaboration.md`, `tests/test_readme.py` |
 
@@ -436,13 +436,6 @@ Lane 1, tier 2, after V26-4122. Test-first. Files: `skills/run-delivery/scripts/
 the three automatic replies, `lead-answer --message` with `sessionOnly`, and the Answering by message, both Inbound,
 Session-only replies and Not listening scenarios, less each row's `listener` clause, which is V26-4122's.
 
-### V26-4126. Ship the Slack adapter
-
-Lane 2, tier 3, after V26-4123. Test-first. Files: `skills/run-delivery/adapters/messaging_slack.py`, `catalog.json`,
-`profiles/run-delivery.json`, `profiles/linear.json`, `profiles/jira.json`, `tests/fixtures/messaging/` and
-`tests/test_messaging_adapters.py`. Scope: the Slack adapter and its recorded exchange against the Contract, shape
-and Contract, values scenarios, the class unchanged, and the Profiles scenario for its file.
-
 ### V26-4125. Carry the channel across a `delivery` handover
 
 Lane 1, tier 4, after V26-4124. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
@@ -452,7 +445,7 @@ profile sentence: V26-4122's already says the channel travels with `delivery`.
 
 ### V26-4127. Document adopting a messaging channel
 
-Lane 2, tier 4, after V26-4126. Sensor-only. Files: `README.md`, `skills/run-delivery/references/adopting.md`,
+Lane 2, tier 4, after V26-4123. Sensor-only. Files: `README.md`, `skills/run-delivery/references/adopting.md`,
 `docs/collaboration.md` and `tests/test_readme.py`. Scope: the adopting section, the README paragraph, and one
 paragraph in the collaboration document.
 
@@ -475,8 +468,9 @@ paragraph in the collaboration document.
 - **Discord's documentation was not read for this plan.** This plan's container could not reach discord.com, so the
   adapter's mechanics are this plan's reading, checked by V26-4123 before it builds on them. Capturing the recorded
   exchange needs a machine that reaches Discord with a test server and bot.
-- **Slack is proven on recordings only.** The finish line's real question runs through Discord; the Slack adapter
-  meets its provider first in an adopter.
+- **The contract is proven on one provider.** With Slack deferred, `messaging-adapter/1` meets only Discord and the
+  fake in this delivery, so a provider shape that leaked into the contract would show only when V26-4126 is built.
+  The core boundary's absence pins on `thread_ts` and the other provider shapes are the control until then.
 - **`run_delivery.py` is one file.** Lane 1 holds it throughout, so no story in lane 2 touches it.
 - **Polling cost.** One fetch covers the home post, the open questions and the posted items; a delivery with many
   makes a long `--roots` list, which the adapter pages.
