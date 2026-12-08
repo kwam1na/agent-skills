@@ -2424,7 +2424,8 @@
           "npx",
           "playwright",
           "install",
-          "chromium"
+          "chromium",
+          "webkit"
         ],
         "cwd": "hosted/delivery-viewer",
         "reasons": [

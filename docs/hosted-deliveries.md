@@ -314,9 +314,8 @@ from an extracted service bundle and runs the fast tier against it. The service
 CI adds the slow tier for both servers and the container check, each in its own
 job. A local merge runner needs supported Node on PATH and Chromium's
 OS prerequisites; CI installs those with Playwright. `hosted.browser` also runs a
-WebKit project, so a machine that runs it needs WebKit installed too:
-`PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install webkit` in the service's
-directory. No Python suite implicitly
+WebKit project, and `hosted.browser-install` installs WebKit beside Chromium, so
+the queue needs no browser installed by hand. No Python suite implicitly
 installs the service package. The lead verifies this separate service job at the
 exact main-push commit before release/deploy; the publish command reads no CI
 result, and the local suite before a tag does not attest service CI.

@@ -825,7 +825,7 @@ class HostedServiceBoundaryTests(unittest.TestCase):
         for key in SERVICE_IDS:self.assertEqual(rows[key]['cwd'],'hosted/delivery-viewer')
         # The browser install keeps the machine's other Playwright browsers: a shared machine runs more than one.
         expected=[install.split(),['npm','run','typecheck'],['npm','run','build'],
-                  ['npm','test'],['env','PLAYWRIGHT_SKIP_BROWSER_GC=1','npx','playwright','install','chromium'],['npm','run','test:browser'],
+                  ['npm','test'],['env','PLAYWRIGHT_SKIP_BROWSER_GC=1','npx','playwright','install','chromium','webkit'],['npm','run','test:browser'],
                   ['node','test/conformance/check.mjs'],['npm','run','test:node'],['node','test/conformance/bundle.mjs']]
         for key,argv in zip(SERVICE_IDS,expected,strict=True):self.assertEqual(rows[key]['argv'],argv,key)
         # Every field of a hosted row is pinned, so a hand-built restore can't change a timeout or add a field unnoticed.
