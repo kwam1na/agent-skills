@@ -72,10 +72,10 @@ tool is `skills/orchestrate-work/scripts/delivery_state.py`.
 
 ## Scope
 
-- **V26-3674.** One `selection.readers` entry maps the four scripts `tests/test_journal_shape.py` walks to
-  `tests.test_journal_shape`, placed after the skill-prose reader so the position pins hold. A test proves it through
-  the state tool's own resolver against this repository's binding, and holds the entry's paths equal to the test's
-  `SCRIPTS`. `docs/own-deliveries.md` names it.
+- **V26-3674.** One `selection.readers` entry maps the four scripts `tests/test_journal_shape.py` walks, and the
+  kinds registry it checks them against, to `tests.test_journal_shape`, placed after the skill-prose reader so the
+  position pins hold. A test proves it through the state tool's own resolver against this repository's binding, and
+  holds the entry's paths equal to the test's `SCRIPTS` and `REGISTRY`. `docs/own-deliveries.md` names it.
 - **V26-3983.** `--checks` naming an `alwaysRun` id drops it with a note (decision 1).
 - **V26-4063.** The brief names `handoff --checks` only for a binding with a catalogue, and names its ids (decision
   2). The no-catalogue refusal from `handoff` says to drop `--checks`.
@@ -123,9 +123,10 @@ Each is proposed, the operator's to rule on at approval.
    base's binding, the changed test modules and the story's own catalogue entries: the selection the lead's `select`
    makes.
 8. **V26-3592: no new record field.** The hand-off message and its tracker post name each proposed check the lane
-   holds no record of at the handed head. On the record, `lead-accept` derives the same list from the hand-off's
-   evidence and writes it as a `handoff.checked` note. The alternative, an `unrun` member on `candidate.handed`,
-   changes a journal kind's shape and would make this epic a release candidate.
+   holds no record of at the handed head. On the record, `lead-accept` derives the same list from the records the
+   lane keeps in its checkout, the source the hand-off read, and writes it as a `handoff.checked` note. The
+   alternative, an `unrun` member on `candidate.handed`, changes a journal kind's shape and would make this epic a
+   release candidate.
 9. **V26-3592: a lens checkout is set up by root prerequisites.** For the proposed checks, `review-prepare` runs in
    each lens checkout every catalogue prerequisite that has no prerequisite of its own, here `hosted.install`. That is
    what sets a service up from nothing; a build or a browser download on top of it the lens runs when it needs it.
@@ -146,7 +147,7 @@ Each is proposed, the operator's to rule on at approval.
 All of the following hold at the integration base's head when it merges into `main`.
 
 1. With this repository's binding, the state tool's resolver adds `tests.test_journal_shape`, as `reads <path>`, for
-   a diff touching any one of the four scripts its test walks, and for no other path.
+   a diff touching any one of the four scripts its test walks or `journal-kinds.json`, and for no other path.
 2. In this delivery's own record, the `check.selected` entry of a later story that changes `run_delivery.py` lists
    `tests.test_journal_shape` under `added`.
 3. `lead-accept --checks` with an `alwaysRun` id and a catalogue id selects the catalogue id and prints that the
@@ -186,7 +187,9 @@ Lane 2, tier 1, not blocked. Test-first. Files: `.agents/orchestration.json`, `t
 `docs/own-deliveries.md`.
 
 Add one `selection.readers` entry whose `paths` are the four scripts in `tests/test_journal_shape.py`'s `SCRIPTS`
-and whose `checks` is `tests.test_journal_shape`. Place it fourth, after the skill-prose reader and before the
+and its `REGISTRY`, `skills/orchestrate-work/references/journal-kinds.json`, and whose `checks` is
+`tests.test_journal_shape`. The test also reads every module under `tests/`; the entry leaves those out, a limit
+recorded under Risks. Place it fourth, after the skill-prose reader and before the
 test-module reader, so `StandingBinding`'s position pins hold unchanged. Add a sentence to the Checks section of
 `docs/own-deliveries.md`. No code changes, and no shipped skill changes.
 
@@ -197,15 +200,17 @@ once V26-3435 lands; finish-line item 2 then shows it on a real candidate in thi
 
 Acceptance criteria:
 
-1. `selection.readers` maps each script `tests/test_journal_shape.py` walks to `tests.test_journal_shape`.
+1. `selection.readers` maps each script `tests/test_journal_shape.py` walks, and the kinds registry it reads, to
+   `tests.test_journal_shape`.
 2. For a diff touching any one of them, the state tool's resolver adds `tests.test_journal_shape`, as `reads <path>`.
 3. A script added to the test's `SCRIPTS` without the reader entry fails a test that names it.
 
 Test scenarios:
 
-- Each of the four paths alone, and one beside an unrelated path: the check is added with `reads <that path>`.
+- Each of the five paths alone, and one beside an unrelated path: the check is added with `reads <that path>`.
 - `docs/own-deliveries.md` and a test module alone: it is not added.
-- The entry's `paths` equal the `SCRIPTS` values, relative to the root, so a fifth script fails here first.
+- The entry's `paths` equal the `SCRIPTS` values and `REGISTRY`, relative to the root, so a fifth script fails here
+  first.
 - The existing position pins (`readers[:2]`, `readers[2]`, `readers[-2]`, `readers[-1]`) and the integration
   recipe's test still pass.
 - The Checks section names the new reader, pinned like its neighbours.
@@ -240,6 +245,13 @@ Test scenarios, in `AddedCatalogueEntryTests`, whose repository already declares
 - A `fallback` id: refused as today.
 - A no-change acceptance still refuses an unknown id (the existing case stays green).
 
+And two at the commands, on a fixture `LeadAcceptChoosesChecksTests` already builds:
+
+- `lead-accept --checks <alwaysRun id>,<catalogue id>`: accepted, the `leadSelection` checks are the catalogue id's,
+  and the last `handoff.checked` entry's notes hold the always-runs note.
+- `handoff --checks <alwaysRun id>` alone: it hands off, prints the line and records no named check. `lead-accept`
+  with the same list is refused.
+
 ### V26-4063. Don't tell lanes to pass handoff --checks when the binding declares no selection catalogue
 
 Lane 1, tier 1, after V26-3983. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
@@ -268,6 +280,7 @@ Test scenarios:
 
 - No catalogue: the rendered brief, and the refusal's wording from `handoff`.
 - A two-id catalogue: the brief names both; `handoff --checks` takes them.
+- Exactly twenty ids: the brief lists all twenty.
 - Twenty-one ids: the brief gives the count, not the list.
 - A brief rendered twice is byte for byte the same.
 - They reuse a fixture that already runs `lead-brief`, and the in-process `AddedCatalogueEntryTests` for the refusal.
@@ -284,9 +297,12 @@ rather than changing `reuse_lines`.
 Acceptance criteria:
 
 1. The assertion is in that test, in the unknown-profile case.
-2. With `reuse_lines` changed to return `[]`, the test fails; restored, it passes.
+2. With `reuse_lines` changed to return `[]` and that file's provenance digest refreshed, the test fails on the new
+   assertion; restored, it passes.
 
-Test scenarios: the test green at the base's code, and red under the mutant. The round's evidence names both runs.
+Test scenarios: the test green at the base's code, and red under the mutant. `run_delivery.py` is a listed output,
+so the mutant is planted with its digest refreshed through `scripts/update-provenance.py`, and both are restored: a
+red run showing `release.source_validation` is a failed proof. The round's evidence names both runs.
 
 ### V26-3950. Keep the lead's focused checks when it re-queues a stopped candidate
 
@@ -333,6 +349,13 @@ Test scenarios, on `LeadAcceptChoosesChecksTests`' kept fixture, stopped by a fa
 - Interrupted between the selection and the re-queue (the selection written, the item still stopped): running the
   same command again completes it, with one selection standing.
 - The branch moved off the handed head: refused before any selection is written.
+- Re-queue with `--full-suite` after an accepted selection: `leadSelection` is gone, one `check.selection.cleared`
+  is journalled, the output says the fallback runs, and the queue's `checkSelection` is the fallback's.
+- Re-queue with `--checks X --reuse X --why <text>`: the recorded selection carries the grant.
+- The ids pass `check_ids` and `select` itself refuses, as with `--reuse` naming a check the hand-off carries no
+  record of: the item is still `stopped`, any earlier `leadSelection` is unchanged, and the journal is byte for byte.
+- In process, with the re-queue write made to refuse after the selection was written: the selection that stood
+  before is restored.
 
 ### V26-3980. Let a lane hand off with a gate the lead has accepted as blocked
 
@@ -340,9 +363,10 @@ Lane 1, tier 1, after V26-3950. Test-first. Files: `skills/run-delivery/scripts/
 `skills/run-delivery/SKILL.md`, `skills/run-delivery/templates/lane-brief.md`,
 `skills/run-delivery/references/config.md` and `tests/test_run_delivery.py`.
 
-- **`gate --keep-going`.** After a gate fails, the remaining gates still run, each recorded in `gates.json`. The
-  record says `passed: false` and the command exits 1. The in-app build is stamped only when every gate passed, as
-  now. A failed guard still ends the run before any gate.
+- **`gate --keep-going`.** After a gate fails, the remaining gates still run, each recorded in `gates.json`. That
+  holds for a gate named by a binding check id too: such gates run as one `run-checks` group, and a failure in the
+  group no longer ends the gates after it. The record says `passed: false` and the command exits 1. The in-app
+  build is stamped only when every gate passed, as now. A failed guard still ends the run before any gate.
 - **`handoff`.** `--blocked gate:<id>=<reason>` names a declared gate. `gates_summary` takes the blocked labels and
   passes a record at the head in which every gate has a result and each one that did not pass is named. Its line
   then reads each gate as `ok` or `BLOCKED` with the reason, and that line is in the message and the tracker post.
@@ -372,7 +396,11 @@ Test scenarios:
 
 - Two gates, the first failing: `gate` stops at it; `gate --keep-going` records both and exits 1.
 - The failed gate named: the hand-off succeeds; accept without the flag is refused and records nothing; with it,
-  accepted.
+  accepted. The printed hand-off and the tracker post hold `<failed id> BLOCKED` with the reason and `<other id>
+  ok`, and do not hold `<failed id> ok`. The in-app lines hold no `BLOCKED gate:<id>` line, while an in-app label
+  beside it still prints.
+- A gate named by check id failing in a group, with an inline gate after it: `--keep-going` records the inline gate
+  too.
 - The failed gate not named; two failed gates with one named: refused, naming the unnamed one.
 - A label for a passed gate, for a guard, for no gate: refused.
 - Gates run without `--keep-going`, the later gate with no result: refused, naming the flag.
@@ -391,11 +419,13 @@ Lane 1, tier 2, after V26-3980 and V26-3674. Test-first. Files: `skills/run-deli
   with what the code writes today is declared as a reader of the paths of the code that writes them, and where no
   path list bounds its writers it belongs in `alwaysRun`. `tests/test_declared_mechanics_corpus.py` pins the
   sentence.
-- **The proposal.** One helper answers "what does `select` add for this diff": it calls the state tool's
-  `resolve_selection` with the proposed ids, the binding the acceptance already reads and the candidate's changed
-  paths. `lead-accept`'s refusal prints one more line under `proposed:`, naming each added check and its reason. The
-  `--checks` it proposes is unchanged, since `select` adds the rest whatever the lead names. When the resolver cannot
-  answer, the line gives its reason, and the proposal is still printed. V26-3592 reuses the helper.
+- **The proposal.** One helper answers "what does `select` add for this diff". It first applies the state tool's
+  `catalogue_problems` to the binding, as `select_checks` does, and gives those problems as the line's reason. Only
+  otherwise does it call `resolve_selection` with the proposed ids, the binding the acceptance already reads and the
+  candidate's changed paths. `lead-accept`'s refusal prints one more line under `proposed:`, naming each added check
+  and its reason. The `--checks` it proposes is unchanged, since `select` adds the rest whatever the lead names. When
+  the helper cannot answer, the line gives its reason, and the proposal is still printed. V26-3592 reuses the
+  helper.
 - `docs/own-deliveries.md`'s sentence on what the refusal prints, and the `lead-accept` row of `SKILL.md`, follow.
   This repository's binding is not changed: `plan-record-fixtures` is already in `alwaysRun`.
 
@@ -411,8 +441,13 @@ Acceptance criteria:
 Test scenarios, on `LeadAcceptChoosesChecksTests`, whose fixture already takes `readers`:
 
 - A reader of the changed file: the line names its check with `reads <path>`; the `proposed:` line is as before.
-- No reader matches: the line names the guards only, or is absent when nothing is added.
-- The binding's catalogue is invalid (the unknown-profile case): the reason is printed and the proposal stays.
+- No reader matches, on a binding with a guard: the line names the guard, as `a guard`, and nothing else. The
+  fixture's `selection` takes a `guards` setting for it, as it takes `readers`.
+- No reader matches and no guard is declared: the line is absent.
+- The binding's catalogue is invalid (the unknown-profile case): the reason is on the line under `proposed:`, not
+  merely somewhere in the output, and the proposal stays.
+- The printed line against the record: after the refusal, the acceptance with the proposed `--checks` journals a
+  `check.selected` entry whose `added` list holds the same ids and reasons the line named.
 - A refused acceptance still records nothing.
 - The corpus pin is proven red by rewording the guide sentence with its provenance digest refreshed, then restored.
 
@@ -432,8 +467,11 @@ Lane 1, tier 2, after V26-3435. Test-first. Files: `skills/run-delivery/scripts/
 - **`review-prepare`** prints the same proposal for the round's candidate, after the guards' lines. It never refuses
   a round for an unrun check: the lane decides.
 - **`handoff`** names each proposed check it holds no record of at the handed head's tree, in the message and in the
-  tracker post. It refuses nothing for it. `lead-accept` derives the list again from the queue item's evidence,
-  prints it, and writes it as a `handoff.checked` note (decision 8).
+  tracker post. It refuses nothing for it. `lead-accept` derives the list again from the records the lane keeps in
+  its checkout, read with `kept_records` as it reads the lane's gate run and blocked labels, prints it, and writes
+  it as a `handoff.checked` note (decision 8). It does not read the queue item's evidence for this: that carries no
+  record of a check the story's own catalogue entry adds or `reuse.exclude` names, so a list drawn from it would
+  name checks the lane ran.
 - **Lens checkouts.** `ready_lens_checkout` also runs the root prerequisites of the proposed checks (decision 9), in
   catalogue order, each in its `cwd` under the checkout, with the binding's `environment`, bounded by its
   `timeoutSeconds`. The prepared stamp records the ids set up, so a later round whose diff newly reads a service runs
@@ -462,15 +500,24 @@ Test scenarios:
 
 - The proposal for a diff a reader names, one it doesn't, and one that adds a catalogue entry; with and without a
   passing record at the head; a record at an ancestor counts as not run at the head.
+- A failed record at the head: the line says the check has not passed, and the closing `check <key> <ids>` command
+  includes it.
+- `check <key> --proposed` with ids: a usage error, and nothing runs.
 - With this repository's binding and `line-map.js` changed, the proposal holds the nine hosted ids and the setup set
   is exactly `hosted.install`. This is an in-process read of the binding; nothing is installed.
-- A fixture binding whose root prerequisite writes an ignored marker: the marker is in every lens checkout after
-  `review-prepare`, the checkout is clean, and a second round does not run it again.
+- A fixture binding whose root prerequisite declares a non-root `cwd` and writes an ignored marker relative to its
+  working directory, recording in it a variable from the binding's `environment`. After `review-prepare` the marker
+  is at `<checkout>/<cwd>/<marker>` in every lens checkout and absent at the checkout root, it holds the variable,
+  the checkout is clean, and a second round does not run it again. `review-prepare`'s output holds the proposal
+  line for the reader's check, with `reads <path>` and whether it passed at the candidate, and the written
+  `brief-r1-*.md` names that check with its `cwd` and argv and says the checkout is set up for it.
 - A later round whose diff newly touches the reader's path runs the setup then.
 - A failing setup step: `review-prepare` exits non-zero naming it, no `review.started` is journalled, and the next
   `review-prepare` runs the setup again.
-- A hand-off with one proposed check unrun: the message line, the tracker post, and the note at acceptance. With all
-  run: no line and no note.
+- A hand-off with one proposed check unrun, one whose only record is failed and one whose record is at an ancestor:
+  all three are named in the message, the tracker post and the `handoff.checked` note. With all run: no line and no
+  note.
+- A check the story's own catalogue entry adds, run and passed at the head: no line and no note for it.
 - A binding with no catalogue: `--proposed` says there is nothing to propose, and the other commands print nothing
   new.
 - The lens cases extend `test_a_lens_checkout_gone_between_rounds_is_made_and_prepared_afresh` and
@@ -483,10 +530,11 @@ Scope, Acceptance Criteria, Test Scenarios, Execution Posture, Expected Sensors,
 Dependencies. Where a section is added below, its text is this plan's for that story.
 
 - **V26-3674.** Add Scope, Test Scenarios, Execution Posture (`test-first`), Expected Sensors, Compounding Opportunity
-  (`None expected`) and Dependencies (`None`). Say four scripts, adding `collab.py`. Replace the Acceptance Criteria
-  with:
+  (`None expected`) and Dependencies (`None`). Say four scripts, adding `collab.py`, and the kinds registry. Replace
+  the Acceptance Criteria with:
   1. `.agents/orchestration.json`'s `selection.readers` maps each script `tests/test_journal_shape.py` walks
-     (`run_delivery.py`, `merge_queue.py`, `delivery_state.py` and `collab.py`) to `tests.test_journal_shape`.
+     (`run_delivery.py`, `merge_queue.py`, `delivery_state.py` and `collab.py`), and the kinds registry it reads
+     (`journal-kinds.json`), to `tests.test_journal_shape`.
   2. For a diff touching any one of them, the state tool's resolver, which makes the lead's selection, adds
      `tests.test_journal_shape` as a reader of that path.
   3. A script added to the test's `SCRIPTS` without the reader entry fails a test that names it.
@@ -502,8 +550,10 @@ Dependencies. Where a section is added below, its text is this plan's for that s
      they are declared.
   4. `handoff --checks` with catalogue ids is accepted as today.
 - **V26-3671.** Add Scope, Test Scenarios, Execution Posture (`characterization-first`), Expected Sensors
-  (`tests.test_run_delivery_supervisor`), Compounding Opportunity (`None expected`) and Dependencies (`None`). The
-  Acceptance Criteria stand.
+  (`tests.test_run_delivery_supervisor`), Compounding Opportunity (`None expected`) and Dependencies (`None`).
+  Replace the second criterion with:
+  2. With `reuse_lines` changed to return `[]` and that file's provenance digest refreshed, the test fails on the
+     new assertion; restored, it passes.
 - **V26-3950.** Rename Problem to Summary and fold Outcome into it. Add Scope, Test Scenarios, Compounding
   Opportunity (`None expected`) and Dependencies (`None`; epic 6's V26-3842 builds on it). Add to the Acceptance
   Criteria:
@@ -611,6 +661,11 @@ delivery, or a serial unit. If the run goes over, the story that tipped it makes
 
 - **The ticket for V26-3674 counts three scripts; the test walks four.** The plan maps all four. If `collab.py` was
   left out on purpose, the operator says so and the pin against `SCRIPTS` is dropped.
+- **The reader entry leaves out the test modules `tests.test_journal_shape` reads.** That test also walks every
+  `tests/**/*.py`, to hold that no test journals a sentence. Naming them would add the check to nearly every
+  story's selection, so V26-3674 leaves them out: a test-only change that journals a sentence still reaches the base
+  without the check, and the full suite catches it. The kinds registry is covered. Widening it is the operator's
+  call.
 - **Open question: the page lane in V26-3592's first criterion.** The ticket says the proposal names the hosted
   checks "alongside the page lane". No reader maps `skills/delivery-views/assets/**` to
   `tests.test_delivery_views_page`, and adding one changes what the queue selects, which the ticket puts out of
