@@ -542,10 +542,18 @@ def hosted_sections():
     return texts
 
 
+def hosted_moves_section():
+    """The skill page's subsection on how a hosted page loads and moves, searched only for withdrawn words."""
+    page = (ROOT / 'skills/delivery-views/SKILL.md').read_text(encoding='utf-8')
+    start = page.index('### How a hosted page loads and moves')
+    return {'SKILL.md how a hosted page loads and moves': page[start:page.index('### The hosted program hub', start)]}
+
+
 class WithdrawnRuleTests(unittest.TestCase):
     def test_the_withdrawn_privacy_rule_is_absent_by_every_synonym(self):
         texts = {name: (ROOT / name).read_text(encoding='utf-8') for name in WITHDRAWN_FILES}
         texts.update(hosted_sections())
+        texts.update(hosted_moves_section())
         for name, text in texts.items():
             flat = ' '.join(text.split())
             for pattern in WITHDRAWN:
