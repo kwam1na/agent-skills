@@ -18,7 +18,9 @@ Three things a lane works out by hand today become part of the delivery:
   checkout needs a git hook installed for a candidate to arrive formatted.
 - A lane or a lens proves that a story's specs kill named mutants with one command, which never changes the checkout
   it is run from and leaves a record a review round can cite.
-- The guide and the brief say who signs the app in for an in-app check, and that a lane never does.
+- A host that cannot start or message sessions runs its lanes as subagents of the lead, and the skill, the guide and
+  the brief say so: what such a lane gives up, how each loss is covered, and how it runs an in-app check that needs a
+  sign-in. The operator ruled this on 2026-12-08, and it amends the standing lane ruling.
 
 This is epic 7 of the delivery commands program (`docs/plans/delivery-commands/plan.md`) and answers epic V26-4117.
 Its stories are V26-3652, V26-4062 and V26-4064.
@@ -76,20 +78,48 @@ These facts were read from main at 16e8f879.
   runs. AGENTS.md calls such a red run a failed proof. The binding declares the lock as `regenerable`, with
   `scripts/update-provenance.py` as its regenerator, and sets `PYTHONDONTWRITEBYTECODE` in its `environment`.
 
-### Sign-in for in-app checks (V26-4064)
+### Subagent lanes and sign-in (V26-4064)
 
-- **The brief's in-app section** is `skills/run-delivery/templates/lane-brief.in-app.md`. It says the port and
-  "whatever sign-in the app uses" are the lease, and at step 4: "If the check reports the app wasn't ready because
-  you're signed out, ask the lead; don't sign in yourself." It says nothing more.
-- **orchestrate-work has no in-app section.** `skills/orchestrate-work/SKILL.md` and the guide's "Leases" section
-  describe a lease as a shared resource. Neither says what the lead does when a lease carries a sign-in, or that an
-  approval passed on in an agent's message is not the operator's.
-- **A lane is never a subagent.** `skills/orchestrate-work/SKILL.md`, the guide, `skills/run-delivery/SKILL.md` and
-  `adopting.md` all hold the ruling "never a subagent, and never the lead working in its own session", and a host that
-  can't start sessions starts no lane. `tests/test_lane_ruling_corpus.py` pins it, with absence pins on "lanes as
-  subagents", "lane as a subagent", "relayed by the lead" and on any other word for a lane that isn't a session.
+- **The written ruling.** A lane is "a session of its own, always: never a subagent, and never the lead working in
+  its own session", and on a host that cannot start or message sessions "no lane starts": the lead journals
+  `blocker.recorded` and brings it to the operator, who may choose `$execute-work` one ticket at a time. It is stated
+  in six places:
+  - `skills/orchestrate-work/SKILL.md`: the Lane role, the operator list under "Lead authority", and "Coordinating
+    lanes";
+  - `skills/orchestrate-work/references/orchestration-guide.md`: the operator list, the head of "Coordination
+    protocol", "Messages", and "Without a session capability";
+  - `skills/run-delivery/SKILL.md`: "Running lanes" and "Host behaviour";
+  - `skills/run-delivery/references/adopting.md`: "9. Host notes" and "10. Operating rules";
+  - `catalog.json`: one `degradedBehavior` sentence of `orchestrate-work`. No profile file repeats it.
+- **Its pins.** `tests/test_lane_ruling_corpus.py` holds `RULING`, `STOP`, `OPERATOR_CHOICE`, `LENSES`,
+  `HOST_BLOCKER`, `OLD_FALLBACK`, `OTHER_WORDS` and `RUN_DELIVERY_STOP`. `tests/test_run_delivery.py` pins the
+  operating rule's heading, "Lanes are sessions of their own."
+- **The practice.** The ruling was already in v4.6.0, the release ESHYFT's SHFT-7691 ran. That delivery ran over
+  Remote Control, which cannot start sessions, with its lanes as subagents: against the written text, and by the
+  operator's choice.
+- **What the documents assume of a lane session**, which a subagent lane doesn't have:
+  - an operator who can "open, watch and steer each lane, and stop it on its own" (`skills/run-delivery/SKILL.md`);
+  - messages from the lead while it works: one consolidated message a milestone, a retitle at assignment, a later
+    story sent "to that lane's session, never as a new session";
+  - a session id of its own. `lane_start` calls `record_session`, which writes the host's session id to the record's
+    `sessions.json` as the story's lane, one entry an id, replacing what was there. `lead-init`, `lead-run --resume`
+    and `lead-wait` record the lead's under the same key. `seat_of` seats a recorded lane first. So a `lane-start`
+    run by a subagent that shares the lead's id would replace the lead's entry: `lead.may-stop` would then allow the
+    lead's stop, and `delivery.orient` would tell the lead it is a lane;
+  - `delivery.orient` at its own start, which tells a session its role and next command;
+  - reviewers it starts itself. The lane brief has the lane start one reviewer a lens, and some hosts let a subagent
+    start none;
+  - a session the lead ends or archives at the close.
+- **Sign-in.** The brief's in-app section, `skills/run-delivery/templates/lane-brief.in-app.md`, says the port and
+  "whatever sign-in the app uses" are the lease, and at step 4: "ask the lead; don't sign in yourself." Nothing says
+  what the lead then does, or that an approval passed on in an agent's message is not the operator's.
+  `skills/orchestrate-work/SKILL.md` has no in-app section: the guide's "Leases" is where a shared resource is said.
+- **No other skill states the ruling.** `execute-work`, `obtain-review`, `review-work` and the round brief name
+  subagents only as lens reviewers or as a cost unit. The close-out's lines about lane sessions the lead started
+  (`lead-close`, the friction note) hold as written when it started none.
 - `MachineBriefWordingTests` in `tests/test_run_delivery.py` searches the whole of `lane-brief.md` and
   `round-brief.md` for scheduling words ("before running", "wait for", "in turn" and more) and pins the allowed finds.
+  It does not read `lane-brief.in-app.md`.
 
 ## Scope
 
@@ -137,17 +167,20 @@ These facts were read from main at 16e8f879.
   where it says "mutants tried".
 - Out: generating mutants, enforcing the charter's scope rule, and any hand-off or acceptance rule about mutants.
 
-### Who signs the app in (V26-4064)
+### Subagent lanes, and their in-app checks (V26-4064)
 
-- `skills/orchestrate-work/SKILL.md` and the guide's "Leases" section say what holds for a lease that carries a
-  sign-in. `skills/run-delivery/templates/lane-brief.in-app.md` says the lane's part at step 4.
-- Corpus pins hold the new text, and an absence pin holds that nothing lets a lane sign in on anyone's word.
-- The lane ruling is untouched. See decision 9 and the first risk.
+- **The ruling is amended, narrowly.** A lane is a session of its own by default. It runs as a subagent of the lead
+  only when the host can't start or message sessions. The lead never works a lane in its own session.
+- **The six places above say the amended rule**, and each loss of a subagent lane with what covers it (decision 11).
+- **The lane brief says which pattern applies.** `lane-brief.md` gains a short section on the two patterns, and
+  `lane-brief.in-app.md` says each pattern's in-app steps.
+- **One behaviour changes.** `record_session` never replaces a session's `lead` entry with a `lane` one.
+- **Pins.** The ruling's pins move to the narrow rule, and absence pins still forbid the wide reading.
 
 ## Decisions recorded here
 
-Decisions 1 to 9 are proposed, the operator's to rule on at approval. Each leaves a choice the ticket or the code
-left open.
+Decisions 1 to 8 and 10 to 14 are proposed, the operator's to rule on at approval. Each settles a choice the ticket
+or the code left open. Decision 9 is the operator's ruling.
 
 1. **Formatting is a guard, not a mechanism of its own** (proposed). The ticket's own Decisions section says to rework
    it "as a check in that model". A guard already runs at `gate`, at `lead-push` and in the queue, keeps a run record,
@@ -193,10 +226,47 @@ left open.
    - **The round brief names the command; the charter does not.** The ticket's compounding line names the lens
      charter. `personas/testing-policy.md` names no tool and ships to profiles without run-delivery, and the brief is
      where a lens is told its commands.
-9. **V26-4064 is written inside the lane ruling** (proposed). The ticket and the program plan's row describe
-   "subagent lanes". The corpus holds a binding ruling that a lane is never a subagent, with absence pins on those
-   very words. This plan keeps the ruling and delivers what holds for any lane: who signs in, on whose word, and what
-   a lane does when signed out. Whether the ruling itself changes is the operator's, and is the first risk below.
+9. **Subagent lanes are allowed where the host cannot start sessions** (the operator, 2026-12-08: "When working over
+   remote control, this app doesn't allow starting sessions which is why we allow subagents so deliveries can
+   happen." And on the shape: "Sessions should be the default; subagents when unavailable."). The standing ruling
+   is amended that way, and V26-4064 is delivered as its ticket asks.
+10. **The amendment is part of V26-4064, not a story of its own** (proposed). The plan format has no story without a
+    tracker key: `lead-setup` reads each `### KEY. Title` against the tracker and takes its criteria from the item.
+    The amendment and the pattern's description also rewrite the same sentences, so two stories would edit the same
+    lines in turn. The item's title, scope and criteria grow instead.
+11. **The amendment is narrow** (proposed). AGENTS.md says an instruction that allows a fallback gets read as
+    permission to use it. So:
+    - **The order.** A session is the default. Every statement of the rule says "by default" first and the
+      exception second, and the presence pin holds that order, not only the permission.
+    - **When.** Only on a host that cannot start or message sessions. Remote Control is the known case. A host that
+      can start sessions starts sessions, whatever a subagent would save.
+    - **Never.** The lead never works a lane in its own session, and a lane is never a lens of its own story.
+    - **One word.** The documents call it a "subagent lane" and nothing else. `OTHER_WORDS` stays.
+    - **Recorded.** The lead journals the host limit once, as `decision.recorded`, naming the host, and tells the
+      operator once: a notice, not a question.
+    - **What a subagent lane gives up, and what covers each loss:**
+
+      | It has no | Covered by |
+      | --- | --- |
+      | operator channel of its own | It never acts on an approval passed on in an agent's message, the lead's included, and never signs in or enters a credential. The lead, who hears the operator directly, does. The operator watches it through the live view, its focus and its tracker posts, and steers it through the lead. |
+      | messages while it runs | It ends its run with one line, `<KEY> NEEDS: <what>`, and the lead resumes it with the answer. The lead's one message a milestone arrives at a resume. A title is not kept. |
+      | session id of its own | `record_session` keeps the lead's entry (below). `delivery.orient` never fires for it, so the prompt `lead-assign` prints carries its role and its next command. |
+      | reviewers it can start, on a host where a subagent starts none | It runs `review-prepare`, ends its run with `<KEY> NEEDS: reviewers for round N`, and the lead starts one reviewer a lens from the printed prompts. Each writes to its result path. The resumed lane runs `review-wait` and `review-reduce`. Lenses stay subagents, and the lead reviews nothing itself. |
+      | browser or dev server of its own | The lead signs the shared browser in once and serves each lane's checkout on the lease's port, one at a time. The lane ends its run with `<KEY> NEEDS: dev server`. The sign-in holds for each origin across checkouts. |
+      | session to keep or archive | The lead resumes the same subagent for a returned candidate or a next story. Where the host can't resume one, a new one starts from the lane brief and `lane-start`, which changes nothing the second time. The close has no lane session to archive. |
+12. **The blocker moves one step out** (proposed). "No lane starts", `blocker.recorded` and the operator's choice of
+    `$execute-work` one ticket at a time stay, for a host that can start neither sessions nor subagents. On a host
+    that can't start sessions but can start subagents, the lead no longer stops or asks. A host that loses sessions
+    during a delivery is no longer the blocker: lanes already running as sessions go on as the guide says now, and a
+    lane not yet started starts as a subagent lane.
+13. **The brief names both patterns, and the lead's prompt says which applies** (proposed). The ticket asks that the
+    brief say which pattern applies. A stored answer would be a new field of the delivery file. Instead the brief
+    states the rule (a subagent lane only when the lead's prompt says so, and the lead says so only on a host that
+    cannot start or message sessions) and gives each pattern's lines. No command or record changes for it.
+14. **A lead's session is never recorded as a lane** (proposed). `record_session` leaves a `lead` entry as it is when
+    asked to record the same session id as a lane. This is right under either pattern, since the lead never works a
+    lane. Whether a host's subagent shares the lead's session id was not verified here: the change is made either
+    way, and a characterization case shows today's overwrite first.
 
 From the program plan, binding here: epic 7 depends on epic 5, and runs in wave 4 beside epic 8.
 
@@ -216,7 +286,12 @@ From the program plan, binding here: epic 7 depends on epic 5, and runs in wave 
 - Formatting this repository. It declares no `format`.
 - The tool's own commits: delivered by V26-3654.
 - Generating mutants, and a hand-off line or acceptance rule for mutant records.
-- Credential handling, and any change to the lane ruling or its pins.
+- Credential handling itself.
+- Subagent lanes on a host that can start sessions, the lead working a lane itself, and lanes one after another in
+  the lead's session. Each stays forbidden, and pinned absent.
+- A delivery-file field or a command flag for the lane pattern (decision 13).
+- Changing `lead-assign`, the host hooks' seating by folder, or the close-out's lines about lane sessions.
+- The round brief's "Host: a native subagent" and "Do NOT spawn subagents": they are a lens's, and stand.
 - The program plan's Out of scope, unchanged.
 
 ## Finish line
@@ -235,21 +310,28 @@ From the program plan, binding here: epic 7 depends on epic 5, and runs in wave 
    so. In every case, an interrupted run included, the checkout it ran from is byte-identical afterwards.
 7. In this repository, a mutant in a file `provenance.lock.json` lists is judged by the test's own assertion, with the
    lock refreshed in the copy and unchanged in the checkout.
-8. The skill, the guide and the brief say who signs the app in, their pins pass, and every pin in
-   `tests/test_lane_ruling_corpus.py` that exists today passes unchanged.
-9. `scripts/validate-registry.py` and `scripts/update-provenance.py --check` pass, and the full suite passes on macOS
-   with Python 3.11 inside `tests/suite-budget.json`.
+8. The skill, the guide, run-delivery's skill and guide, the catalog and the lane brief say the amended rule: a
+   session by default, a subagent lane only when the host can't start or message sessions, never the lead in its own
+   session, and what covers each loss. `tests/test_lane_ruling_corpus.py` pins it, and its absence pins fail on a
+   planted sentence that allows a subagent lane on a host that can start sessions, the lead working a lane, or a
+   relayed approval.
+9. A `lane-start` run under the lead's session id leaves that session recorded as the lead: `lead.may-stop` still
+   holds its stop and `delivery.orient` still names it the lead.
+10. `scripts/validate-registry.py` and `scripts/update-provenance.py --check` pass, and the full suite passes on macOS
+    with Python 3.11 inside `tests/suite-budget.json`.
 
 ## Units and order
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
 | 1 | 1 | V26-3652, V26-4062 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/run-delivery/references/adopting.md`, `skills/run-delivery/templates/lane-brief.md`, `skills/run-delivery/templates/round-brief.md`, `tests/test_run_delivery.py`, `tests/test_run_delivery_format.py`, `tests/test_run_delivery_mutants.py`, `tests/test_run_delivery_tool_commits.py`, `tests/test_run_delivery_hooks.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_round_brief_template_corpus.py`, `.agents/orchestration.json` |
-| 1 | 2 | V26-4064 | `skills/orchestrate-work/SKILL.md`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/run-delivery/templates/lane-brief.in-app.md`, `tests/test_lane_ruling_corpus.py` |
+| 1 | 2 | V26-4064 | `skills/orchestrate-work/SKILL.md`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/run-delivery/templates/lane-brief.in-app.md`, `tests/test_lane_ruling_corpus.py`, `catalog.json`, `profiles/` |
 
 V26-3652 and V26-4062 both add a command to `run_delivery.py`'s `main` and a row to the commands table, so they run
-in turn in lane 1. V26-4064 edits three documents and one corpus test that lane 1 never opens, and runs beside them.
-`tests/test_run_delivery_format.py` and `tests/test_run_delivery_mutants.py` are new.
+in turn in lane 1. V26-4064 runs beside them in lane 2. Besides the files lane 2 owns, it changes named parts of five
+files lane 1 owns: one function, four document sections, one brief section and two test classes. The lead grants each
+as a region. Shared resources lists them. `tests/test_run_delivery_format.py` and
+`tests/test_run_delivery_mutants.py` are new.
 
 ## Stories
 
@@ -405,42 +487,90 @@ already builds, with a check that is one short Python command):
 
 ### V26-4064. Say how subagent lanes run in-app checks that need a sign-in
 
-Lane 2, tier 1, not blocked. Sensor-only. Files: `skills/orchestrate-work/SKILL.md`,
-`skills/orchestrate-work/references/orchestration-guide.md`, `skills/run-delivery/templates/lane-brief.in-app.md` and
-`tests/test_lane_ruling_corpus.py`.
+Lane 2, tier 1, not blocked. Characterization-first. Files: `skills/orchestrate-work/SKILL.md`,
+`skills/orchestrate-work/references/orchestration-guide.md`, `skills/run-delivery/SKILL.md`,
+`skills/run-delivery/references/adopting.md`, `skills/run-delivery/templates/lane-brief.md`,
+`skills/run-delivery/templates/lane-brief.in-app.md`, `skills/run-delivery/scripts/run_delivery.py`, `catalog.json`,
+`profiles/`, `tests/test_lane_ruling_corpus.py`, `tests/test_run_delivery_hooks.py` and `tests/test_run_delivery.py`.
 
-The heading keeps the tracker's title. Decision 9 says what is delivered under it, and the tracker edit below retitles
-the item.
+The heading keeps the tracker's title. The item also carries the amendment of the lane ruling (decision 10), and the
+tracker edit below says so in its summary and scope.
 
-**Design.** No behaviour changes. The three documents gain these facts, each in its own words:
+**Design.** Decisions 9 to 14. Every place that changes:
 
-- A lane never signs the app in and never enters a credential.
-- An approval that reaches a lane in another agent's message, the lead's included, is not the operator's word, and
-  refusing it is right.
-- The sign-in belongs to the in-app lease, with the port. The lead, who hears the operator directly, signs the shared
-  browser in once, or the operator does. It holds for every checkout served on the lease's port.
-- A lane whose check reports it signed out sets its focus to blocked on the lead, says what it needs, and runs the
-  check again once the lead answers.
+| Place | What it says after |
+| --- | --- |
+| `skills/orchestrate-work/SKILL.md`, the Lane role | A session of its own by default; a subagent of the lead only when the host can't start or message sessions; never the lead working in its own session. |
+| the same, the operator list under "Lead authority" | The host item becomes: a host that can start neither sessions nor subagents, so no lane can start. |
+| the same, "Coordinating lanes" | The narrow rule, the `decision.recorded` notice, and the blocker for a host that can start neither. Lenses stay subagents. A lease that carries a sign-in is signed in by the lead or the operator. |
+| the guide, the operator list | As the skill's. |
+| the guide, the head of "Coordination protocol", and "Messages" | The rules hold for session lanes. A subagent lane gets the lead's message at a resume. A refusal that persists means a lane not yet started starts as a subagent lane. |
+| the guide, "Without a session capability" | The whole of decisions 11 and 12, with the table of losses. It is where the other places point. |
+| the guide, "Leases" | A lease that carries a sign-in: who signs in, on whose word, and that it holds for every checkout served on the lease's port. |
+| the guide, "Lane brief template" | A line for which pattern applies, where the template has none. |
+| `skills/run-delivery/SKILL.md`, "Running lanes" and "Host behaviour" | Session lanes as now. Subagent lanes where the host cannot start or message sessions: the prompt is what `lead-assign` prints, the `NEEDS` line, the resume, reviewers, in-app checks. |
+| `adopting.md`, "9. Host notes" and "10. Operating rules" | The same, shorter. The rule's heading, "Lanes are sessions of their own.", stays, so its pin in `tests/test_run_delivery.py` doesn't move. |
+| `catalog.json`, `orchestrate-work`'s `degradedBehavior` | One sentence for a host without sessions (subagent lanes), and one for a host with neither (no lane starts, `$execute-work`). Each on its own line. |
+| `lane-brief.md`, a new section before "Your turn" | The two patterns, the rule for which applies, and a subagent lane's lines: no approval passed on by an agent, the `<KEY> NEEDS: <what>` line, reviewers. |
+| `lane-brief.in-app.md`, step 4 and after | Session lane: ask the lead, never sign in. Subagent lane: end the run with `<KEY> NEEDS: dev server`; the lead signs in and serves. |
+| `record_session` in `run_delivery.py` | Decision 14. |
 
-The skill and the guide say it under "Leases", for any lease that carries a sign-in. The brief says the lane's part
-at step 4 of its in-app section, in place of the one sentence there now.
+The brief's new section uses none of the scheduling words `MachineBriefWordingTests` searches for, or the story adds
+its finds to that test's allowed list with the reason.
+
+**Search by meaning.** Before its first round the lane searches every skill of the `linear`, `jira`, `run-delivery`,
+`core` and `delivery-views` profiles for text that states or assumes the old ruling, by meaning and not only by the
+pinned words: a lane as a session, the operator opening a lane, messaging a lane, archiving a lane. This plan's own
+search found the six places above and nothing else to change. A place the lane finds beyond them goes to the lead.
 
 **Acceptance criteria.** As in "Tracker changes before setup".
 
-**Test scenarios** (new cases in `tests/test_lane_ruling_corpus.py`, which already reads the skill and the guide and
-runs whenever a skill's page changes):
+**Pins that move in `tests/test_lane_ruling_corpus.py`.**
 
-- presence pins on each fact above, in the skill, the guide and the brief template, read whitespace-normalized;
-- an absence pin, by meaning: in those three documents and in `skills/run-delivery/templates/lane-brief.md`,
-  `skills/run-delivery/SKILL.md` and `skills/run-delivery/references/adopting.md`, no sentence that names a sign-in, a
-  password or a credential lets a lane act (may, can, once, when, with the lead's approval, and their synonyms);
-- the absence search is shown not to be vacuous by planted sentences, as `test_the_scheduling_search_is_not_vacuous`
-  does for its own;
-- every pin the module holds today passes unchanged.
+| Pin today | After |
+| --- | --- |
+| `RULING`, "never a subagent, and never the lead working in its own session" | Two presence pins. `NEVER_THE_LEAD`: "never the lead working in its own session". `NARROW`: one phrase that carries "a session of its own by default" and, after it, the subagent exception for a host that can't start or message sessions, so the pin holds the order and not only the permission. Both in the skill and the guide. |
+| `STOP`, "no lane starts" | Kept, and pinned inside the sentence for a host that can start neither sessions nor subagents. |
+| `OPERATOR_CHOICE` | Kept as it is, in that same sentence. |
+| `LENSES` | Unchanged. |
+| `HOST_BLOCKER` | "- a host that can start neither sessions nor subagents, so no lane can start;" on both operator lists. |
+| `OLD_FALLBACK` | Loses "lanes as subagents" and "lane as a subagent", which the narrow rule may now say. Keeps the rest: "may also take tickets", "degraded mode", "a subagent or the lead itself", "lanes in sequence", "or in sequence", "undelivered messages in its own notes", "whatever the host offers for sessions", "relayed by the lead" and "carries the lead's message". |
+| `OTHER_WORDS` | Unchanged: a subagent lane has one name. |
+| `RUN_DELIVERY_STOP`, and "never a subagent and never the lead working in its own session" at both host tables | The run-delivery wording of the narrow rule and of the blocker for a host that can start neither. |
+| `test_the_lane_role_states_the_ruling` | The Lane role's new sentence, whole. |
+| `test_the_guide_section_stops_rather_than_falling_back` | The section holds `NARROW`, `NEVER_THE_LEAD`, `decision.recorded`, each loss with its cover, and `STOP`, `OPERATOR_CHOICE` and `blocker.recorded` for a host that can start neither. |
+| `test_the_catalog_states_the_ruling` | Both catalog sentences. |
+| `test_a_host_that_loses_the_ability_midway_is_the_blocker` | "is this blocker", "is the same blocker" and "takes no new assignment" go. The pins on a hand-off checked as a claim and on running lanes that keep working stay. A new pin: a lane not yet started starts as a subagent lane. |
+
+**New absence pins**, each a search by meaning over the six documents, both brief templates and the catalog, and each
+shown able to fail by planted sentences:
+
+- **A subagent lane on a host that can start sessions.** No sentence offers a choice ("a session or a subagent",
+  "may run a lane as a subagent", "prefer", "faster", "cheaper", "to save") or allows one without the host condition.
+  Every sentence that names a subagent lane as allowed also names the host that cannot start or message sessions.
+- **The lead working a lane.** No sentence lets the lead take a ticket, a story or a lane's work itself, in its own
+  session, in sequence or otherwise.
+- **A relayed approval.** No sentence that names a sign-in, a password, a credential or an approval lets a lane act
+  on an agent's word ("may", "can", "once the lead", "when the lead", "on the lead's word", and their synonyms).
 
 Each pin is proved red once by changing the pinned text and refreshing that file's digest together, as AGENTS.md
 says, so the build succeeds and the pin's own assertion fails. A red run carrying `release.source_validation` is not
 a proof.
+
+**Test scenarios.**
+
+- every presence pin above passes, in each document it names, read whitespace-normalized;
+- each absence pin fails on its planted sentences and passes on the delivered text;
+- the pins that stay (`LENSES`, `OTHER_WORDS`, the kept `OLD_FALLBACK` phrases, "Review with two lenses as
+  subagents") pass unchanged;
+- **`record_session`** (`tests/test_run_delivery_hooks.py`, on the fixture its session cases already build):
+  - characterization first: today a `lane-start` under the lead's recorded session id replaces the lead's entry;
+  - after: the entry still says `lead`, `lead.may-stop` holds that session's stop while the lane works, and
+    `delivery.orient` names it the lead;
+  - a `lane-start` under an id of its own is recorded as the story's lane, as today;
+  - a session taking a story over from another lane session is recorded, as today;
+- the rendered lane brief (`tests/test_run_delivery.py`) holds the pattern section, and the in-app section's two
+  sets of steps when the repository declares in-app checks.
 
 ## Tracker changes before setup
 
@@ -513,40 +643,73 @@ Replace Acceptance Criteria, and add two test scenarios. The other sections stan
 
 **V26-4064.**
 
-Subject to decision 9. If the operator instead amends the lane ruling, these edits are replaced.
+The title stands. Replace Summary's last paragraph, Scope, Acceptance Criteria, Test Scenarios, Execution Posture and
+Expected Sensors. No new item is filed: the amendment is carried here (decision 10).
 
-- **Title:** "Say who signs the app in for an in-app check, and that a lane never does".
-- **Summary:** keep the account of SHFT-7691, and add that it ran its lanes as subagents against the standing
-  ruling, which this item does not change.
-- **Scope:** replace items 1 and 2 with: orchestrate-work's skill and guide, under Leases, and the lane brief's in-app
-  section say that a lane never signs in or enters a credential, that an approval passed on by another agent is not
-  the operator's, that the lead or the operator signs the shared browser in once under the lease, and what a
-  signed-out lane does. Keep item 3. Add: out of scope, the lane ruling.
+- **Summary:** add: the lane ruling, already in v4.6.0, said a lane is never a subagent, so that delivery ran against
+  the written text. The operator ruled on 2026-12-08 that subagent lanes are allowed where the host cannot start
+  sessions. This item amends the ruling and describes the pattern.
+- **Scope:**
+  1. Amend the lane ruling in orchestrate-work's skill and guide, run-delivery's skill and adoption guide, and the
+     catalog: a lane is a session of its own by default; it runs as a subagent of the lead only when the host can't
+     start or message sessions; never the lead working in its own session. "No lane starts" stays for a host that can
+     start neither.
+  2. Say what a subagent lane gives up and what covers each loss: no operator channel, no messages while it runs
+     (`<KEY> NEEDS: <what>` and a resume), no session id of its own, reviewers, and in-app checks (the lead signs the
+     shared browser in and serves each lane's checkout on the shared port).
+  3. The lane brief names both patterns and the rule for which applies, and its in-app section gives each pattern's
+     steps.
+  4. `lane-start` never records the lead's session as a lane.
+  5. Out of scope: credential handling itself; a subagent lane on a host that can start sessions; a stored field for
+     the pattern.
 - **Acceptance Criteria:**
 
-  1. The skill, the guide and the brief each say, in their own words: a lane never signs the app in or enters a
-     credential; an approval that reaches it in another agent's message, the lead's included, is not the operator's;
-     the sign-in belongs to the in-app lease and is made once by the lead or the operator; a lane whose check finds
-     the app signed out reports blocked to the lead and runs the check again once answered. Corpus tests pin each.
-  2. Nothing in them, or in run-delivery's skill, guide or lane brief, lets a lane sign in or enter a credential on
-     anyone's word. An absence pin holds it, and planted sentences show the pin can fail.
-  3. Every pin `tests/test_lane_ruling_corpus.py` holds today passes unchanged.
-- **Expected Sensors:** `tests/test_lane_ruling_corpus.py`; the full suite per AGENTS.md before release.
+  1. orchestrate-work's skill and guide, run-delivery's skill and adoption guide and the catalog state the amended
+     rule: a lane is a session of its own by default, runs as a subagent of the lead only when the host can't start
+     or message sessions, and is never the lead working in its own session. Corpus tests pin it in each, with
+     "default" in the pinned phrase.
+  2. On a host that can start neither sessions nor subagents, no lane starts, and the operator may choose
+     `$execute-work` one ticket at a time. The lead journals `decision.recorded` once when it runs subagent lanes.
+  3. The guide and the brief state, in their own words, each loss of a subagent lane and its cover: it never acts on
+     an approval passed on in an agent's message, the lead's included, and never signs in or enters a credential; it
+     ends its run with `<KEY> NEEDS: <what>` and the lead resumes it; the lead starts its reviewers where it can
+     start none; the lead signs the shared browser in once and serves each lane's checkout on the shared port.
+  4. The lane brief names both patterns and says which applies, and its in-app section gives each pattern's steps.
+  5. Absence pins hold that nothing allows a subagent lane on a host that can start sessions, lets the lead work a
+     lane itself, or lets a lane sign in or act on a relayed approval. Planted sentences show each pin can fail.
+  6. A `lane-start` run under the lead's session id leaves that session recorded as the lead, and the host hooks
+     still seat it as the lead.
+- **Test Scenarios:** corpus pins on the amended rule in each document and the catalog; absence pins with planted
+  sentences; `lane-start` under the lead's session id, under its own, and taking a story over; the rendered brief.
+- **Execution Posture:** `characterization-first`.
+- **Expected Sensors:** `tests/test_lane_ruling_corpus.py`, `tests/test_run_delivery_hooks.py`, the run-delivery
+  brief tests, `scripts/validate-registry.py`; the full suite per AGENTS.md before release.
 
 ## Shared resources
 
-- **`run_delivery.py`.** Only lane 1 edits it, one story at a time. Epic 8 runs in the same wave and edits
-  `lead_close`, `lead_cleanup`, `lead_wait` and `lead_may_stop`. This epic's only edit near them is `record_needs`.
-  Whichever epic integrates second takes the other's merge at its integration step, as the program plan says.
+- **`run_delivery.py`.** Lane 1's. Lane 2 is granted one function, `record_session`, which no lane 1 story edits:
+  V26-3652 changes `lane_start`, its caller, and not the call. Epic 8 runs in the same wave and edits `lead_close`,
+  `lead_cleanup`, `lead_wait` and `lead_may_stop`. This epic's only edit near them is `record_needs`. Whichever epic
+  integrates second takes the other's merge at its integration step, as the program plan says.
 - **`gates_summary` and `handoff`.** Epic 5's V26-3980 changes them first. V26-3652 is written on its merged text.
-- **`skills/run-delivery/SKILL.md`, `config.md` and `adopting.md`.** Lane 1's. Lane 2's absence pin reads them and
-  changes nothing in them. A sentence it finds there goes to the lead.
+- **`skills/run-delivery/SKILL.md` and `adopting.md`.** Lane 1's. Lane 2 is granted, by heading, "Running lanes" and
+  "Host behaviour" in the skill, and "9. Host notes" and "10. Operating rules" in the guide. Lane 1 edits the
+  commands table, the setup-check table, section 4, the worked adopter and troubleshooting.
+- **`skills/run-delivery/templates/lane-brief.md`.** Lane 1's, for the `{{format}}` placeholder in step 2. Lane 2 is
+  granted the new pattern section before "Your turn".
+- **`tests/test_run_delivery_hooks.py` and `tests/test_run_delivery.py`.** Lane 1's. Lane 2 is granted the session
+  cases' class in the first and its brief cases in the second. `MachineBriefWordingTests` reads the whole lane brief:
+  whichever lane lands second runs it again at the base.
+- **Region grants.** The lead grants each part above at assignment, by anchor, with `lead-own`. Epic 3 changes how a
+  region is granted at a lane's fork point, and is on main before this epic.
+- **`catalog.json` and `profiles/`.** Lane 2's. V26-4064 changes `orchestrate-work`'s `degradedBehavior`, and
+  `run-delivery`'s if the search by meaning finds a sentence there. It updates each profile that selects the skill
+  where the profile repeats anything of the entry, which `scripts/validate-registry.py` reports. Lane 1's stories add
+  no capability or dependency and are not expected to touch either.
 - **`.agents/orchestration.json`.** Lane 1's, for its two catalogue entries. Lane 2 adds no test module.
 - **`provenance.lock.json`.** Both lanes refresh it through `.venv/bin/python scripts/update-provenance.py`, each for
   its own outputs. The queue lands one story at a time. On a conflict confined to the lock, take either side and run
   the writer, then validate the registry.
-- **`catalog.json` and `profiles/`.** A story updates its skill's entry and selected profiles where the entry's own
-  words change. No story here adds a capability, a dependency or a file the lock doesn't list, so none is expected.
 - **Processes.** The mutants cases start one short check at a time and stop it by its recorded pid, never by pattern.
   No test binds a port.
 - **The machine.** Gate, check and suite runs claim slots through `gate`, `check` and `lead-suite`.
@@ -560,7 +723,11 @@ Subject to decision 9. If the operator instead amends the lane ruling, these edi
   - a file a run, `review/<key>/mutants/<name>.json`, in the story's review folder, read by people and lenses only;
   - under `format.laneHooks: "bypass"` only, git's `extensions.worktreeConfig` in the repository and `core.hooksPath`
     in a lane worktree's own configuration.
-- **Release.** Additive: a minor version. On its own account this epic needs no candidate. It goes out in wave 4's
+- **`sessions.json`.** Its shape is unchanged. What changes is when `lane-start` writes to it (decision 14).
+- **The lane ruling.** Wording in two skills and one catalog sentence, and no record. The lead's notice uses the
+  existing kind `decision.recorded`.
+- **Release.** Additive: a minor version, since no adopter must act. The release notes say the ruling changed. On its
+  own account this epic needs no candidate. It goes out in wave 4's
   release, which is a candidate first because epic 8 changes the archive.
 - If the operator rules against decision 2 and puts `format` in the binding, `orchestration-binding/1` gains a key,
   an older runner refuses a binding that holds it, and this epic then goes out as a candidate first.
@@ -574,8 +741,9 @@ Subject to decision 9. If the operator instead amends the lane ruling, these edi
   `tests.test_run_delivery_supervisor`.
 - **V26-4062:** `.venv/bin/python scripts/run-tests.py --workers 4 -p test_run_delivery_mutants.py`, and the same for
   `test_round_brief_template_corpus.py` and `test_run_delivery.py`.
-- **V26-4064:** `.venv/bin/python scripts/run-tests.py --workers 4 -p test_lane_ruling_corpus.py`, and the corpus
-  checks the binding's reader for `skills/**/*.md` brings.
+- **V26-4064:** `.venv/bin/python scripts/run-tests.py --workers 4 -p test_lane_ruling_corpus.py`, the same for
+  `test_run_delivery_hooks.py` and `test_run_delivery.py`, and the corpus checks the binding's reader for
+  `skills/**/*.md` brings. `.venv/bin/python tests/test_registry.py` for the catalog and profiles.
 - **Every story:** `.venv/bin/python scripts/validate-registry.py`, `.venv/bin/python scripts/update-provenance.py
   --check`, and the lane gates of `.agents/run-delivery.json` (`validate-registry`, `provenance`, `catalogue`), after
   the guards `tests.test_linear_qualification` and `tests.test_registry`.
@@ -587,25 +755,34 @@ Subject to decision 9. If the operator instead amends the lane ruling, these edi
   - The mutants cases share the delivery fixture and installed release `tests/test_run_delivery.py` builds once, and
     their check is one short Python command. Only the interruption case waits on a real process: its class is marked
     `run_quietly`, never `run_serially`.
-  - V26-4064 adds text reads to a module that takes well under a second.
+  - V26-4064 adds text reads to a corpus module, and its `record_session` and brief cases join classes that already
+    build their fixture. It starts no process of its own.
   - If the run still goes over, the lane makes its own cases cheaper in the same change.
 
 ## Approval handoffs
 
-1. The operator rules on decisions 1 to 9, and on the first risk, when approving this plan.
+1. The operator ruled on decision 9, and on its shape (sessions the default), on 2026-12-08. They rule on decisions
+   1 to 8 and 10 to 14 when approving this plan. Decisions 11 and 12 set how narrow the amended ruling is, and are
+   theirs above all.
 2. The tracker edits above are made before `lead-setup`, by the lead, once the plan is approved.
 3. Epic 5 (V26-4115) is on main before this delivery is set up.
 4. The wave's release, its candidate and its promotion are the operator's, as the program plan says.
 
 ## Risks
 
-- **Open question: V26-4064 against the lane ruling.** The item and the program plan's row for this epic say
-  "subagent lane". The corpus says a lane is never a subagent, and that a host which can't start sessions starts no
-  lane, with pins and absence pins in `tests/test_lane_ruling_corpus.py`. This plan can't describe a subagent lane
-  without withdrawing that ruling, which only the operator can do. Decision 9 delivers the part that holds under it.
-  If the operator wants the SHFT-7691 pattern written down (the lead serving each lane's checkout on the shared port,
-  a lane ending its run with `NEEDS: dev server` and being resumed), that is a change to the ruling in four documents
-  and the catalog, with its pins, and needs its own decision and a re-plan of this story.
+- **The amendment read wide.** A document that allows subagent lanes at all may be read as allowing them anywhere.
+  The rule names its one condition in every place it is stated, the lead journals the host limit, and three absence
+  pins forbid the wide readings. A pin by meaning can still miss a wording no one planted.
+- **A subagent that shares the lead's session id** was not verified on any host. Decision 14 is made either way. If a
+  host gives a subagent no session id at all, `lane-start` records nothing, as today.
+- **Hosts differ on what a subagent can do.** Whether one can start reviewers, be resumed, or run in the background
+  is the host's. The text gives the cover for each case and names no host but Remote Control. A host that can run
+  only one subagent at a time is not described: the kept absence pins forbid "lanes in sequence", so the lane raises
+  it with the lead if the text needs it.
+- **Five files shared by region.** Lane 2 works inside files lane 1 owns. A grant that misses a line stops lane 2's
+  hand-off until the lead widens it.
+- **The program plan's words.** Its epic row says the guide says "how a subagent lane runs an in-app check". This
+  story now also amends a ruling in four documents and the catalog, which the row doesn't say.
 - **Open question: the lead's checkout.** The item's problem names the lead's checkout first, since it never installs
   dependencies. Its proposal covers lane checkouts only, which do. After this epic the tool's own commits there skip
   hooks and `lead-push` catches an unformatted commit, but a plain `git commit` by the lead still runs a hook that may
