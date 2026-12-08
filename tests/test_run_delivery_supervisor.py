@@ -5559,11 +5559,36 @@ class SupervisorPostMergeTests(unittest.TestCase):
         self.assertEqual(lead_binding.read_bytes(), drafted_binding)
         initial.write_bytes(kept)
         sh("git", "restore", "--", ".agents/orchestration.json", cwd=lead)
-        # Simulate a stop after staging and before replacing the binding.
-        git_dir = Path(sh("git", "rev-parse", "--absolute-git-dir", cwd=lead).stdout.strip())
-        staged = git_dir / "run-delivery/integration-setup-interrupted/orchestration.json"
-        staged.parent.mkdir(parents=True)
-        staged.write_bytes(drafted_binding)
+        restored = lead_binding.read_bytes()
+        # Stop a real setup at the move of its staged binding: a child interpreter imports the tool, wraps os.replace
+        # to record where the binding was staged and end the process there, and runs the command's entry point.
+        seen = fx.tmp / "staged-binding.txt"
+        interrupt = (
+            "import os, sys\n"
+            "tool, seen, *argv = sys.argv[1:]\n"
+            "sys.path.insert(0, os.path.dirname(tool))\n"
+            "import run_delivery\n"
+            "replace = os.replace\n"
+            "def stop(src, dst, *args, **kwargs):\n"
+            "    if os.fspath(dst).endswith(os.path.join('.agents', 'orchestration.json')):\n"
+            "        with open(seen, 'w') as out:\n"
+            "            out.write(os.path.abspath(os.fspath(src)))\n"
+            "        os._exit(75)\n"
+            "    return replace(src, dst, *args, **kwargs)\n"
+            "os.replace = stop\n"
+            "run_delivery.main(argv)\n"
+        )
+        stopped = subprocess.run([sys.executable, "-B", "-c", interrupt, str(fx.tool), str(seen), *setup], cwd=m,
+                                 env=fx.env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+        self.assertEqual(stopped.returncode, 75, stopped.stdout)
+        staged = Path(seen.read_text()).resolve()
+        git_dir = Path(sh("git", "rev-parse", "--absolute-git-dir", cwd=lead).stdout.strip()).resolve()
+        self.assertTrue(staged.parent.is_relative_to(git_dir), (staged, git_dir))
+        self.assertFalse(staged.parent.is_relative_to(lead), (staged, lead))
+        self.assertTrue(staged.is_file(), staged)
+        self.assertEqual(lead_binding.read_bytes(), restored)
+        self.assertEqual(sh("git", "ls-files", "--others", "--exclude-standard", cwd=lead).stdout.splitlines(),
+                         [".agents/deliveries/FX-1.json"])
         (m / "main-advanced.txt").write_text("independent main work\n")
         commit(m, "Advance the standing branch after setup starts")
         self.assertIn("resume", flow(*setup).lower())
@@ -5576,6 +5601,14 @@ class SupervisorPostMergeTests(unittest.TestCase):
         d["lanes"] = {"lane-1": {"owns": ["src/one.txt"]}}
         initial.write_text(json.dumps(d, indent=2))
         commit(lead, "Configure the approved fixture story")
+        # The first integration commit holds the binding and the delivery file, and nothing setup staged.
+        self.assertEqual(sh("git", "rev-list", "--count", "origin/main..HEAD", cwd=lead).stdout.strip(), "1")
+        self.assertEqual(sh("git", "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD", cwd=lead)
+                         .stdout.splitlines(), [".agents/deliveries/FX-1.json", ".agents/orchestration.json"])
+        tree = sh("git", "ls-tree", "-r", "--name-only", "HEAD", cwd=lead).stdout.splitlines()
+        leftovers = [path for path in tree if "integration-setup-" in path
+                     or (Path(path).name == staged.name and path != ".agents/orchestration.json")]
+        self.assertEqual(leftovers, [])
         sh("git", "push", "-q", "-u", "origin", "integrate/fixture", cwd=lead)
         tip = sh("git", "rev-parse", "HEAD", cwd=lead).stdout.strip()
         sh("git", "worktree", "remove", lead, cwd=m)
