@@ -312,8 +312,8 @@ readers, the protocol spec and the conformance suite among them.
 copies must each fail it. `hosted.conformance-node` builds the portable server
 from an extracted service bundle and runs the fast tier against it. The service
 CI adds the slow tier for both servers and the container check, each in its own
-job. A local merge runner needs supported Node on PATH and Chromium's
-OS prerequisites; CI installs those with Playwright. `hosted.browser` also runs a
+job. A local merge runner needs supported Node on PATH and Chromium's and
+WebKit's OS prerequisites; CI installs those with Playwright. `hosted.browser` also runs a
 WebKit project, and `hosted.browser-install` installs WebKit beside Chromium, so
 the queue needs no browser installed by hand. No Python suite implicitly
 installs the service package. The lead verifies this separate service job at the
