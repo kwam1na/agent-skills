@@ -15,7 +15,11 @@
 
 /* The map. */
 .program-map-holder { position: relative; overflow-x: auto; margin-top: 26px; padding-top: 28px; border-top: 1px solid var(--hair); }
-/* The map fills its holder from its viewBox, as the boards draw it, so its stations are always in view. */
+/* A map wider than the page scrolls sideways with no scrollbar drawn under it: it opens at its stations. */
+.program-map-holder { scrollbar-width: none; }
+.program-map-holder::-webkit-scrollbar { display: none; }
+/* The map fills its holder from its viewBox, as the boards draw it; one longer than the boards keeps its own size
+   (program.js sets its min-width) and the holder scrolls sideways. */
 .program-map { display: block; width: 100%; height: auto; overflow: visible; font-family: var(--text); }
 .map-track { fill: none; stroke: var(--line); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 /* A plan-side line's --line is --edge; a started line with no integration branch yet is dashed in its own hue. */
@@ -126,4 +130,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .map-line, .program-line { transition: none; }
+}
+/* The hub moves to and from its deliveries as one view changing, as line-map.css says, which names its corner and title. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
 }
