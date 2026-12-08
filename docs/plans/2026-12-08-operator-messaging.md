@@ -5,7 +5,7 @@ type: feature
 status: draft
 date: 2026-12-08
 execution_posture: test-first
-context: A lead brings the operator a question only in its own session, and "Needs you" is shown only where the operator is already looking, so a lead that needs a person waits until that person comes back. This plan records the lead's question as a fact, carries it to a messaging channel, and brings the operator's reply back as a fact the lead wakes on. Slack is the first provider and Discord the second.
+context: A lead brings the operator a question only in its own session, and "Needs you" is shown only where the operator is already looking, so a lead that needs a person waits until that person comes back. This plan records the lead's question as a fact, carries it to a messaging channel, and brings the operator's reply back as a fact the lead wakes on. Discord is the first provider and Slack the second.
 ---
 
 # Reach the operator through a messaging channel, and hear the answer there
@@ -101,10 +101,10 @@ The operator settled these on 2026-12-08, before the plan was written.
 - **`skills/run-delivery/scripts/messaging.py`.** A supervisor child, started when the configuration names a
   messaging adapter and, on a shared record, only on the seat holding `delivery`. Every `pollSeconds` (default 15, at
   least 5) it publishes, then fetches. A loop that won't stay up is the existing "won't stay up" blocker.
-- **Configuration**, `messaging` in the delivery-flow file beside `tracker`: `adapter` (`slack`, `discord` or an
+- **Configuration**, `messaging` in the delivery-flow file beside `tracker`: `adapter` (`discord`, `slack` or an
   `argv`), `conversation` (the destination, opaque to the tool), `tokenEnv`, `pollSeconds`, `quietSeconds` (default
   300, at least 60), `roster` (each a `sender` identity and a shown `label`), `sessionOnly` (reasons, default none),
-  `link` (`none`, the default, or `hosted`) and `keepCharacters`. `tokenEnv` is required for `slack` and `discord` and
+  `link` (`none`, the default, or `hosted`) and `keepCharacters`. `tokenEnv` is required for `discord` and `slack` and
   optional for an `argv` adapter. `doctor`, `lead-setup` and `lead-init` refuse a
   malformed block naming the field, and an empty roster where the adapter's `describe` says it can fetch; an empty
   roster with an adapter that cannot fetch is accepted. A missing token variable is refused on an unshared record and
@@ -166,12 +166,27 @@ The operator settled these on 2026-12-08, before the plan was written.
     "replyTo", "text", "at"}], "cursor"}`: replies to the named posts only, each `replyTo` the named post it answers,
     after the cursor, oldest first, never the adapter's own posts.
   - A failure exits non-zero and prints `{"error", "httpStatus"}`.
-- **`skills/run-delivery/adapters/messaging_slack.py`.** A bot token from `tokenEnv`. The conversation is a channel;
-  a post is a channel message and a reply a message in its thread; `senderRef` is the user id; the marker rides in
-  message metadata.
-- **`skills/run-delivery/adapters/messaging_discord.py`.** A bot token. A reply is a message referencing the post; the
-  marker is the message nonce where it reads back, else a trailing code. It exists to prove the contract fits a
-  second provider.
+- **`skills/run-delivery/adapters/messaging_discord.py`, the first adapter.** A bot token from `tokenEnv`. The
+  conversation is a text channel. A post is a channel message, and `post --reply-to` puts the message in a thread
+  started from that post, starting the thread when it has none. `fetch` reads the thread of each named root after
+  the cursor, so `replyTo` is the thread's root post whatever message inside the thread a sender answered; a
+  channel message that uses Discord's reply to name one of the roots is fetched too, with that root as its
+  `replyTo`. `senderRef` is the author's user id. The marker rides in a field of the bot's own message that reads
+  back on fetch, so `markers` reads it from the bot's messages; where no such field keeps it out of sight, it is a
+  short trailing code. `postLimit` is the provider's limit on a message's text.
+- **Discord facts confirmed before they are relied on.** The documentation could not be read when this plan was
+  written, so MSG-4 starts by confirming from Discord's documentation, and records beside its recorded exchange with
+  the page for each: how a bot starts a thread from a message and reads it after a cursor, and in what order; the
+  message text limit; which message field persists the marker and reads back; the field naming the message a reply
+  answers; how a bot edits its own message; the rate-limit answer; and whether a bot reads other members' message
+  text only with a setting enabled. Where a setting is needed, the adapter reports a roster message that arrives
+  with no text as a failure naming the setting, never as an empty message, and `adopting.md` says how to enable it.
+  A fact that differs from this plan's reading changes the adapter, not the contract; one the contract can't absorb
+  stops the story and comes back to the plan.
+- **`skills/run-delivery/adapters/messaging_slack.py`, the second adapter.** A bot token from `tokenEnv`. The
+  conversation is a channel; a post is a channel message and a reply a message in its thread; `senderRef` is the
+  user id; the marker rides in message metadata. It exists to prove the contract fits a second provider, the
+  conformance class unchanged.
 - **Recorded exchanges.** Each adapter is tested against requests and responses captured from its provider, kept
   under `tests/fixtures/` with a note beside them saying when and how they were captured.
 - **Shared records.** `collab give --scope delivery` waits for no post in flight, stops the loop, and carries the
@@ -199,7 +214,7 @@ The operator settled these on 2026-12-08, before the plan was written.
   raised.
 - A delivery with no `messaging` block starts no loop and writes no ledger, and the existing run-delivery scenarios
   pass unchanged.
-- One real question is asked and answered through a Slack channel in this repository's own delivery, under a
+- One real question is asked and answered through a Discord channel in this repository's own delivery, under a
   candidate release, before the final is tagged, with one `lead-reply` to the operator's message seen in the
   question's thread.
 
@@ -287,16 +302,17 @@ test reaches a provider.
   passed since the start with no lease, the next message gets one and the `listener` item is posted. A loop
   restarted with no lease does the same, counting from its restart, however long before the last lease was.
   These rows drive the loop's clock from the test.
-- **Contract, shape.** The fake, the Slack adapter and the Discord adapter each pass one shared conformance class:
+- **Contract, shape.** The fake, the Discord adapter and the Slack adapter each pass one shared conformance class:
   every operation's output keys by set equality, and the failure shape.
 - **Contract, values.** The same class, each adapter against its recorded exchange: `post` with a marker, then
   `markers`, returns that marker with the same `messageRef`; a fetched reply's `replyTo` equals the `messageRef`
   `post` returned for its root, and its `senderRef` the recorded sender's identity; `fetch` leaves out a reply under
   a root `--roots` doesn't name, anything at or before `--after`, and the adapter's own posts, and returns the rest
-  oldest first; and the request `post --reply-to` sends names the parent, and the one `amend` sends names its
+  oldest first; for the Discord adapter, a reply in a root's thread that answers another message in that thread has
+  the root as its `replyTo`, and a channel reply naming a root is fetched with that root as its `replyTo`; and the request `post --reply-to` sends names the parent, and the one `amend` sends names its
   target, read from the recorded outgoing request, or for the fake from its recorded arguments.
-- **Core boundary.** A core skill planted with "Post the question to Slack." and its digest refreshed fails with
-  `core.leakage`; the same for `discord`; `slackened` and `START_SLACK_SECONDS` scan clean. Absence pins in every
+- **Core boundary.** A core skill planted with "Post the question to Discord." and its digest refreshed fails with
+  `core.leakage`; the same for `slack`; `slackened` and `START_SLACK_SECONDS` scan clean. Absence pins in every
   core output on the provider shapes `channel_id`, `thread_ts`, `guild` and `webhook`, none of which a core output
   holds on `main` on 2026-12-08, with `channel_id` proven red by planting it with its digest refreshed. A presence
   pin on `replyTo` in the `messaging-adapter/1` section of `references/config.md`.
@@ -313,7 +329,7 @@ test reaches a provider.
 - **Doctor and setup.** Absent block: an `ok` row, exit 0. Each malformed field, one subtest, exits 1 naming it, and
   `lead-setup` and `lead-init` refuse the same block; the block's bytes are unchanged afterwards. An empty roster is
   refused with an adapter that fetches and accepted with one that doesn't. A missing token variable is refused on an
-  unshared record and on the seat holding `delivery`, and is a warning on another seat. A `slack` block without
+  unshared record and on the seat holding `delivery`, and is a warning on another seat. A `discord` block without
   `tokenEnv` exits 1 naming it, and an `argv` block without it is `ok`.
 - **Profiles.** The `run-delivery`, `linear` and `jira` archives ship the loop and both adapters; `core` and
   `bootstrap` do not. MSG-3 owns the loop's half, MSG-4 and MSG-6 each adapter's.
@@ -376,12 +392,12 @@ supervisor child, Outbound with the home post, Not listening as it governs the `
 four Outbound scenarios, the `listener` row of Not listening, Doctor and setup, No channel, and the loop's half of
 Profiles.
 
-### MSG-4. Ship the Slack adapter
+### MSG-4. Ship the Discord adapter
 
-Lane 2, tier 3, after MSG-3. Test-first. Files: `skills/run-delivery/adapters/messaging_slack.py`, `catalog.json`,
+Lane 2, tier 3, after MSG-3. Test-first. Files: `skills/run-delivery/adapters/messaging_discord.py`, `catalog.json`,
 `profiles/run-delivery.json`, `profiles/linear.json`, `profiles/jira.json`, `tests/fixtures/messaging/` and
-`tests/test_messaging_adapters.py`. Scope: the Slack adapter and its recorded exchange against both Contract
-scenarios, and the Profiles scenario for its file.
+`tests/test_messaging_adapters.py`. Scope: confirming the Discord facts first, the Discord adapter and its recorded
+exchange against both Contract scenarios, and the Profiles scenario for its file.
 
 ### MSG-5. Hear the operator's replies, and wake the lead on them
 
@@ -390,11 +406,11 @@ Lane 1, tier 2, after MSG-3. Test-first. Files: `skills/run-delivery/scripts/mes
 the three automatic replies, `lead-answer --message` with `sessionOnly`, and the Answering by message, both Inbound,
 Session-only replies and Not listening scenarios, less each row's `listener` clause, which is MSG-3's.
 
-### MSG-6. Ship the Discord adapter
+### MSG-6. Ship the Slack adapter
 
-Lane 2, tier 3, after MSG-4. Test-first. Files: `skills/run-delivery/adapters/messaging_discord.py`, `catalog.json`,
+Lane 2, tier 3, after MSG-4. Test-first. Files: `skills/run-delivery/adapters/messaging_slack.py`, `catalog.json`,
 `profiles/run-delivery.json`, `profiles/linear.json`, `profiles/jira.json`, `tests/fixtures/messaging/` and
-`tests/test_messaging_adapters.py`. Scope: the Discord adapter and its recorded exchange against both Contract
+`tests/test_messaging_adapters.py`. Scope: the Slack adapter and its recorded exchange against both Contract
 scenarios, the class unchanged, and the Profiles scenario for its file.
 
 ### MSG-7. Carry the channel across a `delivery` handover
@@ -418,14 +434,18 @@ paragraph in the collaboration document.
   the channel outbound-only by choosing an adapter setup that cannot fetch.
 - **A provider drops or reorders replies.** The cursor and the per-`messageRef` checks make ingest idempotent, not
   complete; a reply the provider never returns is never heard, and the open question stays in "Needs you".
-- **Slack threads are flat.** A reply can be bound only to a thread's first post, which is why every question is a
-  post of its own and not a reply to the home post.
+- **A reply binds to the post its thread hangs from.** On both providers a thread hangs from one post and a reply
+  inside it can answer any message there, so a reply is bound to the thread's root, which is why every question is
+  a post of its own and not a reply to the home post.
 - **On a shared record the loop sees one lead's lease.** It samples the `delivery` holder's own, so a reply to a
   question another seat's lead asked can be told the lead isn't listening while that lead is. The reply is
   journalled and wakes that lead all the same.
 - **A wait shorter than a poll is never sampled.** A lead working through a backlog with waits that return at once
   can be called not listening after `quietSeconds`; raising `quietSeconds` is the control.
-- **Discord is proven on recordings only.** The finish line's real question runs through Slack; the Discord adapter
+- **Discord's documentation was not read for this plan.** This plan's container could not reach discord.com, so the
+  adapter's mechanics are this plan's reading, checked by MSG-4 before it builds on them. Capturing the recorded
+  exchange needs a machine that reaches Discord with a test server and bot.
+- **Slack is proven on recordings only.** The finish line's real question runs through Discord; the Slack adapter
   meets its provider first in an adopter.
 - **`run_delivery.py` is one file.** Lane 1 holds it throughout, so no story in lane 2 touches it.
 - **Polling cost.** One fetch covers the home post, the open questions and the posted items; a delivery with many
