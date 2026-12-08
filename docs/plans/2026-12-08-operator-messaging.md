@@ -2,7 +2,8 @@
 reviewSlug: operator-messaging
 title: "feat: Reach the operator through a messaging channel, and hear the answer there"
 type: feature
-status: draft
+status: approved
+approved: 2026-12-08
 date: 2026-12-08
 execution_posture: test-first
 context: A lead brings the operator a question only in its own session, and "Needs you" is shown only where the operator is already looking, so a lead that needs a person waits until that person comes back. This plan records the lead's question as a fact, carries it to a messaging channel, and brings the operator's reply back as a fact the lead wakes on. Discord is the first provider and Slack the second.
@@ -181,7 +182,7 @@ The operator settled these on 2026-12-08, before the plan was written.
   channel. `postLimit` is the provider's limit on a message's text, less the trailing code wherever the code is
   used.
 - **Discord facts confirmed before they are relied on.** The documentation could not be read when this plan was
-  written, so MSG-4 starts by confirming from Discord's documentation, and records beside its recorded exchange with
+  written, so V26-4123 starts by confirming from Discord's documentation, and records beside its recorded exchange with
   the page for each: how a bot starts a thread from a message and reads it after a cursor, and in what order; the
   message text limit; which message field persists the marker and reads back; the field naming the message a reply
   answers; how a bot edits its own message; the rate-limit answer; and whether a bot reads other members' message
@@ -337,7 +338,7 @@ test reaches a provider.
   off exits non-zero with `{"error", "httpStatus"}`, its `error` naming the setting; with the setting on, a roster
   reply carrying only an attachment, one carrying only a sticker, one carrying only an embed, a poll, and a
   forwarded message with empty text are each returned with empty `text`, one subtest each, and the next reply in the
-  same fetch is returned too. A shape MSG-4 finds cannot occur on a member's message is dropped from the sentence
+  same fetch is returned too. A shape V26-4123 finds cannot occur on a member's message is dropped from the sentence
   that names it, not left without a row.
 - **Core boundary.** A core skill planted with "Post the question to Discord." and its digest refreshed fails with
   `core.leakage`; the same for `slack`; `slackened` and `START_SLACK_SECONDS` scan clean. Absence pins in every
@@ -360,21 +361,21 @@ test reaches a provider.
   unshared record and on the seat holding `delivery`, and is a warning on another seat. A `discord` block without
   `tokenEnv` exits 1 naming it, and so does a `slack` block, and an `argv` block without it is `ok`.
 - **Profiles.** The `run-delivery`, `linear` and `jira` archives ship the loop and both adapters; `core` and
-  `bootstrap` do not. MSG-3 owns the loop's half, MSG-4 and MSG-6 each adapter's.
+  `bootstrap` do not. V26-4122 owns the loop's half, V26-4123 and V26-4126 each adapter's.
 - **No channel.** A delivery with no `messaging` block runs a supervisor pass that starts no loop and writes no
   ledger, while `lead-ask` and `lead-answer --session` work as above.
 
 ## Delivery
 
-Story keys are placeholders until the epic is filed; `plan-rekey` replaces them.
+This plan answers epic V26-4119. Its stories are V26-4120 to V26-4127.
 
 1. **Two lanes.** Lane 1 holds the state tool, `run_delivery.py` and the loop; lane 2 the contract, the adapters and
    the documents.
-2. **One owner of the registry files at a time.** `catalog.json` and `profiles/` are lane 1's through MSG-3, for the
-   kinds' description sentences and the loop's file, and pass to lane 2 when MSG-3 merges, for the adapters' files.
+2. **One owner of the registry files at a time.** `catalog.json` and `profiles/` are lane 1's through V26-4122, for the
+   kinds' description sentences and the loop's file, and pass to lane 2 when V26-4122 merges, for the adapters' files.
    `provenance.lock.json` is the binding's regenerable file and needs no owner.
-3. **Each pin lands with the file it reads.** The kind registry's presence pins are MSG-1's, in
-   `tests/test_journal_kinds.py`; MSG-2's pins read only core as it stands and `references/config.md`, so lane 2
+3. **Each pin lands with the file it reads.** The kind registry's presence pins are V26-4120's, in
+   `tests/test_journal_kinds.py`; V26-4121's pins read only core as it stands and `references/config.md`, so lane 2
    waits on nothing at tier 1.
 4. **Candidate first.** The record gains kinds, so the release goes out as a candidate, is applied here, carries the
    finish line's real question, and is then promoted on the same commit.
@@ -383,16 +384,16 @@ Story keys are placeholders until the epic is filed; `plan-rekey` replaces them.
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | MSG-1 | `skills/orchestrate-work/`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `catalog.json`, `profiles/`, `tests/test_journal_kinds.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_run_delivery_tracker.py`, `tests/test_run_delivery_questions.py`, `tests/test_lead_wait.py` |
-| 1 | 2 | MSG-2 | `skills/run-delivery/references/config.md`, `agent_skills/validate.py`, `tests/fixtures/messaging_adapter_fake.py`, `tests/test_messaging_contract.py`, `tests/test_core_boundary.py` |
-| 2 | 1 | MSG-3, MSG-5 | `skills/run-delivery/scripts/messaging.py`, `tests/test_run_delivery_messaging.py` |
-| 3 | 2 | MSG-4, MSG-6 | `skills/run-delivery/adapters/`, `catalog.json`, `profiles/`, `tests/fixtures/messaging/`, `tests/test_messaging_adapters.py` |
-| 4 | 1 | MSG-7 | `tests/test_collab_messaging.py` |
-| 4 | 2 | MSG-8 | `README.md`, `skills/run-delivery/references/adopting.md`, `docs/collaboration.md`, `tests/test_readme.py` |
+| 1 | 1 | V26-4120 | `skills/orchestrate-work/`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `catalog.json`, `profiles/`, `tests/test_journal_kinds.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_run_delivery_tracker.py`, `tests/test_run_delivery_questions.py`, `tests/test_lead_wait.py` |
+| 1 | 2 | V26-4121 | `skills/run-delivery/references/config.md`, `agent_skills/validate.py`, `tests/fixtures/messaging_adapter_fake.py`, `tests/test_messaging_contract.py`, `tests/test_core_boundary.py` |
+| 2 | 1 | V26-4122, V26-4124 | `skills/run-delivery/scripts/messaging.py`, `tests/test_run_delivery_messaging.py` |
+| 3 | 2 | V26-4123, V26-4126 | `skills/run-delivery/adapters/`, `catalog.json`, `profiles/`, `tests/fixtures/messaging/`, `tests/test_messaging_adapters.py` |
+| 4 | 1 | V26-4125 | `tests/test_collab_messaging.py` |
+| 4 | 2 | V26-4127 | `README.md`, `skills/run-delivery/references/adopting.md`, `docs/collaboration.md`, `tests/test_readme.py` |
 
 ## Stories
 
-### MSG-1. Record the lead's question to the operator, and its answer, as facts
+### V26-4120. Record the lead's question to the operator, and its answer, as facts
 
 Lane 1, tier 1, not blocked. Test-first. Files: `skills/orchestrate-work/references/journal-kinds.json`,
 `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/wait-words.json`,
@@ -402,56 +403,56 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/orchestrate-work/referen
 `tests/test_run_delivery_questions.py` and `tests/test_lead_wait.py`. Scope: all four kinds and the `WAIT_KINDS`
 change, the Lead authority text, the catalog and profile sentences for them, `lead-ask`, `lead-answer --session`,
 `lead-reply`, both "Needs you" items, and the Kinds, Asking, Answering in the session, "Needs you", Wake and Agent
-rule scenarios. `lead-answer --message` and its rows are MSG-5's.
+rule scenarios. `lead-answer --message` and its rows are V26-4124's.
 
-### MSG-2. Define the messaging adapter contract, and keep its providers out of core
+### V26-4121. Define the messaging adapter contract, and keep its providers out of core
 
 Lane 2, tier 1, not blocked. Test-first. Files: `skills/run-delivery/references/config.md`,
 `agent_skills/validate.py`, `tests/fixtures/messaging_adapter_fake.py`, `tests/test_messaging_contract.py` and
 `tests/test_core_boundary.py`. Scope: the `messaging-adapter/1` section, the fake adapter, the shared conformance
 class with the fake passing its shape and value rows, the boundary pattern, and the Core boundary scenarios.
 
-### MSG-3. Post questions, answers and operator items to the channel
+### V26-4122. Post questions, answers and operator items to the channel
 
-Lane 1, tier 2, after MSG-1 and MSG-2. Test-first. Files: `skills/run-delivery/scripts/messaging.py`,
+Lane 1, tier 2, after V26-4120 and V26-4121. Test-first. Files: `skills/run-delivery/scripts/messaging.py`,
 `skills/run-delivery/scripts/run_delivery.py`, `catalog.json`, `profiles/run-delivery.json`, `profiles/linear.json`,
 `profiles/jira.json` and `tests/test_run_delivery_messaging.py`. Scope: the configuration and its refusals, the
 supervisor child, Outbound with the home post, Not listening as it governs the `listener` item, the ledger, and the
 four Outbound scenarios, the `listener` row of Not listening, Doctor and setup, No channel, and the loop's half of
 Profiles.
 
-### MSG-4. Ship the Discord adapter
+### V26-4123. Ship the Discord adapter
 
-Lane 2, tier 3, after MSG-3. Test-first. Files: `skills/run-delivery/adapters/messaging_discord.py`, `catalog.json`,
+Lane 2, tier 3, after V26-4122. Test-first. Files: `skills/run-delivery/adapters/messaging_discord.py`, `catalog.json`,
 `profiles/run-delivery.json`, `profiles/linear.json`, `profiles/jira.json`, `tests/fixtures/messaging/` and
 `tests/test_messaging_adapters.py`. Scope: confirming the Discord facts first, the Discord adapter and its recorded
 exchange against the Contract, shape, Contract, values and Contract, Discord scenarios, and the Profiles scenario for
 its file.
 
-### MSG-5. Hear the operator's replies, and wake the lead on them
+### V26-4124. Hear the operator's replies, and wake the lead on them
 
-Lane 1, tier 2, after MSG-3. Test-first. Files: `skills/run-delivery/scripts/messaging.py`,
+Lane 1, tier 2, after V26-4122. Test-first. Files: `skills/run-delivery/scripts/messaging.py`,
 `skills/run-delivery/scripts/run_delivery.py` and `tests/test_run_delivery_messaging.py`. Scope: Inbound, the roster,
 the three automatic replies, `lead-answer --message` with `sessionOnly`, and the Answering by message, both Inbound,
-Session-only replies and Not listening scenarios, less each row's `listener` clause, which is MSG-3's.
+Session-only replies and Not listening scenarios, less each row's `listener` clause, which is V26-4122's.
 
-### MSG-6. Ship the Slack adapter
+### V26-4126. Ship the Slack adapter
 
-Lane 2, tier 3, after MSG-4. Test-first. Files: `skills/run-delivery/adapters/messaging_slack.py`, `catalog.json`,
+Lane 2, tier 3, after V26-4123. Test-first. Files: `skills/run-delivery/adapters/messaging_slack.py`, `catalog.json`,
 `profiles/run-delivery.json`, `profiles/linear.json`, `profiles/jira.json`, `tests/fixtures/messaging/` and
 `tests/test_messaging_adapters.py`. Scope: the Slack adapter and its recorded exchange against the Contract, shape
 and Contract, values scenarios, the class unchanged, and the Profiles scenario for its file.
 
-### MSG-7. Carry the channel across a `delivery` handover
+### V26-4125. Carry the channel across a `delivery` handover
 
-Lane 1, tier 4, after MSG-5. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
+Lane 1, tier 4, after V26-4124. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
 `skills/run-delivery/scripts/messaging.py`, `skills/orchestrate-work/scripts/collab.py` and
 `tests/test_collab_messaging.py`. Scope: Shared records and the Shared record scenarios. It adds no catalog or
-profile sentence: MSG-3's already says the channel travels with `delivery`.
+profile sentence: V26-4122's already says the channel travels with `delivery`.
 
-### MSG-8. Document adopting a messaging channel
+### V26-4127. Document adopting a messaging channel
 
-Lane 2, tier 4, after MSG-6. Sensor-only. Files: `README.md`, `skills/run-delivery/references/adopting.md`,
+Lane 2, tier 4, after V26-4126. Sensor-only. Files: `README.md`, `skills/run-delivery/references/adopting.md`,
 `docs/collaboration.md` and `tests/test_readme.py`. Scope: the adopting section, the README paragraph, and one
 paragraph in the collaboration document.
 
@@ -472,7 +473,7 @@ paragraph in the collaboration document.
 - **A wait shorter than a poll is never sampled.** A lead working through a backlog with waits that return at once
   can be called not listening after `quietSeconds`; raising `quietSeconds` is the control.
 - **Discord's documentation was not read for this plan.** This plan's container could not reach discord.com, so the
-  adapter's mechanics are this plan's reading, checked by MSG-4 before it builds on them. Capturing the recorded
+  adapter's mechanics are this plan's reading, checked by V26-4123 before it builds on them. Capturing the recorded
   exchange needs a machine that reaches Discord with a test server and bot.
 - **Slack is proven on recordings only.** The finish line's real question runs through Discord; the Slack adapter
   meets its provider first in an adopter.
