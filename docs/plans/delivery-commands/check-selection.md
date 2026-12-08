@@ -5,7 +5,8 @@ date: 2026-12-08
 topic: check-selection
 reviewSlug: delivery-commands-check-selection
 execution: code
-status: draft
+status: approved
+approved: 2026-12-08
 ---
 
 # Select the checks a change needs, and hand off what ran - Plan

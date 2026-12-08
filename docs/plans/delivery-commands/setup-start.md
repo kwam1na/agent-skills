@@ -5,7 +5,8 @@ date: 2026-12-08
 topic: setup-start
 reviewSlug: delivery-commands-setup-start
 execution: code
-status: draft
+status: approved
+approved: 2026-12-08
 ---
 
 # Start a delivery from where the work is - Plan
@@ -140,8 +141,9 @@ decision below is proposed, the operator's to rule on at approval.
 13. **On a resume, the delivery file is the record of the merges.** A rerun with no `--merge` resumes. A rerun with
     `--merge` resumes only when its refs are the recorded ones, the same refs in the same order. A different ref, a
     subset, a longer list or a reordered list is refused, naming the recorded list, and changes nothing. Before the
-    delivery file exists nothing records them, so the rerun must name the same refs in the same order: fewer, more,
-    others, another order or none is refused. Why: order is part of the history the base holds, and a rerun must
+    delivery file exists nothing records them, so the rerun must name the refs the checkout's merges hold, in the same
+    order: fewer, more, others or another order is refused, and none is refused when the checkout holds merges. A plain
+    setup interrupted before its delivery file still resumes with no `--merge`. Why: order is part of the history the base holds, and a rerun must
     never read as having changed it.
 14. **On a resume, `stackedOn` is the record of the stack.** A rerun with no `--stacked-on` resumes from the recorded
     branch. A rerun naming the recorded branch resumes. A rerun naming another branch, or naming one where none is
