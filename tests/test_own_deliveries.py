@@ -798,7 +798,7 @@ class HostedServiceBoundaryTests(unittest.TestCase):
         install='npm ci --ignore-scripts --no-audit --no-fund --engine-strict'
         expected_commands={
             'fast':[install,'npm run typecheck','npm run build','npm test','npm run test:node',
-                    'npx playwright install --with-deps chromium','npm run test:browser',
+                    'npx playwright install --with-deps chromium webkit','npm run test:browser',
                     'node test/conformance/check.mjs','node test/conformance/bundle.mjs'],
             'worker-slow':[install,'npm run build','node test/conformance/check.mjs --slow'],
             'node-slow':[install,'npm run build:node','node test/conformance/check-node.mjs --slow'],
