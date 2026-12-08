@@ -131,3 +131,7 @@
 @media (prefers-reduced-motion: reduce) {
   .map-line, .program-line { transition: none; }
 }
+/* The hub moves to and from its deliveries as one view changing, as line-map.css says, which names its corner and title. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+}

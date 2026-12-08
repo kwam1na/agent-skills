@@ -1357,6 +1357,44 @@ bodies enter archives. Live pending status retains the public URL and preceding
 receipt; active archive polling tolerates bounded unavailability before strict
 post-exit identity/status checks.
 
+### How a hosted page loads and moves
+
+A hosted hub or delivery page is its own document, served with its current cut,
+so it draws without a loading label, and moving between pages reads as one view
+changing:
+
+- **Loading:** the service serves a current page with its cut in one JSON data
+  block, `hosted-cut`: the `/current` receipt, and the stored snapshot as a string.
+  The viewer checks the receipt, then the snapshot's digest, projection and
+  fingerprint, and draws with no data request first. A block that fails a check is
+  never drawn: the page fetches instead. When the service can't read the snapshot
+  as it serves the page, the page goes out alone and fetches its cut, as before.
+- **Waiting:** until a page draws, it shows a skeleton of its own shape and, after
+  300ms, a thin progress bar that then stays at least 400ms. It never shows loading
+  words: those stay with screen readers. A page that can't get its cut keeps its
+  skeleton and says why.
+- **Render blocking:** the viewer script is `blocking="render"`, so Chromium keeps
+  the view transition of a first move onto a page. Its first paint waits for that
+  small, immutable script.
+- **Preloading:** a current page's response names speculation rules that
+  prerender a same-origin hub or delivery link the reader points at: the hub's
+  Lines rows, a delivery's crumbs, and Go to entries that open another page, which
+  `page.js` draws as links. A prerendered page draws from its cut and reads
+  nothing until it is shown, then reads at once. A retained
+  `delivery-line-map/2` page refuses prerendering.
+- **Moving:** `line-map.css` and `program.css` opt into cross-document view
+  transitions under `prefers-reduced-motion: no-preference`. The corner
+  (`page-corner`) and the page title (`page-title`) move in place, and the rest
+  cross-fades. Local live views carry the same stylesheets, but their pages are
+  separate origins, so they don't transition.
+
+The browser suite proves the drawing, the skeleton and the bar in Chromium and
+WebKit. In Chromium it also proves the prerender candidates and a forced
+prerender's draw. Chromium won't prerender while automation drives it, so a real
+prerender activation is checked by hand on a deployed viewer. The hosted viewer's
+README (`hosted/delivery-viewer/README.md`) has the block's format, the headers
+and the tests.
+
 ### The hosted program hub
 
 A program's hub is published to the same viewer as its deliveries, at
