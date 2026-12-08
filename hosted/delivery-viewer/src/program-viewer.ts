@@ -2,6 +2,7 @@
 // (program.js) in the blocks the local page embeds, and says the hosting status above it.
 import { createProgramStore, type ProgramCut } from "./program-store";
 import { pendingBar } from "./pending";
+import { runWhileShown } from "./shown";
 
 // Loaded outside a page (a test importing `blocks`), it draws nothing.
 const paged = typeof location !== "undefined" && typeof document !== "undefined";
@@ -78,6 +79,9 @@ if (match && statusNode && app && entry) {
   });
   // The page was served with its current cut: drawn from it at once, with no request. Without one, or with one that
   // fails a check, the store reads the cut as it always has.
+  // The store starts once that is settled, and stops and starts with the page, as the delivery's does: a prerendered
+  // hub, drawn from its cut, reads nothing until it is shown.
   const served = servedCut();
-  void (served ? store.adopt(served.receipt, served.snapshot) : Promise.resolve(false)).then(() => store.start());
+  const settled = runWhileShown(store);
+  void (served ? store.adopt(served.receipt, served.snapshot) : Promise.resolve(false)).then(settled);
 }

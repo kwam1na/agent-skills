@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import programFixture from '../../../tests/fixtures/delivery-views/hosted/program/valid-releasing.json';
 import { id, session, request, route, upload, fixture, TOKEN } from './helpers';
 import { PROGRAM_RENDERER, RENDERER, digest } from '../src/protocol';
-import { programShell, programShellRenderer, shell } from '../src/generated-assets';
+import { programShell, programShellRenderer, shell, speculationRules } from '../src/generated-assets';
 import { readPage } from '../../conformance/page.mjs';
 
 type Loose = Record<string, any>;
@@ -35,6 +35,7 @@ describe('program hub ingestion', () => {
     expect(cut.outside).not.toContain(publicId);
     expect(cut.outside).not.toContain(program().program.name);
     expect(page.headers.get('Link')).toBe(`<${programShellRenderer}>; rel=preload; as=script`);
+    expect(page.headers.get('Speculation-Rules')).toBe(`"${speculationRules}"`);
     expect(programShell).toContain(`data-renderer="${programShellRenderer}"`);
     expect([current.rendererVersion, current.stale, current.staleAfterMs]).toEqual([PROGRAM_RENDERER, false, 120000]);
     expect(JSON.parse(await (await request(`/p/${publicId}/snapshots/${current.digest}`, {}, null)).text())).toEqual(program());

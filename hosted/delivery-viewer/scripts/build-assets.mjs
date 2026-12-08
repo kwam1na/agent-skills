@@ -130,6 +130,14 @@ const programCss = fonts + (await corpus("line-map.css")) + "\n" + (await corpus
 const programRendererPath = asset(programRenderer, "js", "text/javascript; charset=utf-8");
 const programViewerPath = asset(programViewer, "js", "text/javascript; charset=utf-8");
 const programCssPath = asset(programCss, "css", "text/css; charset=utf-8");
+// Prerenders a same-origin hub or delivery link once the reader points at it (about 200ms) or presses it. A current
+// shell's response names this file in its Speculation-Rules header, so the shell and its content security policy are
+// unchanged. A path pattern matches only on the page's own origin, so external links are never prerendered.
+const speculationRules = asset(
+  JSON.stringify({ prerender: [{ source: "document", where: { or: [{ href_matches: "/d/*" }, { href_matches: "/p/*" }] }, eagerness: "moderate" }] }),
+  "json",
+  "application/speculationrules+json",
+);
 const theme = JSON.parse(
   source.match(/^THEME_SWITCH = \((".*")\)$/m)?.[1] ?? "null",
 );
@@ -162,7 +170,7 @@ for (const [version, { archive, sha256 }] of Object.entries(retained)) {
 }
 await writeFile(
   new URL("../src/generated-assets.ts", import.meta.url),
-  `// Generated from trusted corpus assets; do not edit.\nexport const assets: Record<string,{body:string;type:string;encoding?:"base64"}> = ${JSON.stringify(assets)};\nexport const shell = ${JSON.stringify(shell)};\nexport const programShell = ${JSON.stringify(programShell)};\nexport const retainedShells: Record<string,string> = ${JSON.stringify(shells)};\n// The renderer each current shell adds once it holds a cut, which its response asks the browser to preload.\nexport const shellRenderer = ${JSON.stringify(rendererPath)};\nexport const programShellRenderer = ${JSON.stringify(programRendererPath)};\n`,
+  `// Generated from trusted corpus assets; do not edit.\nexport const assets: Record<string,{body:string;type:string;encoding?:"base64"}> = ${JSON.stringify(assets)};\nexport const shell = ${JSON.stringify(shell)};\nexport const programShell = ${JSON.stringify(programShell)};\nexport const retainedShells: Record<string,string> = ${JSON.stringify(shells)};\n// The renderer each current shell adds once it holds a cut, which its response asks the browser to preload.\nexport const shellRenderer = ${JSON.stringify(rendererPath)};\nexport const programShellRenderer = ${JSON.stringify(programRendererPath)};\n// The rules a current shell's response names in its Speculation-Rules header.\nexport const speculationRules = ${JSON.stringify(speculationRules)};\n`,
 );
 await writeFile(
   new URL("../test/assets.generated.json", import.meta.url),

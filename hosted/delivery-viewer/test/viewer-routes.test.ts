@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, it, expect } from "vitest";
 import legacyFixture from "./fixtures/snapshot-v2.json";
-import { assets, shell, shellRenderer, retainedShells } from "../src/generated-assets";
+import { assets, shell, shellRenderer, retainedShells, speculationRules } from "../src/generated-assets";
 import { digest, LEGACY_RENDERER } from "../src/protocol";
 import { createService } from "../src/core/service";
 import type { Current, DeliveryEndpoint } from "../src/core/deliveries";
@@ -27,6 +27,8 @@ function holdsCurrent(receipt: Loose, before: Loose, after: Loose) {
   if (before.stale === after.stale) expect(receipt.stale).toBe(before.stale);
 }
 const rendererOf = (page: string) => /data-renderer="([^"]+)"/.exec(page)![1];
+/** The Speculation-Rules header a current shell's response carries: the one rules asset, as a structured string. */
+const RULES_HEADER = `"${speculationRules}"`;
 describe("trusted hosted shell boundary", () => {
   it("serves the current shell with its current cut only for a committed capability", async () => {
     const publicId = id();
@@ -64,6 +66,8 @@ describe("trusted hosted shell boundary", () => {
     // The renderer the shell adds once it holds a cut is preloaded, by a header the shell's bytes don't carry.
     expect(response.headers.get("Link")).toBe(`<${rendererOf(text)}>; rel=preload; as=script`);
     expect(rendererOf(text)).toBe(shellRenderer);
+    // Links to hub and delivery pages are prerendered on intent, by rules the shell's bytes don't carry either.
+    expect(response.headers.get("Speculation-Rules")).toBe(RULES_HEADER);
   });
   it("escapes what would end the block, and keeps the bytes JavaScript would re-serialize differently", async () => {
     const publicId = id();
@@ -91,19 +95,49 @@ describe("trusted hosted shell boundary", () => {
     expect(bytesOf(cut.snapshot)).toEqual(bytesOf(stored));
     expect(cut.snapshot.charCodeAt(0)).toBe(0xfeff);
   });
-  it("serves a retained renderer's frozen shell with no cut and no preload", async () => {
+  async function retainedDelivery() {
     const publicId = id();
     await session(publicId);
     const body = JSON.stringify(legacyFixture);
     expect((await request(route(publicId, "snapshots"), { method: "POST", body, headers: { "X-Renderer-Version": LEGACY_RENDERER,
       "X-Writer-Epoch": "1", "X-Snapshot-Sequence": "1", "X-Snapshot-Digest": await digest(bytesOf(body)) } })).status).toBe(200);
+    return publicId;
+  }
+  it("serves a retained renderer's frozen shell with no cut, no preload and no rules", async () => {
+    const publicId = await retainedDelivery();
     const response = await request(`/d/${publicId}`, {}, null);
     expect(response.status).toBe(200);
     const text = await response.text();
     expect(text).toBe(retainedShells[LEGACY_RENDERER]);
     expect(text).not.toContain("hosted-cut");
     expect(response.headers.get("Link")).toBeNull();
+    expect(response.headers.get("Speculation-Rules")).toBeNull();
     expect(response.headers.get("Content-Security-Policy")).toBe(SHELL_CSP);
+  });
+  it("refuses to prerender a retained renderer's page, and serves it when it is opened", async () => {
+    // A hub or delivery page can't tell a link to a v2 delivery from one to a current delivery, so the page refuses the
+    // prerender itself: its frozen viewer would otherwise poll while hidden.
+    const publicId = await retainedDelivery();
+    for (const purpose of ["prefetch;prerender", "prefetch; prerender"]) {
+      const refused = await request(`/d/${publicId}`, { headers: { "Sec-Purpose": purpose } }, null);
+      expect(refused.status).toBe(503);
+      expect(await refused.text()).toBe("");
+      expect(refused.headers.get("Speculation-Rules")).toBeNull();
+    }
+    // Opened, or only prefetched, it is served.
+    for (const purpose of [null, "prefetch"]) {
+      const opened = await request(`/d/${publicId}`, purpose ? { headers: { "Sec-Purpose": purpose } } : {}, null);
+      expect(opened.status).toBe(200);
+      expect(await opened.text()).toBe(retainedShells[LEGACY_RENDERER]);
+    }
+    // A current delivery's page is prerendered like any other request.
+    const current = id();
+    await session(current);
+    await upload(current, 1, JSON.stringify(fixture()));
+    const prerendered = await request(`/d/${current}`, { headers: { "Sec-Purpose": "prefetch;prerender" } }, null);
+    expect(prerendered.status).toBe(200);
+    expect(readPage(await prerendered.text()).outside).toBe(shell);
+    expect(prerendered.headers.get("Speculation-Rules")).toBe(RULES_HEADER);
   });
   it("serves the shell alone, with status 200, when its snapshot's blob is missing", async () => {
     const publicId = id();
@@ -116,6 +150,7 @@ describe("trusted hosted shell boundary", () => {
     expect(response.status).toBe(200);
     expect(await response.text()).toBe(shell);
     expect(response.headers.get("Link")).toBe(`<${shellRenderer}>; rel=preload; as=script`);
+    expect(response.headers.get("Speculation-Rules")).toBe(RULES_HEADER);
   });
   it("serves the shell alone, with status 200, when a commit lands between the pointer read and the snapshot read", async () => {
     const publicId = id();
@@ -134,6 +169,7 @@ describe("trusted hosted shell boundary", () => {
     expect(await response.text()).toBe(shell);
     expect(response.headers.get("Content-Security-Policy")).toBe(SHELL_CSP);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Speculation-Rules")).toBe(RULES_HEADER);
   });
   it("lets no inline script but the cut block through the page guard", () => {
     const page = shell.replace("</body>", () => `${CUT_OPEN}{"receipt":{},"snapshot":""}</script></body>`);
@@ -153,7 +189,8 @@ describe("fixed content-addressed asset routes", () => {
   it("serves only trusted exact build paths with MIME, privacy and immutable cache headers", async () => {
     // Both delivery versions retain their renderer, viewer and stylesheet, and the program hub has its own three. They
     // share eight fonts and three licences.
-    expect(Object.keys(assets)).toHaveLength(2 * 3 + 3 + 8 + 3);
+    // They also share one speculation rules file.
+    expect(Object.keys(assets)).toHaveLength(2 * 3 + 3 + 8 + 3 + 1);
     const fonts = Object.values(assets).filter((asset) => asset.type === "font/woff2");
     expect(fonts).toHaveLength(8);
     expect(fonts.every((asset) => asset.encoding === "base64")).toBe(true);
@@ -163,7 +200,7 @@ describe("fixed content-addressed asset routes", () => {
           ? Uint8Array.from(atob(asset.body), (c) => c.charCodeAt(0))
           : new TextEncoder().encode(asset.body);
       expect(path).toContain(await digest(bytes));
-      expect(path).toMatch(/^\/assets\/[a-f0-9]{64}\.(js|css|woff2|txt)$/);
+      expect(path).toMatch(/^\/assets\/[a-f0-9]{64}\.(js|css|woff2|txt|json)$/);
       const response = await request(path, {}, null);
       expect(response.status).toBe(200);
       const served = new Uint8Array(await response.arrayBuffer());
@@ -189,6 +226,23 @@ describe("fixed content-addressed asset routes", () => {
     expect(css).not.toMatch(/https?:\/\/|@import/);
     for (const family of ["Newsreader", "Geist", "Geist Mono"])
       expect(css).toContain(`@font-face { font-family: "${family}";`);
+    // The rules prerender same-origin hub and delivery links once the reader points at one, and nothing else.
+    const rules = assets[speculationRules];
+    expect(rules.type).toBe("application/speculationrules+json");
+    const value = JSON.parse(rules.body) as Loose;
+    expect(value).toEqual({ prerender: [{ source: "document", eagerness: "moderate",
+      where: { or: [{ href_matches: "/d/*" }, { href_matches: "/p/*" }] } }] });
+    const patterns = value.prerender[0].where.or.map((rule: Loose) => rule.href_matches as string);
+    const origin = "https://service.test";
+    // Each pattern is a path, so it matches only on the page's own origin.
+    const matched = (href: string) => patterns.some((pattern: string) => {
+      const url = new URL(href, `${origin}/p/${"a".repeat(64)}`);
+      return url.origin === origin && url.pathname.startsWith(pattern.slice(0, -1));
+    });
+    for (const pattern of patterns) expect(pattern).toMatch(/^\/[dp]\/\*$/);
+    expect([`/p/${"b".repeat(64)}`, `/d/${"c".repeat(64)}`, `${origin}/d/${"c".repeat(64)}`].map(matched)).toEqual([true, true, true]);
+    expect(["https://github.com/acme/app/pull/1", `https://other.test/d/${"c".repeat(64)}`, "/assets/x.js", "/api/v1/repos/acme/deliveries"].map(matched))
+      .toEqual([false, false, false, false]);
     for (const path of [
       "/assets/",
       "/assets/history.js",

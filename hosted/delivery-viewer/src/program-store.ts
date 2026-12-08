@@ -76,6 +76,8 @@ export function createProgramStore(publicId: string, options: ProgramStoreOption
   let problem: "unavailable" | "incompatible" | null = null;
   // Set by a cut the page was served with: the first read then waits its turn, since the receipt is new.
   let adopted = false;
+  let reading: ReturnType<typeof setInterval> | null = null,
+    ticking: ReturnType<typeof setInterval> | null = null;
   const subscribers = new Set<(cut: ProgramCut) => void>();
   const statuses = new Set<(value: ProgramStatus) => void>();
 
@@ -169,10 +171,18 @@ export function createProgramStore(publicId: string, options: ProgramStoreOption
     onStatus(listener: (value: ProgramStatus) => void) { statuses.add(listener); },
     /** Reads the hub again every five seconds, and says its status every second, so staleness shows without a read. */
     start() {
+      if (reading) return;
       if (!adopted) void load();
       adopted = false;
-      setInterval(() => void load(), 5000);
-      setInterval(announce, 1000);
+      reading = setInterval(() => void load(), 5000);
+      ticking = setInterval(announce, 1000);
+    },
+    /** Stops reading and saying, while the page is hidden; start() reads again at once. */
+    stop() {
+      adopted = false;
+      if (reading) clearInterval(reading);
+      if (ticking) clearInterval(ticking);
+      reading = ticking = null;
     },
   };
 }

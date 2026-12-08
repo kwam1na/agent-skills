@@ -1609,8 +1609,12 @@ describe("booting from the cut the page was served with", () => {
       pretendToBeVisual: true,
     });
     const requests: string[] = [];
-    const timers: { run: () => void; ms: number }[] = [];
-    let hold = false;
+    const timers: { run: () => void; ms: number; cleared?: boolean }[] = [];
+    let hold = false,
+      fail = false,
+      prerendering = false;
+    // A page loading as a prerender says so, until the reader opens it and `shown()` fires its prerenderingchange.
+    Object.defineProperty(dom.window.document, "prerendering", { get: () => prerendering, configurable: true });
     Object.assign(dom.window, {
       matchMedia: () => ({ matches: true }),
       scrollTo: () => {},
@@ -1620,17 +1624,34 @@ describe("booting from the cut the page was served with", () => {
       AbortController,
       structuredClone,
       setInterval: (run: () => void, ms: number) => timers.push({ run, ms }),
-      clearInterval: () => {},
+      clearInterval: (handle: number) => {
+        if (timers[handle - 1]) timers[handle - 1].cleared = true;
+      },
       fetch: async (url: string) => {
         requests.push(url);
         if (hold) return new Promise(() => {});
+        if (fail) throw new Error("offline");
         return url.endsWith("/current")
           ? new Response(JSON.stringify(meta), { headers: { "Content-Type": "application/json" } })
           : new Response(text, { headers: { "Content-Type": "application/json" } });
       },
     });
     Object.defineProperty(dom.window, "crypto", { value: globalThis.crypto });
-    return { dom, requests, timers, holdRequests: () => (hold = true), document: dom.window.document };
+    return {
+      dom,
+      requests,
+      timers,
+      holdRequests: () => (hold = true),
+      failRequests: () => (fail = true),
+      prerender: () => (prerendering = true),
+      shown: () => {
+        prerendering = false;
+        dom.window.document.dispatchEvent(new dom.window.Event("prerenderingchange"));
+      },
+      /** The timers still set at `ms`. */
+      running: (ms: number) => timers.filter((timer) => timer.ms === ms && !timer.cleared),
+      document: dom.window.document,
+    };
   }
   const DELIVERY =
     '<p id="hosting-status" class="hosting-status hosted-announce" role="status" aria-live="polite"></p><main id="app"></main><script data-renderer="/assets/renderer.js"></script>';
@@ -1855,6 +1876,122 @@ describe("booting from the cut the page was served with", () => {
       }
     },
   );
+  it.each([
+    ["delivery", DELIVERY, deliveryPath, RENDERER, "/assets/renderer.js"],
+    ["hub", HUB, hubPath, PROGRAM_RENDERER, "/assets/hub.js"],
+  ])("draws a prerendered %s from its cut, but reads nothing and sets no timer until it is shown", async (kind, markup, path, renderer, script) => {
+    const body = kind === "hub" ? hubBody() : (auxiliaryProjection("prerendered") as Record<string, any>);
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, renderer);
+    const page = servedPage(markup, path, meta, text);
+    page.prerender();
+    try {
+      page.dom.window.eval(kind === "hub" ? built().programViewer : built().viewer);
+      // Drawn before it is shown: the renderer is added from the cut.
+      await vi.waitFor(() => expect(page.document.querySelector(`script[src="${script}"]`)).not.toBeNull());
+      // A prerendered page loads as any page does, its pageshow included; that starts nothing either.
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pageshow"));
+      await settle();
+      expect(page.requests).toEqual([]);
+      expect([page.running(5000), page.running(1000)].map((set) => set.length)).toEqual([0, 0]);
+      page.shown();
+      // Opened, it reads at once: its cut may be as old as the prerender, however long that was held.
+      await vi.waitFor(() => expect(page.requests).toEqual([`${path}/current`]));
+      expect([page.running(5000), page.running(1000)].map((set) => set.length)).toEqual([1, 1]);
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it.each([
+    ["delivery", DELIVERY, deliveryPath, RENDERER],
+    ["hub", HUB, hubPath, PROGRAM_RENDERER],
+  ])("reads a prerendered %s served without its cut only once it is shown", async (kind, markup, path, renderer) => {
+    const body = kind === "hub" ? hubBody() : (auxiliaryProjection("prerendered-bare") as Record<string, any>);
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, renderer);
+    const page = servedPage(markup, path, meta, text, null);
+    page.prerender();
+    try {
+      page.dom.window.eval(kind === "hub" ? built().programViewer : built().viewer);
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pageshow"));
+      await settle();
+      expect(page.requests).toEqual([]);
+      expect(page.running(5000)).toHaveLength(0);
+      page.shown();
+      await vi.waitFor(() => expect(page.requests[0]).toBe(`${path}/current`));
+      expect(page.running(5000)).toHaveLength(1);
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it("stops the hub's reads on pagehide and resumes them on pageshow, as the delivery's", async () => {
+    const body = hubBody();
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, PROGRAM_RENDERER);
+    const page = servedPage(HUB, hubPath, meta, text);
+    try {
+      bootHub(page);
+      await vi.waitFor(() => expect(page.running(5000)).toHaveLength(1));
+      expect(page.running(1000)).toHaveLength(1);
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pagehide"));
+      expect([page.running(5000), page.running(1000)].map((set) => set.length)).toEqual([0, 0]);
+      // Hidden, a second pagehide or a stray tick changes nothing; shown again, it reads at once and keeps reading.
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pagehide"));
+      expect(page.requests).toEqual([]);
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pageshow"));
+      await vi.waitFor(() => expect(page.requests).toEqual([`/p/${publicId}/current`]));
+      expect([page.running(5000), page.running(1000)].map((set) => set.length)).toEqual([1, 1]);
+      // A second pageshow sets no second pair of timers.
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pageshow"));
+      expect([page.running(5000), page.running(1000)].map((set) => set.length)).toEqual([1, 1]);
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it.each([
+    ["delivery", DELIVERY, deliveryPath, RENDERER],
+    ["hub", HUB, hubPath, PROGRAM_RENDERER],
+  ])("keeps a %s put away before its served cut settles from reading until it is shown again", async (kind, markup, path, renderer) => {
+    const body = kind === "hub" ? hubBody() : (auxiliaryProjection("hidden-early") as Record<string, any>);
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, renderer);
+    const page = servedPage(markup, path, meta, text);
+    try {
+      // The page's own load, and its pageshow, come first, as in a browser.
+      if (page.document.readyState !== "complete") await new Promise((resolve) => page.dom.window.addEventListener("load", resolve));
+      await settle();
+      page.dom.window.eval(kind === "hub" ? built().programViewer : built().viewer);
+      // Adoption is still digesting when the page is put away.
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pagehide"));
+      await settle();
+      expect([page.running(5000).length, page.requests]).toEqual([0, []]);
+      page.dom.window.dispatchEvent(new page.dom.window.Event("pageshow"));
+      await vi.waitFor(() => expect(page.running(5000)).toHaveLength(1));
+    } finally {
+      page.dom.window.close();
+    }
+  });
+  it("keeps a drawn hub's words for assistive technology when a later read fails", async () => {
+    // Only a hub stuck with nothing held shows its words; one that holds its cut keeps drawing it, and says the rest
+    // only to assistive technology, as before.
+    const body = hubBody();
+    const text = JSON.stringify(body);
+    const meta = await receiptFor(text, body.sourceFingerprint, PROGRAM_RENDERER);
+    const page = servedPage(HUB, hubPath, meta, text);
+    try {
+      bootHub(page);
+      await vi.waitFor(() => expect(page.running(5000)).toHaveLength(1));
+      const status = page.document.getElementById("hosting-status")!;
+      expect(status.classList.contains("hosted-announce")).toBe(true);
+      page.failRequests();
+      page.running(5000)[0].run();
+      await vi.waitFor(() => expect(status.getAttribute("data-hosting")).toBe("unavailable"));
+      expect(status.textContent).toBe("Update unavailable · showing the last saved hub");
+      expect(status.classList.contains("hosted-announce")).toBe(true);
+    } finally {
+      page.dom.window.close();
+    }
+  });
 });
 
 describe("the pending state: a skeleton and a delayed bar, never loading words", () => {

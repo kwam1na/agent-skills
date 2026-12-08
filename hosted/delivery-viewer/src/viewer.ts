@@ -4,6 +4,7 @@ import {
   type ViewStatus,
 } from "./view-store";
 import { pendingBar } from "./pending";
+import { runWhileShown } from "./shown";
 
 const match = /^\/d\/([a-f0-9]{64})$/.exec(location.pathname);
 const statusNode = document.getElementById("hosting-status");
@@ -178,21 +179,9 @@ if (match && statusNode && app && entry) {
   });
   // The page was served with its current cut: drawn from it at once, with no request. Without one, or with one that
   // fails a check, the store reads the cut as it always has.
-  // The store starts once that is settled, so the load's own pageshow can't send a read ahead of the served cut.
+  // The store starts once that is settled, so the load's own pageshow can't send a read ahead of the served cut, and
+  // a prerendered page, drawn from its cut, reads nothing until it is shown.
   const served = servedCut();
-  let booted = false,
-    hidden = false;
-  void (served ? store.adopt(served.receipt, served.snapshot) : Promise.resolve(false))
-    .then(() => {
-      booted = true;
-      if (!hidden) store.start();
-    });
-  addEventListener("pagehide", () => {
-    hidden = true;
-    store.stop();
-  });
-  addEventListener("pageshow", () => {
-    hidden = false;
-    if (booted) store.start();
-  });
+  const settled = runWhileShown(store);
+  void (served ? store.adopt(served.receipt, served.snapshot) : Promise.resolve(false)).then(settled);
 }
