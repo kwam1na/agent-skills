@@ -631,7 +631,11 @@ var page = (function () {
       var group = null;
       shown.forEach(function (command, index) {
         if (command.group !== group && !query) { group = command.group; listing.appendChild(el("div", "launcher-group", group)); }
-        var row = el("div", "launcher-item" + (command.current && command.current() ? " is-here" : ""));
+        // An entry that leaves for another page is a real link to it, so a page that prerenders its links on intent can
+        // match it while the reader points at it. It still opens through runAt, as every entry does.
+        var leaves = typeof command.href === "string" && command.href;
+        var row = el(leaves ? "a" : "div", "launcher-item" + (command.current && command.current() ? " is-here" : ""));
+        if (leaves) { row.setAttribute("href", command.href); row.style.textDecoration = "none"; }
         row.id = "launcher-item-" + index;
         row.setAttribute("role", "option");
         row.setAttribute("aria-selected", String(index === active));
@@ -639,7 +643,7 @@ var page = (function () {
           command.detail ? el("span", "launcher-detail", command.detail) : null,
           command.current && command.current() ? el("span", "launcher-here", "You’re here") : null);
         row.addEventListener("pointermove", function () { if (active !== index) { active = index; mark(); } });
-        row.addEventListener("click", function () { runAt(index); });
+        row.addEventListener("click", function (event) { event.preventDefault(); runAt(index); });
         listing.appendChild(row);
       });
       mark();
