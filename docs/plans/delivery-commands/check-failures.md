@@ -5,7 +5,8 @@ date: 2026-12-08
 topic: check-failures
 reviewSlug: delivery-commands-check-failures
 execution: code
-status: draft
+status: approved
+approved: 2026-12-09
 ---
 
 # Say what a failed check found, and whose failure it is - Plan

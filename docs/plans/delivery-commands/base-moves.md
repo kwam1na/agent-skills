@@ -5,7 +5,8 @@ date: 2026-12-08
 topic: base-moves
 reviewSlug: delivery-commands-base-moves
 execution: code
-status: draft
+status: approved
+approved: 2026-12-09
 ---
 
 # Move a base without losing reviewed work - Plan
