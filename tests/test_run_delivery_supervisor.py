@@ -1980,6 +1980,13 @@ class LeadAcceptChoosesChecksTests(unittest.TestCase):
     def item(self, fx: Fixture, key: str = "FX-2") -> dict:
         return next(q for q in record(fx)["state"]["queue"] if q["subject"] == key)
 
+    @staticmethod
+    def under_proposal(out: str) -> str:
+        """The line a refusal prints right after its `proposed:` line, or "" when that is the last."""
+        lines = out.splitlines()
+        at = next(i for i, line in enumerate(lines) if line.startswith("  proposed: lead-accept "))
+        return lines[at + 1] if at + 1 < len(lines) else ""
+
     def draft(self, fx: Fixture) -> bool:
         return json.loads((fx.tmp / "forge.json").read_text())["https://forge.test/pr/1"]["draft"]
 
@@ -2162,6 +2169,7 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
         self.assertIn('proposed: lead-accept FX-2 --checks tests.test_one,tests.test_two --reason "<why these cover '
                       'the diff>", or --full-suite', out)
         self.assertNotIn("select adds", out, "with no reader or guard, select adds nothing and no line says so")
+        self.assertFalse(self.under_proposal(out).startswith("    "), "a line follows the proposal with nothing to add")
         self.assertEqual((record(fx), self.draft(fx)), before, "a refused acceptance records nothing, and marks no draft")
         self.assertTrue(self.item(fx)["pending"])
         code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_one", "--full-suite", cwd=fx.main)
@@ -2320,16 +2328,35 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
             "head": self.item(fx)["head"], "checks": ["tests.test_one", "tests.test_two"], "why": "one changed",
             "added": [{"id": "tests.test_two", "why": "reads src/one.txt"}]})
 
-    def test_a_guard_is_named_under_the_proposal_and_selected_as_named(self) -> None:
+    def test_a_reader_s_check_the_proposal_holds_is_added_by_nothing(self) -> None:
+        fx = self.fixture(readers=[{"paths": ["src/one.txt"], "checks": ["tests.test_two"]}])
+        hand_off(fx, "FX-2", "lane-1", checks="tests.test_one,tests.test_two")
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 1, out)
+        self.assertIn('  proposed: lead-accept FX-2 --checks tests.test_one,tests.test_two --reason "<why these cover the '
+                      'diff>", or --full-suite\n', out)
+        self.assertNotIn("select adds", out)
+        self.assertFalse(self.under_proposal(out).startswith("    "), out)
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_one,tests.test_two", "--reason", "both",
+                            cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(kinds(fx, "check.selected")[-1]["data"]["added"], [])
+
+    def test_a_guard_is_named_under_a_proposal_holding_a_check_the_story_adds(self) -> None:
         fx = self.fixture(guards=["tests.test_two"])
-        hand_off(fx, "FX-2", "lane-1", checks="tests.test_one")
+        head = json.loads((fx.main / ".agents/orchestration.json").read_text())
+        head["selection"]["catalogue"].append({"id": "tests.test_new", "argv": [sys.executable, "-B", "tools/check.py"],
+                                               "cwd": ".", "reasons": ["the story's own module"], "prerequisites": []})
+        hand_off(fx, "FX-2", "lane-1", checks="tests.test_one,tests.test_new",
+                 files={".agents/orchestration.json": json.dumps(head, indent=2), "tests/test_new.py": "# new\n"})
         before = record(fx)
         code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
         self.assertEqual(code, 1, out)
-        self.assertIn('  proposed: lead-accept FX-2 --checks tests.test_one --reason "<why these cover the diff>", or '
-                      "--full-suite\n    select adds: tests.test_two (a guard)\n", out)
+        self.assertIn('  proposed: lead-accept FX-2 --checks tests.test_new,tests.test_one --reason "<why these cover the '
+                      'diff>", or --full-suite\n    select adds: tests.test_two (a guard)\n', out)
         self.assertEqual(record(fx), before, "a refused acceptance records nothing")
-        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_one", "--reason", "one changed", cwd=fx.main)
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_new,tests.test_one", "--reason", "both",
+                            cwd=fx.main)
         self.assertEqual(code, 0, out)
         self.assertEqual(kinds(fx, "check.selected")[-1]["data"]["added"], [{"id": "tests.test_two", "why": "a guard"}])
 
