@@ -524,6 +524,10 @@ Test scenarios:
 - The lens cases extend `test_a_lens_checkout_gone_between_rounds_is_made_and_prepared_afresh` and
   `test_what_makes_a_lens_checkout_prepare_again`; the hand-off case reuses `LeadAcceptChoosesChecksTests`' fixture.
 
+### V26-4130. Keep a stopped run's passed checks when the lead re-queues the candidate at the same head
+
+Lane 1, tier 2, after V26-3950. Added mid-delivery: A re-queue at the same head reruns every check, though the stopped run passed most of them minutes earlier; V26-3983's re-queue after one load-sensitive failure reran about 15 minutes of passed checks. The operator asked to include it in the program, and it builds on V26-3950's re-queue
+
 ## Tracker changes before setup
 
 `lead-setup` drafts each story's criteria from its ticket. The ticket template's eight required sections are Summary,

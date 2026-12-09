@@ -42,6 +42,9 @@ assemble briefs, round files or records by hand, and don't edit what they write.
   claims don't hold, each with the request for the lead. Ask the lead for the span of a file lanes share by lines by
   anchor (`--around TEXT`) or a quoted line, with `--insert before` or `--insert after` for an insertion at a span's
   edge, never by bare line numbers.
+- Before your first review round, run `{{flow}} check <key> --proposed`: it names the checks your diff brings, as
+  the lead's select would choose them, each with whether it passed at your HEAD's tree, and ends with the
+  `check` command that runs the rest. The hand-off names each proposed check you keep no pass of.
 - Long commands (gates, builds, in-app checks) can take minutes: run them in the background or with a long timeout,
   never under a short tool timeout.
 
@@ -59,7 +62,9 @@ assemble briefs, round files or records by hand, and don't edit what they write.
    something.
 2. Commit, then run the gates: `{{flow}} gate <key>`. It runs, in order:
 {{gates}}
-   and records the result against your HEAD. The hand-off needs a passing run at the head you hand off.
+   and records the result against your HEAD. The hand-off needs a passing run at the head you hand off. If a gate
+   fails for a reason you can't fix in the story, run `{{flow}} gate <key> --keep-going` so every gate has a result,
+   and hand off blocked on that gate (see Hand-off).
 3. Run the story's in-app checks, if the repository declares them (see In-app checks).
 4. Review (see Review) until every lens approves, within {{bound}} rounds. At the bound, stop and report the blocker
    to the lead.
@@ -115,15 +120,13 @@ approved, is judged on scope before it blocks.
 
 ## Hand-off
 
-`{{flow}} handoff <key> --pr <PR link> [--checks <catalogue ids you ran>] [--findings "<expensive non-blocking findings>"] [--blocked <name>=<reason> ...]`
+`{{flow}} handoff <key> --pr <PR link>{{handoff_checks}} [--findings "<expensive non-blocking findings>"] [--blocked <name>=<reason> ...]`
 
-`--checks` names the test modules you ran by the binding's catalogue ids, comma-separated: the lead's acceptance proposes
-them for the candidate's checks.
-
-Every `--blocked` item, and every restarted review round, is the lead's decision: the lead accepts each one by
-name, or sends the story back. It refuses unless the checkout is clean (untracked files included), your branch on `{{remote}}` is at HEAD, the PR is
+{{handoff_checks_note}}Every `--blocked` item, and every restarted review round, is the lead's decision: the lead accepts each one by
+name, or sends the story back. `--blocked gate:<id>=<reason>` hands off with that gate failed at your head: it must
+name a declared gate that failed there, after a `gate --keep-going` run that gave every gate a result. It refuses unless the checkout is clean (untracked files included), your branch on `{{remote}}` is at HEAD, the PR is
 open from your branch into `{{base_branch}}`, the last round has every lens of the story's set approving exactly that head, the gates
-passed at it, and the in-app evidence is complete and current. Then it captures the review rounds, hands off to the
+passed at it (or each failed one is blocked by name), and the in-app evidence is complete and current. Then it captures the review rounds, hands off to the
 record, and prints the hand-off message and the tracker post. Send the lead that message, word for word. Don't merge
 or release. The lead verifies the claims and accepts; the merge queue merges after syncing your branch with the base.
 

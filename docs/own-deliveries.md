@@ -168,10 +168,28 @@ python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py \
 
 `lead-accept` refuses a candidate with neither `--checks` nor `--full-suite`, and prints a
 proposed `--checks`: the catalogue ids of the test modules the diff changes, then the
-checks the hand-off named. `--checks` records the selection at the handed head, through
+checks the hand-off named. A line under it names what `select` adds to that proposal for
+the diff: each guard, and each reader's check with the path it reads. When that can't be
+said, the line gives the reason, and the proposal still prints. `--checks` records the selection at the handed head, through
 the state tool's own validation. `--full-suite` accepts it on the fallback, the whole
 suite, as the lead's recorded decision. A lane names the catalogue ids it ran with
 `handoff --checks`, and they show in the hand-off and on the queue row.
+
+A lane sees that proposal before its first review round:
+
+```bash
+python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py check <key> --proposed
+```
+
+It runs nothing. It names each check the story's diff brings, as `select` would choose
+them, with why: a changed module, an entry the story adds, a guard, a reader's check
+with the path it reads, or a prerequisite with the check that needs it. Each line says
+whether the lane keeps a pass of it at `HEAD`'s tree, and the last line is the `check`
+command that runs the rest. `review-prepare` prints the same proposal for its candidate
+and sets each lens checkout up for the proposed checks by running their root
+prerequisites there, such as `hosted.install`. The hand-off names each proposed check
+with no pass at the handed head's tree, and `lead-accept` prints that again, from the
+lane's records, into its `handoff.checked` notes.
 
 Each entry runs its module through `scripts/run-tests.py --workers 4`, as the full
 suite does, except `tests.test_registry`, which holds no unittest case and runs as
@@ -193,7 +211,11 @@ the line map's outside adopter among them. A change under `docs/solutions/` brin
 `tests.test_compound_learning_corpus`, which pins each note's shape. A change to
 any Markdown file under `skills/` brings the six corpus tests that read the shipped
 skill prose, `tests.test_run_event_emission_corpus` among them, which holds each
-journal kind to the one skill that owns it. A change to any `tests/test_*.py` module
+journal kind to the one skill that owns it. A change to any of the four scripts
+that write the journal, `delivery_state.py`, `merge_queue.py`, `run_delivery.py` and
+`collab.py`, or to `skills/orchestrate-work/references/journal-kinds.json` brings
+`tests.test_journal_shape`, which holds every journal write to the kinds that
+registry lists. A change to any `tests/test_*.py` module
 brings `tests.test_own_deliveries`, so a module added without its entry fails in the
 queue. Corpus validation stays in `alwaysRun`.
 The acceptance's decision names every check it selected, those added with them.

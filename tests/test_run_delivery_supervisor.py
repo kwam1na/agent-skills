@@ -1932,7 +1932,7 @@ class LeadAcceptChoosesChecksTests(unittest.TestCase):
         return kept_fixture(self, self.build_fixture, *args, **settings)
 
     def build_fixture(self, lead: bool = True, catalogue_extra: dict | None = None, provider: bool = False,
-                readers: list | None = None) -> Fixture:
+                readers: list | None = None, guards: list | None = None) -> Fixture:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
         self.addCleanup(stop_supervisors, fx.tmp)
@@ -1946,7 +1946,8 @@ class LeadAcceptChoosesChecksTests(unittest.TestCase):
             binding["selection"] = {"lead": True, "catalogue": [entry("tests.test_one"), entry("tests.test_two"),
                                                                  *([{**entry("tests.test_odd"), **catalogue_extra}]
                                                                    if catalogue_extra else [])],
-                                    **({"readers": readers} if readers else {})}
+                                    **({"readers": readers} if readers else {}),
+                                    **({"guards": guards} if guards else {})}
         else:
             binding["selection"] = {"catalogue": [entry("tests.test_one"), entry("tests.test_two")]}
         if provider:
@@ -1978,6 +1979,13 @@ class LeadAcceptChoosesChecksTests(unittest.TestCase):
 
     def item(self, fx: Fixture, key: str = "FX-2") -> dict:
         return next(q for q in record(fx)["state"]["queue"] if q["subject"] == key)
+
+    @staticmethod
+    def under_proposal(out: str) -> str:
+        """The line a refusal prints right after its `proposed:` line, or "" when that is the last."""
+        lines = out.splitlines()
+        at = next(i for i, line in enumerate(lines) if line.startswith("  proposed: lead-accept "))
+        return lines[at + 1] if at + 1 < len(lines) else ""
 
     def draft(self, fx: Fixture) -> bool:
         return json.loads((fx.tmp / "forge.json").read_text())["https://forge.test/pr/1"]["draft"]
@@ -2160,6 +2168,8 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
                       "checks on the fallback (check)", out)
         self.assertIn('proposed: lead-accept FX-2 --checks tests.test_one,tests.test_two --reason "<why these cover '
                       'the diff>", or --full-suite', out)
+        self.assertNotIn("select adds", out, "with no reader or guard, select adds nothing and no line says so")
+        self.assertFalse(self.under_proposal(out).startswith("    "), "a line follows the proposal with nothing to add")
         self.assertEqual((record(fx), self.draft(fx)), before, "a refused acceptance records nothing, and marks no draft")
         self.assertTrue(self.item(fx)["pending"])
         code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_one", "--full-suite", cwd=fx.main)
@@ -2222,12 +2232,22 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
     def test_acceptance_refuses_what_select_refuses_and_records_nothing(self) -> None:
         # A catalogue entry naming a profile the binding lacks: select refuses every selection under this binding.
         fx = self.fixture(catalogue_extra={"environmentProfile": "missing"})
-        hand_off(fx, "FX-2", "lane-1")
+        hand_off(fx, "FX-2", "lane-1", checks="tests.test_one")
         before = (record(fx), self.draft(fx))
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 1, out)
+        self.assertIn('  proposed: lead-accept FX-2 --checks tests.test_one --reason "<why these cover the diff>", or '
+                      "--full-suite\n    select adds: can't say: the binding's catalogue is refused: /selection/catalogue: "
+                      "tests.test_odd names unknown environment profile missing\n", out)
+        self.assertEqual((record(fx), self.draft(fx)), before)
         code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_one", "--reason", "why", cwd=fx.main)
         self.assertEqual(code, 1, out)
         self.assertIn("the selection was refused: /selection/catalogue: tests.test_odd names unknown environment "
                       "profile missing", out)
+        # The queue can't read this binding either, so the acceptance says it can't show whether a record applies, and
+        # why.
+        self.assertIn("  checks: the merge queue can't answer: binding_invalid: /selection/catalogue: tests.test_odd names "
+                      "unknown environment profile missing, so whether a hand-off record applies isn't shown\n", out)
         self.assertEqual((record(fx), self.draft(fx)), before)
 
     def test_full_suite_accepts_on_the_fallback_as_the_lead_s_decision_and_the_row_says_so(self) -> None:
@@ -2293,7 +2313,13 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
 
     def test_checks_are_selected_with_the_readers_of_the_change_from_anywhere_in_the_checkout(self) -> None:
         fx = self.fixture(readers=[{"paths": ["src/one.txt"], "checks": ["tests.test_two"]}])
-        hand_off(fx, "FX-2", "lane-1")
+        hand_off(fx, "FX-2", "lane-1", checks="tests.test_one")
+        before = record(fx)
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 1, out)
+        self.assertIn('  proposed: lead-accept FX-2 --checks tests.test_one --reason "<why these cover the diff>", or '
+                      "--full-suite\n    select adds: tests.test_two (reads src/one.txt)\n", out)
+        self.assertEqual(record(fx), before, "a refused acceptance records nothing")
         code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_one", "--reason", "one changed",
                             cwd=fx.main / "src")
         self.assertEqual(code, 0, out)
@@ -2301,6 +2327,90 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
         assert_facts(self, kinds(fx, "check.selected")[-1], "check.selected", {
             "head": self.item(fx)["head"], "checks": ["tests.test_one", "tests.test_two"], "why": "one changed",
             "added": [{"id": "tests.test_two", "why": "reads src/one.txt"}]})
+
+    def test_a_reader_s_check_the_proposal_holds_is_added_by_nothing(self) -> None:
+        fx = self.fixture(readers=[{"paths": ["src/one.txt"], "checks": ["tests.test_two"]}])
+        hand_off(fx, "FX-2", "lane-1", checks="tests.test_one,tests.test_two")
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 1, out)
+        self.assertIn('  proposed: lead-accept FX-2 --checks tests.test_one,tests.test_two --reason "<why these cover the '
+                      'diff>", or --full-suite\n', out)
+        self.assertNotIn("select adds", out)
+        self.assertFalse(self.under_proposal(out).startswith("    "), out)
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_one,tests.test_two", "--reason", "both",
+                            cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(kinds(fx, "check.selected")[-1]["data"]["added"], [])
+
+    def test_a_guard_is_named_under_a_proposal_holding_a_check_the_story_adds(self) -> None:
+        fx = self.fixture(guards=["tests.test_two"])
+        head = json.loads((fx.main / ".agents/orchestration.json").read_text())
+        head["selection"]["catalogue"].append({"id": "tests.test_new", "argv": [sys.executable, "-B", "tools/check.py"],
+                                               "cwd": ".", "reasons": ["the story's own module"], "prerequisites": []})
+        hand_off(fx, "FX-2", "lane-1", checks="tests.test_one,tests.test_new",
+                 files={".agents/orchestration.json": json.dumps(head, indent=2), "tests/test_new.py": "# new\n"})
+        before = record(fx)
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 1, out)
+        self.assertIn('  proposed: lead-accept FX-2 --checks tests.test_new,tests.test_one --reason "<why these cover the '
+                      'diff>", or --full-suite\n    select adds: tests.test_two (a guard)\n', out)
+        self.assertEqual(record(fx), before, "a refused acceptance records nothing")
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_new,tests.test_one", "--reason", "both",
+                            cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(kinds(fx, "check.selected")[-1]["data"]["added"], [{"id": "tests.test_two", "why": "a guard"}])
+
+    def test_a_proposed_check_not_run_failed_or_passed_only_at_an_ancestor_is_named_at_hand_off_and_by_the_lead(self) -> None:
+        fx = self.fixture(readers=[{"paths": ["src/one.txt"], "checks": ["tests.test_one", "tests.test_two",
+                                                                         "tests.test_odd"]}],
+                          catalogue_extra={"argv": [sys.executable, "-B", "-c", "raise SystemExit('fails')"]})
+        shown = {}
+
+        def ran(wt: Path, url: str) -> None:
+            code, out = fx.flow("check", "FX-2", "tests.test_odd", cwd=wt)
+            self.assertEqual(code, 1, out)
+            code, out = fx.flow("check", "FX-2", "tests.test_two", cwd=wt)
+            self.assertEqual(code, 0, out)
+            # tests.test_two's pass moved to the head's parent: a record at an ancestor only.
+            parent = sh("git", "rev-parse", "HEAD~1", cwd=wt).stdout.strip()
+            tree = sh("git", "rev-parse", "HEAD~1^{tree}", cwd=wt).stdout.strip()
+            kept = wt / ".orchestration/review/FX-2/checks.jsonl"
+            kept.write_text("".join(json.dumps({**r, "head": parent, "tree": tree} if r["check"] == "tests.test_two"
+                                               else r) + "\n" for r in map(json.loads, kept.read_text().splitlines())))
+            code, shown["out"] = fx.flow("check", "FX-2", "--proposed", cwd=wt)
+            self.assertEqual(code, 0, shown["out"])
+
+        out = hand_off(fx, "FX-2", "lane-1", checks="tests.test_one", before=ran)
+        head = self.item(fx)["head"]
+        self.assertIn("  tests.test_two: reads src/one.txt; not run at this tree", shown["out"])
+        self.assertIn("  tests.test_odd: reads src/one.txt; failed at this tree, not passed", shown["out"])
+        self.assertIn("run the rest: python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py "
+                      "check FX-2 tests.test_one,tests.test_two,tests.test_odd", shown["out"])
+        note = (f"proposed checks not passed at {head[:10]}: tests.test_one (not run), tests.test_two (not run), "
+                "tests.test_odd (failed)")
+        self.assertIn(f"- {note}\n", out)
+        self.assertIn(f" {note[0].upper() + note[1:]}.", out.split("Tracker post")[1])
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_one,tests.test_two", "--reason", "both",
+                            cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"  {note}", out)
+        checked = [e for e in kinds(fx, "handoff.checked") if e.get("subject") == "FX-2"][-1]
+        self.assertIn(note, checked["data"]["notes"])
+
+    def test_a_hand_off_that_ran_every_proposed_check_names_none_and_the_lead_reads_the_lane_s_records(self) -> None:
+        fx = self.fixture(readers=[{"paths": ["src/one.txt"], "checks": ["tests.test_two"]}])
+
+        def ran(wt: Path, url: str) -> None:
+            code, out = fx.flow("check", "FX-2", "tests.test_two", cwd=wt)
+            self.assertEqual(code, 0, out)
+
+        out = hand_off(fx, "FX-2", "lane-1", checks="tests.test_two", before=ran)
+        self.assertNotIn("proposed checks not passed", out)
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_two", "--reason", "ran", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("proposed checks", out, "the lead read records other than the lane's")
+        checked = [e for e in kinds(fx, "handoff.checked") if e.get("subject") == "FX-2"][-1]
+        self.assertFalse([n for n in checked["data"]["notes"] if "proposed checks" in n], checked["data"]["notes"])
 
     def test_handoff_names_the_checks_the_lane_ran_and_refuses_an_unknown_one(self) -> None:
         fx = self.fixture()
@@ -2322,6 +2432,276 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
         assert_facts(self, handed, "candidate.handed", {
             "head": item["head"], "changeRequest": item["changeRequest"], "rounds": 1, "checks": ["tests.test_two", "tests.test_one"],
             "evidence": [{**{k: v for k, v in item["evidence"][0].items() if k != "recordedAt"}, "check": "check", "where": "checkout", "head": item["head"]}]})
+
+    def test_an_always_run_id_is_left_out_of_the_checks_with_a_note_and_never_selected_alone(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        binding_path, conf_path = m / ".agents/orchestration.json", m / ".agents/run-delivery.json"
+        binding = json.loads(binding_path.read_text())
+        binding["alwaysRun"] = [{"id": "always", "argv": [sys.executable, "-B", "tools/check.py"], "cwd": ".",
+                                 "reasons": ["every candidate"], "prerequisites": []}]
+        binding_path.write_text(json.dumps(binding, indent=2))
+        # With alwaysRun, the lane gates are no longer the fallback, so the configuration names them.
+        conf_path.write_text(json.dumps({**json.loads(conf_path.read_text()), "gates": [
+            {"id": "check", "argv": [sys.executable, "-B", "tools/check.py"]}]}, indent=2))
+        commit(m, "FX-1: one check on every candidate")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        note = ("always runs on every candidate through the binding's alwaysRun, so --checks needn't select it: left "
+                "out of the checks")
+        out = hand_off(fx, "FX-2", "lane-1", checks="always")
+        self.assertIn(note, out)
+        self.assertNotIn("- checks run:", out)
+        self.assertEqual(self.item(fx).get("namedChecks") or [], [])
+        self.assertEqual(kinds(fx, "candidate.handed")[-1]["data"].get("checks") or [], [])
+        before = record(fx)
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "always", cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn("--checks names only checks that run on every candidate through the binding's alwaysRun: "
+                      "always; each always runs and needn't be selected: name a catalogue id with --checks, or pass "
+                      "--full-suite to run the fallback", out)
+        self.assertEqual(record(fx), before, "a refused acceptance records nothing")
+        head = self.item(fx)["head"]
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "always,tests.test_one", "--reason", "one changed",
+                            cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(note, out)
+        selection = self.item(fx)["leadSelection"]
+        self.assertEqual((selection["head"], [check["id"] for check in selection["checks"]]), (head, ["tests.test_one"]))
+        checked = [e for e in kinds(fx, "handoff.checked") if e.get("subject") == "FX-2"][-1]
+        self.assertIn(note, checked["data"]["notes"])
+
+    NEW_ENTRY = {"id": "tests.test_new", "argv": [sys.executable, "-B", "tests/test_new.py"], "cwd": ".",
+                 "reasons": ["the story's own module"], "prerequisites": []}
+
+    def stopped(self) -> tuple[Fixture, Path]:
+        """FX-2 handed off with its own catalogue entry and a lane record of tests.test_one, accepted on tests.test_two,
+        which has no record and so runs, then stopped by a check that fails on the candidate while the returned flag
+        file exists."""
+        fx = self.fixture()
+        m = fx.main
+        flag = fx.tmp / "fail-checks"
+        (m / "tools/check.py").write_text(CHECK + f"""
+from pathlib import Path
+if Path({str(flag)!r}).exists() and Path("src/one.txt").read_text() == "one\\n":
+    raise SystemExit("failing on demand")
+""")
+        commit(m, "FX-1: a check that fails on the candidate on demand")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        head = json.loads((m / ".agents/orchestration.json").read_text())
+        head["selection"]["catalogue"].append(self.NEW_ENTRY)
+
+        def recorded(wt: Path, url: str) -> None:
+            code, out = fx.flow("check", "FX-2", "tests.test_one", cwd=wt)
+            self.assertEqual(code, 0, out)
+
+        hand_off(fx, "FX-2", "lane-1", checks="tests.test_one", before=recorded, files={
+            ".agents/orchestration.json": json.dumps(head, indent=2), "tests/test_new.py": "# the story's module\n"})
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_two", "--reason", "the first choice", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.stop_again(fx, flag)
+        return fx, flag
+
+    def stop_again(self, fx: Fixture, flag: Path) -> None:
+        flag.touch()
+        try:
+            queue_run(fx, "FX-2")
+        finally:
+            flag.unlink()
+        self.assertEqual(self.item(fx)["stage"], "stopped", self.item(fx))
+
+    def test_a_requeue_records_its_checks_at_the_handed_head_and_refuses_what_select_refuses(self) -> None:
+        fx, _ = self.stopped()
+        m = fx.main
+        journal = fx.tmp / "record/journal.jsonl"
+        head, before = self.item(fx)["head"], self.item(fx)["leadSelection"]
+        unchanged = journal.read_bytes()
+        for argv, code_, said in (
+                (["--checks", "tests.test_nope"], 2, "neither the base's catalogue nor the one at the candidate's head: "
+                                                      "tests.test_nope"),
+                (["--checks", "tests.test_one", "--full-suite"], 2, "choose one"),
+                (["--checks", "tests.test_two", "--reuse", "tests.test_two", "--why", "w"], 2,
+                 "FX-2 stays stopped: the selection was refused: ")):
+            with self.subTest(argv=argv):
+                code, out = fx.flow("lead-accept", "--requeue", "FX-2", *argv, cwd=m)
+                self.assertEqual(code, code_, out)
+                self.assertIn(said, out)
+                if "--reuse" in argv:
+                    self.assertIn("carries no record of tests.test_two, so there is nothing to reuse", out)
+                self.assertEqual((self.item(fx)["stage"], self.item(fx)["leadSelection"]), ("stopped", before))
+                self.assertEqual(journal.read_bytes(), unchanged, "a refused re-queue wrote to the journal")
+        # The branch moved off the handed head: refused before any selection is written.
+        wt = m / "lanes/FX-2"
+        (wt / "src/one-more.txt").write_text("more\n")
+        commit(wt, "FX-2: after the hand-off")
+        sh("git", "push", "-q", "origin", "HEAD:feature/FX-2", cwd=wt)
+        code, out = fx.flow("lead-accept", "--requeue", "FX-2", "--checks", "tests.test_two", cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"moved from the handed head {head[:10]}", out)
+        self.assertEqual(journal.read_bytes(), unchanged, "a re-queue of a moved branch wrote to the journal")
+        sh("git", "push", "-q", "-f", "origin", f"{head}:feature/FX-2", cwd=wt)
+        # Interrupted after its selection was written, with the candidate still stopped: the same command completes.
+        checks = ["tests.test_one", "tests.test_new"]
+        argv = ["--checks", ",".join(checks), "--reason", "one and the story's own", "--reuse", "tests.test_one",
+                "--why", "the stop was a load flake"]
+        state_tool(fx, "select", "--subject", "FX-2", "--binding", str(m / ".agents/orchestration.json"), "--head",
+                   head, "--checks", json.dumps(["tests.test_one", self.NEW_ENTRY]), "--reason",
+                   "one and the story's own", "--repo", str(m))
+        self.assertEqual(self.item(fx)["stage"], "stopped")
+        selections = len(kinds(fx, "check.selected"))
+        code, out = fx.flow("lead-accept", "--requeue", "FX-2", *argv, cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"checks: selected at {head[:10]}: tests.test_one, tests.test_new (one and the story's own)", out)
+        item = self.item(fx)
+        self.assertEqual((item["stage"], item["leadSelection"]["head"],
+                          [check["id"] for check in item["leadSelection"]["checks"]],
+                          item["leadSelection"]["reuse"]["checks"]),
+                         ("queued", head, checks, ["tests.test_one"]))
+        self.assertEqual(item["leadSelection"]["checks"][1], self.NEW_ENTRY, "the head's entry, read at the head")
+        self.assertEqual(len(kinds(fx, "check.selected")), selections + 1)
+        self.assertEqual(kinds(fx, "check.selected")[-1]["data"]["checks"], checks)
+        queue_run(fx, "FX-2")
+        item = self.item(fx)
+        self.assertEqual((item["stage"], item["checkSelection"]["by"]), ("merged", "lead"))
+
+    def test_a_requeue_keeps_a_selection_or_clears_it_with_full_suite_and_says_what_runs(self) -> None:
+        fx, flag = self.stopped()
+        m = fx.main
+        head, before = self.item(fx)["head"], self.item(fx)["leadSelection"]
+        code, out = fx.flow("lead-accept", "--requeue", "FX-2", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"checks: the lead selection it keeps at {head[:10]}: tests.test_two (the first choice)", out)
+        # The base fails the check too, so the stop was the base's and kept nothing for the queue to reuse.
+        self.assertIn("reuse: the stop kept no passed checks, so every check runs again", out)
+        self.assertEqual(self.item(fx)["leadSelection"], before)
+        self.stop_again(fx, flag)
+        code, out = fx.flow("lead-accept", "--requeue", "FX-2", "--full-suite", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"cleared the lead selection recorded at {head[:10]}, so the fallback runs (check)", out)
+        self.assertNotIn("leadSelection", self.item(fx))
+        self.assertEqual(len(kinds(fx, "check.selection.cleared")), 1)
+        self.stop_again(fx, flag)
+        code, out = fx.flow("lead-accept", "--requeue", "FX-2", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"checks: no lead selection stands at {head[:10]}, so the fallback runs (check)", out)
+        queue_run(fx, "FX-2")
+        self.assertEqual((self.item(fx)["stage"], self.item(fx)["checkSelection"]),
+                         ("merged", {"by": "provider", "fallback": ["check"]}))
+
+    def reuse_line(self, binding: dict, rows: list[str], kept: list[str], selection: dict | None = None,
+                   changed: bool = False, base: str | None = None) -> str:
+        """The re-queue's forecast of what the queue reuses from a stopped run, which reads as stopped_reuse rules."""
+        module = loaded_run_delivery(self, "run_delivery_for_requeue_reuse")
+        self.addCleanup(setattr, module, "remote_head", module.remote_head)
+        module.remote_head = lambda branch: base or "b" * 40
+        c = types.SimpleNamespace(binding=binding, base_branch="main")
+        record = {"head": "h" * 40, "syncedHead": "s" * 40, "baseHead": "b" * 40,
+                  "checks": [{"id": name} for name in kept]}
+        item = {"head": "h" * 40, "stoppedRun": record, "checks": [{"id": name} for name in rows]}
+        return module.requeue_reuse(c, item, selection, changed=changed)
+
+    @staticmethod
+    def reuse_entry(name: str, *needs: str) -> dict:
+        return {"id": name, "argv": ["x"], "cwd": ".", "reasons": [name], "prerequisites": list(needs)}
+
+    def test_the_requeue_line_names_a_kept_check_another_selected_check_needs_as_run(self) -> None:
+        binding = {"selection": {"lead": True, "catalogue": [self.reuse_entry("a"), self.reuse_entry("b"),
+                                                             self.reuse_entry("c", "a")]}}
+        self.assertEqual(self.reuse_line(binding, ["a", "b", "c"], ["a", "c"]),
+                         "reuse: c from the run that stopped at ssssssssss, each while its definition and "
+                         "facts still match; runs: a, b")
+        # Under a provider, whose choice isn't known, a check any declared check needs is left out of the reuse too.
+        self.assertEqual(self.reuse_line({**binding, "provider": {"argv": ["p"]}}, ["a", "b", "c"], ["a", "c"],
+                                         changed=True),
+                         "reuse: c from the run that stopped at ssssssssss, each while its definition and "
+                         "facts still match; runs: what the provider selects, apart from those")
+        # A check the story adds reaches the selection as its own entry, and its prerequisites count too.
+        selection = {"head": "h" * 40, "checks": ["b", self.reuse_entry("d", "a")]}
+        self.assertEqual(self.reuse_line(binding, ["a", "b", "d"], ["a"], selection=selection, changed=True),
+                         "reuse: nothing from the run that stopped at ssssssssss, each while its definition and "
+                         "facts still match; runs: b, d, a")
+        # A declared check that isn't selected needs nothing of the run: what it would need is still reused.
+        self.assertEqual(self.reuse_line(binding, ["a", "b"], ["a"]),
+                         "reuse: a from the run that stopped at ssssssssss, each while its definition and "
+                         "facts still match; runs: b")
+
+    def test_the_requeue_line_forecasts_no_reuse_for_another_head_or_a_moved_base(self) -> None:
+        binding = {"selection": {"lead": True, "catalogue": [self.reuse_entry("a")]}}
+        self.assertEqual(self.reuse_line(binding, ["a"], ["a"], base="m" * 40),
+                         f"reuse: none, since main moved from bbbbbbbbbb to {'m' * 10} after the stop, so every "
+                         "check runs again")
+        module = loaded_run_delivery(self, "run_delivery_for_requeue_reuse_none")
+        c = types.SimpleNamespace(binding=binding, base_branch="main")
+        for item in ({"head": "h" * 40, "checks": []},
+                     {"head": "h" * 40, "checks": [], "stoppedRun": {"head": "o" * 40}}):
+            self.assertEqual(module.requeue_reuse(c, item, None, changed=False),
+                             "reuse: the stop kept no passed checks, so every check runs again")
+
+    def test_a_requeue_says_which_checks_the_stopped_run_lets_the_queue_reuse_and_which_it_runs(self) -> None:
+        # The first check to run on the candidate fails once while the flag is armed; the base's re-run of it passes,
+        # so the stop is the candidate's own and keeps what passed.
+        fx = self.fixture()
+        m = fx.main
+        flag = fx.tmp / "fail-once"
+        (m / "tools/check.py").write_text(CHECK + f"""
+from pathlib import Path
+if Path({str(flag)!r}).exists() and Path("src/one.txt").exists():
+    Path({str(flag)!r}).unlink()
+    raise SystemExit("failing once on demand")
+""")
+        commit(m, "FX-1: a check that fails once on the candidate on demand")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        hand_off(fx, "FX-2", "lane-1")
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_one,tests.test_two", "--reason", "both",
+                            cwd=m)
+        self.assertEqual(code, 0, out)
+
+        def stop() -> dict:
+            flag.touch()
+            queue_run(fx, "FX-2")
+            item = self.item(fx)
+            self.assertEqual(item["stage"], "stopped", item)
+            return item
+
+        item = stop()
+        kept = item["stoppedRun"]
+        passed = [row["id"] for row in kept["checks"]]
+        others = [row["id"] for row in item["checks"] if row["id"] not in passed]
+        self.assertTrue(passed and others, item["checks"])
+        code, out = fx.flow("lead-accept", "--requeue", "FX-2", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"reuse: {', '.join(passed)} from the run that stopped at {kept['syncedHead'][:10]}, each while "
+                      f"its definition and facts still match; runs: {', '.join(others)}", out)
+        # The queue does as the line said: what passed is reused, and the check that failed runs, failing once more.
+        item = stop()
+        reused = [e["data"]["check"] for e in kinds(fx, "check.reused") if e.get("subject") == "FX-2"]
+        self.assertEqual(reused, passed)
+        # A re-queue that selects again says the same of the checks it selects now.
+        kept = item["stoppedRun"]
+        passed = [row["id"] for row in kept["checks"]]
+        others = [row["id"] for row in item["checks"] if row["id"] not in passed]
+        code, out = fx.flow("lead-accept", "--requeue", "FX-2", "--checks", ",".join(reversed(passed + others)),
+                            "--reason", "both again", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"reuse: {', '.join(passed)} from the run that stopped at {kept['syncedHead'][:10]}, each while "
+                      f"its definition and facts still match; runs: {', '.join(reversed(others))}", out)
+        # The base moves before the next re-queue: nothing is reused, and the line says why.
+        item = stop()
+        self.assertTrue(item["stoppedRun"]["checks"], item)
+        before = item["stoppedRun"]["baseHead"]
+        (m / "docs-other.txt").write_text("other\n")
+        commit(m, "FX-1: move the base")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        moved = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        code, out = fx.flow("lead-accept", "--requeue", "FX-2", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"reuse: none, since feature/FX-1 moved from {before[:10]} to {moved[:10]} after the stop, so "
+                      "every check runs again", out)
+        # On the fallback, which none of the stopped run's checks is, the line names nothing reused.
+        item = stop()
+        code, out = fx.flow("lead-accept", "--requeue", "FX-2", "--full-suite", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"reuse: nothing from the run that stopped at {item['stoppedRun']['syncedHead'][:10]}, each while "
+                      "its definition and facts still match; runs: check", out)
 
     def test_a_check_the_story_adds_is_named_at_handoff_selected_at_acceptance_and_run_by_the_queue(self) -> None:
         fx = self.fixture()

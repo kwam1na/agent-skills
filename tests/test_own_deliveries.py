@@ -598,6 +598,52 @@ class StandingBinding(unittest.TestCase):
                     page = next(path for path in changed if path.startswith("skills/"))
                     self.assertIn({"id": "tests.test_run_event_emission_corpus", "why": f"reads {page}"}, added)
 
+    def test_a_changed_journal_writer_brings_the_journal_shape_walk(self) -> None:
+        # The walk reads each script that writes the journal and the kinds registry it holds them to, so a change to
+        # any one of them brings it. Its own SCRIPTS and REGISTRY are the source: a script added there without the
+        # reader entry fails here, by name.
+        import importlib.util
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec = importlib.util.spec_from_file_location("own_delivery_state", ROOT / STATE_TOOL)
+            tool = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(tool)
+            spec = importlib.util.spec_from_file_location("own_journal_shape", ROOT / "tests/test_journal_shape.py")
+            walk = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(walk)
+        finally:
+            sys.dont_write_bytecode = previous
+        read = [path.relative_to(ROOT).as_posix() for path in (*walk.SCRIPTS.values(), walk.REGISTRY)]
+        binding = json.loads((ROOT / ".agents/orchestration.json").read_text(encoding="utf-8"))
+        readers = binding["selection"]["readers"]
+        mapped = [path for entry in readers if "tests.test_journal_shape" in entry["checks"] for path in entry["paths"]]
+        unmapped = [path for path in read if path not in mapped]
+        self.assertEqual(unmapped, [], f"read by tests/test_journal_shape.py with no reader entry: {unmapped}")
+        # One entry, fourth: after the skill-prose reader and before the test-module reader the position pins name.
+        entry = readers[3]
+        self.assertEqual(entry, {"paths": read, "checks": ["tests.test_journal_shape"]})
+        self.assertEqual(len(read), 5, read)
+        for changed, brought in (*(([path], True) for path in read),
+                                 (["README.md", "skills/run-delivery/scripts/run_delivery.py"], True),
+                                 (["docs/own-deliveries.md"], False),
+                                 (["tests/test_journal_shape.py"], False),
+                                 (["skills/orchestrate-work/scripts/render_state.py",
+                                   "skills/orchestrate-work/references/orchestration-guide.md"], False)):
+            with self.subTest(changed=changed):
+                checks, added = tool.resolve_selection([], binding, lambda: changed)
+                ids = [check["id"] for check in checks]
+                self.assertEqual("tests.test_journal_shape" in ids, brought, ids)
+                if brought:
+                    script = next(path for path in changed if path in read)
+                    self.assertIn({"id": "tests.test_journal_shape", "why": f"reads {script}"}, added)
+                else:
+                    self.assertNotIn("tests.test_journal_shape", [row["id"] for row in added])
+        text = " ".join((ROOT / "docs/own-deliveries.md").read_text(encoding="utf-8").split())
+        self.assertIn("A change to any of the four scripts that write the journal, `delivery_state.py`, "
+                      "`merge_queue.py`, `run_delivery.py` and `collab.py`, or to "
+                      "`skills/orchestrate-work/references/journal-kinds.json` brings `tests.test_journal_shape`,", text)
+
     def test_the_checks_section_names_the_binding_s_guards_and_readers(self) -> None:
         binding = json.loads((ROOT / ".agents/orchestration.json").read_text(encoding="utf-8"))
         selection = binding["selection"]

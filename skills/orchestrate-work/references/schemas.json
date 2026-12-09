@@ -1254,6 +1254,81 @@
                 }
               }
             },
+            "stoppedRun": {
+              "description": "Written by the runner when a failed check stops a lone candidate: the checks that run passed, each with its definition and the facts its run had, so a re-queue at the same handed head, on the same base head and at the same synced tree reuses each one applies says still stands. A check the stopped run itself reused from an earlier stopped run keeps that run's row. Any other stop writes none, the next run of the candidate drops it, and so does a hand-off.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "head",
+                "syncedHead",
+                "tree",
+                "baseHead",
+                "started",
+                "checks"
+              ],
+              "properties": {
+                "head": {
+                  "description": "The handed head the stopped run checked.",
+                  "$ref": "#/$defs/commit"
+                },
+                "syncedHead": {
+                  "$ref": "#/$defs/commit"
+                },
+                "tree": {
+                  "description": "The synced head's tree.",
+                  "$ref": "#/$defs/commit"
+                },
+                "baseHead": {
+                  "description": "The base head the run was synced on.",
+                  "$ref": "#/$defs/commit"
+                },
+                "started": {
+                  "description": "The id of the stopped run's check.started entry.",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "checks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "head",
+                      "started",
+                      "definition",
+                      "environment",
+                      "host"
+                    ],
+                    "properties": {
+                      "id": {
+                        "$ref": "#/$defs/name"
+                      },
+                      "head": {
+                        "description": "The synced head of the run the check passed in.",
+                        "$ref": "#/$defs/commit"
+                      },
+                      "started": {
+                        "description": "The id of that run's check.started entry, which a reuse names as its cause.",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "definition": {
+                        "description": "The check's definition digest at that run.",
+                        "type": "string",
+                        "pattern": "^sha256:[0-9a-f]{64}$"
+                      },
+                      "environment": {
+                        "$ref": "#/$defs/runEnvironment"
+                      },
+                      "host": {
+                        "$ref": "#/$defs/runHost"
+                      }
+                    }
+                  }
+                }
+              }
+            },
             "acceptedRegionPaths": {
               "description": "Written at acceptance. The candidate's region-owned paths, kept so revoking the last claim cannot remove queue enforcement.",
               "type": "array",

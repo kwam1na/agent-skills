@@ -292,6 +292,24 @@ class LaneAndRunnerTests(LaneScopeFixture):
         self.assertNotEqual(on_b, grant["id"])
         self.assertEqual(next(entry for entry in self.b.journal() if entry["id"] == on_b)["kind"], "decision.recorded")
 
+    def test_a_stopped_run_recorded_on_a_names_its_check_started_entries_by_origin_on_b(self) -> None:
+        state_tool.handoff(self.a.directory, lane="lane-2", subject="APP-2", head=HEAD, change_request="cr-2")
+        started = state_tool.append_journal(self.a.directory, kind="check.started", subject="APP-2", data={},
+                                            writer="runner")
+        row = {"id": "parser", "head": HEAD, "started": started["id"], "definition": "sha256:" + "d" * 64,
+               "environment": {"names": [], "digest": "sha256:" + "e" * 64}, "host": {"platform": "x", "tools": {}}}
+        stopped = {"head": HEAD, "syncedHead": HEAD, "tree": "e" * 40, "baseHead": HEAD, "started": started["id"],
+                   "checks": [row]}
+        state_tool.patch(self.a.directory, writer="runner", version=self.a.state()["version"],
+                         selector="queue[subject=APP-2]", changes={"stoppedRun": stopped})
+        self.b.decide("Only on b, so b's local ids run ahead of a's.")
+        self.exchange(self.a, self.b)
+        on_b = self.element(self.b, "queue", "subject", "APP-2")["stoppedRun"]
+        expected = self.b.local_id(started["origin"]["seat"], started["origin"]["seq"])
+        self.assertNotEqual(expected, started["id"])
+        self.assertEqual((on_b["started"], [check["started"] for check in on_b["checks"]]), (expected, [expected]))
+        self.assertEqual(self.element(self.a, "queue", "subject", "APP-2")["stoppedRun"], stopped)
+
     def test_holders_and_refusals_are_the_same_whatever_the_labels(self) -> None:
         def seen() -> tuple:
             journal = self.b.journal()

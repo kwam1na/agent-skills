@@ -166,7 +166,7 @@ SELECTOR = re.compile(r"^(?P<array>[a-z]+)\[(?P<key>[A-Za-z]+)=(?P<value>[^\]]+)
 # tool itself maintains, belongs to the lead.
 CLOSED_KIND = "delivery.closed"
 RUNNER_META = ("checking", "baseHead", "releasedHead", "checkHistory", "baseReruns", "sources", "sourceReports")
-RUNNER_QUEUE = ("stage", "checks", "syncedHead", "checkSelection")
+RUNNER_QUEUE = ("stage", "checks", "syncedHead", "checkSelection", "stoppedRun")
 # Written only by a lane's hand-off, through the tool: no patch, the lead's or the runner's, changes it.
 HANDOFF_QUEUE = ("evidence", "acceptedRegionPaths")
 # Written only by the lead's select command, through the tool, so every selection is validated and journaled.
@@ -1185,7 +1185,8 @@ FIELD_MAP = {
     "lanes": {"id": ("delivery",), "title": ("delivery",),
               **{name: (LANE, "queue") for name in ("focus", "state", "waitingOn", "since", "focusAt", "focusBy",
                                                      "waitingBy", "restedFrom", "waitingFrom", "freed")}},
-    "queue": {**{name: ("queue",) for name in ("stage", "checks", "syncedHead", "checkSelection", "repair", "order")},
+    "queue": {**{name: ("queue",) for name in ("stage", "checks", "syncedHead", "checkSelection", "stoppedRun", "repair",
+                                               "order")},
               **{name: (LANE,) for name in ("subject", "title", "lane", "assignedLane", "after", "files", "head",
                                              "supersededAt", "leadInputs", "reportedRounds", "runId", "changeRequest",
                                              "trackerStarted", "pending", "evidence", "leadSelection",
@@ -1428,6 +1429,13 @@ def carried_value(path: str, value: object, origins_of: dict[int, dict]) -> obje
     if isinstance(reuse, dict) and isinstance(reuse.get("decision"), int) and reuse["decision"] in origins_of:
         value = copy.deepcopy(value)
         value["reuse"]["decision"] = origins_of[reuse["decision"]]
+    if path.endswith("/stoppedRun") and isinstance(value, dict):
+        ids = [value.get("started"), *(check.get("started") for check in value.get("checks") or [] if isinstance(check, dict))]
+        if all(isinstance(entry, int) and entry in origins_of for entry in ids):
+            value = copy.deepcopy(value)
+            value["started"] = origins_of[value["started"]]
+            for check in value["checks"]:
+                check["started"] = origins_of[check["started"]]
     return value
 
 
@@ -2254,6 +2262,8 @@ def handoff(
                 return copy.deepcopy(queued)
             queued.update(stage="queued", lane=lane, head=head, syncedHead=None, checks=[], changeRequest=change_request)
             queued.pop("checkSelection", None)
+            # A stopped run's passes were for the code it checked; a re-queue reuses them, a new hand-off never does.
+            queued.pop("stoppedRun", None)
             # A lead selection is for the head it was made at; new code is never checked with it.
             if queued.get("leadSelection", {}).get("head") != head:
                 queued.pop("leadSelection", None)
@@ -2382,6 +2392,7 @@ def _handed_row(item: dict, handed: dict) -> dict:
     if "changeRequest" in data:
         row["changeRequest"] = data["changeRequest"]
     row.pop("checkSelection", None)
+    row.pop("stoppedRun", None)
     if row.get("leadSelection", {}).get("head") != data["head"]:
         row.pop("leadSelection", None)
     if "rounds" in data:

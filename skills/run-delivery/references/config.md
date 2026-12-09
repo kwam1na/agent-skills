@@ -148,6 +148,8 @@ checks may need no file at all.
   // Before them, `gate` runs the binding's `selection.guards` through run-checks, reusing a guard's pass at the same
   // tree; `gate --skip-guards --why` skips them, and `gates.json` keeps either under `guards`.
   // A gate whose argv equals inApp.build.argv also stamps the in-app build when every gate passes.
+  // A failed gate stops the run; `gate --keep-going` runs the rest still, recording each, and a hand-off may then
+  // block a failed gate with `--blocked gate:<id>=<reason>`, which the lead accepts with `--accept-blocked gate:<id>`.
   "cleanup": {                                // optional
     "deleteRemoteBranches": false,            // lead-cleanup deletes a merged story's remote branch only if true
     "archive": "~/.local/share/run-delivery/archive/{repo}/{delivery}"  // where the record is archived, and where

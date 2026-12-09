@@ -1,0 +1,295 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4115",
+  "headline": "Select the checks a change needs, and hand off what ran",
+  "baseBranch": "integrate/check-selection",
+  "integrationTarget": "main",
+  "plan": "docs/plans/delivery-commands/check-selection.md",
+  "laneBrief": "docs/plans/delivery-commands/check-selection.lane-brief.md",
+  "brief": {
+    "notes": "Lane 1 runs V26-3983, V26-4063, V26-3671, V26-3950 and V26-3980 in that order: five of them edit accept_named or handoff in run_delivery.py. Lane 2 runs V26-3674 alongside, touching only .agents/orchestration.json, tests/test_own_deliveries.py and docs/own-deliveries.md. Once V26-3674 merges, the lead moves docs/own-deliveries.md and tests/test_own_deliveries.py to lane 1, which then runs V26-3435 and V26-3592, and reruns tests.test_own_deliveries at the base. Epic 1 (V26-4111, integrate/setup-start) runs beside this delivery and edits integration_checkout and setup_head in run_delivery.py, which no story here touches; the second epic to merge takes the first's at its integration step. Until V26-3674 lands, a story that changes run_delivery.py names tests.test_journal_shape in its own checks. Every story refreshes provenance.lock.json for its own outputs with scripts/update-provenance.py, and no lane owns the lock. A pin that moves in tests/test_review_and_compounding.py, tests/test_lead_wait.py or tests/test_orchestration_state.py is taken at acceptance with lead-accept --take. No story raises a number in tests/suite-budget.json: new cases ride fixtures their class already builds. Module and suite runs go through the delivery's gate and check, which claim machine slots."
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/templates/lane-brief.md",
+        "skills/run-delivery/references/config.md",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "tests/test_run_delivery.py",
+        "tests/test_run_delivery_supervisor.py",
+        "tests/test_declared_mechanics_corpus.py",
+        "tests/test_round_brief_template_corpus.py",
+        "catalog.json",
+        "profiles/*"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        ".agents/orchestration.json",
+        "tests/test_own_deliveries.py",
+        "docs/own-deliveries.md"
+      ]
+    }
+  },
+  "stories": {
+    "V26-3674": {
+      "title": "Map run_delivery.py to tests.test_journal_shape in the selection readers",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-3674-1",
+          "text": ".agents/orchestration.json's selection.readers maps each script tests/test_journal_shape.py walks (run_delivery.py, merge_queue.py, delivery_state.py and collab.py), and the kinds registry it reads (journal-kinds.json), to tests.test_journal_shape."
+        },
+        {
+          "id": "v26-3674-2",
+          "text": "For a diff touching any one of them, the state tool's resolver, which makes the lead's selection, adds tests.test_journal_shape as a reader of that path."
+        },
+        {
+          "id": "v26-3674-3",
+          "text": "A script added to the test's SCRIPTS without the reader entry fails a test that names it."
+        }
+      ]
+    },
+    "V26-3983": {
+      "title": "Say why lead-accept --checks refuses an id that runs through alwaysRun",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-3983-1",
+          "text": "lead-accept --checks naming an alwaysRun id and a catalogue id selects the catalogue id, and prints that the other always runs and needn't be selected."
+        },
+        {
+          "id": "v26-3983-2",
+          "text": "The note is in the acceptance's handoff.checked notes."
+        },
+        {
+          "id": "v26-3983-3",
+          "text": "--checks naming only alwaysRun ids is refused, saying each always runs and what to pass instead."
+        },
+        {
+          "id": "v26-3983-4",
+          "text": "An id in neither catalogue and not in alwaysRun is refused as before, naming both catalogues."
+        }
+      ]
+    },
+    "V26-4063": {
+      "title": "Don't tell lanes to pass handoff --checks when the binding declares no selection catalogue",
+      "lane": "lane-1",
+      "after": [
+        "V26-3983"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4063-1",
+          "text": "A brief for a binding with no catalogue doesn't mention handoff --checks."
+        },
+        {
+          "id": "v26-4063-2",
+          "text": "handoff --checks X on such a binding refuses with a message naming the missing catalogue and the fix (drop --checks)."
+        },
+        {
+          "id": "v26-4063-3",
+          "text": "A brief for a binding with a catalogue of up to twenty ids names them; with more, it gives the count and where they are declared."
+        },
+        {
+          "id": "v26-4063-4",
+          "text": "handoff --checks with catalogue ids is accepted as today."
+        }
+      ]
+    },
+    "V26-3671": {
+      "title": "Pin lead-accept's line saying a hand-off record's applicability isn't shown",
+      "lane": "lane-1",
+      "after": [
+        "V26-4063"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3671-1",
+          "text": "In tests/test_run_delivery_supervisor.py, LeadAcceptChoosesChecksTests.test_acceptance_refuses_what_select_refuses_and_records_nothing, in the case where the base binding names an unknown environment profile (tests.test_odd), after the existing \"the selection was refused\" assertion, add self.assertIn(\"so whether a hand-off record applies isn't shown\", out)."
+        },
+        {
+          "id": "v26-3671-2",
+          "text": "With reuse_lines changed to return [] and that file's provenance digest refreshed, the test fails on the new assertion; restored, it passes."
+        }
+      ]
+    },
+    "V26-3950": {
+      "title": "Keep the lead's focused checks when it re-queues a stopped candidate",
+      "lane": "lane-1",
+      "after": [
+        "V26-3671"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3950-1",
+          "text": "A re-queue with --checks leaves the item with leadSelection set to those checks at the candidate's head."
+        },
+        {
+          "id": "v26-3950-2",
+          "text": "A re-queue without --checks keeps any earlier lead selection, and prints the checks it keeps."
+        },
+        {
+          "id": "v26-3950-3",
+          "text": "Check ids that only the candidate's own binding catalogues are accepted. The binding is read at the candidate's head, not the lead checkout's."
+        },
+        {
+          "id": "v26-3950-4",
+          "text": "A re-queue with --full-suite clears a standing selection, and says the fallback runs."
+        },
+        {
+          "id": "v26-3950-5",
+          "text": "A --checks the state tool refuses leaves the item stopped and the record unchanged."
+        }
+      ]
+    },
+    "V26-3980": {
+      "title": "Let a lane hand off with a gate the lead has accepted as blocked",
+      "lane": "lane-1",
+      "after": [
+        "V26-3950"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3980-1",
+          "text": "A failed gate named under --blocked gate:<id>=<reason> hands off, and the message and tracker post show it blocked, not passed."
+        },
+        {
+          "id": "v26-3980-2",
+          "text": "lead-accept refuses that hand-off until --accept-blocked gate:<id>, and the acceptance is in the handoff.checked notes."
+        },
+        {
+          "id": "v26-3980-3",
+          "text": "A failed gate that no label names still refuses the hand-off."
+        },
+        {
+          "id": "v26-3980-4",
+          "text": "A label naming a gate that passed, a guard, an undeclared gate, or a gate with no result at the head is refused, and nothing is handed off."
+        }
+      ]
+    },
+    "V26-3435": {
+      "title": "Propose the test modules that read what a candidate's code writes when the lead selects its checks",
+      "lane": "lane-1",
+      "after": [
+        "V26-3980",
+        "V26-3674"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3435-1",
+          "text": "The guide says where a record-comparing fixture check is declared, a reader of the writing code's paths or alwaysRun, and a corpus pin holds that wording."
+        },
+        {
+          "id": "v26-3435-2",
+          "text": "A candidate whose diff touches a path a reader names gets, under its proposal, a line naming that reader's check and the path it reads."
+        },
+        {
+          "id": "v26-3435-3",
+          "text": "The line names the guards too, each as a guard, and is absent for a binding with no catalogue."
+        },
+        {
+          "id": "v26-3435-4",
+          "text": "A resolver failure prints its reason on that line and never hides the proposal."
+        }
+      ]
+    },
+    "V26-3592": {
+      "title": "Run the checks that read a changed file before the queue does, and prepare lens checkouts for them",
+      "lane": "lane-1",
+      "after": [
+        "V26-3435"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3592-1",
+          "text": "For a story that changes skills/delivery-views/assets/line-map.js, check <key> --proposed names the hosted checks, each with the path it reads."
+        },
+        {
+          "id": "v26-3592-2",
+          "text": "The proposal is printed before any review round exists, and review-prepare prints it with which checks have passed at the candidate."
+        },
+        {
+          "id": "v26-3592-3",
+          "text": "A hand-off that holds no record of a proposed check at its head names it in its message and tracker post, and the lead's handoff.checked notes carry it."
+        },
+        {
+          "id": "v26-3592-4",
+          "text": "A lens checkout for a story whose diff a service's checks read has that service's root prerequisite run in it, so hosted.test can run there."
+        },
+        {
+          "id": "v26-3592-5",
+          "text": "A setup step that fails stops review-prepare, naming it, with no round journalled."
+        },
+        {
+          "id": "v26-3592-6",
+          "text": "The checks the queue selects are unchanged."
+        }
+      ]
+    },
+    "V26-4130": {
+      "title": "Keep a stopped run's passed checks when the lead re-queues the candidate at the same head",
+      "lane": "lane-1",
+      "why": "A re-queue at the same head reruns every check, though the stopped run passed most of them minutes earlier; V26-3983's re-queue after one load-sensitive failure reran about 15 minutes of passed checks. The operator asked to include it in the program, and it builds on V26-3950's re-queue",
+      "criteria": [
+        {
+          "id": "v26-4130-1",
+          "text": "A candidate stopped on one failed check and re-queued at the same head, with the base unmoved, reruns only the failed check and journals each passed one as check.reused naming the stopped run; a moved base, a changed definition or fact, or a new hand-off at another head reuses nothing from it; and lead-accept --requeue prints which checks will be reused and which will run"
+        }
+      ],
+      "after": [
+        "V26-3950"
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "stories",
+      "label": "The stories",
+      "text": "V26-3674, V26-3983, V26-4063, V26-3671, V26-3950, V26-3980, V26-3435 and V26-3592 land on integrate/check-selection through its merge queue, each with every criterion met",
+      "covers": {
+        "criteria": "all",
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "local-suite",
+      "label": "Local suite",
+      "text": "Catalog, profiles and provenance are current, and the full local suite passes on macOS with Python 3.11 at the integration head, with --workers 4 --budget tests/suite-budget.json and no number in the budget raised",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "integration-review",
+      "label": "Into main",
+      "text": "The integration base is reviewed for main, as the orchestrate-work guide's integration review says, merged into main, and CI's cut-release passes on the change request",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "kwamina",
+    "grantedOn": "2026-12-08"
+  },
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}
