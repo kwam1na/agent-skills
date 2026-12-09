@@ -1,15 +1,20 @@
-"""The messaging loop's outbound half: the `messaging` block and its refusals in doctor, lead-setup and lead-init, the
+"""The messaging loop. Its outbound half: the `messaging` block and its refusals in doctor, lead-setup and lead-init, the
 supervisor child, the home post, each fact posted once where it belongs, the operator's items posted and amended,
 uncertain posts settled by markers, what a post may hold, and the `listener` item under Not listening.
 
 Every loop row runs in this process against the file-backed fake `messaging-adapter/1` command, called through the
 loop's own adapter wrapper, on a real record the state tool writes; the loop's clock is the test's. No test reaches a
 provider.
+
+Its inbound half: replies fetched under the loop's own posts, the roster, what a message keeps, its binding to a
+question and an option, the three automatic replies, and `lead-answer --message` with `sessionOnly`.
 """
 
 from __future__ import annotations
 
+import contextlib
 import datetime
+import io
 import json
 import os
 import subprocess
@@ -20,6 +25,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from tests import test_run_delivery_questions as questions
 from tests import test_waits as waits
 from tests.fixtures import messaging_adapter_fake as fake
 
@@ -89,9 +95,8 @@ class Channel(unittest.TestCase):
     def journal(self, kind: str, subject: str | None = None, **data) -> int:
         return state_tool.append_journal(self.state, kind=kind, data=data, subject=subject)["id"]
 
-    def ask(self, text: str = "Ship the candidate?", **data) -> int:
-        return self.journal("question.asked", text=text, recommendation="Ship it.", reason="release-approval",
-                            holding=True, **data)
+    def ask(self, text: str = "Ship the candidate?", reason: str = "release-approval", **data) -> int:
+        return self.journal("question.asked", text=text, recommendation="Ship it.", reason=reason, holding=True, **data)
 
     def answer(self, question: int, **data) -> int:
         return self.journal("question.answered", question=question, answer="Ship it.", by="Ama", via="session", **data)
@@ -185,7 +190,8 @@ class OutboundOnceTests(Channel):
         loop.pass_once()
         self.assertEqual(len(self.posts()), before + 1)
         [amended] = self.amends()
-        self.assertEqual(amended["options"]["message"], self.ledger()[-2]["messageRef"])
+        item_lines = [line for line in self.ledger() if "item" in line]
+        self.assertEqual(amended["options"]["message"], item_lines[-2]["messageRef"])
         self.assertTrue(amended["body"].endswith("Cleared."))
         # It appears again: a post of its own, with a marker of its own.
         self.items = [item]
@@ -445,6 +451,15 @@ class FailureTests(Channel):
                 loop.pass_once()
                 self.assertIsNotNone(self.ref_of(question))
 
+    def test_a_home_failure_with_another_reason_writes_a_line_of_its_own(self) -> None:
+        self.ask()
+        loop = self.loop()
+        for status, error in ((404, "unknown channel"), (404, "unknown channel"), (400, "bad request")):
+            self.channel.fail("post", error, status)
+            loop.pass_once()
+        self.assertEqual([line["reason"] for line in self.ledger() if line.get("home")],
+                         ["post: unknown channel", "post: bad request"])
+
     def test_a_failing_home_post_is_listed_once_and_tried_until_it_posts_and_what_replies_to_it_waits(self) -> None:
         self.ask()
         closed = self.journal("delivery.closed")
@@ -538,6 +553,344 @@ class HostedLinkTests(unittest.TestCase):
                 mock.patch.object(run_delivery, "hosted_info", lambda c: {"state": "published", "url": "https://h.test/V-1"}):
             self.assertEqual(messaging.hosted_link(Path("/repo"), "V-1")(), "https://h.test/V-1")
         self.assertEqual(seen, [(Path("/repo"), "V-1")])
+
+
+class Inbound(Channel):
+    """A loop that has posted its home post and two questions, the second offering options, and members' replies the
+    fake channel holds for its fetch."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.first = self.ask("First?")
+        self.second = self.ask("Second?", options=OPTIONS, reason="scope-change")
+
+    def started(self, **given) -> messaging.Loop:
+        loop = self.loop(**given)
+        loop.pass_once()
+        return loop
+
+    def received_all(self) -> list[dict]:
+        return [entry for entry in state_tool.read_journal(self.state) if entry["kind"] == "message.received"]
+
+    def autos(self) -> list[dict]:
+        return [entry for entry in state_tool.read_journal(self.state)
+                if entry["kind"] == "message.sent" and entry["data"].get("auto")]
+
+    def drop_lines(self, test) -> None:
+        path = self.state / messaging.LEDGER
+        kept = [line for line in path.read_text().splitlines() if not test(json.loads(line))]
+        path.write_text("".join(f"{line}\n" for line in kept))
+
+
+class InboundBindingTests(Inbound):
+    def test_a_reply_carries_the_question_whose_post_it_answers_and_only_that(self) -> None:
+        loop = self.started()
+        self.channel.reply(self.ref_of(self.first), "u-ama", "ship")
+        self.channel.reply(self.home_ref(), "u-ama", "ship")
+        loop.pass_once()
+        first, home = self.received_all()
+        self.assertEqual((first["data"]["question"], "choice" in first["data"]), (self.first, False))
+        self.assertNotIn("question", home["data"], "a reply to the home post answers no question")
+        self.assertNotIn("choice", home["data"])
+        self.assertEqual((first["data"]["sender"], first["data"]["senderRef"]), ("Ama", "u-ama"))
+
+    def test_a_reply_to_an_operator_items_post_names_no_question_even_as_an_option_id(self) -> None:
+        self.items = [{"kind": "drafts", "who": "operator", "source": "acceptance",
+                       "saidAll": {"headline": "APP-1 waits to be marked ready"}}]
+        loop = self.started()
+        item_post = next(line["messageRef"] for line in self.ledger() if "item" in line)
+        self.channel.reply(item_post, "u-ama", "hold")
+        loop.pass_once()
+        [entry] = self.received_all()
+        self.assertEqual(entry["data"]["replyTo"], self.home_ref())
+        self.assertFalse({"question", "choice"} & set(entry["data"]))
+
+    def test_an_exact_option_id_in_any_case_and_spacing_is_the_choice_and_a_near_one_is_none(self) -> None:
+        loop = self.started()
+        asked = self.ref_of(self.second)
+        for text in ("  SHIP ", "ship it", "shipp"):
+            self.channel.reply(asked, "u-ama", text)
+        loop.pass_once()
+        self.assertEqual([entry["data"].get("choice") for entry in self.received_all()], ["ship", None, None])
+        self.assertEqual({entry["data"]["question"] for entry in self.received_all()}, {self.second})
+
+    def test_end_to_end_replies_land_under_the_post_the_message_replied_to(self) -> None:
+        self.secrets = ["s3cret-token-value"]
+        loop = self.started()
+        home, asked = self.home_ref(), self.ref_of(self.first)
+        self.channel.reply(home, "u-ama", "How far along?")
+        self.channel.reply(asked, "u-ama", "Why?")
+        self.channel.reply(home, "u-ama", "my key is s3cret-token-value")
+        loop.pass_once()
+        under_home, under_question, secret = self.received_all()
+        here = SimpleNamespace(release=waits.PRODUCT_ROOT, state=self.state)
+        with mock.patch.object(run_delivery, "cfg", lambda: here), mock.patch.object(run_delivery, "CFG", None), \
+                mock.patch.dict(sys.modules, {"delivery_state": state_tool}), \
+                mock.patch.object(run_delivery, "print", lambda *a, **k: None, create=True):
+            for entry in (under_home, under_question):
+                run_delivery.lead_reply(SimpleNamespace(to=str(entry["id"]), text="On it."))
+        loop.pass_once()
+        landed = {line["journal"]: line.get("replyTo") for line in self.ledger() if line.get("action") == "post"}
+        replies = [entry for entry in state_tool.read_journal(self.state) if entry["kind"] == "message.sent"]
+        by_target = {entry["data"]["inReplyTo"]: landed[entry["id"]] for entry in replies}
+        self.assertEqual(by_target, {under_home["id"]: home, under_question["id"]: asked, secret["id"]: home})
+        sent = json.dumps([call["options"] for call in self.posts()])
+        for entry in (under_home, under_question, secret):
+            self.assertNotIn(f'"{entry["data"]["messageRef"]}"', sent, "never the sender's own message")
+
+
+class InboundKeptTests(Inbound):
+    def test_a_sender_outside_the_roster_is_dropped_counted_and_wakes_nothing(self) -> None:
+        loop = self.started()
+        self.channel.reply(self.home_ref(), "u-stranger", "hello")
+        loop.pass_once()
+        loop.pass_once()
+        self.assertEqual(self.received_all(), [])
+        self.assertEqual([(line["outcome"], line["senderRef"]) for line in self.ledger() if "inbound" in line],
+                         [("dropped", "u-stranger")])
+
+    def test_a_reply_fetched_twice_or_journalled_without_its_line_is_journalled_once(self) -> None:
+        loop = self.started()
+        self.channel.reply(self.home_ref(), "u-ama", "once")
+        loop.pass_once()
+        loop.pass_once()
+        afters = [call["options"].get("after") for call in self.channel.calls("fetch")]
+        cursors = [line["cursor"] for line in self.ledger() if line["outcome"] == "cursor"]
+        self.assertEqual(afters, [None, *cursors][:len(afters)], "each fetch starts at the cursor the last one gave")
+        self.drop_lines(lambda line: line["outcome"] == "cursor")
+        loop.pass_once()
+        self.assertEqual(len(self.received_all()), 1, "fetched again from the start: skipped by its ledger line")
+        self.assertEqual(len([line for line in self.ledger() if line["outcome"] == "received"]), 1)
+        self.drop_lines(lambda line: line["outcome"] in ("cursor", "received"))
+        loop.pass_once()
+        self.assertEqual(len(self.received_all()), 1, "journalled before: its line is written, not the message")
+        [line] = [line for line in self.ledger() if line["outcome"] == "received"]
+        self.assertEqual(line["journal"], self.received_all()[0]["id"])
+
+    def test_text_is_kept_to_keep_characters_and_marked_when_cut(self) -> None:
+        loop = self.started(keepCharacters=10)
+        self.channel.reply(self.home_ref(), "u-ama", "x" * 10)
+        self.channel.reply(self.home_ref(), "u-ama", "y" * 11)
+        loop.pass_once()
+        self.assertEqual([(entry["data"]["text"], entry["data"]["truncated"]) for entry in self.received_all()],
+                         [("x" * 10, False), ("y" * 10, True)])
+
+    def test_a_secret_anywhere_in_the_full_text_is_withheld_and_answered_once(self) -> None:
+        self.secrets = ["s3cret-token-value"]
+        loop = self.started(keepCharacters=10)
+        self.channel.reply(self.home_ref(), "u-ama", "s3cret-token-value")
+        self.channel.reply(self.home_ref(), "u-ama", "123456s3cret-token-value")
+        loop.pass_once()
+        loop.pass_once()
+        for entry in self.received_all():
+            self.assertEqual(entry["data"]["withheld"], "secret")
+            self.assertNotIn("text", entry["data"])
+        self.assertEqual(sorted((entry["data"]["auto"], entry["data"]["inReplyTo"]) for entry in self.autos()),
+                         sorted(("secret", entry["id"]) for entry in self.received_all()))
+
+    def test_a_secret_reply_to_a_session_only_question_while_not_listening_gets_only_the_secret_reply(self) -> None:
+        self.secrets = ["s3cret-token-value"]
+        loop = self.started(sessionOnly=["release-approval"], quietSeconds=60)
+        self.now[0] = loop.started + 120
+        self.channel.reply(self.ref_of(self.first), "u-ama", "s3cret-token-value")
+        loop.pass_once()
+        loop.pass_once()
+        self.assertEqual([entry["data"]["auto"] for entry in self.autos()], ["secret"])
+
+    def test_a_loop_stopped_before_a_secrets_line_and_reply_writes_the_line_and_replies_once(self) -> None:
+        self.secrets = ["s3cret-token-value"]
+        loop = self.started()
+        home = self.home_ref()
+        ref = self.channel.reply(home, "u-ama", "s3cret-token-value")
+        # The stopped pass journalled the message, and wrote neither its ledger line nor its reply.
+        state_tool.append_journal(self.state, kind="message.received", data={
+            "sender": "Ama", "senderRef": "u-ama", "messageRef": ref, "replyTo": home, "withheld": "secret",
+            "truncated": False})
+        restarted = self.loop()
+        restarted.pass_once()
+        self.assertEqual([entry["data"]["auto"] for entry in self.autos()], ["secret"])
+        self.assertEqual(len(self.received_all()), 1)
+        restarted.pass_once()
+        self.assertEqual(self.posts()[-1]["options"]["reply-to"], home)
+        restarted.pass_once()
+        self.assertEqual(len(self.autos()), 1)
+
+
+class SessionOnlyTests(Inbound):
+    def test_a_reply_to_a_session_only_question_gets_one_reply_naming_the_session_and_another_none(self) -> None:
+        loop = self.started(sessionOnly=["release-approval"])
+        self.channel.reply(self.ref_of(self.first), "u-ama", "ship")
+        self.channel.reply(self.ref_of(self.second), "u-ama", "ship")
+        loop.pass_once()
+        loop.pass_once()
+        [auto] = self.autos()
+        self.assertEqual((auto["data"]["auto"], auto["data"]["inReplyTo"]),
+                         ("session-only", self.received_all()[0]["id"]))
+        self.assertIn("the lead's session", auto["data"]["text"])
+
+    def test_a_loop_stopped_before_its_session_only_reply_journals_exactly_that_one(self) -> None:
+        loop = self.started(sessionOnly=["release-approval"])
+        ref = self.channel.reply(self.ref_of(self.first), "u-ama", "ship")
+        self.received(self.ref_of(self.first), ref, question=self.first)
+        restarted = self.loop(sessionOnly=["release-approval"])
+        restarted.pass_once()
+        restarted.pass_once()
+        self.assertEqual([entry["data"]["auto"] for entry in self.autos()], ["session-only"])
+
+
+class NotListeningTests(Inbound):
+    """The loop's clock is the test's; quietSeconds is 60."""
+
+    def at(self, loop: messaging.Loop, seconds: float) -> None:
+        self.now[0] = loop.started + seconds
+        loop.pass_once()
+
+    def quiet_autos(self) -> list[dict]:
+        return [entry for entry in self.autos() if entry["data"]["auto"] == "not-listening"]
+
+    def test_one_reply_a_stretch_naming_its_oldest_message_and_another_for_the_next_stretch(self) -> None:
+        loop = self.started(quietSeconds=60)
+        home = self.home_ref()
+        self.channel.reply(home, "u-ama", "one")
+        self.channel.reply(home, "u-ama", "two")
+        self.at(loop, 100)
+        self.channel.reply(home, "u-ama", "three")
+        self.at(loop, 110)
+        oldest = self.received_all()[0]["id"]
+        [auto] = self.quiet_autos()
+        self.assertEqual(auto["data"]["inReplyTo"], oldest)
+        self.assertIn("lead-wait", auto["data"]["text"])
+        self.assertNotIn(str(self.root), auto["data"]["text"])
+        self.assertNotRegex(auto["data"]["text"], r"(^|\s)/")
+        # The lead listens, then goes quiet again: a new message gets a reply of its own.
+        self.lease(loop.started + 200)
+        self.at(loop, 200)
+        self.no_lease()
+        self.channel.reply(home, "u-ama", "four")
+        self.at(loop, 270)
+        self.assertEqual([entry["data"]["inReplyTo"] for entry in self.quiet_autos()],
+                         [oldest, self.received_all()[-1]["id"]])
+
+    def test_a_quiet_stretch_with_no_new_message_journals_no_reply(self) -> None:
+        loop = self.started(quietSeconds=60)
+        self.channel.reply(self.home_ref(), "u-ama", "one")
+        self.at(loop, 100)
+        self.lease(loop.started + 200)
+        self.at(loop, 200)
+        self.no_lease()
+        for seconds in (270, 300, 400):
+            self.at(loop, seconds)
+        self.assertEqual(len(self.quiet_autos()), 1)
+
+    def test_a_message_heard_while_listening_or_soon_after_never_gets_one(self) -> None:
+        loop = self.started(quietSeconds=60)
+        self.lease(loop.started + 100)
+        self.channel.reply(self.home_ref(), "u-ama", "while listening")
+        self.at(loop, 100)
+        self.no_lease()
+        self.channel.reply(self.home_ref(), "u-ama", "soon after")
+        self.at(loop, 130)
+        for seconds in (200, 300):
+            self.at(loop, seconds)
+        self.assertEqual(len(self.received_all()), 2)
+        self.assertEqual(self.quiet_autos(), [], "decided only on the pass that fetches it")
+
+    def test_on_a_long_started_loop_the_quiet_stretch_counts_from_the_last_lease(self) -> None:
+        for ago, replies in ((30, 0), (61, 1)):
+            with self.subTest(ago=ago):
+                self.setUp()
+                loop = self.started(quietSeconds=60)
+                self.lease(loop.started + 500)
+                self.at(loop, 500)
+                self.no_lease()
+                self.channel.reply(self.home_ref(), "u-ama", "hello")
+                self.at(loop, 500 + ago)
+                self.assertEqual(len(self.quiet_autos()), replies)
+
+    def test_a_first_start_or_a_restart_waits_a_full_quiet_stretch_from_its_start(self) -> None:
+        loop = self.started(quietSeconds=60)
+        self.channel.reply(self.home_ref(), "u-ama", "early")
+        self.at(loop, 30)
+        self.assertEqual(self.quiet_autos(), [])
+        self.channel.reply(self.home_ref(), "u-ama", "late")
+        self.at(loop, 60)
+        self.assertEqual(len(self.quiet_autos()), 1)
+        self.now[0] = loop.started + 10_000
+        restarted = self.loop(quietSeconds=60)
+        self.channel.reply(self.home_ref(), "u-ama", "after restart")
+        self.at(restarted, 30)
+        self.assertEqual(len(self.quiet_autos()), 1)
+        self.channel.reply(self.home_ref(), "u-ama", "later still")
+        self.at(restarted, 60)
+        self.assertEqual(len(self.quiet_autos()), 2)
+
+
+class AnsweringByMessageTests(questions.QuestionRecord):
+    """`lead-answer <question> --message N`, run in this process on a real record."""
+
+    def by_message(self, question: int, message: int, **given) -> SimpleNamespace:
+        return SimpleNamespace(**{"id": str(question), "text": None, "choice": None, "by": None, "session": False,
+                                  "message": message, **given})
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.configured([])
+
+    def configured(self, only: list[str]) -> None:
+        here = SimpleNamespace(release=waits.PRODUCT_ROOT, state=self.state,
+                               flow_raw={"messaging": block(sessionOnly=only)} if only else {})
+        patcher = mock.patch.object(run_delivery, "cfg", lambda: here)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_each_reason_is_answered_by_its_message_and_its_needs_you_items_clear(self) -> None:
+        for reason in questions.REASONS:
+            with self.subTest(reason=reason):
+                number = self.ask(reason=reason, option=questions.OPTIONS)
+                self.assertEqual(len([item for item in self.needs() if item["kind"] == "question"]), 1)
+                message = self.message(question=number, choice="ship", text="ship")
+                self.run_command(run_delivery.lead_answer, self.by_message(number, message))
+                entry = self.journal()[-1]
+                self.assertEqual(entry["data"], {"question": number, "answer": "ship", "by": "ama", "via": "message",
+                                                 "message": message, "choice": "ship"})
+                self.assertEqual(self.needs(), [], "the question's and the message's items clear")
+
+    def test_a_session_only_reason_is_refused_by_message_and_another_accepted(self) -> None:
+        self.configured(["release-approval"])
+        held = self.ask(reason="release-approval")
+        free = self.ask(reason="scope-change")
+        self.refused(run_delivery.lead_answer, self.by_message(held, self.message(question=held)),
+                     "is answered in the lead's session (messaging.sessionOnly)")
+        self.run_command(run_delivery.lead_answer, self.by_message(free, self.message(question=free)))
+        self.assertEqual(self.journal()[-1]["data"]["via"], "message")
+
+    def test_a_message_replying_to_another_question_or_none_or_withheld_is_refused(self) -> None:
+        one, two = self.ask(), self.ask(text="Hold it?")
+        self.refused(run_delivery.lead_answer, self.by_message(one, self.message(question=two)),
+                     f"replies to question {two}, not question {one}")
+        self.refused(run_delivery.lead_answer, self.by_message(one, self.message()),
+                     f"replies to no question, not question {one}")
+        withheld = state_tool.append_journal(self.state, kind="message.received", data={
+            "sender": "ama", "senderRef": "u-1", "messageRef": "m-w", "replyTo": "p-1", "withheld": "secret",
+            "truncated": False, "question": one})["id"]
+        self.refused(run_delivery.lead_answer, self.by_message(one, withheld), "--text is required")
+        self.run_command(run_delivery.lead_answer, self.by_message(one, withheld, text="Ship it."))
+        self.assertEqual(self.journal()[-1]["data"]["answer"], "Ship it.")
+
+    def test_the_command_line_takes_session_or_message_and_not_both_nor_neither(self) -> None:
+        reached = []
+        quiet = {name: (lambda *a, **k: None) for name in ("receive_hosted_credentials", "quarantine_hosted_checkout",
+                                                           "adopt_node", "supervisor_line", "hosted_line")}
+        with mock.patch.multiple(run_delivery, hubs_registered=lambda: False, **quiet,
+                                 lead_answer=lambda args: reached.append(vars(args))), \
+                mock.patch.object(run_delivery.signal, "signal", lambda *a: None):
+            run_delivery.main(["lead-answer", "7", "--message", "9"])
+            for wrong in (["--message", "9", "--session"], ["--text", "Ship it.", "--by", "ama"]):
+                with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                    run_delivery.main(["lead-answer", "7", *wrong])
+        self.assertEqual([{key: given[key] for key in ("id", "message", "session", "text", "by", "choice")}
+                          for given in reached],
+                         [{"id": "7", "message": 9, "session": False, "text": None, "by": None, "choice": None}])
 
 
 class ProfileTests(unittest.TestCase):
