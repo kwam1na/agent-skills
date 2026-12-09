@@ -1,0 +1,139 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/delivery-commands/check-failures.md",
+  "planSha256": "27e0b32530c880895e09ebeac84eb1b96d4e1c40951b42b62f629b6128ff2010",
+  "planCommit": "60512c939a3918ce21035b099967605b1ed98851",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "3305007c020e0115a5f3b25915fc44c345019642",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-09T23:29:29.596323Z",
+      "finishedAt": "2026-12-09T23:34:42.076545Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6",
+        "adversarial-testing-r1-7"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "dbcd2281b4db413d82c68b2f70311404f986ae04",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-09T23:40:56.261092Z",
+      "finishedAt": "2026-12-09T23:43:42.465354Z",
+      "open": [
+        "outcome-correctness-r2-1",
+        "outcome-correctness-r2-2",
+        "adversarial-testing-r2-1",
+        "adversarial-testing-r2-2",
+        "adversarial-testing-r2-3",
+        "adversarial-testing-r2-4"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "4ff8089930f923364d3fb207df929b3ae44ac4a2",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-09T23:46:10.747101Z",
+      "finishedAt": "2026-12-09T23:47:43.783458Z",
+      "open": [
+        "outcome-correctness-r3-1"
+      ]
+    },
+    {
+      "round": 4,
+      "candidate": "5800dc10726273e93cb3d5026dbd9ae11689d7c8",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-09T23:49:41.790038Z",
+      "finishedAt": "2026-12-09T23:51:03.939060Z",
+      "open": [
+        "adversarial-testing-r4-1"
+      ]
+    },
+    {
+      "round": 5,
+      "candidate": "60512c939a3918ce21035b099967605b1ed98851",
+      "outcome": "aligned",
+      "startedAt": "2026-12-09T23:51:38.363268Z",
+      "finishedAt": "2026-12-09T23:53:00.810061Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 5,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "delivery-commands-check-failures.plan",
+        "candidateRef": "60512c939a3918ce21035b099967605b1ed98851",
+        "round": 5,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Reviewed tree 1e8df4024e1b2865da62ce738637713816530b5f: the start identity check (`git rev-parse HEAD^{tree}` equal to it, `git status --porcelain` empty) and the same end check both passed in the private checkout. Nothing was written there.",
+          "Delta derived with `git diff 5800dc10726273e93cb3d5026dbd9ae11689d7c8..60512c939a3918ce21035b099967605b1ed98851`: docs/plans/delivery-commands/check-failures.md, two passages.",
+          "Re-check of carried findings: none is open for this lens. Every earlier finding (outcome-correctness-r1-1 to r3-1) was closed in an earlier round, and the delta touches none of the lines their fixes rest on.",
+          "Delta reviewed with no finding. Finish line 11 and V26-3556's runner test scenario now also require that the file `scripts/run-tests.py --failures` writes is read through `check_failures.py`'s reader with the same ids, `totals` and no `unread`. That ties the runner's output to the reader's input and narrows nothing.",
+          "Checked and not filed: V26-3556's scenario says `--failures` writes nothing on a passing suite, while V26-4131 has it write totals on a pass with named ids. V26-4131 runs after V26-3556 in the same lane and changes that behaviour deliberately, with its own scenario, so there is no contradiction.",
+          "Model class: Claude Opus (claude-opus-5-5), as a native subagent. Realization basis: host-convention. No progress or permission signals are exposed to this host, and no run-event command was available.",
+          "No checks were run, as the brief directs for a plan review. No mutation or fault injection.",
+          "Approval conditions: no finding raised this round, so none applies."
+        ]
+      },
+      "resultSha256": "c902cef35cf29b046a2eaf9a4cadc7f9c7fc050a2257f40a0b5e6cf84c3274b0"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 5,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "delivery-commands-check-failures.plan",
+        "candidateRef": "60512c939a3918ce21035b099967605b1ed98851",
+        "round": 5,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r4-1",
+            "state": "fixed",
+            "resolution": "Adopted as written (the second option), and finish line 11 says which. The runner row now passes the file that `scripts/run-tests.py --failures` writes through `check_failures.py`'s reader, and asserts the same ids, `totals` and no `unread` (docs/plans/delivery-commands/check-failures.md:451-452). Finish line 11 names that row (docs/plans/delivery-commands/check-failures.md:351-354). A writer and reader that disagree on `check-failures/1` now turn that row red."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA 1e8df4024e1b2865da62ce738637713816530b5f. Start identity check: `git rev-parse HEAD^{tree}` equalled it and `git status --porcelain` was empty. End identity check after the review: same tree SHA, porcelain empty.",
+          "Delta derived with `git diff 5800dc10726273e93cb3d5026dbd9ae11689d7c8..60512c939a3918ce21035b099967605b1ed98851`. It touches only `docs/plans/delivery-commands/check-failures.md`, in finish line 11 and V26-3556's runner row.",
+          "Carried finding re-checked: `adversarial-testing-r4-1` is fixed, adopted as written.",
+          "Delta reviewed for new gaps. The two edited lines add an assertion that crosses the real writer and the real reader. No surviving mutation could be named against them, so no finding is raised. No late findings.",
+          "Model class: Claude Opus (claude-opus-5-5), run as a native subagent. No progress or permission signals are exposed to this host; recorded as a limitation.",
+          "Realization basis: host-convention.",
+          "Checks run: none, as the brief's scoped check set for a plan review is empty. No mutants were planted. Mutation reasoning kept to `scripts/run-tests.py --failures` and `check_failures.py`'s reader, the code the delta names.",
+          "Approval conditions: no findings are raised this round, so there are none to state."
+        ]
+      },
+      "resultSha256": "3682243b39dd5bf5e28f64ed2f4cd6c74d77c9e484cdfc3780e1a0d33e9a24b6"
+    }
+  ],
+  "residualRisks": [
+    "5 review rounds; findings open after each round: 10, 6, 1, 1, 0."
+  ]
+}
