@@ -61,9 +61,11 @@ LEAKAGE_PATTERNS = (
         # library's http.server module, the HTTP/1.1 status line, and a URL to
         # this machine's own loopback address. https has no exception. The
         # knowledge library's provider and its search engine are named here too,
-        # so core keeps only the neutral capability.
+        # so core keeps only the neutral capability, and so are the messaging
+        # providers, as whole words: core speaks only of the neutral messaging
+        # contract's conversation, post, reply and sender.
         re.compile(
-            r"\b(?:linear|mcp|https|sdk|oauth|credentials?|hive|hive-mined|qmd)\b"
+            r"\b(?:linear|mcp|https|sdk|oauth|credentials?|hive|hive-mined|qmd|slack|discord)\b"
             r"|\bhttp\b(?!\.server\b)(?!/1\.1\b)"
             r"(?!://(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?=[/?\s\"'`)>]|$))",
             re.IGNORECASE,
