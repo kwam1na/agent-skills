@@ -93,14 +93,13 @@ the repository forbids.
   kind's entry.
 - One lane put `run_delivery_gaps` before `run_delivery_pr_review` in `CATALOGUE_MODULES`. Its catalogue entry then
   had to move from before the `hooks` entry to just before `tests.test_run_delivery_pr_review`.
-
 - A lane held `profiles/*` and `catalog.json` whole, and a second lane needed one `expectedFiles` line in three
   profiles and one catalog sentence. A region can't sit beside a whole-file claim on the same path, so the lead
   revoked the `profiles/*` pattern, granted the untouched profiles back whole, and split each of the three into the
   first lane's lines before and after and the second lane's two lines. That was safe only once the first lane's queued
   story had merged, because the queue checks ownership again when it syncs. Splitting at assignment would have saved
   the wait.
-- A lane's span granted at one base needed a carry after the base moved, and then two more lines: the new catalogue
+- A lane's span granted at one base needed a carry after the base moved, and then a grant for two more lines: the new catalogue
   entry's diff also touched the closing lines of the entry above it. Grant the neighbouring entry's closing lines with
   the span from the start.
 
