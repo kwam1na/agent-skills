@@ -11,7 +11,8 @@ projection of the journal: only journal facts whose kind the registry gives a `m
 itself; this loop is the only path.
 
 It keeps `messaging.jsonl` beside the record, under its own lock: one line per outbound fact or item edge with its
-`messageRef` and outcome (`post`, `amend`, `skip`, `failed`), and the home post's. A transient failure stops the pass,
+`messageRef` and outcome (`post`, `amend`, `skip`, `failed`), and the home post's; one per inbound `messageRef` with
+the journal id it became (`received`) or `dropped`; and the fetch cursor (`cursor`). A transient failure stops the pass,
 to be retried from there by the next; a permanent one writes `failed` and the pass goes on. A post whose answer was
 lost is settled by the adapter's `markers`: one listed is recorded and not posted again, and one not listed is posted
 on the next pass with the same marker.
@@ -39,7 +40,16 @@ from typing import Callable
 CONTRACT = "messaging-adapter/1"
 LEDGER = "messaging.jsonl"
 LOCK = "messaging.lock"
-OUTCOMES = ("post", "amend", "skip", "failed")
+# An outbound fact or item edge: post, amend, skip or failed. An inbound reply: received (with the journal id it
+# became) or dropped (a sender outside the roster, counted). The fetch cursor: cursor.
+OUTCOMES = ("post", "amend", "skip", "failed", "received", "dropped", "cursor")
+# The loop's three automatic replies, each journalled as a message.sent with its `auto` before it is posted.
+AUTO_WORDS = {
+    "secret": "Your message held a configured secret, so its text was not kept. Revoke that secret now.",
+    "session-only": "This question is answered in the lead's session, not here: give your answer to the lead there.",
+    "not-listening": "The lead isn't listening right now. It reads this once it runs lead-wait for the {delivery} "
+                     "delivery.",
+}
 ADAPTERS = ("discord",)
 LINKS = ("none", "hosted")
 FIELDS = ("adapter", "conversation", "tokenEnv", "pollSeconds", "quietSeconds", "roster", "sessionOnly", "link",
@@ -237,6 +247,14 @@ class Adapter:
     def amend(self, ref: str, body: str) -> None:
         self._with_body(["amend", "--message", ref], body)
 
+    def fetch(self, conversation: str, roots: list[str], after: str | None) -> tuple[list[dict], str | None]:
+        answer = self.call("fetch", "--conversation", conversation, "--roots", ",".join(roots),
+                           *(["--after", after] if after else []))
+        messages = [message for message in answer.get("messages") or [] if isinstance(message, dict)
+                    and all(isinstance(message.get(name), str) for name in ("messageRef", "senderRef", "replyTo"))]
+        cursor = answer.get("cursor")
+        return messages, cursor if isinstance(cursor, str) else None
+
     def markers(self, conversation: str, reply_to: str | None) -> dict[str, str]:
         answer = self.call("markers", "--conversation", conversation, *(["--reply-to", reply_to] if reply_to else []))
         return {row["marker"]: row["messageRef"] for row in answer.get("markers") or []
@@ -377,7 +395,11 @@ class Loop:
         self.started = clock()
         self.last_live: float | None = None
         self.limit: int | None = None
+        self.can_fetch: bool | None = None
         self.posted = 0
+        self.heard = 0
+        # Whether this stretch of not listening has had its one `auto: not-listening` reply.
+        self.quiet_replied = False
 
     # Not listening.
 
@@ -387,6 +409,7 @@ class Loop:
         at = self.clock()
         if lease_live(self.state_dir, at):
             self.last_live = at
+            self.quiet_replied = False
             return False
         since = self.last_live if self.last_live is not None else self.started
         return at - since >= self.conf["quietSeconds"]
@@ -404,16 +427,18 @@ class Loop:
                 return "another holds the ledger"
             try:
                 self.publish(journal, quiet)
+                self.listen(quiet)
             except Transient as error:
                 return f"stopped, to retry: {error}"
-        return f"posted {self.posted}"
+        return f"posted {self.posted}, heard {self.heard}"
 
     def publish(self, journal: list[dict], quiet: bool) -> None:
         self.init = tracker_publisher.init_id(journal)
         self.lines = [line for line in read_ledger(self.state_dir) if line.get("init") == self.init]
         self.known: dict[str | None, dict[str, str]] = {}
         if self.limit is None:
-            self.limit = self.describe().get("postLimit")
+            described = self.describe()
+            self.limit, self.can_fetch = described.get("postLimit"), bool(described.get("fetch"))
         if self.home() is None:
             self.post_home()
         by_id = {entry["id"]: entry for entry in journal}
@@ -628,6 +653,101 @@ class Loop:
             outcome, reason = self.change(line["messageRef"], f"{line.get('body', '')}\n\nCleared.".strip(), None)
             self.write(item=identity, edge="clear", outcome=outcome, messageRef=line["messageRef"],
                        **({"reason": reason} if reason else {}))
+
+
+    # Inbound.
+
+    def listen(self, quiet: bool) -> None:
+        """Fetch the replies to the loop's own top-level posts since the cursor and journal each roster one as a
+        message.received, with at most one automatic reply; then journal any `auto: secret` or `auto: session-only`
+        reply a stopped pass left owed. `quiet` was sampled before anything from this fetch is journalled."""
+        fresh: list[int] = []
+        if self.can_fetch and self.home() is not None:
+            journal = sorted(read_journal(self.state_dir), key=lambda entry: entry["id"])
+            roots = [self.home(), *(ref for entry in journal if entry["kind"] == "question.asked"
+                                    and (ref := self.fact_ref(entry["id"])))]
+            cursor = next((line["cursor"] for line in reversed(self.lines) if line["outcome"] == "cursor"), None)
+            try:
+                messages, after = self.adapter.fetch(self.conf["conversation"], roots, cursor)
+            except AdapterFailure as failure:
+                raise Transient(f"fetch: {failure}") from None
+            fresh = [number for message in messages if (number := self.hear(message, journal)) is not None]
+            if after is not None and after != cursor:
+                self.write(cursor=after, outcome="cursor")
+        # A message gets at most one automatic reply: a secret's, else a session-only question's, else, once a
+        # stretch, not listening, naming the oldest message of this fetch that has no other.
+        replied = self.owed(sorted(read_journal(self.state_dir), key=lambda entry: entry["id"]))
+        waiting = [number for number in fresh if number not in replied]
+        if quiet and waiting and not self.quiet_replied:
+            self.reply("not-listening", waiting[0])
+            self.quiet_replied = True
+
+    def roster(self) -> dict[str, str]:
+        return {row["sender"]: row["label"] for row in self.conf["roster"]}
+
+    def hear(self, message: dict, journal: list[dict]) -> int | None:
+        """One fetched reply: dropped and counted from outside the roster, skipped once heard, and otherwise journalled.
+        Returns the journal id of a message this fetch journalled, else None."""
+        ref = message["messageRef"]
+        if any(line.get("inbound") == ref for line in self.lines):
+            return None
+        label = self.roster().get(message["senderRef"])
+        if label is None:
+            self.write(inbound=ref, outcome="dropped", senderRef=message["senderRef"])
+            return None
+        known = next((entry for entry in journal if entry["kind"] == "message.received"
+                      and entry["data"].get("messageRef") == ref), None)
+        if known is not None:
+            # Journalled by a pass stopped before its ledger line: the line is written, not the message again.
+            self.write(inbound=ref, outcome="received", journal=known["id"])
+            return None
+        text = message.get("text") if isinstance(message.get("text"), str) else ""
+        data: dict = {"sender": label, "senderRef": message["senderRef"], "messageRef": ref,
+                      "replyTo": message["replyTo"], "truncated": False}
+        if any(secret in text for secret in self.secrets):
+            data["withheld"] = "secret"
+        else:
+            keep = self.conf["keepCharacters"]
+            data["text"], data["truncated"] = text[:keep], len(text) > keep
+        asked = next((entry for entry in journal if entry["kind"] == "question.asked"
+                      and self.fact_ref(entry["id"]) == message["replyTo"]), None)
+        if asked is not None:
+            data["question"] = asked["id"]
+            offered = [option["id"] for option in asked["data"].get("options") or []]
+            chosen = next((option for option in offered if option.casefold() == text.strip().casefold()), None)
+            if chosen is not None and "withheld" not in data:
+                data["choice"] = chosen
+        number = journal_fact(self.state_dir, "message.received", data)
+        self.write(inbound=ref, outcome="received", journal=number)
+        self.heard += 1
+        return number
+
+    def reply(self, auto: str, message_id: int) -> None:
+        text = AUTO_WORDS[auto].format(delivery=self.delivery)
+        journal_fact(self.state_dir, "message.sent", {"text": text, "inReplyTo": message_id, "auto": auto})
+
+    def owed(self, journal: list[dict]) -> set[int]:
+        """The `auto: secret` or `auto: session-only` reply each journalled message is owed while no automatic reply
+        names it, so a pass stopped between the message and its reply journals the reply on the next. Not listening is
+        decided only on the pass that fetches a message, and is never owed later."""
+        answered = {entry["data"]["inReplyTo"] for entry in journal
+                    if entry["kind"] == "message.sent" and entry["data"].get("auto")}
+        reasons = {entry["id"]: entry["data"]["reason"] for entry in journal if entry["kind"] == "question.asked"}
+        for entry in journal:
+            if entry["kind"] != "message.received" or entry["id"] in answered:
+                continue
+            if entry["data"].get("withheld") == "secret":
+                self.reply("secret", entry["id"])
+                answered.add(entry["id"])
+            elif reasons.get(entry["data"].get("question")) in self.conf["sessionOnly"]:
+                self.reply("session-only", entry["id"])
+                answered.add(entry["id"])
+        return answered
+
+
+def journal_fact(state_dir: Path, kind: str, data: dict) -> int:
+    import delivery_state
+    return delivery_state.append_journal(state_dir, kind=kind, data=data)["id"]
 
 
 def read_journal(state_dir: Path) -> list[dict]:
