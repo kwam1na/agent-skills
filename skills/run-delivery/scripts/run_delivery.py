@@ -8562,9 +8562,7 @@ def check_lead_plan_commits(c, base: str, head: str) -> None:
 
 
 def plan_publish_command(c) -> str:
-    if (c.state / "state.json").is_file():
-        return f"{flow_command()} --delivery {shlex.quote(c.delivery)} lead-push"
-    return shlex.join(["git", "push", c.remote, f"HEAD:{c.base_branch}"])
+    return f"{flow_command()} --delivery {shlex.quote(c.delivery)} lead-push"
 
 
 def lead_plan(args) -> None:
@@ -9524,8 +9522,9 @@ def remote_base_problem(c) -> str | None:
     their own working tree, says so with RUN_DELIVERY_LOCAL=1."""
     if setting("RUN_DELIVERY_LOCAL") == "1" or setting("RUN_DELIVERY_CONFIG"):
         return None
-    fix = (f"fix: commit them on {c.base_branch} and push it, or set RUN_DELIVERY_LOCAL=1 for a local setup, whose "
-           "lanes read their own working tree")
+    fix = (f"fix: commit them on {c.base_branch} and publish it with {flow_command()} --delivery "
+           f"{shlex.quote(c.delivery)} lead-push, or set RUN_DELIVERY_LOCAL=1 for a local setup, whose lanes read their "
+           "own working tree")
     if not OFFLINE:
         run(["git", "fetch", "-q", c.remote, c.base_branch], cwd=c.root, check=False)
     if run(["git", "rev-parse", "--verify", "--quiet", c.base_ref], cwd=c.root, check=False).returncode != 0:
@@ -9977,9 +9976,9 @@ def lead_setup(args) -> None:
     if stack:
         print(f"stacked on {stack['branch']} at {stack['head'][:12]}: write {stack['branch']} in this delivery's row of "
               "its program plan's `Cut from` column, if it has one")
-    print(f"lead checkout: {root}; review the draft, commit the binding and delivery file there, then push {args.base} "
-          f"to {c.remote}. Run these commands there:")
-    for command in ("lead-init", "lead-brief"):
+    print(f"lead checkout: {root}; review the draft and commit the binding and delivery file there. Run these commands "
+          f"there; lead-push creates {args.base} on {c.remote}:")
+    for command in ("lead-push", "lead-init", "lead-brief"):
         print(f"  {flow_command()} --delivery {args.key} {command}")
     print(f"Integrate into {target} at close-out.")
 
@@ -11675,13 +11674,15 @@ def lead_upgrade_writer(args) -> None:
 
 
 def lead_push(args) -> None:
+    """Publish the lead's commits to the base under its merge slot, with a record or before lead-init. Before the
+    record exists it takes no queue lock and journals nothing, and a skipped guard's decision is held for lead-init.
+    A base the remote lacks is created at the commit when the delivery file names an integrationTarget."""
     c = cfg()
     branch = git("rev-parse", "--abbrev-ref", "HEAD")
     refuse_story_branch(c, branch, "lead-push")
     if branch == "HEAD":
         raise Stop("publish from the lead's branch")
-    if not (c.state / "state.json").is_file():
-        raise Stop("initialize the delivery record before publishing the base")
+    record = (c.state / "state.json").is_file()
     if args.wait_seconds < 0:
         raise Stop("--wait-seconds must be zero or greater")
     if args.skip_guards and not (args.why or "").strip():
@@ -11689,11 +11690,18 @@ def lead_push(args) -> None:
     now_and_why(args, skip=args.skip_guards)
     head = clean_head()
     before = remote_head(c.base_branch)
+    since = before
     if not before:
-        raise Stop(f"{c.remote} has no base branch {c.base_branch}")
+        target = c.raw.get("integrationTarget")
+        if not target:
+            raise Stop(f"{c.remote} has no base branch {c.base_branch}")
+        since = remote_target_tip(c, target)
+        if not since:
+            raise Stop(f"{c.remote} has no base branch {c.base_branch}, and no integration target {target} to read the "
+                       f"push against, so nothing was published; publish {target} first, or fix integrationTarget")
     skipped = None
     if before != head:
-        skipped = push_guards(c, head, args, before)
+        skipped = push_guards(c, head, args, since)
 
     scripts = str(c.release / "skills/orchestrate-work/scripts")
     if scripts not in sys.path:
@@ -11705,15 +11713,18 @@ def lead_push(args) -> None:
     try:
         with delivery_state.merge_slot(c.root, c.base_branch, delivery=c.delivery, timeout=args.wait_seconds,
                                        doing={"what": "push"}), \
-                delivery_state.file_lock(c.state / delivery_state.QUEUE_LOCK, timeout=args.wait_seconds):
-            git("fetch", "-q", c.remote, c.base_branch)
+                (delivery_state.file_lock(c.state / delivery_state.QUEUE_LOCK, timeout=args.wait_seconds) if record
+                 else contextlib.nullcontext()):
+            git("fetch", "-q", c.remote, c.base_branch, check=bool(before))
             current = remote_head(c.base_branch)
             if current != before:
-                raise Stop(f"{c.base_branch}: base moved while waiting ({before[:12]} to {current[:12] or 'missing'}); "
+                moved = (f"{before[:12]} to {current[:12] or 'missing'}" if before
+                         else f"it appeared on {c.remote} at {current[:12]}")
+                raise Stop(f"{c.base_branch}: base moved while waiting ({moved}); "
                            f"bring the lead checkout up to date and retry {flow_command()} lead-push")
             if clean_head() != head or git("rev-parse", "--abbrev-ref", "HEAD") != branch:
                 raise Stop("the lead checkout changed while waiting; inspect it and retry")
-            if not is_ancestor(current, head):
+            if current and not is_ancestor(current, head):
                 raise Stop(f"{head[:12]} cannot fast-forward {c.remote}/{c.base_branch} at {current[:12]}; "
                            "bring the lead checkout up to date and retry")
             if current == head:
@@ -11721,16 +11732,29 @@ def lead_push(args) -> None:
                 return
             if not is_lead_checkout(c, branch):
                 # Older plan worktrees may have any branch name. Keep their plan-only scope.
-                check_lead_plan_commits(c, current, head)
-            git("push", c.remote, f"{head}:refs/heads/{c.base_branch}")
-            state_tool("journal", "--kind", "base.published", "--data", json.dumps({"base": {"ref": c.base_ref, "head": head}, "from": current}))
-            if skipped:
-                state_tool("journal", "--kind", "decision.recorded", "--text",
-                           f"published {head[:12]} to {c.base_branch} without running {skipped}",
-                           "--why", args.why.strip())
+                check_lead_plan_commits(c, since, head)
+            if current:
+                git("push", c.remote, f"{head}:refs/heads/{c.base_branch}")
+            else:
+                # Created only while the remote still lacks it: a branch made meanwhile refuses the push.
+                git("push", f"--force-with-lease=refs/heads/{c.base_branch}:", c.remote,
+                    f"{head}:refs/heads/{c.base_branch}")
+            decided = (f"published {head[:12]} to {c.base_branch} without running {skipped}" if skipped else None)
+            if record:
+                state_tool("journal", "--kind", "base.published", "--data",
+                           json.dumps({"base": {"ref": c.base_ref, "head": head}, "from": current or since}))
+                if decided:
+                    state_tool("journal", "--kind", "decision.recorded", "--text", decided, "--why", args.why.strip())
+            elif decided:
+                path = held_decisions_path(c.flow_log)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open("a") as held:
+                    held.write(json.dumps({"text": decided, "why": args.why.strip(), "from": "lead-push",
+                                           "at": now()}) + "\n")
+                print(f"held for lead-init: {decided}")
     except delivery_state.StateError as error:
         raise Stop(f"{error.code}: {error}") from None
-    print(f"published {c.remote}/{c.base_branch} at {head[:12]}")
+    print(f"{'published' if current else 'created'} {c.remote}/{c.base_branch} at {head[:12]}")
 
 
 def setup_checks(binding: dict, head: str, since: str, guards: list[str]) -> list[str]:

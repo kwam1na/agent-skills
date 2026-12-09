@@ -6255,6 +6255,8 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
 
         code, out = setup("FX-8", "integrate/eight", every)
         self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"there; lead-push creates integrate/eight on origin:\n  .+ --delivery FX-8 lead-push\n"
+                              r"  .+ --delivery FX-8 lead-init\n")
         lead = m / "lanes/FX-8"
         drafted = lead / ".agents/deliveries/FX-8.json"
         commit(lead, "FX-8: draft the delivery")
@@ -10033,21 +10035,313 @@ exec {git} "$@"
         self.assertEqual(code, 0, published)
         return json.loads(sh("git", "show", "origin/feature/FX-1:.agents/deliveries/FX-1.json", cwd=lead).stdout)
 
-    def test_a_pre_init_approval_prints_the_bootstrap_push(self) -> None:
+    @staticmethod
+    def head_of(cwd: Path) -> str:
+        return sh("git", "rev-parse", "HEAD", cwd=cwd).stdout.strip()
+
+    @staticmethod
+    def head_of_ref(cwd: Path, ref: str) -> str:
+        return sh("git", "rev-parse", ref, cwd=cwd).stdout.strip()
+
+    @staticmethod
+    def remote_tip(cwd: Path, branch: str) -> str:
+        """The remote's tip of `branch`, or "" when the remote lacks it."""
+        listed = sh("git", "ls-remote", "origin", f"refs/heads/{branch}", cwd=cwd).stdout.split()
+        return listed[0] if listed else ""
+
+    def test_a_pre_init_approval_is_published_by_lead_push_before_the_record(self) -> None:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
         path = plan_delivery(fx)
         delivery = json.loads(path.read_text())
         delivery["approvals"] = [{"id": "approval-1", "text": "Copy sign-off", "state": "waiting", "blocking": True}]
         path.write_text(json.dumps(delivery, indent=2))
+        (fx.main / ".agents/orchestration.json").write_text(json.dumps({"base": {"remote": "origin",
+                                                                                 "ref": "feature/FX-1"}}))
+        self.checked_binding(fx.main, None)
         commit(fx.main, "declare approval")
         code, out = fx.flow("lead-plan", "approval", "approval-1", "--state", "done", cwd=fx.main)
         self.assertEqual(code, 0, out)
-        self.assertIn("git push origin HEAD:feature/FX-1", out)
+        self.assertNotIn("git push", out)
+        self.assertIn("--delivery FX-1 lead-push", out)
         self.assertFalse((fx.tmp / "record/state.json").exists())
-        sh("git", "push", "origin", "HEAD:feature/FX-1", cwd=fx.main)
-        published = json.loads(sh("git", "show", "origin/feature/FX-1:.agents/deliveries/FX-1.json", cwd=fx.main).stdout)
-        self.assertEqual(published["approvals"][0]["state"], "done")
+        code, published = fx.flow("--delivery", "FX-1", "lead-push", cwd=fx.main)
+        self.assertEqual(code, 0, published)
+        self.assertIn(f"published origin/feature/FX-1 at {self.head_of(fx.main)[:12]}", published)
+        self.assertEqual(self.remote_tip(fx.main, "feature/FX-1"), self.head_of(fx.main))
+        # No record and no queue lock: the push took the base's merge slot alone.
+        self.assertEqual(sorted(p.name for p in (fx.tmp / "record").glob("*") if p.name in ("state.json", "queue.lock",
+                                                                                           "journal.jsonl")), [])
+        sh("git", "fetch", "-q", "origin", cwd=fx.main)
+        on_base = json.loads(sh("git", "show", "origin/feature/FX-1:.agents/deliveries/FX-1.json", cwd=fx.main).stdout)
+        self.assertEqual(on_base["approvals"][0]["state"], "done")
+        code, out = fx.flow("doctor", "--delivery", "FX-1", cwd=fx.main)
+        self.assertEqual(doctor_lines(out)["configuration on the remote base"][0], "ok", out)
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+
+    def without_record(self, fx: Fixture) -> None:
+        """The fixture as before its lead-init: no record folder and no flow log."""
+        shutil.rmtree(fx.tmp / "record")
+        shutil.rmtree(fx.tmp / "flow-log", ignore_errors=True)
+
+    @staticmethod
+    def checked_binding(root: Path, selection: dict | None) -> None:
+        """The fixture's binding made whole, so run-checks takes it, with `selection` when given."""
+        path = root / ".agents/orchestration.json"
+        binding = {**doctor_binding(), **json.loads(path.read_text())}
+        # The binding's fallback checks are the configuration's gates, as the configs' agreement check reads them.
+        gates = json.loads((root / ".agents/run-delivery.json").read_text()).get("gates") or []
+        binding["fallback"] = [{"id": gate["id"], "argv": gate["argv"], "cwd": ".", "reasons": ["every candidate"],
+                                "prerequisites": []} for gate in gates]
+        binding["state"] = {"directory": ".orchestration/state", "renderers": [], "publishers": [],
+                            "forgeSnapshot": {"argv": ["true"]}}
+        if selection is not None:
+            binding["selection"] = selection
+        path.write_text(json.dumps(binding, indent=2) + "\n")
+
+    def test_lead_push_before_lead_init_takes_the_slot_alone_and_refuses_as_with_a_record(self) -> None:
+        fx, lead, _ = self.fixture()
+        self.without_record(fx)
+        scripts = self.generation / "skills/orchestrate-work/scripts"
+        original = self.remote_tip(lead, "feature/FX-1")
+        with self.subTest("a dirty checkout, a story branch and a detached head are refused as with a record"):
+            (lead / "stray.txt").write_text("stray\n")
+            code, out = fx.flow("lead-push", "--delivery", "FX-1", cwd=lead)
+            self.assertEqual(code, 2, out)
+            self.assertIn("uncommitted or untracked files", out)
+            (lead / "stray.txt").unlink()
+            sh("git", "checkout", "-q", "-b", "feature/FX-2", cwd=lead)
+            code, out = fx.flow("lead-push", "--delivery", "FX-1", cwd=lead)
+            self.assertEqual(code, 2, out)
+            self.assertIn("feature/FX-2 is a story branch", out)
+            sh("git", "checkout", "-q", "--detach", cwd=lead)
+            code, out = fx.flow("lead-push", "--delivery", "FX-1", cwd=lead)
+            self.assertEqual(code, 2, out)
+            self.assertIn("publish from the lead's branch", out)
+            sh("git", "checkout", "-q", "lead/FX-1", cwd=lead)
+            self.assertEqual(self.remote_tip(lead, "feature/FX-1"), original)
+        (lead / "docs/plan.md").write_text("pending plan\n")
+        commit(lead, "pending plan")
+        head = self.head_of(lead)
+        with self.subTest("another delivery's slot: refused at --wait-seconds 0, landing once it ends"):
+            _, release = self.hold_slot(self, fx, scripts, fx.main, "feature/FX-1")
+            code, out = fx.flow("lead-push", "--delivery", "FX-1", "--wait-seconds", "0", cwd=lead)
+            self.assertEqual(code, 2, out)
+            self.assertIn("slot_held", out)
+            self.assertIn("Delivery C", out)
+            self.assertEqual(self.remote_tip(lead, "feature/FX-1"), original)
+            with subprocess.Popen([sys.executable, "-B", str(fx.tool), "lead-push", "--delivery", "FX-1",
+                                   "--wait-seconds", "60"], cwd=lead, env=fx.env, text=True, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT) as pushing:
+                self.await_waiter(self, lead, "feature/FX-1")
+                self.assertEqual(self.remote_tip(lead, "feature/FX-1"), original)
+                release.write_text("")
+                out, _ = pushing.communicate(timeout=60)
+            self.assertEqual(pushing.returncode, 0, out)
+            self.assertEqual(self.remote_tip(lead, "feature/FX-1"), head)
+            self.assertFalse((fx.tmp / "record").exists(), "a push before lead-init makes no record folder")
+        with self.subTest("the base moved while it waited: refused, nothing pushed"):
+            (lead / "docs/plan.md").write_text("pending plan, again\n")
+            commit(lead, "pending plan, again")
+            ready, release = fx.tmp / "slot-held", fx.tmp / "slot-release"
+            ready.unlink(missing_ok=True)
+            release.unlink(missing_ok=True)
+            _, release = self.hold_slot(self, fx, scripts, fx.main, "feature/FX-1")
+            with subprocess.Popen([sys.executable, "-B", str(fx.tool), "lead-push", "--delivery", "FX-1",
+                                   "--wait-seconds", "60"], cwd=lead, env=fx.env, text=True, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT) as pushing:
+                self.await_waiter(self, lead, "feature/FX-1")
+                sh("git", "push", "-q", "origin", f"{head}:refs/heads/feature/FX-1", cwd=lead)
+                sh("git", "-C", fx.main, "fetch", "-q", "origin")
+                (fx.main / "external.txt").write_text("external\n")
+                sh("git", "checkout", "-q", "--detach", head, cwd=fx.main)
+                commit(fx.main, "external update")
+                external = self.head_of(fx.main)
+                sh("git", "push", "-q", "origin", "HEAD:refs/heads/feature/FX-1", cwd=fx.main)
+                release.write_text("")
+                out, _ = pushing.communicate(timeout=60)
+            self.assertEqual(pushing.returncode, 2, out)
+            self.assertIn("base moved while waiting", out)
+            self.assertEqual(self.remote_tip(lead, "feature/FX-1"), external)
+
+    def test_a_skipped_guard_before_lead_init_is_held_and_journalled_once_by_it(self) -> None:
+        fx, lead, _ = self.fixture()
+        self.without_record(fx)
+        self.checked_binding(lead, {"lead": True, "guards": ["guard"], "catalogue": [
+            {"id": "guard", "argv": [sys.executable, "-B", "-c",
+                                     "import os, sys; sys.exit(1 if os.path.exists('docs/bad.txt') else 0)"],
+             "cwd": ".", "reasons": ["the fixture's"], "prerequisites": []}]})
+        commit(lead, "FX-1: a guard")
+        code, out = fx.flow("lead-push", "--delivery", "FX-1", cwd=lead)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"Running the guards guard at {self.head_of(lead)[:12]} before publishing.", out)
+        published = self.remote_tip(lead, "feature/FX-1")
+        (lead / "docs/bad.txt").write_text("bad\n")
+        commit(lead, "a commit the guard rejects")
+        head = self.head_of(lead)
+        code, out = fx.flow("lead-push", "--delivery", "FX-1", cwd=lead)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"the guard(s) guard didn't pass at {head[:12]}, so nothing was published", out)
+        self.assertEqual(self.remote_tip(lead, "feature/FX-1"), published)
+        held = fx.tmp / "flow-log/held-decisions.jsonl"
+        self.assertFalse(held.exists())
+        code, out = fx.flow("lead-push", "--delivery", "FX-1", "--skip-guards", "--why", "the guard is fixed next",
+                            cwd=lead)
+        self.assertEqual(code, 0, out)
+        text = f"published {head[:12]} to feature/FX-1 without running the guards guard"
+        self.assertIn(f"held for lead-init: {text}\n", out)
+        self.assertEqual(self.remote_tip(lead, "feature/FX-1"), head)
+        self.assertFalse((fx.tmp / "record").exists())
+        # No command before the record drains it.
+        code, out = fx.flow("doctor", "--delivery", "FX-1", cwd=lead)
+        entries = [json.loads(line) for line in held.read_text().splitlines()]
+        self.assertEqual([(e["text"], e["why"], e["from"]) for e in entries],
+                         [(text, "the guard is fixed next", "lead-push")])
+        sh("git", "fetch", "-q", "origin", cwd=fx.main)
+        sh("git", "merge", "-q", "--ff-only", "origin/feature/FX-1", cwd=fx.main)
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertFalse(held.exists())
+        code, out = fx.flow("lead-push", "--delivery", "FX-1", cwd=lead)
+        self.assertEqual(code, 0, out)
+        journal = [json.loads(line) for line in (fx.tmp / "record/journal.jsonl").read_text().splitlines()]
+        decisions = [e["data"] for e in journal if e["kind"] == "decision.recorded"]
+        self.assertEqual(decisions, [{"text": text, "why": "the guard is fixed next"}])
+
+    def test_lead_push_creates_an_integration_base_the_remote_lacks_after_its_setup_checks(self) -> None:
+        fx, _, _ = self.fixture()
+        m = fx.main
+        scripts = self.generation / "skills/orchestrate-work/scripts"
+        with self.subTest("with a record and no integrationTarget, a base the remote lacks is refused"):
+            sh("git", "push", "-q", "origin", "--delete", "feature/FX-1", cwd=m)
+            code, out = fx.flow("lead-push", cwd=m)
+            self.assertEqual(code, 2, out)
+            self.assertIn("origin has no base branch feature/FX-1", out)
+            self.assertEqual(self.remote_tip(m, "feature/FX-1"), "")
+        self.without_record(fx)
+        with self.subTest("before lead-init too"):
+            code, out = fx.flow("lead-push", cwd=m)
+            self.assertEqual(code, 2, out)
+            self.assertIn("origin has no base branch feature/FX-1", out)
+            self.assertEqual(self.remote_tip(m, "feature/FX-1"), "")
+        path = m / ".agents/deliveries/FX-1.json"
+        delivery = json.loads(path.read_text())
+        delivery["integrationTarget"] = "nowhere"
+        path.write_text(json.dumps(delivery, indent=2))
+        self.checked_binding(m, {"lead": True, "catalogue": [
+            {"id": "setup", "argv": [sys.executable, "-B", "-c",
+                                     "import os, sys; sys.exit(1 if os.path.exists('docs/setup-bad.txt') else 0)"],
+             "cwd": ".", "reasons": ["the fixture's"], "prerequisites": []}],
+            "readers": [{"paths": [".agents/orchestration.json"], "checks": ["setup"]}]})
+        (m / "docs/setup-bad.txt").write_text("bad\n")
+        commit(m, "FX-1: an integration setup whose setup check fails")
+        with self.subTest("an integrationTarget the remote lacks too is refused, naming it, before any check"):
+            code, out = fx.flow("lead-push", cwd=m)
+            self.assertEqual(code, 2, out)
+            self.assertIn("origin has no base branch feature/FX-1, and no integration target nowhere", out)
+            self.assertNotIn("Running", out)
+            self.assertEqual(self.remote_tip(m, "feature/FX-1"), "")
+        delivery["integrationTarget"] = "main"
+        path.write_text(json.dumps(delivery, indent=2))
+        commit(m, "FX-1: integrate into main")
+        with self.subTest("the setup check, read against the target's tip, fails: no branch, no record folder"):
+            code, out = fx.flow("lead-push", cwd=m)
+            self.assertEqual(code, 2, out)
+            self.assertIn(f"Running the setup checks setup at {self.head_of(m)[:12]} before publishing.", out)
+            self.assertIn("the setup check(s) setup didn't pass", out)
+            self.assertEqual(self.remote_tip(m, "feature/FX-1"), "")
+            self.assertFalse((fx.tmp / "record").exists())
+        (m / "docs/setup-bad.txt").unlink()
+        commit(m, "FX-1: the setup check passes")
+        head = self.head_of(m)
+        with self.subTest("the branch appearing while it waits refuses the push"):
+            _, release = self.hold_slot(self, fx, scripts, m, "feature/FX-1")
+            with subprocess.Popen([sys.executable, "-B", str(fx.tool), "lead-push", "--wait-seconds", "60"], cwd=m,
+                                  env=fx.env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as pushing:
+                self.await_waiter(self, m, "feature/FX-1")
+                sh("git", "push", "-q", "origin", "HEAD~1:refs/heads/feature/FX-1", cwd=m)
+                appeared = self.remote_tip(m, "feature/FX-1")
+                release.write_text("")
+                out, _ = pushing.communicate(timeout=120)
+            self.assertEqual(pushing.returncode, 2, out)
+            self.assertIn(f"base moved while waiting (it appeared on origin at {appeared[:12]})", out)
+            self.assertEqual(self.remote_tip(m, "feature/FX-1"), appeared)
+            sh("git", "push", "-q", "origin", "--delete", "feature/FX-1", cwd=m)
+        with self.subTest("a branch made after the locked check, just before the push, refuses the create"):
+            git = shlex.quote(shutil.which("git"))
+            wrappers = fx.tmp / "lease-wrappers"
+            wrappers.mkdir()
+            (wrappers / "git").write_text(f"""#!/bin/sh
+if [ "$1" = push ]; then
+    {git} -C {shlex.quote(str(m))} push -q origin HEAD~1:refs/heads/feature/FX-1 || exit
+fi
+exec {git} "$@"
+""")
+            (wrappers / "git").chmod(0o755)
+            code, out = fx.flow("lead-push", cwd=m, env={**fx.env, "PATH": f"{wrappers}{os.pathsep}{fx.env['PATH']}"})
+            self.assertEqual(code, 2, out)
+            self.assertEqual(self.remote_tip(m, "feature/FX-1"), self.head_of_ref(m, "HEAD~1"))
+            sh("git", "push", "-q", "origin", "--delete", "feature/FX-1", cwd=m)
+        with self.subTest("with the setup check passing, the branch is created at the commit"):
+            code, out = fx.flow("lead-push", cwd=m)
+            self.assertEqual(code, 0, out)
+            self.assertRegex(out, r"  setup check setup passed in [\d.]+s")
+            self.assertIn(f"created origin/feature/FX-1 at {head[:12]}", out)
+            self.assertEqual(self.remote_tip(m, "feature/FX-1"), head)
+            self.assertFalse((fx.tmp / "record").exists())
+
+    def test_lead_push_with_a_record_creates_the_integration_base_and_journals_it_from_the_target(self) -> None:
+        fx, _, _ = self.fixture()
+        m = fx.main
+        path = m / ".agents/deliveries/FX-1.json"
+        delivery = json.loads(path.read_text())
+        delivery["integrationTarget"] = "main"
+        path.write_text(json.dumps(delivery, indent=2))
+        commit(m, "FX-1: integrate into main")
+        sh("git", "push", "-q", "origin", "--delete", "feature/FX-1", cwd=m)
+        target = self.remote_tip(m, "main")
+        code, out = fx.flow("lead-push", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"created origin/feature/FX-1 at {self.head_of(m)[:12]}", out)
+        journal = [json.loads(line) for line in (fx.tmp / "record/journal.jsonl").read_text().splitlines()]
+        published = [e["data"] for e in journal if e["kind"] == "base.published"][-1]
+        self.assertEqual((published["base"]["head"], published["from"]), (self.head_of(m), target))
+
+    def test_a_push_stopped_after_it_took_the_slot_frees_it_and_changes_nothing(self) -> None:
+        fx, lead, _ = self.fixture()
+        (lead / "docs/plan.md").write_text("pending plan\n")
+        commit(lead, "pending plan")
+        original, head = self.remote_tip(lead, "feature/FX-1"), self.head_of(lead)
+        ready, release = fx.tmp / "push-ready", fx.tmp / "push-release"
+        git = shlex.quote(shutil.which("git"))
+        wrappers = fx.tmp / "wrappers"
+        wrappers.mkdir()
+        (wrappers / "git").write_text(f"""#!/bin/sh
+if [ "$1" = push ]; then
+    : > {shlex.quote(str(ready))}
+    while [ ! -e {shlex.quote(str(release))} ]; do sleep 0.05; done
+    exit 1
+fi
+exec {git} "$@"
+""")
+        (wrappers / "git").chmod(0o755)
+        env = {**fx.env, "PATH": f"{wrappers}{os.pathsep}{fx.env['PATH']}"}
+        pushing = subprocess.Popen([sys.executable, "-B", str(fx.tool), "lead-push", "--delivery", "FX-1"], cwd=lead,
+                                   env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: (release.write_text(""), pushing.poll() is None and pushing.kill(), pushing.wait(30)))
+        deadline = time.monotonic() + 60
+        while not ready.exists():
+            self.assertIsNone(pushing.poll(), "lead-push ended before its push")
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.05)
+        os.kill(pushing.pid, signal.SIGKILL)
+        pushing.wait(30)
+        release.write_text("")
+        self.assertEqual(self.remote_tip(lead, "feature/FX-1"), original)
+        code, out = fx.flow("lead-push", "--delivery", "FX-1", "--wait-seconds", "0", cwd=lead)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.remote_tip(lead, "feature/FX-1"), head)
 
     def test_an_approval_from_a_lead_worktree_at_the_base_tip_commits_there_and_reaches_the_base(self) -> None:
         fx, lead, path = self.fixture()
@@ -11490,6 +11784,9 @@ class RunDeliveryDoctorTests(unittest.TestCase):
         self.assertEqual(list(failing(out)), ["configuration on the remote base"], out)
         self.assertIn("origin/feature/FX-1 has no configuration for lanes: it lacks .agents/run-delivery.json and "
                       ".agents/deliveries/FX-1.json", doctor_lines(out)["configuration on the remote base"][1])
+        self.assertRegex(doctor_lines(out)["configuration on the remote base"][1],
+                         r"; fix: commit them on feature/FX-1 and publish it with .+ --delivery FX-1 lead-push, or set "
+                         r"RUN_DELIVERY_LOCAL=1 for a local setup")
         code, refused = fx.flow("lead-init", cwd=m)
         self.assertEqual(code, 2, refused)
         self.assertIn("set RUN_DELIVERY_LOCAL=1", refused)
