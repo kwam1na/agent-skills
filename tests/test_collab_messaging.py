@@ -9,8 +9,13 @@ each case is a unittest.TestCase on the co-lead runtime's two-seat publisher fix
 
 from __future__ import annotations
 
+import argparse
+import contextlib
+import io
+import json
 import threading
 import unittest
+from unittest import mock
 
 from tests import test_collab_colead_runtime as runtime
 from tests.fixtures import messaging_adapter_fake as fake
@@ -111,9 +116,14 @@ class HandoverTests(SharedChannel):
         self.assertTrue(lines and all("journal" not in line for line in lines))
         self.assertIsNone(messaging.taken_ledger([*lines, {"origin": {"seat": self.first, "seq": 10_000},
                                                            "outcome": "post", "init": "x"}], self.b.journal()))
-        # Moved and not yet taken, b's supervisor starts no loop; taken, it does.
+        # Moved and not yet taken, b's supervisor starts no loop. While an entry the ledger names hasn't arrived, the
+        # take waits: nothing is taken and no ledger is written. Then it is taken, and the loop starts.
         supervisor.c = self.config(self.b, flow_raw={"messaging": block()})
         self.assertIsNone(supervisor.child_argv("messaging"))
+        with mock.patch.object(messaging, "taken_ledger", return_value=None):
+            self.assertIsNone(rd.take_delivery(self.config(self.b)))
+        self.assertIsNone(supervisor.child_argv("messaging"))
+        self.assertFalse((self.b.directory / messaging.LEDGER).exists())
         rd.take_delivery(self.config(self.b))
         self.assertIsNotNone(supervisor.child_argv("messaging"))
         self.assertEqual(self.home_ref(self.b), home, "the home post travelled")
@@ -202,6 +212,45 @@ class SeatScopedItemTests(SharedChannel):
         rd.take_delivery(self.config(self.b))
         self.loop(self.b).pass_once()
         self.assertEqual(sum("Kofi marks APP-2 ready" in call["body"] for call in self.posts()), 1)
+        self.assertEqual(self.channel.calls("amend"), [], "a's item, still listed, stands: it is not cleared")
+
+
+class ServeTests(SharedChannel):
+    """`serve` as the supervisor runs it, on each seat: it builds its loop with this seat and the delivery-holder
+    check, and ends once this seat has passed delivery on."""
+
+    def serve(self, machine, *, once: bool) -> str:
+        args = argparse.Namespace(repo=str(machine.repo), state=str(machine.directory), delivery=KEY, once=once)
+        out = io.StringIO()
+        with mock.patch.object(messaging, "Adapter", lambda conf, root: InProcessAdapter(self.channel)), \
+                mock.patch.object(messaging.tracker_publisher, "own_config", lambda root: ({"messaging": block()}, None)), \
+                mock.patch.object(messaging, "token_problem", lambda conf: None), \
+                mock.patch.object(messaging, "secret_values", lambda *a, **k: []), \
+                mock.patch.object(messaging, "hosted_link", lambda root, delivery: lambda: None), \
+                mock.patch.object(messaging.time, "sleep", side_effect=AssertionError("serve kept passing")), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(messaging.serve(args), 0)
+        return out.getvalue()
+
+    def listed(self, machine, items: list[dict]) -> None:
+        (machine.directory / messaging.NEEDS_FILE).write_text(json.dumps(
+            {"spec": "delivery-needs-you/1", "running": True, "pass": 1, "at": "2026-12-09T00:00:00Z",
+             "items": items}) + "\n")
+
+    def test_the_old_holders_serve_ends_and_the_new_holders_posts_its_own_seats_item(self) -> None:
+        self.ask(self.a, "First?")
+        self.serve(self.a, once=True)
+        posted, fetched = len(self.posts()), len(self.channel.calls("fetch"))
+        self.assertGreater(posted, 0)
+        self.exchange(self.a, self.b)
+        self.hand_over()
+        self.assertIn(messaging.NOT_HERE, self.serve(self.a, once=False))
+        self.assertEqual((len(self.posts()), len(self.channel.calls("fetch"))), (posted, fetched))
+        rd.take_delivery(self.config(self.b))
+        self.listed(self.b, [{"kind": "drafts", "who": "operator", "source": "acceptance",
+                              "scope": f"seat:{self.second}", "saidAll": {"headline": "Kofi marks APP-2 ready"}}])
+        self.serve(self.b, once=True)
+        self.assertEqual([call["body"] for call in self.posts()[posted:]], ["Kofi marks APP-2 ready"])
 
 
 if __name__ == "__main__":

@@ -19467,7 +19467,7 @@ def give_delivery(c, key: str, folder: Path, to: str, wait: float) -> dict:
     hosted publication is pending, holding both ledgers' locks so no post starts, stop this machine's hosted
     publisher, keep its identity, the tracker ledger's position and the messaging ledger in this seat's partition, and
     journal the transfer. The messaging loop, which reads under its lock whether this seat still holds delivery, posts
-    nothing after it, and the supervisor stops it. Busy past `wait` seconds,
+    nothing after it and ends. Busy past `wait` seconds,
     refuse with scope.handover_busy, naming what is busy, having written nothing."""
     tool = _validator(c.release)
 

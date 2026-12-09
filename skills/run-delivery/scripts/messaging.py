@@ -44,6 +44,8 @@ LOCK = "messaging.lock"
 # became) or dropped (a sender outside the roster, counted). The fetch cursor: cursor.
 OUTCOMES = ("post", "amend", "skip", "failed", "received", "dropped", "cursor")
 # The loop's three automatic replies, each journalled as a message.sent with its `auto` before it is posted.
+# What a pass says on a seat that doesn't run the channel now: `serve` ends on it, so the supervisor drops the child.
+NOT_HERE = "this seat does not hold delivery"
 AUTO_WORDS = {
     "secret": "Your message held a configured secret, so its text was not kept. Revoke that secret now.",
     "session-only": "This question is answered in the lead's session, not here: give your answer to the lead there.",
@@ -433,7 +435,7 @@ class Loop:
             if not taken:
                 return "another holds the ledger"
             if not self.runs_here():
-                return "this seat does not hold delivery"
+                return NOT_HERE
             try:
                 self.publish(journal, quiet)
                 self.listen(quiet)
@@ -633,11 +635,15 @@ class Loop:
         stands for it; and the lead's listener item, once the lead has not been listening, and while it stays listed
         once posted, so a restarted loop's own quiet stretch doesn't call it cleared."""
         due = {}
+        self.elsewhere = set()
         for item in needs:
             identity = item_identity(item)
             scope = item.get("scope") or ""
             if scope.startswith("seat:") and scope[len("seat:"):] != self.seat:
-                continue  # Another seat's own item: posted only while that seat holds delivery.
+                # Another seat's own item: posted only while that seat holds delivery, and, where that seat posted it
+                # before passing delivery on, left standing while it stays listed.
+                self.elsewhere.add(identity)
+                continue
             if (item.get("who") == "operator" and item.get("kind") != "question") or (
                     item.get("kind") == "listener" and (quiet or identity in opened)):
                 due[identity] = item
@@ -663,7 +669,7 @@ class Loop:
             self.write(item=identity, edge="appear", seq=seq, outcome=outcome, messageRef=ref, body=body,
                        marker=marker(self.delivery, self.init, what), **({"reason": reason} if reason else {}))
         for identity, line in opened.items():
-            if identity in due:
+            if identity in due or identity in self.elsewhere:
                 continue
             if line["outcome"] != "post":
                 self.write(item=identity, edge="clear", outcome="skip", reason="its post was never made")
@@ -839,11 +845,14 @@ def hosted_link(root: Path, delivery: str) -> Callable[[], str | None]:
     return url
 
 
-def runs_here(root: Path, delivery: str) -> bool:
+def runs_here(state_dir: Path) -> bool:
     """Whether this machine runs the channel now: on an unshared record always; on a shared one only where this seat
-    holds delivery and has taken what was carried to it."""
-    import run_delivery
-    return run_delivery.delivery_publishes(run_delivery.Config(root, delivery))
+    holds delivery and has taken what was carried to it, as run-delivery's publishers judge it."""
+    import delivery_state
+    try:
+        return delivery_state._collab().delivery_taken(state_dir) is not False
+    except (delivery_state.StateError, OSError, ValueError):
+        return True
 
 
 def own_seat(state_dir: Path) -> str | None:
@@ -869,10 +878,12 @@ def serve(args) -> int:
         return 2
     loop = Loop(state_dir, args.delivery, conf, Adapter(conf, root),
                 secrets=secret_values(root, own, conf), hosted_url=hosted_link(root, args.delivery),
-                runs_here=lambda: runs_here(root, args.delivery), seat=own_seat(state_dir))
+                runs_here=lambda: runs_here(state_dir), seat=own_seat(state_dir))
     while (state_dir / "state.json").is_file():
-        print(f"{now()} messaging: {loop.pass_once()}", flush=True)
-        if args.once:
+        said = loop.pass_once()
+        print(f"{now()} messaging: {said}", flush=True)
+        if args.once or said == NOT_HERE:
+            # Passed on: this loop ends, and a later take starts a fresh one, which waits a full quietSeconds.
             break
         time.sleep(conf["pollSeconds"])
     return 0
