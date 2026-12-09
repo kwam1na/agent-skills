@@ -1,5 +1,6 @@
 """What lead-assign and lead-accept take a lane to own: co-changed files claimed at assignment, a pin outside the lane
-taken at acceptance with a reason, and an insertion at a span's edge judged at acceptance as review judges it."""
+taken at acceptance with a reason, an insertion at a span's edge judged at acceptance as review judges it, and a named
+path, such as a story's solution note, granted with the assignment."""
 
 from __future__ import annotations
 
@@ -20,7 +21,9 @@ class AssignAcceptOwnsTests(CommandCase, unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.fx, cls.delivery = command_fixture(cls, {"FX-5": "lane-1", "FX-6": "lane-1", "FX-7": "lane-2", "FX-8": "lane-3",
                                                      "FX-9": "lane-2", "FX-10": "lane-1", "FX-11": "lane-3",
-                                                     "FX-12": "lane-2", "FX-13": "lane-1", "FX-14": "lane-1"})
+                                                     "FX-12": "lane-2", "FX-13": "lane-1", "FX-14": "lane-1",
+                                                     "FX-15": "lane-2", "FX-16": "lane-3", "FX-17": "lane-3",
+                                                     "FX-18": "lane-3"})
 
     def names(self, key: str, path: str) -> None:
         """The story's plan section names ``path``, so lead-assign reads it as one of the story's files."""
@@ -262,6 +265,112 @@ class AssignAcceptOwnsTests(CommandCase, unittest.TestCase):
                  files={"lib/out12.txt": "out changed\n", "lib/g12/other.txt": "other changed\n",
                         "lib/span12.txt": "".join(["s 1 changed\n", *numbered(6, "s")[1:]])})
         self.assertEqual(len(refusals), 1)
+
+    def test_a_note_granted_at_assignment_passes_review_prepare_and_a_second_run_grants_nothing(self) -> None:
+        from tests.test_run_delivery import commit, sh
+        note = "docs/solutions/fx/note15-2026-12-09.md"
+        since = self.last_id()
+        out = self.flow("lead-assign", "FX-15", "--lane", "lane-2", "--title", "lane-2", "--grant", note)
+        message = out[out.index("Assignment message for"):]
+        self.assertIn(f"Granted to you with this assignment, each a whole-file claim: {note}", message)
+        self.assertIn(note, self.record()["state"]["laneOwnership"]["lane-2"])
+        granted = [(entry["lane"], entry["data"]["path"]) for entry in self.entries("ownership.granted", since)]
+        self.assertEqual(granted, [("lane-2", note)])
+        # The ownership is granted before the story is assigned.
+        kinds = [entry["kind"] for entry in self.record()["journal"] if entry["id"] > since]
+        self.assertLess(kinds.index("ownership.granted"), kinds.index("lane.assigned"))
+        # The same assignment again grants nothing new, and its message still names the path.
+        again = self.last_id()
+        out = self.flow("lead-assign", "FX-15", "--lane", "lane-2", "--title", "lane-2", "--grant", note)
+        self.assertIn(f"lane-2 holds {note} already", out)
+        self.assertIn(f"Granted to you with this assignment, each a whole-file claim: {note}", out)
+        self.assertEqual(self.entries("ownership.granted", again), [])
+        self.assertEqual(self.record()["state"]["laneOwnership"]["lane-2"].count(note), 1)
+        # The lane's change holds the note, and a stray file nobody granted.
+        wt = self.fx.lane("FX-15")
+        for rel, text in ((note, "what it learned\n"), ("lib/stray15.txt", "stray\n")):
+            (wt / rel).parent.mkdir(parents=True, exist_ok=True)
+            (wt / rel).write_text(text)
+        commit(wt, "FX-15: its note and a stray file")
+        review = wt / ".orchestration/review/FX-15"
+        review.mkdir(parents=True, exist_ok=True)
+        (review / "context.md").write_text("- fixture evidence\n")
+        refused = self.flow("review-prepare", "FX-15", "--round", "1", cwd=wt, ok=False)
+        self.assertIn("writer_not_owned: FX-15 changes files outside lane-2's", refused)
+        self.assertIn("lead-own --grant lib/stray15.txt --lane lane-2", refused)
+        self.assertNotIn(note, refused)
+        sh("git", "rm", "-q", "lib/stray15.txt", cwd=wt)
+        commit(wt, "FX-15: its note alone")
+        self.flow("review-prepare", "FX-15", "--round", "1", cwd=wt)
+        self.assertTrue((review / "round-1.meta.json").is_file())
+
+    def test_a_grant_another_lane_holds_is_refused_and_a_failed_second_path_assigns_nothing(self) -> None:
+        base = self.push_base({"lib/held16.txt": ["held\n"], "lib/span16.txt": numbered(6, "s")})
+        self.flow("lead-own", "--grant", "lib/held16.txt", "--lane", "lane-1")
+        self.grant("lib/span16.txt", "lane-1", base, 1, 3)
+        self.share("gen/shared16.json")
+        state, since = self.record()["state"], self.last_id()
+        for path, said in (("lib/held16.txt", "lib/held16.txt is lane-1's: lead-assign granted nothing and assigned "
+                                              "nothing. To take it: "),
+                           ("lib/span16.txt", "whole-file claim conflicts with region claims for lib/span16.txt"),
+                           ("gen/shared16.json", "gen/shared16.json is a declared shared output, which every lane may "
+                                                 "change and none owns")):
+            with self.subTest(path=path):
+                out = self.flow("lead-assign", "FX-16", "--lane", "lane-3", "--title", "lane-3", "--grant", path, ok=False)
+                self.assertIn(said, out)
+                record = self.record()
+                self.assertEqual((record["state"]["laneOwnership"], record["state"]["lanes"], self.last_id()),
+                                 (state["laneOwnership"], state["lanes"], since))
+        self.assertIn("lead-own --lane lane-3 --move lib/held16.txt --from lane-1",
+                      self.flow("lead-assign", "FX-16", "--lane", "lane-3", "--title", "lane-3", "--grant",
+                                "lib/held16.txt", ok=False))
+        # The first path is granted, and journalled; the second is refused, and nothing is assigned.
+        self.flow("lead-assign", "FX-16", "--lane", "lane-3", "--title", "lane-3", "--grant", "docs/n16.md",
+                  "--grant", "lib/held16.txt", ok=False)
+        granted = [(entry["lane"], entry["data"]["path"]) for entry in self.entries("ownership.granted", since)]
+        self.assertEqual(granted, [("lane-3", "docs/n16.md")])
+        self.assertEqual(self.entries("lane.assigned", since), [])
+        # Run again with the second path changed: only it is granted, and the story is assigned.
+        again = self.last_id()
+        self.flow("lead-assign", "FX-16", "--lane", "lane-3", "--title", "lane-3", "--grant", "docs/n16.md",
+                  "--grant", "docs/n16b.md")
+        granted = [(entry["lane"], entry["data"]["path"]) for entry in self.entries("ownership.granted", again)]
+        self.assertEqual(granted, [("lane-3", "docs/n16b.md")])
+        self.assertEqual([entry["subject"] for entry in self.entries("lane.assigned", again)], ["FX-16"])
+
+    def test_an_unheld_named_file_s_warning_ends_with_the_grant_that_claims_it(self) -> None:
+        self.flow("lead-own", "--grant", "lib/h17.txt", "--lane", "lane-1")
+        self.names("FX-17", "lib/c17.txt")
+        self.names("FX-17", "lib/h17.txt")
+        since = self.last_id()
+        out = self.flow("lead-assign", "FX-17", "--lane", "lane-3", "--title", "lane 3")
+        warning = out[out.index("Files outside lane-3's owns"):out.index("Assignment message for")]
+        self.assertIn("Move each to lane-3's owns now, or plan the story on the lane that owns it.\n\n"
+                      "Or claim each file no lane holds with the assignment: ", warning)
+        self.assertTrue(warning.rstrip().endswith("lead-assign FX-17 --lane lane-3 --title 'lane 3' --grant lib/c17.txt"),
+                        warning)
+        self.assertNotIn("--grant lib/h17.txt", warning)
+        self.assertEqual(self.entries("ownership.granted", since), [])
+        out = self.flow("lead-assign", "FX-17", "--lane", "lane-3", "--title", "lane 3", "--grant", "lib/c17.txt")
+        self.assertNotIn("FX-17 names lib/c17.txt", out)
+        self.assertNotIn("Or claim each file", out)
+        self.assertIn("lib/c17.txt", self.record()["state"]["laneOwnership"]["lane-3"])
+
+    def test_on_a_legacy_record_grant_is_refused_writing_nothing(self) -> None:
+        state = self.fx.tmp / "record/state.json"
+        kept = state.read_bytes()
+        legacy = json.loads(kept)
+        legacy.pop("laneOwnership")
+        state.write_text(json.dumps(legacy, indent=2) + "\n")
+        try:
+            before = self.record_bytes()
+            out = self.flow("lead-assign", "FX-18", "--lane", "lane-3", "--title", "lane-3", "--grant", "docs/n18.md",
+                            ok=False)
+            self.assertIn("--grant claims files in the record: seed this record with lead-own --seed first", out)
+            self.assertEqual(self.record_bytes(), before)
+        finally:
+            state.write_bytes(kept)
+
 
     def test_take_is_described_as_for_a_file_narrowed_out_after_hand_off(self) -> None:
         from tests.test_run_delivery import ROOT
