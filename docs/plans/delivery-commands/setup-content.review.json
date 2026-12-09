@@ -1,0 +1,128 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/delivery-commands/setup-content.md",
+  "planSha256": "91aa14ae8d55b88585997989739026620c98025a10212c411b548a426221812d",
+  "planCommit": "1b60b742491aa8265362a4ac4129996572725029",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "8ebc7f86545cf61c775f4f8a00866f178d508bc2",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-09T12:00:00.110553Z",
+      "finishedAt": "2026-12-09T12:05:31.405785Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6",
+        "adversarial-testing-r1-7",
+        "adversarial-testing-r1-8",
+        "adversarial-testing-r1-9"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "dce09b1d3f0adc3554266433f1a152a1b8e4ed64",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-09T12:12:18.526000Z",
+      "finishedAt": "2026-12-09T12:14:32.344725Z",
+      "open": [
+        "adversarial-testing-r2-1",
+        "adversarial-testing-r2-2",
+        "adversarial-testing-r2-3"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "1b60b742491aa8265362a4ac4129996572725029",
+      "outcome": "aligned",
+      "startedAt": "2026-12-09T12:15:45.149870Z",
+      "finishedAt": "2026-12-09T12:17:14.450644Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "delivery-commands-setup-content.plan",
+        "candidateRef": "1b60b742491aa8265362a4ac4129996572725029",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Reviewed tree f9fac8cb76b1a6c8220c594ac2a8509cea007892 in the private checkout at candidateRef 1b60b742491aa8265362a4ac4129996572725029. The start check passed: `git rev-parse HEAD^{tree}` equalled the tree and `git status --porcelain` was empty. The end check passed the same way. Nothing was modified, and no mutants were run.",
+          "Delta derived by `git diff dce09b1d3f0adc3554266433f1a152a1b8e4ed64..1b60b742491aa8265362a4ac4129996572725029`. It changes docs/plans/delivery-commands/setup-content.md by 11 lines, all test scenarios. It also adds docs/plans/delivery-commands/review-rounds.review.json, which belongs to another plan and was not reviewed here.",
+          "Carried findings: outcome-correctness-r1-1 and outcome-correctness-r1-2 were closed in round 2, so neither is listed in resolvedFindings. The delta does not touch the text that fixed them: decision 5, V26-3688's held-decision design, V26-3647's Selection and V26-3579's new-branch bullet are unchanged. Both fixes still hold.",
+          "Delta review, V26-3688's two `lead-setup --integration --force` scenarios: one where the branch exists but the lead checkout was removed, one in an existing lead checkout. Both match decision 12 and the content-check design. In `integration_checkout`, the existing-branch path reaches `git worktree add` only after its checks, so a check run there before the add leaves no checkout. A rerun in an existing checkout drafts through `draft_delivery`, which checks before it writes.",
+          "Delta review, the interrupted-`lead-init` scenario now recovers through `lead-plan`. That is one of the 'any `lead-*` command other than `lead-setup` and `lead-init`' commands decision 5 names, so the scenario still meets that rule.",
+          "P3 (note only): the scenario's phrase '`lead-plan`, not `lead-brief`' (docs/plans/delivery-commands/setup-content.md:365) could be read as saying `lead-brief` does not journal the leftover entries. Decision 5 says it does, and calls it 'the one setup prints next' (docs/plans/delivery-commands/setup-content.md:205). No failure follows, because decision 5's rule covers both commands, but the wording could mislead an implementer.",
+          "Delta review, V26-3579's added scenarios: a target the remote lacks is refused before any check runs or any branch is created, as V26-3647's Selection says. Before `lead-init`, the held file keeps the push's entry, which matches decision 5: the helper runs only beside a started record.",
+          "P3 notes from earlier rounds still stand as notes: the race between two lead commands both journalling leftover held entries, and slot or claim names held under an old headline after `lead-plan headline`.",
+          "No checks were run. A plan review runs none, and no test files were in scope. Code re-read for this round: `integration_checkout` in skills/run-delivery/scripts/run_delivery.py.",
+          "Model class: Claude Opus (claude-opus-5-5). Realization basis: host-convention. Host: a native subagent with no progress or permission signals exposed. Run ID: none.",
+          "Approval conditions: this round raises no findings, so there are none to state."
+        ]
+      },
+      "resultSha256": "47e321e9dfaaf7d6c1b3f4bfcae73decf6208fbddb38fe93f9827ba6ef3faf75"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "delivery-commands-setup-content.plan",
+        "candidateRef": "1b60b742491aa8265362a4ac4129996572725029",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r2-1",
+            "state": "fixed",
+            "resolution": "V26-3688 gains both rows as written. `lead-setup --integration --force` for a key whose branch exists but whose lead checkout was removed refuses and adds no checkout. Run again inside an existing lead checkout, it refuses and leaves the delivery file unchanged (docs/plans/delivery-commands/setup-content.md:359-362). This kills both mutations: checking only in the new-cut branch of `integration_checkout`, and skipping the check in `draft_delivery` under `--integration`."
+          },
+          {
+            "id": "adversarial-testing-r2-2",
+            "state": "fixed",
+            "resolution": "V26-3579 gains the row as written: a delivery file naming an `integrationTarget` the remote lacks, with the base also absent, is refused naming the target. No remote branch is created and no check runs (docs/plans/delivery-commands/setup-content.md:668-669). Treating a missing target tip as an empty diff no longer survives."
+          },
+          {
+            "id": "adversarial-testing-r2-3",
+            "state": "fixed",
+            "resolution": "Both halves are adopted as written. The interrupted-`lead-init` row now drains through `lead-plan`, not `lead-brief` (docs/plans/delivery-commands/setup-content.md:364-365), which kills a `lead_brief`-only drain. The pre-record `--skip-guards --why` row now asserts that the held file still holds the push's entry before `lead-init`, and that `lead-init` journals it once (docs/plans/delivery-commands/setup-content.md:671-673). That pins the started-record condition's deny side."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA f9fac8cb76b1a6c8220c594ac2a8509cea007892. Start identity check passed: HEAD 1b60b742491aa8265362a4ac4129996572725029, `git rev-parse HEAD^{tree}` equal to f9fac8cb76b1a6c8220c594ac2a8509cea007892, `git status --porcelain` empty. The end check was repeated after the review and also passed.",
+          "Verification round 3, unbounded. Delta derived as `git diff dce09b1d3f0adc3554266433f1a152a1b8e4ed64..1b60b742491aa8265362a4ac4129996572725029`. It changes `docs/plans/delivery-commands/setup-content.md` by four added scenario rows and two amended ones. It also adds `docs/plans/delivery-commands/review-rounds.review.json`, another plan's review record outside this subject, which was not reviewed. All three carried findings were re-checked against their approval conditions: each was adopted as written and is fixed. The added rows were reviewed as the delta. Each is a concrete, value-asserting row: its absence assertions sit beside a positive outcome (a refusal, a named target, a journalled entry). They introduce no new mechanism, so there are no new findings and none is late.",
+          "Model class: Claude Opus (claude-opus-5-5). Realization basis: host-convention. Host: a native subagent with no progress or permission signals exposed; that limitation is recorded here. No run ID, since the repository declares no run-event command. activityId review-delivery-commands-setup-content.plan, attemptId 1, roundId delivery-commands-setup-content.plan-r3.",
+          "Checks: the brief names no scoped sensor commands and no test files for a plan review, so no tests ran and no mutants were planted. The mutation reasoning kept to the delta's changed lines.",
+          "P2 notes from round 2 stand unchanged and are not filed: the disjunctive shared-plan amendment row (docs/plans/delivery-commands/setup-content.md:545-546) and deduplication of held decisions by text and reason.",
+          "Approval conditions: no findings are raised this round, so there are none to state."
+        ]
+      },
+      "resultSha256": "9e2ae942cb246a287dbe29643de87689d535b9ad02fdbe7326fb26c5f1cc14c6"
+    }
+  ],
+  "residualRisks": [
+    "3 review rounds; findings open after each round: 11, 3, 0."
+  ]
+}

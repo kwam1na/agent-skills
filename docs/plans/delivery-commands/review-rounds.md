@@ -5,7 +5,8 @@ date: 2026-12-08
 topic: review-rounds
 reviewSlug: delivery-commands-review-rounds
 execution: code
-status: draft
+status: approved
+approved: 2026-12-09
 ---
 
 # Run every review round through commands - Plan
@@ -24,20 +25,29 @@ V26-3813.
 
 ## How it works today
 
-These facts were read from main at `16e8f879`, in `skills/run-delivery/scripts/run_delivery.py` unless another file is
-named.
+These facts were read from main at `853d8c31`, in `skills/run-delivery/scripts/run_delivery.py` unless another file is
+named. That main holds epic 1 (setup start), epic 5 (check selection) and operator messaging.
 
 **The integration review (V26-3609).**
 
 - `lead_integrate` journals four facts under the delivery's key. Its `round` fact writes `review.round` with the head,
   and takes the verdicts (`--verdict LENS=approve|changes`) and the counts (`--findings P0,P1,P2,P3`) as the lead
-  types them. Nothing reads a lens result.
+  types them. Nothing reads a lens result. Since epic 1, its `merged` and `requested` facts also say whether the
+  target holds a stacked-on epic's work (`stacked_line`), and every fact ends with the deliveries merging into the
+  same target (`target_peer_lines`).
 - `review_prepare` and `review_reduce` take a story: `Config.require` refuses a key that is not one, and
   `check_candidate_ownership` reads the story's lane. No command makes an integration round's checkouts or briefs.
+- Since epic 5, `review_prepare` builds the story's check proposal (`story_proposal`, over the diff from the story's
+  merge base with the delivery base), passes its setup (`proposal_setup`) to `ready_lens_checkout`, so each lens
+  checkout is set up for the proposed checks, and names the checks that read the diff in the brief (`reader_fill`,
+  through `brief`'s `readers` argument).
 - The orchestration guide's close-out step "Review the integration" and its section "Reviewing an integration base
   for the default branch" describe the round as steps the lead takes, and name `lead-integrate round` to journal it.
   `tests/test_run_delivery.py` pins that wording
-  (`test_the_close_out_reviews_the_leads_integration_between_integrating_and_merging`).
+  (`test_the_close_out_reviews_the_leads_integration_between_integrating_and_merging`). Since epic 1, the section
+  also tells a stacked delivery to merge the target in again once the epic under it lands, and to review that merge
+  as above. `skills/run-delivery/SKILL.md`'s `lead-integrate` row documents the `round` form;
+  `references/adopting.md` names no `lead-integrate` command.
 - The registry gives `review.round` no tracker update: its instruction says the lead posts the integration review's
   rounds on the epic. `tracker_publisher.Publisher.decide` therefore skips it.
 - The line map already draws an integration round. `rejoinRoundRunning` in
@@ -49,7 +59,9 @@ named.
 
 - A story round's prompt tells the reviewer to write its final JSON to its result path itself. `review_prepare` and
   the lane brief then say: for a reviewer that returned without writing, "save its final JSON message, exactly as
-  returned, to its result path". `plan_review_prepare` has no such write step and tells the lead to save every result.
+  returned, to its result path", and the skill's `review-wait` row says the lane saves it then.
+  `references/adopting.md` still says the lane saves each reviewer's final message, exactly as returned.
+  `plan_review_prepare` has no such write step and tells the lead to save every result.
 - `read_result` strips one surrounding code fence when `review_reduce` reads a story result. `plan_review_reduce`
   strips it with its own copy of the same expression. Nothing checks a result before the reduction.
 
@@ -91,6 +103,10 @@ named.
   `review.loop-bound-reached` blocker. It also says a larger bound is an operator decision.
 - `handoff` asks only that the last round is aligned at HEAD. `validate_review_outcomes` in
   `skills/orchestrate-work/scripts/delivery_state.py` takes up to 32 rounds and reads no bound.
+- Since operator messaging, every kind in `journal-kinds.json` states `messaging`, null for all but `question.asked`,
+  `question.answered`, `message.sent` and `delivery.closed`; `tests/test_journal_kinds.py` pins those four as
+  `MESSAGING`. The lead records a question to the operator and its answer as facts (`lead-ask`, `lead-answer`,
+  journalled as `question.asked` and `question.answered`).
 
 ## Scope
 
@@ -110,7 +126,7 @@ comment asks for.
 **V26-3984.** `lead-assign` grants named paths with the assignment. The ticket's either-or is settled in decision 8.
 
 **V26-3813.** A lead command that grants one story one round past the bound, journalled under a new kind, which
-`review-prepare` reads. The ticket's open points are settled in decisions 9 and 10.
+`review-prepare` reads. The ticket's open points are settled in decisions 9, 10, 13 and 14.
 
 ## Decisions recorded here
 
@@ -133,8 +149,9 @@ comment asks for.
    alternative is to keep the command for a round reviewed outside the tool. Proposed, the operator's to rule on at
    approval.
 6. **An integration grace round carries its reason.** `lead-integrate review-prepare --grace` needs `--why`, which
-   goes in the round's `review.started` entry, in its existing `why` field. This answers the comment on V26-3609: no
-   record held the operator's grant. Proposed, the operator's to rule on at approval.
+   goes in the round's `review.started` entry, in its existing `why` field, and takes `--answer` as decision 13 says.
+   This answers the comment on V26-3609: no record held the operator's grant. Proposed, the operator's to rule on at
+   approval.
 7. **One saver, three ways in.** `review-save <key> --round N --lens ID`, `plan-review save --lens ID [--plan PATH]`
    and `lead-integrate review-save --round N --lens ID` call one function. Each review family already resolves its
    own store and configuration, so one top-level command would need all three sets of options. Proposed, the
@@ -145,12 +162,13 @@ comment asks for.
    nobody journalled. The ticket's title, the epic and the program plan all say "at assignment". Proposed, the
    operator's to rule on at approval.
 9. **The grant is its own journal kind, `review.granted`.** The command is `lead-grant-round KEY --from HEAD --why
-   TEXT`, the ticket's own example. `decision.recorded` holds only prose, which the registry says is never read to
-   decide anything, and `review-prepare` must read the grant. The new kind has the tone `decision`, posts on the
-   ticket and shows in the views through the registry's words. Proposed, the operator's to rule on at approval.
+   TEXT`, the ticket's own example, with decision 13's optional `--answer N`. `decision.recorded` holds only prose,
+   which the registry says is never read to decide anything, and `review-prepare` must read the grant. The new kind
+   has the tone `decision`, posts on the ticket and shows in the views through the registry's words. Proposed, the
+   operator's to rule on at approval.
 10. **A granted round is named in the portable contract.** `obtain-review`'s template and skill gain a fifth round
     statement, `granted`, and `review-work` gains one sentence: a round past the grace round is obtained only under a
-    grant the caller records first, for one subject and one delta, on the operator's approval. Without it, the tool
+    grant the caller records first, for one subject and one delta, with its reason. Without it, the tool
     would run a round its own workflow text forbids, under a brief statement the template does not allow. The
     alternative is a run-delivery-only statement declared as a divergence in the corpus test, with `review-work`
     left saying the review stops. The core library's reducer (`agent_skills/workflows.py`) is not changed. Proposed,
@@ -158,6 +176,21 @@ comment asks for.
 11. **Two lanes.** Lane 1 takes the five stories that share `brief`, `check_result`, `review_prepare` and the plan
     review's functions, in order. Lane 2 takes V26-3984, whose function is `lead_assign`. Lane 2's lines in three
     shared files are granted as regions at assignment.
+12. **An integration round's lens checkouts and checks.** The operator's ruling of 2026-12-09. The integration
+    review's lens checkouts run only the binding's prepare commands and the dependency fingerprint, as today: the
+    integration prepare builds no check proposal over its scope and passes `ready_lens_checkout` no proposal setup.
+    Its brief names no reader checks, and its "Checks this lens runs" section says the integration candidate's
+    full-suite run covers them.
+13. **A grant may name the operator's recorded answer.** The operator's ruling of 2026-12-09. `lead-grant-round`
+    (V26-3813) and the integration grace round (`lead-integrate review-prepare --grace`) take an optional
+    `--answer N`, where N is the id of the `question.answered` journal entry the grant is because of. Each is refused,
+    writing nothing, when N names no entry or an entry of another kind. `review.granted` records it in an optional
+    `answer` field of type `entry`. The grace round's `review.started` names it in the entry's `because` link, which
+    that kind already allows, so no field is added to it. `--why` stays required in both.
+14. **The lead grants a round past the bound on its own judgement.** The operator ruled on 2026-12-09 that the lead
+    has the authority to extend the review bound on its judgement. So `lead-grant-round` is the lead's command, run
+    when the lead judges one more round worth it, with the reason in `--why`. When the grant answers a recorded
+    question, `--answer` names that entry (decision 13); the operator's approval is not required.
 
 ## Out of scope
 
@@ -169,8 +202,8 @@ comment asks for.
   reducer in `agent_skills/workflows.py`.
 - A grant for the integration review, or for more than one round at a time.
 - A setting for the solution-note store, and the compounding rules (V26-3984's own boundary).
-- Lens checkout preparation for services (V26-3592, epic 5) and the ticketing step printed when a plan review aligns
-  (V26-3687, epic 2).
+- How a story's lens checkout is set up for its proposed checks, which epic 5 delivered (V26-3592), and the
+  ticketing step printed when a plan review aligns (V26-3687, epic 2).
 - What the program plan leaves out, V26-3428's guards inside `review-prepare` among it.
 
 ## Finish line
@@ -215,11 +248,11 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/run-delivery/scripts/run
 `tests/test_round_brief_template_corpus.py` and `tests/test_run_delivery.py`.
 
 **Design.** `brief` adds one sentence to a story verification round's `resolvedFindings` rule: a finding deferred in
-an earlier round is never repeated under `findings`; it is listed in `resolvedFindings` under its original id, or
-left out. `check_result` gets the round's deferred ids from `finding_ledger`. When a finding under `findings` carries
-the id of an earlier finding of the same lens, the problem reads as a rule: the id, that it was raised in round K,
-and that it belongs in `resolvedFindings` with a state, not in `findings`. Any other id that fails the prefix keeps
-today's message. What is refused does not change.
+an earlier round is never repeated under `findings`; it is listed in `resolvedFindings` under its original id, or left
+out. `check_result` gets the lens's earlier ids, open, closed and deferred, from `finding_ledger`. When a finding
+under `findings` carries the id of an earlier finding of the same lens, the problem reads as a rule: the id, that it
+was raised in round K, and that it belongs in `resolvedFindings` with a state, not in `findings`. Any other id that
+fails the prefix keeps today's message. What is refused does not change.
 
 **Acceptance criteria.**
 
@@ -234,6 +267,7 @@ today's message. What is refused does not change.
 - A round-2 result repeating a round-1 deferred id under `findings`: refused, naming the id and the field.
 - The same with a round-1 open finding's id: refused the same way.
 - A finding with a wrong prefix that matches no earlier id: today's message, unchanged.
+- A finding carrying an id another lens raised earlier: today's message, since the ledger is the lens's own.
 - The new sentence matches neither `DEFERRAL_EXCUSES` pattern, and `DEFERRAL_RECHECK` still renders whole.
 
 **Pins that move.** The story brief's entries in `DIVERGENCES` and `KIND_ONLY` that hold the `resolvedFindings` rule,
@@ -251,7 +285,8 @@ and reduces the round. The result's bytes and digest are kept as returned, and `
 such an entry. An entry that says `open` for a closed finding is still refused, since it would reopen it, and so is
 an entry for an id the lens never raised. `plan_brief`'s closed-ids line changes from "never listed" and "The reduce
 refuses a result that lists one" to: leave them out; one listed again as closed is ignored with a warning; one still
-open that is left out is refused.
+open that is left out is refused. The brief's `resolvedFindings` state list, and `plan_check_result`'s refusal of an
+unknown state, name `dropped` beside `closed`, `fixed` and `withdrawn`, as `PLAN_REVIEW_CLOSED` already accepts it.
 
 A story's reduction needs no change: `check_result` already accepts a closed finding listed again.
 
@@ -266,8 +301,8 @@ A story's reduction needs no change: `check_result` already accepts a closed fin
 
 **Test scenarios.**
 
-- Round 3 of a plan review where round 2 closed two findings: the lens lists both again as `fixed` with its open
-  ones. The round reduces, warns twice, and aligns when nothing else is open.
+- Round 3 of a plan review where round 2 closed two findings: the lens lists them again, one as `fixed` and one as
+  `dropped`, with its open ones. The round reduces, warns twice, and aligns when nothing else is open.
 - The same entry with state `open`: refused, nothing written.
 - An id from another lens, and an id never raised: refused.
 - The reduced round's plan chapter and `<plan>.review.json` validate (`plan-review check`), with the relisted entry
@@ -291,23 +326,34 @@ Lane 1, tier 1, after V26-3430. Test-first. Files: `skills/run-delivery/scripts/
 - **Where it runs.** Both commands run in the lead's checkout of a delivery whose record has an integration step.
   They are refused, writing nothing, from a story's lane checkout, without the delivery scope on a shared record,
   and while `open_work` names a story not merged or settled.
-- **Prepare.** `lead-integrate review-prepare --round N [--restart] [--grace --why TEXT] [--since COMMIT]` fetches
-  the target, takes the clean HEAD as the candidate, and records the target's head with the round. It readies one
-  private checkout per lens with `ready_lens_checkout`, so whatever prepares a story's lens checkout prepares these.
-  It writes one brief per lens from `templates/round-brief.md`, through the same fill `brief` uses.
-  - Round 1 is an assessment round. Its scope is the lead's changes from the start (decision 3) to the candidate:
-    the lead's own commits, and each merge of the target read as `git show --cc <merge>`, not as the incoming branch.
-    The brief lists those merges and commits by id.
-  - A later round is a verification round over `previous candidate..candidate`. Its brief carries the lens's earlier
-    entries and the open, closed and deferred ids from `finding_ledger`.
-  - It journals `review.started` under the delivery's key before it writes the round's meta, as a story's does.
+- **Prepare.** `lead-integrate review-prepare --round N [--restart] [--grace --why TEXT [--answer N]] [--since
+  COMMIT]` fetches the target, takes the clean HEAD as the candidate, and records the target's head with the round.
+  It readies one private checkout per lens with `ready_lens_checkout`, passing no proposal setup, so only the
+  binding's prepare commands and the dependency fingerprint prepare these, as they prepare a story's lens checkout
+  today (decision 12). It builds no check proposal over the integration scope. It writes one brief per lens from
+  `templates/round-brief.md`, through the same fill `brief` uses, with no reader checks: its "Checks this lens runs"
+  section says the integration candidate's full-suite run covers them.
+  - Round 1 is an assessment round. Its scope is the lead's changes from the start (decision 3) to the candidate,
+    walked with `--first-parent`: the lead's own commits, and each merge of the target read as
+    `git show --cc <merge>`, not as the incoming branch. The brief lists those merges and commits by id, and no story
+    commit and no commit that came in with the target.
+  - A later round is a verification round over `previous candidate..candidate`, its delta listed the way round 1's
+    is: the lead's own first-parent commits in that range by id, and each target merge among them read as
+    `git show --cc <merge>`, never as a plain range over it. Its brief carries the lens's earlier entries and the
+    open, closed and deferred ids from `finding_ledger`.
+  - It journals `review.started` under the delivery's key before it writes the round's meta, as a story's does. A
+    grace round's entry holds `--why` in its `why` field and, with `--answer N`, names that `question.answered`
+    entry in its `because` link (decision 13).
   - `--restart` discards a prepared round: its results are renamed aside and the restart is recorded.
   - It prints one prompt per lens, the result paths and the reduce command.
-- **Reduce.** `lead-integrate review-reduce --round N` fetches the target first. If the target's head is not the one
-  the round recorded, it refuses and names the new head: the lead merges the target in and prepares again. It then
+- **Reduce.** `lead-integrate review-reduce --round N` first looks for the round's file. A round already reduced
+  skips the target check, as `review_reduce` does when its `done_path` exists: it only finishes the journal write
+  and the post. For a round with no round file it fetches the target. If the target's head is not the one the round
+  recorded, it refuses and names the new head: the lead merges the target in and prepares again. It then
   checks each result with `check_result` against the round's meta. A result that fails is kept as an attempt and
   only its lens is named to re-run. It writes the round file, validates the rounds with the release's validator, and
-  journals `review.round` under the delivery's key with the head, and the verdicts and counts from the results. It
+  journals `review.round` under the delivery's key with the head, and the verdicts and counts from the results,
+  through `round_counts`: the counts tally the round's new findings, those under each result's `findings`. It
   removes the lens checkouts when the review aligns or reaches its bound.
 - **A moved target.** After the lead merges the moved target in, the next preparation (the next round, or the same
   round with `--restart`) is a new candidate. Its brief carries the earlier rounds' open findings.
@@ -322,23 +368,49 @@ Lane 1, tier 1, after V26-3430. Test-first. Files: `skills/run-delivery/scripts/
 
 **Test scenarios.**
 
-- End to end on `IntegrationStepTests`' kept fixture, with its fake forge: every story merged, a merge of `main`
-  with a resolved conflict, prepare, results written, reduce. One brief per lens at the candidate, the scope naming
-  the merge as `git show --cc`. One `review.round` with the head and the results' verdicts. The epic carries the
-  post.
+- End to end on `IntegrationStepTests`' kept fixture, with its fake forge: every story merged, then one lead commit
+  after the last landing and a merge of `main` with a resolved conflict. Round 1: prepare, one lens's result
+  `changes-requested` with findings of at least two severities and the other lens's `aligned`, reduce. One brief per
+  lens at the candidate, listing exactly the lead commit and the merge by id, naming the merge as `git show --cc`,
+  naming no story commit and no commit that came in with the target, and printing the start equal to the record's
+  `meta.baseHead`. The journalled `review.round` data, apart from its round, head and times, equals
+  `{"verdicts": {<lens a>: "approve", <lens b>: "changes"}, "findings": <the per-severity tally of the round's new
+  findings>}` exactly. Round 2 aligns, and its `review.round` holds its own verdicts and counts, asserted the same
+  way. After reduce, `self.stops(self.record(fx))` shows the round stop filled, and `self.validates(fx, entry)`
+  passes for each `review.started` and `review.round` entry journalled, with `subject` the delivery's key and `lane`
+  null. The epic carries each round's post.
+- Prepare with `--since <the lead commit>`, in process where the budget needs it: the printed start is that commit,
+  and the lead commit is not listed.
+- After a second merge of a moved target between round 1 and round 2: round 2's verification brief names that merge
+  as `git show --cc <merge>` and never as a plain range over it, and lists the lead's first-parent commits in
+  `previous candidate..candidate` by id.
+- With an on-request lens declared: no brief for it. A lens added to the configuration before round 2: round 2's
+  lenses are round 1's.
 - A result with the wrong candidate, round, lens or subject: refused, kept as an attempt, only that lens named. A
   corrected result reduces.
 - A missing result: named, and not counted as an attempt.
-- The target moves after prepare: reduce refuses and names the new head, and journals nothing. After a merge and a
-  second preparation, the brief carries the open findings.
+- The target moves after prepare, pushed from a separate clone as the existing lead-integrate test does: the lead's
+  checkout does not hold the new head before reduce (`git cat-file -t` fails), and reduce exits 2, names that head,
+  and journals nothing. After a merge and a second preparation, the brief carries the open findings.
+- The target moves after round 2's prepare, with round 1 already reduced, pushed from a separate clone as above, and
+  the lead's checkout not holding the new head (`git cat-file -t` fails): with round 1's file present and round 2's
+  absent, reduce exits 2, names that head, and journals nothing.
+- Each integration brief names no reader module, and its "Checks this lens runs" section names the integration
+  candidate's full-suite run.
 - `--restart` on a prepared round: results set aside, the reduced round records one restart.
 - Round `bound + 1` without `--grace`, and `--grace` without `--why`: refused. With both: prepared, and the
   `review.started` entry holds the reason.
-- From a lane checkout, on a record without an integration step, and with a story still queued: each refused, with
-  no checkout, brief or entry left.
+- `--grace --why` with `--answer` naming a `question.answered` entry: prepared, and the `review.started` entry's
+  `because` names it. `--answer` naming no entry, or a `question.asked` entry: refused, writing nothing.
+- From a lane checkout, on a record without an integration step, and with a story still queued: each refused, for
+  both commands, with no checkout, brief or entry left. With one story settled and the rest merged: prepare succeeds.
+- `lead-integrate round`: refused as a usage error, journalling nothing.
 - Interrupted between the checkouts and the meta: a second prepare succeeds with no `--restart`.
-- Reduce stopped after the round file and before the journal: a second reduce journals the round once.
-- The tracker refuses the post: reduce exits 0 and says so, and a second reduce posts it once.
+- Reduce stopped after the round file and before the journal, then the target moves on the remote: a second reduce
+  skips the target check and journals the round once.
+- The tracker refuses the post: reduce exits 0 and says so. The target then moves on the remote, and a second reduce
+  skips the target check and posts it once.
+- With `tracker.updates` manual: reduce posts nothing and prints the post.
 - The rendered integration briefs take part in the drift test: every difference from the story brief is declared.
 
 **Pins that move.** In `tests/test_round_brief_template_corpus.py`: `_render`'s list of rounds, the `len(self.renders)
@@ -346,7 +418,10 @@ Lane 1, tier 1, after V26-3430. Test-first. Files: `skills/run-delivery/scripts/
 `tests/test_journal_shape.py`: `INVENTORY` gains the new function's `review.started` and `review.round` writes and
 loses `lead_integrate`'s `review.round`. In `tests/test_run_delivery.py`: the close-out phrases,
 `test_lead_integrate_journals_each_fact_under_the_delivery_s_key` and
-`test_lead_integrate_refuses_what_it_cannot_record_and_journals_nothing`, which call `lead-integrate round`.
+`test_lead_integrate_refuses_what_it_cannot_record_and_journals_nothing`, which call `lead-integrate round`. The first
+loses its `round` calls and keeps its `merged`, `requested`, `landed` and stacked-on assertions. Its line-map round
+trip and its `self.validates` check on the `review.round` entries move to the end-to-end row above, which asserts
+them on the entries the new commands journal.
 
 ### V26-3677. Save a lens's final message to its result path byte for byte
 
@@ -383,14 +458,15 @@ message by hand. The by-hand wording goes, with absence pins.
 - Text before the fence, two fences, or JSON that does not parse: refused, nothing written.
 - The wrong round or candidate in the message: refused, naming the field. No attempt is counted.
 - The same bytes saved twice: the second succeeds and changes nothing. Other bytes: refused.
-- Interrupted mid-write: the result path holds the whole result or nothing, and `review-wait` does not count a
-  partial one.
+- Interrupted mid-write, the fault planted in process between the temporary file's write and the rename: the result
+  path holds the whole result or nothing, and `review-wait` does not count a partial one.
 
 **Pins that move.** `tests/test_run_delivery_review_wait.py`:
 `test_review_prepare_names_review_wait_and_its_prompts_tell_the_reviewer_to_write_its_result` and
-`test_the_lane_briefs_your_turn_names_review_wait` pin "save its final JSON message, exactly as returned".
-`test_every_command_the_guide_names_exists` in `tests/test_run_delivery.py` holds once `review-save` is in the tool
-and the skill's command table.
+`test_the_lane_briefs_your_turn_names_review_wait` pin "save its final JSON message, exactly as returned", and
+`test_skill_md_documents_review_wait` pins the skill's `review-wait` row, which says the lane saves a reviewer's final
+message itself. `test_every_command_the_guide_names_exists` in `tests/test_run_delivery.py` holds once `review-save`
+is in the tool and the skill's command table.
 
 ### V26-3813. Let the lead grant one review round past the bound for a single story
 
@@ -405,13 +481,17 @@ Lane 1, tier 1, after V26-3677. Test-first. Files: `skills/run-delivery/scripts/
 
 **Design.**
 
-- **The grant.** `lead-grant-round KEY --from HEAD --why TEXT` runs in the lead's checkout. `--from` must be the
-  candidate of the story's last reduced round, and that round must be `bound + 1` or later: below that, the story
-  still has its own rounds. It journals `review.granted` under the story, with the round it permits (the last
-  reduced round plus one), the `from` commit and the reason. One grant permits one round. A second grant for the
-  same round is refused.
-- **The kind.** `review.granted`: story altitude, tone `decision`, data `round`, `from` (a commit) and `why`
-  (prose), posted on the ticket under "Review round granted". The state tool refuses one that names no story.
+- **The grant.** `lead-grant-round KEY --from HEAD --why TEXT [--answer N]` runs in the lead's checkout. `--from` must
+  be the candidate of the story's last reduced round, and that round must be `bound + 1` or later: below that, the
+  story still has its own rounds. It journals `review.granted` under the story, with the round it permits (the last
+  reduced round plus one), the `from` commit and the reason, and with `--answer N` the `question.answered` entry the
+  grant is because of (decision 13). `--answer` naming no entry, or an entry of another kind, is refused, journalling
+  nothing. One grant permits one round. A second grant for the same round is refused.
+- **The kind.** `review.granted`: story altitude, tone `decision`, data `round`, `from` (a commit), `why` (prose) and
+  an optional `answer` (an entry), posted on the ticket under "Review round granted". Its description in
+  `journal-kinds.json` says the lead granted one round past the bound, with its reason, and its words name
+  the answer entry when it has one. Its `messaging` is null, so it reaches no messaging channel and `MESSAGING` does
+  not move. The state tool refuses one that names no story.
 - **Prepare.** `review_prepare` accepts round N above `bound + 1` only when the story's journal holds a grant for
   exactly N whose `from` is the previous round's candidate. Without one, its two refusals are today's, word for word.
   A granted round takes no `--grace`.
@@ -421,7 +501,8 @@ Lane 1, tier 1, after V26-3677. Test-first. Files: `skills/run-delivery/scripts/
 - **Reduce and hand-off.** `review_reduce` records the round as it records any round past the bound: aligned, or
   blocked. `handoff` already takes an aligned last round at HEAD.
 - **Texts.** The lane brief and the guide say a round past the grace round needs the lead's grant, and that the lead
-  grants one only on the operator's approval, said in `--why`.
+  grants one on its own judgement (decision 14), with the reason in `--why`, and names a recorded answer with
+  `--answer` when the grant answers one.
 
 **Acceptance criteria.**
 
@@ -431,6 +512,8 @@ Lane 1, tier 1, after V26-3677. Test-first. Files: `skills/run-delivery/scripts/
 - `handoff KEY` accepts an aligned granted round at its head.
 - The grant is journalled as `review.granted`, a lead decision naming the story, the delta's base commit and the
   reason, and it shows in the record's views.
+- `--answer N` names the `question.answered` entry the grant is because of, and is recorded on the entry. An N that
+  is no entry, or not a `question.answered`, is refused and nothing is journalled.
 - A grant for one story does not change the round limit of any other story, and one grant permits one round.
 - `review.bound` and the grace round's rules are unchanged.
 
@@ -443,6 +526,9 @@ Lane 1, tier 1, after V26-3677. Test-first. Files: `skills/run-delivery/scripts/
   not a story, and an empty `--why`: each refused, nothing journalled.
 - A granted round that does not align: blocked. The next round needs a new grant.
 - A second `lead-grant-round` for the same round: refused.
+- A grant with `--answer` naming a `question.answered` entry: accepted, and the `review.granted` entry's `answer` is
+  that id. `--answer` naming no entry, or a `question.asked` entry: refused, nothing journalled.
+- The state tool refuses a `review.granted` journalled with no story.
 - The lane commits again after the grant and before prepare: the round is prepared at the new head, over
   `from..candidate`.
 - The registry's vector for `review.granted` gives its words, and the rendered record shows the entry.
@@ -483,7 +569,9 @@ template says a story's solution note is granted with its assignment, and that t
 - A story whose plan section names an unheld new file, assigned without `--grant`: the warning names the option.
 - `--grant` on a legacy record with no `laneOwnership`: refused, as `--own-co-changed` is.
 - The same assignment run twice: the second grants nothing new.
-- A grant that fails after the first of two paths: nothing is assigned, and a second run completes.
+- A grant that fails on the second of two paths: no `lane.assigned` is journalled, the first path's
+  `ownership.granted` is, and a second run grants only the second path and assigns. A refusal on the first path
+  journals nothing.
 
 **Pins that move.** None found: `test_take_is_described_as_for_a_file_narrowed_out_after_hand_off` pins `--take`'s
 help, which does not change.
@@ -495,15 +583,17 @@ Execution Posture, Expected Sensors, Compounding Opportunity and Dependencies. T
 story's scenarios above.
 
 **V26-3609.** Rewrite Scope items 1 and 2 to the options in the design above. Add Test Scenarios and Dependencies
-("None. Epic 5's V26-3592 changes how a lens checkout is prepared; this story calls the same function."). Add to
-Expected Sensors: `tests/test_round_brief_template_corpus.py` and `tests/test_journal_shape.py`. Replace Acceptance
-Criteria with:
+("None. Epic 5's V26-3592, now on main, changed how a lens checkout is prepared; this story calls the same
+function."). Add to Expected Sensors: `tests/test_round_brief_template_corpus.py`, `tests/test_journal_shape.py` and
+`tests/test_orchestration_state.py`. Replace Acceptance Criteria with:
 
 1. From the lead's checkout of a delivery with an integration step and every story merged or settled,
    `lead-integrate review-prepare --round N` writes one brief per delivery lens at the candidate's commit, gives each
-   lens a private prepared checkout, and prints the reviewer prompts. The lead writes no brief.
+   lens a private checkout prepared by the binding's prepare commands, and prints the reviewer prompts. The lead
+   writes no brief. The brief names no reader checks: the integration candidate's full-suite run covers them.
 2. The brief's scope is the lead's changes since the last story landed, with each merge of the target read as
-   `git show --cc`. A verification round's brief lists the lens's open, closed and deferred findings by id.
+   `git show --cc`. A verification round's delta is listed the same way. Its brief lists the lens's open, closed and
+   deferred findings by id.
 3. `lead-integrate review-reduce --round N` refuses a result whose candidate, round, lens or subject does not match
    its brief, keeps it as an attempt, and names only that lens to re-run.
 4. A reduced round is journalled once as `review.round` under the delivery's key, with its head, and with verdicts
@@ -513,7 +603,8 @@ Criteria with:
 6. A round whose target moved after preparation is refused at reduce, naming the target's new head. The next
    preparation, after the lead merges the target in, carries the earlier rounds' open findings.
 7. `--restart` discards a prepared round and its results, and the reduced round records the restart.
-8. A grace round is prepared only with `--grace --why TEXT`, and the record holds the reason.
+8. A grace round is prepared only with `--grace --why TEXT`, and the record holds the reason. An optional
+   `--answer N` names the operator's `question.answered` entry, and is refused when N is not one.
 9. Both commands are refused, writing nothing, from a lane's checkout, on a record without an integration step, and
    while a story is not merged or settled.
 10. The guide's two sections name the commands, and `lead-integrate round` is gone from the tool and the texts.
@@ -544,7 +635,7 @@ four in the story above.
 `lead-grant-round`, the `review.granted` kind and the `granted` round statement. Add Dependencies ("None"). Add to
 Expected Sensors: `tests.test_journal_kinds`, `tests.test_journal_shape`, `tests.test_orchestration_state`,
 `tests.test_round_brief_template_corpus` and `tests.test_delivery_views_render`; say `tests.test_review_grace` must
-pass unchanged. Replace Acceptance Criteria with the six in the story above.
+pass unchanged. Replace Acceptance Criteria with the seven in the story above.
 
 ## Shared resources
 
@@ -559,9 +650,11 @@ pass unchanged. Replace Acceptance Criteria with the six in the story above.
 - **`provenance.lock.json`.** A declared shared output. Each story refreshes it with `scripts/update-provenance.py`.
   On a conflict confined to the lock, take either side and run the writer, as AGENTS.md says. The queue lands one
   story at a time.
-- **Epic 5 (wave 1).** V26-3592 changes how `review_prepare` prepares a lens checkout. It lands before this epic
-  starts. The integration prepare calls the same `ready_lens_checkout`, so it takes that change with no code of its
-  own. If epic 5 is not on main when this epic is cut, the Epics table's `Cut from` names its branch.
+- **Epic 5 (wave 1).** On main: V26-3592 changed how `review_prepare` prepares a lens checkout, giving
+  `ready_lens_checkout` a `setup` argument and `brief` a `readers` argument, both from the story's check proposal.
+  The integration prepare calls the same two functions and passes neither a proposal setup nor readers
+  (decision 12).
+  This epic waits on no unmerged epic, so the Epics table needs no `Cut from` entry for it.
 - **Epic 2 (same wave).** V26-3687 prints a step when `plan-review reduce` aligns. V26-3430 edits
   `plan_check_result`, `plan_brief` and the refusal path of `plan_review_reduce`, and V26-3677 adds `plan-review
   save`. The second of the two epics to integrate takes the first's merge at its integration step and reviews it
@@ -574,23 +667,25 @@ pass unchanged. Replace Acceptance Criteria with the six in the story above.
 - **A new journal kind: `review.granted`** (V26-3813), in `journal-kinds.json`, with its rule in the state tool. A
   release that lacks the kind cannot read a record holding one.
 - **No new record field.** The integration round uses `review.started` and `review.round` as they are, with their
-  existing `head`, `why`, `refused` and `restarts` fields. `lead-assign --grant` writes the existing
-  `ownership.granted`.
+  existing `head`, `why`, `refused` and `restarts` fields, and a grace round's answer in `review.started`'s existing
+  `because` link. `review.granted`'s optional `answer` is part of the new kind. `lead-assign --grant` writes the
+  existing `ownership.granted`.
 - **No delivery-file field and no binding key.**
 - **A command removed:** `lead-integrate round`, if decision 5 stands.
 - **The portable review contract's text changes** (decision 10): one round statement in `obtain-review`, one
   sentence in `review-work`.
 
 So this epic changes a record's shape. Its wave's release goes out as a candidate first, is applied here, and is
-promoted on the same commit. The program plan's Releases section names epics 3, 6 and 8 as shape changes; this
-epic is a fourth.
+promoted on the same commit. The program plan's Releases section already names this epic among its five shape
+changes, for this journal kind.
 
 ## Sensors
 
 - **V26-3981:** `.venv/bin/python scripts/run-tests.py -p test_round_brief_template_corpus.py` and `-p
   test_run_delivery.py`.
 - **V26-3430:** `-p test_run_delivery_plan_review.py` and `-p test_round_brief_template_corpus.py`.
-- **V26-3609:** `-p test_run_delivery.py`, `-p test_round_brief_template_corpus.py` and `-p test_journal_shape.py`.
+- **V26-3609:** `-p test_run_delivery.py`, `-p test_round_brief_template_corpus.py`, `-p test_journal_shape.py` and
+  `-p test_orchestration_state.py`, which reads the orchestration guide this story edits.
 - **V26-3677:** `-p test_run_delivery_review_wait.py`, `-p test_run_delivery_plan_review.py` and `-p
   test_run_delivery.py`.
 - **V26-3813:** `-p test_run_delivery.py`, `-p test_journal_kinds.py`, `-p test_journal_shape.py`, `-p
@@ -599,6 +694,13 @@ epic is a fourth.
 - **V26-3984:** `-p test_lead_assign_owns.py`.
 - **Every story:** `.venv/bin/python scripts/validate-registry.py`, `.venv/bin/python scripts/update-provenance.py
   --check`, `.venv/bin/python tests/test_registry.py`, and the binding's gates.
+- **What the readers add.** The standing binding's `selection.readers`, as epic 5 left them, add
+  `tests.test_journal_shape` to any change of `run_delivery.py`, `delivery_state.py`, `merge_queue.py`, `collab.py` or
+  `journal-kinds.json`, and six corpus modules (`test_declared_mechanics_corpus`, `test_lane_ruling_corpus`,
+  `test_live_address_corpus`, `test_review_bound_corpus`, `test_round_brief_template_corpus` and
+  `test_run_event_emission_corpus`) to any change of a `skills/**/*.md`. So every story here gets the journal-shape
+  module in its proposal, and each story that edits a skill page gets the six. Each lane runs what its proposal names
+  with the modules above.
 - **The epic:** `.venv/bin/python scripts/run-tests.py --workers 4 --budget tests/suite-budget.json` on the
   integration candidate, on macOS with Python 3.11, and `scripts/cut-release.py` after clearing `skills/` bytecode.
 
@@ -612,7 +714,9 @@ number in `tests/suite-budget.json` is raised.
 
 ## Approval handoffs
 
-1. The operator rules on decisions 2 to 10 and approves this plan after its review aligns.
+1. The operator rules on decisions 2 to 10 and approves this plan after its review aligns. Decisions 12 (an
+   integration round's checkouts and checks), 13 (`--answer` on a grant and an integration grace round) and 14 (the
+   lead grants a round past the bound on its own judgement) are the operator's rulings of 2026-12-09.
 2. The tracker edits above are made before `lead-setup`, and V26-3511 stays closed as V26-3609's duplicate.
 3. The integration change request into `main` is merged by the operator.
 4. The operator approves the candidate that carries this epic, and its promotion, as the program plan's Releases
@@ -623,9 +727,6 @@ number in `tests/suite-budget.json` is raised.
 - **The grant changes the portable review contract.** Decision 10 edits `review-work` and `obtain-review`, which
   every profile ships, for a rule only run-delivery uses. If the operator rules for the alternative, V26-3813 drops
   those two skills and `tests/test_review_bound_corpus.py` from its files, and adds a declared divergence instead.
-- **Who may grant.** The ticket says "lead grant" and its one case had the operator's approval. `review-work` makes a
-  larger bound the operator's decision. The plan words it as the lead's command on the operator's approval. Open
-  question for the operator: is that the rule, or may a lead grant alone?
 - **A story reviewed through a product run.** `ensure_recorded` skips the capture for a story with a `runId`,
   because its review goes through its run. Whether a granted round can reach such a story was not verified. Open
   question; the lane characterizes it first, and the lead asks the operator if the harness runtime refuses the round.

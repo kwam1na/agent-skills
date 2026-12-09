@@ -1,0 +1,111 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/delivery-commands/review-rounds.md",
+  "planSha256": "02af8c7019d3edbab932bef927dae8634900c0d285ab0832b730a4958abd1a1d",
+  "planCommit": "dce09b1d3f0adc3554266433f1a152a1b8e4ed64",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "8ebc7f86545cf61c775f4f8a00866f178d508bc2",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-09T11:59:35.057509Z",
+      "finishedAt": "2026-12-09T12:04:20.813366Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "b34918da759f29fc0450da2b5cb451fed11688af",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-09T12:08:45.523243Z",
+      "finishedAt": "2026-12-09T12:10:23.683647Z",
+      "open": [
+        "adversarial-testing-r2-1"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "dce09b1d3f0adc3554266433f1a152a1b8e4ed64",
+      "outcome": "aligned",
+      "startedAt": "2026-12-09T12:12:00.197045Z",
+      "finishedAt": "2026-12-09T12:13:09.034711Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "delivery-commands-review-rounds.plan",
+        "candidateRef": "dce09b1d3f0adc3554266433f1a152a1b8e4ed64",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Reviewed tree c8281f0cdf95ad750ed0c953b1808ad17481dbb1 at candidate dce09b1d3f0adc3554266433f1a152a1b8e4ed64. Start identity check passed: `git rev-parse HEAD^{tree}` equalled it and `git status --porcelain` was empty in the private checkout. End identity check passed the same way. No probes were made and nothing was written in the checkout.",
+          "Carried findings: none open. outcome-correctness-r1-1, r1-2 and r1-3 were closed in round 2 and are left out of resolvedFindings, as the brief says. Their fixes are untouched by this delta: the first-parent delta listing, the reduce that checks for a round file first, and decisions 12 to 14 with approval handoff 1 all stand unchanged.",
+          "Model class: Opus 5.5 (claude-opus-5-5). Realization basis: host-convention. Host: a native subagent with no progress or permission signals exposed to me. Run ID: none. activityId review-delivery-commands-review-rounds.plan, attemptId 1, roundId delivery-commands-review-rounds.plan-r3.",
+          "Delta reviewed: `git diff b34918da759f29fc0450da2b5cb451fed11688af..dce09b1d3f0adc3554266433f1a152a1b8e4ed64`. In the subject plan, docs/plans/delivery-commands/review-rounds.md, it adds two V26-3609 test scenarios (docs/plans/delivery-commands/review-rounds.md:395-399). (a) The target moves after round 2's prepare, with round 1 reduced and round 2 not: reduce exits 2, names the new head and journals nothing. This matches the Reduce design, where the target check applies to a round with no round file, and it pins that a lower round's file does not let the check be skipped. (b) Each integration brief names no reader module, and its 'Checks this lens runs' section names the full-suite run. This matches decision 12 and criterion 1. Neither scenario contradicts the design or the finish line.",
+          "The same commit range also changes docs/plans/delivery-commands/setup-content.md, a different plan under its own review (commit dce09b1d). It is outside this round's subject and was not reviewed here.",
+          "Checks: none run, as the brief says.",
+          "No P2 or P3 notes.",
+          "Approval conditions: no finding is raised in this round, so none apply."
+        ]
+      },
+      "resultSha256": "c80187026ad9bac19db9f0bff5d1213d73e629e98f8a662b87e746ed63f5be57"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "delivery-commands-review-rounds.plan",
+        "candidateRef": "dce09b1d3f0adc3554266433f1a152a1b8e4ed64",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r2-1",
+            "state": "fixed",
+            "resolution": "Adopted as written. A new row moves the target after round 2's prepare, with round 1 already reduced. It pushes from a separate clone, checks that `git cat-file -t` fails in the lead's checkout, and asserts that reduce exits 2, names the head and journals nothing while round 1's file is present and round 2's is absent (docs/plans/delivery-commands/review-rounds.md:395-397). A skip that tests any round file, or round N-1's file, now fails this row."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree c8281f0cdf95ad750ed0c953b1808ad17481dbb1 in the private checkout /Users/kwamina/agent-skills/.orchestration/plan-review/delivery-commands-review-rounds/checkouts/lens.adversarial-testing, detached at dce09b1d3f0adc3554266433f1a152a1b8e4ed64. Start identity check: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty. End identity check: both held again.",
+          "Delta derived with `git diff b34918da759f29fc0450da2b5cb451fed11688af..dce09b1d3f0adc3554266433f1a152a1b8e4ed64`. In the plan under review, docs/plans/delivery-commands/review-rounds.md, it adds five lines: the round-2 moved-target row and a row for the integration brief's checks section. It also changes docs/plans/delivery-commands/setup-content.md, which is another plan and outside this subject, so it was not reviewed here.",
+          "Carried-finding re-check: adversarial-testing-r2-1 was adopted as written and is fixed. See `resolvedFindings`.",
+          "Round-2 P2 note addressed: a row asserts that each integration brief names no reader module and that its 'Checks this lens runs' section names the integration candidate's full-suite run (docs/plans/delivery-commands/review-rounds.md:398-399). A prepare that passes a story proposal's readers into `brief` now fails directly.",
+          "Delta review: the two added rows each pin a deny side and an allow side already covered by the end-to-end row. No new conditional, refusal or claim was added without a row.",
+          "Model class: Claude Opus 5.5 (claude-opus-5-5). Realization basis: host-convention. Host: a native subagent with no progress or permission signals exposed. No run ID (the brief declares none).",
+          "Checks: the brief's scoped check set is empty for a plan review, so no tests or mutants were run. The mutations considered were kept to the code the plan changes.",
+          "Approval conditions: no findings raised this round, so none apply."
+        ]
+      },
+      "resultSha256": "454611572f88223aa7805ea2dafc8ce14a3069a8dc470b0f6eaa0ecde3d6a3f2"
+    }
+  ],
+  "residualRisks": [
+    "3 review rounds; findings open after each round: 7, 1, 0."
+  ]
+}
