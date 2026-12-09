@@ -5545,8 +5545,8 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         commit(m, "The standing binding serves integration bases")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
 
-        def setup(key: str, branch: str) -> tuple[int, str]:
-            return fx.flow("lead-setup", key, "--plan", "docs/plan.md", "--integration", branch, "--pattern", PATTERN,
+        def setup(key: str, branch: str, plan: str = "docs/plan.md") -> tuple[int, str]:
+            return fx.flow("lead-setup", key, "--plan", plan, "--integration", branch, "--pattern", PATTERN,
                            "--no-authority", cwd=m)
 
         def nothing_written(key: str, branch: str) -> None:
@@ -5611,6 +5611,92 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
             self.assertIn("?? .agents/orchestration.json", out)
             nothing_written("FX-6", "integrate/six")
             commit(m, "Track the binding again")
+        # Paths git would C-quote without -z: a space, and a non-ASCII character.
+        for folder in ("docs/my plans", "docs/café"):
+            with self.subTest("an untracked lane brief beside a plan whose path git quotes", folder=folder):
+                plan = f"{folder}/p.md"
+                (m / folder).mkdir(parents=True)
+                (m / plan).write_text((m / "docs/plan.md").read_text())
+                sh("git", "add", "--", plan, cwd=m)
+                sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "Plan in a quoted folder", cwd=m)
+                brief = m / f"{folder}/p.lane-brief.md"
+                brief.write_text("mine\n")
+                code, out = setup("FX-6", "integrate/six", plan)
+                self.assertEqual(code, 2, out)
+                self.assertIn("untracked files where setup reads or writes", out)
+                self.assertIn(f"?? {folder}/p.lane-brief.md", out)
+                self.assertNotIn("left alone", out)
+                self.assertEqual(brief.read_text(), "mine\n")
+                nothing_written("FX-6", "integrate/six")
+                brief.unlink()
+        with self.subTest("an unrelated untracked file whose path git quotes"):
+            cafe = m / "docs/café.md"
+            cafe.write_text("mine\n")
+            code, out = setup("FX-7", "integrate/seven")
+            self.assertEqual(code, 0, out)
+            self.assertIn("left alone: untracked files setup doesn't read:", out)
+            self.assertIn("\n  docs/café.md\n", out + "\n")
+            self.assertNotIn('"docs/caf', out)
+            self.assertNotIn("\\303", out)
+            self.assertEqual(cafe.read_text(), "mine\n")
+            sh("git", "worktree", "remove", "--force", m / "lanes/FX-7", cwd=m)
+            cafe.unlink()
+        with self.subTest("an untracked harness config"):
+            (m / "harness.config.ts").write_text("export default {}\n")
+            code, out = setup("FX-6", "integrate/six")
+            self.assertEqual(code, 2, out)
+            self.assertIn("?? harness.config.ts", out)
+            nothing_written("FX-6", "integrate/six")
+            (m / "harness.config.ts").unlink()
+        with self.subTest("untracked run-delivery settings"):
+            sh("git", "rm", "-q", "--cached", ".agents/run-delivery.json", cwd=m)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "Leave the settings untracked", cwd=m)
+            code, out = setup("FX-6", "integrate/six")
+            self.assertEqual(code, 2, out)
+            self.assertIn("?? .agents/run-delivery.json", out)
+            nothing_written("FX-6", "integrate/six")
+            sh("git", "add", "--", ".agents/run-delivery.json", cwd=m)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "Track the settings again", cwd=m)
+        with self.subTest("a staged rename"):
+            sh("git", "mv", "src/app.txt", "src/moved.txt", cwd=m)
+            code, out = setup("FX-6", "integrate/six")
+            self.assertEqual(code, 2, out)
+            self.assertIn("uncommitted changes", out)
+            lines = out.splitlines()
+            self.assertEqual([line for line in lines if "src/moved.txt" in line], ["R  src/moved.txt"])
+            self.assertFalse([line for line in lines if line.strip() in ("src/app.txt", "R  src/app.txt")], out)
+            self.assertNotIn("->", out)
+            nothing_written("FX-6", "integrate/six")
+            sh("git", "mv", "src/moved.txt", "src/app.txt", cwd=m)
+        with self.subTest("a staged copy"):
+            sh("git", "config", "status.renames", "copies", cwd=m)
+            (m / "src/copy.txt").write_text((m / "src/app.txt").read_text())
+            (m / "src/app.txt").write_text((m / "src/app.txt").read_text() + "more\n")
+            sh("git", "add", "src/app.txt", "src/copy.txt", cwd=m)
+            code, out = setup("FX-6", "integrate/six")
+            self.assertEqual(code, 2, out)
+            lines = out.splitlines()
+            self.assertEqual([line for line in lines if "src/copy.txt" in line], ["C  src/copy.txt"])
+            self.assertEqual([line for line in lines if "src/app.txt" in line], ["M  src/app.txt"])
+            nothing_written("FX-6", "integrate/six")
+            sh("git", "reset", "-q", "--", "src/app.txt", "src/copy.txt", cwd=m)
+            sh("git", "checkout", "-q", "--", "src/app.txt", cwd=m)
+            (m / "src/copy.txt").unlink()
+            sh("git", "config", "--unset", "status.renames", cwd=m)
+        with self.subTest("a rename only the worktree holds"):
+            sh("git", "mv", "src/app.txt", "src/moved.txt", cwd=m)
+            sh("git", "reset", "-q", "--", "src/app.txt", "src/moved.txt", cwd=m)
+            sh("git", "add", "-N", "src/moved.txt", cwd=m)
+            code, out = setup("FX-6", "integrate/six")
+            self.assertEqual(code, 2, out)
+            lines = out.splitlines()
+            self.assertEqual([line for line in lines if "src/moved.txt" in line], [" R src/moved.txt"])
+            self.assertFalse([line for line in lines if "src/app.txt" in line], out)
+            nothing_written("FX-6", "integrate/six")
+            sh("git", "reset", "-q", "--", "src/moved.txt", cwd=m)
+            (m / "src/moved.txt").rename(m / "src/app.txt")
+        # Every case put back what it changed.
+        self.assertEqual(sh("git", "status", "--porcelain", "--untracked-files=all", cwd=m).stdout, "")
         self.assertEqual(notes.read_bytes(), b"the operator's own notes\n")
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
