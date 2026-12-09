@@ -9585,8 +9585,8 @@ def setup_problems(c) -> list[str]:
 def headline_problem(c) -> str | None:
     """A delivery not started yet whose headline is missing, empty or only its key: what lead-init refuses and
     doctor --delivery reports. A started record keeps the headline it started with."""
-    if (c.state / "state.json").exists():
-        return None
+    if getattr(c, "state", None) is None or (c.state / "state.json").exists():
+        return None  # no delivery here to judge, or one already started
     headline = c.raw.get("headline")
     if isinstance(headline, str) and headline.strip() and headline.strip() != c.delivery:
         return None
