@@ -60,7 +60,7 @@ SKILL_MEMBER_PHRASES = {
 }
 
 REQUIRED_MEMBERS = tuple(SKILL_MEMBER_PHRASES)
-ROUND_STATEMENTS = ("ordinary counted", "grace", "reopened", "unbounded")
+ROUND_STATEMENTS = ("ordinary counted", "grace", "granted", "reopened", "unbounded")
 
 REQUIRED_TEMPLATE_PHRASES = (
     "Fill every member below",
@@ -220,6 +220,7 @@ DIVERGENCES = (
             '`1`',
             '`2`',
             '`5`',
+            '`6`',
             '`<candidate>`',
             '`<graph>` (SHA-256 of workflows/delivery-v1.json in the installed release)',
             '`<tree>`',
@@ -258,6 +259,22 @@ DIVERGENCES = (
             '`grace`: round 5 with declared bound 4, outside the count.',
         ),
         'The grace statement, filled with the round and the bound and ended as a sentence.',
+    ),
+    (
+        'Round and bound',
+        (
+            (
+                '`granted`: round k past the grace round with declared bound N, obtained under a grant recorded for '
+                'one subject and one delta, outside the count;'
+            ),
+        ),
+        (
+            (
+                '`granted`: round 6 with declared bound 4, past the grace round, granted by journal entry 7 for the '
+                'delta from `<prior candidate>`, outside the count.'
+            ),
+        ),
+        'The granted statement, filled with the round, the bound, the granting entry and the delta, ended as a sentence.',
     ),
     (
         'Round and bound',
@@ -340,10 +357,10 @@ DIVERGENCES = (
     (
         'Round kind and scope',
         (
-            'A grace round is a verification round.',
+            'A grace round is a verification round, and so is a granted round, over its granted delta.',
         ),
         (),
-        'run-delivery renders a grace round as a verification round, so it states the result, not the rule.',
+        'run-delivery renders a grace or granted round as a verification round, so it states the result, not the rule.',
     ),
     (
         'Round kind and scope',
@@ -498,6 +515,12 @@ DIVERGENCES = (
                 '"failureScenario": "...", "proposedChange": "..."}], "evidence": ["..."]}```'
             ),
             (
+                '```json {"schemaVersion": "review-lens-result/1", "lensId": "lens.example", "subjectRef": "EX-1", '
+                '"candidateRef": "<candidate>", "round": 6, "outcome": "aligned | changes-requested", "findings": '
+                '[{"id": "example-r6-1", "severity": "P0|P1|P2|P3", "summary": "...", "location": "path:line", '
+                '"failureScenario": "...", "proposedChange": "..."}], "evidence": ["..."]}```'
+            ),
+            (
                 '```json {"schemaVersion": "review-lens-result/1", "lensId": "lens.example", "subjectRef": '
                 '"EX-1.plan", "candidateRef": "<candidate>", "round": 1, "outcome": "aligned | changes-requested", '
                 '"findings": [{"id": "example-r1-1", "severity": "P0|P1|P2|P3", "summary": "...", "location": '
@@ -547,6 +570,7 @@ DIVERGENCES = (
             '`findings`: every finding, with a unique id starting `example-r1-` and one severity, P0 to P3.',
             '`findings`: every finding, with a unique id starting `example-r2-` and one severity, P0 to P3.',
             '`findings`: every finding, with a unique id starting `example-r5-` and one severity, P0 to P3.',
+            '`findings`: every finding, with a unique id starting `example-r6-` and one severity, P0 to P3.',
         ),
         "run-delivery states its story and plan reviews' severity rules, with finding ids its review-reduce checks.",
     ),
@@ -728,6 +752,10 @@ DIVERGENCES = (
             (
                 'Run ID: none (the repository declares no run-event command). activityId `review-EX-1`, attemptId '
                 '`1`, roundId `EX-1-r5`, round `5`, lensId `lens.example`.'
+            ),
+            (
+                'Run ID: none (the repository declares no run-event command). activityId `review-EX-1`, attemptId '
+                '`1`, roundId `EX-1-r6`, round `6`, lensId `lens.example`.'
             ),
         ),
         (
@@ -1211,7 +1239,8 @@ def _render(brief_template: str, no_deferrals: bool = False, prior: list[dict] |
             results: bool = False) -> list[str]:
     """run-delivery's brief as run_delivery.py renders it from `brief_template`, for every round it writes: a story's
     assessment, verification and grace rounds, a plan review's assessment and verification rounds, and an integration
-    review's assessment, verification and grace rounds. Only what a delivery would read from its release, settings, review
+    review's assessment, verification and grace rounds, and a story's round the lead granted past its grace round.
+    Only what a delivery would read from its release, settings, review
     folder and git is stood in for. Each result path is `<result>`, or with `results`, the real one: in the story's
     review folder, or its `plan` folder for a plan, or its `integration` folder for the integration."""
     tool = _tool()
@@ -1250,6 +1279,8 @@ def _render(brief_template: str, no_deferrals: bool = False, prior: list[dict] |
                                        "the previous round's candidate", scope, "<target>"),
                 tool.integration_brief(config, 5, lens, candidate, tree, checkout, prior, "<prior candidate>", None,
                                        "the previous round's candidate", scope, "<target>"),
+                tool.brief(key, 6, lens, candidate, tree, merge_base, checkout, prior, "<prior candidate>",
+                           grant={"id": 7, "data": {"round": 6, "from": "<prior candidate>"}}),
             ]
 
 
@@ -1302,10 +1333,12 @@ class DeferralRecheckTests(unittest.TestCase):
         self.assertNotIn(DEFERRAL_RECHECK, assessment)
 
     def test_a_story_verification_brief_says_where_a_carried_deferral_goes(self) -> None:
-        assessment, verification, grace, *plans, integration_assessment, integration_verification, integration_grace = (
-            self.renders())
-        self.assertEqual(len(plans), 2)
-        for render in (verification, grace, integration_verification, integration_grace):
+        renders = self.renders()
+        assessment, verification, grace = renders[:3]
+        plans, (integration_assessment, integration_verification, integration_grace), granted = (
+            renders[3:5], renders[5:8], renders[8])
+        self.assertEqual(len(renders), 9)
+        for render in (verification, grace, integration_verification, integration_grace, granted):
             self.assertIn(DEFERRAL_CARRY, render)
             self.assertIn(DEFERRAL_RECHECK, render)
         for render in (assessment, *plans, integration_assessment):
@@ -1360,7 +1393,8 @@ class PermittedWriteTests(unittest.TestCase):
                                                     ("plan", "result-r2-example.json"),
                                                     ("integration", "result-r1-example.json"),
                                                     ("integration", "result-r2-example.json"),
-                                                    ("integration", "result-r5-example.json")), strict=True):
+                                                    ("integration", "result-r5-example.json"),
+                                                    ("", "result-r6-example.json")), strict=True):
             with self.subTest(folder=folder, name=name):
                 path = Path(said.search(" ".join(render.split())).group(1))
                 self.assertEqual(path.name, name)
@@ -1612,7 +1646,7 @@ class RoundBriefDriftTests(unittest.TestCase):
                 self.assertRegex(_brief_sections(self.brief)[heading].strip(), r"^\{\{\w+\}\}$")
 
     def test_the_briefs_differ_only_where_declared(self) -> None:
-        self.assertEqual(len(self.renders), 8)
+        self.assertEqual(len(self.renders), 9)
         found = _divergence(self.template, self.renders)
         self.assertEqual(set(self.declared()) - set(found), set(), "a declared section isn't in the template")
         self.assertDeclared(found)
@@ -1637,7 +1671,7 @@ class RoundBriefDriftTests(unittest.TestCase):
 
     def test_an_integration_brief_differs_from_a_story_s_only_where_declared(self) -> None:
         declared = {(kind, heading): set(items) for kind, heading, items, _ in INTEGRATION_KIND}
-        kinds = {"story review": self.renders[:3], "integration review": self.renders[5:]}
+        kinds = {"story review": self.renders[:3], "integration review": self.renders[5:8]}
         for heading in _brief_sections(self.template):
             carried = {kind: {item for render in renders for item in _items(_brief_sections(render)[heading])}
                        for kind, renders in kinds.items()}

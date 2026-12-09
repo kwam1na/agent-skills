@@ -1047,6 +1047,42 @@
       "instruction": "On the ticket: the lead carried the review from the head it covered to the queued head, and why it still covers the piece.",
       "messaging": null
     },
+    "review.granted": {
+      "altitude": "story",
+      "tone": "decision",
+      "label": "Review round granted",
+      "data": {
+        "round": {
+          "type": "round"
+        },
+        "from": {
+          "type": "commit"
+        },
+        "why": {
+          "type": "prose"
+        },
+        "answer": {
+          "type": "entry",
+          "optional": true
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "The lead granted {subject} review round {round}",
+        "line": "Past the bound and its grace round, for the delta from {from:commit}[, answering entry {answer}]. {why}"
+      },
+      "explain": "The lead granted one story one review round past its bound and its grace round, for one delta, with its reason.",
+      "tracker": {
+        "posts": "ticket",
+        "heading": "Review round granted"
+      },
+      "instruction": "On the ticket: the lead granted one review round past the bound and its grace round, on its own judgement, for the delta from the reviewed head, with its reason, and the operator's answer when the grant follows one.",
+      "messaging": null
+    },
     "candidate.handed": {
       "altitude": "story",
       "tone": "ready",

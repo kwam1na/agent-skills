@@ -24,6 +24,7 @@ Lead:
   lead-accept <key> [--accept-blocked LABEL ...] [--accept-restarts] | ship | adapter-test   (LABEL may be gate:<id>)
   lead-authorize-base-merge <key> --reviewed HEAD --base COMMIT...
   lead-carry-review <key> --from HEAD --to HEAD --reason TEXT
+  lead-grant-round <key> --from HEAD --why TEXT [--answer N]   (one review round past the grace round)
   lead-decide --text T --why W [--because N] [--subject KEY] | lead-block --text T [--because N] [--subject KEY]
   lead-hold <key> --text T | lead-hold <key> --clear
   lead-push [--wait-seconds N] | lead-flake --check ID [--test REGEX ...] --ref REF
@@ -2137,7 +2138,8 @@ def id_list(ids: list[str]) -> str:
 
 
 def brief(key: str, round_no: int, lens: str, candidate: str, tree: str, merge_base: str,
-          checkout: Path, prior: list[dict], prior_candidate: str | None, readers: str = "") -> str:
+          checkout: Path, prior: list[dict], prior_candidate: str | None, readers: str = "",
+          grant: dict | None = None) -> str:
     c = cfg()
     short, charter_file = c.lenses[lens]
     charter = Path(charter_file).read_text().strip()
@@ -2167,7 +2169,7 @@ def brief(key: str, round_no: int, lens: str, candidate: str, tree: str, merge_b
     values = {
         "lens": lens, "short": short, "key": key, "round": str(round_no), "candidate": candidate, "tree": tree,
         "releaseId": rel["releaseId"], "profile": str(rel["profile"]), "archiveSha256": rel["archiveSha256"],
-        "metadataSha256": rel["metadataSha256"], "graph": graph_digest(), "bound_text": bound_words(c, round_no),
+        "metadataSha256": rel["metadataSha256"], "graph": graph_digest(), "bound_text": bound_words(c, round_no, grant),
         "kind": kind, "carry": carry, "resolutions": resolutions, "charter": charter, "later": later,
         "checkout": str(checkout), "context": context, "in_app": in_app_summary(key), "severities": STORY_SEVERITIES,
         "checks": scoped_checks(span) + readers, "flow": flow_command(), "machine": machine_command(),
@@ -2176,8 +2178,12 @@ def brief(key: str, round_no: int, lens: str, candidate: str, tree: str, merge_b
     return re.sub(r"\{\{(\w+)\}\}", lambda m: values[m.group(1)], template)
 
 
-def bound_words(c, round_no: int) -> str:
-    """The brief's round and bound: a counted round, or the one grace round past the bound."""
+def bound_words(c, round_no: int, grant: dict | None = None) -> str:
+    """The brief's round and bound: a counted round, the one grace round past the bound, or a round the lead granted
+    past that, naming its grant."""
+    if grant is not None:
+        return (f"`granted`: round {round_no} with declared bound {c.bound}, past the grace round, granted by journal "
+                f"entry {grant['id']} for the delta from `{grant['data']['from']}`, outside the count.")
     if round_no <= c.bound:
         return f"`ordinary counted`: round {round_no} of {c.bound}, counted against the declared bound."
     return f"`grace`: round {round_no} with declared bound {c.bound}, outside the count."
@@ -2372,8 +2378,12 @@ def review_prepare(args) -> None:
     if why is not None and not why.strip():
         raise Stop("--why is empty: give the round's reason, or leave --why out")
     folder = review_dir(key)
-    if n < 1 or n > c.bound + 1:
+    grant = round_grant(key, n, folder) if n > c.bound + 1 else None
+    if n < 1 or (n > c.bound + 1 and grant is None):
         raise Stop(f"round {n} is outside 1..{c.bound} (plus one grace round)")
+    if grant is not None and args.grace:
+        raise Stop(f"round {n} runs on the lead's grant (journal entry {grant['id']}), not as a grace round: leave "
+                   "--grace out")
     if n == c.bound + 1 and not args.grace:
         raise Stop(f"round {n} is past the bound of {c.bound}: stop and report the blocker to the lead "
                    "(a grace round needs the lead's say-so, then --grace)")
@@ -2447,7 +2457,7 @@ def review_prepare(args) -> None:
         prior = [next(e for e in r["entries"] if e["lens"] == lens) for r in prior_rounds]
         path = folder / f"brief-r{n}-{short}.md"
         path.write_text(brief(key, n, lens, candidate, tree, merge_base, checkout, prior, prior_candidate,
-                              reader_fill(proposal, setup)))
+                              reader_fill(proposal, setup), grant))
         briefs.append((lens, path, result_path(folder, n, short)))
     # The round in flight, journaled before its meta: a failed write leaves the round unprepared, to prepare again.
     started = {"round": n, "head": candidate, "lenses": lenses, "restart": bool(previous),
@@ -2493,6 +2503,66 @@ def review_prepare(args) -> None:
               f"  result path: {result}")
     print(f"\nThen: {flow_command()} review-reduce {key} --round {n}, once {flow_command()} review-wait {key} --round {n} "
           "returns 0")
+
+
+GRANT_KIND = "review.granted"
+
+
+def round_grant(key: str, n: int, folder: Path) -> dict | None:
+    """The lead's grant of round n past the grace round, when the story's journal holds one for exactly n whose delta
+    starts at round n-1's candidate; None otherwise, so one grant permits one round of one story."""
+    previous = load_json(folder / f"round-{n - 1}.json")
+    if previous is None:
+        return None
+    candidate = previous["entries"][0]["binding"]["candidateRef"]
+    return next((e for e in reversed(load_state()["journal"]) if e["kind"] == GRANT_KIND and e.get("subject") == key
+                 and e["data"]["round"] == n and e["data"]["from"] == candidate), None)
+
+
+def lead_grant_round(args) -> None:
+    """`lead-grant-round KEY --from HEAD --why TEXT [--answer N]`: the lead grants a story one review round past its
+    grace round, on its own judgement, for the delta from the candidate of the story's last reduced round. Journalled
+    as `review.granted` under the story, naming that candidate, the reason and the answer it follows. Refused,
+    journalling nothing, below the grace round, for another head, for a round already granted, and for an answer
+    that isn't a question.answered entry."""
+    c = cfg()
+    require_lead_checkout(c)
+    key = c.require(args.key)
+    why = worded(args.why, "--why").strip()
+    doc = load_state()
+    journal = doc["journal"]
+    rounds = [e for e in journal if e["kind"] == "review.round" and e.get("subject") == key]
+    if not rounds:
+        raise Stop(f"{key} has no reduced review round: a grant follows its grace round, round {c.bound + 1}")
+    last = max(rounds, key=lambda e: (e["data"]["round"], e["id"]))
+    reached = last["data"]["round"]
+    if reached < c.bound + 1:
+        raise Stop(f"{key}'s last reduced round is {reached}: a grant follows its grace round, round {c.bound + 1}; "
+                   "below it the story still has its own rounds")
+    by_id = {e["id"]: e for e in journal}
+    start = next((by_id[i] for i in last.get("answers") or [] if by_id.get(i, {}).get("kind") == "review.started"), None)
+    if start is None:
+        raise Stop(f"{key}'s round {reached} names no review.started, so its candidate can't be read from the record")
+    candidate = start["data"]["head"]
+    named = git("rev-parse", "--verify", "--quiet", f"{args.from_head}^{{commit}}", check=False) or args.from_head
+    if named != candidate:
+        raise Stop(f"--from {args.from_head} isn't the candidate of {key}'s last reduced round, round {reached}: "
+                   f"{candidate}")
+    n = reached + 1
+    earlier = next((e for e in journal if e["kind"] == GRANT_KIND and e.get("subject") == key
+                    and e["data"]["round"] == n), None)
+    if earlier is not None:
+        raise Stop(f"{key}'s round {n} is already granted, by journal entry {earlier['id']}; one grant permits one round")
+    if args.answer is not None:
+        answered = by_id.get(args.answer)
+        if answered is None or answered["kind"] != ANSWER_KIND:
+            raise Stop(f"--answer {args.answer} names "
+                       + (f"a {answered['kind']} entry" if answered else "no journal entry")
+                       + f": name the {ANSWER_KIND} entry the grant follows")
+    done = state_tool("journal", "--kind", GRANT_KIND, "--subject", key, "--data", json.dumps(
+        {"round": n, "from": candidate, "why": why, **({"answer": args.answer} if args.answer is not None else {})}))
+    print(f"granted {key} review round {n}, for the delta from {candidate[:10]}, as journal entry {journal_id(done)}. "
+          f"The lane prepares it with {flow_command()} review-prepare {key} --round {n}")
 
 
 # review-wait's default deadline, inside a host's ten-minute command limit, and how often it looks.
@@ -21755,6 +21825,13 @@ def main(argv: list[str] | None = None) -> None:
     q.set_defaults(fn=lead_integrate)
     p.add_argument("extra", nargs=argparse.REMAINDER, help="after --, arguments appended to the fullHealth argv")
     p.set_defaults(fn=lead_suite)
+    p = command(sub, "lead-grant-round", help="grant a story one review round past its grace round, on the lead's "
+                "judgement, for the delta from its last round's candidate")
+    p.add_argument("key", help="the story")
+    p.add_argument("--from", dest="from_head", required=True, help="the candidate of the story's last reduced round")
+    p.add_argument("--why", required=True, help="why the story takes another round, in the lead's words")
+    p.add_argument("--answer", type=int, help="the question.answered entry the grant follows, when it follows one")
+    p.set_defaults(fn=lead_grant_round)
     p = command(sub, "lead-decide", help="record a decision and why it was made")
     p.add_argument("--text", required=True, help="what was decided, in the lead's words")
     p.add_argument("--why", required=True, help="why it was decided, in the lead's words")

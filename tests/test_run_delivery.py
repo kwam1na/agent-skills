@@ -2987,6 +2987,104 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
             entry = [e for e in self.shown(record)["journal"] if e["kind"] == "base.merge.authorized"][-1]
             self.assertEqual((entry["data"]["baseCommits"], entry["data"]["by"]), ([third], "lane"))
 
+    def test_a_round_past_the_grace_round_runs_only_on_the_lead_s_grant_for_that_story_and_round(self) -> None:
+        """With a bound of 1: FX-2 reaches its grace round, round 2, unresolved. The lead's grant permits round 3 of FX-2
+        alone: every refusal journals nothing, a granted round that doesn't align is blocked, and round 4 needs a
+        grant of its own."""
+        fx = self.fixture()
+        m = fx.main
+        setup_delivery(fx)
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        conf["review"]["bound"] = 1
+        own = fx.tmp / "own-run-delivery.json"
+        own.write_text(json.dumps(conf, indent=2))
+        fx.env["RUN_DELIVERY_CONFIG"] = str(own)
+        code, out = fx.flow("lead-init", cwd=m)
+        self.assertEqual(code, 0, out)
+        lanes, owned = {}, {"FX-2": "one", "FX-3": "two"}
+        for key, lane in (("FX-2", "lane-1"), ("FX-3", "lane-2")):
+            code, out = fx.flow("lead-assign", key, "--lane", lane, "--title", lane, cwd=m)
+            self.assertEqual(code, 0, out)
+            wt = lanes[key] = fx.lane(key)
+            (wt / ".orchestration/review" / key).mkdir(parents=True)
+            (wt / ".orchestration/review" / key / "context.md").write_text("- evidence")
+        lenses = fx.lenses(lanes["FX-2"])
+        short0 = lenses[0][1][0]
+
+        def round_of(key: str, n: int, *argv: str, aligned: bool = False) -> str:
+            wt = lanes[key]
+            (wt / f"src/{owned[key]}.txt").write_text(f"{key} {n}\n")
+            commit(wt, f"{key}: try {n}")
+            code, out = fx.flow("review-prepare", key, "--round", str(n), *argv, cwd=wt)
+            self.assertEqual(code, 0, out)
+            review = wt / ".orchestration/review" / key
+            found = [] if aligned else [{"id": f"{short0}-r{n}-1", "severity": "P1", "summary": "still wrong"}]
+            resolved = [{"id": f"{short0}-r{k}-1", "state": "fixed" if aligned else "open", "resolution": "r"}
+                        for k in range(1, n)]
+            write_results(review, n, key, lenses, findings=found, resolved=resolved or None)
+            code, out = fx.flow("review-reduce", key, "--round", str(n), cwd=wt)
+            self.assertEqual(code, 0, out)
+            return sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+
+        round_of("FX-2", 1)
+        graced = round_of("FX-2", 2, "--grace")
+        round_of("FX-3", 1)
+        journal = fx.tmp / "record/journal.jsonl"
+        code, out = fx.flow("lead-ask", "--text", "One more round for FX-2?", "--recommend", "Yes.", "--reason",
+                            "scope-change", "--option", "yes=Yes", "--option", "no=No", cwd=m)
+        self.assertEqual(code, 0, out)
+        entries = lambda: [json.loads(line) for line in journal.read_text().splitlines()]  # noqa: E731
+        asked = entries()[-1]["id"]
+        code, out = fx.flow("lead-answer", str(asked), "--text", "Yes.", "--choice", "yes", "--by", "operator",
+                            "--session", cwd=m)
+        self.assertEqual(code, 0, out)
+        answered = entries()[-1]["id"]
+        before = journal.read_text()
+        grant = ["lead-grant-round", "FX-2", "--from", graced, "--why", "the suite's fix"]
+        for name, argv, said in (
+                ("another head", ["lead-grant-round", "FX-2", "--from", f"{graced}~1", "--why", "w"],
+                 f"isn't the candidate of FX-2's last reduced round, round 2: {graced}"),
+                ("a story below its grace round", ["lead-grant-round", "FX-3", "--from", graced, "--why", "w"],
+                 "FX-3's last reduced round is 1: a grant follows its grace round, round 2"),
+                ("a key that isn't a story", ["lead-grant-round", "FX-9", "--from", graced, "--why", "w"],
+                 "FX-9 is not a story of FX-1"),
+                ("an empty reason", [*grant[:4], "--why", "  "], "--why is required"),
+                ("an answer that is no entry", [*grant, "--answer", "9999"], "--answer 9999 names no journal entry"),
+                ("an answer that is a question", [*grant, "--answer", str(asked)],
+                 f"--answer {asked} names a question.asked entry")):
+            with self.subTest(name):
+                code, out = fx.flow(*argv, cwd=m)
+                self.assertEqual(code, 2, out)
+                self.assertIn(said, out)
+                self.assertEqual(journal.read_text(), before)
+        # Only the lead grants: from a lane's checkout the grant is refused.
+        code, out = fx.flow(*grant, cwd=lanes["FX-2"])
+        self.assertEqual(code, 2, out)
+        self.assertIn("run this in the lead checkout", out)
+        self.assertEqual(journal.read_text(), before)
+        # FX-3 reaches its own grace round: only a grant naming FX-3 could permit its round 3.
+        round_of("FX-3", 2, "--grace")
+        code, out = fx.flow(*grant, "--answer", str(answered), cwd=m)
+        self.assertEqual(code, 0, out)
+        granted = entries()[-1]
+        self.assertEqual((granted["kind"], granted["subject"], granted["data"]),
+                         ("review.granted", "FX-2", {"round": 3, "from": graced, "why": "the suite's fix", "answer": answered}))
+        # FX-2's grant changes no other story's limit.
+        (lanes["FX-3"] / "src/two.txt").write_text("FX-3 later\n")
+        commit(lanes["FX-3"], "FX-3: later")
+        code, out = fx.flow("review-prepare", "FX-3", "--round", "3", cwd=lanes["FX-3"])
+        self.assertEqual(code, 2, out)
+        self.assertIn("round 3 is outside 1..1 (plus one grace round)", out)
+        # The granted round, unaligned, is blocked; round 4 needs a grant of its own.
+        round_of("FX-2", 3)
+        third = json.loads((lanes["FX-2"] / ".orchestration/review/FX-2/round-3.json").read_text())
+        self.assertEqual(third["outcome"], "blocked")
+        (lanes["FX-2"] / "src/one.txt").write_text("FX-2 again\n")
+        commit(lanes["FX-2"], "FX-2: again")
+        code, out = fx.flow("review-prepare", "FX-2", "--round", "4", cwd=lanes["FX-2"])
+        self.assertEqual(code, 2, out)
+        self.assertIn("round 4 is outside 1..1 (plus one grace round)", out)
+
     def test_lane_and_lead_flow_end_to_end(self) -> None:
         fx = self.fixture()
         flow_run = fx.flow
@@ -3198,9 +3296,35 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         commit(wt3, "FX-3: trespass")
         flow_run("gate", "FX-3", cwd=wt3)
         code, out = flow_run("review-prepare", "FX-3", "--round", 5, cwd=wt3)
-        expect(code == 2, "a sixth round was prepared")
+        expect(code == 2 and "round 5 is outside 1..3 (plus one grace round)" in out,
+               f"a round past the grace round was prepared with no grant: {out}")
         sh("git", "reset", "-q", "--hard", "HEAD~1", cwd=wt3)  # the grace round approved HEAD~1
         (wt3 / "src/one.txt").unlink(missing_ok=True)
+        # The lead grants one round past the grace round, for the delta from the grace round's candidate.
+        graced = sh("git", "rev-parse", "HEAD", cwd=wt3).stdout.strip()
+        code, out = flow_run("lead-grant-round", "FX-3", "--from", graced, "--why",
+                             "the queue's suite found a fix the grace round approved without", cwd=m)
+        expect(code == 0 and "granted FX-3 review round 5" in out, f"the lead's grant was refused: {out}")
+        granted = [json.loads(line) for line in (fx.tmp / "record/journal.jsonl").read_text().splitlines()
+                   if json.loads(line)["kind"] == "review.granted"]
+        expect([(e["subject"], e["data"]) for e in granted] ==
+               [("FX-3", {"round": 5, "from": graced, "why": "the queue's suite found a fix the grace round approved without"})],
+               f"the grant wasn't journalled as review.granted: {granted}")
+        code, out = flow_run("lead-grant-round", "FX-3", "--from", graced, "--why", "again", cwd=m)
+        expect(code == 2 and f"already granted, by journal entry {granted[0]['id']}" in out, f"a second grant was journalled: {out}")
+        # The lane commits its fix after the grant: round 5 is prepared at the new head, over the granted delta.
+        (wt3 / "src/two.txt").write_text("two, fixed after the grace round\n")
+        commit(wt3, "FX-3: the suite's fix")
+        code, out = flow_run("review-prepare", "FX-3", "--round", 5, "--grace", cwd=wt3)
+        expect(code == 2 and "runs on the lead's grant" in out, f"a granted round took --grace: {out}")
+        code, out = flow_run("review-prepare", "FX-3", "--round", 5, cwd=wt3); expect(code == 0, out)
+        fifth = (review3 / f"brief-r5-{short0}.md").read_text()
+        expect(f"`granted`: round 5 with declared bound 3, past the grace round, granted by journal entry "
+               f"{granted[0]['id']} for the delta from `{graced}`, outside the count." in fifth
+               and f"`git diff {graced}..{sh('git', 'rev-parse', 'HEAD', cwd=wt3).stdout.strip()}`" in fifth,
+               f"the granted round's brief doesn't name its grant and delta: {fifth[:3000]}")
+        write_results(review3, 5, "FX-3", lenses)
+        code, out = flow_run("review-reduce", "FX-3", "--round", 5, cwd=wt3); expect(code == 0 and "aligned" in out, out)
         flow_run("gate", "FX-3", cwd=wt3)
         sh("git", "push", "-q", "-u", "origin", "HEAD:feature/FX-3", cwd=wt3)
         code, out = flow_run("open-pr", "FX-3", "--title", "FX-3: two", "--body-file", body, cwd=wt3); expect(code == 0, out)
