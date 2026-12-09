@@ -193,8 +193,9 @@ Proposed here, each the operator's to rule on at approval:
      `{classname}`. Without it a JUnit failure has no `rerun`, and the views offer its id alone.
    - `report` does not count in `check_definition`, as `title` doesn't: it changes what is recorded, not how the
      check runs, so reuse evidence stays valid when an adopter adds one.
-6. **A report never passes or fails a check.** It is read only after a failed or timed-out run (V26-4131's narrowed
-   retry reads its own whatever its exit), then removed. Its declared path is also removed before every run of the
+6. **A report never passes or fails a check, except as V26-4131's narrowed retry reads it.** It is read only after
+   a failed or timed-out run (the narrowed retry reads its own whatever its exit, and passes only on it), then
+   removed. Its declared path is also removed before every run of the
    check, so no run reads a file another run left (decision 29). Its ids decide only what decisions 8 and 16 give
    them, and only from a complete list (decision 26). A report that is missing, not the declared format, or over
    4 MiB records `found` with `unread` alone. A document type declaration in a JUnit file reads as malformed.
@@ -267,7 +268,7 @@ The lead's rulings of 2026-12-09, under the operator's standing delegation of ju
     one. The checkout is not moved.
 24. **V26-4131 runs in lane 1 right after V26-3556,** since it needs V26-3556's failure ids. V26-3982 follows it.
 25. **These rulings are recorded, not pending:** approval handoff 1 leaves only decisions 4 to 20 to the operator.
-    So are 26 to 30 below.
+    So are 26 to 31 below.
 
 The lead's rulings of 2026-12-09 on this plan's first review round, under the same delegation:
 
@@ -288,7 +289,10 @@ The lead's rulings of 2026-12-09 on this plan's first review round, under the sa
     candidate whose row's `known` names declarations, those declarations move to the merged head in the same write
     that moves `/meta/baseHead` in `Runner.merge`, which a batch's landing also calls through `Runner.land`. The
     merge already refuses unless its checked head contains the base it merges onto (`base_moved`) and the merged
-    head's parent is that base (`merged_unverified`), so only a declaration at that base head moves. Any other base move lapses a declaration, as the ticket says. V26-3842's
+    head's parent is that base (`merged_unverified`), so only a declaration at that base head moves. `merge` calls
+    `finish_item(subject, "merged")` before that write, so it reads the row's `known` before the row is finished.
+    Only the declarations `known` names move: one for another check at that head lapses, as does every declaration
+    on a landing that excused nothing. Any other base move lapses a declaration, as the ticket says. V26-3842's
     criterion 4 says so.
 29. **A report's path belongs to one check and starts each run empty.** The queue removes a check's declared report
     path before each run of it: its first run (in `run_checks`' `begin`), a flake's retry and its base re-run.
@@ -296,6 +300,13 @@ The lead's rulings of 2026-12-09 on this plan's first review round, under the sa
     lead's selection, with `alwaysRun`, in which two do, each naming both checks.
 30. **A report is opened as untrusted input,** by decision 6's rule: the real path re-checked against the checkout,
     no final link followed, no blocking open, a regular file only, and the bytes read bounded, not a stated size.
+
+The lead's ruling of 2026-12-09 on this plan's second review round, under the same delegation:
+
+31. **A narrowed retry needs a report.** V26-4131 narrows a declared flake's retry only when the check declares both
+    the named-ids template and a `report`, and its failure list is complete. `binding_errors` refuses the template
+    on a check without `report`, naming the check. So a check that can't show what its narrowed run ran never has
+    one, and its retry runs whole, as today.
 
 ## Out of scope
 
@@ -307,8 +318,8 @@ The lead's rulings of 2026-12-09 on this plan's first review round, under the sa
 - The supervisor's own `fullHealth` run after a merge, its `healthFailed` Needs you item and `fullHealthRerun`.
 - The built-in page in `render_state.py`: it keeps printing the row's ids and log.
 - View work the four stories don't name in their criteria.
-- Setting `report` or `fullHealthReports` in this repository's own binding. That follows the candidate's
-  application here (see Approval handoffs).
+- Setting `report`, `fullHealthReports` or V26-4131's named-ids template in this repository's own binding. That
+  follows the candidate's application here (see Approval handoffs).
 
 ## Finish line
 
@@ -424,8 +435,10 @@ is 4 MiB; c4's tracker post is the Stopped post (decision 10). The full text is 
   read, journals nothing more and reads no report; the row proves through the seam that the interruption landed
   there.
 - Binding: `report` with a path leaving the checkout, an absolute path or an unknown format is refused by name; two
-  checks whose `report` resolves to one file are refused by name, in a binding and in a lead's selection; a binding
-  with no `report` validates as before; adding `report` leaves `check_definition` unchanged.
+  checks whose `report` resolves to one file are refused by name, in a binding and in a lead's selection; two
+  checks sharing a `cwd`, each declaring a distinct `report.path`, validate in a binding and in a lead's selection
+  with `alwaysRun`; a binding with no `report` validates as before; adding `report` leaves `check_definition`
+  unchanged.
 - Runner: `--failures` on a failing fixture suite writes ids that rerun the test; on a passing suite writes nothing;
   an unwritable path fails the option, not the suite's verdict; a crashed unit, a timed-out unit and an unexpected
   success each print an `ERROR: <id>` line the binding's pattern reads and are written under that id, with
@@ -576,6 +589,11 @@ Lane 1, tier 1, after V26-3948. Test-first. Files: `skills/run-delivery/scripts/
 - A new failure the base also has: `base_broken`.
 - After an excused landing: the queue merges an excused candidate, the declaration now stands at the merged head,
   and the next candidate whose only failures are the declared tests merges, with its own `check.excused`.
+- A landing that excused nothing: the queue lands a candidate that was not excused (its check passed, or another
+  check failed and was retried green); the next candidate whose only failures are the declared tests stops as
+  `check_failed`.
+- Declarations for two checks at the base head, and the queue lands a candidate excused on only one: afterwards
+  only that check's declaration stands at the merged head.
 - The base moves any other way: the same candidate stops, and the stale declaration is read by nothing.
 - One source of ids: a declared JUnit report naming ids the binding's `failurePattern` does not produce. A
   `lead-known-failure` pattern matching only the report's ids excuses the failure; one matching only the pattern's
@@ -584,6 +602,7 @@ Lane 1, tier 1, after V26-3948. Test-first. Files: `skills/run-delivery/scripts/
   refuses; a mix of flaky and known failures. Each stops as `check_failed` with no `check.excused`, with a known
   failure declared for the check:
   - 11 failures, the 10 listed all declared and 1 counted in `more`;
+  - a declared report listing one failure, declared, with `more` 0 and `totals.failed` 2;
   - a declared failure beside a crashed unit, named on the `ERROR: <unit>` line `scripts/run-tests.py` now prints;
   - a failing check whose declared report reads with zero failures;
   - a failing check whose declared report is `unread`.
@@ -604,18 +623,21 @@ and again as a base re-run: about 11 minutes each for `tests.test_run_delivery_s
 binding check may declare an argv template that runs named failure ids, the ones V26-3556's shape names; the
 candidate's own flake retry then runs only those, when the failure list is complete (decision 26). The base re-run
 stays whole (decision 27). A check without the template, a failure with no ids, or an incomplete list runs whole as
-today. This repository declares the template for its `scripts/run-tests.py` checks, which gain an option to run named
-test ids. The ticket's Acceptance Criteria are the story's, narrowed to the candidate's retry (see Tracker changes
-before setup). It runs in lane 1, tier 1, right after V26-3556 and before V26-3982 (decision 24).
+today. The template, and the option `scripts/run-tests.py` gains to run named test ids, ship with fixture bindings
+only; setting the template on this repository's catalogue checks is approval handoff 4's follow-up, together with
+`report` (see Out of scope). The ticket's Acceptance Criteria are the story's, narrowed to the candidate's retry
+(see Tracker changes before setup). It runs in lane 1, tier 1, right after V26-3556 and before V26-3982 (decision 24).
 
 **Design.**
 
-- A declared flake's retry on the candidate is narrowed only when the check declares the template and its failure
-  list is complete. Otherwise it runs whole, byte for byte as today.
-- A narrowed retry passes only when its own run shows every retried id ran and passed: its report, read after the
-  narrowed run whatever its exit, lists no failure with `more` 0, and its `totals.ran` is at least the number of ids
-  retried. A narrowed run with no readable report, or one that ran fewer, fails the check as a failed retry does
-  today. With named ids, `scripts/run-tests.py --failures` writes its totals on a pass too.
+- A declared flake's retry on the candidate is narrowed only when the check declares the template and a `report`,
+  and its failure list is complete (decision 31). Otherwise it runs whole, byte for byte as today. `binding_errors`
+  refuses the template on a check without `report`, and the queue asks for both before it narrows, so a check
+  definition that reaches it with the template alone still retries whole.
+- A narrowed retry passes only when its exit is 0 and its own run shows every retried id ran and passed: its report,
+  read after the narrowed run whatever its exit, lists no failure with `more` 0, and its `totals.ran` is at least
+  the number of ids retried. A narrowed run with no readable report, or one that ran fewer, fails the check as a
+  failed retry does today. With named ids, `scripts/run-tests.py --failures` writes its totals on a pass too.
 - The base re-run, and a declared flake's retry on the base, run the whole check (decision 27).
 
 **Test scenarios.** In `CheckVisibilityTests`, and on the fixture suites `tests/test_run_tests.py` already runs.
@@ -623,12 +645,17 @@ before setup). It runs in lane 1, tier 1, right after V26-3556 and before V26-39
 - A narrowed retry whose run names every retried id as run and passed: the check passes, after one `check.retried`.
 - A narrowed retry that ran none of the ids and exits 0, from a template the runner cannot resolve: the check fails
   as `check_failed`. So does a narrowed retry with no readable report.
+- A narrowed retry of two ids whose run resolves one (`totals.ran` 1, no failure listed, exit 0): `check_failed`.
+- A narrowed retry whose report is clean and complete but whose exit is non-zero: `check_failed`.
+- A binding check with the template and no `report` is refused by `binding_errors`, naming it.
+- A check with the template and no `report`, handed to the queue past that refusal, and a declared flake that passes
+  on retry: the retry runs whole and the check passes.
 - The base re-run after a narrowed retry, with the template declared: it runs the check's own whole argv, and a
   narrowed base re-run never exists.
 - A candidate that adds a failing test to an existing module: its base re-run runs the whole module, which passes
   on the base, so the candidate stops as `check_failed` with verdict `candidate_failed` and no `base.broken`.
 - A check without the template, a failure with no ids, and an incomplete list (11 failures, the 10 listed all
-  declared flaky): the retry runs whole, byte for byte as today.
+  declared flaky; or one failure listed, `more` 0, `totals.failed` 2): the retry runs whole, byte for byte as today.
 - Runner: named ids run only those tests, and `--failures` with named ids writes its totals on a pass.
 
 ### V26-4138. Draw a running integration suite on the Now page as a live run, and keep its own checkout out of Needs you
@@ -774,8 +801,9 @@ Dependencies "None". Add `tests.test_journal_kinds` to Expected Sensors. Replace
    while the same break stands.
 
 **V26-4131.** Narrow its Summary and Acceptance Criteria to the candidate's own flake retry (decision 27): the base
-re-run stays whole, and a retry is narrowed only from a complete failure list (decision 26). Add this plan's Test
-Scenarios for it.
+re-run stays whole, and a retry is narrowed only on a check that declares a `report`, from a complete failure list
+(decisions 26 and 31). Setting the template in this repository's binding is not the story's (approval handoff 4).
+Add this plan's Test Scenarios for it.
 
 **V26-4138.** Replace its last Acceptance Criterion (decision 21) with:
 
@@ -884,15 +912,16 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
 
 ## Approval handoffs
 
-1. The operator rules on decisions 4 to 20 and approves this plan after its review aligns. Decisions 21 to 30 are
+1. The operator rules on decisions 4 to 20 and approves this plan after its review aligns. Decisions 21 to 31 are
    the lead's rulings of 2026-12-09 under the operator's delegation, recorded, not pending, among them decision 28,
    that a known failure carries across the queue's own landing of a candidate it excused.
 2. The tracker edits above are made before `lead-setup`. Epic 5, on which V26-3842 builds through V26-3950, is merged
    (#614).
 3. The operator approves cutting the candidate that carries this wave, and its application here.
 4. After the candidate is applied here, a follow-up change, outside this epic's stories, sets `report` on this
-   repository's catalogue checks and `fullHealthReports` in `.agents/orchestration.json`, each check with a report
-   path of its own (decision 29). Finish line 11 is checked on a delivery run after it.
+   repository's catalogue checks, with V26-4131's named-ids template beside each (decision 31), and
+   `fullHealthReports` in `.agents/orchestration.json`, each check with a report path of its own (decision 29).
+   Finish line 11 is checked on a delivery run after it.
 5. The operator approves promoting the final on the same commit.
 
 ## Risks
