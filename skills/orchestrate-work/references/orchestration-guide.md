@@ -180,7 +180,8 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
   seat it had ingested. Ids stay local and dense from 1, and links still name
   local ids: a seat's partition carries them by origin, and the sync writer
   translates them as it ingests a peer's entry, once every entry its `seen`
-  names is here. The skill page's "Shared records" says how seats, partitions
+  names is here. A field of an entry's data the registry types `entry`, such as
+  a `question.answered`'s `question`, travels the same way. The skill page's "Shared records" says how seats, partitions
   and the sync loop work.
 - **A person's decision says why.** `decision.recorded` needs `data.text` and
   `data.why`, and `blocker.recorded` needs `data.text`; none may be empty or
@@ -1292,8 +1293,8 @@ file, and reads no CI or forge. It returns on the first thing needing the lead:
   deliveries merging into the integration target have gone quiet, `feedback.raised`,
   `scope.requested` and `seat.requested`, on a shared record, are a peer's feedback,
   request for a scope or request to join, which only this seat may answer, and
-  `message.received` is an operator's message from the messaging channel, a peer's
-  too on a shared record, which the lead reads and acts on by recording what it decided;
+  `message.received` records an operator's message from the messaging channel, a
+  peer's too on a shared record, for the lead to act on by recording what it decided;
 - a lane in the `blocked` state. A lane in the `waiting` state waits on a story, which goes on by itself when it
   lands: it wakes no wait, is never reported quiet, isn't in "Needs you" and doesn't hold the close;
 - machine pressure: five-minute load above `--load-multiple` times the cores

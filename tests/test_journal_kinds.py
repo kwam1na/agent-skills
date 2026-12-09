@@ -624,6 +624,8 @@ class JournalFactsTests(unittest.TestCase):
                      "/data/message: an answer given by message names its message.received")
         self.refused("question.answered", {**answer, "question": question["id"], "message": decided["id"]},
                      "/data/message: only an answer given by message names a message")
+        self.refused("question.answered", {**answer, "question": question["id"], "via": "message", "message": decided["id"]},
+                     f"/data/message: entry {decided['id']} is not a message.received")
         # A choice is the option's own id, as written: lead-answer finds it in any case and records it so.
         self.refused("question.answered", {**answer, "question": question["id"], "choice": "SHIP"},
                      f"/data/choice: question {question['id']} offers no option SHIP")
@@ -631,7 +633,11 @@ class JournalFactsTests(unittest.TestCase):
         self.assertEqual(first["data"]["choice"], "ship")
         self.refused("question.answered", {**answer, "question": question["id"]},
                      f"/data/question: question {question['id']} is already answered, by entry {first['id']}")
-        self.append("question.answered", {**answer, "question": plain["id"]})
+        message = self.append("message.received", {"sender": "ama", "senderRef": "u-1", "messageRef": "m-1",
+                                                   "replyTo": "p-1", "text": "Hold it.", "truncated": False,
+                                                   "question": plain["id"]})
+        self.assertEqual(self.append("question.answered", {**answer, "question": plain["id"], "via": "message",
+                                                           "message": message["id"]})["data"]["message"], message["id"])
 
     def test_a_message_names_only_a_question_it_replies_to_and_a_reply_names_a_message_or_a_question(self) -> None:
         decided = self.append("decision.recorded", {"text": "Carry it", "why": "It holds."})

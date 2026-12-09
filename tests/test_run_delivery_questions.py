@@ -202,6 +202,12 @@ class NeedsYouTests(QuestionRecord):
         self.run_command(run_delivery.lead_reply, SimpleNamespace(to=str(replied), text="It is in review."))
         state_tool.append_journal(self.state, kind="decision.recorded", data={"text": "Ship", "why": "ama said so"},
                                   because=[decided])
+        # An answer given by message clears that message's item, and its question's.
+        by_message = self.ask(text="Which scope?", reason="scope-change")
+        answering = self.message(question=by_message, text="the smaller one")
+        self.assertIn(f"journal entry {answering} (message.received)", [item["source"] for item in self.needs()])
+        state_tool.append_journal(self.state, kind="question.answered", data={
+            "question": by_message, "answer": "The smaller one.", "by": "ama", "via": "message", "message": answering})
         self.assertEqual([item["source"] for item in self.needs()], [f"journal entry {number} (question.asked)", f"journal entry {automatic} (message.received)",
                                 f"journal entry {withheld} (message.received)"])
 
@@ -214,6 +220,33 @@ class NeedsYouTests(QuestionRecord):
         self.assertEqual([(item["kind"], item["scope"], item["seat"]) for item in items],
                          [("question", "delivery", waits.SEAT_A), ("unansweredMessage", "delivery", waits.SEAT_A)])
         self.assertEqual(items[0]["said"]["who"], "You")
+
+
+class CommandLineTests(QuestionRecord):
+    """Each command as its command line reaches it: the parser hands its handler the arguments these rows read."""
+
+    def test_each_command_line_reaches_its_handler_with_its_arguments(self) -> None:
+        reached = []
+        quiet = {name: (lambda *a, **k: None) for name in ("receive_hosted_credentials", "quarantine_hosted_checkout",
+                                                           "adopt_node", "supervisor_line", "hosted_line")}
+        handlers = {name: (lambda args, name=name: reached.append((name, vars(args))))
+                    for name in ("lead_ask", "lead_answer", "lead_reply")}
+        with mock.patch.multiple(run_delivery, hubs_registered=lambda: False, **quiet, **handlers), \
+                mock.patch.object(run_delivery.signal, "signal", lambda *a: None):
+            run_delivery.main(["lead-ask", "--text", "Ship?", "--recommend", "Ship.", "--reason", "release-approval",
+                               "--option", "ship=Ship it", "--option", "hold=Hold it", "--not-holding", "--subject", "APP-1"])
+            run_delivery.main(["lead-answer", "7", "--text", "Ship it.", "--choice", "ship", "--by", "ama", "--session"])
+            run_delivery.main(["lead-reply", "--to", "8", "--text", "Noted."])
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                run_delivery.main(["lead-answer", "7", "--text", "Ship it.", "--by", "ama"])
+        self.assertEqual([name for name, _ in reached], ["lead_ask", "lead_answer", "lead_reply"])
+        ask, answer, reply = (given for _, given in reached)
+        self.assertEqual({key: ask[key] for key in ("text", "recommend", "reason", "option", "not_holding", "subject")},
+                         {"text": "Ship?", "recommend": "Ship.", "reason": "release-approval",
+                          "option": ["ship=Ship it", "hold=Hold it"], "not_holding": True, "subject": "APP-1"})
+        self.assertEqual({key: answer[key] for key in ("id", "text", "choice", "by", "session")},
+                         {"id": "7", "text": "Ship it.", "choice": "ship", "by": "ama", "session": True})
+        self.assertEqual({key: reply[key] for key in ("to", "text")}, {"to": "8", "text": "Noted."})
 
 
 class PeerMessageWakeTests(partitions.SharedFixture):
@@ -233,6 +266,44 @@ class PeerMessageWakeTests(partitions.SharedFixture):
         code, woke = partitions.wait(self.a.directory, through)
         self.assertEqual((code, [event["kind"] for event in woke["events"]]), (0, ["message.received"]))
 
+    def test_a_peers_question_its_answer_and_a_reply_are_ingested_naming_the_ingesting_seats_own_ids(self) -> None:
+        """Ids are local to each journal: b writes an entry of its own first, so a's ids and b's differ, and the
+        entries a's data names arrive named by b's ids, with nothing held."""
+        self.open()
+        second = self.join(self.b)
+        # b writes an entry of its own while a writes, so the same id names different entries on each.
+        state_tool.append_journal(self.b.directory, kind="decision.recorded", data={"text": "Take lane 2", "why": "Free."})
+        self.b.push()
+        question = state_tool.append_journal(self.a.directory, kind="question.asked", data={
+            "text": "Ship?", "recommendation": "Ship.", "reason": "release-approval", "holding": True})
+        message = state_tool.append_journal(self.a.directory, kind="message.received", data={
+            "sender": "ama", "senderRef": "u-1", "messageRef": "m-1", "replyTo": "p-1", "text": "ship",
+            "truncated": False, "question": question["id"]})
+        state_tool.append_journal(self.a.directory, kind="question.answered", data={
+            "question": question["id"], "answer": "Ship.", "by": "ama", "via": "message", "message": message["id"]})
+        state_tool.append_journal(self.a.directory, kind="message.sent", data={"text": "Shipping.", "inReplyTo": message["id"]})
+        self.a.push()
+        self.b.take()
+        peers = self.b.state()["meta"]["collab"].get("peers") or {}
+        self.assertEqual({seat: (peer or {}).get("heldReason") for seat, peer in peers.items() if (peer or {}).get("heldReason")},
+                         {}, "nothing is held")
+        journal = self.b.journal()
+        local = {entry["kind"]: entry for entry in journal if entry["kind"] in
+                 ("question.asked", "message.received", "question.answered", "message.sent")}
+        self.assertEqual(len(local), 4, [entry["kind"] for entry in journal])
+        self.assertNotEqual(local["question.asked"]["id"], question["id"], "b's ids differ from a's")
+        self.assertEqual(local["message.received"]["data"]["question"], local["question.asked"]["id"])
+        self.assertEqual((local["question.answered"]["data"]["question"], local["question.answered"]["data"]["message"]),
+                         (local["question.asked"]["id"], local["message.received"]["id"]))
+        self.assertEqual(local["message.sent"]["data"]["inReplyTo"], local["message.received"]["id"])
+        # And back: a reads b's own reply to a's question by a's ids.
+        state_tool.append_journal(self.b.directory, kind="message.sent",
+                                  data={"text": "Seen.", "inReplyTo": local["question.asked"]["id"]})
+        self.b.push()
+        self.a.take()
+        [reply] = [entry for entry in self.a.journal() if entry["kind"] == "message.sent" and entry["origin"]["seat"] == second]
+        self.assertEqual(reply["data"]["inReplyTo"], question["id"])
+
 
 # Words that would let an agent post to or read a messaging channel itself: none stands in the shipped text.
 LETS_AN_AGENT_MESSAGE = (
@@ -240,12 +311,15 @@ LETS_AN_AGENT_MESSAGE = (
     "message the operator", "send the operator a message", "dm the operator", "ping the operator",
     "notify the operator on", "use the messaging connector", "use your messaging connector", "with your messaging tools",
     "read the channel", "check the channel", "watch the channel", "reply in the channel", "send a message to discord",
+    "post to the messaging channel", "posts the question to the messaging channel", "reads the replies there",
+    "read the messaging channel", "reply in the messaging channel",
 )
 # A sentence that names an agent, an act of messaging and a channel, unless it says no, never or not.
 AGENT = r"\b(?:the lead|leads?|lanes?|agents?|you)\b"
-ACT = r"\b(?:posts?|sends?|reads?|pings?|notif(?:y|ies)|messages?|replies)\b"
+ACT = r"\b(?:posts?|posting|sends?|sending|reads?|reading|pings?|notif(?:y|ies)|replies)\b"
 CHANNEL = r"\b(?:messaging channel|discord|slack|channel)\b"
-DENIED = re.compile(r"\b(?:no|never|not|nothing|only)\b", re.IGNORECASE)
+# A denial stands before the act it denies: "No agent posts", "never reads", "does not post".
+DENIED = re.compile(r"\b(?:no|never|not|nothing)\b(?:\W+\w+){0,3}?\W+" + ACT, re.IGNORECASE)
 
 
 def shipped_text() -> dict[str, str]:
