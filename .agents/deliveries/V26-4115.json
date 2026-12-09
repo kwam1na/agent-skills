@@ -231,6 +231,20 @@
           "text": "The checks the queue selects are unchanged."
         }
       ]
+    },
+    "V26-4130": {
+      "title": "Keep a stopped run's passed checks when the lead re-queues the candidate at the same head",
+      "lane": "lane-1",
+      "why": "A re-queue at the same head reruns every check, though the stopped run passed most of them minutes earlier; V26-3983's re-queue after one load-sensitive failure reran about 15 minutes of passed checks. The operator asked to include it in the program, and it builds on V26-3950's re-queue",
+      "criteria": [
+        {
+          "id": "v26-4130-1",
+          "text": "A candidate stopped on one failed check and re-queued at the same head, with the base unmoved, reruns only the failed check and journals each passed one as check.reused naming the stopped run; a moved base, a changed definition or fact, or a new hand-off at another head reuses nothing from it; and lead-accept --requeue prints which checks will be reused and which will run"
+        }
+      ],
+      "after": [
+        "V26-3950"
+      ]
     }
   },
   "finish": [
