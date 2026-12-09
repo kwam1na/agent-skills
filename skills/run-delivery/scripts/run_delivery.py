@@ -3399,6 +3399,9 @@ def plan_review_summary(c, rounds: list[dict]) -> None:
     if outcome["outcome"] == "aligned":
         print(f"{plan_review_name(c)} plan review round {n}: every lens aligned; the plan is ready for the operator's "
               "approval")
+        if getattr(c, "plan_store", None):
+            # A plan reviewed in its own store becomes tickets next; a delivery's own plan review runs after they are.
+            print(ticketing_step(c, c.plan))
         return
     count = len(outcome["open"])
     print(f"{plan_review_name(c)} plan review round {n}: changes requested; {count} open finding"
@@ -10227,17 +10230,25 @@ SNAPSHOT_SECTIONS_ENV = "AGENT_SKILLS_SNAPSHOT_SECTIONS"
 HELD_DECISIONS = "held-decisions.jsonl"
 
 
-def ticketing_skill(c) -> tuple[str | None, str]:
-    """The configured tracker's ticketing skill, as `$name`, and the words naming it; None when an argv adapter, no
-    tracker, or a generation without the skill's folder names none."""
+def ticketing_skill(c) -> tuple[str | None, str | None]:
+    """The configured tracker's ticketing skill, as `$name`; or None, with why, when an argv adapter, no tracker, or a
+    generation without the skill's folder names none."""
     adapter = (tracker_conf(c).get("adapter") or {}).get("name")
     skill = TICKETING_SKILLS.get(adapter)
     if skill is None:
-        why = f"the tracker runs its own command ({adapter})" if adapter else "no tracker is configured"
-        return None, f"no ticketing skill is configured: {why}"
+        return None, f"the tracker runs its own command ({adapter})" if adapter else "no tracker is configured"
     if not (c.release / "skills" / skill).is_dir():
-        return None, f"no ticketing skill is configured: the installed generation holds no {skill}"
-    return f"${skill}", f"${skill} writes a new one"
+        return None, f"the installed generation holds no {skill}"
+    return f"${skill}", None
+
+
+def ticketing_step(c, plan: Path) -> str:
+    """The step after a plan settles, printed where its review aligns and where its joint approval completes: the
+    configured tracker's ticketing skill, with the plan, or that none is configured and why. Nothing is refused."""
+    skill, why = ticketing_skill(c)
+    if skill:
+        return f"next: {skill} {Path(plan).as_posix()}"
+    return f"next: no ticketing skill is configured for this repository's tracker ({why})"
 
 
 def plan_story_keys(text: str, own: str | None) -> list[str]:
@@ -10279,7 +10290,8 @@ def section_check(c, args, text: str, taken: tuple[list[dict] | None, str | None
         return None, note
     named = "; ".join(f"{key} ({', '.join(titles)})" for key, titles in missing.items())
     if why is None:
-        _, skill = ticketing_skill(c)
+        found, unnamed = ticketing_skill(c)
+        skill = f"{found} writes a new one" if found else f"no ticketing skill is configured: {unnamed}"
         raise Stop(f"setup.missing_sections: these stories' tickets lack the ticket template's sections: {named}; fix: "
                    f"add each section to its item in the tracker, where an existing item is fixed ({skill}), then run "
                    "lead-setup again; or pass --why TEXT to set up anyway, a decision lead-init journals")
@@ -20659,6 +20671,24 @@ def lead_plan_endorse(args) -> None:
             said = f"not rebuilt: {error}"
         if said:
             print(f"plan view: the planning record of {shared[0]}: {said}")
+    if (step := approved_step(c, plan, shared)) is not None:
+        print(step)
+
+
+def approved_step(c, plan: Path, shared: tuple[str, Path]) -> str | None:
+    """The ticketing step, once this endorsement completes the plan's joint approval, for a plan reviewed in its own
+    store; None while an approval rule still refuses, or when a delivery adopted the review."""
+    with contextlib.suppress(Stop):  # a round prepared and not reduced yet: nothing is approved
+        store = adoptable_plan_review(c, plan)
+    if "store" not in locals() or store is None:
+        return None
+    rounds = [json.loads(path.read_text()) for path in round_files(store)]
+    aligned = rounds[-1]["candidate"] if rounds and rounds[-1]["outcome"] == "aligned" else None
+    tool = _validator()
+    journal = tool.read_journal(shared[1])
+    refusal = plan_sync.approval_refusal(journal, tool.derived_seats(journal), plan_commit(c, plan), aligned,
+                                         lambda commit: plan_sync.shown(c.root, commit, plan.as_posix()))
+    return ticketing_step(c, plan) if refusal is None else None
 
 
 def state_tool_at(c, folder: Path, *args: str) -> dict:

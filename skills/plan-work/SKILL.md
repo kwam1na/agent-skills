@@ -271,3 +271,7 @@ Return the normalized scope, non-goals, finish line, dependencies, scenarios,
 posture, sensors, approval handoffs, and any unavailable optional operations.
 The plan is ready when execution can start without inventing coverage or success
 criteria.
+
+For a plan a delivery will run, the next step is the configured tracker's
+ticketing skill, which turns its stories into tickets; the run-delivery tool names
+that skill when the plan's review aligns.

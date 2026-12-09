@@ -1081,7 +1081,7 @@
       "outputs": [
         {
           "path": "skills/plan-work/SKILL.md",
-          "sha256": "e0788d4fd285126fb1a4a3fac33d62330e81a70c61a5c89f51d5421d7a00d660"
+          "sha256": "2c5321612731d2f6777bdfa24b9646a0a47ed2657690ffbcb805ab5c03934969"
         }
       ],
       "owner": "agent-skills-corpus",
@@ -1131,7 +1131,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "2d559fcede40f597430ca3e500bd216363066b5e58f4434b5ea4ca5ef0d07888"
+          "sha256": "5e2bf08091bb5bc7d91834ad0b1f5dc90f9ce4bc132172dcc21819036c18c63a"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1187,7 +1187,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "7839783872dc3a52dcca5b8f7db4804486ee656f699f2fceb3a41bf84efac173"
+          "sha256": "ed07af31b3756d80813c4e21201685c60bc8a4a764f0a299bf63e74eb811913c"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
