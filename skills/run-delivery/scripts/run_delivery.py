@@ -78,6 +78,7 @@ import pr_review_gates  # noqa: E402
 import gaps  # noqa: E402
 import plan_sync  # noqa: E402
 import tracker_publisher  # noqa: E402
+import messaging  # noqa: E402
 
 TOOL = Path(__file__).resolve().parent.parent
 # The installed generation this tool runs from, through any projection link: the folder three above scripts/.
@@ -1921,6 +1922,44 @@ def inputs_step(c) -> str:
 def tracker_conf(c) -> dict:
     """How the tracker's updates are made: by the tracker publisher, through the host, or by hand (tracker-adapter/1)."""
     return tracker_publisher.settings(c.root, c.flow_raw, c.shelf.json(".agents/orchestration.json") or {})
+
+
+def messaging_conf(c) -> dict:
+    """The configuration's `messaging` block (messaging-adapter/1): {conf, problems}."""
+    return messaging.settings(c.flow_raw if isinstance(c.flow_raw, dict) else {})
+
+
+def runs_messaging(c) -> bool:
+    """Whether this machine runs the messaging loop: on an unshared record, or on the seat holding delivery."""
+    roles = seat_roles(c)
+    return roles is None or bool(roles["delivery"])
+
+
+def messaging_problems(c, *, describe: bool = True) -> tuple[list[str], list[str]]:
+    """Why the `messaging` block can't be used, each naming its field, and its warnings: (problems, warnings). An
+    empty roster is refused with an adapter whose `describe` says it reads replies; a missing token variable is
+    refused where the loop runs and is a warning on any other seat."""
+    found = messaging_conf(c)
+    conf, problems = found["conf"], list(found["problems"])
+    warnings_: list[str] = []
+    if conf is None or problems:
+        return problems, warnings_
+    token = messaging.token_problem(conf)
+    if token:
+        (problems if runs_messaging(c) else warnings_).append(
+            token if runs_messaging(c) else f"{token}; this seat runs no messaging loop")
+    if describe and not token:
+        try:
+            described = messaging.Adapter(conf, c.root).describe()
+        except messaging.AdapterFailure as failure:
+            problems.append(f"messaging.adapter's describe failed: {failure}")
+        else:
+            roster = messaging.roster_problem(conf, described)
+            if roster:
+                problems.append(roster)
+            elif not described.get("fetch"):
+                warnings_.append("the messaging adapter can't read replies: it is outbound-only")
+    return problems, warnings_
 
 
 @contextlib.contextmanager
@@ -9183,6 +9222,8 @@ def setup_problems(c) -> list[str]:
     binding = c.shelf.json(".agents/orchestration.json")
     if binding is not None:
         problems += publishing_problems(c, binding)
+    problems += [f"{problem}; fix: correct `messaging` in the configuration (references/config.md)"
+                 for problem in messaging_problems(c)[0]]
     node = node_problem(c.release)
     if node:
         problems.append(node[1])
@@ -9410,6 +9451,9 @@ def draft_delivery(c, args, integration_target: str | None = None) -> None:
     if tracker_conf(c)["unrunnable"]:
         # Refused before anything is drafted: a binding naming a publisher that runs nothing no longer validates.
         raise Stop(tracker_publisher.refusal(tracker_conf(c)))
+    refused = messaging_problems(c)[0]
+    if refused:
+        raise Stop("; ".join(refused) + "; fix: correct `messaging` in the configuration (references/config.md)")
     key = args.key
     path = c.deliveries / f"{key}.json"
     if path.exists() and not args.force:
@@ -14412,6 +14456,19 @@ def tracker_item(item: dict) -> dict:
             "kind": "trackerLag", "who": "lead", "fields": {"detail": item["text"]}}
 
 
+def messaging_needs(c) -> list[dict]:
+    """A post the messaging loop couldn't make, or refused to, as the tracker ledger's are: only shown, and it stays."""
+    items = []
+    for line in messaging.failed_lines(c.state):
+        what = (f"journal entry {line['journal']}" if isinstance(line.get("journal"), int)
+                else "the home post" if line.get("home") else "an operator item")
+        detail = f"{what}: {line.get('reason') or 'refused'}"
+        items.append({"holding": False, "source": f"{messaging.LEDGER} in the record", "text": f"The messaging loop "
+                      f"didn't post {detail}", "clears": "nothing: it stays listed for the friction note",
+                      "kind": "messagingLedger", "who": "lead", "fields": {"detail": detail}})
+    return items
+
+
 def flapping_blockers(c, flapping: tuple[str, ...]) -> set[int]:
     """The blockers the supervisor journalled for children that flap now: each one's "won't stay up" item stands for it.
     Every other blocker, a suite checkout's or a child's that no longer flaps, shows as any unresolved blocker does."""
@@ -14426,6 +14483,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
     conf = tracker_conf(c)
     items = [tracker_item(item) for item in
              tracker_publisher.needs_you(doc, c.state, c.flow_log, c.delivery, conf, closing=closing)]
+    items += messaging_needs(c)
     head = base_head(c)
     running = full_health_running(c)
     if running is not None:
@@ -14689,7 +14747,8 @@ NEED_WORDS = ("headline", "why", "clears", "who")
 # saw it, for what only that machine can do or read. A blocker is its lane's, else its journal entry's seat's, and a
 # scope asked for is its holder's: `<scope>` is the scope the item names.
 NEED_SCOPES = {
-    "trackerLedger": "delivery", "trackerLag": "delivery", "compounding": "delivery", "regrant": "delivery",
+    "trackerLedger": "delivery", "trackerLag": "delivery", "messagingLedger": "delivery", "compounding": "delivery",
+    "regrant": "delivery",
     "laneOutside": "delivery", "sibling": "delivery", "free": "delivery", "paused": "delivery",
     "healthRunning": "queue", "healthFailed": "queue", "healthFlaky": "queue", "baseHealth": "queue",
     "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
@@ -16687,6 +16746,13 @@ class Supervisor:
             # The sync loop of a shared record: pushes this seat's partition and ingests its peers'.
             return [sys.executable, "-B", str(c.release / "skills/orchestrate-work/scripts/collab.py"), "serve",
                     "--dir", str(c.state), "--remote", c.remote, "--poll", str(collab_settings(c)["pollSeconds"])]
+        if name == "messaging":
+            # The messaging loop, where the configuration names an adapter and this machine runs it.
+            found = messaging_conf(c)
+            if found["conf"] is None or found["problems"] or not runs_messaging(c):
+                return None
+            return [sys.executable, "-B", str(c.release / "skills/run-delivery/scripts/messaging.py"), "serve",
+                    "--repo", str(c.root), "--state", str(c.state), "--delivery", c.delivery]
         scripts = c.release / "skills/orchestrate-work/scripts"
         config = binding_state(c)
         if name == "live":
@@ -16714,7 +16780,8 @@ class Supervisor:
         if planning_phase(self.c):
             return ["collab"]
         shared = seat_roles(self.c) is not None
-        return [*(["collab"] if shared else []), *(["serve"] if self.child_argv("serve") is not None else [])]
+        return [*(["collab"] if shared else []), *(["serve"] if self.child_argv("serve") is not None else []),
+                *(["messaging"] if self.child_argv("messaging") is not None else [])]
 
     def align_children(self) -> None:
         """Start each wanted child that isn't running; one that exited is keep_alive's."""
@@ -18189,6 +18256,7 @@ class Doctor:
             ("tracker-scope", "tracker snapshot scope", ("config", "binding"), self.tracker_scope),
             ("tracker-token", "tracker snapshot token", ("binding",), self.tracker_token),
             ("publishing", "snapshots and publishers", ("config", "binding"), self.publishing),
+            ("messaging", "messaging channel", ("config",), self.messaging),
             ("hosted", "hosted delivery", ("config",), self.hosted),
             ("in-app", "in-app adapters", ("config",), self.in_app),
             ("adapters", "in-app adapter contract", ("in-app",), self.adapters),
@@ -18579,6 +18647,18 @@ class Doctor:
         if not f.get("argv") and not f.get("adapter"):
             return self.not_applicable("no forge configured")
         return "skipped-ok", "(not verified: doctor never writes to a forge; open-pr is the first write)"
+
+    def messaging(self):
+        """The `messaging` block: absent is fine; a malformed one names its field."""
+        c = self.delivery or self.c
+        if messaging_conf(c)["conf"] is None and not messaging_conf(c)["problems"]:
+            return "ok", "no messaging block: questions and answers are recorded and shown in Needs you only"
+        problems, warnings_ = messaging_problems(c)
+        if problems:
+            return "wrong", "; ".join(problems) + "; fix: correct `messaging` in the configuration (references/config.md)"
+        conf = messaging_conf(c)["conf"]
+        shown = conf["adapter"] if isinstance(conf["adapter"], str) else " ".join(conf["adapter"])
+        return "ok", "; ".join([f"{shown}, {len(conf['roster'])} on the roster", *(f"warning: {w}" for w in warnings_)])
 
     def tracker_token(self):
         argv = (((self.binding or {}).get("state") or {}).get("trackerSnapshot") or {}).get("argv") or []
