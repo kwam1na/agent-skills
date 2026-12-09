@@ -316,6 +316,14 @@ class AdoptionTests(PlanningRecordCase):
         self.assertEqual(code, 0, out)
         self.assertNotIn("plan view:", out)
         self.assertNotIn("next:", out)  # the delivery's record now: no ticketing step
+        # On a seat whose store holds no adoption, the record's own phase says the delivery owns the plan.
+        adopted = slug_store(fx, "fixture-plan") / "adopted.json"
+        kept_adoption = adopted.read_bytes()
+        adopted.unlink()
+        code, out = self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md")
+        adopted.write_bytes(kept_adoption)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("next:", out)
         sh("git", "switch", "-q", "-c", "lead/FX-1", cwd=fx.main)
         sh("git", "push", "-q", "-u", "origin", "lead/FX-1", cwd=fx.main)
         plan = fx.main / "docs/plan.md"
