@@ -1167,7 +1167,7 @@
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "ea1ffd6f57299d31bd5cb3f80023a3de22c5dbfbdda7f4937da447f8a28e672b"
+          "sha256": "dd6126fdfd9829ce2de7ccdfed072cfd9764f7925a1df7626ef989d4773860fc"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",

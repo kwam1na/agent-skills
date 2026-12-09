@@ -172,10 +172,17 @@ variables its configuration names. A machine that only holds lanes needs neither
 Nothing secret travels in a seat's chain.
 
 A delivery with a messaging channel runs its loop on one machine only, the seat
-holding `delivery`. Its ledger, which holds the home post, what was posted and
-the read position, travels with a `delivery` handover, so the new holder posts
-nothing twice and records no reply twice. A machine that may hold `delivery`
-needs the channel's token variable too; any other seat runs no loop, and
+holding `delivery`. A `delivery` handover waits until no messaging pass is in
+flight, then carries the channel's ledger, home post and read position included,
+in the giving seat's partition. Each line there names its journal entry by origin,
+seat and sequence, since journal ids differ between seats, and each post's marker
+names that same origin, so the receiving machine posts nothing twice and records no
+reply twice. The receiving seat takes the ledger before its own loop starts, and
+waits while an entry the ledger names has not reached it yet. The old holder's loop
+checks on every pass whether its seat still holds `delivery`, so once the handover
+is journalled it posts nothing more and stops. A "Needs you" item scoped to one
+seat is posted only while that seat holds `delivery`. A machine that may hold
+`delivery` needs the channel's token variable too; any other seat runs no loop, and
 `doctor` only warns there when it is unset. See the adoption guide's
 [messaging channel section](../skills/run-delivery/references/adopting.md#a-messaging-channel-optional).
 

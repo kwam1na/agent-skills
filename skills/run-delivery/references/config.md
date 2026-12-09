@@ -953,6 +953,9 @@ its `messageRef` and outcome, `post`, `amend`, `skip` or `failed`; one per reply
 id it became, or `dropped`; and the fetch cursor. Failures are classed as the tracker publisher
 classes them: a transient one stops the pass, and the next pass retries it; a permanent one is a `failed` line, shown
 in "Needs you". A post whose answer was lost is settled by the adapter's `markers`, so it is never posted twice.
+On a shared record a post's marker names its journal entry by origin, the same on every seat, and a `delivery`
+handover carries the ledger in the giving seat's partition, so the seat taking delivery continues it rather than
+starting again. The giving seat's loop posts nothing more once the handover is journalled, and stops.
 
 `doctor`, `lead-setup` and `lead-init` refuse a malformed block, naming the field, and none of them writes it. They
 refuse an empty roster when the adapter's `describe` says it reads replies, and accept one when it can't. A missing
