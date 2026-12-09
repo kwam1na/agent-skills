@@ -143,6 +143,17 @@
           "text": "A retry preserves the draft and commits no temporary binding artifact in the first integration commit."
         }
       ]
+    },
+    "V26-4129": {
+      "title": "Make two load-sensitive supervisor tests wait for what they assert",
+      "lane": "lane-2",
+      "why": "Two existing supervisor tests fail under machine load and pass alone; one stopped V26-3983 in V26-4115's queue and cost about 35 minutes of checks. The operator asked for them fixed in this program, and lane-2 owns the module",
+      "criteria": [
+        {
+          "id": "v26-4129-1",
+          "text": "Each of the two tests waits, with a bound, for the written fact it asserts and asserts the same facts as before; with that write removed it still fails; both pass in a 4-worker module run while another loads the machine; and the binding's flakes declaration naming V26-4129 is removed in the same change"
+        }
+      ]
     }
   },
   "finish": [
