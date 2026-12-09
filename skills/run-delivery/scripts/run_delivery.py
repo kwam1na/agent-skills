@@ -10561,13 +10561,14 @@ def plan_with_amendment(text: str, number: int, words: str) -> str:
             items.append((int(numbered.group(1)) if numbered else None, index))
         elif line.strip() and line[:1] not in (" ", "\t"):
             paragraphs.append(index)  # a paragraph between items ends the item before it, as plan_decisions reads it
-    if not listed or any(item_number is None for item_number, _ in items):
+    # A list with no numbered item isn't numbered; a bullet beside numbered decisions ends the item before it.
+    if not listed or all(item_number is None for item_number, _ in items):
         raise Stop("plan.decisions_unnumbered: the plan's decisions aren't a numbered list, so --decision N names no "
                    "item; number them, or amend the decision by hand")
     found = [n for n, (item_number, _) in enumerate(items) if item_number == number]
     if not found:
         raise Stop(f"plan.no_decision: the plan has no decision numbered {number}; it numbers "
-                   f"{', '.join(str(item_number) for item_number, _ in items)}")
+                   f"{', '.join(str(item_number) for item_number, _ in items if item_number is not None)}")
     first = items[found[0]][1]
     stop = min([items[found[0] + 1][1] if found[0] + 1 < len(items) else end,
                 *(index for index in paragraphs if index > first)])

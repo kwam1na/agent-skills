@@ -174,7 +174,8 @@ class LeadPlanChangeTests(unittest.TestCase):
                  '   - Logged.\n\n'
                  'Proposed here, each the operator\'s to rule on:\n\n'
                  '4) **Gap.** The list skips three.\n\n'
-                 'These bind every lane.\n')
+                 'These bind every lane.\n\n'
+                 '- A note that numbers nothing.\n')
 
     def decided(self, fx: Fixture, decisions: str | None = DECISIONS) -> None:
         """The fixture plan with its decisions as a numbered list (or replaced), committed and pushed."""
@@ -210,7 +211,8 @@ class LeadPlanChangeTests(unittest.TestCase):
         body, read = self.decisions(fx)
         self.assertIn(f'1. **Copy.** "Couldn\'t be loaded." is the error copy.\n\n   - Amended during delivery (plan '
                       f'change {first["id"]}): The copy also names the retry.\n2. **Retries.**', body)
-        self.assertEqual([decision["head"] for decision in read], ["Copy.", "Retries.", "Gap."])
+        # plan_decisions reads every top-level item; the bullet after the closing paragraph is one, and numbers nothing.
+        self.assertEqual([decision["head"] for decision in read], ["Copy.", "Retries.", "Gap.", "A note that numbers nothing."])
         self.assertIn([f"Amended during delivery (plan change {first['id']}): The copy also names the retry."],
                       [block.get("items") for block in read[0]["body"] if isinstance(block, dict)])
         # Two in a row: to the multi-line decision with its own bullets, after them, then to it again; the next id each.
@@ -226,17 +228,17 @@ class LeadPlanChangeTests(unittest.TestCase):
         self.assertIn(f"   - Logged.\n   - Amended during delivery (plan change {ids[1]}): Retries come later.\n"
                       f"   - Amended during delivery (plan change {ids[2]}): Still none.\n\nProposed here, each the "
                       "operator's to rule on:\n\n4) **Gap.**", body)
-        self.assertEqual(len(read), 3)
+        self.assertEqual(len(read), 4)
         # A list numbered with a gap, a paragraph between its items: 4 is the item numbered 4, and 3 is no item.
         code, out = amend(4, "Three is never used.", "--kind", "changed", "--subjects", "FX-2", "--criterion",
                           "one-fails", "--text", "Thing one says when it fails, plainly")
         self.assertEqual(code, 0, out)
         self.assertTrue(self.decisions(fx)[0].endswith(
             f"4) **Gap.** The list skips three.\n\n   - Amended during delivery (plan change {self.changes(fx)[-1]['id']}): "
-            "Three is never used.\n\nThese bind every lane."))
+            "Three is never used.\n\nThese bind every lane.\n\n- A note that numbers nothing."))
         self.refused(fx, held, ["--kind", "changed", "--subjects", "FX-2", "--criterion", "one-fails", "--text", "x",
                                 "--decision", "3", "--amendment", "A"],
-                     "plan.no_decision: the plan has no decision numbered 3; it numbers 1, 2, 4")
+                     "plan.no_decision: the plan has no decision numbered 3; it numbers 1, 2, 4\n")
         # A change the plan check refuses: both files restored, no commit, and the next change takes the id it would.
         before = held()
         code, out = amend(1, "Never kept.", "--kind", "changed", "--subjects", "FX-2", "--criterion", "one-loads",
