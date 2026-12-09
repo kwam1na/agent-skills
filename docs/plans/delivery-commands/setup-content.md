@@ -356,9 +356,13 @@ Test scenarios:
 - Two stories, each missing a different section: one stop names both, each with its own sections.
 - An integration setup refused for a missing section, in `RunDeliveryPlanFormatTests`' integration fixture: no
   local or remote branch, no lead checkout and no delivery file.
+- `lead-setup --integration --force` for a key whose integration branch exists but whose lead checkout was removed,
+  with a story missing a section: refused, and no lead checkout is added.
+- `lead-setup --integration --force` run again in an existing lead checkout, with a story missing a section:
+  refused, and the delivery file is unchanged.
 - A missing section with `--why`: setup proceeds, the held decision exists, and `lead-init` journals it once.
 - `lead-init` interrupted after journalling one of two held decisions: the next lead command run on the delivery,
-  `lead-brief`, journals the other, neither twice, and removes the held file.
+  `lead-plan`, not `lead-brief`, journals the other, neither twice, and removes the held file.
 - `lead-init --replace` on a record beside a held file: the fresh record journals the held decision once, and the
   archive holds no copy of the file.
 - `lead-setup --force --why` after an earlier `--why`, with a `lead-push --skip-guards --why` entry held between:
@@ -661,8 +665,11 @@ Test scenarios:
   created at the commit.
 - A delivery file with no `integrationTarget` whose base the remote lacks: `lead-push` refuses with no record and
   with one, and the remote gains no branch.
+- A delivery file naming an `integrationTarget` the remote lacks, with the base also absent: `lead-push` refuses
+  naming the target, no branch is created on the remote, and no check runs.
 - A failing guard with no record: refused, nothing published. With `--skip-guards --why`: published, the decision
-  held, then journalled once by `lead-init`.
+  held, then journalled once by `lead-init`. After the push and before `lead-init`, the held file still holds the
+  push's entry: no pre-record command drains it.
 - The base moved during the wait, a dirty checkout, a story branch and a detached head: each refused as today.
 - A push interrupted after the slot is taken and before the push: the slot is free again and the remote unchanged.
 - With a record: the existing `lead-push` tests pass unchanged.
