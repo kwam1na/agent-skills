@@ -13,7 +13,7 @@ import subprocess
 import sys
 import unittest
 
-from tests.test_run_delivery import Fixture, add_story, commit, installed_release, plan_delivery, sh
+from tests.test_run_delivery import Fixture, add_story, commit, installed_release, plan_delivery, setup_delivery, sh
 
 RUN_QUIETLY = True
 
@@ -167,18 +167,20 @@ class LeadPlanChangeTests(unittest.TestCase):
         self.assertEqual([(e["kind"], e["subjects"], e["by"]) for e in drift], [("removed", ["FX-2"], "unrecorded")])
 
 
-    DECISIONS = ('## Decisions\n\n1. **Copy.** "Couldn\'t be loaded." is the error copy.\n'
+    DECISIONS = ('## Decisions recorded here\n\nDecisions 1 and 2 are the program\'s.\n\n1. **Copy.** "Couldn\'t be loaded." is the error copy.\n'
                  '2. **Retries.** None in this delivery.\n'
                  '   It stays so until the next.\n\n'
                  '   - Shown once.\n'
-                 '   - Logged.\n'
-                 '4. **Gap.** The list skips three.\n')
+                 '   - Logged.\n\n'
+                 'Proposed here, each the operator\'s to rule on:\n\n'
+                 '4) **Gap.** The list skips three.\n\n'
+                 'These bind every lane.\n')
 
     def decided(self, fx: Fixture, decisions: str | None = DECISIONS) -> None:
         """The fixture plan with its decisions as a numbered list (or replaced), committed and pushed."""
         plan = fx.main / "docs/plan.md"
         text = plan.read_text()
-        table = text[text.index("## Decisions"):text.index("## Stories")]
+        table = text[text.index("\n## ") + 1:text.index("## Stories")]  # what stands between the title and the stories
         plan.write_text(text.replace(table, (decisions + "\n") if decisions is not None else ""))
         commit(fx.main, "FX-1: the plan's decisions")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
@@ -222,15 +224,16 @@ class LeadPlanChangeTests(unittest.TestCase):
         self.assertEqual(ids, [first["id"], f"c{int(first['id'][1:]) + 1}", f"c{int(first['id'][1:]) + 2}"])
         body, read = self.decisions(fx)
         self.assertIn(f"   - Logged.\n   - Amended during delivery (plan change {ids[1]}): Retries come later.\n"
-                      f"   - Amended during delivery (plan change {ids[2]}): Still none.\n4. **Gap.**", body)
+                      f"   - Amended during delivery (plan change {ids[2]}): Still none.\n\nProposed here, each the "
+                      "operator's to rule on:\n\n4) **Gap.**", body)
         self.assertEqual(len(read), 3)
-        # A list numbered with a gap: 4 is the item numbered 4, and 3 is no item.
+        # A list numbered with a gap, a paragraph between its items: 4 is the item numbered 4, and 3 is no item.
         code, out = amend(4, "Three is never used.", "--kind", "changed", "--subjects", "FX-2", "--criterion",
                           "one-fails", "--text", "Thing one says when it fails, plainly")
         self.assertEqual(code, 0, out)
         self.assertTrue(self.decisions(fx)[0].endswith(
-            f"4. **Gap.** The list skips three.\n\n   - Amended during delivery (plan change {self.changes(fx)[-1]['id']}): "
-            "Three is never used."))
+            f"4) **Gap.** The list skips three.\n\n   - Amended during delivery (plan change {self.changes(fx)[-1]['id']}): "
+            "Three is never used.\n\nThese bind every lane."))
         self.refused(fx, held, ["--kind", "changed", "--subjects", "FX-2", "--criterion", "one-fails", "--text", "x",
                                 "--decision", "3", "--amendment", "A"],
                      "plan.no_decision: the plan has no decision numbered 3; it numbers 1, 2, 4")
@@ -265,12 +268,35 @@ class LeadPlanChangeTests(unittest.TestCase):
         self.refused(fx, held, [*change, "--decision", "1", "--amendment", "A"], "plan.decisions_unnumbered")
         self.decided(fx, "## Decision log\n\n1. Not a decisions section.\n")
         self.refused(fx, held, [*change, "--decision", "1", "--amendment", "A"], "plan.no_decisions")
+        self.decided(fx, "## Context\n\n### Decisions\n\n1. Not a level-2 section.\n")
+        self.refused(fx, held, [*change, "--decision", "1", "--amendment", "A"], "plan.no_decisions")
         # Without --decision, a change is as before: the delivery file alone.
         code, out = fx.flow("lead-plan", "change", *change, "--why", "W", cwd=fx.main)
         self.assertEqual(code, 0, out)
         self.assertEqual(sh("git", "show", "--name-only", "--format=", "HEAD", cwd=fx.main).stdout.split(),
                          [".agents/deliveries/FX-1.json"])
         self.assertIn("committed the delivery file;", out)
+
+    def test_a_refused_amendment_writes_no_late_snapshot(self) -> None:
+        """A delivery started before its criteria has no plan snapshot: a refused amendment takes none."""
+        fx = Fixture(self.generation, self.receipt)
+        self.addCleanup(fx.close)
+        path = setup_delivery(fx)
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        d = json.loads(path.read_text())
+        d["stories"]["FX-2"]["criteria"] = [{"id": "one-loads", "text": "Thing one loads"}]
+        path.write_text(json.dumps(d, indent=2))
+        commit(fx.main, "FX-1: criteria after the start")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+        log = fx.tmp / "flow-log/plan-changes.jsonl"
+        before = log.read_bytes() if log.exists() else None
+        code, out = fx.flow("lead-plan", "change", "--kind", "changed", "--subjects", "FX-2", "--criterion", "one-loads",
+                            "--text", "Thing one loads fast", "--decision", "9", "--amendment", "A", "--why", "W",
+                            cwd=fx.main)
+        self.assertEqual(code, 2, out)
+        self.assertIn("plan.decisions_unnumbered", out)
+        self.assertEqual(log.read_bytes() if log.exists() else None, before)
 
 
 if __name__ == "__main__":

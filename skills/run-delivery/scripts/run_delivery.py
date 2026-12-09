@@ -10550,7 +10550,7 @@ def plan_with_amendment(text: str, number: int, words: str) -> str:
                    "names nothing; add the decision to the plan by hand")
     start = text.index(body)
     lines = body.split("\n")
-    items, listed, end = [], False, len(lines)
+    items, paragraphs, listed, end = [], [], False, len(lines)
     for index, line in enumerate(lines[1:], start=1):
         if line.startswith("#"):
             end = index
@@ -10559,9 +10559,8 @@ def plan_with_amendment(text: str, number: int, words: str) -> str:
         if numbered or re.match(r"^[-*+]\s+", line):
             listed = True
             items.append((int(numbered.group(1)) if numbered else None, index))
-        elif line.strip() and line[:1] not in (" ", "\t") and items:
-            end = index  # a paragraph after the list ends it
-            break
+        elif line.strip() and line[:1] not in (" ", "\t"):
+            paragraphs.append(index)  # a paragraph between items ends the item before it, as plan_decisions reads it
     if not listed or any(item_number is None for item_number, _ in items):
         raise Stop("plan.decisions_unnumbered: the plan's decisions aren't a numbered list, so --decision N names no "
                    "item; number them, or amend the decision by hand")
@@ -10570,7 +10569,8 @@ def plan_with_amendment(text: str, number: int, words: str) -> str:
         raise Stop(f"plan.no_decision: the plan has no decision numbered {number}; it numbers "
                    f"{', '.join(str(item_number) for item_number, _ in items)}")
     first = items[found[0]][1]
-    stop = items[found[0] + 1][1] if found[0] + 1 < len(items) else end
+    stop = min([items[found[0] + 1][1] if found[0] + 1 < len(items) else end,
+                *(index for index in paragraphs if index > first)])
     last = max(index for index in range(first, stop) if lines[index].strip())
     bullet = re.match(r"^(\s+)[-*+]\s+", lines[last]) if last > first else None
     # Beside the item's own last bullet, or as a list of its own under the item's text.
