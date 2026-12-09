@@ -168,6 +168,7 @@ class LeadPlanChangeTests(unittest.TestCase):
 
 
     DECISIONS = ('## Decisions recorded here\n\nDecisions 1 and 2 are the program\'s.\n\n1. **Copy.** "Couldn\'t be loaded." is the error copy.\n'
+                 '- A note beside it.\n'
                  '2. **Retries.** None in this delivery.\n'
                  '   It stays so until the next.\n\n'
                  '   - Shown once.\n'
@@ -210,9 +211,10 @@ class LeadPlanChangeTests(unittest.TestCase):
         self.assertIn("committed the delivery file and the plan", out)
         body, read = self.decisions(fx)
         self.assertIn(f'1. **Copy.** "Couldn\'t be loaded." is the error copy.\n\n   - Amended during delivery (plan '
-                      f'change {first["id"]}): The copy also names the retry.\n2. **Retries.**', body)
+                      f'change {first["id"]}): The copy also names the retry.\n- A note beside it.\n2. **Retries.**', body)
         # plan_decisions reads every top-level item; the bullet after the closing paragraph is one, and numbers nothing.
-        self.assertEqual([decision["head"] for decision in read], ["Copy.", "Retries.", "Gap.", "A note that numbers nothing."])
+        self.assertEqual([decision["head"] for decision in read],
+                         ["Copy.", "A note beside it.", "Retries.", "Gap.", "A note that numbers nothing."])
         self.assertIn([f"Amended during delivery (plan change {first['id']}): The copy also names the retry."],
                       [block.get("items") for block in read[0]["body"] if isinstance(block, dict)])
         # Two in a row: to the multi-line decision with its own bullets, after them, then to it again; the next id each.
@@ -228,7 +230,7 @@ class LeadPlanChangeTests(unittest.TestCase):
         self.assertIn(f"   - Logged.\n   - Amended during delivery (plan change {ids[1]}): Retries come later.\n"
                       f"   - Amended during delivery (plan change {ids[2]}): Still none.\n\nProposed here, each the "
                       "operator's to rule on:\n\n4) **Gap.**", body)
-        self.assertEqual(len(read), 4)
+        self.assertEqual(len(read), 5)
         # A list numbered with a gap, a paragraph between its items: 4 is the item numbered 4, and 3 is no item.
         code, out = amend(4, "Three is never used.", "--kind", "changed", "--subjects", "FX-2", "--criterion",
                           "one-fails", "--text", "Thing one says when it fails, plainly")
