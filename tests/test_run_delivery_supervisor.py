@@ -4377,7 +4377,8 @@ class SupervisorTrackerTests(unittest.TestCase):
 
     # A stopping supervisor's final steps, observed in a real `lead-run --once`: a child interpreter imports the tool,
     # wraps the three steps to record each call once the stop's write begins, makes the one named step fail (or, for
-    # "race", a flow-log file vanish during the first copy), and runs the command's entry point.
+    # "render-returns", report a failed renderer as render_views does, and for "race", a flow-log file vanish during
+    # the first copy), and runs the command's entry point.
     STOPPING = (
         "import os, shutil, sys\n"
         "tool, calls, fail, *argv = sys.argv[1:]\n"
@@ -4393,13 +4394,15 @@ class SupervisorTrackerTests(unittest.TestCase):
         "        stopping.append(True)\n"
         "        called('write')\n"
         "        if fail == 'write':\n"
-        "            raise OSError('the injected write failure')\n"
+        "            raise ValueError('the injected write failure')\n"
         "    return write(c, items, *args, **kwargs)\n"
         "def render_views(c, only=None):\n"
         "    if stopping:\n"
         "        called('render')\n"
         "        if fail == 'render':\n"
         "            raise OSError('the injected render failure')\n"
+        "        if fail == 'render-returns':\n"
+        "            return 'render failed (1): the injected renderer exit'\n"
         "    return render(c, only=only)\n"
         "def copy_latest(c, *args, **kwargs):\n"
         "    if stopping:\n"
@@ -4444,10 +4447,17 @@ class SupervisorTrackerTests(unittest.TestCase):
         self.assertEqual(steps, ["write", "render", "copy"], out)
         self.assertFalse(latest["running"], latest)
         self.assertIn("supervisor: the final render failed: OSError: the injected render failure", out)
-        # The write fails: the render and the copy still run, and the log names the write.
+        # A renderer exits non-zero, which render_views reports rather than raises: logged as the render's failure,
+        # and the copy still runs.
+        steps, out, latest = self.stopping_once(fx, "render-returns")
+        self.assertEqual(steps, ["write", "render", "copy"], out)
+        self.assertFalse(latest["running"], latest)
+        self.assertIn("supervisor: the final render failed: render failed (1): the injected renderer exit", out)
+        # The write fails with an error that isn't an OSError: the render and the copy still run, and the log names
+        # the write.
         steps, out, latest = self.stopping_once(fx, "write")
         self.assertEqual(steps, ["write", "render", "copy"], out)
-        self.assertIn("supervisor: the final write of Needs you failed: OSError: the injected write failure", out)
+        self.assertIn("supervisor: the final write of Needs you failed: ValueError: the injected write failure", out)
         # A detached run's log vanishes during the first copy: the copy tries again, and `latest` holds the stopped
         # record and not the vanished file.
         (fx.tmp / "flow-log/detached-run.log").write_text("a fullHealth rerun writing its log\n")
