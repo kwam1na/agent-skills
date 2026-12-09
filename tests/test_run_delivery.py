@@ -744,11 +744,12 @@ def lens_result(**over):
 PATTERN = r"^### (?P<label>S\d+) \((?P<key>FX-\d+)\)\. (?P<title>[^(\n]+?)(?: \(AC\d+\))?(?:\. Regex (?P<pinned>.*))?$"
 
 
-def setup_delivery(fx: Fixture) -> Path:
+def setup_delivery(fx: Fixture, *extra: str, env: dict[str, str] | None = None) -> Path:
     """The lead's setup: draft the delivery file, complete it from the plan, commit and push it."""
     m = fx.main
     code, out = fx.flow("lead-setup", "FX-1", "--plan", "docs/plan.md", "--base", "feature/FX-1", "--pattern", PATTERN,
-                        "--ship-from", "origin/main", "--context-section", "Decisions", "--no-authority", cwd=m)
+                        "--ship-from", "origin/main", "--context-section", "Decisions", "--no-authority", *extra,
+                        cwd=m, env=env)
     expect(code == 0 and "2 stories" in out, out)
     path = m / ".agents/deliveries/FX-1.json"
     d = json.loads(path.read_text())
@@ -5499,6 +5500,11 @@ THIS_PLAN_OWNS = {
 }
 
 
+# The level-2 headings every story's ticket holds, as the ticket templates name them besides Labels.
+TICKET_SECTIONS_FOR_TESTS = ("Summary", "Scope", "Acceptance Criteria", "Test Scenarios", "Execution Posture",
+                             "Expected Sensors", "Compounding Opportunity", "Dependencies")
+
+
 def plan_format_example() -> str:
     """The plan-format example plan-work's SKILL.md documents."""
     text = (ROOT / "skills/plan-work/SKILL.md").read_text(encoding="utf-8")
@@ -5686,6 +5692,137 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
                 self.assertIn(f"note: {words}: drafted no story's criteria", out)
                 drafted = json.loads((fx.main / ".agents/deliveries/EX-1.json").read_text())
                 self.assertTrue(all("criteria" not in story for story in drafted["stories"].values()), drafted)
+
+    def sections_snapshot(self, fx: Fixture, sections: dict[str, list[str] | None], name: str = "tracker.json") -> Path:
+        """A tracker snapshot whose items carry the given sections, each story's own; None gives an item none."""
+        path = fx.tmp / name
+        path.write_text(json.dumps({"takenAt": "2026-11-09T00:00:00Z", "source": "tracker", "items": [
+            {"subject": key, "state": "backlog", **({"sections": titles} if titles is not None else {})}
+            for key, titles in sections.items()]}))
+        return path
+
+    def test_the_tools_ticket_sections_are_both_templates_level_2_headings_without_labels(self) -> None:
+        tree = ast.parse((ROOT / TOOL_RELATIVE).read_text(encoding="utf-8"))
+        [listed] = [ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
+                    and [getattr(t, "id", None) for t in node.targets] == ["TICKET_SECTIONS"]]
+        for tracker in ("linear", "jira"):
+            with self.subTest(tracker):
+                template = (ROOT / f"skills/create-{tracker}-ticket/references/atomic-ticket-template.md").read_text()
+                headings = [h.strip() for h in re.findall(r"^## (.+)$", template, re.M) if h.strip() != "Labels"]
+                self.assertEqual(tuple(headings), listed)
+
+    def test_a_ticket_without_a_template_section_stops_setup_unless_the_lead_says_why(self) -> None:
+        fx = self.fixture()
+        full = list(TICKET_SECTIONS_FOR_TESTS)
+        held = fx.main / "lanes/EX-1/.orchestration/flow-log/held-decisions.jsonl"
+        delivery = fx.main / ".agents/deliveries/EX-1.json"
+        # Every section, in another order and with titles the template doesn't name: exactly as before, with nothing
+        # new in the output.
+        plain = self.sections_snapshot(fx, {"EX-2": None, "EX-3": None, "EX-4": None}, "plain.json")
+        code, _, _ = self.setup(fx, plan_format_example(), "--tracker-snapshot", str(plain))
+        self.assertEqual(code, 0)
+        rerun = lambda *extra: fx.flow("lead-setup", "EX-1", "--plan", "docs/format-plan.md", "--base", "feature/FX-1",
+                                       "--no-authority", "--force", *extra, cwd=fx.main)
+        code, before = rerun("--tracker-snapshot", str(plain))
+        drafted_before = delivery.read_bytes()
+        unchecked = ("  note: the ticket sections of EX-2, EX-3, EX-4 weren't checked: the tracker snapshot gives them "
+                     "no sections\n")
+        self.assertIn(unchecked, before)
+        every = self.sections_snapshot(fx, {"EX-2": full, "EX-3": [*reversed(full), "Labels", "Evidence"],
+                                            "EX-4": ["Labels", *full]}, "every.json")
+        code, out = rerun("--tracker-snapshot", str(every))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out, before.replace(unchecked, "").replace(str(plain), str(every)))
+        self.assertEqual(delivery.read_bytes(), drafted_before)
+        self.assertFalse(held.exists())
+
+        # Two stories, each missing its own: one stop names both, and nothing is written. A level-3 heading never
+        # reaches sections, and a near-miss title is another title, so EX-4 misses Scope.
+        missing = self.sections_snapshot(fx, {
+            "EX-2": [title for title in full if title != "Compounding Opportunity"],
+            "EX-3": [title for title in full if title not in ("Test Scenarios", "Dependencies")],
+            "EX-4": ["Scope notes" if title == "Scope" else title for title in full]}, "missing.json")
+        code, out = rerun("--tracker-snapshot", str(missing))
+        self.assertEqual(code, 2, out)
+        self.assertIn("setup.missing_sections: these stories' tickets lack the ticket template's sections: EX-2 "
+                      "(Compounding Opportunity); EX-3 (Test Scenarios, Dependencies); EX-4 (Scope)", out)
+        self.assertIn("add each section to its item in the tracker, where an existing item is fixed", out)
+        self.assertIn("no ticketing skill is configured: no tracker is configured", out)
+        self.assertEqual(delivery.read_bytes(), drafted_before)
+        self.assertFalse(held.exists())
+
+        # --why steps past, holding the decision for lead-init; a redraft replaces setup's own entry and keeps another
+        # command's, and a redraft with nothing missing drops setup's.
+        code, out = rerun("--tracker-snapshot", str(missing), "--why", "the tickets are fixed after setup")
+        self.assertEqual(code, 0, out)
+        [entry] = [json.loads(line) for line in held.read_text().splitlines()]
+        self.assertEqual((entry["text"], entry["why"]), (
+            "set up with stories whose tickets lack the ticket template's sections: EX-2 (Compounding Opportunity); "
+            "EX-3 (Test Scenarios, Dependencies); EX-4 (Scope)", "the tickets are fixed after setup"))
+        pushed = {"text": "published abc without running the guards lint", "why": "red for another delivery",
+                  "from": "lead-push", "at": "2026-12-09T00:00:00Z"}
+        with held.open("a") as log:
+            log.write(json.dumps(pushed) + "\n")
+        code, out = rerun("--tracker-snapshot", str(missing), "--why", "fixed tomorrow")
+        self.assertEqual(code, 0, out)
+        entries = [json.loads(line) for line in held.read_text().splitlines()]
+        self.assertEqual([(e.get("from"), e["why"]) for e in entries],
+                         [("lead-push", "red for another delivery"), ("lead-setup", "fixed tomorrow")])
+        code, out = rerun("--tracker-snapshot", str(every))
+        self.assertEqual(code, 0, out)
+        self.assertEqual([json.loads(line) for line in held.read_text().splitlines()], [pushed])
+
+        # --why with nothing missing, or nothing checked, is a usage error that writes nothing.
+        kept = (delivery.read_bytes(), held.read_bytes())
+        for snapshot, words in ((every, "every checked story's ticket has them all"),
+                                (plain, "nothing was checked: the ticket sections of EX-2, EX-3, EX-4 weren't checked"),
+                                (fx.tmp / "absent.json", None)):
+            with self.subTest(snapshot=snapshot.name):
+                argv = ("--tracker-snapshot", str(snapshot)) if snapshot.exists() else ()
+                code, out = rerun(*argv, "--why", "no reason")
+                self.assertEqual(code, 2, out)
+                self.assertIn(words or "nothing was checked: the stories' ticket sections weren't checked: there is no "
+                              "tracker snapshot", out)
+                self.assertEqual((delivery.read_bytes(), held.read_bytes()), kept)
+        # A failed snapshot command checks nothing either: a note, no stop, and --why refused without a delivery file.
+        binding = fx.main / ".agents/orchestration.json"
+        document = json.loads(binding.read_text()) if binding.exists() else {}
+        document.setdefault("state", {})["trackerSnapshot"] = {"argv": ["sh", "-c", "exit 3"]}
+        binding.write_text(json.dumps(document, indent=2))
+        commit(fx.main, "EX-1: a failing tracker snapshot")
+        code, out = fx.flow("lead-setup", "EX-5", "--plan", "docs/format-plan.md", "--base", "feature/FX-1",
+                            "--no-authority", "--why", "no reason", cwd=fx.main)
+        self.assertEqual(code, 2, out)
+        self.assertIn("nothing was checked", out)
+        self.assertFalse((fx.main / ".agents/deliveries/EX-5.json").exists())
+        self.assertFalse((fx.main / "lanes/EX-5/.orchestration/flow-log").exists())
+        code, out = fx.flow("lead-setup", "EX-5", "--plan", "docs/format-plan.md", "--base", "feature/FX-1",
+                            "--no-authority", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn("note: the stories' ticket sections weren't checked: there is no tracker snapshot", out)
+
+    def test_the_stop_names_the_resolved_trackers_ticketing_skill_when_the_generation_holds_it(self) -> None:
+        fx = self.fixture()
+        generation = fx.tmp / "generation"
+        shutil.copytree(fx.release, generation, symlinks=True)
+        conf_path = fx.main / ".agents/run-delivery.json"
+        conf = json.loads(conf_path.read_text())
+        conf["tracker"] = {**conf["tracker"], "adapter": "jira", "site": "https://tracker.test", "tokenEnv": "FX_TOKEN"}
+        conf["release"] = str(generation)
+        conf_path.write_text(json.dumps(conf, indent=2))
+        full = list(TICKET_SECTIONS_FOR_TESTS)
+        snapshot = self.sections_snapshot(fx, {"EX-2": full[1:], "EX-3": full, "EX-4": full})
+        (generation / "skills/create-jira-ticket").mkdir(exist_ok=True)
+        code, out, _ = self.setup(fx, plan_format_example(), "--tracker-snapshot", str(snapshot))
+        self.assertEqual(code, 2, out)
+        self.assertIn("EX-2 (Summary)", out)
+        self.assertIn("where an existing item is fixed ($create-jira-ticket writes a new one)", out)
+        shutil.rmtree(generation / "skills/create-jira-ticket")
+        code, out = fx.flow("lead-setup", "EX-1", "--plan", "docs/format-plan.md", "--base", "feature/FX-1",
+                            "--no-authority", "--tracker-snapshot", str(snapshot), cwd=fx.main)
+        self.assertEqual(code, 2, out)
+        self.assertIn("no ticketing skill is configured: the installed generation holds no create-jira-ticket", out)
+        self.assertNotIn("$create-", out)
 
     def test_lead_hints_passes_each_storys_after_keys_and_plan_files_as_work_hints(self) -> None:
         fx = self.fixture()
@@ -6050,6 +6187,71 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
             refused("FX-6", "integrate/six", detached, "uncommitted changes", "src/app.txt")
             sh("git", "checkout", "-q", "--", "src/app.txt", cwd=detached)
         sh("git", "worktree", "remove", "--force", detached, cwd=m)
+
+    def test_an_integration_setup_stopped_for_a_missing_section_cuts_nothing(self) -> None:
+        """The content check reads the plan and the tracker snapshot before setup cuts a branch or adds a checkout,
+        and a resume into an existing lead checkout checks its draft as a plain setup does."""
+        fx = self.fixture()
+        m = fx.main
+        binding = doctor_binding()
+        binding["bases"] = ["integrate/*"]
+        del binding["state"]["trackerSnapshot"]
+        (m / ".agents/orchestration.json").write_text(json.dumps(binding, indent=2))
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        del conf["gates"]  # the binding's fallback checks are the gates
+        (m / ".agents/run-delivery.json").write_text(json.dumps(conf, indent=2))
+        (m / ".gitignore").write_text(".orchestration/\nout/\nlanes/\n")
+        commit(m, "The standing binding serves integration bases")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        full = list(TICKET_SECTIONS_FOR_TESTS)
+
+        def snapshot(name: str, fx3: list[str]) -> Path:
+            path = fx.tmp / name
+            path.write_text(json.dumps({"takenAt": "2026-11-09T00:00:00Z", "source": "tracker", "items": [
+                {"subject": "FX-2", "state": "backlog", "sections": full},
+                {"subject": "FX-3", "state": "backlog", "sections": fx3}]}))
+            return path
+
+        every = snapshot("every.json", full)
+        missing = snapshot("missing.json", [t for t in full if t != "Compounding Opportunity"])
+
+        def setup(key: str, branch: str, taken: Path, *extra: str, cwd: Path = m) -> tuple[int, str]:
+            return fx.flow("lead-setup", key, "--plan", "docs/plan.md", "--integration", branch, "--pattern", PATTERN,
+                           "--no-authority", "--tracker-snapshot", str(taken), *extra, cwd=cwd)
+
+        def cut_nothing(key: str, branch: str, lead_added: bool = False) -> None:
+            self.assertEqual((m / "lanes" / key).exists(), lead_added)
+            self.assertEqual(sh("git", "worktree", "list", "--porcelain", cwd=m).stdout.count("worktree "),
+                             2 if lead_added else 1)
+            self.assertFalse((m / f".agents/deliveries/{key}.json").exists())
+
+        with self.subTest("a new cut"):
+            code, out = setup("FX-7", "integrate/seven", missing)
+            self.assertEqual(code, 2, out)
+            self.assertIn("setup.missing_sections", out)
+            self.assertIn("FX-3 (Compounding Opportunity)", out)
+            cut_nothing("FX-7", "integrate/seven")
+            self.assertEqual(sh("git", "branch", "--list", "integrate/seven", cwd=m).stdout.strip(), "")
+            self.assertEqual(sh("git", "ls-remote", "origin", "refs/heads/integrate/seven", cwd=m).stdout, "")
+
+        code, out = setup("FX-8", "integrate/eight", every)
+        self.assertEqual(code, 0, out)
+        lead = m / "lanes/FX-8"
+        drafted = lead / ".agents/deliveries/FX-8.json"
+        commit(lead, "FX-8: draft the delivery")
+        kept = drafted.read_bytes()
+        with self.subTest("--force again in the existing lead checkout"):
+            code, out = setup("FX-8", "integrate/eight", missing, "--force", cwd=lead)
+            self.assertEqual(code, 2, out)
+            self.assertIn("FX-3 (Compounding Opportunity)", out)
+            self.assertEqual(drafted.read_bytes(), kept)
+            self.assertEqual(sh("git", "status", "--porcelain", "--untracked-files=all", cwd=lead).stdout, "")
+        with self.subTest("--force with the branch kept and the lead checkout removed"):
+            sh("git", "worktree", "remove", "--force", lead, cwd=m)
+            code, out = setup("FX-8", "integrate/eight", missing, "--force")
+            self.assertEqual(code, 2, out)
+            self.assertIn("FX-3 (Compounding Opportunity)", out)
+            cut_nothing("FX-8", "integrate/eight")
 
     def test_integration_setup_merges_named_work_into_the_base(self) -> None:
         """lead-setup --integration --merge REF merges each named branch or open change request into the start, in
@@ -9953,6 +10155,52 @@ class RunDeliverySetupTests(unittest.TestCase):
         code, out = fx.flow("lead-init", "--replace", cwd=fx.main)
         self.assertEqual(code, 0, out)
         self.assertEqual(self.record(fx)["journal"][0]["id"], 1)
+
+    def test_a_decision_held_at_setup_is_journalled_once_by_lead_init_or_the_next_lead_command(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        full = list(TICKET_SECTIONS_FOR_TESTS)
+        snapshot = fx.tmp / "tracker.json"
+        snapshot.write_text(json.dumps({"takenAt": "2026-11-09T00:00:00Z", "source": "tracker", "items": [
+            {"subject": "FX-2", "state": "backlog", "sections": [t for t in full if t != "Compounding Opportunity"]},
+            {"subject": "FX-3", "state": "backlog", "sections": full}]}))
+        # Setup holds the decision where the record will be, before the record exists.
+        setup_delivery(fx, "--tracker-snapshot", str(snapshot), "--why", "fixed in the tracker after setup",
+                       env={**fx.env, "DELIVERY_STATE": str(fx.tmp / "record")})
+        held = fx.tmp / "flow-log/held-decisions.jsonl"
+        self.assertTrue(held.exists())
+        decisions = lambda: [(e["data"]["text"], e["data"]["why"]) for e in self.record(fx)["journal"]
+                             if e["kind"] == "decision.recorded"]
+        stepped = ("set up with stories whose tickets lack the ticket template's sections: FX-2 (Compounding "
+                   "Opportunity)", "fixed in the tracker after setup")
+        code, out = fx.flow("lead-init", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"journalled the decision held at setup: {stepped[0]}", out)
+        self.assertEqual(decisions(), [stepped])
+        kinds = [e["kind"] for e in self.record(fx)["journal"]]
+        self.assertEqual(kinds[kinds.index("record.started") + 1], "decision.recorded")
+        self.assertFalse(held.exists())
+
+        # A lead-init interrupted after journalling one of two: the next lead command journals the other, neither
+        # twice, and removes the file.
+        later = ("published abc without running the guards lint", "red for another delivery")
+        held.write_text("".join(json.dumps({"text": text, "why": why, "at": "2026-12-09T00:00:00Z"}) + "\n"
+                                for text, why in (stepped, later)))
+        code, out = fx.flow("lead-hints", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(decisions(), [stepped, later])
+        self.assertFalse(held.exists())
+
+        # lead-init --replace carries the held file into the fresh flow log, so the new record journals it once.
+        held.write_text(json.dumps({"text": stepped[0], "why": stepped[1], "from": "lead-setup",
+                                    "at": "2026-12-09T00:00:00Z"}) + "\n")
+        code, out = fx.flow("lead-init", "--replace", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(decisions(), [stepped])
+        self.assertFalse(held.exists())
+        archived = list((fx.tmp / "archive").rglob("held-decisions.jsonl"))
+        self.assertEqual(archived, [])
+        self.assertTrue(list((fx.tmp / "archive").rglob("flow-log")), "the flow log was archived")
 
     def test_a_snapshot_or_a_supervisor_lock_in_the_flow_log_counts_and_a_pre_init_change_does_not(self) -> None:
         fx = self.fixture()
