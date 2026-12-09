@@ -2910,7 +2910,8 @@ def review_reduce(args) -> None:
     if meta["lenses"] != expected:
         raise Stop(f"round {n} was prepared for {meta['lenses']}, not the story's lenses {expected}")
     lenses = expected
-    outcome = reduce_outcome(c, key, n, folder, meta, meta_path, lenses)
+    outcome = reduce_outcome(c, key, n, folder, meta, meta_path, lenses,
+                             f"{flow_command()} review-save {key} --round {n}")
     journal_returns(key, folder, load_state())  # any result the supervisor's pass hasn't journaled yet
     done_path.write_text(json.dumps(outcome, indent=1) + "\n")
     # Another round reuses each lens's checkout; an aligned or bounded review is done with it.
@@ -2921,10 +2922,11 @@ def review_reduce(args) -> None:
     summarize(key, outcome)
 
 
-def reduce_outcome(c, key: str, n: int, folder: Path, meta: dict, meta_path: Path, lenses: list[str]) -> dict:
+def reduce_outcome(c, key: str, n: int, folder: Path, meta: dict, meta_path: Path, lenses: list[str],
+                   save: str) -> dict:
     """Round n's outcome from its lens results, each checked against its brief, then by the release's validator: a
     story's round and an integration round alike. A result that fails is kept as an attempt and only its lens is named
-    to re-run; a missing one is named and not counted."""
+    to re-run; a missing one is named, with the `save` command that saves a returned message, and not counted."""
     prior = [json.loads(p.read_text()) for p in round_files(folder)]
     if [r["round"] for r in prior] != list(range(1, n)):
         raise Stop(f"rounds before {n} are missing or out of order: {[r['round'] for r in prior]}")
@@ -2934,7 +2936,7 @@ def reduce_outcome(c, key: str, n: int, folder: Path, meta: dict, meta_path: Pat
         short = c.lenses[lens][0]
         path = result_path(folder, n, short)
         if not path.exists():
-            problems.append(f"{lens}: missing {path}; save its subagent's final JSON there")
+            problems.append(f"{lens}: missing {path}; save its reviewer's final message with {save} --lens {lens}")
             continue
         digests[lens] = hashlib.sha256(path.read_bytes()).hexdigest()
         try:
@@ -3489,7 +3491,8 @@ def plan_review_reduce(args) -> None:
         short = c.lenses[lens][0]
         path = result_path(folder, n, short)
         if not path.exists():
-            problems.append(f"{lens}: missing {path}; save its reviewer's final JSON there")
+            problems.append(f"{lens}: missing {path}; save its reviewer's final message with "
+                            f"{plan_review_command(c, 'save')} --lens {lens}")
             continue
         raw = path.read_bytes()
         digests[lens] = hashlib.sha256(raw).hexdigest()
@@ -3509,7 +3512,8 @@ def plan_review_reduce(args) -> None:
                         "state": "obtained", "independence": {"status": "unverified"}, "result": result})
     if problems:
         raise Stop("results that don't match their briefs:\n  " + "\n  ".join(problems)
-                   + "\n(re-run only those lenses with the same brief, saving over their results)")
+                   + f"\n(move each refused result aside, re-run only those lenses with the same brief, and save each "
+                   f"new message with {plan_review_command(c, 'save')} --lens <lens>)")
     failed = []
     for lens in meta["lenses"]:
         checkout = folder / "checkouts" / lens
@@ -18726,7 +18730,7 @@ def integration_review_reduce(args, c, integration: dict) -> None:
     lenses = integration_lenses(c, folder)
     if meta["lenses"] != lenses:
         raise Stop(f"round {n} was prepared for {meta['lenses']}, not the integration review's lenses {lenses}")
-    outcome = reduce_outcome(c, c.delivery, n, folder, meta, meta_path, lenses)
+    outcome = reduce_outcome(c, c.delivery, n, folder, meta, meta_path, lenses, integration_command("save", n))
     done_path.write_text(json.dumps(outcome, indent=1) + "\n")
     # Another round reuses each lens's checkout; an aligned or bounded review is done with it.
     if outcome["outcome"] != "unresolved":

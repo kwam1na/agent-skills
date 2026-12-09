@@ -443,17 +443,32 @@ class PlanReviewCommandTests(PlanReviewCase):
         self.assertEqual(code, 2, out)
         self.assertIn("lens.elsewhere isn't one of round 1's lenses", out)
         self.assertFalse((store(fx) / f"result-r1-{SHORT[OC]}.json").exists())
-        code, out = save(OC, f"```json\n{message(OC)}\n```")
+        finding = {"id": f"{SHORT[OC]}-r1-1", "severity": "P1", "summary": "The plan leaves a case out."}
+        code, out = save(OC, f"```json\n{message(OC, outcome='changes-requested', findings=[finding])}\n```")
         self.assertEqual(code, 0, out)
+        code, out = self.flow(fx, "reduce")
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"{AT}: missing {store(fx) / f'result-r1-{SHORT[AT]}.json'}; save its reviewer's final message "
+                      f"with {FLOW} plan-review save --lens {AT}", out)
         written = fx.tmp / "message.json"
         written.write_text(message(AT))
         code, out = save(AT, "", "--from", str(written))
         self.assertEqual(code, 0, out)
-        for lens in (OC, AT):
-            self.assertEqual((store(fx) / f"result-r1-{SHORT[lens]}.json").read_text(), message(lens))
+        self.assertEqual((store(fx) / f"result-r1-{SHORT[OC]}.json").read_text(),
+                         message(OC, outcome="changes-requested", findings=[finding]))
+        self.assertEqual((store(fx) / f"result-r1-{SHORT[AT]}.json").read_text(), message(AT))
         code, out = self.flow(fx, "reduce")
         self.assertEqual(code, 0, out)
-        self.assertIn("plan review round 1: every lens aligned", out)
+        self.assertIn("plan review round 1: changes requested; 1 open finding", out)
+        # Round 2 carries the open finding: a message that leaves it out is refused, naming it.
+        revise(fx, "The left-out case is covered.")
+        code, out = self.flow(fx, "prepare")
+        self.assertEqual(code, 0, out)
+        meta.update(json.loads((store(fx) / "round-2.meta.json").read_text()))
+        code, out = save(OC, message(OC, round=2, resolvedFindings=[]))
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"resolvedFindings leaves out carried finding(s) ['{SHORT[OC]}-r1-1']", out)
+        self.assertFalse((store(fx) / f"result-r2-{SHORT[OC]}.json").exists())
 
     def test_a_different_lens_set_after_round_one_is_refused(self) -> None:
         fx = self.fixture()

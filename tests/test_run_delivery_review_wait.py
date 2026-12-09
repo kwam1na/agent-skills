@@ -166,6 +166,13 @@ class ReviewWaitTests(unittest.TestCase):
         self.assertEqual(self.results[0].read_bytes(), bare.encode())
         code, out = self.wait("--seconds", "0")
         self.assertEqual(code, 0, out)
+        saved = self.results[1].read_bytes()
+        self.results[1].unlink()
+        code, out = self.fx.flow("review-reduce", "FX-2", "--round", "1", cwd=self.wt)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"{self.lenses[1][0]}: missing {self.results[1]}; save its reviewer's final message with {FLOW} "
+                      f"review-save FX-2 --round 1 --lens {self.lenses[1][0]}", out)
+        self.results[1].write_bytes(saved)
         reduced = self.review / "round-1.json"
         self.addCleanup(reduced.unlink, missing_ok=True)
         code, out = self.fx.flow("review-reduce", "FX-2", "--round", "1", cwd=self.wt)
@@ -211,6 +218,10 @@ class ReviewWaitTests(unittest.TestCase):
         code, out = self.save(0, self.message(0, outcome="changes-requested",
                                                  findings=[{"id": f"{self.lenses[0][1][0]}-r1-1", "severity": "P1",
                                                             "summary": "s"}]))
+        self.assertEqual(code, 2, out)
+        self.assertIn("already holds another result", out)
+        # The same result in other bytes is other bytes: the reduce reads the file as it is.
+        code, out = self.save(0, json.dumps(json.loads(good)))
         self.assertEqual(code, 2, out)
         self.assertIn("already holds another result", out)
         self.assertEqual(self.results[0].read_bytes(), good.encode())
@@ -279,7 +290,10 @@ class ReviewWaitDocumentationTests(unittest.TestCase):
         for path in sorted((ROOT / "skills").rglob("*")):
             if path.is_file() and path.suffix in (".md", ".py"):
                 with self.subTest(path=str(path.relative_to(ROOT))):
-                    self.assertNotIn("exactly as returned", flat(path.read_text(encoding="utf-8")))
+                    text = flat(path.read_text(encoding="utf-8"))
+                    for absent in ("exactly as returned", "final JSON there", "saving over their results",
+                                   "result where it says"):
+                        self.assertNotIn(absent, text)
 
 
 if __name__ == "__main__":

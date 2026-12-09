@@ -15667,14 +15667,27 @@ class IntegrationStepTests(unittest.TestCase):
         self.assertIn(f"Deferred in an earlier round, to re-check as above: `{short_a}-r1-2`.", second)
         # Round 2's results come back as the reviewers' final messages, saved by lead-integrate review-save.
         meta = json.loads((folder / "round-2.meta.json").read_text())
+
+        def saved(lens: str, message: str) -> subprocess.CompletedProcess:
+            return subprocess.run([sys.executable, "-B", str(fx.tool), "lead-integrate", "review-save", "--round", "2",
+                                   "--lens", lens], input=message, cwd=m, env=fx.env, text=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+
+        bare = json.dumps({"schemaVersion": "review-lens-result/1", "lensId": lens_a, "subjectRef": "FX-1",
+                           "candidateRef": meta["candidate"], "round": 2, "outcome": "aligned", "findings": [],
+                           "evidence": [f"tree {meta['tree']}"]})
+        for lens, said in ((lens_a, f"resolvedFindings leaves out carried finding(s) ['{short_a}-r1-1']"),
+                           ("lens.elsewhere", "lens.elsewhere isn't one of round 2's lenses")):
+            done = saved(lens, bare)
+            self.assertEqual(done.returncode, 2, done.stdout)
+            self.assertIn(said, done.stdout)
+            self.assertFalse((folder / f"result-r2-{short_a}.json").exists())
         for lens, short, extra in ((lens_a, short_a, {"resolvedFindings": [
                 {"id": f"{short_a}-r1-1", "state": "fixed", "resolution": "kept the line"}]}), (lens_b, short_b, {})):
             message = json.dumps({"schemaVersion": "review-lens-result/1", "lensId": lens, "subjectRef": "FX-1",
                                   "candidateRef": meta["candidate"], "round": 2, "outcome": "aligned", "findings": [],
                                   "evidence": [f"tree {meta['tree']}"], **extra})
-            done = subprocess.run([sys.executable, "-B", str(fx.tool), "lead-integrate", "review-save", "--round", "2",
-                                   "--lens", lens], input=f"```json\n{message}\n```\n", cwd=m, env=fx.env, text=True,
-                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+            done = saved(lens, f"```json\n{message}\n```\n")
             self.assertEqual(done.returncode, 0, done.stdout)
             self.assertEqual((folder / f"result-r2-{short}.json").read_text(), message)
         code, out = self.integration(fx, "reduce", 2)

@@ -424,8 +424,8 @@ python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py pla
 python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py plan-review reduce --plan docs/plans/<delivery-key>.md
 ```
 
-`prepare` gives each lens a clean checkout of the commit and a filled brief, and prints the reviewer prompts. Save each
-reviewer's result where it says, then `reduce` the round. Revise the plan for the open findings, commit, and repeat.
+`prepare` gives each lens a clean checkout of the commit and a filled brief, and prints the reviewer prompts. Pass each
+reviewer's final message to `plan-review save --lens <lens>`, which checks it and saves it, then `reduce` the round. Revise the plan for the open findings, commit, and repeat.
 The review has no round bound: `reduce` says when it stops converging, and only the operator ends it, with
 `plan-review end --reason TEXT`. When the plan becomes a delivery, `lead-setup` and `lead-init` adopt its review, every
 round of which shows in the plan chapter's "Plan review" fold, and `lead-init` refuses to freeze the plan while the
