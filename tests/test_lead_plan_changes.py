@@ -13,7 +13,7 @@ import subprocess
 import sys
 import unittest
 
-from tests.test_run_delivery import Fixture, add_story, installed_release, plan_delivery, sh
+from tests.test_run_delivery import Fixture, add_story, commit, installed_release, plan_delivery, sh
 
 RUN_QUIETLY = True
 
@@ -165,6 +165,112 @@ class LeadPlanChangeTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         drift = json.loads(done.stdout.strip().splitlines()[-1])
         self.assertEqual([(e["kind"], e["subjects"], e["by"]) for e in drift], [("removed", ["FX-2"], "unrecorded")])
+
+
+    DECISIONS = ('## Decisions\n\n1. **Copy.** "Couldn\'t be loaded." is the error copy.\n'
+                 '2. **Retries.** None in this delivery.\n'
+                 '   It stays so until the next.\n\n'
+                 '   - Shown once.\n'
+                 '   - Logged.\n'
+                 '4. **Gap.** The list skips three.\n')
+
+    def decided(self, fx: Fixture, decisions: str | None = DECISIONS) -> None:
+        """The fixture plan with its decisions as a numbered list (or replaced), committed and pushed."""
+        plan = fx.main / "docs/plan.md"
+        text = plan.read_text()
+        table = text[text.index("## Decisions"):text.index("## Stories")]
+        plan.write_text(text.replace(table, (decisions + "\n") if decisions is not None else ""))
+        commit(fx.main, "FX-1: the plan's decisions")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+
+    def decisions(self, fx: Fixture) -> tuple[str, list[dict]]:
+        """The plan's decisions section, and what plan_decisions reads from it."""
+        text = (fx.main / "docs/plan.md").read_text()
+        body = text[text.index("## Decisions"):text.index("## Stories")].rstrip("\n")
+        return body, fx.call("plan_decisions", body, cwd=fx.main)
+
+    def changes(self, fx: Fixture) -> list[dict]:
+        return [json.loads(line) for line in (fx.tmp / "flow-log/plan-changes.jsonl").read_text().splitlines()
+                if json.loads(line)["type"] == "change"]
+
+    def test_an_amendment_rides_a_change_in_one_commit_marked_with_its_id(self) -> None:
+        fx, held = self.lead()
+        self.decided(fx)
+        amend = lambda n, words, *argv: fx.flow("lead-plan", "change", *argv, "--decision", str(n), "--amendment", words,
+                                                "--why", "W", cwd=fx.main)
+        code, out = amend(1, "The copy also names  the retry.", "--kind", "changed", "--subjects", "FX-2",
+                          "--criterion", "one-loads", "--text", "Thing one loads, and says so")
+        self.assertEqual(code, 0, out)
+        [first] = self.changes(fx)
+        self.assertEqual(sh("git", "show", "--name-only", "--format=", "HEAD", cwd=fx.main).stdout.split(),
+                         [".agents/deliveries/FX-1.json", "docs/plan.md"])
+        self.assertIn("committed the delivery file and the plan", out)
+        body, read = self.decisions(fx)
+        self.assertIn(f'1. **Copy.** "Couldn\'t be loaded." is the error copy.\n\n   - Amended during delivery (plan '
+                      f'change {first["id"]}): The copy also names the retry.\n2. **Retries.**', body)
+        self.assertEqual([decision["head"] for decision in read], ["Copy.", "Retries.", "Gap."])
+        self.assertIn([f"Amended during delivery (plan change {first['id']}): The copy also names the retry."],
+                      [block.get("items") for block in read[0]["body"] if isinstance(block, dict)])
+        # Two in a row: to the multi-line decision with its own bullets, after them, then to it again; the next id each.
+        code, out = amend(2, "Retries come later.", "--kind", "changed", "--subjects", "FX-3", "--criterion",
+                          "two-renders", "--text", "Thing two renders fast")
+        self.assertEqual(code, 0, out)
+        code, out = amend(2, "Still none.", "--kind", "relaxed", "--subjects", "FX-3", "--criterion", "two-renders",
+                          "--text", "Thing two renders")
+        self.assertEqual(code, 0, out)
+        ids = [change["id"] for change in self.changes(fx)]
+        self.assertEqual(ids, [first["id"], f"c{int(first['id'][1:]) + 1}", f"c{int(first['id'][1:]) + 2}"])
+        body, read = self.decisions(fx)
+        self.assertIn(f"   - Logged.\n   - Amended during delivery (plan change {ids[1]}): Retries come later.\n"
+                      f"   - Amended during delivery (plan change {ids[2]}): Still none.\n4. **Gap.**", body)
+        self.assertEqual(len(read), 3)
+        # A list numbered with a gap: 4 is the item numbered 4, and 3 is no item.
+        code, out = amend(4, "Three is never used.", "--kind", "changed", "--subjects", "FX-2", "--criterion",
+                          "one-fails", "--text", "Thing one says when it fails, plainly")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(self.decisions(fx)[0].endswith(
+            f"4. **Gap.** The list skips three.\n\n   - Amended during delivery (plan change {self.changes(fx)[-1]['id']}): "
+            "Three is never used."))
+        self.refused(fx, held, ["--kind", "changed", "--subjects", "FX-2", "--criterion", "one-fails", "--text", "x",
+                                "--decision", "3", "--amendment", "A"],
+                     "plan.no_decision: the plan has no decision numbered 3; it numbers 1, 2, 4")
+        # A change the plan check refuses: both files restored, no commit, and the next change takes the id it would.
+        before = held()
+        code, out = amend(1, "Never kept.", "--kind", "changed", "--subjects", "FX-2", "--criterion", "one-loads",
+                          "--text", "x" * 5000)
+        self.assertEqual(code, 2, out)
+        self.assertEqual(held(), before)
+        self.assertEqual(sh("git", "status", "--porcelain", cwd=fx.main).stdout, "")
+        # A story added whole, with an amendment: its section and the amendment in the one commit.
+        code, out = amend(1, "FX-9 joins for the copy.", "--kind", "added", "--subjects", "FX-9", "--title", "Thing nine",
+                          "--text", "Thing nine works", "--lane", "lane-1")
+        self.assertEqual(code, 0, out)
+        last = self.changes(fx)[-1]
+        self.assertEqual(last["id"], f"c{len(self.changes(fx))}")
+        text = (fx.main / "docs/plan.md").read_text()
+        self.assertIn("### FX-9. Thing nine", text)
+        self.assertIn(f"(plan change {last['id']}): FX-9 joins for the copy.", text)
+        self.assertEqual(sh("git", "show", "--name-only", "--format=", "HEAD", cwd=fx.main).stdout.split(),
+                         [".agents/deliveries/FX-1.json", "docs/plan.md"])
+
+    def test_an_amendment_without_its_pair_or_its_decision_is_refused_by_name_and_nothing_is_written(self) -> None:
+        fx, held = self.lead()
+        change = ["--kind", "changed", "--subjects", "FX-2", "--criterion", "one-loads", "--text", "Thing one loads!"]
+        self.refused(fx, held, [*change, "--decision", "1"], "--decision goes with --amendment")
+        self.refused(fx, held, [*change, "--amendment", "A"], "--amendment goes with --decision")
+        self.refused(fx, held, [*change, "--decision", "1", "--amendment", " "], "--amendment needs words")
+        # The fixture's decisions are a table, not a numbered list; a bulleted list isn't numbered either.
+        self.refused(fx, held, [*change, "--decision", "1", "--amendment", "A"], "plan.decisions_unnumbered")
+        self.decided(fx, "## Decisions\n\n- **Copy.** It says so.\n- **Retries.** None.\n")
+        self.refused(fx, held, [*change, "--decision", "1", "--amendment", "A"], "plan.decisions_unnumbered")
+        self.decided(fx, "## Decision log\n\n1. Not a decisions section.\n")
+        self.refused(fx, held, [*change, "--decision", "1", "--amendment", "A"], "plan.no_decisions")
+        # Without --decision, a change is as before: the delivery file alone.
+        code, out = fx.flow("lead-plan", "change", *change, "--why", "W", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sh("git", "show", "--name-only", "--format=", "HEAD", cwd=fx.main).stdout.split(),
+                         [".agents/deliveries/FX-1.json"])
+        self.assertIn("committed the delivery file;", out)
 
 
 if __name__ == "__main__":
