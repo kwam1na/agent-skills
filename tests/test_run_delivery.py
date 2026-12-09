@@ -4152,7 +4152,9 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         conf["gates"] = [{**g, "argv": ["false"]} if g["id"] == "test" else g for g in conf["gates"]]
         failing.write_text(json.dumps(conf))
         code, out = flow_run("gate", "FX-3", "--keep-going", cwd=wt, env={**fx.env, "RUN_DELIVERY_CONFIG": str(failing)})
-        expect(code == 1 and "gates FAILED" in out, out)
+        expect(code == 1 and "gates FAILED" in out and "in-app build stamped" not in out, out)
+        expect(any((wt / "out").glob("*.txt")), "the in-app build gate didn't run")
+        expect(not (wt / "out/.flow-build.json").exists(), "a gate run that failed stamped the in-app build it ran")
         flow_run("review-prepare", "FX-3", "--round", 1, cwd=wt)
         write_results(wt / ".orchestration/review/FX-3", 1, "FX-3", fx.lenses(wt))
         code, out = flow_run("review-reduce", "FX-3", "--round", 1, cwd=wt); expect(code == 0, out)
@@ -13766,6 +13768,24 @@ class BlockedGateTests(unittest.TestCase):
                 self.assertEqual(line, "")
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn(said, problems[0])
+
+    def test_guards_that_passed_let_a_blocked_or_passing_run_through(self) -> None:
+        guards = {"ids": ["guard"], "records": [{"check": "guard", "result": "passed"}]}
+        self.write({"passed": False, "guards": guards,
+                    "results": [{"id": gid, "exit": code, "seconds": 2} for gid, code in (("lint", 0), ("test", 1),
+                                                                                          ("build", 0))]})
+        self.assertEqual(self.summary({"gate:test": "down"}),
+                         ("gates at aaaaaaaaaa: lint ok (2s), test BLOCKED (down), build ok (2s)", []))
+        self.write({"passed": True, "guards": guards,
+                    "results": [{"id": gid, "exit": 0, "seconds": 2} for gid in ("lint", "test", "build")]})
+        self.assertEqual(self.summary(), ("gates at aaaaaaaaaa: lint ok (2s), test ok (2s), build ok (2s)", []))
+
+    def test_a_gate_label_is_refused_when_the_repository_says_it_has_no_gates(self) -> None:
+        self.c.gates, self.c.flow_raw = [], {"gates": "none"}
+        self.assertEqual(self.summary(), ("no gates (run-delivery.json says none)", []))
+        line, problems = self.summary({"gate:test": "r"})
+        self.assertEqual((line, len(problems)), ("", 1))
+        self.assertIn("--blocked 'gate:test' names no declared gate (the gates: none)", problems[0])
 
     def test_a_record_at_another_head_is_refused_as_before(self) -> None:
         self.ran(lint=0, test=1, build=0)
