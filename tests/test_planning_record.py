@@ -282,7 +282,9 @@ class AdoptionTests(PlanningRecordCase):
         self.assertEqual(self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md")[0], 0)
         self.refused(fx, folder, "plan.not_aligned", "lead-init")
         sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "revert", "--no-edit", "HEAD", cwd=fx.main)
-        self.assertEqual(self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md")[0], 0)
+        code, out = self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("next:", out)  # lead-setup adopted the review: the delivery owns the plan, so no ticketing step
         before, planning = journal(folder), (folder / "journal.jsonl").read_bytes()
         code, out = self.flow(fx, "lead-init")
         self.assertEqual(code, 0, out)
@@ -313,6 +315,15 @@ class AdoptionTests(PlanningRecordCase):
         code, out = self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md")
         self.assertEqual(code, 0, out)
         self.assertNotIn("plan view:", out)
+        self.assertNotIn("next:", out)  # the delivery's record now: no ticketing step
+        # On a seat whose store holds no adoption, the record's own phase says the delivery owns the plan.
+        adopted = slug_store(fx, "fixture-plan") / "adopted.json"
+        kept_adoption = adopted.read_bytes()
+        adopted.unlink()
+        code, out = self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md")
+        adopted.write_bytes(kept_adoption)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("next:", out)
         sh("git", "switch", "-q", "-c", "lead/FX-1", cwd=fx.main)
         sh("git", "push", "-q", "-u", "origin", "lead/FX-1", cwd=fx.main)
         plan = fx.main / "docs/plan.md"
@@ -472,6 +483,7 @@ class TwoSeatTests(PlanningRecordCase):
         # Joint approval: b endorsed the aligned commit before the re-keying, a the re-keyed one.
         code, out = self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md")
         self.assertEqual(code, 0, out)
+        self.assertNotIn("next:", out)  # b hasn't endorsed this commit: short of joint approval, so no ticketing step
         code, out = self.flow(fx, "lead-init")
         self.assertEqual(code, 2, out)
         self.assertIn("plan.endorsement_missing", out)
@@ -480,6 +492,7 @@ class TwoSeatTests(PlanningRecordCase):
         sh("git", "checkout", "-q", aligned, cwd=b_repo)
         code, out = self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md", cwd=b_repo)
         self.assertEqual(code, 0, out)
+        self.assertNotIn("next:", out)
         sh("git", "switch", "-q", "lead/FX-1", cwd=b_repo)
         self.exchange(b, a)
         kept = files(a)
@@ -489,7 +502,13 @@ class TwoSeatTests(PlanningRecordCase):
         self.assertEqual(files(a), kept)
         code, out = self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md", cwd=b_repo)
         self.assertEqual(code, 0, out)
+        self.assertNotIn("next:", out)  # b's record hasn't taken a's endorsement of the re-keyed commit yet
         self.exchange(b, a, b)
+        # Once it has, b's endorsement completes the joint approval on b's own machine, which holds no review store.
+        code, out = self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md", cwd=b_repo)
+        self.assertEqual(code, 0, out)
+        self.assertIn("\nnext: no ticketing skill is configured for this repository's tracker", out)
+        self.exchange(b, a)
         # Approved, but b doesn't hold delivery: b's lead-init is refused before it stops anything or writes.
         kept = files(b)
         code, out = self.flow(fx, "lead-init", cwd=b_repo)
