@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import re
 import sys
 import tempfile
@@ -1304,15 +1305,24 @@ class CarriedFindingIdsTests(unittest.TestCase):
                                           meta=meta, carried=carried, known=known, warnings=warnings)
 
         self.assertEqual(check(result), [])
-        # A closed finding listed again with a closing state is ignored with a warning, whatever its resolution says.
-        for closed, state in zip(self.CLOSED, ("fixed", "dropped", "closed")):
-            with self.subTest(relisted=closed, state=state):
-                relisted = {**result, "resolvedFindings": [*result["resolvedFindings"], self.closure(closed, state)]}
+        # A closed finding listed again with any closing state is ignored with a warning, whatever its resolution says.
+        for (closed, state), resolution in zip(itertools.product(self.CLOSED, tool.PLAN_REVIEW_CLOSED),
+                                               itertools.cycle(("r", "", None))):
+            with self.subTest(relisted=closed, state=state, resolution=resolution):
+                entry = {**self.closure(closed, state), "resolution": resolution}
+                relisted = {**result, "resolvedFindings": [*result["resolvedFindings"], entry]}
                 warnings: list[str] = []
                 self.assertEqual(check(relisted, warnings), [])
                 self.assertEqual(warnings, [f"resolvedFindings entry 'example-{closed}' was closed in an earlier "
                                             "round; ignored"])
                 self.assertEqual(check(relisted), [], "a caller that keeps no warnings was refused")
+        self.assertEqual(set(tool.PLAN_REVIEW_CLOSED), {"closed", "fixed", "withdrawn", "dropped"})
+        # A closed one listed again with a state that closes nothing is refused for its state, with no warning.
+        warnings = []
+        self.assertIn("resolvedFindings entry 'example-r1-1' has state 'gone': closed, fixed, withdrawn, dropped or open",
+                      check({**result, "resolvedFindings": [*result["resolvedFindings"], self.closure("r1-1", "gone")]},
+                            warnings))
+        self.assertEqual(warnings, [])
         # Reopening a closed one, an id another lens raised and an id never raised are refused as before.
         not_open = "isn't an open finding this lens raised earlier"
         for name, entry in (("reopened", self.closure("r1-1", "open")),

@@ -1005,7 +1005,8 @@ class PlanReviewRecordTests(PlanReviewCase):
                 ("never raised", {"id": "outcome-correctness-r1-9", "state": "fixed", "resolution": "Answered."},
                  "resolvedFindings entry 'outcome-correctness-r1-9' isn't an open finding this lens raised earlier")):
             with self.subTest(refused=name):
-                results(fx, 3, {OC: {"resolved": [open_one, entry]}}, folder, "x-plan.plan")
+                # Beside the relisted ones, whose warnings a refused round never prints.
+                results(fx, 3, {OC: {"resolved": [*relisted, open_one, entry]}}, folder, "x-plan.plan")
                 code, out = self.flow(fx, "reduce", "--plan", self.PLAN)
                 self.assertEqual(code, 2, out)
                 self.assertIn(f"{OC}: {said}", out)
