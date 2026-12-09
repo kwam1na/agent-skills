@@ -123,6 +123,7 @@ class ReleaseIntegrationTests(unittest.TestCase):
             "skills/run-delivery/scripts/gaps.py",
             "skills/run-delivery/scripts/plan_sync.py",
             "skills/run-delivery/scripts/run_delivery.py",
+            "skills/run-delivery/scripts/messaging.py",
             "skills/run-delivery/scripts/tracker_publisher.py",
             "skills/run-delivery/templates/evidence.html",
             "skills/run-delivery/templates/lane-brief.in-app.md",

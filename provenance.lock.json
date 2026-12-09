@@ -570,7 +570,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/wait-words.json",
-          "sha256": "b9197c3f8137a325d49561cbdb63a31bd85b5351b1f40848ae8cfca2439da0b2"
+          "sha256": "3b4f5f041aa3fce8f7ef7dc2aa74793ed47cc1a9a4877ff9f30dba0d607148ce"
         },
         {
           "path": "skills/orchestrate-work/scripts/collab.py",
@@ -1174,6 +1174,10 @@
           "sha256": "5737a6a012a99c7c7d4b74fe92bd0ac1c7ecb02cc630a1c2e0972153b4c42ee8"
         },
         {
+          "path": "skills/run-delivery/scripts/messaging.py",
+          "sha256": "8ca9516143a9ed1f3c503c18ddff695318a7326dd2459d0246591917cf11f61c"
+        },
+        {
           "path": "skills/run-delivery/scripts/plan_sync.py",
           "sha256": "d0dd2299c57d7c7b12fbc484e18bbe9a3a9f2c63d1440be54fbf0c2b9459aa68"
         },
@@ -1183,7 +1187,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "895a89cb1a944236db60528fa4598fd8c67897ee1e74bafde704ba884f329298"
+          "sha256": "e626ec627615694f69a45cdc65e887731d2268d931ba16d53c08d6c553ba0297"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
