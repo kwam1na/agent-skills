@@ -319,9 +319,10 @@ nothing. Skip this section and questions are still recorded and shown in "Needs 
 release ships one provider, Discord.
 
 **Give the delivery a channel of its own.** The adapter finds its own posts at the top of the channel by reading the
-channel's history, and it reads at most 5,000 messages. Past that it refuses to answer in part, so a post whose answer
-was lost is never settled, and the loop stops on the same refusal at every pass. A channel the delivery doesn't share
-stays far below that. Use one channel per repository's deliveries, and post nothing else in it.
+channel's history before every post at the top, the home post and each question, and it reads at most 5,000 messages.
+Past that it refuses to answer in part, so no new home post or question is made, and the loop stops on the same refusal
+at every pass. A channel that holds only the repository's deliveries stays well below that for a long time. Use one
+channel per repository's deliveries, and post nothing else in it.
 
 Set Discord up once, as someone who administers the server:
 
@@ -349,8 +350,8 @@ Set Discord up once, as someone who administers the server:
 export DISCORD_BOT_TOKEN='<bot token>'
 ```
 
-   A running supervisor keeps the environment it started with: from a new shell, restart it with `lead-run --resume`,
-   which stops it and starts it again with the variable.
+   A running supervisor keeps the environment it started with: stop it by the pid every lead command shows
+   (`kill <pid>`), then run `lead-run --resume` from a new shell, which starts it again with the variable.
 
 Then write the `messaging` block in `.agents/run-delivery.json`, beside `tracker`. `conversation` is the channel id, and
 `roster` lists every operator whose answers count, each with the user id copied above and a name to show:

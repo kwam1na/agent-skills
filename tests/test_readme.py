@@ -178,5 +178,18 @@ class ReadmeKnowledgeLibraryTests(unittest.TestCase):
                 self.assertEqual(adapter in _profile(name).get("expectedFiles", []), ships)
 
 
+class CollaborationMessagingTests(unittest.TestCase):
+    def test_the_collaboration_guide_names_the_token_and_links_the_channel_section(self) -> None:
+        text = " ".join((ROOT / "docs/collaboration.md").read_text(encoding="utf-8").split())
+        for phrase in (
+            "A delivery with a messaging channel runs its loop on one machine only, the seat holding `delivery`.",
+            "A machine that may hold `delivery` needs the channel's token variable too; any other seat runs no loop,",
+            "[messaging channel section](../skills/run-delivery/references/adopting.md#a-messaging-channel-optional)",
+        ):
+            self.assertIn(phrase, text)
+        guide = (ROOT / "skills/run-delivery/references/adopting.md").read_text(encoding="utf-8")
+        self.assertIn("\n### A messaging channel (optional)\n", guide)
+
+
 if __name__ == "__main__":
     unittest.main()
