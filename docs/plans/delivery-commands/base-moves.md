@@ -23,30 +23,41 @@ Its stories are V26-3839 (carrying its closed duplicates V26-3526 and V26-3529),
 
 ## How it works today
 
-These facts were read from main at `16e8f879`.
+These facts were read from main at `e7ab22a3`. Since the draft was first read, at `16e8f879`, epic 1 (setup start),
+epic 5 (check selection), operator messaging and epic 4 (review rounds) have landed; what each changed here is said
+where it applies. `lead_sync`, `lead_authorize_base_merge`, `verify_base_merge`, `check_base_merge_delta` and
+`skills/orchestrate-work/scripts/region_ownership.py` did not change between the two.
 
 **V26-3839, the base move.**
 
 - `lead_sync` in `skills/run-delivery/scripts/run_delivery.py` prepares the merge under the supervisor lock, the
   base's merge slot and the queue lock. It keeps a pending intent (`delivery-base-move/1`) in the git common directory,
   at the path `base_move_path` gives, and moves it through the phases `merging`, `applying`, `applied`, `committing`,
-  `prepared` and `published`.
+  `prepared` and `published`. It refuses a delivery with no `integrationTarget` ("lead-sync --merge requires a
+  declared integrationTarget different from the delivery base").
 - Before it publishes, it requires the old base head, the default head and every merged queue item's `syncedHead`
   (or `head`) to be an ancestor of the prepared head, and stops with "merged commit ... is not reachable from the
-  prepared base". A squash lands a story as a new commit, so its head is never an ancestor.
+  prepared base". A squash lands a story as a new commit, so its head is never an ancestor. This repository's binding
+  merges with `gh pr merge --squash`, so every integration base here that has landed a story holds a squash.
 - The queue already knows the landed commit. `Runner.merge` in `skills/orchestrate-work/scripts/merge_queue.py`
   fetches the base after the forge merges, checks that its tip is the synced head's tree on top of the base it
-  checked against (`merged_unverified` otherwise), writes it to `/meta/baseHead` and to the result's `mergedHead`, and
-  journals `candidate.merged` with the synced head. The queue item keeps only `head` and `syncedHead`. Its schema in
-  `skills/orchestrate-work/references/schemas.json` allows no other commit, and `additionalProperties` is false.
+  checked against (`merged_unverified` otherwise), marks the item merged with `finish_item`, writes the tip to
+  `/meta/baseHead` in a second write and to the result's `mergedHead`, and journals `candidate.merged` with the synced
+  head. A batch calls the same `merge` for each member. `finish_item` takes `fields`, set on the item's row in the
+  same write that marks it merged (added with check selection's kept checks). The queue item records `head`,
+  `syncedHead` and, since check selection landed, `stoppedRun`, the heads and checks of a stopped run kept for a
+  re-queue and dropped when the item is checked again; none of them is the landed commit. Its schema in
+  `skills/orchestrate-work/references/schemas.json` has `additionalProperties` false.
 - A merge the reconcile pass recovers from a forge snapshot (`merged_item(item, syncedHead=...)` in
   `skills/orchestrate-work/scripts/delivery_state.py`) knows the merged head, not the landed commit.
-- There is no way out of a pending move. `lead-sync` takes `--merge` (required) and `--resume`. While the intent file
-  exists, `require_no_base_move` stops the supervisor.
+- There is no way out of a pending move. `lead-sync` takes `--merge` (required), `--archive`, `--metadata`,
+  `--resume`, `--no-supervisor` and `--wait-seconds`. While the intent file exists, `require_no_base_move` stops the
+  supervisor.
 - Other readers of "a merged story's head is on the base", as found: `clean_story` already asks the forge through
-  `squash_merged`; `region_ownership.merge_commit` and the supervisor's `peer_merge_files` find the landing by tree on
-  the base's first-parent line, so both read a squash; the reconcile pass compares identities, not ancestry.
-  `lead_sync` is the only one found that refuses a squash.
+  `squash_merged`, which checks the change request's state and head but not its destination;
+  `region_ownership.merge_commit`, which `settle_landings` uses, and the supervisor's `peer_merge_files` find the
+  landing by tree on the base's first-parent line, so both read a squash; the reconcile pass compares identities, not
+  ancestry. `lead_sync` is the only one found that refuses a squash.
 
 **V26-3951, a grant made after a lane forked.**
 
@@ -58,6 +69,19 @@ These facts were read from main at `16e8f879`.
   fork is always refused, whatever happened to the file.
 - `change_regions` records a claim at the commit `--base` names, and a revocation matches a claim by its coordinates
   (`same_claim`: lane, path, `baseHead`, start, end).
+- A grant is not the only way a claim comes to sit after a lane's fork. When another story lands, `settle_landings`
+  calls `settle`, which carries a lane's claim to the landing commit when the landing's hunks lie inside it
+  (`carried`), and `lead-own --carry` (`change_carry`, through `carry_span`) moves a claim to the current base. Either
+  leaves the claim at a base the lane's branch does not hold, on a file the landing changed. In the review-rounds
+  delivery such a claim made `review-prepare` refuse with `writer_not_owned` and the claim's-base refusal, while
+  `base-merge` refused for want of an aligned round, so the lane could neither review nor merge the base without the
+  lead (workflow gap 86 there).
+- `carve` maps every claim on the path to the carve's base through `mapped`. In the setup-content delivery, after a
+  story whose spans were carved from another lane's whole-file claim merged and its spans were released, that lane's
+  remaining spans no longer mapped ("repeated lines make the span's mapping ambiguous"): the queue stopped its next
+  candidate and `lead-own --carve` refused, until the lead revoked each span at its old base and granted the whole
+  file again (workflow gap 70 there; gap 92 in the review-rounds delivery is the same release leaving lines no lane
+  claims).
 
 **V26-3949, a base merge after review.**
 
@@ -73,21 +97,37 @@ These facts were read from main at `16e8f879`.
 - Any commit after the merge that is not itself an authorized merge is refused ("only two-parent base merges"), so
   lines added after the merge always need a new round.
 - `base_merge_evidence` in `delivery_state.py` accepts a hand-off's carry only when its base commits are within the
-  journaled authorizations for that reviewed head.
+  journaled authorizations for that reviewed head. It refuses a merge object with any key but `reviewed` and
+  `baseCommits` (`carry_invalid`), and returns the carry the hand-off journals: `from`, `to`, `digest`,
+  `baseCommits`. The `carry` type in `journal-kinds.json` allows exactly those four.
+- `accept_named` (`lead-accept`) checks the carry again: it rebuilds it with `base_merge_evidence` and requires it to
+  equal the journaled one, then reruns `verify_base_merge` and compares its base commits.
+- The lane's own `base-merge KEY` authorizes a merge of the base head before hand-off. It refuses while the queue
+  holds the story and when the story has no aligned round ("no aligned review round to carry across the merge").
 
 **V26-3629, the delivery's own base.**
 
 - A delivery's base is `baseBranch` in its delivery file, else the binding's `base.ref`. An integration delivery also
   names `integrationTarget`, its binding's `base.ref` is rewritten to the integration branch in the lead checkout, and
   `lead_init` writes `meta.integration` only for a delivery with a target.
-- `integration_checkout` refuses a key that already has a delivery file on the standing base ("use a new delivery
-  key"). Nothing changes a running delivery's base.
+- Epic 1 landed the start rule. A new integration base is cut at `setup_start`: the checkout setup runs in must be
+  clean as `setup_head` judges it, and its HEAD must be the fetched remote target's tip (`remote_target_tip`), on any
+  branch or detached. `--merge REF` merges branches or open change requests into it first (`setup_merges`), and
+  `--stacked-on BRANCH` cuts it at another epic's candidate instead; the delivery file then records `mergedAtSetup`
+  and `stackedOn`.
+- `integration_checkout` refuses a key that already has a delivery file at the commit it would cut from ("KEY already
+  has a delivery file on WHERE; use a new delivery key", WHERE naming the target or the stacked-on branch, "with its
+  merges" when there are some). Nothing changes a running delivery's base.
 - `handoff` requires the story's PR to target the delivery base. The forge adapters answer `find`, `open`, `get`,
   `reviews`, `ready` and `merge` (`ADAPTER_COMMANDS`); none moves a PR to another base. A lane's checkout records the
   base it was started on (`record_lane_base`), and `lane-start` refuses another.
 - `draft_delivery` refuses a setup with neither `--base` nor `--integration` when the binding has `bases`. Its
   message lists `[c.binding_base, *c.bases]`, so this repository's binding reads "main, main, integrate/*". Nothing
-  records who chose the base. `Config.load_delivery` builds the same list the same way in its own refusal.
+  records who chose the base. `Config.load_delivery` builds the same list the same way in its own refusal. The
+  delivery file's `authority` field holds the authority grant; `approvals` are a list of items with an `id`.
+- Epic 2, still running on `integrate/setup-content`, changes the same setup path: `integration_checkout` gains a
+  `check` that reads the plan before a cut, `draft_delivery` takes the tracker snapshot once and holds a setup
+  decision for `lead-init`, and `lead-setup` prints `lead-push` as the step that creates the integration branch.
 
 ## Scope
 
@@ -110,9 +150,9 @@ These facts were read from main at `16e8f879`.
    never accepted. The command to abandon a prepared, unpublished move, and the guide edits, come from V26-3526.
    V26-3529's interruption and legacy-record tests, and V26-3839's audit, are in.
 2. **Only the queue writes `landedSha`** (proposed, the operator's to rule on at approval). It is a runner-owned
-   field, written in the same transaction that marks the item merged, after the queue's own `merged_unverified`
-   check. `lead-sync` trusts it for that reason and checks nothing else about it but ancestry. A patch by the lead or
-   a lane that sets it is refused by field ownership.
+   field, written in the same write that marks the item merged (`finish_item`), after the queue's own
+   `merged_unverified` check. `lead-sync` trusts it for that reason and checks nothing else about it but ancestry. A
+   patch by the lead or a lane that sets it is refused by field ownership.
 3. **What the fallback accepts** (proposed, the operator's to rule on at approval). For a merged item without
    `landedSha`: first today's check, its head is an ancestor (a merge-commit landing). Failing that, the item has a
    recorded change request, the forge's `get` says it is `merged`, its destination is the delivery's base (or the
@@ -149,13 +189,31 @@ These facts were read from main at `16e8f879`.
     `--base-chosen-by WHO` and writes an approval with the id `base` beside the authority grant. With several served
     bases it is required. No delivery-file field is added.
 12. **Two lanes.** V26-3839 then V26-3629 share `lead_sync`; V26-3951 then V26-3949 share the region refusal.
+13. **A claim a landing carried forward is refused, not mapped back** (the lead's ruling of 2026-12-09, under the
+    operator's delegation). V26-3951 keeps decision 5's identical-file rule. A claim `settle` or `lead-own --carry`
+    moved onto a file the landing changed is refused, and the refusal leads with the lead's regrant at the lane's
+    fork. Mapping claims backward is out of scope.
+14. **`base-merge` before an aligned round is not in this epic** (the lead's ruling of 2026-12-09, under the
+    operator's delegation). It stays out of scope, recorded as workflow gap 86 in the V26-4114 record, and is filed as
+    a follow-up at close-out.
+15. **Lane 2's spans are granted per story and given back whole** (the lead's ruling of 2026-12-09, under the
+    operator's delegation). In this delivery the lead grants a lane-2 story's spans with `--story`, and after the
+    story lands gives the file back whole rather than carving. It is a working rule (Shared resources), not a code
+    change.
+16. **V26-3949 carries `grantedPaths` through acceptance** (the lead's ruling of 2026-12-09, under the operator's
+    delegation). It changes `accept_named` and `base_merge_evidence` to carry `grantedPaths`, inside files it already
+    lists.
 
 ## Out of scope
 
-- Reusing checks across a moved base (V26-3812), and a round past the bound (V26-3813, epic 4).
-- What start commit `integration_checkout` accepts: epic 1 (V26-4111) settles it, and this plan uses it as it lands.
+- Reusing checks across a moved base (V26-3812), and a round past the bound (V26-3813, delivered by epic 4).
+- What start commit a new integration base is cut at: epic 1 (V26-4111) settled it in `setup_start`, and this plan
+  uses that rule as it landed.
 - What setup drafts and refuses about a headline, an outcome or a ticket's sections: epic 2 (V26-4112).
 - A lane authorizing its own base merge after the fact: `base-merge` stays before the merge.
+- `base-merge` before an aligned round (decision 14): recorded as workflow gap 86 in the V26-4114 record, to be filed
+  as a follow-up at close-out.
+- Mapping a claim backward from a base after the lane's fork to the fork (decision 13).
 - Moving a delivery between two integration bases, or back to the default branch.
 - The hosted snapshot's shape: `landedSha` is not projected to it.
 - A backport of `landedSha` into records already written: the fallback covers them.
@@ -206,10 +264,11 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/orchestrate-work/scripts
 Design:
 
 - **Recording.** `Runner.merge` already holds the landed commit, verified as the synced head's tree on the base it
-  checked against. It writes it to the item as `landedSha` when it marks the item merged, for a single candidate and
-  for each member of a batch, whichever strategy the forge used. `landedSha` is optional in the queue item's schema
-  and joins the runner's fields in the state tool's ownership table (`RUNNER_QUEUE` and the `queue` map), so an older
-  record still validates and no lead or lane patch sets it.
+  checked against. It writes it to the item as `landedSha` through `finish_item`'s `fields`, in the write that marks
+  the item merged, for a single candidate and for each member of a batch (a batch calls `merge` per member),
+  whichever strategy the forge used. `landedSha` is optional in the queue item's schema and joins the runner's fields
+  in the state tool's ownership tables (`RUNNER_QUEUE` and the `queue` entry of `FIELD_MAP`), as `stoppedRun` did, so
+  an older record still validates and no lead or lane patch sets it.
 - **Checking.** `lead_sync` replaces its one list of heads with a rule per merged item. With `landedSha`: that commit
   is an ancestor of the prepared head. Without: decision 3. The old base head and the default head are checked as now.
   Each refusal names the item's key and the commit or change request it could not place.
@@ -222,11 +281,15 @@ Design:
   and its resume command is printed, as `--no-supervisor` prints it.
 - **Guides.** "Updating an integration base" in `orchestration-guide.md` and in `adopting.md`, and the section in
   `docs/own-deliveries.md`, say what the reachability rule accepts for a squash-merged story and how to abandon a
-  prepared move. The sentence "Existing merged SHAs stay reachable through the merge parents" becomes true only of
-  merge-commit landings and is reworded. The `lead-sync` row in `skills/run-delivery/SKILL.md` gains `--abandon`.
+  prepared move. The guide's "Existing merged SHAs stay reachable through the merge parents", `adopting.md`'s
+  "Existing merged SHAs keep their identities and remain reachable" and `docs/own-deliveries.md`'s "recorded merged
+  SHAs remain reachable" are true only of merge-commit landings and are reworded. The `lead-sync` row in
+  `skills/run-delivery/SKILL.md` gains `--abandon`.
 - **Audit.** The story's hand-off lists every reader of a merged item's head against the base, with its verdict. The
-  readers found in this plan are already squash-aware; each gets a test only where none pins it. A reader the lane
-  finds wrong is fixed here when the fix is inside this story's files, and filed otherwise.
+  readers found in this plan are already squash-aware; each gets a test only where none pins it. `squash_merged`
+  reads no destination, which is right for cleaning a checkout and not enough for `lead-sync`'s fallback, so the
+  fallback reads the forge's `get` itself rather than reusing it. A reader the lane finds wrong is fixed here when the
+  fix is inside this story's files, and filed otherwise.
 
 Acceptance criteria:
 
@@ -268,7 +331,8 @@ Test scenarios:
 
 Pins that move: the `lead-sync` parser no longer requires `--merge`, so any test that reads its usage; the guide
 sentences above where a corpus pin holds them; the command row in `skills/run-delivery/SKILL.md`, which
-`test_every_command_the_guide_names_exists` reads.
+`test_every_command_the_guide_names_exists` (`RunDeliveryAdoptionGuideTests`) reads. The guide's "## Updating an
+integration base" heading stays: `PeerWordingTests` in `tests/test_run_delivery_peers.py` reads its recipe from it.
 
 ### V26-3951. Grant a region at the lane's fork point when the file hasn't changed since
 
@@ -281,6 +345,14 @@ recorded. Different: refuse, naming the commits between the target and the claim
 say the two ways out (the lane merges the base, or the lead regrants at the lane's fork). Histories that diverged keep
 today's refusal and words. Nothing recorded changes: a claim keeps the base the lead named. The region paragraph of
 `skills/run-delivery/SKILL.md` says a grant made after a lane forked holds for that lane while the file is unchanged.
+
+What the rule does not reach, and the refusal must still say well: a claim `settle` carried to a landing, or
+`lead-own --carry` moved, sits after the lane's fork on a file that landing changed, so it is refused (see How it
+works today). Before the story has an aligned round, `base-merge` refuses, so "the lane merges the base" is not a way
+out the lane can take through the tool then. The refusal therefore leads with the way out that always holds, the
+lead's regrant at the target (the lane's fork, which the helper knows), and names merging the base as the way out
+once the story has an aligned round. It stays in the helper's words, so this story changes no file outside its
+list.
 
 Acceptance criteria:
 
@@ -298,8 +370,8 @@ Test scenarios:
   stay green unchanged).
 - **Commands** (`tests/test_region_grants.py`, in `GrantLinesTests`' fixture): the lead pushes a commit touching
   another file, grants at the new base, and the lane forked before it passes `review-prepare` and `handoff`; with a
-  commit that touches the claimed file, both refuse and name it; `lead-own --revoke-region` with the same `--base`
-  still finds the claim.
+  commit that touches the claimed file, both refuse, name it and lead with the regrant at the lane's fork;
+  `lead-own --revoke-region` with the same `--base` still finds the claim.
 - **Queue**: the queue maps to the base it syncs with, so its verdict is unchanged; one existing `RegionDiffTests`
   case is read to confirm, and not edited.
 
@@ -319,16 +391,23 @@ Design:
   `base.merge.authorized` with `merge: M`. Without `--merge` the command is unchanged.
 - **Verifying.** `verify_base_merge` accepts a merge with no trailer when an authorization for that reviewed head
   names it as `merge`. Every other check stays, the delta check included: the story's own change must read the same
-  after the merge as before. `base_merge_evidence` needs no new rule, since the authorization is journaled before the
-  hand-off.
+  after the merge as before. `base_merge_evidence` needs no new rule for the authorization, since it is journaled
+  before the hand-off, but it needs one for the carry's shape (see Granted lines).
 - **Claims at the new base.** `check_base_merge_delta` maps a claim to the pre-merge base only when the claim's base
   is in that base's history, or V26-3951's rule holds. A claim granted between the two bases is checked at the new
-  base alone.
+  base alone. The mapping from the old base to the new one is the same `mapped` that refused in the setup-content
+  delivery once a sibling story's landing in the same file had released its spans ("repeated lines make the span's
+  mapping ambiguous"); the story's own delta can read the same while a claim fails to map. The hand-off then refuses
+  as now, naming the claim and the lead's regrant at the merged-in base, and a test pins that case.
 - **Granted lines.** After the last authorized merge, `verify_base_merge` allows further commits when every hunk from
   that merge to the head lies inside a region claim of the lane whose base is one of the merged-in base commits or
   later on the delivery base. The existing `change_report` judges it, with the merge as its base. A hunk outside, a
-  whole-file change, or a mode change refuses as now ("review the new head"). The hand-off records the paths as
-  `grantedPaths` in its `carry` and prints them with their line counts.
+  whole-file change, or a mode change refuses as now ("review the new head"). Lines a released sibling span left
+  unclaimed are outside every claim, so they refuse too, naming the lead's grant. The hand-off records the paths as
+  `grantedPaths` in its `carry` and prints them with their line counts. `base_merge_evidence` today refuses a merge
+  object with any key but `reviewed` and `baseCommits` and returns a carry without the field, so it accepts an
+  optional `grantedPaths` and returns it, and `accept_named` passes it when it rebuilds the carry to compare, or
+  `lead-accept` would refuse the hand-off's own carry as not matching.
 - **Guide.** The base-merge paragraph in `skills/run-delivery/SKILL.md` and `adopting.md`'s operating rules gain the
   after-the-fact form and the granted-lines rule.
 
@@ -350,17 +429,20 @@ Test scenarios:
 - **Hand-off** (beside `test_authorized_base_merge_carries_the_review_at_hand_off`, in its fixture): an untrailered
   merge named by an authorization carries; the same merge with no authorization refuses with "did not authorize"; an
   after-the-fact merge whose resolution changed the story's own hunk refuses with the delta report.
-- **Granted lines**: lines inside a region granted at B, committed after the merge, hand off with `grantedPaths`; one
-  line outside the region refuses; a region granted at a base older than the reviewed head's fork does not count; a
-  new file after the merge refuses.
+- **Granted lines**: lines inside a region granted at B, committed after the merge, hand off with `grantedPaths`, and
+  `lead-accept` accepts that hand-off's carry; one line outside the region refuses; a region granted at a base older
+  than the reviewed head's fork does not count; a new file after the merge refuses.
+- **Sibling landing**: a base merge across a sibling story's landing in a claimed file, whose spans were released,
+  refuses at hand-off naming the claim that no longer maps and the regrant, and changes nothing recorded.
 - **State tool**: a `candidate.handed` with `carry.grantedPaths` validates and its words still read; an authorization
   with `merge` validates; `test_base_merge_handoff_requires_authorization_for_its_review_and_each_parent` stays green.
 - **Interruption**: an authorization journaled, then the lane pushes one more non-granted commit before hand-off:
   refused, and the authorization still serves once that commit is dropped.
 
-Pins that move: the rows for `base.merge.authorized` and `candidate.handed` in `tests/test_journal_kinds.py`; the
-`carry` definition in `journal-kinds.json`; the parser's usage line for `lead-authorize-base-merge`, the tool's
-module docstring and its row in `skills/run-delivery/SKILL.md`.
+Pins that move: the row for `base.merge.authorized` in `tests/test_journal_kinds.py` (`candidate.handed`'s row
+names only `carry?` and stays); the `carry` type under `types` in `journal-kinds.json`, whose `additionalProperties`
+is false; the parser's usage line for `lead-authorize-base-merge`, the tool's module docstring and its row in
+`skills/run-delivery/SKILL.md`.
 
 ### V26-3629. Let the lead move a running delivery onto its own integration base
 
@@ -397,12 +479,16 @@ is the binding's standing base:
   equals the default branch, or already exists locally or on the remote; a queue item is checking or merging, naming
   it; a base move is pending; the lead checkout is not clean at the published base.
 - **What it does,** under the supervisor lock, the base's merge slot and the queue lock, with a pending intent and
-  `--resume` as `--merge` has: creates BRANCH at the default branch's published tip, by the start rule epic 1 leaves
-  in `integration_checkout`; commits there the delivery file with `baseBranch` and `integrationTarget` and the binding
-  with `base.ref` set to BRANCH, as `lead-setup --integration` writes them; puts the lead checkout on BRANCH; publishes
-  it; then reconciles the record once: `meta.baseHead`, `meta.integration`, and one `base.switched` entry with the
-  reason. The record directory does not move. The plan log gets its `changed` entry. `--abandon` drops a move that
-  has not published.
+  `--resume` as `--merge` has: creates BRANCH at the default branch's published tip, by epic 1's start rule: the lead
+  checkout clean and at the fetched remote tip (`setup_start`'s checks, through `setup_head` and
+  `remote_target_tip`). It does not go through `integration_checkout`, which refuses a key whose delivery file is
+  already in the tree and would run epic 2's content check on a plan already delivering; it records neither
+  `mergedAtSetup` nor `stackedOn`, since a move merges nothing and stacks on nothing. It commits there the delivery
+  file with `baseBranch` and `integrationTarget` and the binding with `base.ref` set to BRANCH, as `lead-setup
+  --integration` writes them; puts the lead checkout on BRANCH; publishes it; then reconciles the record once:
+  `meta.baseHead`, `meta.integration`, and one `base.switched` entry with the reason. The record directory does not
+  move. The plan log gets its `changed` entry. `--abandon` drops a move that has not published. `lead_sync`'s refusal
+  of a delivery without `integrationTarget` stays for `--merge` only.
 - **Landed stories** stay on the default branch. A later `lead-sync --merge` places them: by `landedSha`, or, for an
   item without one, by a change request merged into the branch the `base.switched` entry says the delivery left.
 - **Open stories.** For each story with a hand-off or a pushed branch: its PR is retargeted to BRANCH through the
@@ -451,12 +537,14 @@ Test scenarios:
 - **Views**: the plan chapter renders a `changed` entry that names no story; the hosted snapshot of a moved record
   validates against the hosted schema unchanged.
 
-Pins that move: `ADAPTER_COMMANDS`; the new kind's row in `tests/test_journal_kinds.py`, its writer's row in
-`tests/test_journal_shape.py`'s inventory, its row in the guide's tracker table, and `REFERENCED_KINDS` in
+Pins that move: `ADAPTER_COMMANDS`; the new kind's row in `tests/test_journal_kinds.py`, with `messaging: null`,
+which that module requires of every kind outside its messaging table since operator messaging landed; its writer's
+row in `tests/test_journal_shape.py`'s `INVENTORY`, its row in the guide's tracker table, and `REFERENCED_KINDS` in
 `tests/test_run_event_emission_corpus.py` if skill text names it; the sentence listing the commands that commit, in
 `config.md`, which `tests/test_run_delivery_tool_commits.py` pins; every test and fixture that runs `lead-setup` on a
 binding with `bases`, which gains `--base-chosen-by`; the `lead-sync` and `lead-setup` rows of
-`skills/run-delivery/SKILL.md` and the tool's module docstring.
+`skills/run-delivery/SKILL.md`, and the `lead-setup` line of the tool's module docstring (which names no
+`lead-sync`).
 
 ## Tracker changes before setup
 
@@ -489,9 +577,9 @@ binding with `bases`, which gains `--base-chosen-by`; the `lead-sync` and `lead-
   with `lead-own --region` and owned whole by neither:
   - `skills/run-delivery/scripts/run_delivery.py`: lane 1 has `lead_sync`, the base-move helpers around it and the
     `lead-sync` parser lines; lane 2 has `lead_authorize_base_merge`, `verify_base_merge`, `check_base_merge_delta`,
-    the hand-off's carry lines and the `lead-authorize-base-merge` parser lines.
-  - `skills/orchestrate-work/scripts/delivery_state.py`: lane 1 has the queue field tables and `merged_item`'s
-    callers; lane 2 has `base_merge_evidence`.
+    the hand-off's carry lines, `accept_named`'s carry check and the `lead-authorize-base-merge` parser lines.
+  - `skills/orchestrate-work/scripts/delivery_state.py`: lane 1 has `RUNNER_QUEUE`, `FIELD_MAP`'s `queue` entry and
+    `merged_item`'s callers; lane 2 has `base_merge_evidence`.
   - `tests/test_run_delivery.py`: lane 1 has `BaseMoveTests`; lane 2 has the base-merge cases in
     `RunDeliveryCharacterizationTests`.
   - `tests/test_orchestration_state.py`: lane 1 has `SchemaAgreementTests` and `ReconcileTests`; lane 2 has
@@ -499,17 +587,33 @@ binding with `bases`, which gains `--base-chosen-by`; the `lead-sync` and `lead-
   - `skills/run-delivery/SKILL.md` and `skills/run-delivery/references/adopting.md`: by section.
   Spans are granted one line wider than the edit, as the solution note
   `docs/solutions/best-practices/granting-line-spans-in-shared-files-2026-11-19.md` says. Once V26-3949 merges, lane 1
-  takes each file whole.
-- **Registries that can't be split by span.** The table in `tests/test_journal_kinds.py` and the inventory in
+  takes each file whole. Two wave-2 deliveries met what happens between: a story's spans released at its merge
+  leave lines no lane claims, and the other lane's spans may then not map ("repeated lines make the span's mapping
+  ambiguous"), stopping the queue and refusing a carve until the lead revokes and regrants by hand. The working rule
+  in this delivery (decision 15): the lead grants a lane-2 story's spans with `--story`, and after the story lands
+  gives the file back whole, to the lane that held it, at the landing, rather than carving. The next lane-2 story's
+  spans are granted afresh at that landing. It is a rule the lead follows, not a code change.
+- **Registries that can't be split by span.** The table in `tests/test_journal_kinds.py` and `INVENTORY` in
   `tests/test_journal_shape.py` are each one Python literal. V26-3949 and V26-3629 both change the first, which is
-  why V26-3629 comes after V26-3949.
+  why V26-3629 comes after V26-3949. Epic 6 changes both too; the second epic to integrate merges them by hand at
+  `lead-integrate merged`.
 - **`provenance.lock.json`** is a regenerable listing in the binding: each story refreshes it with
   `.venv/bin/python scripts/update-provenance.py`, and the queue regenerates it at sync. No story adds or removes a
   listed output: no script and no test module is added.
 - **`catalog.json` and `profiles/`.** No skill gains or loses a file, so neither changes unless a story adds one; a
   story that does updates the catalog entry, each selected profile and the digest in the same change.
-- **Epic 6** runs beside this one and also edits `merge_queue.py`, `journal-kinds.json` and `run_delivery.py`. The
-  second of the two to integrate takes the first's merge at `lead-integrate merged`, as the program plan says.
+- **Epic 6** runs beside this one. It edits `merge_queue.py` (`run_checks` and `rerun_on_base`; this epic edits
+  `merge`), `run_delivery.py` (`suite_run` and a new `lead_known_failure`; this epic edits `lead_sync` and the
+  base-merge functions), `delivery_state.py`, `journal-kinds.json`, `schemas.json`, `orchestration-guide.md` and
+  `skills/orchestrate-work/SKILL.md`, and adds `check_failures.py` to `provenance.lock.json`. The second of the two to
+  integrate takes the first's merge at `lead-integrate merged`, as the program plan says. Neither can take the
+  other through `lead-sync --merge` before this epic's release is applied (see Record shape and release).
+- **Epic 2** is still running on `integrate/setup-content` and changes `integration_checkout`, `lead_setup`,
+  `draft_delivery`, `lead_init`, `lead_push`, `lead_plan` and the tracker snapshot's schema. V26-3629 changes the same
+  setup functions. Once this epic's base holds a squash-merged story, `lead-sync --merge` can't bring main in, so
+  epic 2's changes reach it only at `lead-integrate merged`; V26-3629, in tier 3, runs on a base that cannot hold
+  them. It reads `draft_delivery` and `integration_checkout` as epic 2's integration branch has them when it starts,
+  keeps its edits to its own lines there, and names in its hand-off what it assumed of epic 2.
 - **The machine.** Suite and gate runs are serialized by the delivery's machine claims. No test binds a fixed port.
 
 ## Record shape and release
@@ -531,20 +635,28 @@ same commit.
 - **Machine-local, not a record:** the pending-move file gains the switch's own intent.
 
 Until this release is applied here, no epic in the program runs `lead-sync --merge` on a base that holds a
-squash-merged story.
+squash-merged story. That still holds at `e7ab22a3`: `lead_sync` is unchanged and this binding squash-merges, so it
+binds this epic's own base, epic 6's and epic 2's.
+
+The release is wave 3's, carrying epic 6's shape changes too (the failure shape, a journal kind for an excused check,
+a state field for known failures), so the candidate is cut once both epics are on main.
 
 ## Sensors
 
 Per story, from the repository root, after `python3 scripts/bootstrap-test-environment.py`:
 
-- **V26-3839:** `.venv/bin/python -m unittest tests.test_merge_queue tests.test_orchestration_state`, and
-  `.venv/bin/python -m unittest tests.test_run_delivery.BaseMoveTests`.
+- **V26-3839:** `.venv/bin/python -m unittest tests.test_merge_queue tests.test_orchestration_state
+  tests.test_own_deliveries`, and `.venv/bin/python -m unittest tests.test_run_delivery.BaseMoveTests
+  tests.test_run_delivery.RunDeliveryAdoptionGuideTests tests.test_run_delivery_peers.PeerWordingTests`, for the
+  guide, `docs/own-deliveries.md` and the command row it edits.
 - **V26-3951:** `.venv/bin/python -m unittest tests.test_region_claims tests.test_region_grants`.
 - **V26-3949:** `.venv/bin/python -m unittest tests.test_run_delivery.RunDeliveryCharacterizationTests
   tests.test_orchestration_state tests.test_journal_kinds`.
-- **V26-3629:** `.venv/bin/python -m unittest tests.test_run_delivery tests.test_forge_adapters
-  tests.test_journal_kinds tests.test_journal_shape tests.test_run_delivery_tool_commits
-  tests.test_delivery_views_plan`.
+- **V26-3629:** `.venv/bin/python -m unittest tests.test_run_delivery tests.test_orchestration_state
+  tests.test_forge_adapters tests.test_journal_kinds tests.test_journal_shape tests.test_run_delivery_tool_commits
+  tests.test_delivery_views_plan tests.test_run_event_emission_corpus`.
+- **Every story's acceptance:** the checks the lead's selection proposal names as readers of its changed paths,
+  passed to `lead-accept --checks`; the lists above are the floor, not the whole.
 - **Every story:** `.venv/bin/python scripts/validate-registry.py` and
   `.venv/bin/python scripts/update-provenance.py --check`.
 - **The epic,** on the integration candidate: `.venv/bin/python scripts/run-tests.py --workers 4 --budget
@@ -560,8 +672,9 @@ that added the time makes its cases cheaper before it hands off.
 ## Approval handoffs
 
 1. The operator rules on decisions 2 to 11, each marked proposed, and approves this plan after its review aligns.
+   Decisions 13 to 16 are the lead's rulings of 2026-12-09 under the operator's delegation: recorded, not pending.
 2. The tracker edits above are made, and the split under Risks is ruled on, before `lead-setup`.
-3. Epic 1's plan is approved and its `integration_checkout` has landed before V26-3629 starts.
+3. Epic 1 has landed (met at `e7ab22a3`); V26-3629 re-reads epic 2's setup changes before it starts.
 4. The operator approves cutting the release candidate, applying it here, and promoting it.
 
 ## Risks
@@ -571,12 +684,13 @@ that added the time makes its cases cheaper before it hands off.
   V26-4113 for part A, with criteria 6 and 7, and leave V26-3629 with 1 to 5. This is a tracker change for the
   operator; no key is invented here. Once it has a key, it gets its own heading and a row in lane 1, tier 3, before
   V26-3629. Until then both parts are planned under V26-3629.
-- **What epic 1 leaves.** This plan assumes V26-4111 leaves `integration_checkout` with one rule for the start
-  commit that a caller can give the default branch's published tip, and keeps the refusal for a key that already has
-  a delivery file. Its plan (`setup-start.md`) was not written when this was. If it lands otherwise, part B's "creates
-  BRANCH" bullet is re-read against it before V26-3629 starts.
-- **What epic 2 leaves.** `--base-chosen-by` joins `draft_delivery` after epic 2 has changed what it requires. A
-  second required flag on a several-base setup changes every fixture that sets one up; the story counts them first.
+- **What epic 1 left.** V26-4111 landed: `setup_start` is the one start rule, checked against the checkout setup
+  runs in, and `integration_checkout` keeps the refusal for a key that already has a delivery file. Part B reuses the
+  rule's checks without `integration_checkout` (see Part B). If a resumed move finds the lead checkout no longer at
+  the default branch's tip, it resumes from its intent, as `--merge` does, rather than re-running the start check.
+- **What epic 2 leaves.** `--base-chosen-by` joins `draft_delivery` after epic 2 has changed what it requires, and
+  epic 2 is not on main when this epic starts. A second required flag on a several-base setup changes every fixture
+  that sets one up; the story counts them first, on epic 2's integration branch as well as main.
 - **Unreviewed lines.** Decision 7 lets lines the lead granted after review land with no lens having read them. The
   hand-off names them, and the lead's acceptance still stands between them and the queue. If the operator rules
   against it, criterion 3 of V26-3949 cannot be met as the ticket words it, and the ticket is changed instead.
@@ -588,7 +702,8 @@ that added the time makes its cases cheaper before it hands off.
   building.
 - **A plan change that names no story.** Decision 9 assumes the plan chapter draws a `changed` entry with no subject.
   If `views_common.py` refuses one, the story adds what the chapter needs and says so at hand-off.
-- **Region grants in six shared files** cost the lead a round-trip each. If they prove slow, the lead runs V26-3949
-  after V26-3839 instead and grants whole files; the order in the table allows it.
+- **Region grants in six shared files** cost the lead a round-trip each, and each merge in lane 2 releases spans
+  the other lane's may then fail to map (Shared resources). If they prove slow, the lead runs V26-3949 after V26-3839
+  instead and grants whole files; the order in the table allows it.
 - **Ticket sensors.** V26-3949 names `tests.test_review_base_reopening`, which does not cover this mechanism; see
   the tracker changes.
