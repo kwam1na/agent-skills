@@ -4375,6 +4375,88 @@ class SupervisorTrackerTests(unittest.TestCase):
         self.assertFalse(json.loads((latest / "needs-you.json").read_text())["running"])
         self.assertFalse(self.embedded_needs((latest / "line-map.html").read_text())["running"])
 
+    # A stopping supervisor's final steps, observed in a real `lead-run --once`: a child interpreter imports the tool,
+    # wraps the three steps to record each call once the stop's write begins, makes the one named step fail (or, for
+    # "race", a flow-log file vanish during the first copy), and runs the command's entry point.
+    STOPPING = (
+        "import os, shutil, sys\n"
+        "tool, calls, fail, *argv = sys.argv[1:]\n"
+        "sys.path.insert(0, os.path.dirname(tool))\n"
+        "import run_delivery as flow\n"
+        "stopping = []\n"
+        "def called(step):\n"
+        "    with open(calls, 'a') as out:\n"
+        "        out.write(step + '\\n')\n"
+        "write, render, copy, copytree = flow.write_needs, flow.render_views, flow.copy_latest, shutil.copytree\n"
+        "def write_needs(c, items, *args, **kwargs):\n"
+        "    if items is None:\n"
+        "        stopping.append(True)\n"
+        "        called('write')\n"
+        "        if fail == 'write':\n"
+        "            raise OSError('the injected write failure')\n"
+        "    return write(c, items, *args, **kwargs)\n"
+        "def render_views(c, only=None):\n"
+        "    if stopping:\n"
+        "        called('render')\n"
+        "        if fail == 'render':\n"
+        "            raise OSError('the injected render failure')\n"
+        "    return render(c, only=only)\n"
+        "def copy_latest(c, *args, **kwargs):\n"
+        "    if stopping:\n"
+        "        called('copy')\n"
+        "    return copy(c, *args, **kwargs)\n"
+        "def racing_copytree(src, dst, *args, **kwargs):\n"
+        "    vanishing = os.path.join(src, 'detached-run.log')\n"
+        "    if stopping and fail == 'race' and os.path.exists(vanishing):\n"
+        "        called('vanished')\n"
+        "        def copy_function(source, target, **options):\n"
+        "            if os.path.exists(vanishing):\n"
+        "                os.remove(vanishing)\n"
+        "            return shutil.copy2(source, target, **options)\n"
+        "        kwargs['copy_function'] = copy_function\n"
+        "    return copytree(src, dst, *args, **kwargs)\n"
+        "flow.write_needs, flow.render_views, flow.copy_latest = write_needs, render_views, copy_latest\n"
+        "shutil.copytree = racing_copytree\n"
+        "flow.main(argv)\n"
+    )
+
+    def stopping_once(self, fx: Fixture, fail: str) -> tuple[list[str], str, dict]:
+        """One `lead-run --once` whose stop fails at `fail`: the final steps called, its output, and `latest`'s
+        needs-you.json, which the pass itself has just copied saying running."""
+        calls = fx.tmp / f"final-steps-{fail}.txt"
+        done = subprocess.run([sys.executable, "-B", "-c", self.STOPPING, str(fx.tool), str(calls), fail,
+                               "lead-run", "--once"], cwd=fx.main, env=fx.env, text=True, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, timeout=300)
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertNotIn("Traceback (most recent call last)", done.stdout)
+        latest = json.loads((fx.tmp / "archive/FX-1/latest/record/needs-you.json").read_text())
+        return calls.read_text().splitlines(), done.stdout, latest
+
+    def test_a_stopping_supervisor_runs_each_final_step_and_copies_latest_whatever_fails_or_races(self) -> None:
+        fx, _ = self.fixture()
+        # Nothing fails: written, drawn and copied, in that order, and `latest` says it isn't running.
+        steps, out, latest = self.stopping_once(fx, "none")
+        self.assertEqual(steps, ["write", "render", "copy"], out)
+        self.assertEqual((latest["running"], latest["items"]), (False, []), latest)
+        self.assertNotIn("failed", "\n".join(line for line in out.splitlines() if "final" in line), out)
+        # The render fails: the copy still runs, `latest` says it isn't running, and the log names the render.
+        steps, out, latest = self.stopping_once(fx, "render")
+        self.assertEqual(steps, ["write", "render", "copy"], out)
+        self.assertFalse(latest["running"], latest)
+        self.assertIn("supervisor: the final render failed: OSError: the injected render failure", out)
+        # The write fails: the render and the copy still run, and the log names the write.
+        steps, out, latest = self.stopping_once(fx, "write")
+        self.assertEqual(steps, ["write", "render", "copy"], out)
+        self.assertIn("supervisor: the final write of Needs you failed: OSError: the injected write failure", out)
+        # A detached run's log vanishes during the first copy: the copy tries again, and `latest` holds the stopped
+        # record and not the vanished file.
+        (fx.tmp / "flow-log/detached-run.log").write_text("a fullHealth rerun writing its log\n")
+        steps, out, latest = self.stopping_once(fx, "race")
+        self.assertEqual(steps, ["write", "render", "copy", "vanished"], out)
+        self.assertFalse(latest["running"], latest)
+        self.assertNotIn("failed", "\n".join(line for line in out.splitlines() if "final" in line), out)
+        self.assertFalse((fx.tmp / "archive/FX-1/latest/flow-log/detached-run.log").exists())
+
     def test_a_follow_up_whose_filing_fails_once_holds_the_close_and_is_filed_once(self) -> None:
         # `"noDeferrals": false` is a delivery without the key: the deferred finding is filed as a follow-up.
         fx, backend = self.fixture(noDeferrals=False)
