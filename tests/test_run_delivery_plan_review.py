@@ -580,6 +580,8 @@ class PlanReviewCommandTests(PlanReviewCase):
         self.assertEqual(code, 2, out)
         self.assertIn(f"{OC}: finding outcome-correctness-r1-1 is P2: a plan review files P2 and P3 notes in evidence", out)
         self.assertIn(f"{AT}: outcome is aligned but it raises an open P0/P1 finding", out)
+        self.assertIn(f"(move each refused result aside, re-run only those lenses with the same brief, and save each new "
+                      f"message with {FLOW} plan-review save --lens <lens>)", out)
         self.assertFalse((store(fx) / "round-1.json").exists())
 
     def test_a_round_that_raises_a_new_finding_and_leaves_no_fewer_open_says_it_isnt_converging(self) -> None:

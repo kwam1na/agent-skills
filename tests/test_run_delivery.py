@@ -15673,6 +15673,11 @@ class IntegrationStepTests(unittest.TestCase):
                                    "--lens", lens], input=message, cwd=m, env=fx.env, text=True,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
 
+        code, out = self.integration(fx, "reduce", 2)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"{lens_a}: missing {folder.resolve() / f'result-r2-{short_a}.json'}; save its reviewer's final "
+                      f"message with python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py "
+                      f"lead-integrate review-save --round 2 --lens {lens_a}", out)
         bare = json.dumps({"schemaVersion": "review-lens-result/1", "lensId": lens_a, "subjectRef": "FX-1",
                            "candidateRef": meta["candidate"], "round": 2, "outcome": "aligned", "findings": [],
                            "evidence": [f"tree {meta['tree']}"]})
