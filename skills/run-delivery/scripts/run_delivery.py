@@ -17959,6 +17959,44 @@ def requeue_runs(c, key: str, head: str, selection: dict | None, kept: bool) -> 
             f"({', '.join(fallback_ids(c)) or 'none declared'})")
 
 
+def requeue_reuse(c, item: dict, selection: dict | None, changed: bool) -> str:
+    """The line saying which checks the queue reuses from the run that stopped the candidate, and which it runs. A
+    forecast: the queue keeps a stopped run's passes only at the same handed head and base head, and reuses each one at
+    the same synced tree while its definition and facts still match. ``changed``: the re-queue changed the selection,
+    so the checks are those it selects now, not the stopped run's."""
+    record, head = item.get("stoppedRun"), item["head"]
+    if not record or record.get("head") != head:
+        return "reuse: the stop kept no passed checks, so every check runs again"
+    now = remote_head(c.base_branch)
+    if now != record["baseHead"]:
+        return (f"reuse: none, since {c.base_branch} moved from {record['baseHead'][:10]} to {now[:10] or 'nothing'} "
+                "after the stop, so every check runs again")
+    if not changed:
+        selected = [str(row.get("id")) for row in item.get("checks") or []]
+    elif selection and selection.get("head") == head:
+        selected = [str(check.get("id") if isinstance(check, dict) else check) for check in selection["checks"]]
+        selected += guard_ids(c.binding) + always_run_ids(c)
+    elif provider_selects(c):
+        selected = None
+    else:
+        selected = fallback_ids(c) + always_run_ids(c)
+    # A check another selected check builds on runs, so its output is there, as the queue's stopped_reuse rules.
+    entries = {**binding_checks(c.binding), **{check["id"]: check for check in (selection or {}).get("checks", [])
+                                               if isinstance(check, dict) and isinstance(check.get("id"), str)}}
+    needed = {name for check in (entries.values() if selected is None else
+                                 (entries[name] for name in selected if name in entries))
+              for name in check.get("prerequisites") or []}
+    if selected is not None:
+        # A selected check's prerequisites join the selection, as the state tool's resolver adds them.
+        selected = [*selected, *sorted(needed - set(selected))]
+    kept = [row["id"] for row in record["checks"]
+            if (selected is None or row["id"] in selected) and row["id"] not in needed]
+    runs = ("what the provider selects, apart from those" if selected is None else
+            ", ".join(dict.fromkeys(name for name in selected if name not in kept)) or "nothing")
+    return (f"reuse: {', '.join(kept) or 'nothing'} from the run that stopped at {record['syncedHead'][:10]}, each "
+            f"while its definition and facts still match; runs: {runs}")
+
+
 def requeue(c, key: str, args=None) -> None:
     """Put a stopped candidate the lead has resolved back to queued at its handed head, with no new hand-off. The
     stage is the runner's, so the write is the runner's, exactly as the queue puts back what it takes again. Decision
@@ -18024,6 +18062,7 @@ def requeue(c, key: str, args=None) -> None:
               f"({', '.join(fallback_ids(c))})")
     else:
         print(f"  {requeue_runs(c, key, head, selection, kept=not wrote)}")
+    print(f"  {requeue_reuse(c, item, selection, changed=wrote or (full and bool(before)))}")
 
 
 
