@@ -112,7 +112,8 @@ INVENTORY = {
         # A run that steps off the machine's wait with --now --why: claim's and lead-suite's.
         _key("journal_override", {"decision.recorded"}): 1,
         _key("lead_integrate", {"integration.merged"}): 1,
-        _key("lead_integrate", {"review.round"}): 1,
+        _key("integration_review_prepare", {"review.started"}): 1,
+        _key("record_integration_round", {"review.round"}): 1,
         _key("lead_integrate", {"integration.requested"}): 1,
         _key("lead_integrate", {"integration.landed"}): 1,
         _key("_register_stories", {"story.added"}): 1,
