@@ -6255,6 +6255,8 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
 
         code, out = setup("FX-8", "integrate/eight", every)
         self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"there; lead-push creates integrate/eight on origin:\n  .+ --delivery FX-8 lead-push\n"
+                              r"  .+ --delivery FX-8 lead-init\n")
         lead = m / "lanes/FX-8"
         drafted = lead / ".agents/deliveries/FX-8.json"
         commit(lead, "FX-8: draft the delivery")
