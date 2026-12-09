@@ -1237,6 +1237,8 @@ class Runner:
         self.checkouts: list[Path] = []
         # The checks the last check step carried over a base move, so run can tell a re-sync that carried nothing.
         self.carried_now: list[str] = []
+        # Each lone candidate's passed checks from the run under way, kept on its row only if a failed check stops it.
+        self.stopping: dict[str, dict] = {}
         # The entries a later entry names as its cause: each subject's check start this run, its failed checks by id,
         # its base re-run's start and verdict, and the last break journaled.
         self.started: dict[str, int] = {}
@@ -1885,11 +1887,12 @@ class Runner:
         self.write(build=build)
 
     def finish_item(self, subject: str, stage: str, stopped: str | None = None,
-                    before: Callable[[], None] | None = None, also: Callable[[dict], dict] | None = None) -> bool:
+                    before: Callable[[], None] | None = None, also: Callable[[dict], dict] | None = None,
+                    fields: dict | None = None) -> bool:
         """Merge or stop an item and say so on its lane's row, in one write, so the row and the line agree.
 
         Writes nothing, and returns False, when the run checking it no longer owns the row (see overtaken).
-        ``also`` adds assignments to the same write. ``before`` runs once, after the first read and before the
+        ``also`` adds assignments to the same write, and ``fields`` sets fields on the row in it. ``before`` runs once, after the first read and before the
         first write, for concurrency tests.
         """
         finish = _finish_build(self.state_directory, subject, stage, stopped)
@@ -1902,20 +1905,26 @@ class Runner:
             if self.overtaken(current, subject):
                 return None
             changes, assignments = finish(current)
+            if fields:
+                changes["queue"] = [{**item, **fields} if item["subject"] == subject else item
+                                    for item in changes["queue"]]
             return changes, {**assignments, **(also(current) if also else {})}
 
         return self.write(build=build)
 
-    def set_item(self, subject: str, **fields: object) -> None:
-        if subject not in self.checked:
+    def set_item(self, subject: str, drop: Iterable[str] = (), **fields: object) -> None:
+        """Set fields on a queue row, and remove those ``drop`` names."""
+        drop = tuple(drop)
+        if subject not in self.checked and not drop:
             self.write(selector=f"queue[subject={subject}]",
                        assignments={f"/{key}": value for key, value in fields.items()})
             return
 
         def build(current: dict) -> tuple[dict, dict] | None:
-            if self.overtaken(current, subject):
+            if subject in self.checked and self.overtaken(current, subject):
                 return None
-            queue = [{**item, **fields} if item["subject"] == subject else item for item in current["queue"]]
+            queue = [{**{key: value for key, value in item.items() if key not in drop}, **fields}
+                     if item["subject"] == subject else item for item in current["queue"]]
             return {"queue": queue}, {}
 
         self.write(build=build)
@@ -2871,7 +2880,8 @@ class Runner:
         if self.git("merge-base", "--is-ancestor", base_head, synced, check=False).returncode != 0:
             raise Stop("base_moved", f"{self.base} moved since {subject} was synced")
         context = context.with_values(branch=branch, head=synced, expectedHead=synced)
-        self.set_item(subject, stage="checking", checks=[])
+        # A stopped run's record is read above (item) and spent here: only this run's own stop keeps another.
+        self.set_item(subject, stage="checking", checks=[], drop=("stoppedRun",))
         # A lone candidate's panel names the base it is checked against, which a check.superseded that ends it repeats.
         self.checking(subject, item["title"], [{"label": "selecting checks", "state": "running"}],
                       base={"ref": self.base, "head": base_head})
@@ -2897,14 +2907,21 @@ class Runner:
         carry = self.carry(subject, checks, carried if carried and carried["to"] == base_head else None, result,
                            checkout, checked)
         self.write_progress([subject], [{"id": check["id"], "state": "pending", **check_title(check)} for check in checks])
+        tree = self.tree(synced)
         reused = self.reusable([(subject, item)], [check for check in checks if check["id"] not in carry],
-                               self.tree(synced), checkout, checked)
+                               tree, checkout, checked)
+        again = self.stopped_reuse(subject, item, [check for check in checks if check["id"] not in carry
+                                                   and check["id"] not in reused], checks, tree, base_head, checkout,
+                                   checked)
+        reused = {**reused, **again}
         outcomes = self.run_checks([subject], checks, checkout, checked, result, reused=reused, carried=carry)
         if self.ending(subject) is not None:
             raise self.superseded_stop(subject)
         self.assert_clean(checkout, "the checkout after the checks")
         failed = [check for check in checks if outcomes[check["id"]] in ("failed", "timed_out")]
         if failed:
+            self.stopping[subject] = self.stopped_record(subject, item, synced, tree, base_head, checks, outcomes,
+                                                         result, carry, again)
             self.classify(subject, failed, checks, checkout, base_head, changes, context, result)
         self.set_item(subject, stage="checked")
         self.write(assignments={"/meta/baseHead": base_head})
@@ -2961,6 +2978,68 @@ class Runner:
             result.notes.append(words)
         self.carried_now = list(carry)
         return carry
+
+    def stopped_reuse(self, subject: str, item: dict, candidates: list[dict], checks: list[dict], tree: str,
+                      base_head: str, checkout: Path, context: Context) -> dict[str, dict]:
+        """Of ``candidates``, the checks a re-queued candidate reuses from the run a failed check stopped.
+
+        The record stands only at the same handed head, on the same base head and at the same synced tree, so a new
+        hand-off or a base move reuses nothing. Each check it holds is then reused when ``applies`` says its pass
+        stands for the run the queue would make now: the same definition, environment and host facts. A check another
+        selected check builds on runs, so its output is there. Every reason a check runs is noted.
+        """
+        record = item.get("stoppedRun")
+        if not record:
+            return {}
+        why = (f"it was for another head, {record['head'][:10]}" if record["head"] != item["head"] else
+               f"the base moved from {record['baseHead'][:10]} to {base_head[:10]}" if record["baseHead"] != base_head
+               else "the synced tree is not the one it checked" if record["tree"] != tree else None)
+        if why is not None:
+            self.notes.append(f"nothing was reused from the stopped run: {why}")
+            return {}
+        needed = {name for check in checks for name in check["prerequisites"]}
+        rows = {row["id"]: row for row in record["checks"]}
+        found: dict[str, dict] = {}
+        for check in candidates:
+            row = rows.get(check["id"])
+            if row is None:
+                continue
+            if check["id"] in needed:
+                reasons = ["another check needs its output"]
+            else:
+                entry = {"check": check["id"], "definition": row["definition"], "head": row["head"],
+                         "tree": record["tree"], "result": "passed", "where": "runner",
+                         "environment": row["environment"], "host": row["host"]}
+                reasons = [reason.replace("the lane's run", "the stopped run") for reason in
+                           self.applies(entry, check, tree, self.binding, self.run_facts(check, checkout, context))]
+            if reasons:
+                self.notes.append(f"{check['id']} was run, not reused from the stopped run: {'; '.join(reasons)}")
+                continue
+            found[check["id"]] = {"subject": subject, "head": row["head"], "tree": record["tree"],
+                                  "facts": {key: row[key] for key in ("environment", "host")},
+                                  "stopped": row["started"], "row": row}
+        return found
+
+    def stopped_record(self, subject: str, item: dict, synced: str, tree: str, base_head: str, checks: list[dict],
+                       outcomes: dict[str, str], result: Result, carry: dict, again: dict) -> dict:
+        """What a re-queue at this head may reuse if a failed check stops this run: each check this run ran and passed,
+        with its definition and the facts its run had, and each it reused from an earlier stopped run, as recorded
+        there. A check carried over a base move or reused from the lane's records is judged again its own way, and one
+        that no run can stand for, excluded from reuse or using what the tree does not determine, is left out."""
+        ran = {entry["id"]: entry for entry in result.checks if entry.get("state") == "passed"}
+        excluded = {entry["check"] for entry in self.binding.get("reuse", {}).get("exclude", [])}
+        rows = []
+        for check in checks:
+            if check["id"] in excluded or undetermined(check, self.binding):
+                continue
+            if check["id"] in again:
+                rows.append(again[check["id"]]["row"])
+            elif outcomes.get(check["id"]) == "passed" and check["id"] not in carry and check["id"] in ran:
+                rows.append({"id": check["id"], "head": synced, "started": self.started[subject],
+                             "definition": check_definition(check, self.binding),
+                             "environment": ran[check["id"]]["environment"], "host": ran[check["id"]]["host"]})
+        return {"head": item["head"], "syncedHead": synced, "tree": tree, "baseHead": base_head,
+                "started": self.started[subject], "checks": rows}
 
     def assert_clean(self, checkout: Path, what: str) -> None:
         changed = self.changed_paths(checkout)
@@ -3469,7 +3548,7 @@ class Runner:
                             self.journal("check.reused",
                                          subject,
                                          data={"check": check["id"], "head": source["head"], "from": source["subject"]},
-                                         because=[source.get("decision")])
+                                         because=[source.get("decision"), source.get("stopped")])
                         show()
                         continue
                     alone = not check.get("parallelSafe") or limit == 1
@@ -4099,7 +4178,7 @@ class Runner:
                 return carried
             subjects = [member.subject for member in built]
             for subject in subjects:
-                self.set_item(subject, stage="checking", checks=[])
+                self.set_item(subject, stage="checking", checks=[], drop=("stoppedRun",))
             for subject in subjects:
                 self.started[subject] = self.journal("check.started", subject,
                                                      data={"batch": subjects})
@@ -4290,6 +4369,9 @@ class Runner:
         result.stop = {"reason": stop.reason, "detail": stop.detail, "paths": stop.paths, "queueStopped": queue_stopped}
         refused = stop.reason in REFUSALS
         result.outcome = "refused" if refused else "stopped"
+        # Only a failed check keeps the run's passes for a re-queue: a supersede, a broken base or any other stop keeps
+        # nothing.
+        kept = self.stopping.pop(subject, None) if subject is not None else None
         if stop.reason == "queue_locked":
             return
         with contextlib.suppress(Stop, delivery_state.StateError):
@@ -4313,7 +4395,8 @@ class Runner:
                 # a run a new hand-off or the lead's broken base ended since writes and journals nothing more.
                 wrote = self.finish_item(subject, "stopped", stop.reason,
                                          before=lambda: self.seam("before_stop_write", subject),
-                                         also=self.rerun_verdict(subject, pending) if pending else None)
+                                         also=self.rerun_verdict(subject, pending) if pending else None,
+                                         fields={"stoppedRun": kept} if kept and stop.reason == "check_failed" else None)
             elif subject is not None:
                 wrote = not self.overtaken(self.state(), subject)
             if not wrote:
