@@ -2167,7 +2167,9 @@ def brief(key: str, round_no: int, lens: str, candidate: str, tree: str, merge_b
                  "listed again or left out. Re-check each finding this lens deferred in an earlier round, and list each "
                  "one you find fixed as `closed`, `fixed` or `withdrawn`: only that listing records a deferral as fixed, "
                  "and one listed as `deferred` or `open`, or not listed, stays deferred and is filed as a follow-up at "
-                 "close. A deferral (P2/P3 only) also carries `deferredIssue`.")
+                 "close. A finding this lens deferred in an earlier round is never repeated under `findings`: list it "
+                 "in `resolvedFindings` under its original id, or leave it out. A deferral (P2/P3 only) also carries "
+                 "`deferredIssue`.")
         ledger = finding_ledger(prior, tuple(s for s in CLOSED if s != "deferred"), legacy=True)
         later += ("\n- Still open for this lens, so each listed in `resolvedFindings` exactly once: "
                   f"{id_list(ledger['open'])}.\n"
@@ -2567,8 +2569,9 @@ def _region_ownership():
 
 
 def check_result(result: object, *, key: str, lens: str, short: str, n: int, meta: dict,
-                 carried: set[str]) -> list[str]:
-    """What's wrong with one lens result, as messages; empty when it matches its brief."""
+                 carried: set[str], earlier: dict[str, int] | None = None) -> list[str]:
+    """What's wrong with one lens result, as messages; empty when it matches its brief. `earlier` maps each finding
+    the lens raised in an earlier round to that round, so a repeated one is refused by the rule it breaks."""
     if not isinstance(result, dict):
         return ["is not a JSON object"]
     problems = []
@@ -2597,7 +2600,9 @@ def check_result(result: object, *, key: str, lens: str, short: str, n: int, met
             continue
         ids.add(f["id"])
         if not f["id"].startswith(f"{short}-r{n}-"):
-            problems.append(f"finding id {f['id']} doesn't start with {short}-r{n}-")
+            problems.append(f"finding id {f['id']} was raised in round {earlier[f['id']]}: list it in "
+                            "`resolvedFindings` under that id, with a state, not under `findings`"
+                            if f["id"] in (earlier or {}) else f"finding id {f['id']} doesn't start with {short}-r{n}-")
         if f.get("severity") not in SEVERITIES:
             problems.append(f"finding {f['id']} has severity {f.get('severity')!r}")
         elif f["severity"] in ("P0", "P1"):
@@ -2687,6 +2692,17 @@ def carried_findings(prior: list[dict], lens: str) -> set[str]:
     return carried
 
 
+def earlier_findings(prior: list[dict], lens: str) -> dict[str, int]:
+    """Every finding the lens raised in an earlier round, open, closed or deferred, with the round that raised it."""
+    raised: dict[str, int] = {}
+    for r in prior:
+        for e in r["entries"]:
+            if e["lens"] == lens:
+                for f in e["result"].get("findings", []):
+                    raised.setdefault(f["id"], r["round"])
+    return raised
+
+
 def read_result(path: Path) -> object:
     """A lens's saved final message as JSON, a fenced block included; raises ValueError when it isn't JSON."""
     return json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", path.read_bytes().decode()))
@@ -2728,7 +2744,8 @@ def journal_returns(key: str, folder: Path, doc: dict) -> list[str]:
             result = read_result(path)
         except (ValueError, UnicodeDecodeError):
             continue
-        if check_result(result, key=key, lens=lens, short=short, n=n, meta=meta, carried=carried_findings(prior, lens)):
+        if check_result(result, key=key, lens=lens, short=short, n=n, meta=meta,
+                        carried=carried_findings(prior, lens), earlier=earlier_findings(prior, lens)):
             continue
         findings = {p: sum(1 for f in result["findings"] if f.get("severity") == p) for p in SEVERITIES}
         facts = {"round": n, "lens": lens, "verdict": "approve" if result["outcome"] == "aligned" else "changes",
@@ -2825,7 +2842,8 @@ def review_reduce(args) -> None:
             problems.append(f"{lens}: {path.name} is not JSON ({error})")
             bad.add(lens)
             continue
-        own = check_result(result, key=key, lens=lens, short=short, n=n, meta=meta, carried=carried_findings(prior, lens))
+        own = check_result(result, key=key, lens=lens, short=short, n=n, meta=meta,
+                           carried=carried_findings(prior, lens), earlier=earlier_findings(prior, lens))
         if own:
             bad.add(lens)
             problems += [f"{lens}: {p}" for p in own]

@@ -1315,6 +1315,44 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         expect(check(relisted, carried={"l-r1-1"}, n=2) == [], check(relisted, carried={"l-r1-1"}, n=2))
         expect(check(lens_result(lateFindings=["l-r1-9"])), "a lateFindings id that isn't one of the result's own was accepted")
 
+    def test_a_finding_repeated_from_an_earlier_round_is_refused_by_the_rule_it_breaks(self) -> None:
+        """A verification round's result that repeats one of the lens's earlier findings under `findings` is refused,
+        naming the id, the round that raised it and `resolvedFindings`. Any other id that fails the prefix keeps the
+        prefix message, an id another lens raised included, and what was accepted before still is."""
+        round_1 = {"round": 1, "entries": [
+            {"lens": "lens.l", "result": lens_result(outcome="changes-requested", findings=[
+                {"id": "l-r1-1", "severity": "P3", "summary": "s", "state": "deferred", "deferredIssue": "x"},
+                {"id": "l-r1-2", "severity": "P1", "summary": "s"}])},
+            {"lens": "lens.o", "result": lens_result(lensId="lens.o", findings=[
+                {"id": "o-r1-1", "severity": "P3", "summary": "s", "state": "deferred", "deferredIssue": "x"}])}]}
+        round_2 = {"round": 2, "entries": [{"lens": "lens.l", "result": lens_result(round=2, findings=[
+            {"id": "l-r2-1", "severity": "P3", "summary": "s", "state": "deferred", "deferredIssue": "x"}])}]}
+        self.assertEqual(self.call("earlier_findings", [round_1, round_2], "lens.l"),
+                         {"l-r1-1": 1, "l-r1-2": 1, "l-r2-1": 2})
+        earlier = self.call("earlier_findings", [round_1], "lens.l")
+        self.assertEqual(earlier, {"l-r1-1": 1, "l-r1-2": 1})
+        resolved = [{"id": "l-r1-2", "state": "fixed", "resolution": "fixed"}]
+
+        def check(*findings, resolved=resolved):
+            return self.call("check_result", lens_result(round=2, findings=list(findings), resolvedFindings=resolved),
+                             key="K", lens="lens.l", short="l", n=2, meta=META, carried=["l-r1-2"], earlier=earlier,
+                             sets=("carried",))
+
+        deferred = {"id": "l-r1-1", "severity": "P3", "summary": "s", "state": "deferred", "deferredIssue": "x"}
+        rule = ("finding id {} was raised in round 1: list it in `resolvedFindings` under that id, with a state, not "
+                "under `findings`")
+        for name, finding, said in (
+                ("a deferred finding", deferred, rule.format("l-r1-1")),
+                ("an open finding", dict(deferred, id="l-r1-2"), rule.format("l-r1-2")),
+                ("a wrong prefix matching no earlier id", dict(deferred, id="l-r1-9"),
+                 "finding id l-r1-9 doesn't start with l-r2-"),
+                ("another lens's earlier id", dict(deferred, id="o-r1-1"), "finding id o-r1-1 doesn't start with l-r2-")):
+            with self.subTest(name):
+                self.assertEqual(check(finding), [said])
+        # The carried deferral listed where the brief says, and a new finding of this round, are accepted as before.
+        self.assertEqual(check(dict(deferred, id="l-r2-1"),
+                               resolved=[*resolved, {"id": "l-r1-1", "state": "deferred", "resolution": "still"}]), [])
+
     def test_a_story_review_defers_a_p1_only_when_it_is_late_in_a_verification_round_with_its_follow_up(self) -> None:
         """Decision 1: review-reduce accepts a deferred P1 only in round > 1, listed in lateFindings, with a non-empty
         deferredIssue. Every other deferred P1, and every deferred P0, is refused as before."""
@@ -1375,6 +1413,14 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                 write_results(review, 2, "FX-2", lenses, resolved=[])
                 path = review / f"result-r2-{short0}.json"
                 first = json.loads(path.read_text())
+                # Repeating round 1's deferral under findings is refused by the rule it breaks, naming where it goes.
+                path.write_text(json.dumps(dict(first, findings=[
+                    {"id": f"{short0}-r1-1", "severity": "P3", "summary": "a copy could be shared",
+                     "state": "deferred", "deferredIssue": "share the one copy"}])))
+                code, out = fx.flow("review-reduce", "FX-2", "--round", "2", cwd=wt)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn(f"finding id {short0}-r1-1 was raised in round 1: list it in `resolvedFindings` under "
+                              "that id, with a state, not under `findings`", out)
                 first.update(outcome="aligned", lateFindings=[f"{short0}-r2-1"], findings=[
                     {"id": f"{short0}-r2-1", "severity": "P1", "summary": "the retry path swallows the error",
                      "state": "deferred", "deferredIssue": "file a follow-up for the retry path"}])
