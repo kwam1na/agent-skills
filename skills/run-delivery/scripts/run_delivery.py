@@ -12282,7 +12282,14 @@ def lead_assign(args) -> None:
     # before anything is written.
     if args.own_co_changed and "laneOwnership" not in c.record_state():
         raise Stop("--own-co-changed claims files in the record: seed this record with lead-own --seed first")
+    grants = list(dict.fromkeys(args.grant or []))
+    if grants and "laneOwnership" not in c.record_state():
+        raise Stop("--grant claims files in the record: seed this record with lead-own --seed first")
     plan_root = lead_plan_checkout(c) if args.own_co_changed else None
+    # Each named path, a story's solution note say, is the lane's before the story is assigned to it.
+    if grants:
+        with ownership_lock(c):
+            grant_named(c, args.lane, grants)
     register_stories(c)
     row = {"id": args.lane, "title": args.title, "focus": f"assigned {', '.join(keys)}", "state": "assigned",
            "waitingOn": None, "since": now()}
@@ -12358,6 +12365,16 @@ def lead_assign(args) -> None:
                   f"files for {args.lane} by assigning with --own-co-changed.\n")
         else:
             print(f"Move each to {args.lane}'s owns now, or plan the story on the lane that owns it.\n")
+        # A named file no lane holds, such as a story's solution note, is claimed by the assignment's --grant.
+        ownership = c.effective_ownership(c.record_state())
+        unheld = [path for path in dict.fromkeys(f for key in keys for f in outside_lane(c, key, tracked))
+                  if not owners_of(ownership, path) and path not in {claim["path"] for claim in regions}]
+        if unheld and not args.own_co_changed:
+            rerun = [*keys, "--lane", args.lane, "--title", args.title, *(["--note", args.note] if args.note else []),
+                     *(["--force"] if args.force else []),
+                     *(arg for path in [*grants, *unheld] for arg in ("--grant", path))]
+            print(f"Or claim each file no lane holds with the assignment: {flow_command()} lead-assign "
+                  f"{shlex.join(rerun)}\n")
     print_peer_claims(c, [path for key in keys for path in story_named_files(c, key, tracked)])
     # One entry per story, so each ticket's start is its own, made when its lane begins it.
     for key in keys:
@@ -12377,6 +12394,8 @@ def lead_assign(args) -> None:
     print("Your stories, in order (one branch, one review and one hand-off each):")
     for key in keys:
         print(f"- {key} {c.issue_url.format(key=key)} ({c.label(key)}: {c.stories[key]['title']})")
+    if grants:
+        print(f"\nGranted to you with this assignment, each a whole-file claim: {', '.join(grants)}")
     print(f"\nBegin each story from the lead checkout {c.root.resolve()}, with:")
     for key in keys:
         print(f"  {flow_command()} lane-start {key} --base {c.base_branch}")
@@ -12387,6 +12406,32 @@ def lead_assign(args) -> None:
           "key and the outcome (handed off, or blocked and on what): the lead sees its first lines. Then the branch, "
           "PR, reviewed head, review rounds and verdicts, gates, in-app checks, and any decision you need from the "
           "lead. The lead checks the hand-off and tells you when to start your next story.")
+
+def grant_named(c, lane: str, paths: list[str]) -> None:
+    """lead-assign --grant: each path a whole-file claim for ``lane`` in the record, in order, through lead-own
+    --grant's checks, each journalled as its own grant. A path the lane holds whole already is passed over, so the same
+    assignment run again grants nothing new. A path another lane holds, or a declared shared output, is refused naming
+    why; the paths granted before it stay granted and nothing is assigned."""
+    shared, granted = shared_outputs(c), []
+    for path in paths:
+        ownership = c.effective_ownership(c.record_state())
+        if lane in ownership and owners_of(ownership, path) == [lane]:
+            print(f"{lane} holds {path} already")
+            continue
+        done = (f"lead-assign granted only {', '.join(granted)}" if granted else "lead-assign granted nothing") + \
+            " and assigned nothing"
+        if path in shared or any(fnmatch.fnmatchcase(output, path) for output in shared):
+            raise Stop(f"{path} is a declared shared output, which every lane may change and none owns: {done}. "
+                       "Leave it out of --grant")
+        held = [(other, pattern) for other in owners_of(ownership, path) if other != lane
+                for pattern in ownership[other] if fnmatch.fnmatchcase(path, pattern)]
+        if held:
+            raise Stop(f"{path} is {held[0][0]}'s: {done}. To take it: " + "; ".join(
+                f"{flow_command()} lead-own --lane {lane} --move {shlex.quote(pattern)} --from {other}"
+                for other, pattern in held))
+        change_ownership(c, grant_args(path, lane))
+        granted.append(path)
+
 
 def grant_args(path: str, lane: str) -> argparse.Namespace:
     """lead-own --grant PATH --lane LANE's arguments, for a command that grants through change_ownership's checks."""
@@ -21135,6 +21180,9 @@ def main(argv: list[str] | None = None) -> None:
                    help="assign a story whose tracker item doesn't offer its next start move")
     p.add_argument("--own-co-changed", action="store_true",
                    help="claim each file the co-change warning names for the lane, in the record and the delivery file")
+    p.add_argument("--grant", action="append", metavar="PATH",
+                   help="claim PATH for the lane as a whole file in the record before assigning, by lead-own --grant's "
+                        "checks, such as the story's solution note; repeatable")
     p.set_defaults(fn=lead_assign)
     p = command(sub, "lead-accept"); p.add_argument("key", nargs="?"); p.add_argument("--accept-blocked", action="append")
     p.add_argument("--requeue", metavar="KEY", help="re-queue a stopped candidate you resolved, with no new hand-off")

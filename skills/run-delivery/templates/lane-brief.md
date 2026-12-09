@@ -36,8 +36,10 @@ assemble briefs, round files or records by hand, and don't edit what they write.
   hand-off keeps the aligned review and records the merge, whoever owns what the base changed. A lane commit, an
   unauthorized merge or a merge that changes the story's own change needs a new review.
 - Branch: `{{branch}}`. Commit subjects start with the story key.
-- Never touch: {{never_touch}}. Change only the files your lane owns (below, and `lanes.<lane>.owns` in
-  the delivery file). The lead refuses a hand-off that changes anything else.{{listings}}
+- Never touch: {{never_touch}}. Change only the files your lane owns (below, `lanes.<lane>.owns` in the
+  delivery file, and a story's solution note, which the lead grants with its assignment and the assignment message
+  names; for any other path, ask the lead for `lead-own --grant`).
+  The lead refuses a hand-off that changes anything else.{{listings}}
 - Before your first review round, run `{{flow}} claims-check <key>` in your checkout: it lists every change your
   claims don't hold, each with the request for the lead. Ask the lead for the span of a file lanes share by lines by
   anchor (`--around TEXT`) or a quoted line, with `--insert before` or `--insert after` for an insertion at a span's
