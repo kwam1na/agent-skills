@@ -1142,6 +1142,10 @@
           "sha256": "7b441555cc03ced5883149f208d0a6a8aa01157d960d969d008b9e335d12cdf5"
         },
         {
+          "path": "skills/run-delivery/adapters/messaging_discord.py",
+          "sha256": "0eda57072b59e32138f805bb61e4dbda587cc8172067206415d197ef8118b5a0"
+        },
+        {
           "path": "skills/run-delivery/adapters/tracker_jira.py",
           "sha256": "f0fc5c61a510d07adb3b7b597a27ae3d156e120221e0dcc0f8d32a3f7cbf91e0"
         },
