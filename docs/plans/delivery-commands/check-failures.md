@@ -268,7 +268,7 @@ The lead's rulings of 2026-12-09, under the operator's standing delegation of ju
     one. The checkout is not moved.
 24. **V26-4131 runs in lane 1 right after V26-3556,** since it needs V26-3556's failure ids. V26-3982 follows it.
 25. **These rulings are recorded, not pending:** approval handoff 1 leaves only decisions 4 to 20 to the operator.
-    So are 26 to 31 below.
+    So are 26 to 32 below.
 
 The lead's rulings of 2026-12-09 on this plan's first review round, under the same delegation:
 
@@ -285,15 +285,16 @@ The lead's rulings of 2026-12-09 on this plan's first review round, under the sa
 27. **The base re-run stays whole.** V26-4131 narrows only the candidate's own flake retry. The base re-run, and a
     declared flake's retry on the base, run the whole check as today, so a test a candidate adds to an existing
     module is never asked of a base that lacks it, and never reads as the base failing.
-28. **A known failure carries across the queue's own landing of a candidate it excused.** When the queue merges a
-    candidate whose row's `known` names declarations, those declarations move to the merged head in the same write
-    that moves `/meta/baseHead` in `Runner.merge`, which a batch's landing also calls through `Runner.land`. The
-    merge already refuses unless its checked head contains the base it merges onto (`base_moved`) and the merged
-    head's parent is that base (`merged_unverified`), so only a declaration at that base head moves. `merge` calls
-    `finish_item(subject, "merged")` before that write, so it reads the row's `known` before the row is finished.
-    Only the declarations `known` names move: one for another check at that head lapses, as does every declaration
-    on a landing that excused nothing. Any other base move lapses a declaration, as the ticket says. V26-3842's
-    criterion 4 says so.
+28. **A known failure carries across the queue's own landings until its check passes.** On the queue's own landing,
+    a declaration at the base head lapses only when the landed candidate ran its check and that check passed, which
+    is the repair arriving. A declaration whose check the landing excused, or didn't run, moves to the merged head
+    in the same write that moves `/meta/baseHead` in `Runner.merge`, which a batch's landing also calls through
+    `Runner.land`; so a declaration for another check stays unless that check ran and passed. The merge already
+    refuses unless its checked head contains the base it merges onto (`base_moved`) and the merged head's parent is
+    that base (`merged_unverified`), so only a declaration at that base head moves. `merge` calls
+    `finish_item(subject, "merged")` before that write, so it reads the row's checks, their states and `known`,
+    before the row is finished. Any base move the queue didn't make lapses every declaration, as the ticket says.
+    V26-3842's criterion 4 says so.
 29. **A report's path belongs to one check and starts each run empty.** The queue removes a check's declared report
     path before each run of it: its first run (in `run_checks`' `begin`), a flake's retry and its base re-run.
     `binding_errors` refuses a binding in which two checks' `report` resolve to one file, and `selection_errors` a
@@ -308,6 +309,12 @@ The lead's ruling of 2026-12-09 on this plan's second review round, under the sa
     on a check without `report`, naming the check. So a check that can't show what its narrowed run ran never has
     one, and its retry runs whole, as today.
 
+The lead's ruling of 2026-12-09 on this plan's third review round, under the same delegation:
+
+32. **Finish line 11 is met inside the epic.** A fixture delivery draws a failed check from its declared report,
+    end to end in the tests. Declaring reports, `fullHealthReports` and the named-ids template in this repository's
+    own binding after the release is applied is follow-up V26-4162, which approval handoff 4 names.
+
 ## Out of scope
 
 - `lead-accept --requeue --checks`: delivered by V26-3950, epic 5.
@@ -319,7 +326,7 @@ The lead's ruling of 2026-12-09 on this plan's second review round, under the sa
 - The built-in page in `render_state.py`: it keeps printing the row's ids and log.
 - View work the four stories don't name in their criteria.
 - Setting `report`, `fullHealthReports` or V26-4131's named-ids template in this repository's own binding. That
-  follows the candidate's application here (see Approval handoffs).
+  follows the candidate's application here, as follow-up V26-4162 (see Approval handoffs).
 
 ## Finish line
 
@@ -333,16 +340,16 @@ The lead's ruling of 2026-12-09 on this plan's second review round, under the sa
 5. A failed `lead-suite` line names its failing check ids, their failures and a log path, from recorded Vitest and
    Bun JUnit reports. A passing line has the same keys as at `e7ab22a3`.
 6. With a known failure declared at the base head, a candidate whose only failures are those tests merges, and the
-   record holds `check.excused`. A candidate with one more failure stops. After the queue lands an excused
-   candidate, the next candidate whose only failures are those tests merges too. After any other base move, the same
-   candidate stops.
+   record holds `check.excused`. A candidate with one more failure stops. After the queue lands a candidate that
+   excused the check or didn't run it, the next candidate whose only failures are those tests merges too. After a
+   landing that ran the check and passed it, or any base move the queue didn't make, the same candidate stops.
 7. A candidate whose failing check the base's binding doesn't have stops as `check_failed`, with `not_on_base` on
    its re-run and no `base.broken`. A check the base has and also fails still stops the queue as `base_broken`.
 8. A wait started after a `base.broken` ends on it and names the repair.
 9. The registry lists `check.excused` and the new fields, and every journal-kinds pin passes.
 10. The full suite passes inside `tests/suite-budget.json`, with no number in it raised.
-11. A release candidate carrying the epic is applied to this repository's own generation, and a delivery run on it
-    draws a failed check from its report.
+11. A fixture delivery draws a failed check from its declared report, end to end in the tests. Declaring reports
+    in this repository's own binding after the release is applied is follow-up V26-4162 (decision 32).
 
 ## Units and order
 
@@ -555,14 +562,14 @@ Lane 1, tier 1, after V26-3948. Test-first. Files: `skills/run-delivery/scripts/
 - `lead-known-failure` follows `lead_flake`: it runs from the lead checkout, reads the base head on the remote,
   refuses if the base moves while it writes, drops declarations at other heads, and ends with the standing-break
   words every lead command carries. It prints that the declaration stands until the base moves, other than by the
-  queue's landing of a candidate it excused (decision 28).
+  queue's landing of a candidate that didn't pass the check (decision 28).
 - `delivery_state.py` validates `knownFailures` as it validates `liveFlakes`, and lists it among the lead's
   sections of the record.
 - In the queue, the cover test sits beside `flake_refs` and is asked in the same two places, `run_checks` and
   `rerun_on_base`. It finds no cover for a list that is empty or incomplete (decisions 16 and 26). An excused
   check's row carries `known`. The base re-run gains the result `known`.
-- `Runner.merge` moves the declarations an excused candidate's row names to the merged head, in the write that sets
-  `/meta/baseHead` (decision 28).
+- `Runner.merge` moves to the merged head every declaration at the base head whose check the landed row didn't run
+  and pass, in the write that sets `/meta/baseHead`, and lapses the rest (decision 28).
 - The line map words an excused row "failed only where the main line is known to fail", with the repair, and lists
   `check.excused` in a piece's merge check. The registry gives the kind its head, line, explanation and tracker
   instruction, posting where `check.retried` posts.
@@ -589,11 +596,12 @@ Lane 1, tier 1, after V26-3948. Test-first. Files: `skills/run-delivery/scripts/
 - A new failure the base also has: `base_broken`.
 - After an excused landing: the queue merges an excused candidate, the declaration now stands at the merged head,
   and the next candidate whose only failures are the declared tests merges, with its own `check.excused`.
-- A landing that excused nothing: the queue lands a candidate that was not excused (its check passed, or another
-  check failed and was retried green); the next candidate whose only failures are the declared tests stops as
-  `check_failed`.
-- Declarations for two checks at the base head, and the queue lands a candidate excused on only one: afterwards
-  only that check's declaration stands at the merged head.
+- A landing that ran the declared check and passed it: the declaration lapses, so the next candidate failing those
+  tests is re-run on a base that passes them, and stops as `check_failed` with verdict `candidate_failed`.
+- A landing that didn't run the declared check: the declaration moves to the merged head, so the next candidate
+  failing only those tests merges, with its own `check.excused`.
+- Declarations for two checks at the base head, and the queue lands a candidate excused on one that ran the other
+  and passed it: afterwards only the excused check's declaration stands at the merged head.
 - The base moves any other way: the same candidate stops, and the stale declaration is read by nothing.
 - One source of ids: a declared JUnit report naming ids the binding's `failurePattern` does not produce. A
   `lead-known-failure` pattern matching only the report's ids excuses the failure; one matching only the pattern's
@@ -782,8 +790,9 @@ that keeps its checks (on main)". Replace its Acceptance Criteria with:
    `check.excused`, naming the tests and the repair, and the views word it as a known failure on the main line,
    never as a flake.
 3. A candidate with any other failure stops. Re-run on the base, the declared failure does not stop the queue.
-4. The declaration lapses when the base moves, except across the queue's own landing of a candidate it excused,
-   where it moves to the merged head in the same write.
+4. The declaration lapses when the base moves. On the queue's own landing it lapses only when the landed candidate
+   ran its check and the check passed; a landing that excused the check or didn't run it moves the declaration to
+   the merged head in the same write.
 5. A timed-out check, a failure the queue cannot name and a whole check are never excused. A failure list counts as
    named only when it is complete.
 6. `lead-flake` keeps its meaning: a failure that passes on rerun.
@@ -912,24 +921,24 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
 
 ## Approval handoffs
 
-1. The operator rules on decisions 4 to 20 and approves this plan after its review aligns. Decisions 21 to 31 are
+1. The operator rules on decisions 4 to 20 and approves this plan after its review aligns. Decisions 21 to 32 are
    the lead's rulings of 2026-12-09 under the operator's delegation, recorded, not pending, among them decision 28,
-   that a known failure carries across the queue's own landing of a candidate it excused.
+   that a known failure carries across the queue's own landings until a landing runs its check and passes it.
 2. The tracker edits above are made before `lead-setup`. Epic 5, on which V26-3842 builds through V26-3950, is merged
    (#614).
 3. The operator approves cutting the candidate that carries this wave, and its application here.
-4. After the candidate is applied here, a follow-up change, outside this epic's stories, sets `report` on this
+4. After the candidate is applied here, follow-up V26-4162, outside this epic's stories, sets `report` on this
    repository's catalogue checks, with V26-4131's named-ids template beside each (decision 31), and
    `fullHealthReports` in `.agents/orchestration.json`, each check with a report path of its own (decision 29).
-   Finish line 11 is checked on a delivery run after it.
+   Finish line 11 is met by the epic's own fixture delivery, not by V26-4162 (decision 32).
 5. The operator approves promoting the final on the same commit.
 
 ## Risks
 
-- **A carried declaration lasts while the queue lands excused candidates.** By decision 28 it moves with each such
-  landing, so it can stand across many merges. The repair it names is how it ends: once that lands, the check
-  passes, nothing is excused, and the landing lapses it, as does any base move the queue didn't make from an
-  excused landing.
+- **A carried declaration lasts until a landing runs its check and passes it.** By decision 28 it moves with every
+  queue landing that excused the check or didn't run it, so it can stand across many merges. The repair it names is
+  how it ends: the landing that carries it runs the check, the check passes, and the declaration lapses. Any base
+  move the queue didn't make lapses it too.
 - **Open question: why the stop was silent.** The wake on `base.broken` and the Needs you item both predate the
   ticket. This plan assumes the lead's wait started after the break, and fixes that. If the delivery ran on a
   generation without V26-3843, nothing more was open, and decision 19 is then an addition the operator may drop.
