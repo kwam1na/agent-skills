@@ -172,6 +172,7 @@
         "cases": {
           "trackerLag": "The tracker is behind the record",
           "trackerLedger": "A tracker update needs a hand",
+          "messagingLedger": "A post to the messaging channel needs a hand",
           "healthRunning": "The full health run is under way[ at {head:commit}]",
           "healthFailed": "The full health run failed at {head:commit}",
           "healthFlaky": "Flaky tests failed the full health run at {head:commit}",
@@ -212,6 +213,7 @@
         "cases": {
           "trackerLag": "{detail}.",
           "trackerLedger": "{detail}.",
+          "messagingLedger": "{detail}.",
           "healthRunning": "The close waits for its result.",
           "healthFailed": "[{detail}]",
           "healthFlaky": "[{tests:list} failed, then passed alone, so ]the main line isn't broken.",
@@ -252,6 +254,7 @@
         "cases": {
           "trackerLag": "Clears when the publisher posts them on a later pass.",
           "trackerLedger": "Stays listed for the friction note.",
+          "messagingLedger": "Stays listed for the friction note.",
           "healthRunning": "Clears when the run ends, or when the lead stops it.",
           "healthFailed": "Clears with a passing run at a later base head, or when the lead resolves it.",
           "healthFlaky": "Clears with a full health pass at a later base head.",

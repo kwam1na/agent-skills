@@ -648,6 +648,8 @@ class NeedsYouRowTests(unittest.TestCase):
         given = {
             "trackerLag": ({"detail": "The tracker publisher hasn't posted journal entries 4"}, {}, "The tracker is behind the record"),
             "trackerLedger": ({"detail": "APP-1: the move isn't offered"}, {}, "A tracker update needs a hand"),
+            "messagingLedger": ({"detail": "journal entry 4: it holds a configured secret's value"}, {},
+                                "A post to the messaging channel needs a hand"),
             "healthRunning": ({"head": "a" * 40}, {}, "The full health run is under way at aaaaaaa"),
             "healthFailed": ({"head": "b" * 40, "detail": "1 failed"}, {}, "The full health run failed at bbbbbbb"),
             "healthFlaky": ({"head": "c" * 40, "tests": ["t.T.test_a"]}, {}, "Flaky tests failed the full health run at ccccccc"),
@@ -819,7 +821,8 @@ class SeatStampTests(unittest.TestCase):
 
     def test_the_owner_of_each_kind_is_one_table(self) -> None:
         self.assertEqual(run_delivery.NEED_SCOPES, {
-            "trackerLedger": "delivery", "trackerLag": "delivery", "compounding": "delivery", "regrant": "delivery",
+            "trackerLedger": "delivery", "trackerLag": "delivery", "messagingLedger": "delivery", "compounding": "delivery",
+            "regrant": "delivery",
             "laneOutside": "delivery", "sibling": "delivery", "free": "delivery", "paused": "delivery",
             "healthRunning": "queue", "healthFailed": "queue", "healthFlaky": "queue", "baseHealth": "queue",
             "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
