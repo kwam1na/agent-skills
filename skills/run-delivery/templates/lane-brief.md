@@ -42,6 +42,9 @@ assemble briefs, round files or records by hand, and don't edit what they write.
   claims don't hold, each with the request for the lead. Ask the lead for the span of a file lanes share by lines by
   anchor (`--around TEXT`) or a quoted line, with `--insert before` or `--insert after` for an insertion at a span's
   edge, never by bare line numbers.
+- Before your first review round, run `{{flow}} check <key> --proposed`: it names the checks your diff brings, as
+  the lead's select would choose them, each with whether it passed at your HEAD's tree, and ends with the
+  `check` command that runs the rest. The hand-off names each proposed check you keep no pass of.
 - Long commands (gates, builds, in-app checks) can take minutes: run them in the background or with a long timeout,
   never under a short tool timeout.
 

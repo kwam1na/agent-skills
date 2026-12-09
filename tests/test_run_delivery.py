@@ -1597,6 +1597,7 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                                                                     if line.startswith(CONTEXT_TODO)), "- evidence"))
                 code, out = fx.flow("review-prepare", "FX-2", "--round", str(n), cwd=wt)
             self.assertEqual(code, 0, out)
+            self.assertNotIn("proposed checks", out, "a binding with no catalogue printed a proposal")
             found = {}
             for _, (short, _) in lenses:
                 brief = (review / f"brief-r{n}-{short}.md").read_text()
@@ -1656,6 +1657,126 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
             self.assertFalse(checkout.exists(), f"{checkout} outlived the aligned round")
             self.assertFalse(checkout.with_name(checkout.name + ".prepared.json").exists(), "a removed checkout's stamp was kept")
         self.assertNotIn(str(third[short0]), sh("git", "worktree", "list", cwd=wt).stdout)
+
+    def test_a_lens_checkout_runs_the_proposed_checks_root_prerequisites_once_in_their_cwd(self) -> None:
+        """The proposal prints with each round, and a lens checkout is set up for the checks that read the diff: each
+        root prerequisite runs in its cwd under the checkout with the binding's environment, once across rounds, and a
+        failed one stops the round before it is journalled."""
+        fx = self.fixture()
+        m = fx.main
+        setup_delivery(fx)
+        config = m / ".agents/run-delivery.json"
+        settings = json.loads(config.read_text())
+        settings["review"]["bound"] = 4  # a round each for a kept, a re-made and a re-prepared checkout
+        config.write_text(json.dumps(settings, indent=2))
+        commit(m, "FX-1: four review rounds")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        code, out = fx.flow("lead-init", cwd=m)
+        self.assertEqual(code, 0, out)
+        runs, fail = fx.tmp / "setup.log", fx.tmp / "fail-setup"
+        entry = lambda name, argv, prerequisites=(): {"id": name, "argv": argv, "cwd": "svc", "reasons": [name],
+                                                      "prerequisites": list(prerequisites)}
+        (m / ".agents/orchestration.json").write_text(json.dumps({"environment": {"FX_SETUP": "from-binding"},
+            "selection": {"lead": True, "catalogue": [
+                entry("svc.install", ["sh", "-c", f"echo run >> {runs}; test ! -f {fail} || {{ echo setup broke; exit 3; }}; "
+                                      "mkdir -p out && printf %s \"$FX_SETUP\" > out/marker"]),
+                entry("svc.test", ["sh", "-c", "test -f out/marker"], ["svc.install"])],
+                "readers": [{"paths": ["src/reads/**"], "checks": ["svc.test"]}]}}, indent=2) + "\n")
+        (m / "svc").mkdir()
+        (m / "svc/README.txt").write_text("a service\n")
+        commit(m, "FX-1: a service its checks read")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        for path in ("src/reads/a.txt", "requirements.txt"):
+            code, out = fx.flow("lead-own", "--lane", "lane-1", "--grant", path, cwd=m)
+            self.assertEqual(code, 0, out)
+        wt = fx.lane("FX-2")
+        review = wt / ".orchestration/review/FX-2"
+        lenses = fx.lenses(wt)
+        short0 = lenses[0][1][0]
+        count = lambda: runs.read_text().count("run") if runs.exists() else 0
+
+        def prepare(n: int, path: str, text: str) -> tuple[int, str]:
+            (wt / path).parent.mkdir(parents=True, exist_ok=True)
+            (wt / path).write_text(text)
+            commit(wt, f"FX-2: {path} {text.strip()}")
+            code, out = fx.flow("review-prepare", "FX-2", "--round", str(n), cwd=wt)
+            if code == 2 and "Evidence so far" in out:
+                context = review / "context.md"
+                context.write_text(context.read_text().replace(next(line for line in context.read_text().splitlines()
+                                                                    if line.startswith(CONTEXT_TODO)), "- evidence"))
+                code, out = fx.flow("review-prepare", "FX-2", "--round", str(n), cwd=wt)
+            return code, out
+
+        def reduce(n: int) -> None:
+            write_results(review, n, "FX-2", lenses, findings=[{"id": f"{short0}-r{n}-1", "severity": "P1", "summary": "fix"}],
+                          resolved=[{"id": f"{short0}-r{n - 1}-1", "state": "fixed", "resolution": "x"}] if n > 1 else None)
+            code, out = fx.flow("review-reduce", "FX-2", "--round", str(n), cwd=wt)
+            self.assertEqual(code, 0, out)
+
+        def checkouts(n: int) -> list[Path]:
+            return [Path(re.search(r"Your private checkout: `([^`]+)`", (review / f"brief-r{n}-{short}.md").read_text())
+                         .group(1)) for _, (short, _) in lenses]
+
+        # Round 1's diff no reader names: nothing to set up, and the proposal says so before any check has run.
+        code, out = fx.flow("check", "FX-2", "--proposed", cwd=wt)
+        self.assertEqual((code, out.strip().splitlines()[-1]), (0, f"proposed checks at "
+                         f"{sh('git', 'rev-parse', 'HEAD', cwd=wt).stdout.strip()[:10]}: none for this diff"), out)
+        code, out = prepare(1, "src/one.txt", "one\n")
+        self.assertEqual(code, 0, out)
+        self.assertIn(": none for this diff", out)
+        self.assertEqual(count(), 0, "a diff no reader names set a checkout up")
+        self.assertNotIn("svc.test", (review / f"brief-r1-{short0}.md").read_text())
+        reduce(1)
+
+        # Round 2 newly touches the reader's path: a failing setup stops it, naming the check, with no round journalled.
+        fail.write_text("")
+        code, out = prepare(2, "src/reads/a.txt", "read\n")
+        self.assertEqual(code, 2, out)
+        self.assertIn("svc.install failed (exit 3) in svc:", out)
+        self.assertIn("setup broke", out)
+        self.assertFalse((review / "round-2.meta.json").exists(), "a round whose setup failed was prepared")
+        started = lambda: [e["data"]["round"] for e in map(json.loads, (fx.tmp / "record/journal.jsonl").read_text()
+                                                           .splitlines()) if e.get("kind") == "review.started"]
+        self.assertEqual(started(), [1], "the round whose setup failed was journalled")
+        fail.unlink()
+
+        head = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+        tree = sh("git", "rev-parse", "HEAD^{tree}", cwd=wt).stdout.strip()
+        review.mkdir(parents=True, exist_ok=True)
+        (review / "checks.jsonl").write_text(json.dumps({"check": "svc.test", "head": head, "tree": tree,
+                                                         "result": "passed", "at": "2026-12-09T00:00:00Z"}) + "\n")
+        code, out = fx.flow("review-prepare", "FX-2", "--round", "2", cwd=wt)
+        self.assertEqual(code, 0, out)
+        self.assertIn("  svc.test: reads src/reads/a.txt; passed at this tree", out)
+        self.assertIn("  svc.install: a prerequisite of svc.test; not run at this tree", out)
+        self.assertIn("run the rest: ", out)
+        self.assertTrue(out.index("lenses: ") < out.index("proposed checks at"), out)
+        ran = count()
+        for checkout in checkouts(2):
+            self.assertEqual((checkout / "svc/out/marker").read_text(), "from-binding")
+            self.assertFalse((checkout / "out/marker").exists(), "the setup ran at the checkout's root")
+            self.assertEqual(sh("git", "status", "--porcelain", cwd=checkout).stdout, "", f"{checkout} isn't clean")
+        self.assertIn("`svc.test` (reads src/reads/a.txt; run `sh -c 'test -f out/marker'` in `svc`; set up: svc.install "
+                      "ran in this checkout)", (review / f"brief-r2-{short0}.md").read_text())
+        reduce(2)
+
+        # Round 3: a checkout gone between rounds is made afresh and set up there; the one kept isn't set up again.
+        gone = checkouts(2)[0]
+        sh("git", "worktree", "remove", "--force", gone, cwd=wt)
+        code, out = prepare(3, "src/one.txt", "three\n")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(count(), ran + 1, "only the re-made checkout is set up")
+        for checkout in checkouts(3):
+            self.assertEqual((checkout / "svc/out/marker").read_text(), "from-binding")
+        reduce(3)
+
+        # Round 4: a dependency change clears each checkout's environment, and the setup runs again in every one.
+        code, out = prepare(4, "requirements.txt", "example==1.0\n")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(count(), ran + 1 + len(lenses), "a dependency change didn't set each checkout up again")
+        for checkout in checkouts(4):
+            self.assertEqual((checkout / "svc/out/marker").read_text(), "from-binding")
+            self.assertEqual(sh("git", "status", "--porcelain", cwd=checkout).stdout, "", f"{checkout} isn't clean")
 
     def lens_round_one(self, bound: int = 3) -> tuple:
         """FX-2 with a counting prepare step, through round 1's prepare: (fixture, lane, review folder, lenses,
@@ -13885,6 +14006,193 @@ class SelectionAddsTests(unittest.TestCase):
         self.assertEqual(self.adds(self.selection(guards=["tests.test_guard"]), ["tests.test_new"], [],
                                    {"tests.test_new": new}),
                          "select adds: tests.test_guard (a guard)")
+
+
+class StoryProposalTests(unittest.TestCase):
+    """`check --proposed`'s proposal: what the lead's select would choose for the story's diff over the base's binding,
+    each check with why and whether the lane keeps a pass of it at HEAD's tree, ending with the one check command that
+    runs the rest; what sets a lens checkout up for it; and the brief's line on the reader checks."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tool = fresh_tool("run_delivery_for_story_proposal")
+        spec = importlib.util.spec_from_file_location(
+            "delivery_state_for_story_proposal", ROOT / "skills/orchestrate-work/scripts/delivery_state.py")
+        cls.state = importlib.util.module_from_spec(spec)
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(cls.state)
+        finally:
+            sys.dont_write_bytecode = previous
+
+    @staticmethod
+    def entry(name: str, **extra) -> dict:
+        return {"id": name, "argv": ["python3", "-B", f"tools/{name}.py"], "cwd": ".", "reasons": [name],
+                "prerequisites": [], **extra}
+
+    def setUp(self) -> None:
+        self.repo = Path(tempfile.mkdtemp(prefix="run-delivery-proposal-"))
+        self.addCleanup(shutil.rmtree, self.repo, True)
+        sh("git", "init", "-q", "-b", "main", cwd=self.repo)
+        self.binding = {"selection": {"lead": True, "guards": ["tests.test_guard"], "catalogue": [
+            self.entry("tests.test_guard"), self.entry("tests.test_one"), self.entry("svc.install", cwd="svc"),
+            self.entry("svc.test", cwd="svc", prerequisites=["svc.install"])],
+            "readers": [{"paths": ["src/reads/**"], "checks": ["svc.test"]}]}}
+        self.write_binding(self.binding)
+        (self.repo / "src").mkdir()
+        (self.repo / "src/other.txt").write_text("other\n")
+        commit(self.repo, "base")
+        sh("git", "checkout", "-q", "-b", "story", cwd=self.repo)
+        self.c = types.SimpleNamespace(binding=copy.deepcopy(self.binding), base_ref="main", work=".orchestration")
+        for target, value in (("_validator", lambda release=None: self.state),
+                              ("flow_command", lambda: "run_delivery.py")):
+            patcher = mock.patch.object(self.tool, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def write_binding(self, binding: dict) -> None:
+        (self.repo / ".agents").mkdir(exist_ok=True)
+        (self.repo / ".agents/orchestration.json").write_text(json.dumps(binding, indent=2) + "\n")
+
+    def change(self, path: str, text: str = "x\n") -> str:
+        (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / path).write_text(text)
+        commit(self.repo, f"change {path}")
+        return sh("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+
+    def keep(self, name: str, result: str, head: str) -> None:
+        tree = sh("git", "rev-parse", f"{head}^{{tree}}", cwd=self.repo).stdout.strip()
+        folder = self.repo / ".orchestration/review/FX-2"
+        folder.mkdir(parents=True, exist_ok=True)
+        with (folder / "checks.jsonl").open("a") as kept:
+            kept.write(json.dumps({"check": name, "head": head, "tree": tree, "result": result,
+                                   "at": f"2026-12-09T00:00:0{len(kept.name) % 10}Z"}) + "\n")
+
+    def proposal(self, head: str) -> dict:
+        return self.tool.story_proposal(self.c, "FX-2", head, root=self.repo)
+
+    def lines(self, head: str) -> list[str]:
+        return self.tool.proposal_lines(self.proposal(head))
+
+    def test_a_reader_s_check_comes_with_its_prerequisite_and_the_guard_and_nothing_has_run(self) -> None:
+        head = self.change("src/reads/a.txt")
+        self.assertEqual(self.lines(head)[1:], [
+            "  tests.test_guard: a guard; not run at this tree",
+            "  svc.install: a prerequisite of svc.test; not run at this tree",
+            "  svc.test: reads src/reads/a.txt; not run at this tree",
+            "run the rest: run_delivery.py check FX-2 tests.test_guard,svc.install,svc.test"])
+        self.assertTrue(self.lines(head)[0].startswith(f"proposed checks at {head[:10]} (the diff from "))
+
+    def test_a_prerequisite_a_reader_names_itself_is_shown_with_the_path_it_reads(self) -> None:
+        self.c.binding["selection"]["readers"][0]["checks"] = ["svc.install", "svc.test"]
+        head = self.change("src/reads/a.txt")
+        self.assertIn("  svc.install: reads src/reads/a.txt; not run at this tree", self.lines(head))
+
+    def test_a_diff_no_reader_names_brings_the_changed_module_and_the_guard(self) -> None:
+        head = self.change("tests/test_one.py", "# one\n")
+        self.assertEqual(self.lines(head)[1:], [
+            "  tests.test_one: the story changes tests/test_one.py; not run at this tree",
+            "  tests.test_guard: a guard; not run at this tree",
+            "run the rest: run_delivery.py check FX-2 tests.test_one,tests.test_guard"])
+
+    def test_an_entry_the_story_adds_is_proposed_as_its_own(self) -> None:
+        head_binding = copy.deepcopy(self.binding)
+        head_binding["selection"]["catalogue"].append(self.entry("tests.test_new"))
+        self.write_binding(head_binding)
+        head = self.change("tests/test_new.py", "# new\n")
+        lines = self.lines(head)
+        self.assertIn("  tests.test_new: the story changes tests/test_new.py; not run at this tree", lines)
+        self.assertNotIn("svc.test", "\n".join(lines))
+
+    def test_a_pass_at_this_tree_counts_and_one_at_an_ancestor_does_not(self) -> None:
+        earlier = self.change("src/reads/a.txt")
+        self.keep("svc.test", "passed", earlier)
+        head = self.change("src/other.txt", "moved on\n")
+        self.assertEqual(self.tool.proposal_unrun(self.proposal(head)),
+                         ["tests.test_guard (not run)", "svc.install (not run)", "svc.test (not run)"],
+                         "a pass at an ancestor only is no pass at the tree")
+        self.keep("tests.test_guard", "passed", head)
+        self.keep("svc.install", "passed", head)
+        self.assertEqual(self.lines(head)[1:], [
+            "  tests.test_guard: a guard; passed at this tree",
+            "  svc.install: a prerequisite of svc.test; passed at this tree",
+            "  svc.test: reads src/reads/a.txt; not run at this tree",
+            "run the rest: run_delivery.py check FX-2 svc.install,svc.test"],
+            "a check with no pass runs with its prerequisite, which runs in the same checkout")
+        self.keep("svc.test", "passed", head)
+        self.assertEqual(self.lines(head)[-1], "every proposed check has passed at this tree")
+        self.assertEqual(self.tool.proposal_unrun(self.proposal(head)), [])
+
+    def test_a_failed_record_at_this_tree_has_not_passed_and_is_in_the_command(self) -> None:
+        head = self.change("tests/test_one.py", "# one\n")
+        self.keep("tests.test_one", "failed", head)
+        self.keep("tests.test_guard", "passed", head)
+        lines = self.lines(head)
+        self.assertIn("  tests.test_one: the story changes tests/test_one.py; failed at this tree, not passed", lines)
+        self.assertEqual(lines[-1], "run the rest: run_delivery.py check FX-2 tests.test_one")
+        self.assertEqual(self.tool.proposal_unrun(self.proposal(head)), ["tests.test_one (failed)"],
+                         "a failed record is no pass")
+
+    def test_no_catalogue_or_a_refused_one_says_so(self) -> None:
+        head = self.change("src/reads/a.txt")
+        self.c.binding = {"selection": {"lead": True}}
+        self.assertEqual(self.lines(head), [f"proposed checks at {head[:10]}: none (the binding declares no "
+                                            "selection.catalogue)"])
+        self.c.binding = copy.deepcopy(self.binding)
+        self.c.binding["selection"]["catalogue"][1]["environmentProfile"] = "missing"
+        self.assertEqual(self.lines(head), [f"proposed checks at {head[:10]}: can't say: the binding's catalogue is "
+                                            "refused: /selection/catalogue: tests.test_one names unknown environment "
+                                            "profile missing"])
+
+    def test_the_setup_is_each_root_prerequisite_and_the_brief_names_each_reader_check(self) -> None:
+        quiet = self.proposal(self.change("src/other.txt", "y\n"))
+        self.assertEqual((self.tool.reader_fill(quiet, []), self.tool.proposal_setup(self.c, quiet)), ("", []),
+                         "with no reader check proposed, the brief says nothing more and nothing is set up")
+        head = self.change("src/reads/a.txt")
+        proposal = self.proposal(head)
+        setup = self.tool.proposal_setup(self.c, proposal)
+        self.assertEqual([entry["id"] for entry in setup], ["svc.install"])
+        self.assertEqual(self.tool.reader_fill(proposal, setup),
+                         "\n- the checks that read this diff, as the lead's select adds them: `svc.test` (reads "
+                         "src/reads/a.txt; run `python3 -B tools/svc.test.py` in `svc`; set up: svc.install ran in "
+                         "this checkout).")
+        self.assertIn("not set up: svc.install didn't run here", self.tool.reader_fill(proposal, []))
+
+    def test_this_repository_s_binding_brings_the_hosted_checks_for_the_line_map_and_installs_only(self) -> None:
+        binding = json.loads((ROOT / ".agents/orchestration.json").read_text())
+        changed = ["skills/delivery-views/assets/line-map.js"]
+        resolved, adds, problem = self.tool.selection_resolution(binding, [], changed)
+        self.assertIsNone(problem)
+        hosted = ["hosted.install", "hosted.typecheck", "hosted.build", "hosted.test", "hosted.browser-install",
+                  "hosted.browser", "hosted.conformance", "hosted.node-test", "hosted.conformance-node"]
+        self.assertEqual(sorted(a["id"] for a in adds if a["id"].startswith("hosted.")), sorted(hosted))
+        self.assertTrue(all(a["why"] == f"reads {changed[0]}" for a in adds if a["id"].startswith("hosted.")), adds)
+        c = types.SimpleNamespace(binding=binding)
+        self.assertEqual([entry["id"] for entry in self.tool.proposal_setup(c, {"checks": resolved})], ["hosted.install"])
+
+    def test_a_setup_step_past_its_timeout_or_that_cannot_start_stops_naming_it(self) -> None:
+        (self.repo / "svc").mkdir()
+        c = types.SimpleNamespace(binding={"environment": {}})
+        with mock.patch.object(self.tool, "cfg", lambda: c):
+            with self.assertRaises(self.tool.Stop) as stop:
+                self.tool.run_setup(self.repo, [{"id": "svc.install", "argv": ["sleep", "5"], "cwd": "svc",
+                                                 "timeoutSeconds": 1}])
+            self.assertIn("svc.install ran past its 1s in svc", str(stop.exception))
+            with self.assertRaises(self.tool.Stop) as stop:
+                self.tool.run_setup(self.repo, [{"id": "svc.install", "argv": [str(self.repo / "no-such-tool")],
+                                                 "cwd": "svc"}])
+            self.assertIn("svc.install couldn't start in svc", str(stop.exception))
+
+    def test_proposed_with_ids_is_a_usage_error_and_runs_nothing(self) -> None:
+        ran = mock.Mock()
+        args = types.SimpleNamespace(key="FX-2", ids=["tests.test_one"], proposed=True, now=False, why=None)
+        c = types.SimpleNamespace(require=lambda key: key)
+        with mock.patch.object(self.tool, "cfg", lambda: c), mock.patch.object(self.tool, "check_runs", ran):
+            with self.assertRaises(self.tool.Stop) as stop:
+                self.tool.check(args)
+        self.assertIn("--proposed prints the checks the diff brings and runs nothing: it takes no ids", str(stop.exception))
+        ran.assert_not_called()
 
 
 class FactReaderTests(unittest.TestCase):
