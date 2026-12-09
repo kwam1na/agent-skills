@@ -193,7 +193,11 @@ the line map's outside adopter among them. A change under `docs/solutions/` brin
 `tests.test_compound_learning_corpus`, which pins each note's shape. A change to
 any Markdown file under `skills/` brings the six corpus tests that read the shipped
 skill prose, `tests.test_run_event_emission_corpus` among them, which holds each
-journal kind to the one skill that owns it. A change to any `tests/test_*.py` module
+journal kind to the one skill that owns it. A change to any of the four scripts
+that write the journal, `delivery_state.py`, `merge_queue.py`, `run_delivery.py` and
+`collab.py`, or to `skills/orchestrate-work/references/journal-kinds.json` brings
+`tests.test_journal_shape`, which holds every journal write to the kinds that
+registry lists. A change to any `tests/test_*.py` module
 brings `tests.test_own_deliveries`, so a module added without its entry fails in the
 queue. Corpus validation stays in `alwaysRun`.
 The acceptance's decision names every check it selected, those added with them.
