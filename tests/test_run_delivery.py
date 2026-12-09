@@ -13473,6 +13473,55 @@ class BriefChecksTests(unittest.TestCase):
             "does.\n\n"), more["handoff_checks_note"])
         self.assertNotIn("tests.test_00", more["handoff_checks_note"])
         self.assertEqual(self.fills(21), more, "the fills differ between two renders")
+class RequeueSelectionTests(unittest.TestCase):
+    """A re-queue whose own write is refused after its selection was written puts back the selection that stood."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tool = fresh_tool("run_delivery_for_requeue_selection")
+
+    def refused_requeue(self, before: dict | None) -> list[list[str]]:
+        head = "a" * 40
+        item = {"subject": "FX-2", "stage": "stopped", "head": head, "lane": "lane-1",
+                **({"leadSelection": before} if before else {})}
+        doc = {"state": {"queue": [item], "planned": []}, "journal": []}
+        entry = lambda name: {"id": name, "argv": ["true"], "cwd": ".", "reasons": [name], "prerequisites": []}
+        c = types.SimpleNamespace(binding={"selection": {"lead": True, "catalogue": [entry("tests.test_one"),
+                                                                                       entry("tests.test_two")]}},
+                                  binding_path=Path("/binding.json"), release=ROOT, remote="origin",
+                                  branch=lambda key: f"feature/{key}")
+        calls: list[list[str]] = []
+
+        def state_tool(*argv, check=True):
+            calls.append(list(argv))
+            selected = {"head": head, "checks": [entry("tests.test_two")], "reason": "chosen"}
+            return subprocess.CompletedProcess(argv, 0, json.dumps({"ok": True, "item": {"leadSelection": selected}}), "")
+
+        def refuse(*a, **kw):
+            raise self.tool.Stop("the record moved")
+
+        args = argparse.Namespace(checks="tests.test_two", full_suite=False, reason="chosen", reuse=None, why=None)
+        with mock.patch.object(self.tool, "load_state", return_value=doc), \
+                mock.patch.object(self.tool, "remote_head", return_value=head), \
+                mock.patch.object(self.tool, "handed_additions", return_value={}), \
+                mock.patch.object(self.tool, "state_tool", side_effect=state_tool), \
+                mock.patch.object(self.tool, "patch_from", side_effect=refuse), \
+                self.assertRaises(self.tool.Stop) as stop:
+            self.tool.requeue(c, "FX-2", args)
+        self.assertEqual(str(stop.exception), "the record moved")
+        self.assertEqual(calls[0][:2], ["select", "--subject"])
+        self.assertIn(json.dumps(["tests.test_two"]), calls[0])
+        return calls[1:]
+
+    def test_the_selection_that_stood_before_is_put_back(self) -> None:
+        before = {"head": "a" * 40, "checks": [{"id": "tests.test_one"}], "reason": "the lead's first choice"}
+        [put_back] = self.refused_requeue(before)
+        self.assertEqual(put_back, ["select", "--subject", "FX-2", "--binding", "/binding.json", "--head", "a" * 40,
+                                    "--checks", json.dumps([{"id": "tests.test_one"}]), "--reason",
+                                    "the lead's first choice"])
+
+    def test_with_none_before_the_new_selection_is_cleared(self) -> None:
+        self.assertEqual(self.refused_requeue(None), [["select", "--subject", "FX-2", "--clear"]])
 
 
 class FactReaderTests(unittest.TestCase):
