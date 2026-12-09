@@ -392,6 +392,11 @@ Lane 1, tier 1, after V26-3430. Test-first. Files: `skills/run-delivery/scripts/
 - The target moves after prepare, pushed from a separate clone as the existing lead-integrate test does: the lead's
   checkout does not hold the new head before reduce (`git cat-file -t` fails), and reduce exits 2, names that head,
   and journals nothing. After a merge and a second preparation, the brief carries the open findings.
+- The target moves after round 2's prepare, with round 1 already reduced, pushed from a separate clone as above, and
+  the lead's checkout not holding the new head (`git cat-file -t` fails): with round 1's file present and round 2's
+  absent, reduce exits 2, names that head, and journals nothing.
+- Each integration brief names no reader module, and its "Checks this lens runs" section names the integration
+  candidate's full-suite run.
 - `--restart` on a prepared round: results set aside, the reduced round records one restart.
 - Round `bound + 1` without `--grace`, and `--grace` without `--why`: refused. With both: prepared, and the
   `review.started` entry holds the reason.
