@@ -4371,16 +4371,7 @@ class SupervisorTrackerTests(unittest.TestCase):
         written = json.loads((fx.tmp / "record/needs-you.json").read_text())
         self.assertEqual((written["running"], written["items"]), (False, []), written)
         self.assertFalse(self.embedded_needs(page.read_text())["running"])
-        # The archived `latest` copy is rewritten after the stop: wait for it to say so, as for the pid.
         latest = fx.tmp / "archive/FX-1/latest/record"
-        def stopped() -> bool:
-            # A copy caught mid-write reads as not yet stopped; the wait reads it again.
-            try:
-                return (json.loads((latest / "needs-you.json").read_text())["running"] is False
-                        and embedded_needs(self, (latest / "line-map.html").read_text())["running"] is False)
-            except (OSError, ValueError, AssertionError):
-                return False
-        wait_for(stopped, "the archived latest copy to say the supervisor isn't running", 60)
         self.assertFalse(json.loads((latest / "needs-you.json").read_text())["running"])
         self.assertFalse(self.embedded_needs((latest / "line-map.html").read_text())["running"])
 
