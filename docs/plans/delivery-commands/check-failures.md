@@ -27,7 +27,9 @@ Its stories are V26-3556, V26-3982, V26-3842 and V26-3948.
 
 ## How it works today
 
-Read from main at `16e8f879`.
+Read from main at `e7ab22a3`, after epics 1 (setup start), 5 (check selection) and 4 (review rounds) and operator
+messaging landed. None of them changed how a failed check is recorded, `lead-suite`, the base re-run or the lead's
+wait; what they moved that this epic reads is noted where it applies.
 
 **A failed check (V26-3556).**
 
@@ -37,9 +39,12 @@ Read from main at `16e8f879`.
   under the state directory's `logs/`.
 - `Runner.write_progress` puts the ids alone on the queue row's check as `failures`, with `log`. `run_checks` journals
   `check.failed` with `check`, `timedOut`, `failing` (at most `STOP_FAILURES`, 10, ids), `more` and `log`.
-- A check definition holds `id`, `argv`, `cwd`, `reasons`, `prerequisites`, `timeoutSeconds`, `parallelSafe` and
-  `title` (`schemas.json`, in three places). It names no report. `check_definition` in `delivery_state.py` digests how
-  a check runs; `reasons`, `title` and `parallelSafe` do not count.
+- A check definition holds `id`, `argv`, `cwd`, `reasons`, `prerequisites`, `timeoutSeconds`, `parallelSafe`,
+  `environmentProfile` and `title` (`schemas.json`, in three places: the binding's, the state's and
+  `affected-checks/1`'s `check`). It names no report. `check_definition` in `delivery_state.py` digests how a check
+  runs; `reasons`, `title` and `parallelSafe` do not count. Reuse evidence compares that digest, and since epic 5 so
+  does a stopped run's record: a queue row's `stoppedRun` keeps each passed check's digest, and a re-queue at the same
+  head reuses a pass whose digest still matches (`Runner.stopped_reuse`, `Runner.stopped_record`).
 - The checkout must be clean after the checks: `Runner.assert_clean` stops as `dirty_checkout` on any untracked file
   that isn't ignored.
 - `skills/delivery-views/assets/line-map.js` draws a failure in two places: `failures(item)` for a stopped piece, and
@@ -49,22 +54,31 @@ Read from main at `16e8f879`.
   `check.failed` entries (`Runner.cause`). `tracker_publisher.py` builds that post in `said` and `body_of` from the
   registry's words, with `notes` added under them.
 - `journal_words.py` fills a template from an entry's own top-level fields, in six closed forms (`FORMS`).
-- This repository's ids are bare method names: its `failurePattern` is `^(?:FAIL|ERROR): (?P<id>\S+)`, and
-  `scripts/run-tests.py` writes no report. It exits 5 when no test ran.
+- Since operator messaging, every kind in the registry carries `messaging`, which is null for all but
+  `question.asked`, `question.answered`, `message.sent` and `delivery.closed` (`tests/test_journal_kinds.py` pins
+  that set).
+- This repository's ids are full dotted unittest ids (`tests.test_x.Class.test_method`, from `test.id()`): its
+  `failurePattern` is `^(?:FAIL|ERROR): (?P<id>\S+)`, which reads the `FAIL: <id>` and `ERROR: <id>` lines
+  `scripts/run-tests.py` prints. The runner writes no report. It exits 5 when no test ran.
 
 **`lead-suite` (V26-3982).**
 
 - `lead_suite` and `suite_run` in `skills/run-delivery/scripts/run_delivery.py` run the binding's `fullHealth`, one
-  argv, in a detached checkout. `suite_run` appends one line to the flow log's `<delivery>.suite.jsonl` with `commit`,
-  `result`, `exit`, `argv`, `seconds`, `output` (the last 2000 characters), `platform` and `interpreter`, and on a
-  record with an integration step journals `integration.suite` with `head`, `result`, `seconds` and `budgetSeconds`.
+  argv, in a detached checkout at `<workRoot>/suite/<commit>-<random>/checkout`, whose folder holds `owner.json`
+  (`pid`, `commit`, `startedAt`). `suite_run` appends one line to the flow log's `<delivery>.suite.jsonl` with
+  `commit`, `result` (`passed`, `over-budget`, `unreadable` or `failed`), `exit`, `argv`, `seconds`, `output` (the
+  last 2000 characters), `platform`, `interpreter` and, when it could not be read, `interpreterUnread`. On a record
+  with an integration step it journals `integration.suite.started` before the checkout is made, and
+  `integration.suite` with `head`, `result`, `seconds`, `budgetSeconds` and, for a run stopped part way, `stopped`.
 - Nothing keeps the whole output, names a failing check or names a failing test. The binding has no report for
   `fullHealth`.
 - The line map's integration step says "The full suite failed at <head>. The lead is fixing it."
 
 **A known base failure (V26-3842).**
 
-- Its first half, `lead-accept --requeue` keeping `--checks`, is V26-3950 in epic 5. Nothing of it is planned here.
+- Its first half, `lead-accept --requeue` keeping `--checks`, was delivered by V26-3950 in epic 5, now on main.
+  Nothing of it is planned here. V26-4130, in the same epic, also keeps a stopped run's passed checks on that
+  re-queue; only a `check_failed` stop keeps them, and only checks whose run passed.
 - `lead_flake` records `{baseHead, check, ref, tests?}` in the state's `liveFlakes` and journals `flake.declared`.
   `Runner.flake_refs` reads the binding's `flakes`, else the `liveFlakes` at the base head, and returns the references
   that cover every failure. A covered failure is retried once, in `run_checks` and in `Runner.rerun_on_base`, and
@@ -80,8 +94,8 @@ Read from main at `16e8f879`.
 - `Runner.classify` re-runs a failed check on the base when every path its `argv` names exists unchanged on the base.
   This repository's checks name a module by pattern (`scripts/run-tests.py ... -p test_x.py`), not by path, so a
   check for a module the candidate adds is re-run. On the base the runner finds no test and exits 5.
-  `rerun_on_base` reads any non-zero exit as a failure, raises `base_broken`, and `Runner.stopped` journals
-  `base.broken`.
+  `rerun_on_base` reads any non-zero exit that is not a stopped run's (`failed_run`, `stopped_run`) as a failure, 5
+  among them, raises `base_broken`, and `Runner.stopped` journals `base.broken`.
 - **Already shipped.** `base.broken` is one of `WAIT_KINDS` in `delivery_state.py`, so a running wait ends on it
   (`tests/test_lead_wait.py`, `EventTests`). `needs_you` in `run_delivery.py` lists a standing break as
   `baseBroken`, with the break's own words and the repair commands, and `break_hold` repeats it on every lead
@@ -89,9 +103,31 @@ Read from main at `16e8f879`.
 - **Still open.** A wait reads only entries after its `--after`. `lead_wait` without `--after` starts after the
   journal's last entry, so a wait started after the break never hears it. The wait's result names no repair.
 
-No note in `docs/solutions/` covers a failure's shape or a known base failure. Two bear on this work:
-`best-practices/a-stopped-base-rerun-is-not-a-broken-base-2026-11-14.md` (a re-run with no verdict is not a break)
-and `best-practices/set-new-binding-keys-after-their-release-is-applied-2026-11-20.md`.
+**The queue beside a running `lead-suite` (V26-4156).**
+
+- `Runner.guard_work_root` in `merge_queue.py` refuses, as `binding_invalid`, a workRoot holding any checkout of the
+  repository but the runner's own under `checkouts/` and `runs/` (`Runner.own_checkout`). `Runner.load` calls it on
+  every queue turn, and `run-checks` calls it too. A `lead-suite` checkout is no exception, live or not:
+  `suite_checkout_words` only adds to the refusal that it is "a lead-suite checkout of <commit> that its run didn't
+  remove", with `git worktree remove --force <path>`. So while `lead-suite` runs, `serve` and `run-checks` refuse.
+- The supervisor's `clear_suite_checkouts` (from `Supervisor.blockers` on every pass, and once before `serve` first
+  starts) asks `stale_suite_checkout` of each `<workRoot>/suite/*/checkout`. That removes a checkout only when the pid
+  `owner.json` names is gone (`pid_runs`, by pid alone), no process works inside it (`cwd_holders`), it is detached
+  and it is clean. Any other checkout is kept and recorded as a blocker saying `serve` refuses to run beside it "but
+  its run (pid N) is still going", and resolved once it is gone.
+- Nothing records the run's process start time, so a pid reused by another process reads as a live run.
+  `process_started` (`ps -o lstart=`) and `same_group` in `run_delivery.py` already tell a reused pid apart for the
+  supervisor's own full-health run.
+- Tests: `WorkRootSafetyTests` in `tests/test_merge_queue.py`
+  (`test_a_lead_suite_checkout_left_in_work_root_is_refused_naming_its_origin_and_fix`), `SupervisorBlockerTests` in
+  `tests/test_run_delivery_supervisor.py` (`test_a_suite_checkout_is_removed_only_when_nothing_uses_it`,
+  `test_a_suite_checkout_in_use_is_recorded_and_resolved_once_it_has_gone`), and the stale checkout cleared before
+  `serve` starts in `SupervisorProcessTests`.
+
+No note in `docs/solutions/` covers a failure's shape or a known base failure. Three bear on this work:
+`best-practices/a-stopped-base-rerun-is-not-a-broken-base-2026-11-14.md` (a re-run with no verdict is not a break),
+`best-practices/set-new-binding-keys-after-their-release-is-applied-2026-11-20.md`, and, for V26-4156,
+`best-practices/stopping-a-recorded-pid-2026-11-03.md` (a recorded pid may since belong to another process).
 
 ## Scope
 
@@ -209,9 +245,22 @@ Proposed here, each the operator's to rule on at approval:
     test modules. V26-3948 touches functions V26-3556 doesn't (`classify`, `rerun_on_base`, `wait_for_lead`), and
     the lead may move it to a second lane with region grants. This plan doesn't, because the files are the same.
 
+The lead's rulings of 2026-12-09, under the operator's standing delegation of judgement calls for this program:
+
+21. **A live run's checkout is no blocker.** V26-4156 stops the supervisor recording a `lead-suite` checkout whose
+    run is alive as a blocker; one is recorded only once its run has ended and the checkout can't be removed safely.
+    V26-4138's Needs-you folding therefore covers only blockers recorded before V26-4156 landed, and its ticket's
+    criterion says so (see Tracker changes before setup).
+22. **A suite folder with no `pidStarted` is judged as today:** `serve` refuses it, and the supervisor doesn't
+    remove it while its pid runs.
+23. **V26-4156 keeps the checkout where it is,** under `<workRoot>/suite/`, and the work-folder guard passes a live
+    one. The checkout is not moved.
+24. **V26-4131 runs in lane 1 right after V26-3556,** since it needs V26-3556's failure ids. V26-3982 follows it.
+25. **These rulings are recorded, not pending:** approval handoff 1 leaves only decisions 4 to 20 to the operator.
+
 ## Out of scope
 
-- `lead-accept --requeue --checks`: V26-3950, epic 5.
+- `lead-accept --requeue --checks`: delivered by V26-3950, epic 5.
 - Changing the readers rule, or which checks full health runs.
 - Summarising a log with a model.
 - A base re-run that runs no test although the base has the check. Without a report the queue cannot tell it from a
@@ -227,12 +276,12 @@ Proposed here, each the operator's to rule on at approval:
 1. A fixture check that declares a JUnit report and fails records `found` on `check.failed` and on its queue row,
    with totals, and the line map and the Stopped post show each failure's title, place, sub-cases and totals, with
    its id and rerun command to copy.
-2. A failed check with no report is recorded and drawn exactly as at `16e8f879`.
+2. A failed check with no report is recorded and drawn exactly as at `e7ab22a3`.
 3. A missing, malformed or oversize report leaves the check's verdict and the queue's result unchanged, and the
    failure says the report could not be read.
 4. `scripts/run-tests.py --failures PATH` writes `check-failures/1` for a failing run.
 5. A failed `lead-suite` line names its failing check ids, their failures and a log path, from recorded Vitest and
-   Bun JUnit reports. A passing line has the same keys as at `16e8f879`.
+   Bun JUnit reports. A passing line has the same keys as at `e7ab22a3`.
 6. With a known failure declared at the base head, a candidate whose only failures are those tests merges, and the
    record holds `check.excused`. A candidate with one more failure stops. After the base moves, the same candidate
    stops.
@@ -248,10 +297,14 @@ Proposed here, each the operator's to rule on at approval:
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | V26-3556, V26-3982, V26-3948, V26-3842, V26-4138, V26-4156, V26-4139 | `skills/orchestrate-work/scripts/check_failures.py`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/journal_words.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/scripts/tracker_publisher.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`, `skills/delivery-views/assets/line-map.js`, `skills/delivery-views/assets/line-map.css`, `skills/delivery-views/SKILL.md`, `scripts/run-tests.py`, `.agents/orchestration.json`, `tests/test_check_failures.py`, `tests/fixtures/check-failures/`, `tests/test_merge_queue.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_lead_wait.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_adopter.py`, `tests/test_registry.py`, `tests/test_own_deliveries.py`, `tests/test_run_tests.py`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery_tracker.py`, `tests/delivery_views_page/line-map-failures.test.mjs`, `tests/delivery_views_page/line-map.test.mjs`, `tests/delivery_views_page/line-map-integration.test.mjs`, `hosted/delivery-viewer/test/browser/hosted-viewer.spec.ts`, `catalog.json`, `profiles/`, `provenance.lock.json` |
+| 1 | 1 | V26-3556, V26-4131, V26-3982, V26-3948, V26-3842, V26-4138, V26-4156, V26-4139 | `skills/orchestrate-work/scripts/check_failures.py`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/journal_words.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/scripts/tracker_publisher.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`, `skills/delivery-views/assets/line-map.js`, `skills/delivery-views/assets/line-map.css`, `skills/delivery-views/SKILL.md`, `scripts/run-tests.py`, `.agents/orchestration.json`, `tests/test_check_failures.py`, `tests/fixtures/check-failures/`, `tests/test_merge_queue.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_lead_wait.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_adopter.py`, `tests/test_registry.py`, `tests/test_own_deliveries.py`, `tests/test_run_tests.py`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery_tracker.py`, `tests/test_delivery_views_render.py`, `tests/test_declared_mechanics_corpus.py`, `tests/delivery_views_page/line-map-failures.test.mjs`, `tests/delivery_views_page/line-map.test.mjs`, `tests/delivery_views_page/line-map-integration.test.mjs`, `hosted/delivery-viewer/test/browser/hosted-viewer.spec.ts`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 
 `check_failures.py`, `tests/test_check_failures.py`, `tests/fixtures/check-failures/` and
-`tests/delivery_views_page/line-map-failures.test.mjs` are new. Every other path exists at `16e8f879`.
+`tests/delivery_views_page/line-map-failures.test.mjs` are new. Every other path exists at `e7ab22a3`. V26-4156's
+files (`merge_queue.py`, `run_delivery.py`, `skills/run-delivery/SKILL.md`, `tests/test_merge_queue.py`,
+`tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_journal_shape.py`) were already
+owned. `tests/test_delivery_views_render.py` and `tests/test_declared_mechanics_corpus.py` are added for V26-4138,
+whose ticket names them as sensors.
 
 ## Stories
 
@@ -329,7 +382,7 @@ is 4 MiB; c4's tracker post is the Stopped post (decision 10). The full text is 
 
 ### V26-3982. Record the failing check and its failure summary in lead-suite's result
 
-Lane 1, tier 1, after V26-3556. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
+Lane 1, tier 1, after V26-4131 (decision 24). Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
 `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/references/schemas.json`,
 `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`,
 `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`,
@@ -420,6 +473,8 @@ Lane 1, tier 1, after V26-3948. Test-first. Files: `skills/run-delivery/scripts/
 
 **Design.** Decisions 14 to 17.
 
+- An excused check's row keeps `state: failed`, so `Runner.stopped_record` keeps it out of a stopped run's
+  `stoppedRun` and a re-queue runs it again, as it does a plain failure. Nothing in V26-4130's reuse changes.
 - `lead-known-failure` follows `lead_flake`: it runs from the lead checkout, reads the base head on the remote,
   refuses if the base moves while it writes, drops declarations at other heads, and ends with the standing-break
   words every lead command carries. It prints that the declaration stands until the base moves.
@@ -433,7 +488,9 @@ Lane 1, tier 1, after V26-3948. Test-first. Files: `skills/run-delivery/scripts/
 
 **Extension pins this story owns.**
 
-- A new journal kind: a row in `TABLE` and vectors for every bracket; the guide's kinds table; the line map's
+- A new journal kind: a row in `TABLE` and vectors for every bracket; `messaging: null`, so the set
+  `test_only_the_question_answer_reply_and_close_kinds_post_to_a_messaging_channel_and_each_says_where` pins doesn't
+  move; the guide's kinds table; the line map's
   `HISTORY` table; `tests/test_journal_shape.py`'s inventory (`Runner.run_checks` and `Runner.rerun_on_base` each
   write `check.excused` once, and `lead_known_failure` writes `decision.recorded` once).
 - A new command: the tool's own usage text at the top of `run_delivery.py`, the commands table in
@@ -469,24 +526,79 @@ and again as a base re-run: about 11 minutes each for `tests.test_run_delivery_s
 binding check may declare an argv template that runs named failure ids, the ones V26-3556's shape names; the retry and
 the base re-run then run only those, and a check without the template, or a failure with no ids, runs whole as today.
 This repository declares it for its `scripts/run-tests.py` checks, which gain an option to run named test ids. The
-ticket's Acceptance Criteria are the story's. This plan's review settles its design, its lane and its place after
-V26-3556.
+ticket's Acceptance Criteria are the story's. It runs in lane 1, tier 1, right after V26-3556 and before V26-3982
+(decision 24). This plan's review settles its design.
 
 ### V26-4138. Draw a running integration suite on the Now page as a live run, and keep its own checkout out of Needs you
 
 Lane 1, after V26-3982. Added from V26-4115's close-out: while the lead's integration suite ran, the Now page showed
 Suite as done, said the change request came next, and listed the suite's own checkout as a blocker holding the finish.
 The record already holds what the page needs: `integration.suite.started` carries the head, `startedAt`,
-`expectedSeconds` and `budgetSeconds`. The ticket holds the criteria and test scenarios.
+`expectedSeconds` and `budgetSeconds`. The ticket holds the criteria and test scenarios, with its last criterion
+amended by decision 21 (see Tracker changes before setup).
+
+**Design, for the blocker.** V26-4156, after it in the lane, stops the supervisor recording a live run's checkout as
+a blocker (decision 21). So V26-4138's Needs-you folding covers only a suite-checkout blocker recorded before V26-4156
+landed: such a blocker whose run is still alive, by today's pid test on its folder's `owner.json`, is left out of
+Needs you and doesn't hold the finish, and is listed once that run has ended. V26-4156 then moves the test to the
+shared alive-or-left-behind helper, and adds no folding of its own.
 
 ### V26-4156. Keep the merge queue running while the lead's suite runs
 
-Lane 1, after V26-4138. Added from V26-4114's close-out: while `lead-suite` ran at the integration candidate, its
-checkout sat under the work folder, the merge queue's `serve` refused to run beside it, and the supervisor recorded the
-live run's checkout as a blocker. The refusal exists for a checkout an interrupted run left behind. This story keeps
-the queue running beside a checkout whose run is alive, by the pid its folder names, or moves the checkout outside the
-folder `serve` guards; the design settles which. It can share V26-4138's alive-or-left-behind test. The ticket holds
-the criteria and test scenarios.
+Lane 1, tier 1, after V26-4138. Test-first. Files: `skills/orchestrate-work/scripts/merge_queue.py`,
+`skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `tests/test_merge_queue.py`,
+`tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery.py`, `tests/test_journal_shape.py`, `catalog.json`,
+`profiles/` and `provenance.lock.json`.
+
+Added from V26-4114's close-out: while `lead-suite` ran at the integration candidate, about 55 minutes, its checkout
+sat under the work folder, the merge queue's `serve` refused to run beside it, and the supervisor recorded the live
+run's checkout as a blocker. The refusal exists for a checkout an interrupted run left behind, not for one whose run
+is alive.
+
+**Design.**
+
+- **Alive or left behind.** A `lead-suite` folder's run is alive only when `owner.json` names a valid pid, that pid
+  runs, and its process start time equals the `pidStarted` the folder recorded. Anything else is left behind: no
+  owner file, no pid, a pid that has ended, or a pid now held by a process that started at another time. A run
+  stopped by a signal ends its pid, so its checkout is left behind from then on. `suite_run` writes `pidStarted`
+  beside `pid`, from `process_started`, so the test reads the same words the supervisor's full-health run already
+  compares. A folder an older generation wrote has no `pidStarted`, and is judged as today in each place: refused by
+  `serve`, and not removed while its pid runs (decision 22).
+- **The approach: keep the checkout where it is and let the guard pass a live one** (decision 23). The code makes
+  this the simpler of the two.
+  - `guard_work_root` already recognises a suite checkout by its path (`suite_checkout_words` parses
+    `suite/<commit>-<random>/checkout`), and the runner never clears `suite/`, so passing a live one beside
+    `own_checkout` is one more case in one loop. A left-behind one keeps today's refusal and words, which the
+    ticket's second criterion asks for, and `run-checks`, which calls the same guard, gains the same.
+  - The supervisor's cleanup already reads `owner.json` and tests the pid first. `stale_suite_checkout` takes the
+    alive-or-left-behind test in place of `pid_runs`, and keeps its `cwd_holders`, detached and clean conditions
+    before it removes anything.
+  - Moving the checkout instead would need a new place outside workRoot that every adopter's checkout ignores, and
+    none is given: workRoot's parent is `.orchestration` here, but the repository root for a workRoot of
+    `.worktrees`. `suite_run` and `suite_folder` each compute the folder today, both would move, and checkouts left
+    under the old folder would still need today's refusal and cleanup, so both places would be kept for a release.
+- **One rule, two readers.** The queue reads `owner.json` with the same test, through `delivery_state.pid_alive` and
+  the same `ps -o lstart=` words, since `merge_queue.py` doesn't load `run_delivery.py`. `run_delivery.py` keeps one
+  helper for it, which `stale_suite_checkout` and V26-4138's Needs-you folding both call. The guide states the owner
+  file's fields once, and one test vector, an owner file each way, is read by both modules' tests.
+- **The blocker.** A live run's checkout no longer holds `serve`, so the supervisor stops recording it as a blocker
+  in words that say it does; it is recorded once the run has ended and the checkout can't be removed safely, as
+  today (decision 21). V26-4138's folding then reads only blockers recorded before this story landed.
+- `skills/run-delivery/SKILL.md`'s `lead-run` and `lead-suite` rows say that `serve` runs beside a live run's
+  checkout and refuses one left behind.
+
+**Acceptance criteria.** The ticket's four, unchanged.
+
+**Test scenarios.** The ticket's three, in the classes that already build their fixtures: `WorkRootSafetyTests` for
+the queue (a live owner is the test's own child process, so its pid and start time are real), and
+`SupervisorBlockerTests` for the cleanup and the blocker. No new class, nothing marked `run_serially`.
+
+- A queued candidate merges while a live `lead-suite` folder holds its checkout under workRoot.
+- The same folder after its pid has ended: `serve` refuses with today's message, and the supervisor's next pass
+  removes it.
+- A folder with no owner file, with no pid, or whose pid's start time differs from `pidStarted`: left behind.
+- A folder without `pidStarted` whose pid runs: refused by `serve` and kept by the supervisor, as today.
+- `test_a_lead_suite_checkout_left_in_work_root_is_refused_naming_its_origin_and_fix` stays green unchanged.
 
 ### V26-4139. Show a running integration suite's progress and each failure as it lands
 
@@ -533,7 +645,7 @@ failure shape". Replace its Acceptance Criteria with:
 
 **V26-3842.** Remove the first half, which is V26-3950: Scope item 1, Acceptance Criterion 1 and Test Scenario 1,
 and from the Summary the sentence on `--requeue` printing "re-queued". Change Dependencies to "V26-3950: a requeue
-that keeps its checks". Replace its Acceptance Criteria with:
+that keeps its checks (on main)". Replace its Acceptance Criteria with:
 
 1. `lead-known-failure --check ID --test REGEX... --repair REF --why TEXT` records a known failure of one check at
    the current base head, and journals the lead's decision with its reason and repair.
@@ -557,15 +669,37 @@ Dependencies "None". Add `tests.test_journal_kinds` to Expected Sensors. Replace
 4. A `lead-wait` started while a break stands ends on it once, naming the repair, and its `restart` stays quiet
    while the same break stands.
 
+**V26-4138.** Replace its last Acceptance Criterion (decision 21) with:
+
+- A suite-checkout blocker the supervisor recorded before V26-4156 landed, for a `lead-suite` checkout whose run is
+  still alive, doesn't appear in Needs you or hold the finish. It appears once the run has ended and the checkout is
+  still there. From V26-4156 on, no blocker is recorded for a live run's checkout.
+
+Change its Test Scenario "A suite-checkout blocker whose pid is alive is left out of Needs you; once the pid has
+ended, it is listed" to name a blocker recorded before V26-4156, and add V26-4156 to its Dependencies as the story
+after it that stops recording such a blocker.
+
 ## Shared resources
 
 - **`merge_queue.py`.** All four stories edit `run_checks` or `rerun_on_base`, so they run in one lane, in order.
-  Epic 3 (base moves) edits the same file in the same wave, in the functions that land a merged item. Whichever
-  epic integrates second takes the other's merge at `lead-integrate merged`, where it is reviewed.
-- **`run_delivery.py`.** V26-3982 edits `suite_run`, and V26-3842 adds `lead_known_failure` and its parser entry.
-  Serialized by the lane. Epic 3 edits `lead_sync` in the same wave.
-- **`delivery_state.py`'s `wait_for_lead`.** V26-3948 changes it. Epic 8, a later wave, changes `lead_wait` and
-  `lead_may_stop` in `run_delivery.py`, and reads this epic's wait as merged.
+  V26-4156 edits `guard_work_root` beside `suite_checkout_words`. Epic 3 (base moves) edits the same file in the same
+  wave, in the functions that land a merged item. Whichever epic integrates second takes the other's merge at
+  `lead-integrate merged`, where it is reviewed.
+- **`run_delivery.py`.** V26-3982 edits `suite_run`, V26-3842 adds `lead_known_failure` and its parser entry, and
+  V26-4156 edits `suite_run`'s owner file, `stale_suite_checkout`, `clear_suite_checkouts` and
+  `Supervisor.blockers`, which V26-4138 also reads. Serialized by the lane. Epic 3 edits `lead_sync` in the same wave.
+  Epic 2 (setup content), still running on `integrate/setup-content`, edits `lead_push`, setup and `lead_plan` in the
+  same file, and also `schemas.json`, `skills/run-delivery/SKILL.md`, `adopting.md`, `skills/delivery-views/SKILL.md`,
+  `.agents/orchestration.json`, `tests/test_journal_shape.py`, `tests/test_own_deliveries.py` and
+  `tests/test_run_delivery.py`; none of its functions is one this epic edits. Whichever lands second takes the
+  other's merge.
+- **`delivery_state.py`.** V26-3948 changes `wait_for_lead`, and V26-3842 adds `knownFailures` beside `liveFlakes`.
+  Epic 3 edits the queue field tables and `merged_item` in the same wave. Epic 8, a later wave, changes `lead_wait`
+  and `lead_may_stop` in `run_delivery.py`, and reads this epic's wait as merged.
+- **The suite folder's owner file.** V26-4156 adds `pidStarted` to it, and V26-4138 and V26-4139 read the same
+  folder. V26-4156 runs after V26-4138 in the lane, so V26-4138's folding starts on today's pid-only test and moves
+  to the shared helper when V26-4156 lands. After that, the folding reads only blockers recorded before it
+  (decision 21).
 - **`tracker_publisher.py`.** V26-3556 changes the Stopped post. Epic 8 changes the same file in a later wave.
 - **`journal-kinds.json`, `vectors.json`, `tests/test_journal_kinds.py`, `schemas.json`.** Edited by every story,
   serialized by the lane.
@@ -576,7 +710,7 @@ Dependencies "None". Add `tests.test_journal_kinds` to Expected Sensors. Replace
 - **`.agents/orchestration.json`.** V26-3556 adds one catalogue entry, for the new test module. No story adds a
   key the installed generation doesn't know.
 - **The machine.** Lane and lens runs claim slots through the delivery's `gate` and `check`. No test in this epic
-  takes a fixed port.
+  takes a fixed port. Until V26-4156 lands, the lead's own `lead-suite` stops this epic's queue for its whole run.
 - **Sensors that compare to the base.** `tests/test_own_deliveries.py` reads the binding, and the journal-kinds
   tests read the registry. Each is run again at the base after an earlier story of this epic, or epic 3, merges.
 
@@ -594,6 +728,8 @@ This epic changes a record's shape, so it goes out as a release candidate first.
 - **A file format:** `check-failures/1`.
 - **Words:** `journal_words.py` gains the `failures` form.
 - **A wait's arguments:** what a wait has seen of a standing break, carried in `restart`.
+- **Not a record:** a `lead-suite` folder's `owner.json` gains `pidStarted`. It is read on the machine that wrote it,
+  and a folder without it is judged as today.
 
 Every addition is optional, so a record or binding written before it stays valid: a minor version. A record
 written after it is refused by an older generation, as any new field is. The hosted snapshot carries the record as
@@ -615,6 +751,10 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
   `test_run_delivery_supervisor.py`, `test_journal_kinds.py`.
 - **V26-3842:** `test_merge_queue.py`, `test_orchestration_state.py`, `test_run_delivery.py`,
   `test_journal_kinds.py`, `test_journal_shape.py`, `test_delivery_views_page.py`.
+- **V26-4156:** `test_merge_queue.py`, `test_run_delivery_supervisor.py`, `test_run_delivery.py` (the `lead-suite`
+  rows), `test_journal_shape.py`.
+- **V26-4131, V26-4138 and V26-4139:** as their tickets name them; V26-4138's are `test_delivery_views_page.py`,
+  `test_delivery_views_render.py`, `test_run_delivery_supervisor.py` and `test_declared_mechanics_corpus.py`.
 - **Every story:** `.venv/bin/python scripts/validate-registry.py` and
   `.venv/bin/python scripts/update-provenance.py --check`.
 - **The epic:** `.venv/bin/python scripts/run-tests.py --workers 4 --budget tests/suite-budget.json` on the
@@ -625,7 +765,8 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
 
 - The reader's tests are in-process, over fixture files, and start nothing.
 - Queue cases join `CheckVisibilityTests` and `LeadSelectionTests` and use the adopter those classes build.
-  `lead-suite` cases join `IntegrationStepTests` and `LeadSuiteTests`. No class is added that builds a fixture of
+  `lead-suite` cases join `IntegrationStepTests` and `LeadSuiteTests`. V26-4156's cases join `WorkRootSafetyTests`
+  and `SupervisorBlockerTests`. No class is added that builds a fixture of
   its own, and none is marked `run_serially`.
 - The runner's `--failures` cases share the fixture suites `tests/test_run_tests.py` already runs, as one more
   argument where a failing run exists.
@@ -634,8 +775,10 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
 
 ## Approval handoffs
 
-1. The operator rules on decisions 4 to 20 and approves this plan after its review aligns.
-2. The tracker edits above are made before `lead-setup`, and epic 5 is merged, since V26-3842 builds on V26-3950.
+1. The operator rules on decisions 4 to 20 and approves this plan after its review aligns. Decisions 21 to 25 are
+   the lead's rulings of 2026-12-09 under the operator's delegation, recorded, not pending.
+2. The tracker edits above are made before `lead-setup`. Epic 5, on which V26-3842 builds through V26-3950, is merged
+   (#614).
 3. The operator approves cutting the candidate that carries this wave, and its application here.
 4. After the candidate is applied here, a follow-up change, outside this epic's stories, sets `report` on this
    repository's catalogue checks and `fullHealthReports` in `.agents/orchestration.json`. Finish line 11 is checked
