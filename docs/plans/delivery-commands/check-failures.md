@@ -348,8 +348,10 @@ The lead's ruling of 2026-12-09 on this plan's third review round, under the sam
 8. A wait started after a `base.broken` ends on it and names the repair.
 9. The registry lists `check.excused` and the new fields, and every journal-kinds pin passes.
 10. The full suite passes inside `tests/suite-budget.json`, with no number in it raised.
-11. A fixture delivery draws a failed check from its declared report, end to end in the tests. Declaring reports
-    in this repository's own binding after the release is applied is follow-up V26-4162 (decision 32).
+11. A fixture delivery draws a failed check from its declared report, end to end in the tests, and the runner row
+    passes the file this repository's `scripts/run-tests.py --failures` writes through `check_failures.py`'s reader,
+    with the ids, `totals` and no `unread` it reads asserted. Declaring reports in this repository's own binding
+    after the release is applied is follow-up V26-4162 (decision 32).
 
 ## Units and order
 
@@ -446,7 +448,8 @@ is 4 MiB; c4's tracker post is the Stopped post (decision 10). The full text is 
   checks sharing a `cwd`, each declaring a distinct `report.path`, validate in a binding and in a lead's selection
   with `alwaysRun`; a binding with no `report` validates as before; adding `report` leaves `check_definition`
   unchanged.
-- Runner: `--failures` on a failing fixture suite writes ids that rerun the test; on a passing suite writes nothing;
+- Runner: `--failures` on a failing fixture suite writes a file that `check_failures.py`'s reader reads into `found`
+  with the same ids, `totals` and no `unread`, and ids that rerun the test; on a passing suite writes nothing;
   an unwritable path fails the option, not the suite's verdict; a crashed unit, a timed-out unit and an unexpected
   success each print an `ERROR: <id>` line the binding's pattern reads and are written under that id, with
   `totals.failed` counting them.
