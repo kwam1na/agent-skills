@@ -78,7 +78,8 @@ a valid result.
 
 `blocked` at the round bound is terminal: the caller records a typed blocker
 `review.loop-bound-reached` naming the open findings and does not run another
-round.
+round. A round past the grace round is obtained only under a grant the caller
+records first, for one subject and one delta, with its reason.
 
 A lens result may mark some of its own findings as late: findings that lens
 raised against lines unchanged since its own most recent result-carrying round

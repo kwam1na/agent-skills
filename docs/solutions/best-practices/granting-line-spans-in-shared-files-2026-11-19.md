@@ -35,6 +35,16 @@ When granting a span:
 - Once only one lane is still working in a file, grant the whole file instead of a span.
 - After a base edit crosses a span, `review-prepare` refuses it ("a base edit intersects the span"). Revoke it and
   grant against the current base, or grant the whole file.
+- When the story a carve was made for merges, its spans are released and no lane holds those lines. The lane the
+  spans were carved from keeps claims at an older base, which may no longer map once the merge has moved the file.
+  Restore that lane straight after the merge: `lead-own --carve PATH --base <base head> --give LANE:1-<lines+1>`
+  gives it the whole file back in one write. A carve refuses when an existing span is ambiguous at the new base
+  ("repeated lines make the span's mapping ambiguous"), so revoke each old span with `--revoke-region` at the base it
+  was granted on, then grant the whole file at the current base.
+- A lane whose branch was cut before that regrant can't run `review-prepare`, because its claim now sits at a commit
+  outside its branch (`writer_not_owned`), and `base-merge` refuses before the story's first aligned round. Before
+  round 1 nothing has been reviewed, so a plain `git merge origin/<base>` in the lane's checkout is the way through;
+  after an aligned round, the lead authorizes the merge with `lead-authorize-base-merge` as usual.
 
 When a story does one of the following, grant these with its files:
 
@@ -102,6 +112,12 @@ the repository forbids.
 - A lane's span granted at one base needed a carry after the base moved, and then a grant for two more lines: the new catalogue
   entry's diff also touched the closing lines of the entry above it. Grant the neighbouring entry's closing lines with
   the span from the start.
+
+- In a two-lane delivery, a second lane held carved spans of `run_delivery.py`, `SKILL.md`, the lane brief template and
+  `tests/test_run_delivery.py` for two stories. Each time one merged, the first lane's next candidate was stopped or
+  refused: once by the queue ("repeated lines make the span's mapping ambiguous", so the carve refused and four spans
+  had to be revoked one by one), and once before review, where the lane plain-merged the base before round 1. A
+  whole-file regrant right after each merge would have spared both stops.
 
 ## Related
 

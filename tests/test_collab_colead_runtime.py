@@ -392,7 +392,7 @@ class LeadCommandScopeTests(CoLeadFixture):
     def test_b_assigning_a_lane_owning_files_or_adding_a_lane_while_a_holds_delivery_is_refused_naming_a(self) -> None:
         first_label, _ = self.labels()
         cases = ((rd.lead_assign, types.SimpleNamespace(keys=["APP-1"], lane="lane-1", title="Lane 1", force=False,
-                                                        own_co_changed=False, note=None), "plan_problems"),
+                                                        own_co_changed=False, note=None, grant=[]), "plan_problems"),
                  (rd.lead_own, types.SimpleNamespace(), "ownership_lock"),
                  (rd.lead_add_lane, types.SimpleNamespace(lane="lane-3", grant=[]), "ownership_lock"))
         for command, args, after in cases:
@@ -471,7 +471,7 @@ class LeadCommandScopeTests(CoLeadFixture):
                         lane_brief=Path("brief.md"))
         c.stories = {"APP-1": {"lane": "lane-1", "title": "First"}}
         args = types.SimpleNamespace(keys=["APP-1"], lane="lane-1", title="Lane 1", force=False, own_co_changed=False,
-                                     note=None)
+                                     note=None, grant=[])
         out = io.StringIO()
         with mock.patch.object(rd, "cfg", return_value=c), mock.patch.object(rd, "require_lead_checkout"), \
                 mock.patch.object(rd, "plan_problems", return_value=[]), \

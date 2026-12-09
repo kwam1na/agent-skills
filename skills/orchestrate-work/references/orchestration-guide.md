@@ -239,6 +239,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `review.lens.returned` | None: the verdict posts with the round's own update, and the reviewer's return shows in the record and the views. | nowhere | - |
 | `review.recorded` | None: the lane already posted each captured round on its own ticket; the evidence shows in the record and the views. | nowhere | - |
 | `review.carried` | On the ticket: the lead carried the review from the head it covered to the queued head, and why it still covers the piece. | the ticket | Review carried |
+| `review.granted` | On the ticket: the lead granted one review round past the bound and its grace round, on its own judgement, for the delta from the reviewed head, with its reason, and the operator's answer when the grant follows one. | the ticket | Review round granted |
 | `candidate.handed` | On the ticket: the hand-off checked as a claim and queued, with its change request, reviewed head and review rounds. | the ticket | Handed off and queued |
 | `handoff.checked` | None: the acceptance posts with `handoff.accepted`, and the lead's notes show in the record and the views. | nowhere | - |
 | `handoff.accepted` | On the ticket: the lead accepted the hand-off, and the queue takes the piece, or it settled with no change. | the ticket | Accepted |
@@ -824,9 +825,22 @@ three steps, with the supervisor or without it:
    nothing beyond removing the delivery-only files still runs it, on that
    removal. Findings are triaged as a lane's are, and each round is journaled
    under the delivery as `review.round`, with the delivery's key as its subject.
-   Journal each with `lead-integrate round --round <n> --head <candidate>
-   --verdict <lens>=approve|changes ... --findings <P0,P1,P2,P3>`, naming the
-   head the round read.
+   Once every story is merged or settled, prepare each round in the lead's
+   checkout with `lead-integrate review-prepare --round <n>`: it fetches the
+   target, records its head with the round, gives each lens a private checkout
+   at the clean HEAD prepared by the binding's prepare commands, and writes one
+   brief per lens listing the lead's commits by id and each merge of the target
+   as `git show --cc <merge>`. Round 1 reads from the record's `meta.baseHead`,
+   or `--since <commit>`; a later round reads the delta from the previous
+   candidate and carries each lens's open findings. A lens that returned its
+   result without writing it has it saved with `lead-integrate review-save
+   --round <n> --lens <lens>`, which checks it against the brief. Reduce it with
+   `lead-integrate review-reduce --round <n>`: it checks each lens's result
+   against its brief, reads the verdicts and counts from the results, journals
+   the round and posts it on the epic. A round whose target moved since it was
+   prepared is refused at reduce: merge the target in and prepare the round
+   again with `--restart`. A grace round past the bound takes `--grace --why
+   <reason>`, and `--answer <id>` names the operator's answer it follows.
 3. **Merge to the default branch** only once that review is aligned. Record
    the change request into the target with `lead-integrate requested
    --change-request <address> --head <head>` when it opens, and again each time
@@ -865,8 +879,9 @@ stub, run `$compound-learning` and record its decision; a note it preserves
 rides the integration change request and is reviewed with it. Then the close. Open the reviewed change request into the target
 and let the repository's merge process land it. Record the merge of the target
 with `lead-integrate merged`, the suite with `lead-suite --at <commit>`, each
-round with `lead-integrate round`, the change request with `lead-integrate
-requested` and its merge with `lead-integrate landed`, as the steps above say:
+round with `lead-integrate review-prepare` and `lead-integrate review-reduce`,
+the change request with `lead-integrate requested` and its merge with
+`lead-integrate landed`, as the steps above say:
 each `lead-integrate` fetches the target first and journals under the
 delivery's own key, and the live view draws the integration step from them. If the target moves before
 landing, incorporate it and repeat the affected review and gates.
@@ -922,6 +937,11 @@ from the plan and the repository's own instructions, and keep everything else.
    unit, and tell them not to spawn subagents. Resume the same reviewers each
    round until both approve, within `$review-work`'s round bound. At the
    bound, stop and report the blocker to the lead.
+   A round past the grace round needs the lead's grant. The lead grants one on
+   its own judgement with run-delivery's `lead-grant-round <key> --from <the
+   last round's candidate> --why <reason>`, and names the operator's recorded
+   answer with `--answer <id>` when the grant answers one; the operator's
+   approval is not required. One grant permits one round of one story.
    A round forced by a base merge counts against that bound: a merge forces
    one only when the story's own change reads differently after it, so that
    round is about the story.

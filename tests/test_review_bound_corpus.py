@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
     "skills/review-work/SKILL.md": (
         "The workflow default is four rounds",
+        "A round past the grace round is obtained only under a grant the caller records first, for one subject and"
+        " one delta, with its reason.",
         # Pinned by operator decision on the item reconciling these pins.
         "a repository instruction file may declare a smaller bound; a larger"
         " bound is an operator decision recorded before the first round",
@@ -66,6 +68,9 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
         " same rule, never `adjacent` findings",
     ),
     "skills/obtain-review/SKILL.md": (
+        "`granted`: round k past the grace round with declared bound N, obtained under a grant recorded for one"
+        " subject and one delta, outside the count;",
+        "a grace round is a verification round, and so is a granted round, over its granted delta.",
         "A lens's assessment round is its first result-carrying round for the"
         " loop, and it reviews the whole review subject",
         "The delivery's selected lens set is fixed before its first round and"

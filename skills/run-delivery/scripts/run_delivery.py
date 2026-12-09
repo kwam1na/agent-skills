@@ -11,6 +11,7 @@ and lens charters), found in the installed generation it runs from. It reads the
 Lane:
   lane-start     <key> [--base B]
   review-prepare <key> --round N [--grace] [--restart] [--why TEXT] [--lenses IDS --lenses-reason TEXT]
+  review-save    <key> --round N --lens ID [--from FILE]   (a lens's final message, checked, to its result path)
   review-reduce  <key> --round N
   gate           <key> [--keep-going]
   build          <key>
@@ -23,6 +24,7 @@ Lead:
   lead-accept <key> [--accept-blocked LABEL ...] [--accept-restarts] | ship | adapter-test   (LABEL may be gate:<id>)
   lead-authorize-base-merge <key> --reviewed HEAD --base COMMIT...
   lead-carry-review <key> --from HEAD --to HEAD --reason TEXT
+  lead-grant-round <key> --from HEAD --why TEXT [--answer N]   (one review round past the grace round)
   lead-decide --text T --why W [--because N] [--subject KEY] | lead-block --text T [--because N] [--subject KEY]
   lead-hold <key> --text T | lead-hold <key> --clear
   lead-push [--wait-seconds N] | lead-flake --check ID [--test REGEX ...] --ref REF
@@ -2136,7 +2138,8 @@ def id_list(ids: list[str]) -> str:
 
 
 def brief(key: str, round_no: int, lens: str, candidate: str, tree: str, merge_base: str,
-          checkout: Path, prior: list[dict], prior_candidate: str | None, readers: str = "") -> str:
+          checkout: Path, prior: list[dict], prior_candidate: str | None, readers: str = "",
+          grant: dict | None = None) -> str:
     c = cfg()
     short, charter_file = c.lenses[lens]
     charter = Path(charter_file).read_text().strip()
@@ -2159,37 +2162,52 @@ def brief(key: str, round_no: int, lens: str, candidate: str, tree: str, merge_b
             for e in prior)
         resolutions = (f"- `{prior_candidate}` resolves to git commit `{prior_candidate}`\n"
                        f"- `{candidate}` resolves to git commit `{candidate}`")
-        later = ("- `lateFindings`: ids of this result's own findings you raised late (against lines unchanged since "
-                 "your previous round); omit when none.\n"
-                 "- `resolvedFindings`: required. One entry per finding, "
-                 '`{"id", "state": "closed|fixed|withdrawn|deferred|open", "resolution": "..."}`. Every finding this '
-                 "lens raised in an earlier round that is still open must appear; one closed in an earlier round may be "
-                 "listed again or left out. Re-check each finding this lens deferred in an earlier round, and list each "
-                 "one you find fixed as `closed`, `fixed` or `withdrawn`: only that listing records a deferral as fixed, "
-                 "and one listed as `deferred` or `open`, or not listed, stays deferred and is filed as a follow-up at "
-                 "close. A deferral (P2/P3 only) also carries `deferredIssue`.")
-        ledger = finding_ledger(prior, tuple(s for s in CLOSED if s != "deferred"), legacy=True)
-        later += ("\n- Still open for this lens, so each listed in `resolvedFindings` exactly once: "
-                  f"{id_list(ledger['open'])}.\n"
-                  f"- Closed in an earlier round, so `resolvedFindings` may leave them out: {id_list(ledger['closed'])}.\n"
-                  f"- Deferred in an earlier round, to re-check as above: {id_list(ledger['deferred'])}.")
+        later = verification_rules(prior)
     if getattr(c, "no_deferrals", False):
         later += f"\n- {NO_DEFERRALS_EVIDENCE}"
     span = f"{merge_base}..{candidate}" if round_no == 1 else f"{prior_candidate}..{candidate}"
-    if round_no <= c.bound:
-        bound_text = f"`ordinary counted`: round {round_no} of {c.bound}, counted against the declared bound."
-    else:
-        bound_text = f"`grace`: round {round_no} with declared bound {c.bound}, outside the count."
     values = {
         "lens": lens, "short": short, "key": key, "round": str(round_no), "candidate": candidate, "tree": tree,
         "releaseId": rel["releaseId"], "profile": str(rel["profile"]), "archiveSha256": rel["archiveSha256"],
-        "metadataSha256": rel["metadataSha256"], "graph": graph_digest(), "bound_text": bound_text, "kind": kind,
-        "carry": carry, "resolutions": resolutions, "charter": charter, "later": later, "checkout": str(checkout),
-        "context": context, "in_app": in_app_summary(key), "severities": STORY_SEVERITIES, "checks": scoped_checks(span) + readers,
-        "flow": flow_command(), "machine": machine_command(), "delivery_option": delivery_option(c),
-        "result": str(result_path(review_dir(key), round_no, short)),
+        "metadataSha256": rel["metadataSha256"], "graph": graph_digest(), "bound_text": bound_words(c, round_no, grant),
+        "kind": kind, "carry": carry, "resolutions": resolutions, "charter": charter, "later": later,
+        "checkout": str(checkout), "context": context, "in_app": in_app_summary(key), "severities": STORY_SEVERITIES,
+        "checks": scoped_checks(span) + readers, "flow": flow_command(), "machine": machine_command(),
+        "delivery_option": delivery_option(c), "result": str(result_path(review_dir(key), round_no, short)),
     }
     return re.sub(r"\{\{(\w+)\}\}", lambda m: values[m.group(1)], template)
+
+
+def bound_words(c, round_no: int, grant: dict | None = None) -> str:
+    """The brief's round and bound: a counted round, the one grace round past the bound, or a round the lead granted
+    past that, naming its grant."""
+    if grant is not None:
+        return (f"`granted`: round {round_no} with declared bound {c.bound}, past the grace round, granted by journal "
+                f"entry {grant['id']} for the delta from `{grant['data']['from']}`, outside the count.")
+    if round_no <= c.bound:
+        return f"`ordinary counted`: round {round_no} of {c.bound}, counted against the declared bound."
+    return f"`grace`: round {round_no} with declared bound {c.bound}, outside the count."
+
+
+def verification_rules(prior: list[dict]) -> str:
+    """A verification round's rules for `lateFindings` and `resolvedFindings`, with the lens's earlier findings by id:
+    a story's and an integration round's, which `check_result` reduces alike."""
+    later = ("- `lateFindings`: ids of this result's own findings you raised late (against lines unchanged since "
+             "your previous round); omit when none.\n"
+             "- `resolvedFindings`: required. One entry per finding, "
+             '`{"id", "state": "closed|fixed|withdrawn|deferred|open", "resolution": "..."}`. Every finding this '
+             "lens raised in an earlier round that is still open must appear; one closed in an earlier round may be "
+             "listed again or left out. Re-check each finding this lens deferred in an earlier round, and list each "
+             "one you find fixed as `closed`, `fixed` or `withdrawn`: only that listing records a deferral as fixed, "
+             "and one listed as `deferred` or `open`, or not listed, stays deferred and is filed as a follow-up at "
+             "close. A finding this lens deferred in an earlier round is never repeated under `findings`: list it "
+             "in `resolvedFindings` under its original id, or leave it out. A deferral (P2/P3 only) also carries "
+             "`deferredIssue`.")
+    ledger = finding_ledger(prior, tuple(s for s in CLOSED if s != "deferred"), legacy=True)
+    return later + ("\n- Still open for this lens, so each listed in `resolvedFindings` exactly once: "
+                    f"{id_list(ledger['open'])}.\n"
+                    f"- Closed in an earlier round, so `resolvedFindings` may leave them out: {id_list(ledger['closed'])}.\n"
+                    f"- Deferred in an earlier round, to re-check as above: {id_list(ledger['deferred'])}.")
 
 
 LEGACY_LENSES = "none recorded: the story's review began before lenses were chosen, so every declared lens runs"
@@ -2360,8 +2378,12 @@ def review_prepare(args) -> None:
     if why is not None and not why.strip():
         raise Stop("--why is empty: give the round's reason, or leave --why out")
     folder = review_dir(key)
-    if n < 1 or n > c.bound + 1:
+    grant = round_grant(key, n, folder) if n > c.bound + 1 else None
+    if n < 1 or (n > c.bound + 1 and grant is None):
         raise Stop(f"round {n} is outside 1..{c.bound} (plus one grace round)")
+    if grant is not None and args.grace:
+        raise Stop(f"round {n} runs on the lead's grant (journal entry {grant['id']}), not as a grace round: leave "
+                   "--grace out")
     if n == c.bound + 1 and not args.grace:
         raise Stop(f"round {n} is past the bound of {c.bound}: stop and report the blocker to the lead "
                    "(a grace round needs the lead's say-so, then --grace)")
@@ -2435,7 +2457,7 @@ def review_prepare(args) -> None:
         prior = [next(e for e in r["entries"] if e["lens"] == lens) for r in prior_rounds]
         path = folder / f"brief-r{n}-{short}.md"
         path.write_text(brief(key, n, lens, candidate, tree, merge_base, checkout, prior, prior_candidate,
-                              reader_fill(proposal, setup)))
+                              reader_fill(proposal, setup), grant))
         briefs.append((lens, path, result_path(folder, n, short)))
     # The round in flight, journaled before its meta: a failed write leaves the round unprepared, to prepare again.
     started = {"round": n, "head": candidate, "lenses": lenses, "restart": bool(previous),
@@ -2473,14 +2495,74 @@ def review_prepare(args) -> None:
     print("Each reviewer writes its final JSON to its result path as its last step. Wait for them in the foreground, "
           f"inside your turn: {flow_command()} review-wait {key} --round {n} returns once every result is in, and exits "
           "4 naming the lenses still out when its time runs out, so run it again. A reviewer that returned without "
-          "writing its result: save its final JSON message, exactly as returned, to its result path. Never edit a "
-          "result.\n")
+          f"writing its result: pass its final message to {flow_command()} review-save {key} --round {n} --lens <lens>, "
+          "on stdin or with --from FILE, which checks it and saves it. Never edit a result.\n")
     for lens, path, result in briefs:
         print(f"- {lens}\n  prompt: Read {path} and follow it exactly. As your last step, write your final JSON to "
               f"{result}, then reply with only that same JSON.\n"
               f"  result path: {result}")
     print(f"\nThen: {flow_command()} review-reduce {key} --round {n}, once {flow_command()} review-wait {key} --round {n} "
           "returns 0")
+
+
+GRANT_KIND = "review.granted"
+
+
+def round_grant(key: str, n: int, folder: Path) -> dict | None:
+    """The lead's grant of round n past the grace round, when the story's journal holds one for exactly n whose delta
+    starts at round n-1's candidate; None otherwise, so one grant permits one round of one story."""
+    previous = load_json(folder / f"round-{n - 1}.json")
+    if previous is None:
+        return None
+    candidate = previous["entries"][0]["binding"]["candidateRef"]
+    return next((e for e in reversed(load_state()["journal"]) if e["kind"] == GRANT_KIND and e.get("subject") == key
+                 and e["data"]["round"] == n and e["data"]["from"] == candidate), None)
+
+
+def lead_grant_round(args) -> None:
+    """`lead-grant-round KEY --from HEAD --why TEXT [--answer N]`: the lead grants a story one review round past its
+    grace round, on its own judgement, for the delta from the candidate of the story's last reduced round. Journalled
+    as `review.granted` under the story, naming that candidate, the reason and the answer it follows. Refused,
+    journalling nothing, below the grace round, for another head, for a round already granted, and for an answer
+    that isn't a question.answered entry."""
+    c = cfg()
+    require_lead_checkout(c)
+    key = c.require(args.key)
+    why = worded(args.why, "--why").strip()
+    doc = load_state()
+    journal = doc["journal"]
+    rounds = [e for e in journal if e["kind"] == "review.round" and e.get("subject") == key]
+    if not rounds:
+        raise Stop(f"{key} has no reduced review round: a grant follows its grace round, round {c.bound + 1}")
+    last = max(rounds, key=lambda e: (e["data"]["round"], e["id"]))
+    reached = last["data"]["round"]
+    if reached < c.bound + 1:
+        raise Stop(f"{key}'s last reduced round is {reached}: a grant follows its grace round, round {c.bound + 1}; "
+                   "below it the story still has its own rounds")
+    by_id = {e["id"]: e for e in journal}
+    start = next((by_id[i] for i in last.get("answers") or [] if by_id.get(i, {}).get("kind") == "review.started"), None)
+    if start is None:
+        raise Stop(f"{key}'s round {reached} names no review.started, so its candidate can't be read from the record")
+    candidate = start["data"]["head"]
+    named = git("rev-parse", "--verify", "--quiet", f"{args.from_head}^{{commit}}", check=False) or args.from_head
+    if named != candidate:
+        raise Stop(f"--from {args.from_head} isn't the candidate of {key}'s last reduced round, round {reached}: "
+                   f"{candidate}")
+    n = reached + 1
+    earlier = next((e for e in journal if e["kind"] == GRANT_KIND and e.get("subject") == key
+                    and e["data"]["round"] == n), None)
+    if earlier is not None:
+        raise Stop(f"{key}'s round {n} is already granted, by journal entry {earlier['id']}; one grant permits one round")
+    if args.answer is not None:
+        answered = by_id.get(args.answer)
+        if answered is None or answered["kind"] != ANSWER_KIND:
+            raise Stop(f"--answer {args.answer} names "
+                       + (f"a {answered['kind']} entry" if answered else "no journal entry")
+                       + f": name the {ANSWER_KIND} entry the grant follows")
+    done = state_tool("journal", "--kind", GRANT_KIND, "--subject", key, "--data", json.dumps(
+        {"round": n, "from": candidate, "why": why, **({"answer": args.answer} if args.answer is not None else {})}))
+    print(f"granted {key} review round {n}, for the delta from {candidate[:10]}, as journal entry {journal_id(done)}. "
+          f"The lane prepares it with {flow_command()} review-prepare {key} --round {n}")
 
 
 # review-wait's default deadline, inside a host's ten-minute command limit, and how often it looks.
@@ -2567,8 +2649,9 @@ def _region_ownership():
 
 
 def check_result(result: object, *, key: str, lens: str, short: str, n: int, meta: dict,
-                 carried: set[str]) -> list[str]:
-    """What's wrong with one lens result, as messages; empty when it matches its brief."""
+                 carried: set[str], earlier: dict[str, int] | None = None) -> list[str]:
+    """What's wrong with one lens result, as messages; empty when it matches its brief. `earlier` maps each finding
+    the lens raised in an earlier round to that round, so a repeated one is refused by the rule it breaks."""
     if not isinstance(result, dict):
         return ["is not a JSON object"]
     problems = []
@@ -2597,7 +2680,9 @@ def check_result(result: object, *, key: str, lens: str, short: str, n: int, met
             continue
         ids.add(f["id"])
         if not f["id"].startswith(f"{short}-r{n}-"):
-            problems.append(f"finding id {f['id']} doesn't start with {short}-r{n}-")
+            problems.append(f"finding id {f['id']} was raised in round {earlier[f['id']]}: list it in "
+                            "`resolvedFindings` under that id, with a state, not under `findings`"
+                            if f["id"] in (earlier or {}) else f"finding id {f['id']} doesn't start with {short}-r{n}-")
         if f.get("severity") not in SEVERITIES:
             problems.append(f"finding {f['id']} has severity {f.get('severity')!r}")
         elif f["severity"] in ("P0", "P1"):
@@ -2687,9 +2772,87 @@ def carried_findings(prior: list[dict], lens: str) -> set[str]:
     return carried
 
 
+def earlier_findings(prior: list[dict], lens: str) -> dict[str, int]:
+    """Every finding the lens raised in an earlier round, open, closed or deferred, with the round that raised it."""
+    raised: dict[str, int] = {}
+    for r in prior:
+        for e in r["entries"]:
+            if e["lens"] == lens:
+                for f in e["result"].get("findings", []):
+                    raised.setdefault(f["id"], r["round"])
+    return raised
+
+
+def strip_fence(text: str) -> str:
+    """A lens's final message without one code fence around it, with or without a `json` tag: the one place a fence
+    is stripped. Text outside the fence, or a second fence, stays, so it won't parse."""
+    return re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", text)
+
+
 def read_result(path: Path) -> object:
     """A lens's saved final message as JSON, a fenced block included; raises ValueError when it isn't JSON."""
-    return json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", path.read_bytes().decode()))
+    return json.loads(strip_fence(path.read_bytes().decode()))
+
+
+def save_result(raw: bytes, path: Path, check) -> str:
+    """Save a lens's final message to its result path: one surrounding fence stripped and nothing else, parsed, and
+    checked by the round's own `check`, which returns its problems. Written whole through a temporary file and a
+    rename, so the path holds the whole result or nothing. Refused, writing nothing, for a message that isn't JSON or
+    doesn't match its brief, and for a path that already holds other bytes; the same bytes again change nothing. A
+    refusal is no attempt: attempts are the reduction's."""
+    try:
+        stripped = strip_fence(raw.decode())
+        result = json.loads(stripped)
+    except (UnicodeDecodeError, ValueError) as error:
+        raise Stop(f"the message isn't one JSON object, bare or in one code fence ({error}); nothing was written") from None
+    problems = check(result)
+    if problems:
+        raise Stop("the message doesn't match its brief; nothing was written:\n  " + "\n  ".join(problems))
+    data = stripped.encode()
+    if path.exists():
+        if path.read_bytes() == data:
+            return f"{path} already holds this result; nothing changed"
+        raise Stop(f"{path} already holds another result; the reduce reads it as it is, so it isn't replaced")
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        temporary.write_bytes(data)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return f"saved {path}"
+
+
+def message_bytes(args) -> bytes:
+    """The lens's final message: the file `--from` names, or stdin."""
+    if args.from_file:
+        try:
+            return Path(args.from_file).read_bytes()
+        except OSError as error:
+            raise Stop(f"--from {args.from_file} can't be read: {error}") from None
+    return sys.stdin.buffer.read()
+
+
+def round_lens(meta: dict | None, n: int, lens: str, prepare: str) -> None:
+    """Refuse a round that isn't prepared, and a lens outside its set."""
+    if meta is None:
+        raise Stop(f"round {n} isn't prepared: {prepare} prepares it")
+    if lens not in meta["lenses"]:
+        raise Stop(f"{lens} isn't one of round {n}'s lenses: {', '.join(meta['lenses'])}")
+
+
+def review_save(args) -> None:
+    """`review-save <key> --round N --lens ID [--from FILE]`: save a story lens's final message to its result path."""
+    c = cfg()
+    key = c.require(args.key)
+    n, lens = args.round, args.lens
+    folder = review_dir(key)
+    meta = load_json(folder / f"round-{n}.meta.json")
+    round_lens(meta, n, lens, f"{flow_command()} review-prepare {key} --round {n}")
+    short = c.lenses[lens][0]
+    prior = [json.loads(p.read_text()) for p in round_files(folder) if int(p.stem.split("-")[1]) < n]
+    print(save_result(message_bytes(args), result_path(folder, n, short), lambda result: check_result(
+        result, key=key, lens=lens, short=short, n=n, meta=meta, carried=carried_findings(prior, lens),
+        earlier=earlier_findings(prior, lens))))
 
 
 def journal_returns(key: str, folder: Path, doc: dict) -> list[str]:
@@ -2728,7 +2891,8 @@ def journal_returns(key: str, folder: Path, doc: dict) -> list[str]:
             result = read_result(path)
         except (ValueError, UnicodeDecodeError):
             continue
-        if check_result(result, key=key, lens=lens, short=short, n=n, meta=meta, carried=carried_findings(prior, lens)):
+        if check_result(result, key=key, lens=lens, short=short, n=n, meta=meta,
+                        carried=carried_findings(prior, lens), earlier=earlier_findings(prior, lens)):
             continue
         findings = {p: sum(1 for f in result["findings"] if f.get("severity") == p) for p in SEVERITIES}
         facts = {"round": n, "lens": lens, "verdict": "approve" if result["outcome"] == "aligned" else "changes",
@@ -2763,7 +2927,8 @@ def round_history_text(outcome: dict) -> str:
     return ", ".join(parts)
 
 
-def summarize(key: str, outcome: dict) -> None:
+def summarize(key: str, outcome: dict, post: bool = True) -> None:
+    """The round's verdicts, counts, open and deferred findings and next step; with `post`, the lane's tracker post."""
     n = outcome["round"]
     verdicts, counts = round_counts(outcome)
     history = round_history_text(outcome)
@@ -2777,10 +2942,18 @@ def summarize(key: str, outcome: dict) -> None:
             if f.get("state") == "deferred":
                 print(f"  deferred {f['severity']} {f['id']} ({e['lens']}): {f['summary']} -> follow-up: {f['deferredIssue']}")
     print(f"  {outcome['action']}")
+    if post:
+        print(f"  Tracker post (your story): {round_post(outcome)}")
+
+
+def round_post(outcome: dict) -> str:
+    """A reduced round in a line: its verdicts, its counts and its open findings."""
+    verdicts, counts = round_counts(outcome)
+    history = round_history_text(outcome)
     blockers = "; ".join(f"{b['id']}: {b['summary']}" for b in outcome["blockers"])
-    print(f"  Tracker post (your story): round {n}: {', '.join(f'{k} {v}' for k, v in verdicts.items())}; findings "
-          f"P0 {counts['P0']}, P1 {counts['P1']}, P2 {counts['P2']}, P3 {counts['P3']}"
-          + (f"; {blockers}" if blockers else "") + (f"; {history}" if history else ""))
+    return (f"round {outcome['round']}: {', '.join(f'{k} {v}' for k, v in verdicts.items())}; findings "
+            f"P0 {counts['P0']}, P1 {counts['P1']}, P2 {counts['P2']}, P3 {counts['P3']}"
+            + (f"; {blockers}" if blockers else "") + (f"; {history}" if history else ""))
 
 
 def review_reduce(args) -> None:
@@ -2807,6 +2980,23 @@ def review_reduce(args) -> None:
     if meta["lenses"] != expected:
         raise Stop(f"round {n} was prepared for {meta['lenses']}, not the story's lenses {expected}")
     lenses = expected
+    outcome = reduce_outcome(c, key, n, folder, meta, meta_path, lenses,
+                             f"{flow_command()} review-save {key} --round {n}")
+    journal_returns(key, folder, load_state())  # any result the supervisor's pass hasn't journaled yet
+    done_path.write_text(json.dumps(outcome, indent=1) + "\n")
+    # Another round reuses each lens's checkout; an aligned or bounded review is done with it.
+    if outcome["outcome"] != "unresolved":
+        for lens in lenses:
+            remove_lens_checkout(lens_checkout(key, c.lenses[lens][0]))
+    ensure_recorded(key, outcome, lane, folder)
+    summarize(key, outcome)
+
+
+def reduce_outcome(c, key: str, n: int, folder: Path, meta: dict, meta_path: Path, lenses: list[str],
+                   save: str) -> dict:
+    """Round n's outcome from its lens results, each checked against its brief, then by the release's validator: a
+    story's round and an integration round alike. A result that fails is kept as an attempt and only its lens is named
+    to re-run; a missing one is named, with the `save` command that saves a returned message, and not counted."""
     prior = [json.loads(p.read_text()) for p in round_files(folder)]
     if [r["round"] for r in prior] != list(range(1, n)):
         raise Stop(f"rounds before {n} are missing or out of order: {[r['round'] for r in prior]}")
@@ -2816,7 +3006,7 @@ def review_reduce(args) -> None:
         short = c.lenses[lens][0]
         path = result_path(folder, n, short)
         if not path.exists():
-            problems.append(f"{lens}: missing {path}; save its subagent's final JSON there")
+            problems.append(f"{lens}: missing {path}; save its reviewer's final message with {save} --lens {lens}")
             continue
         digests[lens] = hashlib.sha256(path.read_bytes()).hexdigest()
         try:
@@ -2825,7 +3015,8 @@ def review_reduce(args) -> None:
             problems.append(f"{lens}: {path.name} is not JSON ({error})")
             bad.add(lens)
             continue
-        own = check_result(result, key=key, lens=lens, short=short, n=n, meta=meta, carried=carried_findings(prior, lens))
+        own = check_result(result, key=key, lens=lens, short=short, n=n, meta=meta,
+                           carried=carried_findings(prior, lens), earlier=earlier_findings(prior, lens))
         if own:
             bad.add(lens)
             problems += [f"{lens}: {p}" for p in own]
@@ -2897,13 +3088,7 @@ def review_reduce(args) -> None:
         _validator().validate_review_outcomes([*prior, outcome], key, meta["candidate"])
     except Exception as error:
         refuse(set(lenses), f"the release's validator refuses the round: {error}")
-    journal_returns(key, folder, load_state())  # any result the supervisor's pass hasn't journaled yet
-    done_path.write_text(json.dumps(outcome, indent=1) + "\n")
-    if status != "unresolved":  # another round reuses each lens's checkout; an aligned or bounded review is done with it
-        for lens in lenses:
-            remove_lens_checkout(lens_checkout(key, c.lenses[lens][0]))
-    ensure_recorded(key, outcome, lane, folder)
-    summarize(key, outcome)
+    return outcome
 
 
 # -- the plan's review -------------------------------------------------------------------------
@@ -3174,13 +3359,14 @@ def plan_brief(c, n: int, lens: str, candidate: str, tree: str, checkout: Path, 
         later = ("- `lateFindings`: ids of this result's own findings you raised late (against lines unchanged since "
                  "your previous round); omit when none.\n"
                  "- `resolvedFindings`: required. One entry for every finding this lens raised in an earlier round and "
-                 'has not closed, `{"id", "state": "closed|fixed|withdrawn|open", "resolution": "..."}`. Every carried '
-                 "finding must appear; a plan review defers none.")
+                 'has not closed, `{"id", "state": "closed|fixed|withdrawn|dropped|open", "resolution": "..."}`. Every '
+                 "carried finding must appear; a plan review defers none.")
         ledger = finding_ledger(prior, PLAN_REVIEW_CLOSED, legacy=False)
         later += ("\n- Still open for this lens, so each listed in `resolvedFindings` exactly once: "
                   f"{id_list(ledger['open'])}.\n"
-                  f"- Closed in an earlier round, so never listed in `resolvedFindings`: {id_list(ledger['closed'])}. "
-                  "The reduce refuses a result that lists one, or that leaves out one still open.")
+                  f"- Closed in an earlier round, so left out of `resolvedFindings`: {id_list(ledger['closed'])}. "
+                  "The reduce ignores one listed again as closed, fixed, withdrawn or dropped, with a warning, and "
+                  "refuses a result that lists one as open, or that leaves out one still open.")
     whose = "" if getattr(c, "plan_store", None) else f", the plan of delivery {c.delivery}"
     context = (f"The plan under review is `{c.plan}` in your checkout{whose}. Judge whether it is ready to approve: its outcome, scope, contract decisions, units, sensors and finish line. The plan "
                "is the whole subject; there is no ticket or code diff to review beyond it.")
@@ -3261,16 +3447,37 @@ def plan_review_prepare(args) -> None:
     print("Start one reviewer per lens, in parallel, each with exactly this prompt" if n == 1 and not previous else
           "Resume the same reviewer for each lens, in parallel, with exactly this message; only if one can't be resumed, "
           "start a fresh one with the same prompt")
-    print("Save each final JSON message, exactly as returned, to its result path. Never write or edit a result.\n")
+    print(f"Save each final message with {plan_review_command(c, 'save')} --lens <lens>, on stdin or with --from FILE, "
+          "which checks it and saves it to its result path. Never write or edit a result.\n")
     for lens, path, result in briefs:
         print(f"- {lens}\n  prompt: Read {path} and follow it exactly. Your final message is only the JSON it asks for.\n"
               f"  save to: {result}")
     print(f"\nThen: {plan_review_command(c, 'reduce')}")
 
 
+def plan_review_save(args) -> None:
+    """`plan-review save --lens ID [--plan PATH] [--from FILE]`: save a plan lens's final message to the prepared
+    round's result path."""
+    c = plan_review_config(args)
+    folder = plan_review_dir(c)
+    rounds = plan_review_rounds(c)
+    n = len(rounds) + 1
+    meta = load_json(folder / f"round-{n}.meta.json")
+    round_lens(meta, n, args.lens, plan_review_command(c, "prepare"))
+    short = c.lenses[args.lens][0]
+    opened = plan_review_open(rounds)
+    known = {f["id"]: e["lens"] for r in rounds for e in r["entries"] for f in e["result"].get("findings", [])}
+    carried = {f["id"] for f in opened.values() if f["lens"] == args.lens}
+    print(save_result(message_bytes(args), result_path(folder, n, short), lambda result: plan_check_result(
+        result, subject=plan_review_subject(c), lens=args.lens, short=short, n=n, meta=meta, carried=carried,
+        known=known)))
+
+
 def plan_check_result(result: object, *, subject: str, lens: str, short: str, n: int, meta: dict, carried: set[str],
-                      known: dict[str, str]) -> list[str]:
-    """What's wrong with one plan-review lens result, as messages; empty when it matches its brief."""
+                      known: dict[str, str], warnings: list[str] | None = None) -> list[str]:
+    """What's wrong with one plan-review lens result, as messages; empty when it matches its brief. A
+    `resolvedFindings` entry that lists a finding this lens closed earlier, with a closing state, changes nothing: it
+    is added to `warnings` instead."""
     if not isinstance(result, dict):
         return ["is not a JSON object"]
     problems = []
@@ -3311,10 +3518,15 @@ def plan_check_result(result: object, *, subject: str, lens: str, short: str, n:
     if not isinstance(closures, list) or not all(isinstance(x, dict) for x in closures):
         problems.append("resolvedFindings must be a list of objects")
         closures = []
+    closed = {i for i, raised_by in known.items() if raised_by == lens} - carried
     for x in closures:
+        if x.get("id") in closed and x.get("state") in PLAN_REVIEW_CLOSED:
+            if warnings is not None:
+                warnings.append(f"resolvedFindings entry {x['id']!r} was closed in an earlier round; ignored")
+            continue
         if x.get("state") not in (*PLAN_REVIEW_CLOSED, "open"):
             problems.append(f"resolvedFindings entry {x.get('id')!r} has state {x.get('state')!r}: closed, fixed, "
-                            "withdrawn or open")
+                            "withdrawn, dropped or open")
         if x.get("id") not in carried:
             problems.append(f"resolvedFindings entry {x.get('id')!r} isn't an open finding this lens raised earlier")
         if not isinstance(x.get("resolution"), str) or not x["resolution"].strip():
@@ -3344,29 +3556,34 @@ def plan_review_reduce(args) -> None:
     opened = plan_review_open(rounds)
     known = {f["id"]: e["lens"] for r in rounds for e in r["entries"] for f in e["result"].get("findings", [])}
     rel, graph = release_tuple(), graph_digest()
-    entries, digests, problems = [], {}, []
+    entries, digests, problems, warnings = [], {}, [], []
     for lens in meta["lenses"]:
         short = c.lenses[lens][0]
         path = result_path(folder, n, short)
         if not path.exists():
-            problems.append(f"{lens}: missing {path}; save its reviewer's final JSON there")
+            problems.append(f"{lens}: missing {path}; save its reviewer's final message with "
+                            f"{plan_review_command(c, 'save')} --lens {lens}")
             continue
         raw = path.read_bytes()
         digests[lens] = hashlib.sha256(raw).hexdigest()
         try:
-            result = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw.decode()))
+            result = json.loads(strip_fence(raw.decode()))
         except (json.JSONDecodeError, UnicodeDecodeError) as error:
             problems.append(f"{lens}: {path.name} is not JSON ({error})")
             continue
         carried = {f["id"] for f in opened.values() if f["lens"] == lens}
+        ignored: list[str] = []
         problems += [f"{lens}: {p}" for p in plan_check_result(result, subject=subject, lens=lens, short=short, n=n,
-                                                                meta=meta, carried=carried, known=known)]
+                                                                meta=meta, carried=carried, known=known,
+                                                                warnings=ignored)]
+        warnings += [f"{lens}: {w}" for w in ignored]
         entries.append({"lens": lens, "binding": {"subjectRef": subject, "candidateRef": meta["candidate"], "round": n,
                                                   "release": rel, "graphSha256": graph, "candidateTree": meta["tree"]},
                         "state": "obtained", "independence": {"status": "unverified"}, "result": result})
     if problems:
         raise Stop("results that don't match their briefs:\n  " + "\n  ".join(problems)
-                   + "\n(re-run only those lenses with the same brief, saving over their results)")
+                   + f"\n(move each refused result aside, re-run only those lenses with the same brief, and save each "
+                   f"new message with {plan_review_command(c, 'save')} --lens <lens>)")
     failed = []
     for lens in meta["lenses"]:
         checkout = folder / "checkouts" / lens
@@ -3385,6 +3602,8 @@ def plan_review_reduce(args) -> None:
     (folder / f"round-{n}.json").write_text(json.dumps(outcome, indent=1) + "\n")
     for lens in meta["lenses"]:
         remove_checkout(folder / "checkouts" / lens)
+    for warning in warnings:
+        print(f"warning: {warning}")
     plan_review_summary(c, [*rounds, outcome])
     if getattr(c, "plan_store", None):
         if aligned:
@@ -12282,7 +12501,14 @@ def lead_assign(args) -> None:
     # before anything is written.
     if args.own_co_changed and "laneOwnership" not in c.record_state():
         raise Stop("--own-co-changed claims files in the record: seed this record with lead-own --seed first")
+    grants = list(dict.fromkeys(args.grant or []))
+    if grants and "laneOwnership" not in c.record_state():
+        raise Stop("--grant claims files in the record: seed this record with lead-own --seed first")
     plan_root = lead_plan_checkout(c) if args.own_co_changed else None
+    # Each named path, a story's solution note say, is the lane's before the story is assigned to it.
+    if grants:
+        with ownership_lock(c):
+            grant_named(c, args.lane, grants)
     register_stories(c)
     row = {"id": args.lane, "title": args.title, "focus": f"assigned {', '.join(keys)}", "state": "assigned",
            "waitingOn": None, "since": now()}
@@ -12358,6 +12584,16 @@ def lead_assign(args) -> None:
                   f"files for {args.lane} by assigning with --own-co-changed.\n")
         else:
             print(f"Move each to {args.lane}'s owns now, or plan the story on the lane that owns it.\n")
+        # A named file no lane holds, such as a story's solution note, is claimed by the assignment's --grant.
+        ownership = c.effective_ownership(c.record_state())
+        unheld = [path for path in dict.fromkeys(f for key in keys for f in outside_lane(c, key, tracked))
+                  if not owners_of(ownership, path) and path not in {claim["path"] for claim in regions}]
+        if unheld and not args.own_co_changed:
+            rerun = [*keys, "--lane", args.lane, "--title", args.title, *(["--note", args.note] if args.note else []),
+                     *(["--force"] if args.force else []),
+                     *(arg for path in [*grants, *unheld] for arg in ("--grant", path))]
+            print(f"Or claim each file no lane holds with the assignment: {flow_command()} lead-assign "
+                  f"{shlex.join(rerun)}\n")
     print_peer_claims(c, [path for key in keys for path in story_named_files(c, key, tracked)])
     # One entry per story, so each ticket's start is its own, made when its lane begins it.
     for key in keys:
@@ -12377,6 +12613,8 @@ def lead_assign(args) -> None:
     print("Your stories, in order (one branch, one review and one hand-off each):")
     for key in keys:
         print(f"- {key} {c.issue_url.format(key=key)} ({c.label(key)}: {c.stories[key]['title']})")
+    if grants:
+        print(f"\nGranted to you with this assignment, each a whole-file claim: {', '.join(grants)}")
     print(f"\nBegin each story from the lead checkout {c.root.resolve()}, with:")
     for key in keys:
         print(f"  {flow_command()} lane-start {key} --base {c.base_branch}")
@@ -12387,6 +12625,32 @@ def lead_assign(args) -> None:
           "key and the outcome (handed off, or blocked and on what): the lead sees its first lines. Then the branch, "
           "PR, reviewed head, review rounds and verdicts, gates, in-app checks, and any decision you need from the "
           "lead. The lead checks the hand-off and tells you when to start your next story.")
+
+def grant_named(c, lane: str, paths: list[str]) -> None:
+    """lead-assign --grant: each path a whole-file claim for ``lane`` in the record, in order, through lead-own
+    --grant's checks, each journalled as its own grant. A path the lane holds whole already is passed over, so the same
+    assignment run again grants nothing new. A path another lane holds, or a declared shared output, is refused naming
+    why; the paths granted before it stay granted and nothing is assigned."""
+    shared, granted = shared_outputs(c), []
+    for path in paths:
+        ownership = c.effective_ownership(c.record_state())
+        if lane in ownership and owners_of(ownership, path) == [lane]:
+            print(f"{lane} holds {path} already")
+            continue
+        done = (f"lead-assign granted only {', '.join(granted)}" if granted else "lead-assign granted nothing") + \
+            " and assigned nothing"
+        if path in shared or any(fnmatch.fnmatchcase(output, path) for output in shared):
+            raise Stop(f"{path} is a declared shared output, which every lane may change and none owns: {done}. "
+                       "Leave it out of --grant")
+        held = [(other, pattern) for other in owners_of(ownership, path) if other != lane
+                for pattern in ownership[other] if fnmatch.fnmatchcase(path, pattern)]
+        if held:
+            raise Stop(f"{path} is {held[0][0]}'s: {done}. To take it: " + "; ".join(
+                f"{flow_command()} lead-own --lane {lane} --move {shlex.quote(pattern)} --from {other}"
+                for other, pattern in held))
+        change_ownership(c, grant_args(path, lane))
+        granted.append(path)
+
 
 def grant_args(path: str, lane: str) -> argparse.Namespace:
     """lead-own --grant PATH --lane LANE's arguments, for a command that grants through change_ownership's checks."""
@@ -18220,14 +18484,18 @@ def record_integration() -> dict | None:
     return integration if isinstance(integration, dict) else None
 # The lead's record of the integration step: each fact under the delivery's own key, at a head the lead checkout has.
 def lead_integrate(args) -> None:
-    """Journal one fact of the integration step: the target merged in, an integration review round, the change request
-    into the target, or its merge. Refused, with nothing journalled, on a record without an integration step and for a
-    head that isn't a commit here, once the target is fetched."""
+    """Journal one fact of the integration step: the target merged in, the change request into the target, or its
+    merge; or prepare or reduce an integration review round. Refused, with nothing journalled, on a record without an
+    integration step and for a head that isn't a commit here, once the target is fetched."""
     c = cfg()
+    if args.fact in ("review-prepare", "review-save", "review-reduce"):
+        integration = integration_review_ready(c, args.fact)
+        {"review-prepare": integration_review_prepare, "review-save": integration_review_save,
+         "review-reduce": integration_review_reduce}[args.fact](args, c, integration)
+        return
     integration = record_integration()
     if not integration:
-        raise Stop("the record has no integration step: lead-init writes one only for a delivery with an "
-                   "integrationTarget")
+        raise Stop(NO_INTEGRATION_STEP)
     target, remote = integration["target"], integration["remote"]
     git("fetch", "-q", remote, target, check=False)
     head = git("rev-parse", "--verify", "--quiet", f"{args.head}^{{commit}}", check=False)
@@ -18239,21 +18507,6 @@ def lead_integrate(args) -> None:
             raise Stop(f"{args.head} is no merge of {target}: it has {len(parents)} parents, and a merge has two")
         done = state_tool("journal", "--kind", "integration.merged", "--subject", c.delivery, "--data", json.dumps(
             {"target": target, "targetHead": parents[1], "head": head, "conflicts": list(args.conflict or [])}))
-    elif args.fact == "round":
-        verdicts = {}
-        for said in args.verdict:
-            lens, _, verdict = said.partition("=")
-            if not lens or verdict not in ("approve", "changes"):
-                raise Stop(f"--verdict {said} is not LENS=approve or LENS=changes")
-            verdicts[lens] = verdict
-        counts = args.findings.split(",")
-        if len(counts) != 4 or not all(n.isdigit() for n in counts):
-            raise Stop(f"--findings {args.findings} is not four counts, P0,P1,P2,P3")
-        moment = now()
-        done = state_tool("journal", "--kind", "review.round", "--subject", c.delivery, "--data", json.dumps(
-            {"round": args.round, "head": head, "verdicts": verdicts,
-             "findings": dict(zip(("P0", "P1", "P2", "P3"), map(int, counts))),
-             "startedAt": args.started or moment, "finishedAt": args.finished or moment}))
     elif args.fact == "requested":
         done = state_tool("journal", "--kind", "integration.requested", "--subject", c.delivery, "--data", json.dumps(
             {"changeRequest": args.change_request, "head": head}))
@@ -18265,6 +18518,358 @@ def lead_integrate(args) -> None:
     if args.fact in ("merged", "requested") and stack.get("branch") and stack.get("head"):
         said.append(stacked_line(stack, f"{remote}/{target}", target))
     print("\n".join([*said, *target_peer_lines(c)]))
+
+
+NO_INTEGRATION_STEP = ("the record has no integration step: lead-init writes one only for a delivery with an "
+                       "integrationTarget")
+
+
+# -- the integration review ------------------------------------------------------------------------
+# The lead's own changes on the integration base, reviewed with the delivery's lenses before the base merges into its
+# target: rounds prepared and reduced as a story's are, in the work folder's review/<delivery>/integration/, each
+# journalled under the delivery's own key and posted on the epic.
+
+def integration_review_ready(c, fact: str) -> dict:
+    """The record's integration step, once the review may run here: the lead's checkout, the delivery scope on a shared
+    record, and no story left open. Refused, writing nothing, otherwise."""
+    require_lead_checkout(c)
+    require_scope(c, "delivery", f"reviews the integration (lead-integrate {fact})")
+    integration = record_integration()
+    if not integration:
+        raise Stop(NO_INTEGRATION_STEP)
+    standing = open_work(c, load_state())
+    if standing:
+        raise Stop(f"work is still open ({'; '.join(standing)}): the integration review starts once every story is "
+                   "merged or settled")
+    return integration
+
+
+def integration_dir(c) -> Path:
+    path = review_dir(c.delivery) / "integration"
+    path.mkdir(exist_ok=True)
+    return path
+
+
+def integration_lenses(c, folder: Path, n: int | None = None) -> list[str]:
+    """The review's lenses: round 1's, fixed by its meta; for round 1's own preparation, a restart included, every
+    declared story lens not on request."""
+    first = load_json(folder / "round-1.meta.json") if n != 1 else None
+    if first is None:
+        return [lens for lens in c.story_lenses if lens not in c.on_request]
+    gone = [lens for lens in first["lenses"] if lens not in c.lenses]
+    if gone:
+        raise Stop(f"the integration review's lenses include {', '.join(gone)}, which this repository no longer "
+                   "declares; declare it again, or restart round 1 with --restart")
+    return list(first["lenses"])
+
+
+def integration_scope(start: str, candidate: str) -> list[tuple[str, bool, str]]:
+    """The lead's changes from `start` to `candidate`, walked first-parent, oldest first: (commit, is a merge, its
+    subject). A story's commits and those a merged target brought in sit behind a merge's second parent, never here."""
+    walked = git("rev-list", "--first-parent", "--reverse", "--parents", f"{start}..{candidate}")
+    scope = []
+    for line in filter(None, walked.splitlines()):
+        commit, *parents = line.split()
+        scope.append((commit, len(parents) > 1, git("log", "-1", "--format=%s", commit)))
+    return scope
+
+
+def scope_lines(scope: list[tuple[str, bool, str]]) -> str:
+    return "\n".join(f"- `{commit}` {subject}, a merge read as `git show --cc {commit}`, never as the branch it brought in"
+                     if merge else f"- `{commit}` {subject}, read as `git show {commit}`" for commit, merge, subject in scope)
+
+
+INTEGRATION_CHECKS = ("- scoped sensor commands: none named here, and no reader module: the integration candidate's "
+                      "full-suite run (`lead-suite --at <candidate>`) covers the checks.\n"
+                      "- test files in scope for this round: those the commits listed under Round kind and scope "
+                      "change.")
+INTEGRATION_IN_APP = "None: an integration review has no in-app evidence."
+
+
+def integration_brief(c, round_no: int, lens: str, candidate: str, tree: str, checkout: Path, prior: list[dict],
+                      prior_candidate: str | None, start: str | None, start_said: str,
+                      scope: list[tuple[str, bool, str]], target: str) -> str:
+    """One lens's brief for an integration round, from the round-brief template, as a story's is filled. Round 1
+    reviews the lead's changes from `start`; a later round, the delta from the previous candidate, listed alike."""
+    short, charter_file = c.lenses[lens]
+    rel = release_tuple()
+    listed = scope_lines(scope)
+    if round_no == 1:
+        kind = (f"`assessment round`: this lens's first result-carrying round; review the whole subject, the lead's "
+                f"integration changes from `{start}` ({start_said}) to `{candidate}`, walked first-parent: each commit "
+                "below, and each merge of the target read as `git show --cc`, never as the branch it brought in. Carry "
+                f"no prior entries or candidate resolution pairs.\n\n{listed}")
+        carry = "None: this is an assessment round, which carries no prior entries."
+        resolutions = "None: an assessment round spans no delta and needs no resolution pair."
+        later = "- `lateFindings`: none on an assessment round; omit it."
+    else:
+        kind = ("`verification round`: re-check every carried finding and its approval condition against the delta "
+                f"from the previous candidate `{prior_candidate}` to `{candidate}`, walked first-parent: each commit "
+                "below, and each merge of the target read as `git show --cc`, never as a plain range over it; then "
+                "review that delta. A change adopted differently from its approval condition, or declined, is "
+                f"re-checked like any carried finding.\n\n{listed}")
+        carry = "\n".join(
+            f"- round {e['binding']['round']}: `{json.dumps({'binding': e['binding'], 'state': e['state'], 'result': e.get('result')}, separators=(',', ':'))}`"
+            for e in prior)
+        resolutions = (f"- `{prior_candidate}` resolves to git commit `{prior_candidate}`\n"
+                       f"- `{candidate}` resolves to git commit `{candidate}`")
+        later = verification_rules(prior)
+    if getattr(c, "no_deferrals", False):
+        later += f"\n- {NO_DEFERRALS_EVIDENCE}"
+    context = (f"The subject is delivery {c.delivery}'s integration candidate: the lead's own changes on "
+               f"{c.base_branch} since the last story landed, before it merges into {target}. Each story was reviewed "
+               "on its own; review the changes listed under Round kind and scope, against the plan "
+               f"`{c.plan}` in your checkout.")
+    values = {
+        "lens": lens, "short": short, "key": c.delivery, "round": str(round_no), "candidate": candidate,
+        "tree": tree, "releaseId": rel["releaseId"], "profile": str(rel["profile"]),
+        "archiveSha256": rel["archiveSha256"], "metadataSha256": rel["metadataSha256"], "graph": graph_digest(),
+        "bound_text": bound_words(c, round_no), "kind": kind, "carry": carry, "resolutions": resolutions,
+        "charter": Path(charter_file).read_text().strip(), "later": later, "checkout": str(checkout),
+        "context": context, "in_app": INTEGRATION_IN_APP, "severities": STORY_SEVERITIES, "checks": INTEGRATION_CHECKS,
+        "flow": flow_command(), "machine": machine_command(), "delivery_option": delivery_option(c),
+        "result": str(result_path(integration_dir(c), round_no, short)),
+    }
+    template = (TOOL / "templates/round-brief.md").read_text()
+    return re.sub(r"\{\{(\w+)\}\}", lambda m: values[m.group(1)], template)
+
+
+def integration_command(action: str, n: int) -> str:
+    return f"{flow_command()} lead-integrate review-{action} --round {n}"
+
+
+def integration_review_prepare(args, c, integration: dict) -> None:
+    """Round n of the integration review: one private checkout and one brief per lens at the lead's clean HEAD, the
+    target's head recorded with it, and its start journalled as `review.started` under the delivery's key."""
+    release_tuple()  # refuse an unidentified generation before anything is discarded, checked out or written
+    n, why = args.round, args.why
+    if why is not None and not why.strip():
+        raise Stop("--why is empty: give the round's reason, or leave --why out")
+    if args.grace and why is None:
+        raise Stop("--grace needs --why: say why the review takes a round past its bound")
+    if args.answer is not None and not args.grace:
+        raise Stop("--answer goes with --grace: it names the answer a grace round is run because of")
+    if args.since is not None and n != 1:
+        raise Stop("--since names round 1's start; a later round reads the delta from the previous round's candidate")
+    if n < 1 or n > c.bound + 1:
+        raise Stop(f"round {n} is outside 1..{c.bound} (plus one grace round)")
+    if n == c.bound + 1 and not args.grace:
+        raise Stop(f"round {n} is past the bound of {c.bound}: a grace round needs --grace --why TEXT")
+    doc = load_state()
+    if args.answer is not None:
+        answered = next((e for e in doc["journal"] if e["id"] == args.answer), None)
+        if answered is None or answered["kind"] != ANSWER_KIND:
+            raise Stop(f"--answer {args.answer} names "
+                       + (f"a {answered['kind']} entry" if answered else "no journal entry")
+                       + f": name the {ANSWER_KIND} entry the grace round is run because of")
+    folder = integration_dir(c)
+    if (folder / f"round-{n}.json").exists():
+        raise Stop(f"round {n} is already reduced; prepare round {n + 1}")
+    for k in range(1, n):
+        if not (folder / f"round-{k}.json").exists():
+            raise Stop(f"round {k} has no round file; reduce it before preparing round {n}")
+    meta_path = folder / f"round-{n}.meta.json"
+    previous = load_json(meta_path)
+    if previous and not args.restart:
+        raise Stop(f"round {n} is already prepared (at {previous['candidate'][:10]}). Reduce it, or pass --restart to "
+                   "discard it; the restart is recorded")
+    lenses = integration_lenses(c, folder, n)
+    if not lenses:
+        raise Stop("the repository declares no story lens that isn't on request: the integration review has no lens")
+    target, remote = integration["target"], integration["remote"]
+    git("fetch", "-q", remote, target)
+    target_head = git("rev-parse", f"{remote}/{target}")
+    candidate = clean_head()
+    tree = git("rev-parse", "HEAD^{tree}")
+    prior_rounds = [json.loads(p.read_text()) for p in round_files(folder)]
+    prior_candidate = prior_rounds[-1]["entries"][0]["binding"]["candidateRef"] if prior_rounds else None
+    if n == 1:
+        since = args.since if args.since is not None else doc["state"]["meta"].get("baseHead")
+        start_said = "--since" if args.since is not None else "the record's meta.baseHead, where the last story landed"
+        if not since:
+            raise Stop("the record has no meta.baseHead, the base head where the last story landed: name round 1's "
+                       "start with --since COMMIT")
+        start = git("rev-parse", "--verify", "--quiet", f"{since}^{{commit}}", check=False)
+        if not start:
+            raise Stop(f"{since} is no commit in this repository; fetch it, or name another start")
+        if not is_ancestor(start, candidate):
+            raise Stop(f"the start {start[:10]} ({start_said}) isn't behind HEAD {candidate[:10]}: name the start with "
+                       "--since COMMIT")
+    else:
+        if prior_candidate == candidate:
+            raise Stop("HEAD is the candidate of the previous round; commit the fixes first")
+        start, start_said = prior_candidate, "the previous round's candidate"
+    scope = integration_scope(start, candidate)
+    if not scope:
+        raise Stop(f"nothing to review: no commit from {start[:10]} to HEAD {candidate[:10]}")
+    restarts = list(previous.get("restarts", [])) if previous else []
+    attempts = previous.get("attempts", 0) if previous else 0
+    if previous:
+        discarded = {}
+        for lens in dict.fromkeys([*previous["lenses"], *lenses]):
+            if lens not in c.lenses:
+                continue
+            short = c.lenses[lens][0]
+            path = result_path(folder, n, short)
+            if path.exists():
+                discarded[lens] = digest(path)
+                path.rename(folder / f"result-r{n}-{short}.discarded{len(restarts) + 1}.json")
+        restarts.append({"at": now(), "previousCandidate": previous["candidate"], "discardedResults": discarded,
+                         "previousLenses": previous["lenses"]})
+        # A lens the restart no longer runs, declared or withdrawn, leaves no checkout behind.
+        keep = {lens_checkout(f"{c.delivery}-integration", c.lenses[lens][0]).name for lens in lenses}
+        for checkout in lens_checkout(f"{c.delivery}-integration", "").parent.glob(f"{c.delivery}-integration-*"):
+            if checkout.is_dir() and checkout.name not in keep:
+                remove_lens_checkout(checkout)
+    briefs = []
+    for lens in lenses:
+        short = c.lenses[lens][0]
+        checkout = lens_checkout(f"{c.delivery}-integration", short)
+        ready_lens_checkout(checkout, candidate)
+        if git("status", "--porcelain", cwd=checkout):
+            raise Stop(f"preparing {checkout} left it dirty; the repository's prepare commands must not touch tracked files")
+        prior = [next(e for e in r["entries"] if e["lens"] == lens) for r in prior_rounds]
+        path = folder / f"brief-r{n}-{short}.md"
+        path.write_text(integration_brief(c, n, lens, candidate, tree, checkout, prior, prior_candidate,
+                                          start if n == 1 else None, start_said, scope, target))
+        briefs.append((lens, path, result_path(folder, n, short)))
+    # The round in flight, journalled before its meta: a failed write leaves the round unprepared, to prepare again.
+    started = {"round": n, "head": candidate, "lenses": lenses, "restart": bool(previous),
+               **({"moved": int(git("rev-list", "--count", f"{prior_candidate}..{candidate}"))} if prior_candidate else {}),
+               **({"why": why.strip()} if why is not None else {})}
+    state_tool("journal", "--kind", "review.started", "--subject", c.delivery, "--data", json.dumps(started),
+               *causes(str(args.answer) if args.answer is not None else None))
+    meta_path.write_text(json.dumps({"round": n, "candidate": candidate, "tree": tree, "startedAt": now(),
+                                     "lenses": lenses, "targetHead": target_head, "start": start,
+                                     "attempts": attempts, "restarts": restarts}, indent=2))
+    print(f"{c.delivery} integration round {n}: candidate {candidate[:10]}, tree {tree[:10]}, {target} at "
+          f"{target_head[:10]}" + (f" (restart {len(restarts)})" if restarts else ""))
+    print(f"start: {start} ({start_said}); {len(scope)} commit{'' if len(scope) == 1 else 's'} to review")
+    print(f"lenses: {', '.join(lenses)}\n")
+    if n == 1 and not restarts:
+        print("Start one reviewer per lens, in parallel, each with exactly this prompt. Keep track of each reviewer: "
+              "later rounds resume the same one.")
+    else:
+        print("Resume the same reviewer for each lens, in parallel, with exactly this message. Only if a reviewer "
+              "can't be resumed, start a fresh one with the same prompt.")
+    print("Each reviewer writes its final JSON to its result path as its last step. A reviewer that returned without "
+          f"writing its result: pass its final message to {integration_command('save', n)} --lens <lens>, on stdin or "
+          "with --from FILE, which checks it and saves it. Never edit a result.\n")
+    for lens, path, result in briefs:
+        print(f"- {lens}\n  prompt: Read {path} and follow it exactly. As your last step, write your final JSON to "
+              f"{result}, then reply with only that same JSON.\n"
+              f"  result path: {result}")
+    print(f"\nThen: {integration_command('reduce', n)}, once every result is in")
+
+
+def integration_review_save(args, c, integration: dict) -> None:
+    """Save an integration lens's final message to round n's result path, checked against its brief."""
+    n, lens = args.round, args.lens
+    folder = integration_dir(c)
+    meta = load_json(folder / f"round-{n}.meta.json")
+    round_lens(meta, n, lens, integration_command("prepare", n))
+    short = c.lenses[lens][0]
+    prior = [json.loads(p.read_text()) for p in round_files(folder) if int(p.stem.split("-")[1]) < n]
+    print(save_result(message_bytes(args), result_path(folder, n, short), lambda result: check_result(
+        result, key=c.delivery, lens=lens, short=short, n=n, meta=meta, carried=carried_findings(prior, lens),
+        earlier=earlier_findings(prior, lens))))
+
+
+def integration_review_reduce(args, c, integration: dict) -> None:
+    """Round n's results, checked against their briefs, into its round file; journalled once as `review.round` under
+    the delivery's key and posted on the epic. A round already reduced only finishes the journal write and the post; a
+    round whose target moved since it was prepared is refused, naming the target's new head."""
+    n = args.round
+    folder = integration_dir(c)
+    done_path = folder / f"round-{n}.json"
+    if done_path.exists():  # reduced already: never rewrite it, only finish the journal write and the post
+        outcome = json.loads(done_path.read_text())
+        summarize(c.delivery, outcome, post=False)
+        record_integration_round(c, outcome)
+        return
+    meta_path = folder / f"round-{n}.meta.json"
+    meta = load_json(meta_path)
+    if meta is None:
+        raise Stop(f"round {n} was never prepared: run {integration_command('prepare', n)} first")
+    target, remote = integration["target"], integration["remote"]
+    git("fetch", "-q", remote, target)
+    moved = git("rev-parse", f"{remote}/{target}")
+    if moved != meta["targetHead"]:
+        raise Stop(f"{target} moved to {moved} since round {n} was prepared at {meta['targetHead'][:10]}: merge it in, "
+                   f"then prepare again ({integration_command('prepare', n)} --restart)")
+    lenses = integration_lenses(c, folder)
+    if meta["lenses"] != lenses:
+        raise Stop(f"round {n} was prepared for {meta['lenses']}, not the integration review's lenses {lenses}")
+    outcome = reduce_outcome(c, c.delivery, n, folder, meta, meta_path, lenses, integration_command("save", n))
+    done_path.write_text(json.dumps(outcome, indent=1) + "\n")
+    # Another round reuses each lens's checkout; an aligned or bounded review is done with it.
+    if outcome["outcome"] != "unresolved":
+        for lens in lenses:
+            remove_lens_checkout(lens_checkout(f"{c.delivery}-integration", c.lenses[lens][0]))
+    summarize(c.delivery, outcome, post=False)
+    record_integration_round(c, outcome)
+
+
+def record_integration_round(c, outcome: dict) -> None:
+    """Journal the reduced round once as `review.round` under the delivery's key, with its head and the verdicts and
+    counts its results hold, and post it on the epic under that entry: through the tracker publisher, holding its
+    ledger lock across the journal write, the post and its line, as a hand-off's post does; with manual updates,
+    printed for the lead. A post the tracker refuses leaves the round reduced, and the next reduce posts it."""
+    n = outcome["round"]
+    head = outcome["entries"][0]["binding"]["candidateRef"]
+    post = f"integration review {round_post(outcome)}"
+    conf = tracker_conf(c)
+
+    def journalled() -> dict:
+        doc = load_state()
+        found = next((e for e in doc["journal"] if e["kind"] == "review.round" and e.get("subject") == c.delivery
+                      and e["data"]["round"] == n and e["data"].get("head") == head), None)
+        if found is not None:
+            return found
+        verdicts, counts = round_counts(outcome)
+        facts = {"round": n, "head": head, "startedAt": outcome["startedAt"], "finishedAt": outcome["finishedAt"],
+                 "verdicts": verdicts, "findings": counts,
+                 **({"refused": outcome["attempts"]} if outcome.get("attempts") else {}),
+                 **({"restarts": len(outcome["restarts"])} if outcome.get("restarts") else {})}
+        start = latest_start(doc, c.delivery, n)
+        state_tool("journal", "--kind", "review.round", "--subject", c.delivery, "--data", json.dumps(facts),
+                   *(("--answers", str(start["id"])) if start else ()))
+        return next(e for e in reversed(load_state()["journal"])
+                    if e["kind"] == "review.round" and e.get("subject") == c.delivery and e["data"]["round"] == n)
+
+    if conf["mode"] != "publisher" or conf["problems"]:
+        entry = journalled()
+        print(f"  journalled review.round as entry {entry['id']}")
+        print(f"  Tracker post (the epic {c.delivery}): {post}")
+        return
+    with tracker_publisher.ledger_lock(c.state, wait=True):
+        entry = journalled()
+        print(f"  journalled review.round as entry {entry['id']}")
+        journal = sorted(load_state()["journal"], key=lambda e: e["id"])
+        init = tracker_publisher.init_id(journal)
+        stamp = tracker_publisher.marker(c.delivery, init, tracker_publisher.entry_ref(entry), "comment")
+        adapter = tracker_publisher.Adapter(conf, c.root)
+        try:
+            found = stamp in adapter.markers(c.delivery)
+            if not found:
+                limit = adapter.status(c.delivery).get("commentLimit")
+                text = tracker_publisher.body_of(entry, "Integration review round", [post[0].upper() + post[1:]],
+                                                 c.delivery, limit if isinstance(limit, int) else None)
+                with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as body:
+                    body.write(text)
+                try:
+                    adapter.call("comment", "--ticket", c.delivery, "--marker", stamp, "--body-file", body.name)
+                finally:
+                    os.unlink(body.name)
+        except (tracker_publisher.AdapterFailure, tracker_publisher.Transient) as failure:
+            print(f"  Tracker post: not posted ({failure}); reduce round {n} again to post it. The round stands.")
+            return
+        if not any(line.get("journal") == entry["id"] and line.get("outcome") == "comment"
+                   for line in tracker_publisher.read_ledger(c.state)):
+            tracker_publisher.append_ledger(c.state, {"journal": entry["id"], "init": init, "outcome": "comment",
+                                                      "writer": "lead", "kind": entry["kind"], "ticket": c.delivery,
+                                                      "action": "comment", **({"found": True} if found else {})})
+    print(f"  Tracker post: posted round {n} on the epic {c.delivery}.")
 
 
 def stacked_line(stack: dict, fetched: str, target: str) -> str:
@@ -20908,6 +21513,11 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(fn=note_gap)
     p = command(sub, "review-reduce"); p.add_argument("key"); p.add_argument("--round", type=int, required=True)
     p.set_defaults(fn=review_reduce)
+    p = command(sub, "review-save", help="save a lens's final message to its result path, checked against its brief")
+    p.add_argument("key"); p.add_argument("--round", type=int, required=True)
+    p.add_argument("--lens", required=True, help="the lens whose message it is")
+    p.add_argument("--from", dest="from_file", help="the file holding the message; stdin when absent")
+    p.set_defaults(fn=review_save)
     p = command(sub, "review-wait", help="wait in the foreground until every lens's result in a round is in")
     p.add_argument("key"); p.add_argument("--round", type=int, required=True)
     p.add_argument("--seconds", type=float, default=REVIEW_WAIT_SECONDS,
@@ -20921,6 +21531,10 @@ def main(argv: list[str] | None = None) -> None:
     q.add_argument("--plan", help=plan_help)
     q.add_argument("--lenses", help="with --plan: the comma-separated lenses, fixed at round 1 (later rounds keep them)")
     q.set_defaults(fn=with_preview(plan_review_prepare))
+    q = command(review_commands, "save", help="save a lens's final message to the prepared round's result path")
+    q.add_argument("--lens", required=True, help="the lens whose message it is")
+    q.add_argument("--from", dest="from_file", help="the file holding the message; stdin when absent")
+    q.add_argument("--plan", help=plan_help); q.set_defaults(fn=plan_review_save)
     q = command(review_commands, "reduce", help="check the lenses' results and record the round")
     q.add_argument("--plan", help=plan_help); q.set_defaults(fn=with_preview(plan_review_reduce))
     q = command(review_commands, "end", help="end a review that isn't converging, with the operator's reason")
@@ -21135,6 +21749,9 @@ def main(argv: list[str] | None = None) -> None:
                    help="assign a story whose tracker item doesn't offer its next start move")
     p.add_argument("--own-co-changed", action="store_true",
                    help="claim each file the co-change warning names for the lane, in the record and the delivery file")
+    p.add_argument("--grant", action="append", metavar="PATH",
+                   help="claim PATH for the lane as a whole file in the record before assigning, by lead-own --grant's "
+                        "checks, such as the story's solution note; repeatable")
     p.set_defaults(fn=lead_assign)
     p = command(sub, "lead-accept"); p.add_argument("key", nargs="?"); p.add_argument("--accept-blocked", action="append")
     p.add_argument("--requeue", metavar="KEY", help="re-queue a stopped candidate you resolved, with no new hand-off")
@@ -21178,18 +21795,28 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--at", help="the commit to run at; the base head on the remote when absent")
     p.add_argument("--now", action="store_true", help="run at once, whatever the machine holds; needs --why")
     p.add_argument("--why", help="with --now: why the run steps off waiting for the machine, which is recorded")
-    q = command(sub, "lead-integrate", help="journal a fact of the integration step under the delivery's own key")
+    q = command(sub, "lead-integrate", help="journal a fact of the integration step under the delivery's own key, "
+                "or prepare and reduce its review's rounds")
     facts = q.add_subparsers(dest="fact", required=True)
     one = facts.add_parser("merged", help="the target merged into the integration candidate at --head")
     one.add_argument("--head", required=True, help="the merge commit, whose second parent is the target's head")
     one.add_argument("--conflict", action="append", help="a path whose conflict was resolved by hand; repeat for each")
-    one = facts.add_parser("round", help="an integration review round on the candidate at --head")
+    one = facts.add_parser("review-prepare", help="prepare an integration review round at the clean HEAD: one "
+                           "checkout and one brief per lens")
     one.add_argument("--round", type=int, required=True, help="the round's number, from 1")
-    one.add_argument("--head", required=True, help="the candidate the round read")
-    one.add_argument("--verdict", action="append", required=True, help="LENS=approve or LENS=changes; one each lens")
-    one.add_argument("--findings", required=True, help="the round's finding counts, P0,P1,P2,P3")
-    one.add_argument("--started", help="when the round started; now when absent")
-    one.add_argument("--finished", help="when the round finished; now when absent")
+    one.add_argument("--restart", action="store_true", help="discard the prepared round's results and prepare it again")
+    one.add_argument("--grace", action="store_true", help="the one round past the bound; needs --why")
+    one.add_argument("--why", help="the round's reason, which the record holds; required with --grace")
+    one.add_argument("--answer", type=int, help="with --grace: the question.answered entry the round is run because of")
+    one.add_argument("--since", help="round 1's start, in place of the record's meta.baseHead")
+    one = facts.add_parser("review-save", help="save an integration lens's final message to its result path, checked "
+                           "against its brief")
+    one.add_argument("--round", type=int, required=True, help="the round's number, from 1")
+    one.add_argument("--lens", required=True, help="the lens whose message it is")
+    one.add_argument("--from", dest="from_file", help="the file holding the message; stdin when absent")
+    one = facts.add_parser("review-reduce", help="reduce a prepared integration review round, journal it and post it "
+                           "on the epic")
+    one.add_argument("--round", type=int, required=True, help="the round's number, from 1")
     one = facts.add_parser("requested", help="the change request into the target, opened or moved to --head")
     one.add_argument("--change-request", required=True, help="the change request's address")
     one.add_argument("--head", required=True, help="the head it was opened at")
@@ -21198,6 +21825,13 @@ def main(argv: list[str] | None = None) -> None:
     q.set_defaults(fn=lead_integrate)
     p.add_argument("extra", nargs=argparse.REMAINDER, help="after --, arguments appended to the fullHealth argv")
     p.set_defaults(fn=lead_suite)
+    p = command(sub, "lead-grant-round", help="grant a story one review round past its grace round, on the lead's "
+                "judgement, for the delta from its last round's candidate")
+    p.add_argument("key", help="the story")
+    p.add_argument("--from", dest="from_head", required=True, help="the candidate of the story's last reduced round")
+    p.add_argument("--why", required=True, help="why the story takes another round, in the lead's words")
+    p.add_argument("--answer", type=int, help="the question.answered entry the grant follows, when it follows one")
+    p.set_defaults(fn=lead_grant_round)
     p = command(sub, "lead-decide", help="record a decision and why it was made")
     p.add_argument("--text", required=True, help="what was decided, in the lead's words")
     p.add_argument("--why", required=True, help="why it was decided, in the lead's words")
