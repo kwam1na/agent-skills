@@ -25,7 +25,7 @@ GUIDE = ROOT / "skills/orchestrate-work/references/orchestration-guide.md"
 RUN_DELIVERY_BRIEF = ROOT / "skills/run-delivery/templates/lane-brief.md"
 TOOL = ROOT / "skills/orchestrate-work/scripts/delivery_state.py"
 EVENT_KINDS = ("candidate.handed", "check.failed", "candidate.merged", "candidate.stopped", "base.broken", "blocker.recorded",
-               "serving.held", "target.settled")
+               "serving.held", "target.settled", "message.received")
 GIB = 2**30
 HEAD = "a" * 40
 # Each kind these tests journal, with facts of its shape. A kind the registry gives a cause names a check's start.
@@ -38,6 +38,8 @@ FACTS = {
     "blocker.recorded": {"text": "The lead must choose."},
     "serving.held": {"why": "Serving is held: the setup failed."},
     "target.settled": {"target": "main", "peers": ["FX-9"], "stories": ["FX-92"], "seconds": 600},
+    "message.received": {"sender": "ama", "senderRef": "u-1", "messageRef": "m-1", "replyTo": "p-1", "text": "Go ahead.",
+                         "truncated": False},
     "decision.recorded": {"text": "Carry the review", "why": "It still holds."},
     "base.rerun.stopped": {"base": {"ref": "main", "head": HEAD}, "head": HEAD, "seconds": 3, "why": "The runner was stopped."},
 }

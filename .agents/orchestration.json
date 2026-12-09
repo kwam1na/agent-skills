@@ -1993,6 +1993,24 @@
         "timeoutSeconds": 3600
       },
       {
+        "id": "tests.test_run_delivery_questions",
+        "argv": [
+          ".venv/bin/python",
+          "-B",
+          "scripts/run-tests.py",
+          "--workers",
+          "4",
+          "-p",
+          "test_run_delivery_questions.py"
+        ],
+        "cwd": ".",
+        "reasons": [
+          "The tests in tests/test_run_delivery_questions.py."
+        ],
+        "prerequisites": [],
+        "timeoutSeconds": 3600
+      },
+      {
         "id": "tests.test_run_delivery_review_wait",
         "argv": [
           ".venv/bin/python",

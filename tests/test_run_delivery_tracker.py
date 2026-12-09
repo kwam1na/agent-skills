@@ -84,6 +84,7 @@ SAMPLE = {
     "url": "https://forge.test/pr/1", "base": {"ref": "origin/main", "head": "a" * 40}, "span": {"first": 1, "after": 2},
     "findings": {"P0": 0, "P1": 0, "P2": 0, "P3": 0}, "recovery": {"head": "a" * 40, "changeRequest": None},
     "carry": {"from": "b" * 40, "to": "a" * 40, "digest": "0" * 64, "baseCommits": ["c" * 40]},
+    "entry": 1, "ref": "ref-1",
 }
 
 
