@@ -10040,6 +10040,10 @@ exec {git} "$@"
         return sh("git", "rev-parse", "HEAD", cwd=cwd).stdout.strip()
 
     @staticmethod
+    def head_of_ref(cwd: Path, ref: str) -> str:
+        return sh("git", "rev-parse", ref, cwd=cwd).stdout.strip()
+
+    @staticmethod
     def remote_tip(cwd: Path, branch: str) -> str:
         """The remote's tip of `branch`, or "" when the remote lacks it."""
         listed = sh("git", "ls-remote", "origin", f"refs/heads/{branch}", cwd=cwd).stdout.split()
@@ -10059,6 +10063,7 @@ exec {git} "$@"
         code, out = fx.flow("lead-plan", "approval", "approval-1", "--state", "done", cwd=fx.main)
         self.assertEqual(code, 0, out)
         self.assertNotIn("git push", out)
+        self.assertIn("--delivery FX-1 lead-push", out)
         self.assertFalse((fx.tmp / "record/state.json").exists())
         code, published = fx.flow("--delivery", "FX-1", "lead-push", cwd=fx.main)
         self.assertEqual(code, 0, published)
@@ -10263,6 +10268,21 @@ exec {git} "$@"
             self.assertIn(f"base moved while waiting (it appeared on origin at {appeared[:12]})", out)
             self.assertEqual(self.remote_tip(m, "feature/FX-1"), appeared)
             sh("git", "push", "-q", "origin", "--delete", "feature/FX-1", cwd=m)
+        with self.subTest("a branch made after the locked check, just before the push, refuses the create"):
+            git = shlex.quote(shutil.which("git"))
+            wrappers = fx.tmp / "lease-wrappers"
+            wrappers.mkdir()
+            (wrappers / "git").write_text(f"""#!/bin/sh
+if [ "$1" = push ]; then
+    {git} -C {shlex.quote(str(m))} push -q origin HEAD~1:refs/heads/feature/FX-1 || exit
+fi
+exec {git} "$@"
+""")
+            (wrappers / "git").chmod(0o755)
+            code, out = fx.flow("lead-push", cwd=m, env={**fx.env, "PATH": f"{wrappers}{os.pathsep}{fx.env['PATH']}"})
+            self.assertEqual(code, 2, out)
+            self.assertEqual(self.remote_tip(m, "feature/FX-1"), self.head_of_ref(m, "HEAD~1"))
+            sh("git", "push", "-q", "origin", "--delete", "feature/FX-1", cwd=m)
         with self.subTest("with the setup check passing, the branch is created at the commit"):
             code, out = fx.flow("lead-push", cwd=m)
             self.assertEqual(code, 0, out)
@@ -10270,6 +10290,23 @@ exec {git} "$@"
             self.assertIn(f"created origin/feature/FX-1 at {head[:12]}", out)
             self.assertEqual(self.remote_tip(m, "feature/FX-1"), head)
             self.assertFalse((fx.tmp / "record").exists())
+
+    def test_lead_push_with_a_record_creates_the_integration_base_and_journals_it_from_the_target(self) -> None:
+        fx, _, _ = self.fixture()
+        m = fx.main
+        path = m / ".agents/deliveries/FX-1.json"
+        delivery = json.loads(path.read_text())
+        delivery["integrationTarget"] = "main"
+        path.write_text(json.dumps(delivery, indent=2))
+        commit(m, "FX-1: integrate into main")
+        sh("git", "push", "-q", "origin", "--delete", "feature/FX-1", cwd=m)
+        target = self.remote_tip(m, "main")
+        code, out = fx.flow("lead-push", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"created origin/feature/FX-1 at {self.head_of(m)[:12]}", out)
+        journal = [json.loads(line) for line in (fx.tmp / "record/journal.jsonl").read_text().splitlines()]
+        published = [e["data"] for e in journal if e["kind"] == "base.published"][-1]
+        self.assertEqual((published["base"]["head"], published["from"]), (self.head_of(m), target))
 
     def test_a_push_stopped_after_it_took_the_slot_frees_it_and_changes_nothing(self) -> None:
         fx, lead, _ = self.fixture()
