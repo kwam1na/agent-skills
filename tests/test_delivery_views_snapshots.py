@@ -248,6 +248,30 @@ class JiraTests(SnapshotCase):
         self.assertEqual(items["APP-12"]["sections"], [])  # an empty body
         self.assertNotIn("sections", items["APP-13"])  # no body returned
 
+    def test_the_epic_s_outcome_paragraph_is_read_from_its_description_when_asked(self) -> None:
+        paragraph = lambda text: {"type": "paragraph", "content": [{"type": "text", "text": text}]}
+        heading = lambda level, text: {"type": "heading", "attrs": {"level": level},
+                                       "content": [{"type": "text", "text": text}]}
+        epic = {"type": "doc", "version": 1, "content": [
+            heading(2, "Summary"), paragraph("The epic."), heading(3, "Outcome"), paragraph("Not this one."),
+            heading(2, "Outcome"), paragraph("Every visitor is greeted."), paragraph("Not the second paragraph.")]}
+        answer = {"key": "APP-10", "fields": {"status": {"name": "In Progress", "statusCategory": {"key": "indeterminate"}},
+                                              "description": epic}}
+        transport = Transport((SEARCH, 200, JIRA["page-1"]), (SEARCH, 200, JIRA["page-2"]),
+                              (ISSUE + ",description", 200, answer))
+        code, out, _ = self.run_kind([*JIRA_ARGS, "--outcome"], transport, JIRA_ENV)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.checked(out, parent="APP-10")["parent"],
+                         {"subject": "APP-10", "state": "started", "outcome": "Every visitor is greeted."})
+        # An epic with no level-2 Outcome gives none.
+        answer["fields"]["description"] = {"type": "doc", "version": 1, "content": [heading(2, "Summary"),
+                                                                                    paragraph("The epic.")]}
+        transport = Transport((SEARCH, 200, JIRA["page-1"]), (SEARCH, 200, JIRA["page-2"]),
+                              (ISSUE + ",description", 200, answer))
+        code, out, _ = self.run_kind([*JIRA_ARGS, "--outcome"], transport, JIRA_ENV)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.checked(out, parent="APP-10")["parent"], {"subject": "APP-10", "state": "started"})
+
     def test_the_parent_s_own_state_is_emitted_completed_while_its_children_are_started(self) -> None:
         pages = copy.deepcopy(JIRA)
         for page in (pages["page-1"], pages["page-2"]):
@@ -753,6 +777,36 @@ class LinearTests(SnapshotCase):
                 code, _, err = self.run_kind(LINEAR_ARGS, Transport((GRAPHQL, 200, pages["page-1"])), LINEAR_ENV)
                 self.assertNotEqual(code, 0)
                 self.failed(err, "ENG-101", "state name")
+
+    def test_the_parent_s_outcome_paragraph_is_given_only_when_asked(self) -> None:
+        older = copy.deepcopy(delivery_state.load_schema("work-snapshot/1"))
+        del older["properties"]["parent"]["properties"]["outcome"]
+        for description, expected in (
+                ("## Summary\n\nThe epic.\n\n## Outcome\n\nEvery **visitor** is greeted.\nBy name.\n\n## Scope\n\nx",
+                 "Every visitor is greeted. By name."),
+                ("## Summary\n\nNo outcome here.\n", None),
+                ("```\n## Outcome\n\nFenced.\n```\n", None)):
+            pages = copy.deepcopy(LINEAR)
+            pages["page-1"]["data"]["issue"]["state"] = {"type": "started"}
+            pages["page-1"]["data"]["issue"]["description"] = description
+            for asked, argv, environ in ((True, [*LINEAR_ARGS, "--outcome"], LINEAR_ENV),
+                                         (True, LINEAR_ARGS, {**LINEAR_ENV, snapshot.SECTIONS_ENV: "1"}),
+                                         (False, LINEAR_ARGS, LINEAR_ENV)):
+                with self.subTest(description=description[:20], asked=asked, argv=argv[-1]):
+                    transport = Transport((GRAPHQL, 200, pages["page-1"]), (GRAPHQL, 200, pages["page-2"]))
+                    code, out, _ = self.run_kind(argv, transport, environ)
+                    self.assertEqual(code, 0)
+                    document = self.checked(out, parent="ENG-100")
+                    asks = "description" in json.loads(transport.bodies[0])["query"].split("children")[0]
+                    self.assertEqual(asks, asked)
+                    if asked and expected:
+                        self.assertEqual(document["parent"], {"subject": "ENG-100", "state": "started",
+                                                              "outcome": expected})
+                    else:
+                        self.assertEqual(document["parent"], {"subject": "ENG-100", "state": "started"})
+                    if not asked:
+                        # Unasked, as a record's sync runs it: an older writer's schema still takes it.
+                        self.assertEqual(delivery_state.validate(document, older), [])
 
     def test_the_parent_s_own_state_is_emitted_completed_while_its_children_are_started(self) -> None:
         pages = copy.deepcopy(LINEAR)

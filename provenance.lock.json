@@ -198,7 +198,7 @@
       "outputs": [
         {
           "path": "skills/delivery-views/SKILL.md",
-          "sha256": "5cbcff72feab451af26501dc17b7d6073ddef03cdfab27ce78af8a91f5a03861"
+          "sha256": "3824e69d5a745d41475cbf01b983577b36d52210ed62fcf476f94d9a82d1a274"
         },
         {
           "path": "skills/delivery-views/assets/history.css",
@@ -1131,7 +1131,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "b8b87ab7fe81fc823c77e26c3e2f5b3dc5b4b9e5656ae026c48b6e9a5d52efb4"
+          "sha256": "0a30018b9da7842c8df0f7ca6a71d78612ff6535e0b0b25e255e070284f3d05a"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1167,7 +1167,7 @@
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "8ad59e8b7022690e7fa0608e25eade3c168d1cd7a4db0fc03cc816bdbaa8288b"
+          "sha256": "63d2a262573f31e3b3883a247a7fcb8c8cabb57f07bd70e2ac2b89167a74a241"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",
