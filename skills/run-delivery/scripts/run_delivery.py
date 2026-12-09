@@ -11547,6 +11547,34 @@ def lead_push(args) -> None:
     print(f"published {c.remote}/{c.base_branch} at {head[:12]}")
 
 
+def setup_checks(binding: dict, head: str, since: str, guards: list[str]) -> list[str]:
+    """The checks of the binding's setup readers, the reader entries naming the configuration file or the binding,
+    whose paths the push from `since` to `head` changes, matched as the state tool's select matches a reader's, beyond
+    the guards. A changed setup file no reader names is said, and selects nothing."""
+    setup_files = [CONFIG, *(old for old, new in LEGACY_NAMES if new == CONFIG), ".agents/orchestration.json"]
+    tool = _validator()
+    selection = binding.get("selection") if isinstance(binding.get("selection"), dict) else {}
+    readers = [reader for reader in selection.get("readers") or [] if isinstance(reader, dict)
+               and isinstance(reader.get("paths"), list)]
+    reads = lambda reader, path: any(isinstance(pattern, str) and tool._binding_pattern(pattern).match(path)
+                                     for pattern in reader["paths"])
+    changed = sorted({path for path in git("diff", "--name-only", "--no-renames", "-z", since, head).split("\0")
+                      if path})
+    unread = [path for path in changed if path in setup_files and not any(reads(r, path) for r in readers)]
+    if unread:
+        print(f"no check reads the delivery's setup: {', '.join(unread)} changed, and no reader entry in the binding "
+              "names it")
+    setup = [reader for reader in readers if any(reads(reader, path) for path in setup_files)]
+    if not setup:
+        return []
+    _, adds, problem = selection_resolution({**binding, "selection": {**selection, "readers": setup}}, [], changed)
+    if problem:
+        print(f"setup checks: can't say which run: {problem}")
+        return []
+    # A guard's prerequisites come with the guard's reason; a setup reader's check and its own with what it reads.
+    return [entry["id"] for entry in adds or [] if entry["why"].startswith("reads ") and entry["id"] not in guards]
+
+
 def push_guards(c, head: str, args, since: str) -> str | None:
     """Run the guards of the binding at `head`, with the checks of its setup readers when the push changes what they
     read since `since`, through run-checks at the commit `lead-push` would publish, since the lead's own checkout isn't
@@ -11582,34 +11610,6 @@ def push_guards(c, head: str, args, since: str) -> str | None:
                    "was published (" + "; ".join(record_line(r) for r in failed) + "); fix the setup, or publish "
                    "with --skip-guards --why <reason>")
     return None
-
-
-def setup_checks(binding: dict, head: str, since: str, guards: list[str]) -> list[str]:
-    """The checks of the binding's setup readers, the reader entries naming the configuration file or the binding,
-    whose paths the push from `since` to `head` changes, matched as the state tool's select matches a reader's, beyond
-    the guards. A changed setup file no reader names is said, and selects nothing."""
-    setup_files = [CONFIG, *(old for old, new in LEGACY_NAMES if new == CONFIG), ".agents/orchestration.json"]
-    tool = _validator()
-    selection = binding.get("selection") if isinstance(binding.get("selection"), dict) else {}
-    readers = [reader for reader in selection.get("readers") or [] if isinstance(reader, dict)
-               and isinstance(reader.get("paths"), list)]
-    reads = lambda reader, path: any(isinstance(pattern, str) and tool._binding_pattern(pattern).match(path)
-                                     for pattern in reader["paths"])
-    changed = sorted({path for path in git("diff", "--name-only", "--no-renames", "-z", since, head).split("\0")
-                      if path})
-    unread = [path for path in changed if path in setup_files and not any(reads(r, path) for r in readers)]
-    if unread:
-        print(f"no check reads the delivery's setup: {', '.join(unread)} changed, and no reader entry in the binding "
-              "names it")
-    setup = [reader for reader in readers if any(reads(reader, path) for path in setup_files)]
-    if not setup:
-        return []
-    _, adds, problem = selection_resolution({**binding, "selection": {**selection, "readers": setup}}, [], changed)
-    if problem:
-        print(f"setup checks: can't say which run: {problem}")
-        return []
-    # A guard's prerequisites come with the guard's reason; a setup reader's check and its own with what it reads.
-    return [entry["id"] for entry in adds or [] if entry["why"].startswith("reads ") and entry["id"] not in guards]
 
 
 def story_added(c, key: str, why: str | None = None) -> dict:
