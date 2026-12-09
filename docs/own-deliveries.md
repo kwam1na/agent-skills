@@ -224,7 +224,8 @@ not re-checked:
 
 The standing binding serves `main` and `integrate/*`. After applying a verified
 release whose `lead-setup --help` lists `--integration`, set up an integration
-base from a clean checkout on `main`:
+base from any clean checkout at the target's tip: its HEAD must be the fetched
+`origin/main`, on any branch or detached, so pull or push first:
 
 ```bash
 python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py \
@@ -237,7 +238,7 @@ Use the lead checkout printed by setup. Its draft names the integration base and
 integration base. Review the draft, commit the initial binding and delivery
 configuration together, and push the branch. Run `--delivery <delivery> lead-init` and `--delivery <delivery> lead-brief`
 there. The brief names the actual lead checkout and record location. Rerun the
-same setup to resume a matching checkout. The standing-binding test recognizes
+same setup to resume a matching checkout, from any checkout. The standing-binding test recognizes
 the integration binding through the matching delivery declaration even in a
 detached check checkout. Under the gate posture, the supervisor runs the
 binding's full suite on the integration base.
