@@ -1187,7 +1187,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "76f22a04e606e83f0eda6b3e6081694917fcb2ca130ce19bf89c41d85da15f05"
+          "sha256": "795fb824fa7552d8ad0b9116e4d6f804782f52747d19d2bf96fa891a27218ad0"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
@@ -1203,7 +1203,7 @@
         },
         {
           "path": "skills/run-delivery/templates/lane-brief.md",
-          "sha256": "70ee9a36778d9dc8e2ef06939bd4b91d9c7e3cfcc78d8b4ba887db9c7f7935c8"
+          "sha256": "9dd0ff1209c404eb3358f63739d9dd3f976e00be31d2d5007be6ab5159df6866"
         },
         {
           "path": "skills/run-delivery/templates/round-brief.md",

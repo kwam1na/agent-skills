@@ -12407,14 +12407,6 @@ def lead_assign(args) -> None:
           "PR, reviewed head, review rounds and verdicts, gates, in-app checks, and any decision you need from the "
           "lead. The lead checks the hand-off and tells you when to start your next story.")
 
-def grant_args(path: str, lane: str) -> argparse.Namespace:
-    """lead-own --grant PATH --lane LANE's arguments, for a command that grants through change_ownership's checks."""
-    return argparse.Namespace(
-        grant=path, lane=lane, carve=None, give=None, carry=None, anchor=None, through=None, region=None,
-        revoke_region=None, claim=None, base=None, start=None, end=None, story=None, seed=False, source=None,
-        move=None, revoke=None, around=None, insert=None)
-
-
 def grant_named(c, lane: str, paths: list[str]) -> None:
     """lead-assign --grant: each path a whole-file claim for ``lane`` in the record, in order, through lead-own
     --grant's checks, each journalled as its own grant. A path the lane holds whole already is passed over, so the same
@@ -12439,6 +12431,14 @@ def grant_named(c, lane: str, paths: list[str]) -> None:
                 for other, pattern in held))
         change_ownership(c, grant_args(path, lane))
         granted.append(path)
+
+
+def grant_args(path: str, lane: str) -> argparse.Namespace:
+    """lead-own --grant PATH --lane LANE's arguments, for a command that grants through change_ownership's checks."""
+    return argparse.Namespace(
+        grant=path, lane=lane, carve=None, give=None, carry=None, anchor=None, through=None, region=None,
+        revoke_region=None, claim=None, base=None, start=None, end=None, story=None, seed=False, source=None,
+        move=None, revoke=None, around=None, insert=None)
 
 
 def own_co_changed(c, lane: str, keys: list[str], tracked: list[str], root: Path) -> list[str]:
