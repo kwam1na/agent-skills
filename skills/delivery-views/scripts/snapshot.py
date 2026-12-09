@@ -435,6 +435,8 @@ def jira_snapshot(args: argparse.Namespace, environ: dict, transport: Transport,
                 move["name"] for move in transitions
                 if isinstance(move, dict) and isinstance(move.get("name"), str) and move["name"]))
         description = fields.get("description")
+        if args.sections and "description" in fields:
+            item["sections"] = sections_of_adf(description)
         if description is not None:
             summary = _shorten(flatten_adf(description))
             if summary:
@@ -1000,6 +1002,53 @@ def criteria_of_adf(document: object) -> list[str] | None:
     return _criteria(items or paragraphs)
 
 
+# An item's sections: at most this many level-2 heading titles, each at most this long, as work-snapshot/1 holds them.
+SECTIONS_LIMIT, SECTION_LIMIT = 100, 200
+# Asks for sections as --sections does: lead-setup sets it when it runs the binding's snapshot command, which a
+# record's sync never does, so a record written by a generation from before the field never reads one.
+SECTIONS_ENV = "AGENT_SKILLS_SNAPSHOT_SECTIONS"
+
+
+def _section(title: str) -> str | None:
+    title = re.sub(f"[{JS_SPACE}]+", " ", title).strip(JS_SPACE_CHARS)
+    if not title:
+        return None
+    return title if len(title) <= SECTION_LIMIT else title[:SECTION_LIMIT - 1].rstrip() + "…"
+
+
+def sections_of(description: object) -> list[str]:
+    """A ticket body's level-2 heading titles, trimmed, in order, leaving out a heading inside a fenced code block."""
+    lines = (description if isinstance(description, str) else "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    fenced, found = False, []
+    for line in lines:
+        if re.match(f"^[{JS_SPACE}]*(```|~~~)", line):
+            fenced = not fenced
+            continue
+        heading = re.match(f"^ {{0,3}}##[{JS_SPACE}]+(.*?)(?:[{JS_SPACE}]+#+)?[{JS_SPACE}]*$", line) if not fenced else None
+        if heading and (title := _section(heading.group(1))):
+            found.append(title)
+    return found[:SECTIONS_LIMIT]
+
+
+def sections_of_adf(document: object) -> list[str]:
+    """The same from an Atlassian Document Format description: its level-2 headings, outside code blocks."""
+    found: list[str] = []
+
+    def walk(node: object) -> None:
+        if not isinstance(node, dict) or node.get("type") == "codeBlock":
+            return
+        attrs = node.get("attrs") if isinstance(node.get("attrs"), dict) else {}
+        if node.get("type") == "heading" and attrs.get("level") == 2:
+            if (title := _section(flatten_adf(node))):
+                found.append(title)
+            return
+        for child in node.get("content") or [] if isinstance(node.get("content"), list) else []:
+            walk(child)
+
+    walk(document)
+    return found[:SECTIONS_LIMIT]
+
+
 def _linear_parent(key: str, issue: dict) -> dict | None:
     """The parent's own state, as the children's are read; none when the answer doesn't give it."""
     state = issue.get("state")
@@ -1076,6 +1125,8 @@ def linear_snapshot(args: argparse.Namespace, environ: dict, transport: Transpor
                 criteria = criteria_of(node.get("description"))
                 if criteria is not None:
                     item["criteria"] = criteria
+                if args.sections and "description" in node:
+                    item["sections"] = sections_of(node["description"])
                 item["state"] = state
                 # The state's own name, for readiness to read beside the move targets; an answer without one gives none.
                 if node["state"].get("name") is not None:
@@ -1257,6 +1308,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--host")
     parser.add_argument("--ship-key", action="append")
     parser.add_argument("--program")
+    parser.add_argument("--sections", action="store_true",
+                        help="give each tracker item its body's level-2 heading titles, as lead-setup checks them")
     return parser
 
 
@@ -1274,6 +1327,7 @@ def run(argv: list[str], *, environ: dict, transport: Transport = urllib_transpo
     secrets: list[str] = []
     try:
         args = _parser().parse_args(argv)
+        args.sections = args.sections or environ.get(SECTIONS_ENV) == "1"
         # Whatever a provider echoes back, the token never reaches stdout, and
         # neither the token nor the user reaches stderr.
         token = environ.get(args.token_env or "")

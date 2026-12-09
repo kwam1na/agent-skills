@@ -4193,6 +4193,15 @@
                 "maxLength": 600
               }
             },
+            "sections": {
+              "description": "Tracker snapshots only, optional: the titles of the item's body's level-2 headings, trimmed, in order, leaving out a heading inside a code block, at most 100; the snapshot's maker shortens one longer than 200 characters. Given only when asked (the shipped snapshot's --sections), and absent when the tracker returned no body, which reads as not checked, never as missing. lead-setup stops on a story whose ticket lacks one of the ticket template's sections.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
             "mergedAt": {
               "type": "string",
               "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$",
