@@ -414,8 +414,7 @@ class Loop:
         self.known: dict[str | None, dict[str, str]] = {}
         if self.limit is None:
             self.limit = self.describe().get("postLimit")
-        if self.home() is None and not any(line.get("home") for line in self.lines):
-            # A home post that failed is listed in "Needs you" once and not tried again on this record.
+        if self.home() is None:
             self.post_home()
         by_id = {entry["id"]: entry for entry in journal}
         kinds = self.registry["kinds"]
@@ -506,7 +505,12 @@ class Loop:
         return text + (f"\n\nLive view: {url}" if url else "")
 
     def post_home(self) -> None:
+        """Tried on every pass while none is posted, so a record whose first home post failed still gets one; a
+        failure the same as the last one writes no new line, so "Needs you" lists it once."""
         outcome, ref, reason = self.send("home", self.home_body(), None, None)
+        last = next((line for line in reversed(self.lines) if line.get("home")), None)
+        if outcome == "failed" and last is not None and last["outcome"] == "failed" and last.get("reason") == reason:
+            return
         self.write(home=True, outcome=outcome, messageRef=ref, marker=marker(self.delivery, self.init, "home"),
                    **({"reason": reason} if reason else {}))
 
@@ -531,8 +535,7 @@ class Loop:
         if posts == "root":
             return True, None
         if posts == "home":
-            home = self.home()
-            return home is not None, home
+            return True, self.home()
         named = entry["data"].get("question" if posts == "question" else "inReplyTo")
         target = by_id.get(named)
         if target is None:
@@ -546,6 +549,8 @@ class Loop:
 
     def publish_fact(self, entry: dict, rule: dict, by_id: dict) -> None:
         journal_id = entry["id"]
+        if rule["posts"] == "home" and self.home() is None:
+            return  # It waits for the home post, which every pass tries again.
         if self.fact_line(journal_id, "post") is None:
             known, parent = self.parent_of(entry, rule, by_id)
             if not known:
@@ -600,6 +605,8 @@ class Loop:
         needs = self.needs()
         if needs is None:
             return
+        if self.home() is None:
+            return  # Items reply to the home post: they wait for it, which every pass tries again.
         opened = self.open_items()
         due = self.due_items(needs, quiet, opened)
         home = self.home()
@@ -608,9 +615,6 @@ class Loop:
                 continue
             seq = sum(1 for line in self.lines if line.get("item") == identity and line.get("edge") == "appear") + 1
             what = f"item\n{identity}\n{seq}"
-            if home is None:
-                self.write(item=identity, edge="appear", seq=seq, outcome="skip", reason="the home post was never made")
-                continue
             body = item_words(item)
             outcome, ref, reason = self.send(what, body, home, None)
             self.write(item=identity, edge="appear", seq=seq, outcome=outcome, messageRef=ref, body=body,

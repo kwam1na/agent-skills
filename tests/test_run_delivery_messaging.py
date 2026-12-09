@@ -114,7 +114,7 @@ class Channel(unittest.TestCase):
                     if line.get("journal") == journal_id and line.get("action") == "post")
 
     def home_ref(self) -> str:
-        return next(line["messageRef"] for line in self.ledger() if line.get("home"))
+        return next(line["messageRef"] for line in self.ledger() if line.get("home") and line["outcome"] == "post")
 
     def lease(self, at: float) -> None:
         (self.state / messaging.LEAD_WAIT_LEASE).write_text(json.dumps({"pid": os.getpid(), "updatedAt": stamp(at)}))
@@ -445,16 +445,27 @@ class FailureTests(Channel):
                 loop.pass_once()
                 self.assertIsNotNone(self.ref_of(question))
 
-    def test_a_home_post_that_fails_permanently_is_tried_once_and_listed_once(self) -> None:
+    def test_a_failing_home_post_is_listed_once_and_tried_until_it_posts_and_what_replies_to_it_waits(self) -> None:
         self.ask()
-        self.channel.fail("post", "unknown channel", 404)
+        closed = self.journal("delivery.closed")
+        self.items = [{"kind": "drafts", "who": "operator", "source": "acceptance",
+                       "saidAll": {"headline": "APP-1 waits to be marked ready"}}]
         loop = self.loop()
         for _ in range(3):
+            self.channel.fail("post", "unknown channel", 404)
             loop.pass_once()
         homes = [line for line in self.ledger() if line.get("home")]
-        self.assertEqual([line["outcome"] for line in homes], ["failed"])
-        self.assertEqual(sum(1 for call in self.posts() if call["options"]["marker"] == homes[0]["marker"]), 1)
+        self.assertEqual([line["outcome"] for line in homes], ["failed"], "the same failure is one line")
+        self.assertEqual(sum(1 for call in self.posts() if call["options"]["marker"] == homes[0]["marker"]), 3)
         self.assertEqual(len(run_delivery.messaging_needs(SimpleNamespace(state=self.state))), 1)
+        self.assertFalse(any("item" in line or line.get("journal") == closed for line in self.ledger()),
+                         "the item and the close wait for the home post")
+        # The channel is fixed: the next pass posts the home post, then the item and the close under it.
+        loop.pass_once()
+        home = self.home_ref()
+        landed = [call["options"].get("reply-to") for call in self.posts()[-2:]]
+        self.assertEqual(landed, [home, home])
+        self.assertEqual({call["options"]["message"] for call in self.amends()}, {home})
 
 
 class SecretTests(Channel):
