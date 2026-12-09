@@ -5768,6 +5768,13 @@ def always_run_named(c, text: str, added: dict[str, dict] | None = None) -> list
             if name in always and name not in known and name not in added]
 
 
+def always_only(c, always: list[str]) -> Stop:
+    """The refusal of a --checks that names only alwaysRun ids, which leaves nothing to select."""
+    return Stop(f"--checks names only checks that run on every candidate through the binding's alwaysRun: "
+                f"{', '.join(always)}; each always runs and needn't be selected: name a catalogue id with --checks"
+                + ("" if provider_selects(c) else ", or pass --full-suite to run the fallback"))
+
+
 def always_run_note(names: list[str]) -> str:
     """The one line said for the alwaysRun ids a --checks list named."""
     one = len(names) == 1
@@ -12180,13 +12187,12 @@ def accept_story(c, args) -> None:
 
 
 def accept_named(c, args) -> None:
-    if args.requeue:
-        requeue(c, c.require(args.requeue))
-        return
-    if not args.key:
+    if not args.requeue and not args.key:
         raise Stop("name the story to accept, or --requeue a stopped one")
-    key = c.require(args.key)
-    review_conf = pr_review_config()  # refused here, before anything else, when review.pr is malformed
+    key = c.require(args.requeue or args.key)
+    # Not on a re-queue, which reads no hand-off and no PR review: refused here, before anything else, when review.pr
+    # is malformed.
+    review_conf = None if args.requeue else pr_review_config()
     if args.checks is not None and args.full_suite:
         raise Stop("choose one: --checks, the candidate's checks, or --full-suite, the binding's fallback")
     if (args.checks is not None or args.full_suite) and not lead_selects(c):
@@ -12206,6 +12212,12 @@ def accept_named(c, args) -> None:
         raise Stop("the binding names a provider, so a candidate with no lead selection runs the provider's answer, "
                    "and the fallback only when the provider can't give one: --full-suite can't promise the fallback; "
                    "choose the checks with --checks")
+    if args.requeue:
+        if takes:
+            raise Stop("--take goes with an acceptance: a re-queue takes back a stopped candidate whose hand-off was "
+                       "already accepted")
+        requeue(c, key, args)
+        return
     doc = load_state()
     item = next((q for q in doc["state"]["queue"] if q["subject"] == key), None)
     waiting = next((p for p in doc["state"].get("planned", []) if p["subject"] == key and p.get("noChange")), None)
@@ -12231,9 +12243,7 @@ def accept_named(c, args) -> None:
     chosen = check_ids(c, args.checks, "--checks", added) if args.checks is not None else None
     always = always_run_named(c, args.checks, added) if args.checks is not None else []
     if always and not chosen:
-        raise Stop(f"--checks names only checks that run on every candidate through the binding's alwaysRun: "
-                   f"{', '.join(always)}; each always runs and needn't be selected: name a catalogue id with --checks"
-                   + ("" if provider_selects(c) else ", or pass --full-suite to run the fallback"))
+        raise always_only(c, always)
     problems, decisions = [], []
     if always:
         print(f"  {always_run_note(always)}")
@@ -17823,24 +17833,85 @@ def lead_resolve(args) -> None:
     print(f"resolved blocker {number}")
 
 
-def requeue(c, key: str) -> None:
+def stopped_problem(c, key: str, item: dict | None) -> str | None:
+    """Why a re-queue can't take `item` back, or None: it must be stopped, its hand-off accepted, and its branch still
+    at the handed head or the queue's synced head."""
+    if item is None or item["stage"] != "stopped":
+        return (f"{key} isn't stopped ({item['stage'] if item else 'not queued'}); --requeue takes back a stopped "
+                "candidate")
+    if item.get("pending"):
+        return f"{key}'s hand-off still waits for acceptance; accept it instead"
+    if remote_head(c.branch(key)) not in (item["head"], item.get("syncedHead")):
+        return (f"{c.remote}/{c.branch(key)} moved from the handed head {item['head'][:10]}"
+                + (f" and the queue's synced head {item['syncedHead'][:10]}" if item.get("syncedHead") else "")
+                + ": the lane hands it off again")
+    return None
+
+
+def put_selection_back(c, key: str, head: str, before: dict | None) -> None:
+    """Undo a selection a refused step made: the one that stood at `head` before is recorded again, else none stands."""
+    if before and before.get("head") == head:
+        state_tool("select", "--subject", key, "--binding", str(c.binding_path), "--head", head, "--checks",
+                   json.dumps(before["checks"]), "--reason", before["reason"], check=False)
+    else:
+        state_tool("select", "--subject", key, "--clear", check=False)
+
+
+def requeue_runs(c, key: str, head: str, selection: dict | None, kept: bool) -> str:
+    """The line a re-queue ends with: what the queue runs for the candidate it takes back."""
+    if selection and selection.get("head") == head:
+        ids = ", ".join(str(check.get("id") if isinstance(check, dict) else check) for check in selection["checks"])
+        return (f"checks: {'the lead selection it keeps' if kept else 'selected'} at {head[:10]}: {ids} "
+                f"({selection.get('reason')})")
+    if provider_selects(c):
+        return (f"checks: no lead selection stands at {head[:10]}, so the queue runs the provider's answer, widened to "
+                f"the fallback ({', '.join(fallback_ids(c))}) only when it fails")
+    return (f"checks: no lead selection stands at {head[:10]}, so the fallback runs "
+            f"({', '.join(fallback_ids(c)) or 'none declared'})")
+
+
+def requeue(c, key: str, args=None) -> None:
     """Put a stopped candidate the lead has resolved back to queued at its handed head, with no new hand-off. The
-    stage is the runner's, so the write is the runner's, exactly as the queue puts back what it takes again."""
-    found: list[dict] = []
+    stage is the runner's, so the write is the runner's, exactly as the queue puts back what it takes again. Decision
+    3: the selection flags apply first, at the handed head, as at acceptance: `--checks` through the state tool's
+    select (a refusal leaves the candidate stopped and nothing written), `--full-suite` clearing a standing
+    selection. A re-queue then refused puts the selection that stood before back. It ends saying what will run."""
+    checks, full = getattr(args, "checks", None), bool(getattr(args, "full_suite", False))
+    reuse, why = getattr(args, "reuse", None), getattr(args, "why", None)
+    item = next((q for q in load_state()["state"]["queue"] if q["subject"] == key), None)
+    problem = stopped_problem(c, key, item)
+    if problem:
+        raise Stop(problem)  # before any selection is written
+    head, before = item["head"], item.get("leadSelection")
+    wrote, selection = False, before
+    if checks is not None:
+        added = handed_additions(c, key, head)
+        chosen = check_ids(c, checks, "--checks", added)
+        always = always_run_named(c, checks, added)
+        if always and not chosen:
+            raise always_only(c, always)
+        if always:
+            print(f"  {always_run_note(always)}")
+        listed = [added[name] if name in added else name for name in chosen]
+        done = state_tool("select", "--subject", key, "--binding", str(c.binding_path), "--head", head, "--checks",
+                          json.dumps(listed), "--reason",
+                          getattr(args, "reason", None) or f"chosen at {key}'s re-queue",
+                          *(["--reuse", reuse, "--why", why.strip()] if reuse is not None else []), check=False)
+        answer = json.loads(done.stdout or "{}") if done.stdout.strip().startswith("{") else {}
+        if done.returncode != 0:
+            raise Stop(f"{key} stays stopped: the selection was refused: "
+                       f"{answer.get('error') or (done.stderr or done.stdout).strip()[-400:]}")
+        wrote, selection = True, (answer.get("item") or {}).get("leadSelection")
+    elif full and before:
+        state_tool("select", "--subject", key, "--clear")
+        wrote, selection = True, None
 
     def back_to_queued(doc: dict) -> list[str]:
         # Checked against each fresh read: a write in between may have taken the candidate past stopped.
-        item = next((q for q in doc["state"]["queue"] if q["subject"] == key), None)
-        if item is None or item["stage"] != "stopped":
-            raise Stop(f"{key} isn't stopped ({item['stage'] if item else 'not queued'}); --requeue takes back a "
-                       "stopped candidate")
-        if item.get("pending"):
-            raise Stop(f"{key}'s hand-off still waits for acceptance; accept it instead")
-        if remote_head(c.branch(key)) not in (item["head"], item.get("syncedHead")):
-            raise Stop(f"{c.remote}/{c.branch(key)} moved from the handed head {item['head'][:10]}"
-                       + (f" and the queue's synced head {item['syncedHead'][:10]}" if item.get("syncedHead") else "")
-                       + ": the lane hands it off again")
-        found[:] = [item]
+        fresh = next((q for q in doc["state"]["queue"] if q["subject"] == key), None)
+        refused = stopped_problem(c, key, fresh)
+        if refused:
+            raise Stop(refused)
         # The lane row the stop wrote, saying it stopped and waiting on the lead, no longer holds: it is put back as
         # the queue puts back a candidate it takes again, so "Needs you", the close and the status line drop the stop.
         queue = [{**q, "stage": "queued", "checks": []} if q["subject"] == key else q for q in doc["state"]["queue"]]
@@ -17849,12 +17920,21 @@ def requeue(c, key: str) -> None:
     if scripts not in sys.path:
         sys.path.insert(0, scripts)
     import delivery_state
-    patch_from(back_to_queued, f"{key}'s re-queue", writer="runner")
-    item = found[0]
+    try:
+        patch_from(back_to_queued, f"{key}'s re-queue", writer="runner")
+    except Stop:
+        if wrote:
+            put_selection_back(c, key, head, before)
+        raise
     # The re-queue answers the stop it resolves, which closes that setback.
     stops = [e["id"] for e in load_state()["journal"] if e["kind"] == "candidate.stopped" and e.get("subject") == key]
-    state_tool("journal", "--kind", "handoff.requeued", "--subject", key, "--data", json.dumps({"head": item["head"]}), *(["--answers", str(stops[-1])] if stops else []))
+    state_tool("journal", "--kind", "handoff.requeued", "--subject", key, "--data", json.dumps({"head": head}), *(["--answers", str(stops[-1])] if stops else []))
     print(f"re-queued {key}; the runner takes it again")
+    if full and before:
+        print(f"  cleared the lead selection recorded at {str(before.get('head'))[:10]}, so the fallback runs "
+              f"({', '.join(fallback_ids(c))})")
+    else:
+        print(f"  {requeue_runs(c, key, head, selection, kept=not wrote)}")
 
 
 
