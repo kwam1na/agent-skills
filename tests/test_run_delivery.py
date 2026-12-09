@@ -5772,6 +5772,17 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual([json.loads(line) for line in held.read_text().splitlines()], [pushed])
 
+        # Only the plan's stories are checked: an item the plan doesn't name, or a canceled one, stops nothing.
+        outside = fx.tmp / "outside.json"
+        outside.write_text(json.dumps({"takenAt": "2026-11-09T00:00:00Z", "source": "tracker", "items": [
+            {"subject": "EX-2", "state": "backlog", "sections": full},
+            {"subject": "EX-3", "state": "canceled", "sections": []},
+            {"subject": "EX-4", "state": "backlog", "sections": full},
+            {"subject": "EX-9", "state": "backlog", "sections": []}]}))
+        code, out = rerun("--tracker-snapshot", str(outside))
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("missing_sections", out)
+
         # --why with nothing missing, or nothing checked, is a usage error that writes nothing.
         kept = (delivery.read_bytes(), held.read_bytes())
         for snapshot, words in ((every, "every checked story's ticket has them all"),
@@ -5784,9 +5795,17 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
                 self.assertIn(words or "nothing was checked: the stories' ticket sections weren't checked: there is no "
                               "tracker snapshot", out)
                 self.assertEqual((delivery.read_bytes(), held.read_bytes()), kept)
-        # A failed snapshot command checks nothing either: a note, no stop, and --why refused without a delivery file.
+        # The binding's snapshot command is asked for sections: it prints this one only when asked.
         binding = fx.main / ".agents/orchestration.json"
         document = json.loads(binding.read_text()) if binding.exists() else {}
+        document.setdefault("state", {})["trackerSnapshot"] = {"argv": [
+            "sh", "-c", 'test "$AGENT_SKILLS_SNAPSHOT_SECTIONS" = 1 && cat "$1"', "sh", str(missing)]}
+        binding.write_text(json.dumps(document, indent=2))
+        commit(fx.main, "EX-1: the binding's tracker snapshot")
+        code, out = rerun()
+        self.assertEqual(code, 2, out)
+        self.assertIn("setup.missing_sections", out)
+        # A failed snapshot command checks nothing either: a note, no stop, and --why refused without a delivery file.
         document.setdefault("state", {})["trackerSnapshot"] = {"argv": ["sh", "-c", "exit 3"]}
         binding.write_text(json.dumps(document, indent=2))
         commit(fx.main, "EX-1: a failing tracker snapshot")
@@ -10190,6 +10209,19 @@ class RunDeliverySetupTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(decisions(), [stepped, later])
         self.assertFalse(held.exists())
+
+        # A record still in its planning phase is a shared plan's, not the delivery's: nothing journals into it.
+        version = lambda: str(json.loads((fx.tmp / "record/state.json").read_text())["version"])
+        fx.call("state_tool", "patch", "--writer", "lead", "--version", version(), "--patch",
+                json.dumps({"meta": {"phase": "planning"}}), cwd=m)
+        held.write_text(json.dumps({"text": "held in planning", "why": "a shared plan", "at": "2026-12-09T00:00:00Z"})
+                        + "\n")
+        code, out = fx.flow("lead-hints", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(decisions(), [stepped, later])
+        self.assertTrue(held.exists())
+        fx.call("state_tool", "patch", "--writer", "lead", "--version", version(), "--patch",
+                json.dumps({"meta": {"phase": "delivery"}}), cwd=m)
 
         # lead-init --replace carries the held file into the fresh flow log, so the new record journals it once.
         held.write_text(json.dumps({"text": stepped[0], "why": stepped[1], "from": "lead-setup",

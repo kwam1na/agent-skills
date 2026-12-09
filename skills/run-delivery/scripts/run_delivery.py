@@ -10323,10 +10323,12 @@ def journal_held_before() -> list[str]:
 
 def journal_held_decisions(c) -> list[str]:
     """Journal each decision still held beside a started record as decision.recorded, skipping one whose text and
-    reason the journal already carries, then remove the file."""
+    reason the journal already carries, then remove the file. A planning record still in planning holds them."""
     path = held_decisions_path(c.flow_log)
     if not path.exists() or not (c.state / "state.json").exists():
         return []
+    if (json_object(c.state / "state.json").get("meta") or {}).get("phase") == "planning":
+        return []  # a shared plan's planning record is not the delivery's: lead-init journals them once it takes it over
     journal = c.state / "journal.jsonl"
     done = {(entry["data"].get("text"), entry["data"].get("why"))
             for entry in (json.loads(line) for line in (journal.read_text().splitlines() if journal.exists() else [])
