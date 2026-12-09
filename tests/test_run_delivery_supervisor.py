@@ -2323,6 +2323,43 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
             "head": item["head"], "changeRequest": item["changeRequest"], "rounds": 1, "checks": ["tests.test_two", "tests.test_one"],
             "evidence": [{**{k: v for k, v in item["evidence"][0].items() if k != "recordedAt"}, "check": "check", "where": "checkout", "head": item["head"]}]})
 
+    def test_an_always_run_id_is_left_out_of_the_checks_with_a_note_and_never_selected_alone(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        binding_path, conf_path = m / ".agents/orchestration.json", m / ".agents/run-delivery.json"
+        binding = json.loads(binding_path.read_text())
+        binding["alwaysRun"] = [{"id": "always", "argv": [sys.executable, "-B", "tools/check.py"], "cwd": ".",
+                                 "reasons": ["every candidate"], "prerequisites": []}]
+        binding_path.write_text(json.dumps(binding, indent=2))
+        # With alwaysRun, the lane gates are no longer the fallback, so the configuration names them.
+        conf_path.write_text(json.dumps({**json.loads(conf_path.read_text()), "gates": [
+            {"id": "check", "argv": [sys.executable, "-B", "tools/check.py"]}]}, indent=2))
+        commit(m, "FX-1: one check on every candidate")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        note = ("always runs on every candidate through the binding's alwaysRun, so --checks needn't select it: left "
+                "out of the checks")
+        out = hand_off(fx, "FX-2", "lane-1", checks="always")
+        self.assertIn(note, out)
+        self.assertNotIn("- checks run:", out)
+        self.assertEqual(self.item(fx).get("namedChecks") or [], [])
+        self.assertEqual(kinds(fx, "candidate.handed")[-1]["data"].get("checks") or [], [])
+        before = record(fx)
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "always", cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn("--checks names only checks that run on every candidate through the binding's alwaysRun: "
+                      "always; each always runs and needn't be selected: name a catalogue id with --checks, or pass "
+                      "--full-suite to run the fallback", out)
+        self.assertEqual(record(fx), before, "a refused acceptance records nothing")
+        head = self.item(fx)["head"]
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "always,tests.test_one", "--reason", "one changed",
+                            cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(note, out)
+        selection = self.item(fx)["leadSelection"]
+        self.assertEqual((selection["head"], [check["id"] for check in selection["checks"]]), (head, ["tests.test_one"]))
+        checked = [e for e in kinds(fx, "handoff.checked") if e.get("subject") == "FX-2"][-1]
+        self.assertIn(note, checked["data"]["notes"])
+
     def test_a_check_the_story_adds_is_named_at_handoff_selected_at_acceptance_and_run_by_the_queue(self) -> None:
         fx = self.fixture()
         base = json.loads((fx.main / ".agents/orchestration.json").read_text())

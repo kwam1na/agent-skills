@@ -13312,6 +13312,58 @@ class AddedCatalogueEntryTests(unittest.TestCase):
             self.tool.accept_story(accepting, args)
         self.assertEqual(seen, [["tests.test_run_delivery", "tests.test_new"]])
 
+    ALWAYS_NOTE = ("validate-registry runs on every candidate through the binding's alwaysRun, so --checks needn't "
+                   "select it: left out of the checks")
+
+    def test_an_always_run_id_beside_a_catalogue_id_is_dropped_with_a_note(self) -> None:
+        ran = self.tool.check_ids(self.c, "validate-registry,tests.test_run_delivery", "--checks", {})
+        self.assertEqual(ran, ["tests.test_run_delivery"])
+        self.assertEqual(self.tool.always_run_named(self.c, "validate-registry, tests.test_run_delivery", {}),
+                         ["validate-registry"])
+        self.assertEqual(self.tool.always_run_note(["validate-registry"]), self.ALWAYS_NOTE)
+        self.assertEqual(self.tool.always_run_note(["a", "b"]),
+                         "a, b run on every candidate through the binding's alwaysRun, so --checks needn't select "
+                         "them: left out of the checks")
+        self.assertEqual(self.tool.always_run_named(self.c, "tests.test_run_delivery", {}), [])
+
+    def test_an_always_run_id_beside_an_unknown_id_is_refused_for_the_unknown_one(self) -> None:
+        said = self.refusal("validate-registry,tests.test_nowhere", {})
+        self.assertIn("the candidate's head: tests.test_nowhere (the base's has tests.test_run_delivery; the head adds "
+                      "none)", said)
+        self.assertNotIn("validate-registry", said)
+
+    def test_a_fallback_id_is_refused_as_before(self) -> None:
+        self.assertIn("the candidate's head: full-suite (the base's has tests.test_run_delivery",
+                      self.refusal("full-suite", {}))
+        self.assertIn("the candidate's head: full-suite (", self.refusal("validate-registry,full-suite", {}))
+
+    def accepting(self, checks: str, **binding) -> str:
+        """lead-accept for a handed FX-2 with `checks`, up to its first refusal, which it returns."""
+        doc = {"state": {"queue": [{"subject": "FX-2", "stage": "handed", "head": "a" * 40}], "planned": []}}
+        def past(key: str) -> str:
+            raise self.tool.Stop("past the checks")  # the first thing acceptance reads once its checks are chosen
+
+        c = types.SimpleNamespace(binding={**self.c.binding, **binding}, require=lambda key: key, branch=past)
+        args = argparse.Namespace(requeue=None, key="FX-2", checks=checks, full_suite=False)
+        with mock.patch.object(self.tool, "pr_review_config", return_value=None), \
+                mock.patch.object(self.tool, "load_state", return_value=doc), \
+                mock.patch.object(self.tool, "handed_additions", return_value={}), \
+                self.assertRaises(self.tool.Stop) as stop:
+            self.tool.accept_story(c, args)
+        return str(stop.exception)
+
+    def test_acceptance_naming_only_always_run_ids_is_refused_with_the_reason(self) -> None:
+        said = self.accepting("validate-registry")
+        self.assertIn("--checks names only checks that run on every candidate through the binding's alwaysRun: "
+                      "validate-registry; each always runs and needn't be selected: name a catalogue id with --checks, "
+                      "or pass --full-suite to run the fallback", said)
+        # With a provider, --full-suite isn't there to pass.
+        said = self.accepting("validate-registry", provider={"argv": ["true"]})
+        self.assertIn("each always runs and needn't be selected: name a catalogue id with --checks", said)
+        self.assertNotIn("--full-suite", said)
+        # Beside a catalogue id, the acceptance goes past the checks.
+        self.assertEqual(self.accepting("validate-registry,tests.test_run_delivery"), "past the checks")
+
     def test_a_no_change_acceptance_still_refuses_an_unknown_check(self) -> None:
         doc = {"state": {"queue": [], "planned": [{"subject": "FX-2", "noChange": {"baseHead": "a" * 40}}]}}
         c = types.SimpleNamespace(binding=self.c.binding, require=lambda key: key)
@@ -13337,7 +13389,10 @@ class AddedCatalogueEntryTests(unittest.TestCase):
         commit(self.repo, "reuses a binding check's id and redefines a base entry")
         added = self.added()
         self.assertEqual(added, {})
-        self.assertIn("validate-registry", self.refusal("validate-registry", added))
+        # An alwaysRun id the head reuses is still the base's alwaysRun id, dropped rather than added; a fallback id
+        # the head reuses is refused.
+        self.assertEqual(self.tool.check_ids(self.c, "validate-registry", "--checks", added), [])
+        self.assertIn("full-suite", self.refusal("full-suite", added))
         # The base's own id stands, as the base defines it.
         self.assertEqual(self.tool.check_ids(self.c, "tests.test_run_delivery", "--checks", added),
                          ["tests.test_run_delivery"])
