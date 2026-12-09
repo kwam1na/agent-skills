@@ -801,49 +801,6 @@ class FinishMarkOrderTests(unittest.TestCase):
                                       "subject": None, "summary": "merged: met by hand"})
 
 
-class RequeueReuseLineTests(unittest.TestCase):
-    """The re-queue's forecast of what the queue reuses from a stopped run, read as the queue's stopped_reuse rules."""
-
-    BASE, SYNCED, HEAD = "b" * 40, "s" * 40, "h" * 40
-
-    def line(self, binding: dict, rows: list[str], kept: list[str], selection: dict | None = None,
-             changed: bool = False, base: str | None = None) -> str:
-        module = loaded_run_delivery(self, "run_delivery_for_requeue_reuse")
-        self.addCleanup(setattr, module, "remote_head", module.remote_head)
-        module.remote_head = lambda branch: base or self.BASE
-        c = types.SimpleNamespace(binding=binding, base_branch="main")
-        record = {"head": self.HEAD, "syncedHead": self.SYNCED, "baseHead": self.BASE,
-                  "checks": [{"id": name} for name in kept]}
-        item = {"head": self.HEAD, "stoppedRun": record, "checks": [{"id": name} for name in rows]}
-        return module.requeue_reuse(c, item, selection, changed=changed)
-
-    @staticmethod
-    def entry(name: str, *needs: str) -> dict:
-        return {"id": name, "argv": ["x"], "cwd": ".", "reasons": [name], "prerequisites": list(needs)}
-
-    def test_a_kept_check_another_selected_check_needs_is_named_as_run(self) -> None:
-        binding = {"selection": {"lead": True, "catalogue": [self.entry("a"), self.entry("b"), self.entry("c", "a")]}}
-        self.assertEqual(self.line(binding, ["a", "b", "c"], ["a", "c"]),
-                         f"reuse: c from the run that stopped at {self.SYNCED[:10]}, each while its definition and "
-                         "facts still match; runs: a, b")
-        # Under a provider, whose choice isn't known, a check any declared check needs is left out of the reuse too.
-        self.assertEqual(self.line({**binding, "provider": {"argv": ["p"]}}, ["a", "b", "c"], ["a", "c"], changed=True),
-                         f"reuse: c from the run that stopped at {self.SYNCED[:10]}, each while its definition and "
-                         "facts still match; runs: what the provider selects, apart from those")
-
-    def test_a_record_for_another_head_or_a_moved_base_forecasts_no_reuse(self) -> None:
-        binding = {"selection": {"lead": True, "catalogue": [self.entry("a")]}}
-        self.assertEqual(self.line(binding, ["a"], ["a"], base="m" * 40),
-                         f"reuse: none, since main moved from {self.BASE[:10]} to {'m' * 10} after the stop, so every "
-                         "check runs again")
-        module = loaded_run_delivery(self, "run_delivery_for_requeue_reuse_none")
-        c = types.SimpleNamespace(binding=binding, base_branch="main")
-        for item in ({"head": self.HEAD, "checks": []},
-                     {"head": self.HEAD, "checks": [], "stoppedRun": {"head": "o" * 40}}):
-            self.assertEqual(module.requeue_reuse(c, item, None, changed=False),
-                             "reuse: the stop kept no passed checks, so every check runs again")
-
-
 class ProofStateTests(unittest.TestCase):
     def test_a_merged_item_is_past_waiting_as_the_line_map_reads_it(self) -> None:
         path = Path(__file__).resolve().parents[1] / "skills" / "run-delivery" / "scripts" / "run_delivery.py"
@@ -2523,6 +2480,46 @@ if Path({str(flag)!r}).exists() and Path("src/one.txt").read_text() == "one\\n":
         queue_run(fx, "FX-2")
         self.assertEqual((self.item(fx)["stage"], self.item(fx)["checkSelection"]),
                          ("merged", {"by": "provider", "fallback": ["check"]}))
+
+    def reuse_line(self, binding: dict, rows: list[str], kept: list[str], selection: dict | None = None,
+                   changed: bool = False, base: str | None = None) -> str:
+        """The re-queue's forecast of what the queue reuses from a stopped run, which reads as stopped_reuse rules."""
+        module = loaded_run_delivery(self, "run_delivery_for_requeue_reuse")
+        self.addCleanup(setattr, module, "remote_head", module.remote_head)
+        module.remote_head = lambda branch: base or "b" * 40
+        c = types.SimpleNamespace(binding=binding, base_branch="main")
+        record = {"head": "h" * 40, "syncedHead": "s" * 40, "baseHead": "b" * 40,
+                  "checks": [{"id": name} for name in kept]}
+        item = {"head": "h" * 40, "stoppedRun": record, "checks": [{"id": name} for name in rows]}
+        return module.requeue_reuse(c, item, selection, changed=changed)
+
+    @staticmethod
+    def reuse_entry(name: str, *needs: str) -> dict:
+        return {"id": name, "argv": ["x"], "cwd": ".", "reasons": [name], "prerequisites": list(needs)}
+
+    def test_the_requeue_line_names_a_kept_check_another_selected_check_needs_as_run(self) -> None:
+        binding = {"selection": {"lead": True, "catalogue": [self.reuse_entry("a"), self.reuse_entry("b"),
+                                                             self.reuse_entry("c", "a")]}}
+        self.assertEqual(self.reuse_line(binding, ["a", "b", "c"], ["a", "c"]),
+                         "reuse: c from the run that stopped at ssssssssss, each while its definition and "
+                         "facts still match; runs: a, b")
+        # Under a provider, whose choice isn't known, a check any declared check needs is left out of the reuse too.
+        self.assertEqual(self.reuse_line({**binding, "provider": {"argv": ["p"]}}, ["a", "b", "c"], ["a", "c"],
+                                         changed=True),
+                         "reuse: c from the run that stopped at ssssssssss, each while its definition and "
+                         "facts still match; runs: what the provider selects, apart from those")
+
+    def test_the_requeue_line_forecasts_no_reuse_for_another_head_or_a_moved_base(self) -> None:
+        binding = {"selection": {"lead": True, "catalogue": [self.reuse_entry("a")]}}
+        self.assertEqual(self.reuse_line(binding, ["a"], ["a"], base="m" * 40),
+                         f"reuse: none, since main moved from bbbbbbbbbb to {'m' * 10} after the stop, so every "
+                         "check runs again")
+        module = loaded_run_delivery(self, "run_delivery_for_requeue_reuse_none")
+        c = types.SimpleNamespace(binding=binding, base_branch="main")
+        for item in ({"head": "h" * 40, "checks": []},
+                     {"head": "h" * 40, "checks": [], "stoppedRun": {"head": "o" * 40}}):
+            self.assertEqual(module.requeue_reuse(c, item, None, changed=False),
+                             "reuse: the stop kept no passed checks, so every check runs again")
 
     def test_a_requeue_says_which_checks_the_stopped_run_lets_the_queue_reuse_and_which_it_runs(self) -> None:
         # The first check to run on the candidate fails once while the flag is armed; the base's re-run of it passes,
