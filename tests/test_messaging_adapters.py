@@ -1,7 +1,8 @@
-"""The shipped messaging adapters against their exchanges: Discord, against the documented shapes in tests/fixtures/messaging.
+"""The shipped messaging adapters against their exchanges: Discord, against the shapes in tests/fixtures/messaging.
 
-The exchange is derived from Discord's documentation, not captured (tests/fixtures/messaging/NOTE.md). The adapter runs
-in process against a local fake Discord that answers with those shapes and records every request it is sent.
+The shapes were derived from Discord's documentation and then checked against a live exchange, which is kept beside them
+(tests/fixtures/messaging/NOTE.md). The adapter runs in process against a local fake Discord that answers with those
+shapes and records every request it is sent.
 """
 
 from __future__ import annotations
@@ -488,14 +489,18 @@ class DiscordRequestTests(DiscordFixture):
 
 
 class DiscordFixtureNoteTests(unittest.TestCase):
-    """The exchange says plainly what it is, and every documented shape names its page."""
+    """The exchange says plainly what it is, every shape names its page, and the captured shapes hold what Discord sent."""
 
-    def test_the_note_says_the_exchange_is_derived_from_the_documentation(self) -> None:
+    CAPTURE = ROOT / "tests/fixtures/messaging/discord-capture-2026-12-09.json"
+
+    def test_the_note_says_what_was_documented_and_what_was_captured(self) -> None:
         note = " ".join((ROOT / "tests/fixtures/messaging/NOTE.md").read_text(encoding="utf-8").split())
-        self.assertIn("derived from Discord's developer documentation on 2026-12-09. Nothing here was captured from Discord.", note)
+        self.assertIn("first **derived from Discord's developer documentation on 2026-12-09**", note)
+        self.assertIn("then **checked against a live exchange with Discord on 2026-12-09**, before the first real question", note)
         for fact in ("Starting a thread from a message", "The message text limit", "The field that keeps the marker",
                      "The field naming the message a reply answers", "How a bot edits its own message",
-                     "The rate-limit answer", "Reading members' text, and telling withheld from empty"):
+                     "The rate-limit answer", "Reading members' text, and telling withheld from empty",
+                     "What the live exchange confirmed"):
             with self.subTest(fact=fact):
                 self.assertIn(fact, note)
 
@@ -504,6 +509,38 @@ class DiscordFixtureNoteTests(unittest.TestCase):
         for name, entry in shapes["shapes"].items():
             with self.subTest(shape=name):
                 self.assertTrue(entry["source"].startswith("https://docs.discord.com/developers/"))
+
+    def test_each_captured_shape_holds_every_field_discord_sent(self) -> None:
+        shapes = json.loads((ROOT / "tests/fixtures/messaging/discord-shapes.json").read_text(encoding="utf-8"))["shapes"]
+        exchange = json.loads(self.CAPTURE.read_text(encoding="utf-8"))["exchange"]
+        member = next(item["author"] for step in exchange if isinstance(step["answer"], list)
+                      for item in step["answer"] if not item["author"].get("bot"))
+        live = {
+            "user": next(step["answer"] for step in exchange if step["path"] == "/users/@me"),
+            "member": member,
+            "message": next(step["answer"] for step in exchange if step["op"] == "root" and step["method"] == "POST"),
+            "thread": next(step["answer"] for step in exchange if step["path"].endswith("/threads")),
+            "error": next(step["answer"] for step in exchange if step["status"] == 404),
+        }
+        self.assertEqual({name for name, entry in shapes.items() if entry.get("captured")}, set(live))
+        for name, answer in live.items():
+            with self.subTest(shape=name):
+                self.assertLessEqual(set(answer), set(shapes[name]["value"]))
+
+    def test_the_capture_matches_what_the_adapter_returns_against_the_fake(self) -> None:
+        capture = json.loads(self.CAPTURE.read_text(encoding="utf-8"))
+        results = capture["results"]
+        self.assertEqual(results["describe"], {"postLimit": discord_adapter.POST_LIMIT, "fetch": True})
+        self.assertEqual([item["text"] for item in results["fetch1"]["messages"]], ["ok"])
+        self.assertEqual(results["fetch0"]["messages"], [])
+        self.assertEqual([item["marker"] for item in results["markersThread"]["markers"]], ["capture.reply1", "capture.reply2"])
+        threads = [step for step in capture["exchange"] if step["path"].endswith("/threads")]
+        self.assertEqual(len(threads), 1, "the second reply went into the existing thread")
+        listed = next(step["answer"] for step in capture["exchange"]
+                      if step["op"] == "fetch1" and isinstance(step["answer"], list) and len(step["answer"]) > 1)
+        self.assertEqual([int(item["id"]) for item in listed], sorted((int(item["id"]) for item in listed), reverse=True))
+        self.assertIn(21, [item["type"] for item in listed])
+        self.assertNotIn("Authorization", json.dumps(capture))
 
 
 class MessagingDocsBlockTests(unittest.TestCase):

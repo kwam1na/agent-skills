@@ -1,17 +1,63 @@
 {
-  "provenance": "Derived from Discord's developer documentation on 2026-12-09, not captured from Discord. Each shape lists the page it was read from and holds only fields that page documents. See NOTE.md.",
+  "provenance": "Each shape names the documentation page it was first read from. The shapes marked `captured` were then checked against a live exchange with Discord on 2026-12-09, kept in discord-capture-2026-12-09.json, and carry every field Discord sent; the others (attachments, embeds, stickers, polls, forwards and the rate-limit answer) were not seen live and hold only documented fields. See NOTE.md.",
   "shapes": {
     "user": {
       "source": "https://docs.discord.com/developers/resources/user",
-      "value": {"id": "$id", "username": "$username", "discriminator": "0", "global_name": null, "avatar": null, "bot": true}
+      "value": {
+        "id": "$id",
+        "username": "$username",
+        "discriminator": "0",
+        "global_name": null,
+        "avatar": null,
+        "bot": true,
+        "public_flags": 0,
+        "flags": 0,
+        "banner": null,
+        "accent_color": null,
+        "avatar_decoration_data": null,
+        "collectibles": null,
+        "display_name_styles": null,
+        "banner_color": null,
+        "clan": null,
+        "primary_guild": null,
+        "mfa_enabled": false,
+        "locale": "en-US",
+        "premium_type": 0,
+        "email": null,
+        "verified": true,
+        "bio": ""
+      },
+      "captured": "discord-capture-2026-12-09.json"
     },
     "member": {
       "source": "https://docs.discord.com/developers/resources/user",
-      "value": {"id": "$id", "username": "$username", "discriminator": "0", "global_name": null, "avatar": null}
+      "value": {
+        "id": "$id",
+        "username": "$username",
+        "discriminator": "0",
+        "global_name": null,
+        "avatar": null,
+        "public_flags": 0,
+        "flags": 0,
+        "banner": null,
+        "accent_color": null,
+        "avatar_decoration_data": null,
+        "collectibles": null,
+        "display_name_styles": null,
+        "banner_color": null,
+        "clan": null,
+        "primary_guild": null
+      },
+      "captured": "discord-capture-2026-12-09.json"
     },
     "application": {
       "source": "https://docs.discord.com/developers/resources/application",
-      "value": {"id": "$id", "name": "run-delivery test", "description": "", "flags": "$flags"}
+      "value": {
+        "id": "$id",
+        "name": "run-delivery test",
+        "description": "",
+        "flags": "$flags"
+      }
     },
     "message": {
       "source": "https://docs.discord.com/developers/resources/message",
@@ -30,12 +76,19 @@
         "embeds": [],
         "pinned": false,
         "type": "$type",
-        "flags": 0
-      }
+        "flags": 0,
+        "components": []
+      },
+      "captured": "discord-capture-2026-12-09.json"
     },
     "message_reference": {
       "source": "https://docs.discord.com/developers/resources/message",
-      "value": {"type": 0, "message_id": "$message_id", "channel_id": "$channel_id", "guild_id": "$guild_id"}
+      "value": {
+        "type": 0,
+        "message_id": "$message_id",
+        "channel_id": "$channel_id",
+        "guild_id": "$guild_id"
+      }
     },
     "thread": {
       "source": "https://docs.discord.com/developers/resources/channel",
@@ -50,27 +103,75 @@
         "message_count": 0,
         "member_count": 1,
         "rate_limit_per_user": 0,
-        "thread_metadata": {"archived": false, "auto_archive_duration": 1440, "archive_timestamp": "$timestamp", "locked": false},
-        "total_message_sent": 0
-      }
+        "thread_metadata": {
+          "archived": false,
+          "auto_archive_duration": 1440,
+          "archive_timestamp": "$timestamp",
+          "locked": false
+        },
+        "total_message_sent": 0,
+        "flags": 0,
+        "bitrate": 64000,
+        "user_limit": 0,
+        "rtc_region": null,
+        "member": {
+          "id": "1300000000004000012",
+          "user_id": "1300000000003000009",
+          "join_timestamp": "2026-12-09T10:11:47.215098+00:00",
+          "flags": 1,
+          "muted": false,
+          "mute_config": null
+        }
+      },
+      "captured": "discord-capture-2026-12-09.json"
     },
     "attachment": {
       "source": "https://docs.discord.com/developers/resources/message",
-      "value": {"id": "$id", "filename": "photo.png", "size": 1024, "url": "https://cdn.example.invalid/photo.png", "proxy_url": "https://media.example.invalid/photo.png", "content_type": "image/png"}
+      "value": {
+        "id": "$id",
+        "filename": "photo.png",
+        "size": 1024,
+        "url": "https://cdn.example.invalid/photo.png",
+        "proxy_url": "https://media.example.invalid/photo.png",
+        "content_type": "image/png"
+      }
     },
     "embed": {
       "source": "https://docs.discord.com/developers/resources/message",
-      "value": {"title": "A link", "type": "rich", "description": "an embedded preview"}
+      "value": {
+        "title": "A link",
+        "type": "rich",
+        "description": "an embedded preview"
+      }
     },
     "sticker_item": {
       "source": "https://docs.discord.com/developers/resources/sticker",
-      "value": {"id": "$id", "name": "wave", "format_type": 1}
+      "value": {
+        "id": "$id",
+        "name": "wave",
+        "format_type": 1
+      }
     },
     "poll": {
       "source": "https://docs.discord.com/developers/resources/poll",
       "value": {
-        "question": {"text": "Which one?"},
-        "answers": [{"answer_id": 1, "poll_media": {"text": "a"}}, {"answer_id": 2, "poll_media": {"text": "b"}}],
+        "question": {
+          "text": "Which one?"
+        },
+        "answers": [
+          {
+            "answer_id": 1,
+            "poll_media": {
+              "text": "a"
+            }
+          },
+          {
+            "answer_id": 2,
+            "poll_media": {
+              "text": "b"
+            }
+          }
+        ],
         "expiry": "$timestamp",
         "allow_multiselect": false,
         "layout_type": 1
@@ -78,15 +179,35 @@
     },
     "message_snapshot": {
       "source": "https://docs.discord.com/developers/resources/message",
-      "value": {"message": {"type": 0, "content": "the forwarded text", "embeds": [], "attachments": [], "timestamp": "$timestamp", "edited_timestamp": null, "flags": 0, "mentions": [], "mention_roles": []}}
+      "value": {
+        "message": {
+          "type": 0,
+          "content": "the forwarded text",
+          "embeds": [],
+          "attachments": [],
+          "timestamp": "$timestamp",
+          "edited_timestamp": null,
+          "flags": 0,
+          "mentions": [],
+          "mention_roles": []
+        }
+      }
     },
     "error": {
       "source": "https://docs.discord.com/developers/topics/opcodes-and-status-codes",
-      "value": {"message": "$message", "code": "$code"}
+      "value": {
+        "message": "$message",
+        "code": "$code"
+      },
+      "captured": "discord-capture-2026-12-09.json"
     },
     "rate_limited": {
       "source": "https://docs.discord.com/developers/topics/rate-limits",
-      "value": {"message": "You are being rate limited.", "retry_after": "$retry_after", "global": false}
+      "value": {
+        "message": "You are being rate limited.",
+        "retry_after": "$retry_after",
+        "global": false
+      }
     }
   },
   "codes": {
