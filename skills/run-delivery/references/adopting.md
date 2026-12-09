@@ -310,6 +310,74 @@ was not consulted. hive-mined runs on macOS only; on any other host, leave the l
 
 Commit and push the file, as the configuration was, so lane checkouts carry it.
 
+### A messaging channel (optional)
+
+A delivery can bring the operator its questions, and the few "Needs you" items only a person clears, in a messaging
+channel, and hear the operator's replies there. The delivery's supervisor runs the only messaging loop: it posts the
+record's facts and reads replies to its own posts, and no agent posts to or reads the channel itself. A reply wakes the
+lead and runs nothing. Skip this section and questions are still recorded and shown in "Needs you", and nothing else
+changes. This release ships one provider, Discord.
+
+**Give the delivery a channel of its own.** The adapter finds its own posts at the top of the channel by reading the
+channel's history, and it reads at most 5,000 messages. Past that it refuses to answer in part, so a post whose answer
+was lost is never settled, and the loop stops on the same refusal at every pass. A channel the delivery doesn't share
+stays far below that. Use one channel per repository's deliveries, and post nothing else in it.
+
+Set Discord up once, as someone who administers the server:
+
+1. **The server.** Use a Discord server you administer, or create one: in Discord, choose **Add a Server**, then
+   **Create My Own**.
+2. **The channel.** In that server, create a text channel for the deliveries, for example `deliveries`. Only the
+   operators and the bot need to see it.
+3. **Developer Mode.** In Discord's **User Settings**, under **Advanced**, turn on **Developer Mode**. Right-click the
+   channel and choose **Copy Channel ID**: that is the `conversation` below. Right-click each operator's name and
+   choose **Copy User ID**: those are the roster's `sender` values.
+4. **The bot.** At https://discord.com/developers/applications, choose **New Application** and name it. On its **Bot**
+   page:
+   - choose **Reset Token** and copy the token, which Discord shows once;
+   - under **Privileged Gateway Intents**, turn on **Message Content Intent**. Without it, Discord withholds the text
+     of the operators' replies, and every fetch fails naming the intent.
+5. **The invitation.** On the application's **OAuth2** page, under **OAuth2 URL Generator**, tick the `bot` scope,
+   then these bot permissions: **View Channels**, **Send Messages**, **Send Messages in Threads**, **Create Public
+   Threads** and **Read Message History**. Open the generated URL, choose the server and authorize. If the channel
+   is private, add the bot to it in the channel's **Permissions** settings.
+6. **The token.** On each machine that may hold `delivery`, export the token from `~/.zshenv`, which zsh reads for
+   every shell, the supervisor's included (another shell's file read by every shell does the same). Never put it in
+   the repository:
+
+```sh example outline ~/.zshenv
+export DISCORD_BOT_TOKEN='<bot token>'
+```
+
+   A running supervisor keeps the environment it started with: from a new shell, restart it with `lead-run --resume`,
+   which stops it and starts it again with the variable.
+
+Then write the `messaging` block in `.agents/run-delivery.json`, beside `tracker`. `conversation` is the channel id,
+and `roster` lists every operator whose replies count, each with the user id you copied and the name posts show:
+
+```json example outline
+{
+  "messaging": {
+    "adapter": "discord",
+    "conversation": "<channel id>",
+    "tokenEnv": "DISCORD_BOT_TOKEN",
+    "roster": [{ "sender": "<operator's user id>", "label": "<operator's name>" }]
+  }
+}
+```
+
+Only roster members are heard: anyone else's reply is counted and never recorded. [The configuration
+reference](config.md) lists the block's other fields and their defaults. Run `doctor` (section 5): it refuses a
+malformed block naming the field, and a missing token variable on the machine that would run the loop. Commit and push
+the file, as the configuration was.
+
+**Another provider.** An adapter for another provider is a command implementing `messaging-adapter/1`, set as
+`messaging.argv` in place of `adapter`. Its five operations, `describe`, `post`, `amend`, `markers` and `fetch`, and
+their output are in [the configuration reference](config.md#the-messaging-adapter-contract-messaging-adapter1). Every
+reference it prints is opaque to the tool, so a provider's own fields stay in the adapter. An adapter whose `describe`
+says it cannot fetch is outbound-only: the loop posts and never hears a reply, and the roster may be empty. `tokenEnv`
+is optional for such a command.
+
 ## 5. Run the setup check
 
 ```sh example repo

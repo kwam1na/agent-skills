@@ -1143,7 +1143,7 @@
         },
         {
           "path": "skills/run-delivery/adapters/messaging_discord.py",
-          "sha256": "0eda57072b59e32138f805bb61e4dbda587cc8172067206415d197ef8118b5a0"
+          "sha256": "0e8e3270a9b2b7936bb703e15a91200abc74905862a97d7a49c908f134b1f68d"
         },
         {
           "path": "skills/run-delivery/adapters/tracker_jira.py",
@@ -1163,7 +1163,7 @@
         },
         {
           "path": "skills/run-delivery/references/adopting.md",
-          "sha256": "a5dd7cf944a2b5107329535b688aeeca0a7caf8580bb6eda1bc88574e1fb21dc"
+          "sha256": "3103908a2504e29488dda2ab1012151305c3f8e00250b9a6116aaaf554d2f142"
         },
         {
           "path": "skills/run-delivery/references/config.md",

@@ -310,6 +310,11 @@ class DiscordFetchTests(DiscordFixture):
             code, answer = self.adapter("fetch", "--conversation", CHANNEL, "--roots", root)
         self.assertEqual((code, answer["httpStatus"]), (3, 502))
         self.assertIn("channel of its own", answer["error"])
+        # It points at the guide's section that says why the channel is the delivery's own, and that section is there.
+        self.assertIn("references/adopting.md, A messaging channel", answer["error"])
+        guide = (ROOT / "skills/run-delivery/references/adopting.md").read_text(encoding="utf-8")
+        self.assertIn("\n### A messaging channel (optional)\n", guide)
+        self.assertIn("it reads at most 5,000 messages", " ".join(guide.split()))
 
     def test_the_cursor_is_read_from_discords_clock(self) -> None:
         root = self.post("q")

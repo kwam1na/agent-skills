@@ -171,6 +171,14 @@ the repository's hosted publishing token and its tracker credentials, in the sam
 variables its configuration names. A machine that only holds lanes needs neither.
 Nothing secret travels in a seat's chain.
 
+A delivery with a messaging channel runs its loop on one machine only, the seat
+holding `delivery`. Its ledger, which holds the home post, what was posted and
+the read position, travels with a `delivery` handover, so the new holder posts
+nothing twice and records no reply twice. A machine that may hold `delivery`
+needs the channel's token variable too; any other seat runs no loop, and
+`doctor` only warns there when it is unset. See the adoption guide's
+[messaging channel section](../skills/run-delivery/references/adopting.md#a-messaging-channel-optional).
+
 ## Holds and splits
 
 - **Generation held.** Every seat of a shared record writes with one release's
