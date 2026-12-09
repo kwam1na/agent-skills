@@ -17816,8 +17816,11 @@ def lead_ask(args) -> None:
 
 
 def lead_answer(args) -> None:
-    """Record the operator's answer to a question, given in the lead's session, as question.answered. Refused, with
-    nothing journalled, for an entry that is no question, a question already answered, and a choice it didn't offer."""
+    """Record the operator's answer to a question as question.answered: given in the lead's session (--session), or
+    by a roster message the messaging loop journalled replying to that question (--message), whose text, sender and
+    choice stand where --text, --by and --choice don't. Refused, with nothing journalled, for an entry that is no
+    question, a question already answered, a choice it didn't offer, a message that replies to another question or to
+    none, and a message answering a question whose reason the configuration's messaging.sessionOnly lists."""
     doc = load_state()
     question = journal_entry(doc, args.id, "lead-answer")
     if question["kind"] != QUESTION_KIND:
@@ -17826,8 +17829,30 @@ def lead_answer(args) -> None:
                      and e["data"]["question"] == question["id"]), None)
     if answered is not None:
         raise Stop(f"question {question['id']} is already answered, by entry {answered['id']}")
-    text, by = worded(args.text, "--text"), worded(args.by, "--by")
+    message = None
+    if getattr(args, "message", None) is not None:
+        message = journal_entry(doc, args.message, "--message")
+        if message["kind"] != MESSAGE_KIND:
+            raise Stop(f"journal entry {message['id']} isn't a {MESSAGE_KIND} ({message['kind']})")
+        replies_to = message["data"].get("question")
+        if replies_to != question["id"]:
+            raise Stop(f"message {message['id']} replies to "
+                       + (f"question {replies_to}" if replies_to is not None else "no question")
+                       + f", not question {question['id']}")
+        only = (messaging_conf(cfg())["conf"] or {}).get("sessionOnly") or []
+        if question["data"]["reason"] in only:
+            raise Stop(f"question {question['id']}'s reason, {question['data']['reason']}, is answered in the lead's "
+                       "session (messaging.sessionOnly): record the operator's answer there with --session")
+    given = message["data"] if message is not None else {}
+    if message is not None and args.text is None and "text" not in given:
+        raise Stop(f"--text is required: message {message['id']}'s text is withheld")
+    text = worded(args.text if args.text is not None or message is None else given.get("text"), "--text")
+    by = worded(args.by if args.by is not None or message is None else given["sender"], "--by")
     data = {"question": question["id"], "answer": text, "by": by.strip(), "via": "session"}
+    if message is not None:
+        data.update(via="message", message=message["id"])
+        if args.choice is None and given.get("choice"):
+            data["choice"] = given["choice"]
     if args.choice is not None:
         offered = [option["id"] for option in question["data"].get("options", [])]
         choice = next((option for option in offered if option.casefold() == args.choice.strip().casefold()), None)
@@ -20474,10 +20499,13 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(fn=lead_ask)
     p = command(sub, "lead-answer", help="record the operator's answer to a question")
     p.add_argument("id", help="the question's journal id")
-    p.add_argument("--text", required=True, help="the answer, in the operator's words")
-    p.add_argument("--choice", help="the option the operator chose, by its id")
-    p.add_argument("--by", required=True, help="who answered, by a label")
-    p.add_argument("--session", action="store_true", required=True, help="the answer was given in the lead's session")
+    p.add_argument("--text", help="the answer, in the operator's words; required with --session, and by default a "
+                   "message's own text with --message")
+    p.add_argument("--choice", help="the option the operator chose, by its id; by default a message's own choice")
+    p.add_argument("--by", help="who answered, by a label; required with --session, and by default a message's sender")
+    given = p.add_mutually_exclusive_group(required=True)
+    given.add_argument("--session", action="store_true", help="the answer was given in the lead's session")
+    given.add_argument("--message", type=int, help="the answer was the roster message.received with this journal id")
     p.set_defaults(fn=lead_answer)
     p = command(sub, "lead-reply", help="record a reply to a recorded message or question")
     p.add_argument("--to", required=True, help="the message.received or question.asked it replies to, by journal id")
