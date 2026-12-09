@@ -2974,6 +2974,205 @@
       },
       "head": "main settled",
       "line": "Quiet for 10m after APP-30 and APP-31 merged APP-32 and APP-33"
+    },
+    {
+      "kind": "question.asked",
+      "lane": null,
+      "subject": "APP-12",
+      "data": {
+        "text": "Ship the candidate today?",
+        "recommendation": "Ship it.",
+        "reason": "release-approval",
+        "options": [
+          {
+            "id": "ship",
+            "label": "Ship it"
+          },
+          {
+            "id": "hold",
+            "label": "Hold it"
+          }
+        ],
+        "holding": true
+      },
+      "head": "A question for the operator holds the close on APP-12",
+      "line": "Ship the candidate today? The lead recommends: Ship it."
+    },
+    {
+      "kind": "question.asked",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "text": "Ship the candidate today?",
+        "recommendation": "Ship it.",
+        "reason": "release-approval",
+        "holding": true
+      },
+      "head": "A question for the operator holds the close",
+      "line": "Ship the candidate today? The lead recommends: Ship it."
+    },
+    {
+      "kind": "question.asked",
+      "lane": null,
+      "subject": "APP-12",
+      "data": {
+        "text": "Which scope stands?",
+        "recommendation": "The smaller one.",
+        "reason": "scope-change",
+        "holding": false
+      },
+      "head": "A question for the operator on APP-12",
+      "line": "Which scope stands? The lead recommends: The smaller one."
+    },
+    {
+      "kind": "question.asked",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "text": "Which scope stands?",
+        "recommendation": "The smaller one.",
+        "reason": "scope-change",
+        "holding": false
+      },
+      "head": "A question for the operator",
+      "line": "Which scope stands? The lead recommends: The smaller one."
+    },
+    {
+      "kind": "question.answered",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "question": 4,
+        "answer": "Ship it today.",
+        "choice": "ship",
+        "by": "ama",
+        "via": "message",
+        "message": 6
+      },
+      "head": "ama answered question 4 in the channel",
+      "line": "ship: Ship it today."
+    },
+    {
+      "kind": "question.answered",
+      "lane": null,
+      "subject": "APP-12",
+      "data": {
+        "question": 4,
+        "answer": "Keep the smaller scope.",
+        "by": "the operator",
+        "via": "session"
+      },
+      "head": "the operator answered question 4 in the lead's session",
+      "line": "Keep the smaller scope."
+    },
+    {
+      "kind": "message.received",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "sender": "ama",
+        "senderRef": "u-100",
+        "messageRef": "m-200",
+        "replyTo": "p-300",
+        "text": "ship",
+        "truncated": false,
+        "question": 4,
+        "choice": "ship"
+      },
+      "head": "ama wrote in reply to question 4, choosing ship",
+      "line": "ship"
+    },
+    {
+      "kind": "message.received",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "sender": "ama",
+        "senderRef": "u-100",
+        "messageRef": "m-201",
+        "replyTo": "p-1",
+        "text": "How far along is it?",
+        "truncated": true
+      },
+      "head": "ama wrote",
+      "line": "How far along is it?"
+    },
+    {
+      "kind": "message.received",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "sender": "ama",
+        "senderRef": "u-100",
+        "messageRef": "m-202",
+        "replyTo": "p-300",
+        "withheld": "secret",
+        "truncated": false,
+        "question": 4
+      },
+      "head": "ama wrote in reply to question 4",
+      "line": "Its text is withheld: it held a secret, and the sender is asked to revoke it"
+    },
+    {
+      "kind": "message.received",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "sender": "ama",
+        "senderRef": "u-100",
+        "messageRef": "m-203",
+        "replyTo": "p-1",
+        "truncated": false
+      },
+      "head": "ama wrote",
+      "line": ""
+    },
+    {
+      "kind": "message.sent",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "text": "Noted: it ships today.",
+        "inReplyTo": 7
+      },
+      "head": "The lead replied to entry 7",
+      "line": "Noted: it ships today."
+    },
+    {
+      "kind": "message.sent",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "text": "That message held a secret: revoke it.",
+        "inReplyTo": 9,
+        "auto": "secret"
+      },
+      "head": "The channel asked for a secret's revocation, replying to entry 9",
+      "line": "That message held a secret: revoke it."
+    },
+    {
+      "kind": "message.sent",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "text": "Answer this one in the lead's session.",
+        "inReplyTo": 7,
+        "auto": "session-only"
+      },
+      "head": "The channel pointed entry 7 to the lead's session",
+      "line": "Answer this one in the lead's session."
+    },
+    {
+      "kind": "message.sent",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "text": "The lead isn't listening; it reads this when it runs lead-wait again.",
+        "inReplyTo": 8,
+        "auto": "not-listening"
+      },
+      "head": "The channel said the lead isn't listening, replying to entry 8",
+      "line": "The lead isn't listening; it reads this when it runs lead-wait again."
     }
   ]
 }

@@ -550,19 +550,19 @@
       "outputs": [
         {
           "path": "skills/orchestrate-work/SKILL.md",
-          "sha256": "cbd95ca9a1dfab8f711d03fec21cf73394e120042b75315abf740cf16dcf3fa6"
+          "sha256": "aa463af17c6423f5a4bb85aab1ec194c4390354fd718dcfa04803c85a0be632e"
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "sha256": "b0b5f1297e170786cf1b9cea601ea9d5071dceb4cafe06414954ff63c4312095"
+          "sha256": "8c927b552a79b1d17a56a0fef4dbc964bea45e13111d04ffa0464c569e580778"
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "363540af5fa6238e9865ebb9743299870814688756d6611c12d0d0f98e415e57"
+          "sha256": "19ce9bef1f2226606f73bcd2029ba0221d063c552b684214f884c3839081ab9c"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
-          "sha256": "be2cbc5841ad4a0f3de0333e7a85fb6be823dbe45c69a8dadaf0fab2cecee3b1"
+          "sha256": "fad292a23b3e52caaa629b82aa257c740e899818dc49e3699bd1a482990c0c2d"
         },
         {
           "path": "skills/orchestrate-work/references/story.schema.json",
@@ -570,15 +570,15 @@
         },
         {
           "path": "skills/orchestrate-work/references/wait-words.json",
-          "sha256": "c3f5bd39a56e76763442735acf92a9d1250a0d4a473222c18311a3403bbaccb9"
+          "sha256": "3b4f5f041aa3fce8f7ef7dc2aa74793ed47cc1a9a4877ff9f30dba0d607148ce"
         },
         {
           "path": "skills/orchestrate-work/scripts/collab.py",
-          "sha256": "b3de36f78869f1267b772f585ccb915c16c741d63e964f0a42c25244c1c41dc5"
+          "sha256": "00859fbc6621bfa88f1d15e980c3abdbc2797e66f4bb1c1af0b1f006efaadba7"
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "7eaaff742e01d8a787d0d7d256fec1d5a1617637839813010ca4ffeb7a9d7356"
+          "sha256": "b1716e18f389b3907a304e2e87d06caad104803227883bbba4b4f92b14f8c777"
         },
         {
           "path": "skills/orchestrate-work/scripts/journal_words.py",
@@ -1131,7 +1131,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "77ccf65bae5b072f7bd6f3d0276b73a782079bb1b9b32dbf2a7b1200f35a3c86"
+          "sha256": "2fe7f1b2b640294633075147abc74bf111d63fa550e2f35b8cf7351b00cb63e5"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1183,7 +1183,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "b234320df91a36e11faf6ced5f8eadf38af37e51a3701b3083f4fc0339a0a5b6"
+          "sha256": "e626ec627615694f69a45cdc65e887731d2268d931ba16d53c08d6c553ba0297"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

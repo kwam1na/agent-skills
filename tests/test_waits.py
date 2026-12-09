@@ -683,6 +683,10 @@ class NeedsYouRowTests(unittest.TestCase):
             "seatSplit": ({}, {}, "This checkout's seat split"),
             "seatRequest": ({"peer": "Cy"}, {}, "Cy asks to join"),
             "scopeRequest": ({"peer": "Ben", "scope": "queue", "reason": "Tonight."}, {}, "Ben asks for queue"),
+            "question": ({"entry": 7, "detail": "Ship it?", "recommendation": "Ship."}, {"subject": "APP-1"},
+                         "Question 7 for the operator on APP-1"),
+            "unansweredMessage": ({"entry": 8, "sender": "ama", "question": 7, "detail": "Go."}, {},
+                                  "A message from ama about question 7"),
         }
         self.assertEqual(set(given), kinds)
         items = [{"holding": False, "source": "s", "text": "t", "clears": "c", "kind": kind, "who": "lead", "fields": fields, **facts}
@@ -828,7 +832,8 @@ class SeatStampTests(unittest.TestCase):
             "flapping": "seat:<writer>", "listener": "seat:<writer>", "laneUnreadable": "seat:<writer>",
             "blocker": "lane:<lane>|seat:<origin.seat>",
             "peerHeld": "seat:<writer>", "generationDiffers": "seat:<writer>", "seatSplit": "seat:<writer>",
-            "seatRequest": "delivery", "scopeRequest": "<scope>"})
+            "seatRequest": "delivery", "scopeRequest": "<scope>",
+            "question": "delivery", "unansweredMessage": "delivery"})
 
     def test_every_kind_either_producer_gives_has_an_owner(self) -> None:
         source = (PRODUCT_ROOT / "skills/run-delivery/scripts/run_delivery.py").read_text(encoding="utf-8")

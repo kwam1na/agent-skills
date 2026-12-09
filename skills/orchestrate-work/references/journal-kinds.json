@@ -659,6 +659,75 @@
         "declined",
         "answered"
       ]
+    },
+    "entry": {
+      "description": "An earlier entry of this journal, by its id.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "ref": {
+      "description": "An opaque reference a messaging adapter gave, to a post, a reply or a sender; never read for its shape.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048
+    },
+    "questionReason": {
+      "description": "Why the lead asks the operator: one of the six cases Lead authority names.",
+      "enum": [
+        "release-approval",
+        "scope-change",
+        "irreversible-action",
+        "access-grant",
+        "no-lane-can-start",
+        "ambiguous-intent"
+      ]
+    },
+    "optionId": {
+      "description": "An option's id, as the operator replies with it: letters, digits, dots, dashes and underscores.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+      "maxLength": 64
+    },
+    "questionOptions": {
+      "description": "The answers a question offers, 2 to 6, each an id and a label; no two ids are equal compared without case.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "label"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/optionId"
+          },
+          "label": {
+            "$ref": "#/$defs/statement"
+          }
+        }
+      }
+    },
+    "answerVia": {
+      "description": "Where an answer was given: in the lead's session, or by a recorded message.",
+      "enum": [
+        "session",
+        "message"
+      ]
+    },
+    "withheld": {
+      "description": "Why a message's text is not kept: it held a configured secret.",
+      "enum": [
+        "secret"
+      ]
+    },
+    "autoReply": {
+      "description": "A reply the messaging loop wrote itself, by why: a secret to revoke, an answer only the lead's session takes, or a lead not listening.",
+      "enum": [
+        "secret",
+        "session-only",
+        "not-listening"
+      ]
     }
   },
   "kinds": {
@@ -685,7 +754,8 @@
         "posts": "epic",
         "heading": "Delivery started"
       },
-      "instruction": "On the epic: the delivery started, naming its base and the head it started from."
+      "instruction": "On the epic: the delivery started, naming its base and the head it started from.",
+      "messaging": null
     },
     "story.added": {
       "altitude": "headline",
@@ -713,7 +783,8 @@
         "posts": "epic",
         "heading": "Story added"
       },
-      "instruction": "On the epic: the piece the lead added to the plan, its title, and why."
+      "instruction": "On the epic: the piece the lead added to the plan, its title, and why.",
+      "messaging": null
     },
     "story.approved": {
       "altitude": "story",
@@ -745,7 +816,8 @@
         "posts": "ticket",
         "heading": "Plan approved"
       },
-      "instruction": "On the ticket: the plan this story is in was approved for delivery, naming the plan and its review record; the refine moves are made with it."
+      "instruction": "On the ticket: the plan this story is in was approved for delivery, naming the plan and its review record; the refine moves are made with it.",
+      "messaging": null
     },
     "lane.assigned": {
       "altitude": "story",
@@ -774,7 +846,8 @@
         "posts": "ticket",
         "heading": "Started"
       },
-      "instruction": "On the ticket: it moves to started, naming the lane and what it delivers."
+      "instruction": "On the ticket: it moves to started, naming the lane and what it delivers.",
+      "messaging": null
     },
     "review.round": {
       "altitude": "story",
@@ -822,7 +895,8 @@
       },
       "explain": "The reviewers read the piece once and each gave a verdict. A piece goes on only when every reviewer approves.",
       "tracker": null,
-      "instruction": "None: a lane posts each round on its own ticket, as its brief says, and the lead posts the integration review's rounds on the epic."
+      "instruction": "None: a lane posts each round on its own ticket, as its brief says, and the lead posts the integration review's rounds on the epic.",
+      "messaging": null
     },
     "review.started": {
       "altitude": "story",
@@ -867,7 +941,8 @@
       },
       "explain": "A review round began: the reviewers are reading the piece at one commit.",
       "tracker": null,
-      "instruction": "None: a lane posts each round on its own ticket once it is reduced, and the round in flight shows in the record and the views."
+      "instruction": "None: a lane posts each round on its own ticket once it is reduced, and the round in flight shows in the record and the views.",
+      "messaging": null
     },
     "review.lens.returned": {
       "altitude": "bookkeeping",
@@ -904,7 +979,8 @@
       },
       "explain": "One reviewer finished reading the round and gave its verdict.",
       "tracker": null,
-      "instruction": "None: the verdict posts with the round's own update, and the reviewer's return shows in the record and the views."
+      "instruction": "None: the verdict posts with the round's own update, and the reviewer's return shows in the record and the views.",
+      "messaging": null
     },
     "review.recorded": {
       "altitude": "bookkeeping",
@@ -929,7 +1005,8 @@
       },
       "explain": "The tool kept the review's own record, so the views can show it later.",
       "tracker": null,
-      "instruction": "None: the lane already posted each captured round on its own ticket; the evidence shows in the record and the views."
+      "instruction": "None: the lane already posted each captured round on its own ticket; the evidence shows in the record and the views.",
+      "messaging": null
     },
     "review.carried": {
       "altitude": "story",
@@ -967,7 +1044,8 @@
         "posts": "ticket",
         "heading": "Review carried"
       },
-      "instruction": "On the ticket: the lead carried the review from the head it covered to the queued head, and why it still covers the piece."
+      "instruction": "On the ticket: the lead carried the review from the head it covered to the queued head, and why it still covers the piece.",
+      "messaging": null
     },
     "candidate.handed": {
       "altitude": "story",
@@ -1023,7 +1101,8 @@
         "posts": "ticket",
         "heading": "Handed off and queued"
       },
-      "instruction": "On the ticket: the hand-off checked as a claim and queued, with its change request, reviewed head and review rounds."
+      "instruction": "On the ticket: the hand-off checked as a claim and queued, with its change request, reviewed head and review rounds.",
+      "messaging": null
     },
     "handoff.checked": {
       "altitude": "story",
@@ -1063,7 +1142,8 @@
       },
       "explain": "The lead read the lane's claim against the record before accepting it.",
       "tracker": null,
-      "instruction": "None: the acceptance posts with `handoff.accepted`, and the lead's notes show in the record and the views."
+      "instruction": "None: the acceptance posts with `handoff.accepted`, and the lead's notes show in the record and the views.",
+      "messaging": null
     },
     "handoff.accepted": {
       "altitude": "story",
@@ -1094,7 +1174,8 @@
         "posts": "ticket",
         "heading": "Accepted"
       },
-      "instruction": "On the ticket: the lead accepted the hand-off, and the queue takes the piece, or it settled with no change."
+      "instruction": "On the ticket: the lead accepted the hand-off, and the queue takes the piece, or it settled with no change.",
+      "messaging": null
     },
     "handoff.rejected": {
       "altitude": "headline",
@@ -1119,7 +1200,8 @@
         "posts": "ticket",
         "heading": "Hand-off rejected"
       },
-      "instruction": "On the ticket: the lead sent the hand-off back to its lane, and why."
+      "instruction": "On the ticket: the lead sent the hand-off back to its lane, and why.",
+      "messaging": null
     },
     "handoff.requeued": {
       "altitude": "story",
@@ -1146,7 +1228,8 @@
         "posts": "ticket",
         "heading": "Back in the queue"
       },
-      "instruction": "On the ticket: the lead put the stopped piece back in the queue, at its head."
+      "instruction": "On the ticket: the lead put the stopped piece back in the queue, at its head.",
+      "messaging": null
     },
     "check.selected": {
       "altitude": "story",
@@ -1177,7 +1260,8 @@
       },
       "explain": "The lead chose which checks a piece runs, from what it changes.",
       "tracker": null,
-      "instruction": "None: the lead's selection and its reason show in the record and the views, and the checks it ran post with `candidate.merged` or `candidate.stopped`."
+      "instruction": "None: the lead's selection and its reason show in the record and the views, and the checks it ran post with `candidate.merged` or `candidate.stopped`.",
+      "messaging": null
     },
     "check.selection.cleared": {
       "altitude": "story",
@@ -1195,7 +1279,8 @@
       },
       "explain": "The lead stopped choosing a piece's checks, so the usual ones run.",
       "tracker": null,
-      "instruction": "None: the provider selects the candidate's checks again, and the checks it ran post with `candidate.merged` or `candidate.stopped`."
+      "instruction": "None: the provider selects the candidate's checks again, and the checks it ran post with `candidate.merged` or `candidate.stopped`.",
+      "messaging": null
     },
     "selection.refused": {
       "altitude": "headline",
@@ -1217,7 +1302,8 @@
       },
       "explain": "The tool that picks a piece's checks refused, so the piece waits for the lead.",
       "tracker": null,
-      "instruction": "None: the stop posts with `candidate.stopped`, and the provider's words show in the record and the views."
+      "instruction": "None: the stop posts with `candidate.stopped`, and the provider's words show in the record and the views.",
+      "messaging": null
     },
     "check.started": {
       "altitude": "story",
@@ -1240,7 +1326,8 @@
       },
       "explain": "The queue began running a piece's checks.",
       "tracker": null,
-      "instruction": "None: checking is transient, and its outcome posts with `candidate.merged` or `candidate.stopped`."
+      "instruction": "None: checking is transient, and its outcome posts with `candidate.merged` or `candidate.stopped`.",
+      "messaging": null
     },
     "check.finished": {
       "altitude": "story",
@@ -1263,7 +1350,8 @@
       },
       "explain": "The queue finished running a piece's checks.",
       "tracker": null,
-      "instruction": "None: its outcome posts with `candidate.merged` or `candidate.stopped`."
+      "instruction": "None: its outcome posts with `candidate.merged` or `candidate.stopped`.",
+      "messaging": null
     },
     "check.failed": {
       "altitude": "story",
@@ -1303,7 +1391,8 @@
       },
       "explain": "A check failed on a piece. What happens next depends on whether the main line fails it too.",
       "tracker": null,
-      "instruction": "None: its outcome posts with `candidate.stopped` once the failure is classified."
+      "instruction": "None: its outcome posts with `candidate.stopped` once the failure is classified.",
+      "messaging": null
     },
     "check.superseded": {
       "altitude": "story",
@@ -1340,7 +1429,8 @@
       },
       "explain": "A check had already failed, so the piece wasn't going to merge; a new hand-off or a broken main line ended the rest of its run.",
       "tracker": null,
-      "instruction": "None: the acceptance or the broken main line that ended the run posts on its own."
+      "instruction": "None: the acceptance or the broken main line that ended the run posts on its own.",
+      "messaging": null
     },
     "check.retried": {
       "altitude": "story",
@@ -1380,7 +1470,8 @@
         "posts": "ticket-or-epic",
         "heading": "Check retried"
       },
-      "instruction": "On the flake's tracking reference: one more retry, naming the candidate and the failing tests, as evidence for fixing the flake."
+      "instruction": "On the flake's tracking reference: one more retry, naming the candidate and the failing tests, as evidence for fixing the flake.",
+      "messaging": null
     },
     "check.reused": {
       "altitude": "story",
@@ -1408,7 +1499,8 @@
       },
       "explain": "A check's earlier run on the same code was used instead of running it again.",
       "tracker": null,
-      "instruction": "None: the candidate's work item already says it was handed off and is being checked; the reused check shows in the record and the views."
+      "instruction": "None: the candidate's work item already says it was handed off and is being checked; the reused check shows in the record and the views.",
+      "messaging": null
     },
     "check.carried": {
       "altitude": "story",
@@ -1439,7 +1531,8 @@
       },
       "explain": "The main line moved in ways a check never reads, so its run carried over instead of running again.",
       "tracker": null,
-      "instruction": "None: the candidate's work item already says it was handed off and is being checked; the carried checks and the base commits they were not run on show in the record and the views."
+      "instruction": "None: the candidate's work item already says it was handed off and is being checked; the carried checks and the base commits they were not run on show in the record and the views.",
+      "messaging": null
     },
     "candidate.merged": {
       "altitude": "headline",
@@ -1478,7 +1571,8 @@
         "posts": "ticket",
         "heading": "Merged"
       },
-      "instruction": "On the ticket: the merge commit, the checks run, and any check reported but not awaited; the ticket moves to its review or completed state."
+      "instruction": "On the ticket: the merge commit, the checks run, and any check reported but not awaited; the ticket moves to its review or completed state.",
+      "messaging": null
     },
     "candidate.stopped": {
       "altitude": "headline",
@@ -1526,7 +1620,8 @@
         "posts": "ticket",
         "heading": "Stopped"
       },
-      "instruction": "On the ticket: the stop code and what happens next, whether returned to the lane, re-queued or pending a decision."
+      "instruction": "On the ticket: the stop code and what happens next, whether returned to the lane, re-queued or pending a decision.",
+      "messaging": null
     },
     "base.rerun.started": {
       "altitude": "story",
@@ -1551,7 +1646,8 @@
       },
       "explain": "A check failed on a piece, so it runs on the main line too, to see whose failure it is.",
       "tracker": null,
-      "instruction": "None: the candidate's failure already reached the lead as `check.failed`, and the record and the views show the re-run in progress."
+      "instruction": "None: the candidate's failure already reached the lead as `check.failed`, and the record and the views show the re-run in progress.",
+      "messaging": null
     },
     "base.rerun.finished": {
       "altitude": "story",
@@ -1589,7 +1685,8 @@
       },
       "explain": "The run on the main line ended, and said whether the failure was the piece's or the main line's.",
       "tracker": null,
-      "instruction": "None: its verdict posts with `candidate.stopped`, or with `base.broken` when the base fails the check too."
+      "instruction": "None: its verdict posts with `candidate.stopped`, or with `base.broken` when the base fails the check too.",
+      "messaging": null
     },
     "base.rerun.stopped": {
       "altitude": "story",
@@ -1620,7 +1717,8 @@
       },
       "explain": "The run on the main line ended without a verdict, so the piece is checked once more.",
       "tracker": null,
-      "instruction": "None: a stopped re-run has no verdict, the candidate is queued again and checked once more, and a second stop at the same heads posts with `candidate.stopped`."
+      "instruction": "None: a stopped re-run has no verdict, the candidate is queued again and checked once more, and a second stop at the same heads posts with `candidate.stopped`.",
+      "messaging": null
     },
     "base.broken": {
       "altitude": "headline",
@@ -1680,7 +1778,8 @@
         "posts": "epic",
         "heading": "The delivery base is broken; the queue is stopped"
       },
-      "instruction": "On the epic: the stop code and its detail (the failing check, an unverified merge, a base that moved under a batch, or a batch that landed in part), and that the queue is stopped; `base.repaired` reopens it."
+      "instruction": "On the epic: the stop code and its detail (the failing check, an unverified merge, a base that moved under a batch, or a batch that landed in part), and that the queue is stopped; `base.repaired` reopens it.",
+      "messaging": null
     },
     "base.repaired": {
       "altitude": "headline",
@@ -1718,7 +1817,8 @@
         "posts": "epic",
         "heading": "The delivery base is repaired"
       },
-      "instruction": "On the epic: the fix that landed and the gap it closed."
+      "instruction": "On the epic: the fix that landed and the gap it closed.",
+      "messaging": null
     },
     "base.verified": {
       "altitude": "story",
@@ -1747,7 +1847,8 @@
       },
       "explain": "The full run on the main line passed after a piece landed.",
       "tracker": null,
-      "instruction": "None: the post-merge `fullHealth` passed at the base head the named merge reached, and the result shows in the record and the views."
+      "instruction": "None: the post-merge `fullHealth` passed at the base head the named merge reached, and the result shows in the record and the views.",
+      "messaging": null
     },
     "base.flaky": {
       "altitude": "story",
@@ -1779,7 +1880,8 @@
       },
       "explain": "The full run failed, but its failures passed when run alone, so the main line is not broken.",
       "tracker": null,
-      "instruction": "None: the post-merge `fullHealth` failed and its failing tests passed when re-run alone, so the base isn't broken; the flaky tests show in the record, the views and \"Needs you\"."
+      "instruction": "None: the post-merge `fullHealth` failed and its failing tests passed when re-run alone, so the base isn't broken; the flaky tests show in the record, the views and \"Needs you\".",
+      "messaging": null
     },
     "base.moved": {
       "altitude": "story",
@@ -1813,7 +1915,8 @@
         "posts": "epic",
         "heading": "Delivery base updated"
       },
-      "instruction": "On the epic, record the previous and published base heads and the default branch commit."
+      "instruction": "On the epic, record the previous and published base heads and the default branch commit.",
+      "messaging": null
     },
     "integration.merged": {
       "altitude": "story",
@@ -1844,7 +1947,8 @@
       },
       "explain": "The lead brought the target's newer work into the integration, so it rejoins the target from its current head.",
       "tracker": null,
-      "instruction": "None: the integration step shows in the record and the live view."
+      "instruction": "None: the integration step shows in the record and the live view.",
+      "messaging": null
     },
     "integration.suite": {
       "altitude": "story",
@@ -1888,7 +1992,8 @@
       },
       "explain": "The lead ran the full suite on the integration at one head.",
       "tracker": null,
-      "instruction": "None: the integration step shows in the record and the live view."
+      "instruction": "None: the integration step shows in the record and the live view.",
+      "messaging": null
     },
     "integration.suite.started": {
       "altitude": "story",
@@ -1921,7 +2026,8 @@
       },
       "explain": "The lead began the full suite on the integration at one head; its finish, or a later start, supersedes it.",
       "tracker": null,
-      "instruction": "None: the integration step shows in the record and the live view."
+      "instruction": "None: the integration step shows in the record and the live view.",
+      "messaging": null
     },
     "integration.requested": {
       "altitude": "story",
@@ -1946,7 +2052,8 @@
       },
       "explain": "The lead opened the change request that takes the integration into its target, at one head.",
       "tracker": null,
-      "instruction": "None: the integration step shows in the record and the live view."
+      "instruction": "None: the integration step shows in the record and the live view.",
+      "messaging": null
     },
     "integration.landed": {
       "altitude": "story",
@@ -1971,7 +2078,8 @@
       },
       "explain": "The change request into the target merged, so the delivery's work is on the target.",
       "tracker": null,
-      "instruction": "None: the integration step shows in the record and the live view."
+      "instruction": "None: the integration step shows in the record and the live view.",
+      "messaging": null
     },
     "base.published": {
       "altitude": "bookkeeping",
@@ -1996,7 +2104,8 @@
       },
       "explain": "The lead pushed the main line to the shared remote.",
       "tracker": null,
-      "instruction": "None: the push shows in the record and the views; a base move posts with `base.moved`."
+      "instruction": "None: the push shows in the record and the views; a base move posts with `base.moved`.",
+      "messaging": null
     },
     "base.merge.authorized": {
       "altitude": "story",
@@ -2034,7 +2143,8 @@
       },
       "explain": "Exact commits from the main line were allowed into a piece: by the lead, or by its lane before it handed the piece off.",
       "tracker": null,
-      "instruction": "None: the lane runs the merge the lead authorized, and its hand-off posts with `candidate.handed`."
+      "instruction": "None: the lane runs the merge the lead authorized, and its hand-off posts with `candidate.handed`.",
+      "messaging": null
     },
     "ownership.granted": {
       "altitude": "bookkeeping",
@@ -2068,7 +2178,8 @@
       },
       "explain": "The lead changed which lane may edit a file.",
       "tracker": null,
-      "instruction": "None: which lane may edit a file shows in the record and the views."
+      "instruction": "None: which lane may edit a file shows in the record and the views.",
+      "messaging": null
     },
     "ownership.revoked": {
       "altitude": "bookkeeping",
@@ -2102,7 +2213,8 @@
       },
       "explain": "The lead changed which lane may edit a file.",
       "tracker": null,
-      "instruction": "None: which lane may edit a file shows in the record and the views."
+      "instruction": "None: which lane may edit a file shows in the record and the views.",
+      "messaging": null
     },
     "ownership.released": {
       "altitude": "bookkeeping",
@@ -2133,7 +2245,8 @@
       },
       "explain": "A story landed, so the lines claimed for it went back to no lane.",
       "tracker": null,
-      "instruction": "None: which lane may edit which lines shows in the record and the views."
+      "instruction": "None: which lane may edit which lines shows in the record and the views.",
+      "messaging": null
     },
     "ownership.carried": {
       "altitude": "bookkeeping",
@@ -2179,7 +2292,8 @@
       },
       "explain": "A story of the lane landed inside a claim of the lane, so the claim moved to the merge with those lines in it; or the lead moved a claim the base had shifted.",
       "tracker": null,
-      "instruction": "None: which lane may edit which lines shows in the record and the views."
+      "instruction": "None: which lane may edit which lines shows in the record and the views.",
+      "messaging": null
     },
     "ownership.carved": {
       "altitude": "bookkeeping",
@@ -2210,7 +2324,8 @@
       },
       "explain": "The lead split a file's lines between lanes in one step.",
       "tracker": null,
-      "instruction": "None: which lane may edit which lines shows in the record and the views."
+      "instruction": "None: which lane may edit which lines shows in the record and the views.",
+      "messaging": null
     },
     "ownership.claimed": {
       "altitude": "bookkeeping",
@@ -2235,7 +2350,8 @@
       },
       "explain": "A delivery claimed a path on a shared base, so a peer delivery's lead is warned before changing it.",
       "tracker": null,
-      "instruction": "None: the delivery's claim on a path of the shared base shows in the record and the views, and a peer delivery's lead is warned of it."
+      "instruction": "None: the delivery's claim on a path of the shared base shows in the record and the views, and a peer delivery's lead is warned of it.",
+      "messaging": null
     },
     "plan.updated": {
       "altitude": "bookkeeping",
@@ -2260,7 +2376,8 @@
       },
       "explain": "The plan's page was rebuilt from the plan file.",
       "tracker": null,
-      "instruction": "None: the plan chapter shows the rebuilt plan."
+      "instruction": "None: the plan chapter shows the rebuilt plan.",
+      "messaging": null
     },
     "cleanup.done": {
       "altitude": "bookkeeping",
@@ -2290,7 +2407,8 @@
       },
       "explain": "The lead removed a landed piece's branch and checkout.",
       "tracker": null,
-      "instruction": "None: a landed piece's branch and checkout are gone, and its merge already posted with `candidate.merged`."
+      "instruction": "None: a landed piece's branch and checkout are gone, and its merge already posted with `candidate.merged`.",
+      "messaging": null
     },
     "followup.filed": {
       "altitude": "bookkeeping",
@@ -2318,7 +2436,8 @@
       },
       "explain": "A note left open by a review became its own ticket.",
       "tracker": null,
-      "instruction": "None: the follow-up is its own ticket, and the decision that deferred its note posted with `decision.recorded`."
+      "instruction": "None: the follow-up is its own ticket, and the decision that deferred its note posted with `decision.recorded`.",
+      "messaging": null
     },
     "work.cleared": {
       "altitude": "bookkeeping",
@@ -2343,7 +2462,8 @@
       },
       "explain": "The tracker sweep removed work it had added itself, because that work belongs to another delivery.",
       "tracker": null,
-      "instruction": "None: the work belongs to another delivery, and its ticket is that delivery's to update."
+      "instruction": "None: the work belongs to another delivery, and its ticket is that delivery's to update.",
+      "messaging": null
     },
     "snapshot.stale": {
       "altitude": "bookkeeping",
@@ -2373,7 +2493,8 @@
       },
       "explain": "The tracker or forge could not be read again, so the last reading stands.",
       "tracker": null,
-      "instruction": "None: the last snapshot stands, and the views say how old it is."
+      "instruction": "None: the last snapshot stands, and the views say how old it is.",
+      "messaging": null
     },
     "snapshot.retaken": {
       "altitude": "bookkeeping",
@@ -2397,7 +2518,8 @@
       },
       "explain": "The tracker or forge was read again after a gap.",
       "tracker": null,
-      "instruction": "None: the views read the fresh snapshot."
+      "instruction": "None: the views read the fresh snapshot.",
+      "messaging": null
     },
     "sibling.added": {
       "altitude": "bookkeeping",
@@ -2422,7 +2544,8 @@
       },
       "explain": "The lead named another repository's delivery of the same epic, by its hosted link.",
       "tracker": null,
-      "instruction": "None: the views show the sibling's stories once it is read."
+      "instruction": "None: the views show the sibling's stories once it is read.",
+      "messaging": null
     },
     "sibling.removed": {
       "altitude": "bookkeeping",
@@ -2444,7 +2567,8 @@
       },
       "explain": "The lead stopped reading another repository's delivery.",
       "tracker": null,
-      "instruction": "None: the views stop showing the sibling."
+      "instruction": "None: the views stop showing the sibling.",
+      "messaging": null
     },
     "sibling.mismatched": {
       "altitude": "bookkeeping",
@@ -2470,7 +2594,8 @@
       },
       "explain": "A sibling's published snapshot names another tracker parent, so its stories are not part of this epic.",
       "tracker": null,
-      "instruction": "None: the lead removes the sibling or fixes its link."
+      "instruction": "None: the lead removes the sibling or fixes its link.",
+      "messaging": null
     },
     "sibling.landed": {
       "altitude": "story",
@@ -2498,7 +2623,8 @@
       },
       "explain": "A fresh read of a sibling delivery first showed one of its stories landed. The time is when it was seen, not when it merged.",
       "tracker": null,
-      "instruction": "None: the views draw the sibling's story as landed."
+      "instruction": "None: the views draw the sibling's story as landed.",
+      "messaging": null
     },
     "evidence.published": {
       "altitude": "story",
@@ -2526,7 +2652,8 @@
         "posts": "epic",
         "heading": "Evidence published"
       },
-      "instruction": "On the epic: where the recordings of the work running are, and what each shows."
+      "instruction": "On the epic: where the recordings of the work running are, and what each shows.",
+      "messaging": null
     },
     "flake.declared": {
       "altitude": "story",
@@ -2557,7 +2684,8 @@
         "posts": "epic",
         "heading": "Flake declared"
       },
-      "instruction": "On the epic: the check declared flaky, its known failure, the reference that tracks it, and the base head it applies to."
+      "instruction": "On the epic: the check declared flaky, its known failure, the reference that tracks it, and the base head it applies to.",
+      "messaging": null
     },
     "fullhealth.skipped": {
       "altitude": "headline",
@@ -2591,7 +2719,8 @@
         "posts": "epic",
         "heading": "Full run skipped"
       },
-      "instruction": "On the epic: the full run was skipped at the base head, under the delivery's posture, and why."
+      "instruction": "On the epic: the full run was skipped at the base head, under the delivery's posture, and why.",
+      "messaging": null
     },
     "fullhealth.rerun": {
       "altitude": "story",
@@ -2620,7 +2749,8 @@
       },
       "explain": "The lead asked for the main line's full run once more.",
       "tracker": null,
-      "instruction": "None: the full run's verdict posts with `base.verified`, `base.flaky`, `base.broken` or `base.repaired`."
+      "instruction": "None: the full run's verdict posts with `base.verified`, `base.flaky`, `base.broken` or `base.repaired`.",
+      "messaging": null
     },
     "posture.changed": {
       "altitude": "headline",
@@ -2660,7 +2790,8 @@
         "posts": "epic",
         "heading": "Posture changed"
       },
-      "instruction": "On the epic: the posture it left and the one it took, what set it, and why."
+      "instruction": "On the epic: the posture it left and the one it took, what set it, and why.",
+      "messaging": null
     },
     "serving.held": {
       "altitude": "headline",
@@ -2685,7 +2816,8 @@
         "posts": "epic",
         "heading": "Serving is held"
       },
-      "instruction": "On the epic: the queue is held while its setup is fixed, and why."
+      "instruction": "On the epic: the queue is held while its setup is fixed, and why.",
+      "messaging": null
     },
     "deferral.breached": {
       "altitude": "headline",
@@ -2713,7 +2845,8 @@
         "posts": "ticket",
         "heading": "Deferred note still open"
       },
-      "instruction": "On the ticket: the deferred review note still open past its due point, with its follow-up."
+      "instruction": "On the ticket: the deferred review note still open past its due point, with its follow-up.",
+      "messaging": null
     },
     "blocker.recorded": {
       "altitude": "headline",
@@ -2738,7 +2871,8 @@
         "posts": "ticket-or-epic",
         "heading": "Blocked"
       },
-      "instruction": "On the blocked ticket, or the epic when every ticket is blocked: the blocker, and whose answer or work unblocks it."
+      "instruction": "On the blocked ticket, or the epic when every ticket is blocked: the blocker, and whose answer or work unblocks it.",
+      "messaging": null
     },
     "gap.noted": {
       "altitude": "story",
@@ -2789,7 +2923,8 @@
       },
       "explain": "Friction met while delivering, noted when it happened, for the close-out to route by where it lies.",
       "tracker": null,
-      "instruction": "None: a repo gap is filed as its own follow-up at close-out, and workflow and host gaps stay in the delivery's own reports."
+      "instruction": "None: a repo gap is filed as its own follow-up at close-out, and workflow and host gaps stay in the delivery's own reports.",
+      "messaging": null
     },
     "blocker.resolved": {
       "altitude": "headline",
@@ -2817,7 +2952,8 @@
         "posts": "ticket-or-epic",
         "heading": "Blocker resolved"
       },
-      "instruction": "On the blocked ticket, or the epic: what unblocked it, and why."
+      "instruction": "On the blocked ticket, or the epic: what unblocked it, and why.",
+      "messaging": null
     },
     "decision.recorded": {
       "altitude": "headline",
@@ -2845,7 +2981,8 @@
         "posts": "ticket-or-epic",
         "heading": "Decision"
       },
-      "instruction": "On the ticket the decision concerns, or the epic: what, why, and who decided, the operator or the lead. A deferred finding links its follow-up item."
+      "instruction": "On the ticket the decision concerns, or the epic: what, why, and who decided, the operator or the lead. A deferred finding links its follow-up item.",
+      "messaging": null
     },
     "lease.granted": {
       "altitude": "story",
@@ -2873,7 +3010,8 @@
         "posts": "ticket-or-epic",
         "heading": "Lease granted"
       },
-      "instruction": "On the ticket whose work needs the lease: the lease, its holder and when it will be released."
+      "instruction": "On the ticket whose work needs the lease: the lease, its holder and when it will be released.",
+      "messaging": null
     },
     "lease.released": {
       "altitude": "story",
@@ -2903,7 +3041,8 @@
         "posts": "ticket-or-epic",
         "heading": "Lease released"
       },
-      "instruction": "On the same ticket: the lease is released."
+      "instruction": "On the same ticket: the lease is released.",
+      "messaging": null
     },
     "story.held": {
       "altitude": "story",
@@ -2928,7 +3067,8 @@
         "posts": "ticket",
         "heading": "Waiting"
       },
-      "instruction": "On the ticket: the lead's reason, in the lead's words."
+      "instruction": "On the ticket: the lead's reason, in the lead's words.",
+      "messaging": null
     },
     "story.unheld": {
       "altitude": "story",
@@ -2951,7 +3091,8 @@
         "posts": "ticket",
         "heading": "Waiting"
       },
-      "instruction": "On the ticket: the lead has cleared its reason, and the story is free to go on."
+      "instruction": "On the ticket: the lead has cleared its reason, and the story is free to go on.",
+      "messaging": null
     },
     "release.started": {
       "altitude": "headline",
@@ -2973,7 +3114,8 @@
       },
       "explain": "The release of the delivered work began.",
       "tracker": null,
-      "instruction": "None: the release posts once it finishes."
+      "instruction": "None: the release posts once it finishes.",
+      "messaging": null
     },
     "release.finished": {
       "altitude": "headline",
@@ -3002,7 +3144,8 @@
         "posts": "epic",
         "heading": "Released"
       },
-      "instruction": "On the epic: the release shipped, its commit and targets, and who approved it."
+      "instruction": "On the epic: the release shipped, its commit and targets, and who approved it.",
+      "messaging": null
     },
     "finish.met": {
       "altitude": "headline",
@@ -3035,7 +3178,8 @@
         "posts": "epic",
         "heading": "Finish line met"
       },
-      "instruction": "On the epic: the finish line and the evidence that met it."
+      "instruction": "On the epic: the finish line and the evidence that met it.",
+      "messaging": null
     },
     "compounding.recorded": {
       "altitude": "headline",
@@ -3075,7 +3219,8 @@
         "posts": "epic",
         "heading": "Compounding decided"
       },
-      "instruction": "On the epic: whether a learning was preserved and where, or why none was, or why the decision was skipped."
+      "instruction": "On the epic: whether a learning was preserved and where, or why none was, or why the decision was skipped.",
+      "messaging": null
     },
     "hook.held": {
       "altitude": "story",
@@ -3114,7 +3259,8 @@
       },
       "explain": "A hook stopped the lead from ending its turn while work was still open.",
       "tracker": null,
-      "instruction": "None: a host hook held, or warned about, a lead's stop while no listener ran, and the entry shows in the record and the views."
+      "instruction": "None: a host hook held, or warned about, a lead's stop while no listener ran, and the entry shows in the record and the views.",
+      "messaging": null
     },
     "peer.merged": {
       "altitude": "story",
@@ -3142,7 +3288,8 @@
       },
       "explain": "Another delivery on the same main line changed a file a piece here names.",
       "tracker": null,
-      "instruction": "None: the supervisor journals a merge by another delivery on the base that changed a file one of this delivery's open stories names, and the entry shows in the record and the views."
+      "instruction": "None: the supervisor journals a merge by another delivery on the base that changed a file one of this delivery's open stories names, and the entry shows in the record and the views.",
+      "messaging": null
     },
     "target.settled": {
       "altitude": "story",
@@ -3173,7 +3320,8 @@
       },
       "explain": "The deliveries merging into the integration target have been quiet for a while after a merge, so a review round or full run there can start.",
       "tracker": null,
-      "instruction": "None: the supervisor journals that the deliveries merging into the integration target went quiet once a merge landed there, and the entry shows in the record and the views."
+      "instruction": "None: the supervisor journals that the deliveries merging into the integration target went quiet once a merge landed there, and the entry shows in the record and the views.",
+      "messaging": null
     },
     "seat.requested": {
       "altitude": "bookkeeping",
@@ -3198,7 +3346,8 @@
       },
       "explain": "A checkout asked to write this shared record, as a new seat the delivery holder admits.",
       "tracker": null,
-      "instruction": "None: a checkout joined a shared record's catch-up as a new seat; Needs you names it to the delivery holder, who admits it, and the entry shows in the record and the views."
+      "instruction": "None: a checkout joined a shared record's catch-up as a new seat; Needs you names it to the delivery holder, who admits it, and the entry shows in the record and the views.",
+      "messaging": null
     },
     "seat.admitted": {
       "altitude": "bookkeeping",
@@ -3234,7 +3383,8 @@
       },
       "explain": "The delivery holder admitted a seat, which may now write the shared record.",
       "tracker": null,
-      "instruction": "None: the delivery holder admitted a seat to the shared record, and the entry shows in the record and the views."
+      "instruction": "None: the delivery holder admitted a seat to the shared record, and the entry shows in the record and the views.",
+      "messaging": null
     },
     "seat.labeled": {
       "altitude": "bookkeeping",
@@ -3259,7 +3409,8 @@
       },
       "explain": "A seat changed the label the views show for it.",
       "tracker": null,
-      "instruction": "None: a seat's label is display only, and the entry shows in the record and the views."
+      "instruction": "None: a seat's label is display only, and the entry shows in the record and the views.",
+      "messaging": null
     },
     "partition.held": {
       "altitude": "story",
@@ -3290,7 +3441,8 @@
       },
       "explain": "This machine stopped reading a peer seat's updates, and names why.",
       "tracker": null,
-      "instruction": "None: Needs you names a held peer partition on the machine that reads it, and the entry shows in the record and the views."
+      "instruction": "None: Needs you names a held peer partition on the machine that reads it, and the entry shows in the record and the views.",
+      "messaging": null
     },
     "partition.resumed": {
       "altitude": "story",
@@ -3314,7 +3466,8 @@
       },
       "explain": "This machine reads a peer seat's updates again, after holding them.",
       "tracker": null,
-      "instruction": "None: the partition held earlier is ingested again, and the entry shows in the record and the views."
+      "instruction": "None: the partition held earlier is ingested again, and the entry shows in the record and the views.",
+      "messaging": null
     },
     "scope.transferred": {
       "altitude": "story",
@@ -3342,7 +3495,8 @@
       },
       "explain": "A scope's holder gave it to another seat, which alone writes its fields now.",
       "tracker": null,
-      "instruction": "None: a scope moved between seats of a shared record, and the entry shows in the record and the views."
+      "instruction": "None: a scope moved between seats of a shared record, and the entry shows in the record and the views.",
+      "messaging": null
     },
     "scope.requested": {
       "altitude": "story",
@@ -3367,7 +3521,8 @@
       },
       "explain": "A seat asked the holder of a scope to pass it on.",
       "tracker": null,
-      "instruction": "None: a request for a scope goes to its holder's session, and Needs you names it to that holder, who gives the scope or keeps it; the entry shows in the record and the views."
+      "instruction": "None: a request for a scope goes to its holder's session, and Needs you names it to that holder, who gives the scope or keeps it; the entry shows in the record and the views.",
+      "messaging": null
     },
     "scope.declined": {
       "altitude": "story",
@@ -3391,7 +3546,8 @@
       },
       "explain": "A scope's holder kept the scope another seat asked for.",
       "tracker": null,
-      "instruction": "None: the holder kept its scope, and the entry shows in the record and the views."
+      "instruction": "None: the holder kept its scope, and the entry shows in the record and the views.",
+      "messaging": null
     },
     "plan.endorsed": {
       "altitude": "headline",
@@ -3413,7 +3569,8 @@
       },
       "explain": "A seat approved the plan as it stands at one commit.",
       "tracker": null,
-      "instruction": "None: endorsements show on the plan's own page and in the record."
+      "instruction": "None: endorsements show on the plan's own page and in the record.",
+      "messaging": null
     },
     "plan.seen": {
       "altitude": "bookkeeping",
@@ -3435,7 +3592,8 @@
       },
       "explain": "A seat read the plan as it stands at one commit.",
       "tracker": null,
-      "instruction": "None: reading the plan is bookkeeping, and the entry shows in the record and the views."
+      "instruction": "None: reading the plan is bookkeeping, and the entry shows in the record and the views.",
+      "messaging": null
     },
     "plan.rekeyed": {
       "altitude": "story",
@@ -3463,7 +3621,8 @@
       },
       "explain": "The delivery holder replaced the plan's placeholder story keys with tracker keys.",
       "tracker": null,
-      "instruction": "None: the new keys show in the plan itself, and the entry shows in the record and the views."
+      "instruction": "None: the new keys show in the plan itself, and the entry shows in the record and the views.",
+      "messaging": null
     },
     "deferral.held": {
       "altitude": "bookkeeping",
@@ -3488,7 +3647,8 @@
       },
       "explain": "A lane recorded a deferred review finding of a merged story, for the close-out's follow-ups.",
       "tracker": null,
-      "instruction": "None: the close-out files the follow-up, and the entry shows in the record and the views."
+      "instruction": "None: the close-out files the follow-up, and the entry shows in the record and the views.",
+      "messaging": null
     },
     "feedback.raised": {
       "altitude": "story",
@@ -3522,7 +3682,8 @@
       },
       "explain": "A seat raised feedback on a section of the plan.",
       "tracker": null,
-      "instruction": "None: feedback shows on the plan's own page and in the record."
+      "instruction": "None: feedback shows on the plan's own page and in the record.",
+      "messaging": null
     },
     "feedback.resolved": {
       "altitude": "story",
@@ -3556,7 +3717,8 @@
       },
       "explain": "Feedback on the plan was settled, and the entry says how.",
       "tracker": null,
-      "instruction": "None: settled feedback shows on the plan's own page and in the record."
+      "instruction": "None: settled feedback shows on the plan's own page and in the record.",
+      "messaging": null
     },
     "queue.stopped": {
       "altitude": "story",
@@ -3578,7 +3740,198 @@
       },
       "explain": "The queue's holder stopped its queue, idle, so it can pass the queue to another seat.",
       "tracker": null,
-      "instruction": "None: the queue's handover journals it just ahead of the transfer, and the entry shows in the record and the views."
+      "instruction": "None: the queue's handover journals it just ahead of the transfer, and the entry shows in the record and the views.",
+      "messaging": null
+    },
+    "question.asked": {
+      "altitude": "headline",
+      "tone": "note",
+      "label": "Question",
+      "data": {
+        "text": {
+          "type": "prose"
+        },
+        "recommendation": {
+          "type": "statement"
+        },
+        "reason": {
+          "type": "questionReason"
+        },
+        "options": {
+          "type": "questionOptions",
+          "optional": true
+        },
+        "holding": {
+          "type": "flag"
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": {
+          "by": "holding",
+          "cases": {
+            "true": "A question for the operator holds the close[ on {subject:ticket}]"
+          },
+          "otherwise": "A question for the operator[ on {subject:ticket}]"
+        },
+        "line": "{text} The lead recommends: {recommendation}"
+      },
+      "explain": "The lead asked the operator a question, with its recommendation.",
+      "tracker": null,
+      "instruction": "None: a question reaches the operator in Needs you, and through the messaging channel where one is configured.",
+      "messaging": {
+        "posts": "root"
+      }
+    },
+    "question.answered": {
+      "altitude": "headline",
+      "tone": "decision",
+      "label": "Answer",
+      "data": {
+        "question": {
+          "type": "entry"
+        },
+        "answer": {
+          "type": "statement"
+        },
+        "choice": {
+          "type": "optionId",
+          "optional": true
+        },
+        "by": {
+          "type": "name"
+        },
+        "via": {
+          "type": "answerVia"
+        },
+        "message": {
+          "type": "entry",
+          "optional": true
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": {
+          "by": "via",
+          "cases": {
+            "message": "{by} answered question {question} in the channel"
+          },
+          "otherwise": "{by} answered question {question} in the lead's session"
+        },
+        "line": "[{choice}: ]{answer}"
+      },
+      "explain": "A question to the operator was answered, and the entry says where.",
+      "tracker": null,
+      "instruction": "None: the answer clears its question in Needs you, and reaches the messaging channel where one is configured.",
+      "messaging": {
+        "posts": "question",
+        "amends": "question"
+      }
+    },
+    "message.received": {
+      "altitude": "story",
+      "tone": "note",
+      "label": "Message",
+      "data": {
+        "sender": {
+          "type": "name"
+        },
+        "senderRef": {
+          "type": "ref"
+        },
+        "messageRef": {
+          "type": "ref"
+        },
+        "replyTo": {
+          "type": "ref"
+        },
+        "text": {
+          "type": "prose",
+          "optional": true
+        },
+        "withheld": {
+          "type": "withheld",
+          "optional": true
+        },
+        "truncated": {
+          "type": "flag"
+        },
+        "question": {
+          "type": "entry",
+          "optional": true
+        },
+        "choice": {
+          "type": "optionId",
+          "optional": true
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "{sender} wrote[ in reply to question {question}][, choosing {choice}]",
+        "line": {
+          "by": "withheld",
+          "cases": {
+            "secret": "Its text is withheld: it held a secret, and the sender is asked to revoke it"
+          },
+          "otherwise": "[{text}]"
+        }
+      },
+      "explain": "An operator on the roster wrote in the messaging channel; it wakes the lead and runs nothing.",
+      "tracker": null,
+      "instruction": "None: a message wakes the lead, who records what it decided; the entry shows in the record and the views.",
+      "messaging": null
+    },
+    "message.sent": {
+      "altitude": "story",
+      "tone": "note",
+      "label": "Reply",
+      "data": {
+        "text": {
+          "type": "prose"
+        },
+        "inReplyTo": {
+          "type": "entry"
+        },
+        "auto": {
+          "type": "autoReply",
+          "optional": true
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": {
+          "by": "auto",
+          "cases": {
+            "secret": "The channel asked for a secret's revocation, replying to entry {inReplyTo}",
+            "session-only": "The channel pointed entry {inReplyTo} to the lead's session",
+            "not-listening": "The channel said the lead isn't listening, replying to entry {inReplyTo}"
+          },
+          "otherwise": "The lead replied to entry {inReplyTo}"
+        },
+        "line": "{text}"
+      },
+      "explain": "A reply went to the messaging channel: the lead's own, or one the messaging loop wrote itself.",
+      "tracker": null,
+      "instruction": "None: a reply goes to the messaging channel, and the entry shows in the record and the views.",
+      "messaging": {
+        "posts": "inReplyTo"
+      }
     },
     "delivery.closed": {
       "altitude": "headline",
@@ -3610,7 +3963,11 @@
         "posts": "epic",
         "heading": "Delivery closed"
       },
-      "instruction": "On the epic: the close-out summary; the epic moves to its final state."
+      "instruction": "On the epic: the close-out summary; the epic moves to its final state.",
+      "messaging": {
+        "posts": "home",
+        "amends": "home"
+      }
     }
   }
 }
