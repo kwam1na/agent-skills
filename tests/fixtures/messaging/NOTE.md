@@ -1,13 +1,20 @@
-# The Discord exchange: derived from the documentation, not captured
+# The Discord exchange: documented, then captured
 
-These fixtures were **derived from Discord's developer documentation on 2026-12-09. Nothing here was captured from
-Discord.** No bot token was available on the machine that wrote them, so nothing reached Discord. A live capture
-against a test server and bot replaces them before the first real question is asked through a Discord channel.
+These fixtures were first **derived from Discord's developer documentation on 2026-12-09**, when no bot token was
+available. They were then **checked against a live exchange with Discord on 2026-12-09**, before the first real question
+was asked through a Discord channel, and the shapes that exchange showed now carry every field Discord sent.
 
+- `discord-capture-2026-12-09.json` is the live exchange. run-delivery's Discord adapter ran each operation against a
+  test server's dedicated channel: a post at the top, a reply that started the post's thread, a second reply into the
+  same thread, an amendment, both kinds of `markers`, a `fetch` before and after the operator replied `ok` in the thread,
+  and an amendment of a message that doesn't exist. Every request it sent and every answer Discord gave is recorded,
+  with what the adapter printed. Ids are renumbered in order, and user names and avatars replaced; no token or header
+  is recorded.
 - `discord-shapes.json` holds every object the fake answers with: users, the application, messages, threads,
   attachments, embeds, sticker items, polls, message snapshots, error bodies and the rate-limit body. Each shape names
-  the page it was read from, and holds only fields that page documents. A shape has `$` placeholders that the fake
-  fills.
+  the page it was read from. A shape marked `captured` (the bot user, a member, a message, a thread and the error body)
+  holds every field the live exchange showed; the rest were not seen live and hold only documented fields. A shape has
+  `$` placeholders that the fake fills.
 - `fake_discord.py` is a local HTTP server that answers the documented endpoints with those shapes and records every
   request the adapter sends: method, path, query and JSON body. The recorded requests are what the adapter tests read
   as "the recorded outgoing request". It follows only the behaviour the facts below confirm. Where the documentation is
@@ -80,9 +87,23 @@ All pages are on docs.discord.com, where discord.com/developers/docs redirects. 
 - **Archived threads.** "The API will helpfully automatically unarchive a thread when sending a message in that
   thread." Source: https://docs.discord.com/developers/resources/channel.
 
+## What the live exchange confirmed
+
+- Every field the adapter reads was present where the documentation put it. Discord sent more than the pages document
+  (a message's `components`; a thread's `bitrate`, `user_limit`, `rtc_region`, `flags` and `member`; many user fields),
+  and the adapter reads none of them.
+- A thread's messages are listed newest first, and the thread begins with Discord's own starter message, type 21, which
+  carries a `message_reference` and the `referenced_message` naming the post. Its id is not the thread's. The adapter
+  returns no message of that type.
+- Once a thread starts, the post carries `thread` and has the `HAS_THREAD` flag (32), so the second reply went into the
+  same thread rather than starting another.
+- Starting a thread from the post answered 201; the channel then held no system message for it.
+- With the Message Content Intent on, the operator's reply was read with its text, `ok`, and its author's user id.
+- An unknown message answered 404 with `{"message": "Unknown Message", "code": 10008}`.
+- No rate-limit answer was met, so fact 6 rests on the documentation alone.
+
 ## Permissions
 
-The pages read name `VIEW_CHANNEL`, `READ_MESSAGE_HISTORY` and `SEND_MESSAGES`. They do not name the permission that
-Start Thread from Message needs. The operator's list in the ticket stands until the live capture confirms it: View
-Channel, Send Messages, Send Messages in Threads, Create Public Threads, Read Message History, and the Message Content
-Intent.
+The live exchange ran with exactly View Channels, Send Messages, Send Messages in Threads, Create Public Threads and Read
+Message History, and the Message Content Intent, and every operation it made succeeded. That is the list
+`references/adopting.md` gives the operator.
