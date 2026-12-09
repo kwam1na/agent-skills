@@ -758,6 +758,16 @@ run_delivery.py lead-compound --required --ref docs/solutions/<category>/<slug>.
 run_delivery.py lead-compound --not-required --why "<why nothing new needs preserving>"
 ```
 
+A delivery with an `integrationTarget` reviews the lead's own integration changes before its change request into the
+target, with the delivery's story lenses. Once every story is merged or settled, prepare and reduce each round in your
+checkout, as the orchestration guide's close-out says; each round is journalled under the delivery's key and posted on
+the epic:
+
+```text example outline
+run_delivery.py lead-integrate review-prepare --round 1
+run_delivery.py lead-integrate review-reduce --round 1
+```
+
 When every story is merged or removed, every merged story's checkout is cleaned up, every finish line is met, every
 lane is idle or done, the decision is recorded, and nothing in "Needs you" holds it, the supervisor closes the delivery
 itself, in order: `fullHealth` once per base head (skipped when the
