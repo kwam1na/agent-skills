@@ -168,7 +168,9 @@ python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py \
 
 `lead-accept` refuses a candidate with neither `--checks` nor `--full-suite`, and prints a
 proposed `--checks`: the catalogue ids of the test modules the diff changes, then the
-checks the hand-off named. `--checks` records the selection at the handed head, through
+checks the hand-off named. A line under it names what `select` adds to that proposal for
+the diff: each guard, and each reader's check with the path it reads. When that can't be
+said, the line gives the reason, and the proposal still prints. `--checks` records the selection at the handed head, through
 the state tool's own validation. `--full-suite` accepts it on the fallback, the whole
 suite, as the lead's recorded decision. A lane names the catalogue ids it ran with
 `handoff --checks`, and they show in the hand-off and on the queue row.

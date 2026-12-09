@@ -4146,7 +4146,15 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         commit(wt, "FX-3: two, and a file outside the lane")
         (wt / ".orchestration/review/FX-3").mkdir(parents=True)
         (wt / ".orchestration/review/FX-3/context.md").write_text("- evidence")
-        flow_run("gate", "FX-3", cwd=wt)
+        # The test gate fails where this lane runs it: with --keep-going, build still runs, and each is recorded.
+        failing = fx.tmp / "failing-test-gate.json"
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        conf["gates"] = [{**g, "argv": ["false"]} if g["id"] == "test" else g for g in conf["gates"]]
+        failing.write_text(json.dumps(conf))
+        code, out = flow_run("gate", "FX-3", "--keep-going", cwd=wt, env={**fx.env, "RUN_DELIVERY_CONFIG": str(failing)})
+        expect(code == 1 and "gates FAILED" in out and "in-app build stamped" not in out, out)
+        expect(any((wt / "out").glob("*.txt")), "the in-app build gate didn't run")
+        expect(not (wt / "out/.flow-build.json").exists(), "a gate run that failed stamped the in-app build it ran")
         flow_run("review-prepare", "FX-3", "--round", 1, cwd=wt)
         write_results(wt / ".orchestration/review/FX-3", 1, "FX-3", fx.lenses(wt))
         code, out = flow_run("review-reduce", "FX-3", "--round", 1, cwd=wt); expect(code == 0, out)
@@ -4154,10 +4162,28 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         body = fx.tmp / "body.md"
         body.write_text("x\n")
         flow_run("open-pr", "FX-3", "--title", "FX-3: two", "--body-file", body, cwd=wt)
-        code, out = flow_run("handoff", "FX-3", "--pr", "https://forge.test/pr/1", "--blocked",
-                             "needs-loaded=no data in the fixture", cwd=wt)
+        in_app = ("--blocked", "needs-loaded=no data in the fixture")
+        for extra, refusal in (((), "--blocked 'gate:test=<reason>'"),
+                               (("--blocked", "gate:test=r", "--blocked", "gate:lint=r"), "which passed at"),
+                               (("--blocked", "gate:test=r", "--blocked", "gate:nope=r"), "names no declared gate")):
+            code, out = flow_run("handoff", "FX-3", "--pr", "https://forge.test/pr/1", *in_app, *extra, cwd=wt)
+            expect(code == 2 and refusal in out, f"a hand-off with a failed gate wasn't refused ({refusal}): {out}")
+        expect(not (wt / ".orchestration/review/FX-3/blocked.json").exists(), "a refused hand-off kept its labels")
+        code, out = flow_run("handoff", "FX-3", "--pr", "https://forge.test/pr/1", *in_app,
+                             "--blocked", "gate:test=the test runner is down", cwd=wt)
         expect(code == 0, out)
         handed = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+        validation = f"gates at {handed[:10]}: lint ok"
+        self.assertIn(f"- validation: {validation}", out)
+        self.assertIn("test BLOCKED (the test runner is down), build ok", out)
+        self.assertNotIn("test ok", out)
+        self.assertIn("BLOCKED needs-loaded: no data in the fixture", out)
+        self.assertNotIn("BLOCKED gate:test", out)
+        post = next(line for line in out.splitlines() if "hand-off: https://forge.test/pr/1" in line)
+        self.assertIn("test BLOCKED (the test runner is down)", post)
+        journal = [json.loads(line) for line in (fx.tmp / "record/journal.jsonl").read_text().splitlines()]
+        self.assertEqual(len([e for e in journal if e["kind"] == "candidate.handed" and e["subject"] == "FX-3"]), 1,
+                         "a refused hand-off was handed")
 
         def forge_says(**fields) -> None:
             forge = json.loads((fx.tmp / "forge.json").read_text())
@@ -4205,6 +4231,10 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         expect(code == 1 and "accept with --accept-blocked 'needs-loaded'" in out and "already accepted" not in out,
                f"a blocked check was accepted, or an earlier head's acceptance stood in: {out}")
         code, out = flow_run("lead-accept", "FX-3", "--accept-blocked", "needs-loaded", cwd=m)
+        expect(code == 1 and "the lane blocked 'gate:test': the test runner is down (decide; accept with "
+               "--accept-blocked 'gate:test')" in out, f"a blocked gate was accepted undecided: {out}")
+        code, out = flow_run("lead-accept", "FX-3", "--accept-blocked", "needs-loaded", "--accept-blocked", "gate:test",
+                             cwd=m)
         expect(code == 0 and "after its merge" in out, out)
         waived = json.loads((fx.tmp / "record/plan.json").read_text())["evidence"]["FX-3"]["in-app-loaded"]
         expect(waived.get("state") == "waived", f"the lead's waiver didn't reach the plan: {waived}")
@@ -4215,9 +4245,11 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         # check is its note.
         self.assertEqual((checked["data"], checked.get("because"), checked.get("answers")), (
             {"head": handed, "rounds": 1, "afterMerge": True, "noChange": False,
-             "notes": ["review evidence captured at that head", "accepted blocked 'needs-loaded' (no data in the fixture)"]},
+             "notes": ["review evidence captured at that head", "accepted blocked 'needs-loaded' (no data in the fixture)",
+                       "accepted blocked 'gate:test' (the test runner is down)"]},
             [handed_entry["id"]], None), checked)
-        code, out = flow_run("lead-accept", "FX-3", "--accept-blocked", "needs-loaded", cwd=m)
+        code, out = flow_run("lead-accept", "FX-3", "--accept-blocked", "needs-loaded", "--accept-blocked", "gate:test",
+                             cwd=m)
         expect(code == 1 and "already accepted" in out, f"accepted twice: {out}")
 
     def test_work_merged_with_no_hand_off_has_no_claims_for_the_lead_to_check(self) -> None:
@@ -7386,6 +7418,12 @@ class LiveLeadChangesTests(unittest.TestCase):
             results = json.loads((review / "gates.json").read_text())["results"]
             self.assertEqual([(r["id"], r["exit"], r["record"]["result"], r["record"]["where"]) for r in results],
                              [("check", 1, "failed", "runner")], "the gates stop at the failed id gate")
+            code, said = fx.flow("gate", "FX-2", "--keep-going", cwd=wt)
+            self.assertEqual(code, 1, said)
+            record = json.loads((review / "gates.json").read_text())
+            self.assertEqual((record["passed"], [(r["id"], r["exit"] != 0) for r in record["results"]]),
+                             (False, [("check", True), ("lint", True), ("unit", False)]),
+                             "--keep-going runs the gates after a failed id gate and a failed inline gate")
             self.assertEqual({n: r["result"] for n, r in fx.call("handoff_records", "FX-2", failed, cwd=wt,
                                                                 delivery="FX-1").items()},
                              {"check": "failed", "unit": "passed", "always": "passed"})
@@ -13583,6 +13621,270 @@ class RequeueSelectionTests(unittest.TestCase):
                                                              reuse=None, why=None))
         self.assertIn("--checks names only checks that run on every candidate through the binding's alwaysRun: "
                       "always", str(stop.exception))
+
+
+class BlockedGateTests(unittest.TestCase):
+    """`gate --keep-going` runs every gate past a failure, recording each; a hand-off's `--blocked gate:<id>=<reason>`
+    lets a failed gate through, shown BLOCKED, and only a failed gate with a result at the head can be blocked."""
+
+    HEAD = "a" * 40
+    GATES = [{"id": "lint", "argv": ["lint"]}, {"id": "test", "argv": ["test"]}, {"id": "build", "argv": ["build"]}]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tool = fresh_tool("run_delivery_for_blocked_gates")
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="run-delivery-blocked-gates-"))
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.c = types.SimpleNamespace(
+            gates=copy.deepcopy(self.GATES), flow_raw={}, name="run-delivery.json", work=".orchestration",
+            binding={"selection": {"guards": ["guard"]}}, in_app=None, remote="origin", base_branch="main",
+            base_ref="origin/main", delivery="FX-1", require=lambda key: key, requirements=lambda key: [])
+        for target, value in (("cfg", lambda: self.c), ("flow_command", lambda: "run_delivery.py")):
+            patcher = mock.patch.object(self.tool, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    # -- gate ----------------------------------------------------------------------------------------------------
+
+    def gate(self, exits: dict[str, int], *, keep_going: bool, records: dict[str, str] | None = None,
+             guards: tuple | None = None) -> tuple[int, dict]:
+        """Run `gate FX-2` in process: each inline gate exits as `exits` says, each check-id gate's record has the
+        result `records` says. (exit code, the gates.json it wrote)."""
+        review = self.root / "review"
+        review.mkdir(exist_ok=True)
+        args = types.SimpleNamespace(key="FX-2", keep_going=keep_going, skip_guards=False, why=None, now=False)
+        ran = lambda argv, cwd, timeout: (exits[argv[0]], f"{argv[0]} said\n")
+        checks = lambda c, head, ids, now_why=None: ([{"check": i, "result": (records or {})[i], "seconds": 3}
+                                                     for i in ids], 0)
+        patches = [mock.patch.object(self.tool, "clean_head", lambda cwd=None: self.HEAD),
+                   mock.patch.object(self.tool, "git", lambda *a, **k: "t" * 40),
+                   mock.patch.object(self.tool, "run_group", ran),
+                   mock.patch.object(self.tool, "check_runs", checks),
+                   mock.patch.object(self.tool, "checkout_record", lambda *a: {"where": "checkout"}),
+                   mock.patch.object(self.tool, "review_dir", lambda key, root=None: review)]
+        if guards is not None:
+            patches.append(mock.patch.object(self.tool, "gate_guards", lambda *a, **k: guards))
+        else:
+            self.c.binding = {}
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            try:
+                self.tool.gate(args)
+                code = 0
+            except SystemExit as exit_:
+                code = exit_.code
+        return code, json.loads((review / "gates.json").read_text())
+
+    def test_a_failed_gate_stops_the_run_and_keep_going_records_every_gate(self) -> None:
+        code, record = self.gate({"lint": 1, "test": 0, "build": 0}, keep_going=False)
+        self.assertEqual((code, record["passed"], [r["id"] for r in record["results"]]), (1, False, ["lint"]))
+        code, record = self.gate({"lint": 1, "test": 0, "build": 1}, keep_going=True)
+        self.assertEqual((code, record["passed"], [(r["id"], r["exit"]) for r in record["results"]]),
+                         (1, False, [("lint", 1), ("test", 0), ("build", 1)]))
+        code, record = self.gate({"lint": 0, "test": 0, "build": 0}, keep_going=True)
+        self.assertEqual((code, record["passed"], len(record["results"])), (0, True, 3))
+
+    def test_keep_going_runs_an_inline_gate_after_a_failed_check_id_group(self) -> None:
+        self.c.gates = [{"id": "check", "argv": ["check"], "check": "check"}, {"id": "lint", "argv": ["lint"]}]
+        code, record = self.gate({"lint": 0}, keep_going=False, records={"check": "failed"})
+        self.assertEqual((code, [r["id"] for r in record["results"]]), (1, ["check"]))
+        code, record = self.gate({"lint": 0}, keep_going=True, records={"check": "failed"})
+        self.assertEqual((code, record["passed"], [(r["id"], r["exit"]) for r in record["results"]]),
+                         (1, False, [("check", 1), ("lint", 0)]))
+
+    def test_a_failed_guard_still_ends_the_run_before_any_gate(self) -> None:
+        guards = ({"ids": ["guard"], "records": [{"check": "guard", "result": "failed"}]}, False)
+        code, record = self.gate({"lint": 0, "test": 0, "build": 0}, keep_going=True, guards=guards)
+        self.assertEqual((code, record["passed"], record["results"]), (1, False, []))
+        self.write({"results": [], "passed": False, "guards": guards[0]})
+        line, problems = self.summary({"gate:lint": "r"})
+        self.assertEqual(line, "")
+        self.assertIn("the guard(s) guard didn't pass", problems[0])
+
+    # -- gates_summary -------------------------------------------------------------------------------------------
+
+    def write(self, record: dict) -> None:
+        path = self.root / ".orchestration/review/FX-2/gates.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"head": self.HEAD, "at": "2026-12-09T00:00:00Z", **record}))
+
+    def ran(self, **exits: int) -> None:
+        self.write({"passed": not any(exits.values()),
+                    "results": [{"id": gid, "exit": code, "seconds": 2} for gid, code in exits.items()]})
+
+    def summary(self, blocked: dict | None = None, head: str | None = None) -> tuple[str, list[str]]:
+        return self.tool.gates_summary("FX-2", self.root, head or self.HEAD, blocked)
+
+    def test_a_named_failed_gate_passes_shown_blocked_with_its_reason(self) -> None:
+        self.ran(lint=0, test=1, build=0)
+        line, problems = self.summary({"gate:test": "the runner is down", "needs-loaded": "no data"})
+        self.assertEqual(problems, [])
+        self.assertEqual(line, "gates at aaaaaaaaaa: lint ok (2s), test BLOCKED (the runner is down), build ok (2s)")
+        self.assertNotIn("test ok", line)
+
+    def test_an_unnamed_failed_gate_is_refused_naming_it_and_its_label(self) -> None:
+        self.ran(lint=0, test=1, build=0)
+        for blocked in (None, {}, {"needs-loaded": "no data"}, {"pr-review": "silent"}):
+            with self.subTest(blocked=blocked):
+                line, problems = self.summary(blocked)
+                self.assertEqual(line, "")
+                self.assertEqual(problems, ["the gate(s) test failed at aaaaaaaaaa: fix them and run the gates again, "
+                                            "or hand off blocked on each, with --blocked 'gate:test=<reason>'"])
+        self.ran(lint=1, test=1, build=0)
+        line, problems = self.summary({"gate:lint": "r"})
+        self.assertEqual(line, "")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("the gate(s) test failed", problems[0])
+        self.assertIn("--blocked 'gate:test=<reason>'", problems[0])
+        self.assertNotIn("gate:lint=", problems[0])
+
+    def test_a_label_for_a_passed_gate_a_guard_or_no_gate_is_refused(self) -> None:
+        self.ran(lint=0, test=1, build=0)
+        for label, said in (("gate:lint", "names the gate lint, which passed at aaaaaaaaaa"),
+                            ("gate:guard", "names the guard guard: a guard can't be blocked"),
+                            ("gate:nope", "names no declared gate (the gates: lint, test, build)")):
+            with self.subTest(label):
+                line, problems = self.summary({"gate:test": "down", label: "r"})
+                self.assertEqual(line, "")
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(f"--blocked '{label}' {said}", problems[0])
+        self.ran(lint=0, test=0, build=0)
+        line, problems = self.summary({"gate:lint": "r"})
+        self.assertEqual(line, "")
+        self.assertIn("which passed at", problems[0])
+
+    def test_without_keep_going_a_gate_with_no_result_is_refused_naming_the_flag(self) -> None:
+        self.ran(lint=0, test=1)
+        for blocked, said in (({"gate:test": "down"}, "the gate(s) build have no result at aaaaaaaaaa: run "
+                                                     "run_delivery.py gate FX-2 --keep-going, so every gate has one"),
+                              ({"gate:test": "down", "gate:build": "r"}, "--blocked 'gate:build' names a gate with no "
+                               "result at aaaaaaaaaa: run run_delivery.py gate FX-2 --keep-going")):
+            with self.subTest(blocked=blocked):
+                line, problems = self.summary(blocked)
+                self.assertEqual(line, "")
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(said, problems[0])
+
+    def test_guards_that_passed_let_a_blocked_or_passing_run_through(self) -> None:
+        guards = {"ids": ["guard"], "records": [{"check": "guard", "result": "passed"}]}
+        self.write({"passed": False, "guards": guards,
+                    "results": [{"id": gid, "exit": code, "seconds": 2} for gid, code in (("lint", 0), ("test", 1),
+                                                                                          ("build", 0))]})
+        self.assertEqual(self.summary({"gate:test": "down"}),
+                         ("gates at aaaaaaaaaa: lint ok (2s), test BLOCKED (down), build ok (2s)", []))
+        self.write({"passed": True, "guards": guards,
+                    "results": [{"id": gid, "exit": 0, "seconds": 2} for gid in ("lint", "test", "build")]})
+        self.assertEqual(self.summary(), ("gates at aaaaaaaaaa: lint ok (2s), test ok (2s), build ok (2s)", []))
+
+    def test_a_gate_label_is_refused_when_the_repository_says_it_has_no_gates(self) -> None:
+        self.c.gates, self.c.flow_raw = [], {"gates": "none"}
+        self.assertEqual(self.summary(), ("no gates (run-delivery.json says none)", []))
+        line, problems = self.summary({"gate:test": "r"})
+        self.assertEqual((line, len(problems)), ("", 1))
+        self.assertIn("--blocked 'gate:test' names no declared gate (the gates: none)", problems[0])
+
+    def test_a_record_at_another_head_is_refused_as_before(self) -> None:
+        self.ran(lint=0, test=1, build=0)
+        line, problems = self.summary({"gate:test": "down"}, head="b" * 40)
+        self.assertEqual((line, problems), ("", ["the gates ran at aaaaaaaaaa, not bbbbbbbbbb: run them again"]))
+
+    def test_a_passing_run_reads_as_before_beside_other_labels(self) -> None:
+        self.ran(lint=0, test=0, build=0)
+        for blocked in (None, {"needs-loaded": "no data", "pr-review": "silent"}):
+            self.assertEqual(self.summary(blocked),
+                             ("gates at aaaaaaaaaa: lint ok (2s), test ok (2s), build ok (2s)", []))
+
+    def test_gate_labels_are_left_out_of_the_in_app_lines(self) -> None:
+        with mock.patch.object(self.tool, "check_history", lambda key, records: []):
+            lines, problems = self.tool.in_app_evidence(
+                "FX-2", self.root, self.HEAD, {"gate:test": "down", "needs-loaded": "no data", "pr-review": "silent"})
+        self.assertEqual((lines, problems), (["BLOCKED needs-loaded: no data", "BLOCKED pr-review: silent"], []))
+
+
+class SelectionAddsTests(unittest.TestCase):
+    """What lead-accept's refusal says select adds under its proposal: each guard and each reader's check with its
+    reason, from the binding select reads and through the state tool's own resolver; nothing for a binding with no
+    catalogue or nothing to add; the reason, when the catalogue is refused or the resolver can't answer."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tool = fresh_tool("run_delivery_for_selection_adds")
+        spec = importlib.util.spec_from_file_location(
+            "delivery_state_for_selection_adds", ROOT / "skills/orchestrate-work/scripts/delivery_state.py")
+        cls.state = importlib.util.module_from_spec(spec)
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(cls.state)
+        finally:
+            sys.dont_write_bytecode = previous
+
+    @staticmethod
+    def entry(name: str, **extra) -> dict:
+        return {"id": name, "argv": ["python3", "-B", "tools/check.py"], "cwd": ".", "reasons": [name],
+                "prerequisites": [], **extra}
+
+    def setUp(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="run-delivery-selection-adds-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.c = types.SimpleNamespace(binding_path=folder / "orchestration.json")
+        patcher = mock.patch.object(self.tool, "_validator", lambda release=None: self.state)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def adds(self, selection: dict | None, proposed: list[str], changed: list[str], added: dict | None = None,
+             **binding) -> str | None:
+        self.c.binding_path.write_text(json.dumps({**binding, **({"selection": selection} if selection else {})}))
+        return self.tool.selection_adds(self.c, proposed, changed, added)
+
+    def selection(self, **extra) -> dict:
+        return {"lead": True, "catalogue": [self.entry("tests.test_one"), self.entry("tests.test_two"),
+                                            self.entry("tests.test_guard")], **extra}
+
+    def test_a_reader_of_a_changed_path_is_named_with_the_path_it_reads(self) -> None:
+        readers = [{"paths": ["src/*.py"], "checks": ["tests.test_two"]}]
+        self.assertEqual(self.adds(self.selection(readers=readers), ["tests.test_one"], ["docs/a.md", "src/b.py"]),
+                         "select adds: tests.test_two (reads src/b.py)")
+        self.assertIsNone(self.adds(self.selection(readers=readers), ["tests.test_two"], ["src/b.py"]),
+                          "a reader's check the proposal already holds is added by nothing")
+
+    def test_a_guard_is_named_as_a_guard_and_nothing_else_when_no_reader_matches(self) -> None:
+        readers = [{"paths": ["src/*.py"], "checks": ["tests.test_two"]}]
+        self.assertEqual(self.adds(self.selection(readers=readers, guards=["tests.test_guard"]), ["tests.test_one"],
+                                   ["docs/a.md"]),
+                         "select adds: tests.test_guard (a guard)")
+        self.assertEqual(self.adds(self.selection(readers=readers, guards=["tests.test_guard"]), [], ["src/b.py"]),
+                         "select adds: tests.test_guard (a guard), tests.test_two (reads src/b.py)")
+
+    def test_nothing_to_add_or_no_catalogue_prints_no_line(self) -> None:
+        self.assertIsNone(self.adds(self.selection(), ["tests.test_one"], ["src/b.py"]))
+        self.assertIsNone(self.adds({"lead": True}, [], ["src/b.py"]))
+        self.assertIsNone(self.adds({"lead": True, "guards": ["tests.test_guard"],
+                                     "readers": [{"paths": ["src/*"], "checks": ["tests.test_two"]}]}, [], ["src/b.py"]),
+                          "a binding with no catalogue has nothing for select to add, whatever else it names")
+        self.assertIsNone(self.adds(None, [], ["src/b.py"]))
+
+    def test_a_refused_catalogue_or_a_resolver_refusal_gives_its_reason(self) -> None:
+        bad = self.selection()
+        bad["catalogue"].append(self.entry("tests.test_odd", environmentProfile="missing"))
+        self.assertEqual(self.adds(bad, ["tests.test_one"], ["src/b.py"], profiles={}),
+                         "select adds: can't say: the binding's catalogue is refused: /selection/catalogue: "
+                         "tests.test_odd names unknown environment profile missing")
+        said = self.adds(self.selection(), ["tests.test_nope"], ["src/b.py"])
+        self.assertTrue(said.startswith("select adds: can't say: unknown check ids tests.test_nope"), said)
+        self.c.binding_path.write_text("{not json")
+        said = self.tool.selection_adds(self.c, [], [])
+        self.assertTrue(said.startswith("select adds: can't say: the binding can't be read"), said)
+
+    def test_an_entry_the_candidate_adds_goes_to_the_resolver_as_its_object(self) -> None:
+        new = self.entry("tests.test_new")
+        self.assertEqual(self.adds(self.selection(guards=["tests.test_guard"]), ["tests.test_new"], [],
+                                   {"tests.test_new": new}),
+                         "select adds: tests.test_guard (a guard)")
 
 
 class FactReaderTests(unittest.TestCase):
