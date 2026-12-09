@@ -5775,14 +5775,16 @@ def always_run_note(names: list[str]) -> str:
             f"--checks needn't select {'it' if one else 'them'}: left out of the checks")
 
 
-def check_ids(c, text: str, what: str, added: dict[str, dict] | None = None) -> list[str]:
+def check_ids(c, text: str, what: str, added: dict[str, dict] | None = None, needless: str | None = None) -> list[str]:
     """A comma-separated list of catalogue ids, each once, in the order given: the base's catalogue ids and the
     entries the candidate adds (`catalogue_additions`); refused naming any other, and both catalogues. An id that
     runs on every candidate through the binding's alwaysRun is left out (`always_run_named`), and the caller says so;
-    a fallback id is refused like any other."""
+    a fallback id is refused like any other. With no catalogue at all, the refusal adds `needless`, the caller's fix,
+    when it gives one."""
     known, added = catalogue_ids(c), added or {}
     if not known and not added:
-        raise Stop(f"{what} takes catalogue ids, and the binding declares no selection.catalogue")
+        raise Stop(f"{what} takes catalogue ids, and the binding declares no selection.catalogue"
+                   + (f", {needless}" if needless else ""))
     names = [name.strip() for name in text.split(",")]
     if not all(names) or len(set(names)) != len(names):
         raise Stop(f"{what} is a comma-separated list of catalogue ids, each once: {text!r}")
@@ -6163,7 +6165,8 @@ def handoff(args) -> None:
                    "--no-change --evidence")
     review_conf = pr_review_config()  # refused here, before anything else, when review.pr is malformed
     added = catalogue_additions(c, "HEAD")
-    ran = check_ids(c, args.checks, "--checks", added) if args.checks is not None else []
+    ran = check_ids(c, args.checks, "--checks", added,
+                    needless="so the hand-off needs no --checks: run it again without it") if args.checks is not None else []
     always = always_run_named(c, args.checks, added) if args.checks is not None else []
     if always:
         print(always_run_note(always))
@@ -10433,6 +10436,7 @@ def lead_brief(args) -> None:
         "tracker": c.issue_url.replace("{key}", "<key>"), "authority": authority_text(),
         "transitions": transitions_text(),
         "pr_review": pr_review_text(),
+        **brief_checks(c),
     }
     fill = lambda t: re.sub(r"\{\{(\w+)\}\}", lambda m: values.get(m.group(1), m.group(0)), t)
     values["in_app"] = fill(values["in_app"])  # the in-app part has its own placeholders; notes are left as written
@@ -10440,6 +10444,24 @@ def lead_brief(args) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(fill(template))
     print(f"wrote {out}")
+
+
+BRIEF_CHECKS_LISTED = 20  # decision 2: a brief names up to this many catalogue ids, and counts more
+
+
+def brief_checks(c) -> dict[str, str]:
+    """The lane brief's two `--checks` fills: the hand-off command's option and its paragraph, both empty when the
+    binding declares no selection catalogue, so the brief never asks for checks the hand-off would refuse."""
+    ids = catalogue_ids(c)
+    if not ids:
+        return {"handoff_checks": "", "handoff_checks_note": ""}
+    named = (f"The catalogue's ids: {', '.join(f'`{name}`' for name in ids)}." if len(ids) <= BRIEF_CHECKS_LISTED else
+             f"The binding declares {len(ids)} ids under `selection.catalogue` in `.agents/orchestration.json`: name "
+             "them as it does.")
+    return {"handoff_checks": " [--checks <catalogue ids you ran>]",
+            "handoff_checks_note": ("`--checks` names the test modules you ran by the binding's catalogue ids, "
+                                    "comma-separated: the lead's acceptance proposes them for the candidate's checks. "
+                                    f"{named}\n\n")}
 
 
 # Where the tracker snapshot is kept: serve's refresh, under the record, and lead-reconcile's, beside it.
