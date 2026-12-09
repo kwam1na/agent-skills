@@ -21,6 +21,7 @@ from tests.test_run_delivery import POSIX_ONLY, ROOT, Fixture, call, commit, ins
 RUN_QUIETLY = True
 
 OC, AT = "lens.outcome-correctness", "lens.adversarial-testing"
+FLOW = "python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py"
 SHORT = {OC: "outcome-correctness", AT: "adversarial-testing"}
 
 
@@ -413,6 +414,46 @@ class PlanReviewCommandTests(PlanReviewCase):
                          [("outcome-correctness-r2-1", third)])
         self.assertEqual(review["rounds"][0]["findings"], {"P0": 0, "P1": 4, "P2": 0, "P3": 0})
         self.assertFalse(list((store(fx) / "checkouts").iterdir()) if (store(fx) / "checkouts").exists() else [])
+
+    def test_plan_review_save_writes_each_message_without_its_fence_and_the_reduce_reduces_them(self) -> None:
+        fx = self.fixture()
+        review_delivery(fx)
+        code, out = self.flow(fx, "prepare")
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"Save each final message with {FLOW} plan-review save --lens <lens>, on stdin or with --from "
+                      "FILE", out)
+        self.assertNotIn("exactly as returned", out)
+        meta = json.loads((store(fx) / "round-1.meta.json").read_text())
+
+        def message(lens: str, **over) -> str:
+            return json.dumps({"schemaVersion": "review-lens-result/1", "lensId": lens, "subjectRef": "FX-1.plan",
+                               "candidateRef": meta["candidate"], "round": 1, "outcome": "aligned", "findings": [],
+                               "evidence": [f"tree {meta['tree']} checked at start and end"], **over})
+
+        def save(lens: str, text: str, *argv: str) -> tuple[int, str]:
+            done = subprocess.run([sys.executable, "-B", str(fx.tool), "plan-review", "save", "--lens", lens, *argv],
+                                  input=text, cwd=fx.main, env=fx.env, text=True, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, timeout=300)
+            return done.returncode, done.stdout
+
+        code, out = save(OC, message(OC, round=2))
+        self.assertEqual(code, 2, out)
+        self.assertIn("round is 2, expected 1", out)
+        code, out = save(OC, message(OC), "--lens", "lens.elsewhere")
+        self.assertEqual(code, 2, out)
+        self.assertIn("lens.elsewhere isn't one of round 1's lenses", out)
+        self.assertFalse((store(fx) / f"result-r1-{SHORT[OC]}.json").exists())
+        code, out = save(OC, f"```json\n{message(OC)}\n```")
+        self.assertEqual(code, 0, out)
+        written = fx.tmp / "message.json"
+        written.write_text(message(AT))
+        code, out = save(AT, "", "--from", str(written))
+        self.assertEqual(code, 0, out)
+        for lens in (OC, AT):
+            self.assertEqual((store(fx) / f"result-r1-{SHORT[lens]}.json").read_text(), message(lens))
+        code, out = self.flow(fx, "reduce")
+        self.assertEqual(code, 0, out)
+        self.assertIn("plan review round 1: every lens aligned", out)
 
     def test_a_different_lens_set_after_round_one_is_refused(self) -> None:
         fx = self.fixture()

@@ -102,8 +102,9 @@ lens. If the lead asks for a set in the delivery notes, choose it.
    resume the same reviewers with the new prompts. Each prompt tells its reviewer to write its final JSON to the result
    path it printed as its last step. Wait for them in the foreground with `{{flow}} review-wait <key> --round <n>`: it
    returns once every result is in, and exits 4 naming the lenses still out when its time runs out, so run it again.
-   When a reviewer returned without writing its result, save its final JSON message, exactly as returned, to that path.
-   Never edit a result. A prepared round can't be prepared again: reduce it. If you must
+   When a reviewer returned without writing its result, pass its final message to
+   `{{flow}} review-save <key> --round <n> --lens <lens>`, on stdin or with `--from FILE`: it checks the message against
+   the brief and saves it to that path. Never edit a result. A prepared round can't be prepared again: reduce it. If you must
    discard it (the candidate was wrong, say), `--restart` does, and the lead has to accept every restart.
 4. `{{flow}} review-reduce <key> --round <n>` checks each result against its brief, assembles the round file, checks it
    with the release's own validator, journals the round, removes the lens checkouts, and prints the verdict, the open

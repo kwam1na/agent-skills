@@ -11,11 +11,15 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
+import sys
 import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from tests.test_round_brief_template_corpus import _tool
 from tests.test_run_delivery import (CONTEXT_TODO, POSIX_ONLY, Fixture, bytecode_under, commit, installed_release,
                                      setup_delivery, write_results)
 
@@ -128,13 +132,109 @@ class ReviewWaitTests(unittest.TestCase):
                               "rule and to touching no checkout but its own.", brief)
                 self.assertNotIn("{{", brief)
 
+    # -- review-save ------------------------------------------------------------------------------------------------
+
+    def message(self, index: int, **over) -> str:
+        """The lens's result as JSON text, as a reviewer returns it, with `over` changing fields."""
+        meta = json.loads((self.review / "round-1.meta.json").read_text())
+        lens = self.lenses[index][0]
+        return json.dumps({"schemaVersion": "review-lens-result/1", "lensId": lens, "subjectRef": "FX-2",
+                           "candidateRef": meta["candidate"], "round": 1, "outcome": "aligned", "findings": [],
+                           "evidence": [f"tree {meta['tree']}"], **over}, indent=2)
+
+    def save(self, index: int, text: str, *argv: str, from_file: bool = False) -> tuple[int, str]:
+        """review-save for lens `index`, the message on stdin, or from a file with `from_file`."""
+        lens = self.lenses[index][0]
+        command = [sys.executable, "-B", str(self.fx.tool), "review-save", "FX-2", "--round", "1", "--lens", lens, *argv]
+        if from_file:
+            path = self.fx.tmp / "message.md"
+            path.write_text(text)
+            self.addCleanup(path.unlink, missing_ok=True)
+            command += ["--from", str(path)]
+        done = subprocess.run(command, input=None if from_file else text, cwd=self.wt, env=self.fx.env, text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+        return done.returncode, done.stdout
+
+    def test_review_save_writes_the_message_without_its_fence_and_review_reduce_reduces_it(self) -> None:
+        bare, fenced = self.message(0), self.message(1)
+        code, out = self.save(1, f"```json\n{fenced}\n```\n", from_file=True)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.results[1].read_bytes(), fenced.encode())
+        code, out = self.save(0, bare)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"saved {self.results[0]}", out)
+        self.assertEqual(self.results[0].read_bytes(), bare.encode())
+        code, out = self.wait("--seconds", "0")
+        self.assertEqual(code, 0, out)
+        reduced = self.review / "round-1.json"
+        self.addCleanup(reduced.unlink, missing_ok=True)
+        code, out = self.fx.flow("review-reduce", "FX-2", "--round", "1", cwd=self.wt)
+        self.assertEqual(code, 0, out)
+        self.assertIn("FX-2 round 1: aligned", out)
+
+    def test_review_save_refuses_what_doesnt_match_its_brief_and_writes_nothing(self) -> None:
+        meta = self.review / "round-1.meta.json"
+        before = meta.read_bytes()
+        good = self.message(0)
+        for name, text, said in (
+                ("text before the fence", f"Here it is:\n```json\n{good}\n```", "isn't one JSON object"),
+                ("two fences", f"```json\n{good}\n```\n```json\n{good}\n```", "isn't one JSON object"),
+                ("JSON that doesn't parse", good[:-5], "isn't one JSON object"),
+                ("the wrong round", self.message(0, round=2), "round is 2, expected 1"),
+                ("the wrong candidate", self.message(0, candidateRef="d" * 40), f"candidateRef is '{'d' * 40}'")):
+            with self.subTest(name):
+                code, out = self.save(0, text)
+                self.assertEqual(code, 2, out)
+                self.assertIn(said, out)
+                self.assertIn("nothing was written", out)
+                self.assertFalse(self.results[0].exists())
+        self.assertEqual(meta.read_bytes(), before, "a refused save is no attempt")
+        for name, argv, said in (("a round not prepared", ["--round", "2"], "round 2 isn't prepared"),
+                                 ("a lens outside the round", ["--lens", "lens.elsewhere"],
+                                  "lens.elsewhere isn't one of round 1's lenses")):
+            with self.subTest(name):
+                command = [sys.executable, "-B", str(self.fx.tool), "review-save", "FX-2", "--round", "1", "--lens",
+                           self.lenses[0][0], *argv]
+                done = subprocess.run(command, input=good, cwd=self.wt, env=self.fx.env, text=True,
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+                self.assertEqual(done.returncode, 2, done.stdout)
+                self.assertIn(said, done.stdout)
+                self.assertFalse(self.results[0].exists())
+
+    def test_review_save_keeps_a_saved_result_and_never_leaves_part_of_one(self) -> None:
+        good = self.message(0)
+        code, out = self.save(0, good)
+        self.assertEqual(code, 0, out)
+        code, out = self.save(0, f"```\n{good}\n```")
+        self.assertEqual(code, 0, out)
+        self.assertIn("already holds this result; nothing changed", out)
+        code, out = self.save(0, self.message(0, outcome="changes-requested",
+                                                 findings=[{"id": f"{self.lenses[0][1][0]}-r1-1", "severity": "P1",
+                                                            "summary": "s"}]))
+        self.assertEqual(code, 2, out)
+        self.assertIn("already holds another result", out)
+        self.assertEqual(self.results[0].read_bytes(), good.encode())
+        # Stopped between the temporary file's write and the rename: the path holds nothing, and no part of it is left.
+        tool = _tool()
+        target = self.results[1]
+        with mock.patch.object(tool.os, "replace", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                tool.save_result(self.message(1).encode(), target, lambda result: [])
+        self.assertFalse(target.exists())
+        self.assertEqual([p.name for p in target.parent.glob(f".{target.name}.*")], [])
+        code, out = self.wait("--seconds", "0")
+        self.assertEqual(code, 4, out)
+        self.assertIn(f"still out after 0s: {self.lenses[1][0]}", out)
+
     def test_review_prepare_names_review_wait_and_its_prompts_tell_the_reviewer_to_write_its_result(self) -> None:
         out = flat(self.prepared)
         self.assertIn("Each reviewer writes its final JSON to its result path as its last step. Wait for them in the "
                       f"foreground, inside your turn: {FLOW} review-wait FX-2 --round 1 returns once every result is in",
                       out)
-        self.assertIn("A reviewer that returned without writing its result: save its final JSON message, exactly as "
-                      "returned, to its result path.", out)
+        self.assertIn(f"A reviewer that returned without writing its result: pass its final message to {FLOW} "
+                      "review-save FX-2 --round 1 --lens <lens>, on stdin or with --from FILE, which checks it and "
+                      "saves it. Never edit a result.", out)
+        self.assertNotIn("exactly as returned", out)
         for (lens, (short, _)), result in zip(self.lenses, self.results):
             with self.subTest(lens=lens):
                 self.assertIn(f"- {lens} prompt: Read {self.review / f'brief-r1-{short}.md'} and follow it exactly. "
@@ -154,8 +254,11 @@ class ReviewWaitTests(unittest.TestCase):
                               "--round <n>`", turn)
                 review = flat(re.search(r"^## Review\n(.*?)^## ", text, re.MULTILINE | re.DOTALL).group(1))
                 self.assertIn(f"Wait for them in the foreground with `{flow} review-wait <key> --round <n>`", review)
-                self.assertIn("When a reviewer returned without writing its result, save its final JSON message, "
-                              "exactly as returned, to that path.", review)
+                self.assertIn(f"When a reviewer returned without writing its result, pass its final message to "
+                              f"`{flow} review-save <key> --round <n> --lens <lens>`, on stdin or with `--from FILE`: it "
+                              "checks the message against the brief and saves it to that path. Never edit a result.",
+                              review)
+                self.assertNotIn("exactly as returned", review)
 
 
 class ReviewWaitDocumentationTests(unittest.TestCase):
@@ -168,8 +271,15 @@ class ReviewWaitDocumentationTests(unittest.TestCase):
                       "When `S` runs out (default 540, inside a host's ten-minute command limit) it exits 4 naming the "
                       "lenses still out, and the lane runs it again.", skill)
         self.assertIn("`review-prepare`'s prompts tell each reviewer to write its final JSON to its result path as its "
-                      "last step; the lane saves a reviewer's final message there only when it returned without writing "
-                      "it. |", skill)
+                      "last step; a reviewer that returned without writing it has its final message saved with "
+                      "`review-save`. |", skill)
+        self.assertIn("| Lane | `review-save <key> --round N --lens ID [--from FILE]` | Saves a lens's final message, "
+                      "from `--from FILE` or stdin, to the prepared round's result path", skill)
+        # Nothing tells anyone to copy a message to a result path by hand.
+        for path in sorted((ROOT / "skills").rglob("*")):
+            if path.is_file() and path.suffix in (".md", ".py"):
+                with self.subTest(path=str(path.relative_to(ROOT))):
+                    self.assertNotIn("exactly as returned", flat(path.read_text(encoding="utf-8")))
 
 
 if __name__ == "__main__":
