@@ -648,6 +648,8 @@ class NeedsYouRowTests(unittest.TestCase):
         given = {
             "trackerLag": ({"detail": "The tracker publisher hasn't posted journal entries 4"}, {}, "The tracker is behind the record"),
             "trackerLedger": ({"detail": "APP-1: the move isn't offered"}, {}, "A tracker update needs a hand"),
+            "messagingLedger": ({"detail": "journal entry 4: it holds a configured secret's value"}, {},
+                                "A post to the messaging channel needs a hand"),
             "healthRunning": ({"head": "a" * 40}, {}, "The full health run is under way at aaaaaaa"),
             "healthFailed": ({"head": "b" * 40, "detail": "1 failed"}, {}, "The full health run failed at bbbbbbb"),
             "healthFlaky": ({"head": "c" * 40, "tests": ["t.T.test_a"]}, {}, "Flaky tests failed the full health run at ccccccc"),
@@ -681,6 +683,10 @@ class NeedsYouRowTests(unittest.TestCase):
             "seatSplit": ({}, {}, "This checkout's seat split"),
             "seatRequest": ({"peer": "Cy"}, {}, "Cy asks to join"),
             "scopeRequest": ({"peer": "Ben", "scope": "queue", "reason": "Tonight."}, {}, "Ben asks for queue"),
+            "question": ({"entry": 7, "detail": "Ship it?", "recommendation": "Ship."}, {"subject": "APP-1"},
+                         "Question 7 for the operator on APP-1"),
+            "unansweredMessage": ({"entry": 8, "sender": "ama", "question": 7, "detail": "Go."}, {},
+                                  "A message from ama about question 7"),
         }
         self.assertEqual(set(given), kinds)
         items = [{"holding": False, "source": "s", "text": "t", "clears": "c", "kind": kind, "who": "lead", "fields": fields, **facts}
@@ -815,7 +821,8 @@ class SeatStampTests(unittest.TestCase):
 
     def test_the_owner_of_each_kind_is_one_table(self) -> None:
         self.assertEqual(run_delivery.NEED_SCOPES, {
-            "trackerLedger": "delivery", "trackerLag": "delivery", "compounding": "delivery", "regrant": "delivery",
+            "trackerLedger": "delivery", "trackerLag": "delivery", "messagingLedger": "delivery", "compounding": "delivery",
+            "regrant": "delivery",
             "laneOutside": "delivery", "sibling": "delivery", "free": "delivery", "paused": "delivery",
             "healthRunning": "queue", "healthFailed": "queue", "healthFlaky": "queue", "baseHealth": "queue",
             "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
@@ -825,7 +832,8 @@ class SeatStampTests(unittest.TestCase):
             "flapping": "seat:<writer>", "listener": "seat:<writer>", "laneUnreadable": "seat:<writer>",
             "blocker": "lane:<lane>|seat:<origin.seat>",
             "peerHeld": "seat:<writer>", "generationDiffers": "seat:<writer>", "seatSplit": "seat:<writer>",
-            "seatRequest": "delivery", "scopeRequest": "<scope>"})
+            "seatRequest": "delivery", "scopeRequest": "<scope>",
+            "question": "delivery", "unansweredMessage": "delivery"})
 
     def test_every_kind_either_producer_gives_has_an_owner(self) -> None:
         source = (PRODUCT_ROOT / "skills/run-delivery/scripts/run_delivery.py").read_text(encoding="utf-8")

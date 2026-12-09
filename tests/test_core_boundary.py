@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import ast
+import hashlib
+import json
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
-from agent_skills.validate import LEAKAGE_PATTERNS
+from agent_skills.catalog import resolve_profile
+from agent_skills.validate import LEAKAGE_PATTERNS, Finding, validate_corpus
+from tests.corpus_copy import SharedCorpus
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,6 +45,29 @@ CORE_SKILL_PATHS = (
 )
 # The same rule the corpus validator applies, so the two never drift apart.
 FORBIDDEN = dict(LEAKAGE_PATTERNS)["provider-boundary"]
+# Field names a messaging provider uses. The neutral messaging contract speaks only of a
+# conversation, a post, a reply and a sender, so no core output holds any of them.
+MESSAGING_PROVIDER_SHAPES = ("channel_id", "thread_ts", "guild", "webhook")
+
+
+def core_outputs(root: Path) -> list[str]:
+    """Every output the provenance lock lists for a member of the core profile."""
+    profiles = {path.stem: json.loads(path.read_text(encoding="utf-8")) for path in (root / "profiles").glob("*.json")}
+    catalog = json.loads((root / "catalog.json").read_text(encoding="utf-8"))
+    provenance_ids = {skill["id"]: skill["provenanceId"] for skill in catalog["skills"]}
+    lock = json.loads((root / "provenance.lock.json").read_text(encoding="utf-8"))
+    outputs = {entry["id"]: entry["outputs"] for entry in lock["entries"]}
+    return [output["path"] for member in sorted(resolve_profile("core", profiles))
+            for output in outputs[provenance_ids[member]]]
+
+
+def messaging_shapes_in_core(root: Path) -> list[tuple[str, str]]:
+    """Each (core output, provider shape) where the output holds that shape, in any case."""
+    found = []
+    for relative in core_outputs(root):
+        text = (root / relative).read_text(encoding="utf-8").lower()
+        found.extend((relative, shape) for shape in MESSAGING_PROVIDER_SHAPES if shape in text)
+    return found
 
 
 class CoreBoundaryTests(unittest.TestCase):
@@ -163,6 +191,77 @@ class ProviderBoundaryRuleTests(unittest.TestCase):
         for text in ("archive", "archived", "beehives", "qmdx"):
             with self.subTest(text=text):
                 self.assertIsNone(FORBIDDEN.search(text))
+
+    def test_the_messaging_providers_match_as_whole_words(self) -> None:
+        for text in ("Post the question to Discord.", "discord", "a Slack channel", "SLACK",
+                     "slack-bot", "the discord.py library"):
+            with self.subTest(text=text):
+                self.assertIsNotNone(FORBIDDEN.search(text))
+        # The state tool's start-up allowance and an ordinary English word are not provider names.
+        for text in ("slackened", "START_SLACK_SECONDS", "slacks", "discordant", "discordance"):
+            with self.subTest(text=text):
+                self.assertIsNone(FORBIDDEN.search(text))
+
+
+class MessagingProviderBoundaryTests(unittest.TestCase):
+    """A messaging provider's name or field in a core output is a finding naming that output."""
+
+    PLANTED = "skills/deliver-work/SKILL.md"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        holder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(holder.cleanup)
+        cls.corpus = SharedCorpus(Path(holder.name) / "corpus")
+
+    def setUp(self) -> None:
+        self.root = self.corpus.restored()
+        self.addCleanup(self.corpus.restored)
+
+    def plant(self, line: str) -> None:
+        """Add one line to a core skill and refresh its digest, so the planted line is the only finding left."""
+        path = self.root / self.PLANTED
+        path.write_text(path.read_text(encoding="utf-8") + f"\n{line}\n", encoding="utf-8")
+        lock_path = self.root / "provenance.lock.json"
+        lock = json.loads(lock_path.read_text(encoding="utf-8"))
+        for entry in lock["entries"]:
+            for output in entry["outputs"]:
+                if output["path"] == self.PLANTED:
+                    output["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+        lock_path.write_text(json.dumps(lock, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    def test_a_planted_messaging_provider_is_core_leakage_naming_the_file(self) -> None:
+        for line in ("Post the question to Discord.", "Post the question to Slack."):
+            with self.subTest(line=line):
+                self.root = self.corpus.restored()
+                self.plant(line)
+                self.assertEqual(
+                    validate_corpus(self.root).findings,
+                    (Finding("core.leakage", self.PLANTED, "forbidden provider-boundary literal"),),
+                )
+
+    def test_words_that_only_contain_a_provider_name_scan_clean(self) -> None:
+        self.plant("The schedule slackened, as START_SLACK_SECONDS allows.")
+        self.assertEqual(validate_corpus(self.root).findings, ())
+
+    def test_no_core_output_holds_a_messaging_provider_shape(self) -> None:
+        self.assertTrue(core_outputs(self.root))
+        self.assertEqual(messaging_shapes_in_core(self.root), [])
+        self.assertEqual(validate_corpus(self.root).findings, ())
+
+    def test_a_planted_provider_shape_is_found_in_the_file_it_was_planted_in(self) -> None:
+        # Proves the absence pin red: the corpus still validates, so only the pin can catch it.
+        self.plant("Read the channel_id from the answer.")
+        self.assertEqual(validate_corpus(self.root).findings, ())
+        self.assertEqual(messaging_shapes_in_core(self.root), [(self.PLANTED, "channel_id")])
+
+
+class MessagingContractDocumentTests(unittest.TestCase):
+    def test_the_contract_section_names_reply_to(self) -> None:
+        text = (ROOT / "skills/run-delivery/references/config.md").read_text(encoding="utf-8")
+        start = text.index("## The messaging adapter contract (`messaging-adapter/1`)")
+        end = text.find("\n#", start + 1)
+        self.assertIn("`replyTo`", text[start:end if end != -1 else None])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,113 @@
+{
+  "provenance": "Derived from Discord's developer documentation on 2026-12-09, not captured from Discord. Each shape lists the page it was read from and holds only fields that page documents. See NOTE.md.",
+  "shapes": {
+    "user": {
+      "source": "https://docs.discord.com/developers/resources/user",
+      "value": {"id": "$id", "username": "$username", "discriminator": "0", "global_name": null, "avatar": null, "bot": true}
+    },
+    "member": {
+      "source": "https://docs.discord.com/developers/resources/user",
+      "value": {"id": "$id", "username": "$username", "discriminator": "0", "global_name": null, "avatar": null}
+    },
+    "application": {
+      "source": "https://docs.discord.com/developers/resources/application",
+      "value": {"id": "$id", "name": "run-delivery test", "description": "", "flags": "$flags"}
+    },
+    "message": {
+      "source": "https://docs.discord.com/developers/resources/message",
+      "value": {
+        "id": "$id",
+        "channel_id": "$channel_id",
+        "author": "$author",
+        "content": "$content",
+        "timestamp": "$timestamp",
+        "edited_timestamp": null,
+        "tts": false,
+        "mention_everyone": false,
+        "mentions": [],
+        "mention_roles": [],
+        "attachments": [],
+        "embeds": [],
+        "pinned": false,
+        "type": "$type",
+        "flags": 0
+      }
+    },
+    "message_reference": {
+      "source": "https://docs.discord.com/developers/resources/message",
+      "value": {"type": 0, "message_id": "$message_id", "channel_id": "$channel_id", "guild_id": "$guild_id"}
+    },
+    "thread": {
+      "source": "https://docs.discord.com/developers/resources/channel",
+      "value": {
+        "id": "$id",
+        "guild_id": "$guild_id",
+        "parent_id": "$parent_id",
+        "owner_id": "$owner_id",
+        "name": "$name",
+        "type": 11,
+        "last_message_id": "$last_message_id",
+        "message_count": 0,
+        "member_count": 1,
+        "rate_limit_per_user": 0,
+        "thread_metadata": {"archived": false, "auto_archive_duration": 1440, "archive_timestamp": "$timestamp", "locked": false},
+        "total_message_sent": 0
+      }
+    },
+    "attachment": {
+      "source": "https://docs.discord.com/developers/resources/message",
+      "value": {"id": "$id", "filename": "photo.png", "size": 1024, "url": "https://cdn.example.invalid/photo.png", "proxy_url": "https://media.example.invalid/photo.png", "content_type": "image/png"}
+    },
+    "embed": {
+      "source": "https://docs.discord.com/developers/resources/message",
+      "value": {"title": "A link", "type": "rich", "description": "an embedded preview"}
+    },
+    "sticker_item": {
+      "source": "https://docs.discord.com/developers/resources/sticker",
+      "value": {"id": "$id", "name": "wave", "format_type": 1}
+    },
+    "poll": {
+      "source": "https://docs.discord.com/developers/resources/poll",
+      "value": {
+        "question": {"text": "Which one?"},
+        "answers": [{"answer_id": 1, "poll_media": {"text": "a"}}, {"answer_id": 2, "poll_media": {"text": "b"}}],
+        "expiry": "$timestamp",
+        "allow_multiselect": false,
+        "layout_type": 1
+      }
+    },
+    "message_snapshot": {
+      "source": "https://docs.discord.com/developers/resources/message",
+      "value": {"message": {"type": 0, "content": "the forwarded text", "embeds": [], "attachments": [], "timestamp": "$timestamp", "edited_timestamp": null, "flags": 0, "mentions": [], "mention_roles": []}}
+    },
+    "error": {
+      "source": "https://docs.discord.com/developers/topics/opcodes-and-status-codes",
+      "value": {"message": "$message", "code": "$code"}
+    },
+    "rate_limited": {
+      "source": "https://docs.discord.com/developers/topics/rate-limits",
+      "value": {"message": "You are being rate limited.", "retry_after": "$retry_after", "global": false}
+    }
+  },
+  "codes": {
+    "source": "https://docs.discord.com/developers/topics/opcodes-and-status-codes",
+    "unknownChannel": 10003,
+    "unknownMessage": 10008,
+    "cannotEditOthers": 50005,
+    "threadAlreadyCreated": 160004
+  },
+  "messageTypes": {
+    "source": "https://docs.discord.com/developers/resources/message",
+    "DEFAULT": 0,
+    "THREAD_CREATED": 18,
+    "REPLY": 19,
+    "THREAD_STARTER_MESSAGE": 21
+  },
+  "flags": {
+    "source": "https://docs.discord.com/developers/resources/message",
+    "HAS_THREAD": 32,
+    "applicationSource": "https://docs.discord.com/developers/resources/application",
+    "GATEWAY_MESSAGE_CONTENT": 262144,
+    "GATEWAY_MESSAGE_CONTENT_LIMITED": 524288
+  }
+}

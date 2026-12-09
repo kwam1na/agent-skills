@@ -78,6 +78,7 @@ import pr_review_gates  # noqa: E402
 import gaps  # noqa: E402
 import plan_sync  # noqa: E402
 import tracker_publisher  # noqa: E402
+import messaging  # noqa: E402
 
 TOOL = Path(__file__).resolve().parent.parent
 # The installed generation this tool runs from, through any projection link: the folder three above scripts/.
@@ -1921,6 +1922,44 @@ def inputs_step(c) -> str:
 def tracker_conf(c) -> dict:
     """How the tracker's updates are made: by the tracker publisher, through the host, or by hand (tracker-adapter/1)."""
     return tracker_publisher.settings(c.root, c.flow_raw, c.shelf.json(".agents/orchestration.json") or {})
+
+
+def messaging_conf(c) -> dict:
+    """The configuration's `messaging` block (messaging-adapter/1): {conf, problems}."""
+    return messaging.settings(c.flow_raw if isinstance(c.flow_raw, dict) else {})
+
+
+def runs_messaging(c) -> bool:
+    """Whether this machine runs the messaging loop: on an unshared record, or on the seat holding delivery."""
+    roles = seat_roles(c)
+    return roles is None or bool(roles["delivery"])
+
+
+def messaging_problems(c, *, describe: bool = True) -> tuple[list[str], list[str]]:
+    """Why the `messaging` block can't be used, each naming its field, and its warnings: (problems, warnings). An
+    empty roster is refused with an adapter whose `describe` says it reads replies; a missing token variable is
+    refused where the loop runs and is a warning on any other seat."""
+    found = messaging_conf(c)
+    conf, problems = found["conf"], list(found["problems"])
+    warnings_: list[str] = []
+    if conf is None or problems:
+        return problems, warnings_
+    token = messaging.token_problem(conf)
+    if token:
+        (problems if runs_messaging(c) else warnings_).append(
+            token if runs_messaging(c) else f"{token}; this seat runs no messaging loop")
+    if describe and not token:
+        try:
+            described = messaging.Adapter(conf, c.root).describe()
+        except messaging.AdapterFailure as failure:
+            problems.append(f"messaging.adapter's describe failed: {failure}")
+        else:
+            roster = messaging.roster_problem(conf, described)
+            if roster:
+                problems.append(roster)
+            elif not described.get("fetch"):
+                warnings_.append("the messaging adapter can't read replies: it is outbound-only")
+    return problems, warnings_
 
 
 @contextlib.contextmanager
@@ -9183,6 +9222,8 @@ def setup_problems(c) -> list[str]:
     binding = c.shelf.json(".agents/orchestration.json")
     if binding is not None:
         problems += publishing_problems(c, binding)
+    problems += [f"{problem}; fix: correct `messaging` in the configuration (references/config.md)"
+                 for problem in messaging_problems(c)[0]]
     node = node_problem(c.release)
     if node:
         problems.append(node[1])
@@ -9600,6 +9641,9 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
     if tracker_conf(c)["unrunnable"]:
         # Refused before anything is drafted: a binding naming a publisher that runs nothing no longer validates.
         raise Stop(tracker_publisher.refusal(tracker_conf(c)))
+    refused = messaging_problems(c)[0]
+    if refused:
+        raise Stop("; ".join(refused) + "; fix: correct `messaging` in the configuration (references/config.md)")
     key = args.key
     path = c.deliveries / f"{key}.json"
     if path.exists() and not args.force:
@@ -14616,6 +14660,19 @@ def tracker_item(item: dict) -> dict:
             "kind": "trackerLag", "who": "lead", "fields": {"detail": item["text"]}}
 
 
+def messaging_needs(c) -> list[dict]:
+    """A post the messaging loop couldn't make, or refused to, as the tracker ledger's are: only shown, and it stays."""
+    items = []
+    for line in messaging.failed_lines(c.state):
+        what = (f"journal entry {line['journal']}" if isinstance(line.get("journal"), int)
+                else "the home post" if line.get("home") else "an operator item")
+        detail = f"{what}: {line.get('reason') or 'refused'}"
+        items.append({"holding": False, "source": f"{messaging.LEDGER} in the record", "text": f"The messaging loop "
+                      f"didn't post {detail}", "clears": "nothing: it stays listed for the friction note",
+                      "kind": "messagingLedger", "who": "lead", "fields": {"detail": detail}})
+    return items
+
+
 def flapping_blockers(c, flapping: tuple[str, ...]) -> set[int]:
     """The blockers the supervisor journalled for children that flap now: each one's "won't stay up" item stands for it.
     Every other blocker, a suite checkout's or a child's that no longer flaps, shows as any unresolved blocker does."""
@@ -14630,6 +14687,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
     conf = tracker_conf(c)
     items = [tracker_item(item) for item in
              tracker_publisher.needs_you(doc, c.state, c.flow_log, c.delivery, conf, closing=closing)]
+    items += messaging_needs(c)
     head = base_head(c)
     running = full_health_running(c)
     if running is not None:
@@ -14703,6 +14761,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                           **({"subject": entry["subject"]} if entry.get("subject") else {}),
                           **({"lane": entry["lane"]} if entry.get("lane") else {}),
                           "fields": {"entry": entry["id"], "detail": holding_words(entry)[:300]}})
+    items += question_needs(doc)
     if (doc["state"].get("meta") or {}).get("collab"):
         # On a shared record, feedback that stops approval holds until the holder of its section settles it.
         for entry in plan_sync.blocking_feedback(doc["journal"]):
@@ -14745,6 +14804,41 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
     items += lane_change_needs(c, doc["state"])
     items += record_needs(doc, items)
     return say_needs(c, doc, items + waits_needing(c, doc, items))
+
+
+def question_needs(doc: dict) -> list[dict]:
+    """The operator's open questions, each holding the close unless asked not to, until its answer is recorded; and
+    the recorded messages no answer, decision or reply of the lead's names, the lead's to read, holding nothing. An
+    automatic reply names a message without answering it."""
+    journal = doc["journal"]
+    answered = {e["data"]["question"] for e in journal if e["kind"] == ANSWER_KIND}
+    named = {e["data"]["message"] for e in journal if e["kind"] == ANSWER_KIND and "message" in e["data"]}
+    named |= {e["data"]["inReplyTo"] for e in journal if e["kind"] == REPLY_KIND and "auto" not in e["data"]}
+    named |= {target for e in journal if e["kind"] == "decision.recorded" for target in e.get("because", [])}
+    items = []
+    for entry in journal:
+        data = entry["data"]
+        if entry["kind"] == QUESTION_KIND and entry["id"] not in answered:
+            text, recommendation = data["text"][:300], data["recommendation"][:300]
+            items.append({"holding": data["holding"], "source": f"journal entry {entry['id']} ({QUESTION_KIND})",
+                          "text": f"Question {entry['id']} for the operator: {text}. The lead recommends: "
+                          f"{recommendation}. Record the answer with {flow_command()} lead-answer {entry['id']} --text T "
+                          "--by WHO --session",
+                          "clears": f"{flow_command()} lead-answer {entry['id']}", "kind": "question", "who": "operator",
+                          "since": entry.get("at"), **({"subject": entry["subject"]} if entry.get("subject") else {}),
+                          "fields": {"entry": entry["id"], "detail": text, "recommendation": recommendation}})
+        elif entry["kind"] == MESSAGE_KIND and entry["id"] not in named:
+            said = data.get("text", "")[:300] if "withheld" not in data else ""
+            items.append({"holding": False, "source": f"journal entry {entry['id']} ({MESSAGE_KIND})",
+                          "text": f"Message {entry['id']} from {data['sender']}: "
+                          + ("its text is withheld" if "withheld" in data else said or "no text")
+                          + f". Reply with {flow_command()} lead-reply --to {entry['id']} --text T, or record what you "
+                          f"decided with {flow_command()} lead-decide --because {entry['id']}",
+                          "clears": f"{flow_command()} lead-reply --to {entry['id']}, an answer by it, or a decision "
+                          "because of it", "kind": "unansweredMessage", "who": "lead", "since": entry.get("at"),
+                          "fields": {"entry": entry["id"], "sender": data["sender"], "question": data.get("question"),
+                                     "detail": said}})
+    return items
 
 
 def seat_needs(c, doc: dict) -> list[dict]:
@@ -14893,7 +14987,8 @@ NEED_WORDS = ("headline", "why", "clears", "who")
 # saw it, for what only that machine can do or read. A blocker is its lane's, else its journal entry's seat's, and a
 # scope asked for is its holder's: `<scope>` is the scope the item names.
 NEED_SCOPES = {
-    "trackerLedger": "delivery", "trackerLag": "delivery", "compounding": "delivery", "regrant": "delivery",
+    "trackerLedger": "delivery", "trackerLag": "delivery", "messagingLedger": "delivery", "compounding": "delivery",
+    "regrant": "delivery",
     "laneOutside": "delivery", "sibling": "delivery", "free": "delivery", "paused": "delivery",
     "healthRunning": "queue", "healthFailed": "queue", "healthFlaky": "queue", "baseHealth": "queue",
     "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
@@ -14904,6 +14999,7 @@ NEED_SCOPES = {
     "blocker": "lane:<lane>|seat:<origin.seat>",
     "peerHeld": "seat:<writer>", "generationDiffers": "seat:<writer>", "seatSplit": "seat:<writer>",
     "seatRequest": "delivery", "scopeRequest": "<scope>",
+    "question": "delivery", "unansweredMessage": "delivery",
 }
 
 
@@ -16891,6 +16987,13 @@ class Supervisor:
             # The sync loop of a shared record: pushes this seat's partition and ingests its peers'.
             return [sys.executable, "-B", str(c.release / "skills/orchestrate-work/scripts/collab.py"), "serve",
                     "--dir", str(c.state), "--remote", c.remote, "--poll", str(collab_settings(c)["pollSeconds"])]
+        if name == "messaging":
+            # The messaging loop, where the configuration names an adapter and this machine runs it.
+            found = messaging_conf(c)
+            if found["conf"] is None or found["problems"] or not runs_messaging(c) or not delivery_publishes(c):
+                return None
+            return [sys.executable, "-B", str(c.release / "skills/run-delivery/scripts/messaging.py"), "serve",
+                    "--repo", str(c.root), "--state", str(c.state), "--delivery", c.delivery]
         scripts = c.release / "skills/orchestrate-work/scripts"
         config = binding_state(c)
         if name == "live":
@@ -16918,7 +17021,8 @@ class Supervisor:
         if planning_phase(self.c):
             return ["collab"]
         shared = seat_roles(self.c) is not None
-        return [*(["collab"] if shared else []), *(["serve"] if self.child_argv("serve") is not None else [])]
+        return [*(["collab"] if shared else []), *(["serve"] if self.child_argv("serve") is not None else []),
+                *(["messaging"] if self.child_argv("messaging") is not None else [])]
 
     def align_children(self) -> None:
         """Start each wanted child that isn't running; one that exited is keep_alive's."""
@@ -17878,6 +17982,132 @@ def lead_block(args) -> None:
     print(f"recorded blocker {number}; resolve it with {flow_command()} lead-resolve {number} --why TEXT")
 
 
+QUESTION_KIND, ANSWER_KIND, MESSAGE_KIND, REPLY_KIND = "question.asked", "question.answered", "message.received", "message.sent"
+
+
+def question_types(c) -> dict:
+    """The registry's types a question's facts are checked by: its reasons, and an option id's form."""
+    scripts = str(c.release / "skills/orchestrate-work/scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import delivery_state
+    return delivery_state.kinds_registry()["types"]
+
+
+def journal_entry(doc: dict, value: str, flag: str) -> dict:
+    """The journal entry a command names by its id, refused when the id isn't a number or names no entry."""
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise Stop(f"{flag} takes a journal id, not {value!r}") from None
+    entry = next((e for e in doc["journal"] if e["id"] == number), None)
+    if entry is None:
+        raise Stop(f"the journal holds no entry {number}")
+    return entry
+
+
+def question_options(c, said: list[str]) -> list[dict]:
+    """The options `--option ID=LABEL` offers, refused for an empty id or label, an id out of form, one option or more
+    than six, and two ids equal compared without case."""
+    form = question_types(c)["optionId"]
+    options, seen = [], {}
+    for one in said:
+        option_id, _, label = one.partition("=")
+        option_id, label = option_id.strip(), label.strip()
+        if not option_id or not label:
+            raise Stop(f"--option {one!r} is not ID=LABEL, both given")
+        if not re.fullmatch(form["pattern"], option_id) or len(option_id) > form["maxLength"]:
+            raise Stop(f"--option id {option_id!r} is not an option id: letters, digits, dots, dashes and underscores, "
+                       f"starting with a letter or digit, at most {form['maxLength']}")
+        same = seen.setdefault(option_id.casefold(), option_id)
+        if same != option_id:
+            raise Stop(f"--option ids {same} and {option_id} are equal compared without case: the operator replies "
+                       "with an id in any case")
+        options.append({"id": option_id, "label": label})
+    if options and not 2 <= len(options) <= 6:
+        raise Stop(f"a question offers 2 to 6 options, not {len(options)}")
+    return options
+
+
+def lead_ask(args) -> None:
+    """Record the lead's question to the operator as question.asked, with its recommendation and reason, before the
+    lead waits on it. Refused, with nothing journalled, for empty words, an unknown reason and options out of form."""
+    c = cfg()
+    text, recommendation = worded(args.text, "--text"), worded(args.recommend, "--recommend")
+    reasons = question_types(c)["questionReason"]["enum"]
+    if args.reason not in reasons:
+        raise Stop(f"--reason {args.reason!r} is not a reason the operator is asked for: one of {', '.join(reasons)}")
+    options = question_options(c, args.option or [])
+    data = {"text": text, "recommendation": recommendation, "reason": args.reason,
+            **({"options": options} if options else {}), "holding": not args.not_holding}
+    done = state_tool("journal", "--kind", "question.asked", "--data", json.dumps(data),
+                      *(["--subject", args.subject] if args.subject else []))
+    number = journal_id(done)
+    print(f"recorded question {number}" + ("" if data["holding"] else ", which doesn't hold the close")
+          + f"; record its answer with {flow_command()} lead-answer {number} --text T --by WHO --session")
+
+
+def lead_answer(args) -> None:
+    """Record the operator's answer to a question as question.answered: given in the lead's session (--session), or
+    by a roster message the messaging loop journalled replying to that question (--message), whose text, sender and
+    choice stand where --text, --by and --choice don't. Refused, with nothing journalled, for an entry that is no
+    question, a question already answered, a choice it didn't offer, a message that replies to another question or to
+    none, and a message answering a question whose reason the configuration's messaging.sessionOnly lists."""
+    doc = load_state()
+    question = journal_entry(doc, args.id, "lead-answer")
+    if question["kind"] != QUESTION_KIND:
+        raise Stop(f"journal entry {question['id']} isn't a {QUESTION_KIND} ({question['kind']})")
+    answered = next((e for e in doc["journal"] if e["kind"] == ANSWER_KIND
+                     and e["data"]["question"] == question["id"]), None)
+    if answered is not None:
+        raise Stop(f"question {question['id']} is already answered, by entry {answered['id']}")
+    message = None
+    if getattr(args, "message", None) is not None:
+        message = journal_entry(doc, args.message, "--message")
+        if message["kind"] != MESSAGE_KIND:
+            raise Stop(f"journal entry {message['id']} isn't a {MESSAGE_KIND} ({message['kind']})")
+        replies_to = message["data"].get("question")
+        if replies_to != question["id"]:
+            raise Stop(f"message {message['id']} replies to "
+                       + (f"question {replies_to}" if replies_to is not None else "no question")
+                       + f", not question {question['id']}")
+        only = (messaging_conf(cfg())["conf"] or {}).get("sessionOnly") or []
+        if question["data"]["reason"] in only:
+            raise Stop(f"question {question['id']}'s reason, {question['data']['reason']}, is answered in the lead's "
+                       "session (messaging.sessionOnly): record the operator's answer there with --session")
+    given = message["data"] if message is not None else {}
+    if message is not None and args.text is None and "text" not in given:
+        raise Stop(f"--text is required: message {message['id']}'s text is withheld")
+    text = worded(args.text if args.text is not None or message is None else given.get("text"), "--text")
+    by = worded(args.by if args.by is not None or message is None else given["sender"], "--by")
+    data = {"question": question["id"], "answer": text, "by": by.strip(), "via": "session"}
+    if message is not None:
+        data.update(via="message", message=message["id"])
+        if args.choice is None and given.get("choice"):
+            data["choice"] = given["choice"]
+    if args.choice is not None:
+        offered = [option["id"] for option in question["data"].get("options", [])]
+        choice = next((option for option in offered if option.casefold() == args.choice.strip().casefold()), None)
+        if choice is None:
+            raise Stop(f"question {question['id']} offers no option {args.choice!r}"
+                       + (f": its options are {', '.join(offered)}" if offered else ": it offered none"))
+        data["choice"] = choice
+    done = state_tool("journal", "--kind", "question.answered", "--data", json.dumps(data))
+    print(f"recorded the answer to question {question['id']} (journal entry {journal_id(done)})")
+
+
+def lead_reply(args) -> None:
+    """Record the lead's reply to a recorded message or question as message.sent, which the messaging loop posts where
+    one is configured. Refused, with nothing journalled, for an entry that is neither, and for empty words."""
+    doc = load_state()
+    target = journal_entry(doc, args.to, "--to")
+    if target["kind"] not in (MESSAGE_KIND, QUESTION_KIND):
+        raise Stop(f"journal entry {target['id']} isn't a {MESSAGE_KIND} or a {QUESTION_KIND} ({target['kind']})")
+    text = worded(args.text, "--text")
+    done = state_tool("journal", "--kind", "message.sent", "--data", json.dumps({"text": text, "inReplyTo": target["id"]}))
+    print(f"recorded the reply to entry {target['id']} (journal entry {journal_id(done)})")
+
+
 def lead_hold(args) -> None:
     """Record why the lead holds a planned story, as story.held, or clear the hold, as story.unheld. A hold also ends
     when the story is assigned, with nothing more journalled. Refused, with nothing written, for a story the record
@@ -18421,6 +18651,7 @@ class Doctor:
             ("tracker-scope", "tracker snapshot scope", ("config", "binding"), self.tracker_scope),
             ("tracker-token", "tracker snapshot token", ("binding",), self.tracker_token),
             ("publishing", "snapshots and publishers", ("config", "binding"), self.publishing),
+            ("messaging", "messaging channel", ("config",), self.messaging),
             ("hosted", "hosted delivery", ("config",), self.hosted),
             ("in-app", "in-app adapters", ("config",), self.in_app),
             ("adapters", "in-app adapter contract", ("in-app",), self.adapters),
@@ -18811,6 +19042,19 @@ class Doctor:
         if not f.get("argv") and not f.get("adapter"):
             return self.not_applicable("no forge configured")
         return "skipped-ok", "(not verified: doctor never writes to a forge; open-pr is the first write)"
+
+    def messaging(self):
+        """The `messaging` block: absent is fine; a malformed one names its field."""
+        c = self.delivery or self.c
+        if messaging_conf(c)["conf"] is None and not messaging_conf(c)["problems"]:
+            return "ok", "no messaging block: questions and answers are recorded and shown in Needs you only"
+        problems, warnings_ = messaging_problems(c)
+        if problems:
+            return "wrong", "; ".join(problems) + "; fix: correct `messaging` in the configuration (references/config.md)"
+        conf = messaging_conf(c)["conf"]
+        shown = conf["adapter"] if isinstance(conf["adapter"], str) else " ".join(conf["adapter"])
+        said = "; ".join([f"{shown}, {len(conf['roster'])} on the roster", *warnings_])
+        return ("warn" if warnings_ else "ok"), said
 
     def tracker_token(self):
         argv = (((self.binding or {}).get("state") or {}).get("trackerSnapshot") or {}).get("argv") or []
@@ -19368,7 +19612,8 @@ def require_scope(c, scope: str, doing: str) -> None:
 
 def take_delivery(c) -> str | None:
     """Where this seat was just given delivery: write what the seat that gave it carried as this machine's own, its
-    hosted identity and how far its tracker ledger had posted, before this machine publishes anything, then resume the
+    hosted identity, how far its tracker ledger had posted and its messaging ledger, before this machine publishes
+    anything, then resume the
     hosted session with that identity, so the public link stays. None when there is nothing to take."""
     tool = _validator(c.release)
     link = tool._collab()
@@ -19384,11 +19629,17 @@ def take_delivery(c) -> str | None:
     carried = link.peer_carried(c.state, giver)
     if carried is None:
         return None  # the giver's partition can't be read yet: taken on a later pass
-    with tracker_publisher.ledger_lock(c.state, wait=True):
+    channel = messaging.taken_ledger(carried.get("messaging"), journal)
+    if channel is None:
+        return None  # an entry the carried messaging ledger names hasn't arrived here yet: taken on a later pass
+    with tracker_publisher.ledger_lock(c.state, wait=True), messaging.ledger_lock(c.state, wait=True):
         if carried.get("hostedIdentity"):
             take_hosted(c, carried["hostedIdentity"])
         posted = tracker_publisher.take_through(c.state, sorted(journal, key=lambda e: e["id"]),
                                                 carried.get("trackerThrough") or {}, giver)
+        if carried.get("messaging") is not None:
+            # The giver's ledger, home post and cursor included, becomes this machine's own, before its loop starts.
+            messaging.write_ledger(c.state, channel)
         take_evidence(c, transfer, carried)
         link.take_delivery(c.state, transfer)
     # With an identity, its session resumes; without one, this machine's publisher starts its own.
@@ -19444,9 +19695,11 @@ def lane_checkouts_left(c, folder: Path, lane: str) -> list[str]:
 
 
 def give_delivery(c, key: str, folder: Path, to: str, wait: float) -> dict:
-    """Pass delivery to seat `to` as a parked transition: once no tracker post is in flight and no hosted publication
-    is pending, holding the tracker ledger's lock so no post starts, stop this machine's hosted publisher, keep its
-    identity and the ledger's position in this seat's partition, and journal the transfer. Busy past `wait` seconds,
+    """Pass delivery to seat `to` as a parked transition: once no tracker post or messaging pass is in flight and no
+    hosted publication is pending, holding both ledgers' locks so no post starts, stop this machine's hosted
+    publisher, keep its identity, the tracker ledger's position and the messaging ledger in this seat's partition, and
+    journal the transfer. The messaging loop, which reads under its lock whether this seat still holds delivery, posts
+    nothing after it and ends. Busy past `wait` seconds,
     refuse with scope.handover_busy, naming what is busy, having written nothing."""
     tool = _validator(c.release)
 
@@ -19454,8 +19707,11 @@ def give_delivery(c, key: str, folder: Path, to: str, wait: float) -> dict:
     def park(wait: float):
         deadline = time.monotonic() + wait
         while True:
-            with tracker_publisher.ledger_lock(folder, wait=False) as free:
+            with tracker_publisher.ledger_lock(folder, wait=False) as free, \
+                    messaging.ledger_lock(folder, wait=False) as channel_free:
                 busy = None if free else "a tracker post is in flight"
+                if busy is None and not channel_free:
+                    busy = "a messaging pass is in flight"
                 if busy is None:
                     busy = hosted_pending(c, folder)
                 if busy is None:
@@ -19468,6 +19724,7 @@ def give_delivery(c, key: str, folder: Path, to: str, wait: float) -> dict:
                                "trackerThrough": tracker_publisher.through_by_seat(
                                    journal, tracker_publisher.read_ledger(folder)),
                                "evidenceNotes": load_json(folder.parent / EVIDENCE_NOTES),
+                               "messaging": messaging.carried_ledger(folder, journal),
                                "friction": friction.read_text(encoding="utf-8") if friction.is_file() else None}
                         return
                     with contextlib.suppress(Stop, OSError, ValueError, subprocess.SubprocessError):
@@ -20482,6 +20739,29 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--because", help="earlier journal ids it is blocked because of, comma-separated")
     p.add_argument("--subject", help="the story it blocks, whose ticket it posts on; the epic when absent")
     p.set_defaults(fn=lead_block)
+    p = command(sub, "lead-ask", help="record a question to the operator, with its recommendation")
+    p.add_argument("--text", required=True, help="the question, in the lead's words")
+    p.add_argument("--recommend", required=True, help="what the lead recommends, in its words")
+    p.add_argument("--reason", required=True, help="why the operator is asked: release-approval, scope-change, "
+                   "irreversible-action, access-grant, no-lane-can-start or ambiguous-intent")
+    p.add_argument("--option", action="append", metavar="ID=LABEL", help="an answer the question offers; 2 to 6 of them")
+    p.add_argument("--not-holding", action="store_true", help="the question doesn't hold the delivery's close")
+    p.add_argument("--subject", help="the story it is about")
+    p.set_defaults(fn=lead_ask)
+    p = command(sub, "lead-answer", help="record the operator's answer to a question")
+    p.add_argument("id", help="the question's journal id")
+    p.add_argument("--text", help="the answer, in the operator's words; required with --session, and by default a "
+                   "message's own text with --message")
+    p.add_argument("--choice", help="the option the operator chose, by its id; by default a message's own choice")
+    p.add_argument("--by", help="who answered, by a label; required with --session, and by default a message's sender")
+    given = p.add_mutually_exclusive_group(required=True)
+    given.add_argument("--session", action="store_true", help="the answer was given in the lead's session")
+    given.add_argument("--message", type=int, help="the answer was the roster message.received with this journal id")
+    p.set_defaults(fn=lead_answer)
+    p = command(sub, "lead-reply", help="record a reply to a recorded message or question")
+    p.add_argument("--to", required=True, help="the message.received or question.asked it replies to, by journal id")
+    p.add_argument("--text", required=True, help="the reply, in the lead's words")
+    p.set_defaults(fn=lead_reply)
     p = command(sub, "lead-hold", help="record why the lead holds a planned story, or clear the hold")
     p.add_argument("key", help="the story the lead holds")
     held = p.add_mutually_exclusive_group(required=True)

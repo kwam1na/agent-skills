@@ -215,6 +215,24 @@
         "timeoutSeconds": 3600
       },
       {
+        "id": "tests.test_collab_messaging",
+        "argv": [
+          ".venv/bin/python",
+          "-B",
+          "scripts/run-tests.py",
+          "--workers",
+          "4",
+          "-p",
+          "test_collab_messaging.py"
+        ],
+        "cwd": ".",
+        "reasons": [
+          "The tests in tests/test_collab_messaging.py."
+        ],
+        "prerequisites": [],
+        "timeoutSeconds": 3600
+      },
+      {
         "id": "tests.test_collab_partitions",
         "argv": [
           ".venv/bin/python",
@@ -1133,6 +1151,42 @@
         "timeoutSeconds": 3600
       },
       {
+        "id": "tests.test_messaging_adapters",
+        "argv": [
+          ".venv/bin/python",
+          "-B",
+          "scripts/run-tests.py",
+          "--workers",
+          "4",
+          "-p",
+          "test_messaging_adapters.py"
+        ],
+        "cwd": ".",
+        "reasons": [
+          "The tests in tests/test_messaging_adapters.py."
+        ],
+        "prerequisites": [],
+        "timeoutSeconds": 3600
+      },
+      {
+        "id": "tests.test_messaging_contract",
+        "argv": [
+          ".venv/bin/python",
+          "-B",
+          "scripts/run-tests.py",
+          "--workers",
+          "4",
+          "-p",
+          "test_messaging_contract.py"
+        ],
+        "cwd": ".",
+        "reasons": [
+          "The tests in tests/test_messaging_contract.py."
+        ],
+        "prerequisites": [],
+        "timeoutSeconds": 3600
+      },
+      {
         "id": "tests.test_narrator",
         "argv": [
           ".venv/bin/python",
@@ -1885,6 +1939,24 @@
         "timeoutSeconds": 3600
       },
       {
+        "id": "tests.test_run_delivery_messaging",
+        "argv": [
+          ".venv/bin/python",
+          "-B",
+          "scripts/run-tests.py",
+          "--workers",
+          "4",
+          "-p",
+          "test_run_delivery_messaging.py"
+        ],
+        "cwd": ".",
+        "reasons": [
+          "The tests in tests/test_run_delivery_messaging.py."
+        ],
+        "prerequisites": [],
+        "timeoutSeconds": 3600
+      },
+      {
         "id": "tests.test_run_delivery_peers",
         "argv": [
           ".venv/bin/python",
@@ -1970,6 +2042,24 @@
         "cwd": ".",
         "reasons": [
           "The tests in tests/test_run_delivery_pr_review_gates.py."
+        ],
+        "prerequisites": [],
+        "timeoutSeconds": 3600
+      },
+      {
+        "id": "tests.test_run_delivery_questions",
+        "argv": [
+          ".venv/bin/python",
+          "-B",
+          "scripts/run-tests.py",
+          "--workers",
+          "4",
+          "-p",
+          "test_run_delivery_questions.py"
+        ],
+        "cwd": ".",
+        "reasons": [
+          "The tests in tests/test_run_delivery_questions.py."
         ],
         "prerequisites": [],
         "timeoutSeconds": 3600

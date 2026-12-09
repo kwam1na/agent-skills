@@ -150,8 +150,22 @@ TABLE = {
     "feedback.raised": ("S", "note", "anchor *text* blocking", "", "-"),
     "feedback.resolved": ("S", "decision", "outcome reason", "answers:feedback.raised", "-"),
     "queue.stopped": ("S", "note", "seat", "", "-"),
+    "question.asked": ("H", "note", "*text* recommendation reason options? holding", "", "-"),
+    "question.answered": ("H", "decision", "question answer choice? by via message?", "", "-"),
+    "message.received": ("S", "note", "sender senderRef messageRef replyTo *text?* withheld? truncated question? choice?", "", "-"),
+    "message.sent": ("S", "note", "*text* inReplyTo auto?", "", "-"),
     "delivery.closed": ("H", "landed", "skipped?", "", "epic: Delivery closed"),
 }
+# What posts to a messaging channel, and where: these kinds and no other. root is a post of its own, home a reply under
+# the delivery's home post, question one under its question's post, and inReplyTo one where the entry it names landed.
+MESSAGING = {
+    "question.asked": {"posts": "root"},
+    "question.answered": {"posts": "question", "amends": "question"},
+    "message.sent": {"posts": "inReplyTo"},
+    "delivery.closed": {"posts": "home", "amends": "home"},
+}
+# The opaque references and links a message's kinds carry, each pinned present in the registry by name.
+MESSAGE_FIELDS = {"message.received": ("messageRef", "senderRef", "replyTo"), "message.sent": ("inReplyTo",)}
 ALTITUDES = {"H": "headline", "S": "story", "B": "bookkeeping"}
 PROSE = ["text", "why", "detail", "note", "notes", "title"]
 
@@ -217,6 +231,30 @@ class RegistryTests(unittest.TestCase):
                 expected = None if tracker == "-" else dict(zip(("posts", "heading"), tracker.split(": ", 1)))
                 self.assertEqual(kind["tracker"], expected)
                 self.assertTrue(kind["label"].strip())
+
+    def test_only_the_question_answer_reply_and_close_kinds_post_to_a_messaging_channel_and_each_says_where(self) -> None:
+        kinds = registry()["kinds"]
+        self.assertEqual({name: kind["messaging"] for name, kind in kinds.items() if kind["messaging"] is not None}, MESSAGING)
+        for name, kind in kinds.items():
+            with self.subTest(kind=name):
+                self.assertIn("messaging", kind)
+                if kind["altitude"] == "bookkeeping":
+                    self.assertIsNone(kind["messaging"])
+        # An inbound message is journalled, never posted.
+        self.assertIsNone(kinds["message.received"]["messaging"])
+
+    def test_a_messages_opaque_references_and_its_links_are_named_in_the_registry(self) -> None:
+        kinds = registry()["kinds"]
+        for name, fields in MESSAGE_FIELDS.items():
+            for field in fields:
+                with self.subTest(kind=name, field=field):
+                    self.assertIn(field, kinds[name]["data"])
+                    self.assertFalse(kinds[name]["data"][field].get("optional"))
+        self.assertEqual({kinds["message.received"]["data"][field]["type"] for field in MESSAGE_FIELDS["message.received"]}, {"ref"})
+        self.assertEqual(kinds["message.sent"]["data"]["inReplyTo"]["type"], "entry")
+        self.assertEqual(registry()["types"]["questionReason"]["enum"],
+                         ["release-approval", "scope-change", "irreversible-action", "access-grant", "no-lane-can-start",
+                          "ambiguous-intent"])
 
     def test_the_registry_is_a_journal_kinds_document_in_canonical_form(self) -> None:
         text = REGISTRY.read_text(encoding="utf-8")
@@ -531,6 +569,95 @@ class JournalFactsTests(unittest.TestCase):
         self.refused("blocker.recorded", {"text": "  "}, "/data/text: does not match")
         self.assertEqual(self.append("decision.recorded", {"text": "Carry it", "why": "It holds."})["data"]["why"], "It holds.")
         self.assertEqual(self.append("blocker.recorded", {"text": "The lead must choose."})["data"]["text"], "The lead must choose.")
+
+    def asked(self, **data: object) -> dict:
+        return self.append("question.asked", {"text": "Ship the candidate?", "recommendation": "Ship it.",
+                                              "reason": "release-approval", "holding": True, **data})
+
+    def received(self, **data: object) -> dict:
+        return self.append("message.received", {"sender": "ama", "senderRef": "u-1", "messageRef": "m-1", "replyTo": "p-1",
+                                                "text": "yes", "truncated": False, **data})
+
+    def test_each_question_and_message_kind_is_appended_in_its_shape_and_refused_with_an_unknown_field(self) -> None:
+        question = self.asked(options=[{"id": "ship", "label": "Ship it"}, {"id": "hold", "label": "Hold it"}])
+        message = self.received(question=question["id"], choice="ship")
+        shapes = {
+            "question.asked": {"text": "Which scope?", "recommendation": "The smaller one.", "reason": "scope-change",
+                               "holding": False},
+            "question.answered": {"question": question["id"], "answer": "Ship it.", "choice": "ship", "by": "ama",
+                                  "via": "session"},
+            "message.received": {"sender": "ama", "senderRef": "u-1", "messageRef": "m-2", "replyTo": "p-1",
+                                 "withheld": "secret", "truncated": False},
+            "message.sent": {"text": "Noted.", "inReplyTo": message["id"]},
+        }
+        for kind, data in shapes.items():
+            with self.subTest(kind=kind):
+                self.refused(kind, {**data, "channel": "general"}, "/data/channel: no value is allowed here")
+                self.assertEqual(self.append(kind, data)["data"], data)
+
+    def test_a_question_offers_two_to_six_options_whose_ids_differ_without_case_and_names_one_of_six_reasons(self) -> None:
+        options = [{"id": f"o{n}", "label": f"Option {n}"} for n in range(1, 8)]
+        base = {"text": "Which?", "recommendation": "o1", "reason": "ambiguous-intent", "holding": True}
+        self.refused("question.asked", {**base, "options": options[:1]}, "/data/options")
+        self.refused("question.asked", {**base, "options": options}, "/data/options")
+        self.refused("question.asked", {**base, "reason": "curiosity"}, "/data/reason")
+        self.refused("question.asked", {**base, "recommendation": "  "}, "/data/recommendation")
+        self.refused("question.asked", {**base, "options": [{"id": "Ship", "label": "a"}, {"id": "sHIP", "label": "b"}]},
+                     "/data/options: option ids Ship and sHIP are equal compared without case")
+        for count in (2, 6):
+            with self.subTest(options=count):
+                self.assertEqual(len(self.append("question.asked", {**base, "options": options[:count]})["data"]["options"]), count)
+
+    def test_an_answer_names_a_question_not_yet_answered_and_a_choice_it_offered(self) -> None:
+        decided = self.append("decision.recorded", {"text": "Carry it", "why": "It holds."})
+        question = self.asked(options=[{"id": "ship", "label": "Ship it"}, {"id": "hold", "label": "Hold it"}])
+        plain = self.asked()
+        answer = {"answer": "Ship it.", "by": "ama", "via": "session"}
+        self.refused("question.answered", {**answer, "question": decided["id"]},
+                     f"/data/question: entry {decided['id']} is not a question.asked")
+        self.refused("question.answered", {**answer, "question": 99}, "/data/question: entry 99 is not a question.asked")
+        self.refused("question.answered", {**answer, "question": question["id"], "choice": "wait"},
+                     f"/data/choice: question {question['id']} offers no option wait")
+        self.refused("question.answered", {**answer, "question": plain["id"], "choice": "ship"},
+                     f"/data/choice: question {plain['id']} offers no option ship")
+        self.refused("question.answered", {**answer, "question": question["id"], "via": "message"},
+                     "/data/message: an answer given by message names its message.received")
+        self.refused("question.answered", {**answer, "question": question["id"], "message": decided["id"]},
+                     "/data/message: only an answer given by message names a message")
+        self.refused("question.answered", {**answer, "question": question["id"], "via": "message", "message": decided["id"]},
+                     f"/data/message: entry {decided['id']} is not a message.received")
+        # A choice is the option's own id, as written: lead-answer finds it in any case and records it so.
+        self.refused("question.answered", {**answer, "question": question["id"], "choice": "SHIP"},
+                     f"/data/choice: question {question['id']} offers no option SHIP")
+        first = self.append("question.answered", {**answer, "question": question["id"], "choice": "ship"})
+        self.assertEqual(first["data"]["choice"], "ship")
+        self.refused("question.answered", {**answer, "question": question["id"]},
+                     f"/data/question: question {question['id']} is already answered, by entry {first['id']}")
+        message = self.append("message.received", {"sender": "ama", "senderRef": "u-1", "messageRef": "m-1",
+                                                   "replyTo": "p-1", "text": "Hold it.", "truncated": False,
+                                                   "question": plain["id"]})
+        self.assertEqual(self.append("question.answered", {**answer, "question": plain["id"], "via": "message",
+                                                           "message": message["id"]})["data"]["message"], message["id"])
+
+    def test_a_message_names_only_a_question_it_replies_to_and_a_reply_names_a_message_or_a_question(self) -> None:
+        decided = self.append("decision.recorded", {"text": "Carry it", "why": "It holds."})
+        question = self.asked()
+        self.refused("message.received", {"sender": "ama", "senderRef": "u-1", "messageRef": "m-1", "replyTo": "p-1",
+                                          "text": "yes", "withheld": "secret", "truncated": False},
+                     "/data: a message keeps its text or withholds it, not both")
+        self.refused("message.received", {"sender": "ama", "senderRef": "u-1", "messageRef": "m-1", "replyTo": "p-1",
+                                          "truncated": False, "question": decided["id"]},
+                     f"/data/question: entry {decided['id']} is not a question.asked")
+        self.refused("message.received", {"sender": "ama", "senderRef": "u-1", "messageRef": "m-1", "replyTo": "p-1",
+                                          "truncated": False, "choice": "ship"},
+                     "/data/choice: only a reply to a question chooses an option")
+        message = self.received(question=question["id"])
+        self.refused("message.sent", {"text": "Noted.", "inReplyTo": decided["id"]},
+                     f"/data/inReplyTo: entry {decided['id']} is not a message.received or a question.asked")
+        for target in (message, question):
+            with self.subTest(replies_to=target["kind"]):
+                self.assertEqual(self.append("message.sent", {"text": "Noted.", "inReplyTo": target["id"]})["data"]["inReplyTo"],
+                                 target["id"])
 
     def test_what_the_registry_cannot_say_of_a_story_s_entries_is_refused_each_by_its_own_rule(self) -> None:
         def entry(kind: str, data: dict, **fields: object) -> dict:
