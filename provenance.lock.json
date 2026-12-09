@@ -1131,7 +1131,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "5e2bf08091bb5bc7d91834ad0b1f5dc90f9ce4bc132172dcc21819036c18c63a"
+          "sha256": "31a292dff1c3cb21bc35c4e88a6a90fd9997d3629b89977db62968285448e21e"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1187,7 +1187,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "ed07af31b3756d80813c4e21201685c60bc8a4a764f0a299bf63e74eb811913c"
+          "sha256": "e775b0b639933e7b373033da0256c0cd2d91dd6262843ec09b6161322d89076b"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

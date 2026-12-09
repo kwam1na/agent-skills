@@ -3338,6 +3338,7 @@ def plan_review_reduce(args) -> None:
     if meta is None:
         if rounds:
             plan_review_summary(c, rounds)
+            plan_review_next(c, rounds)
             return
         raise Stop(f"no plan review round is prepared: run {plan_review_command(c, 'prepare')} first")
     subject = plan_review_subject(c)
@@ -3391,6 +3392,14 @@ def plan_review_reduce(args) -> None:
             print(f"  {write_plan_review_record(c, [*rounds, outcome])}")
     elif (c.state / "state.json").exists():
         print(f"  {rebuild_plan_quietly(c)}")
+    plan_review_next(c, [*rounds, outcome])
+
+
+def plan_review_next(c, rounds: list[dict]) -> None:
+    """The last line of a reduce that leaves a plan reviewed in its own store aligned: its tickets come next. A
+    delivery's own plan review runs after they are, and prints none."""
+    if getattr(c, "plan_store", None) and rounds[-1]["outcome"] == "aligned":
+        print(ticketing_step(c, c.plan))
 
 
 def plan_review_summary(c, rounds: list[dict]) -> None:
@@ -3399,9 +3408,6 @@ def plan_review_summary(c, rounds: list[dict]) -> None:
     if outcome["outcome"] == "aligned":
         print(f"{plan_review_name(c)} plan review round {n}: every lens aligned; the plan is ready for the operator's "
               "approval")
-        if getattr(c, "plan_store", None):
-            # A plan reviewed in its own store becomes tickets next; a delivery's own plan review runs after they are.
-            print(ticketing_step(c, c.plan))
         return
     count = len(outcome["open"])
     print(f"{plan_review_name(c)} plan review round {n}: changes requested; {count} open finding"
@@ -20677,13 +20683,20 @@ def lead_plan_endorse(args) -> None:
 
 def approved_step(c, plan: Path, shared: tuple[str, Path]) -> str | None:
     """The ticketing step, once this endorsement completes the plan's joint approval, for a plan reviewed in its own
-    store; None while an approval rule still refuses, or when a delivery adopted the review."""
-    with contextlib.suppress(Stop):  # a round prepared and not reduced yet: nothing is approved
-        store = adoptable_plan_review(c, plan)
-    if "store" not in locals() or store is None:
-        return None
-    rounds = [json.loads(path.read_text()) for path in round_files(store)]
-    aligned = rounds[-1]["candidate"] if rounds and rounds[-1]["outcome"] == "aligned" else None
+    store; None while an approval rule still refuses, or when a delivery adopted the review. What the review aligned
+    on is read from the plan's committed review record, which every seat's checkout holds, else from this machine's
+    store, so a seat on another machine completes the approval as the reviewer's does."""
+    text = (c.root / plan).read_text() if (c.root / plan).is_file() else ""
+    slug = review_slug(plan, text)
+    store = c.main / c.work / "plan-review" / slug if slug else None
+    if store is not None and (store / "adopted.json").exists():
+        return None  # a delivery's own plan review runs after its stories are tickets
+    record = load_json(c.root / plan.with_name(plan.stem + ".review.json"))
+    if isinstance(record, dict) and record.get("outcome") == PLAN_REVIEW_OUTCOMES["aligned"]:
+        aligned = record.get("planCommit")
+    else:
+        rounds = [json.loads(path.read_text()) for path in round_files(store)] if store and store.is_dir() else []
+        aligned = rounds[-1]["candidate"] if rounds and rounds[-1]["outcome"] == "aligned" else None
     tool = _validator()
     journal = tool.read_journal(shared[1])
     refusal = plan_sync.approval_refusal(journal, tool.derived_seats(journal), plan_commit(c, plan), aligned,
