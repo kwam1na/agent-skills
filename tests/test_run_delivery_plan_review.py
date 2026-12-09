@@ -290,6 +290,13 @@ class PlanReviewWithoutDeliveryTests(PlanReviewCase):
         code, out = self.flow(fx, "reduce", "--plan", "docs/plan.md")
         self.assertEqual(code, 0, out)
         commit(fx.main, "the plan review's record")
+        # Endorsed at a commit no review aligned on: still short of joint approval, so no step.
+        revise(fx, "An edit no review saw.")
+        code, out = endorse()
+        self.assertEqual(code, 0, out)
+        self.assertIn("endorsed docs/plan.md", out)
+        self.assertNotIn("next:", out)
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "revert", "--no-edit", "HEAD", cwd=fx.main)
         code, out = endorse()
         self.assertEqual(code, 0, out)
         self.assertTrue(out.endswith("next: no ticketing skill is configured for this repository's tracker (no "
