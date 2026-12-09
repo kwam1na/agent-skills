@@ -1632,19 +1632,29 @@ def dependency_fingerprint(candidate: str, commands: list[list[str]]) -> str:
     return hashlib.sha256(json.dumps([commands, picked]).encode()).hexdigest()
 
 
-def ready_lens_checkout(checkout: Path, candidate: str) -> None:
+def ready_lens_checkout(checkout: Path, candidate: str, setup: list[dict] | tuple = ()) -> None:
     """Bring a lens's checkout to exactly this round's candidate. One kept from an earlier round is reset: tracked
     changes and untracked files go, while ignored files (the prepared environment) stay unless a dependency changed, in
-    which case they go too and the prepare commands run again. A missing or broken checkout is made afresh."""
+    which case they go too and the prepare commands run again. A missing or broken checkout is made afresh. Then each
+    `setup` check (a proposed check's root prerequisite) runs that the checkout isn't already set up by: the stamp,
+    written last, records which ran, so an interrupted preparation is redone."""
     commands = prepare_commands()
     fingerprint = dependency_fingerprint(candidate, commands)
     stamp = prepared_stamp(checkout)
     top = run(["git", "rev-parse", "--show-toplevel"], cwd=checkout, check=False) if checkout.is_dir() else None
+    done: list[str] = []
     if top is not None and top.returncode == 0 and Path(top.stdout.strip()).resolve() == checkout.resolve():
         git("checkout", "-q", "--force", "--detach", candidate, cwd=checkout)
         git("clean", "-q", "-ffd", cwd=checkout)
-        prepared = json.loads(stamp.read_text()).get("dependencies") if stamp.exists() else None
-        if prepared == fingerprint:
+        kept = json.loads(stamp.read_text()) if stamp.exists() else {}
+        if kept.get("dependencies") == fingerprint:
+            done = list(kept.get("setup") or [])
+            missing = [entry for entry in setup if entry["id"] not in done]
+            if not missing:
+                return
+            run_setup(checkout, missing)
+            stamp.write_text(json.dumps({"candidate": candidate, "dependencies": fingerprint,
+                                         "setup": [*done, *(entry["id"] for entry in missing)]}, indent=2) + "\n")
             return
         git("clean", "-q", "-ffdx", cwd=checkout)
     else:
@@ -1654,7 +1664,31 @@ def ready_lens_checkout(checkout: Path, candidate: str) -> None:
     stamp.unlink(missing_ok=True)
     for argv in commands:
         run(argv, cwd=checkout)
-    stamp.write_text(json.dumps({"candidate": candidate, "dependencies": fingerprint}, indent=2) + "\n")
+    run_setup(checkout, list(setup))
+    stamp.write_text(json.dumps({"candidate": candidate, "dependencies": fingerprint,
+                                 "setup": [entry["id"] for entry in setup]}, indent=2) + "\n")
+
+
+def run_setup(checkout: Path, setup: list[dict]) -> None:
+    """Run each setup check in its `cwd` under the checkout, with the binding's `environment`, bounded by its timeout;
+    one that fails stops the preparation, naming it and the end of its output."""
+    binding = cfg().binding or {}
+    env = {**os.environ, **{name: str(value) for name, value in (binding.get("environment") or {}).items()}}
+    for entry in setup:
+        cwd = checkout / entry.get("cwd", ".")
+        timeout = entry.get("timeoutSeconds") or binding.get("checkTimeoutSeconds") or 1800
+        try:
+            done = subprocess.run(entry["argv"], cwd=cwd, env=env, text=True, capture_output=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise Stop(f"setting up {checkout.name} for the proposed checks: {entry['id']} ran past its {timeout}s in "
+                       f"{entry.get('cwd', '.')}") from None
+        except OSError as error:
+            raise Stop(f"setting up {checkout.name} for the proposed checks: {entry['id']} couldn't start in "
+                       f"{entry.get('cwd', '.')}: {error}") from None
+        if done.returncode != 0:
+            tail = "\n    ".join((done.stdout + done.stderr).strip().splitlines()[-15:]) or "it printed nothing"
+            raise Stop(f"setting up {checkout.name} for the proposed checks: {entry['id']} failed (exit "
+                       f"{done.returncode}) in {entry.get('cwd', '.')}:\n    {tail}")
 
 
 def remove_lens_checkout(checkout: Path) -> None:
@@ -2009,6 +2043,37 @@ def scoped_checks(span: str) -> str:
             "tests that cover the rest: " + (", ".join(f"`{path}`" for path in changed) or "none") + ".")
 
 
+def reader_fill(proposal: dict, setup: list[dict]) -> str:
+    """The brief's line on the checks that read the story's diff: each with its cwd and argv, and whether the lens
+    checkout is set up for it (its root prerequisites ran there, or it needs none). Empty when no reader's check is
+    proposed."""
+    by_id = {check["id"]: check for check in proposal["checks"]}
+    ran = {entry["id"] for entry in setup}
+
+    def roots(name: str, seen: set[str]) -> set[str]:
+        found = set()
+        for prerequisite in by_id.get(name, {}).get("prerequisites") or []:
+            if prerequisite in seen:
+                continue
+            seen.add(prerequisite)
+            found |= roots(prerequisite, seen) if by_id.get(prerequisite, {}).get("prerequisites") else {prerequisite}
+        return found
+
+    shown = []
+    for name, why in proposal["why"].items():
+        if not why.startswith("reads "):
+            continue
+        check = by_id[name]
+        needs = sorted(roots(name, set()))
+        ready = ("set up: needs no setup" if not needs else
+                 f"set up: {', '.join(needs)} ran in this checkout" if set(needs) <= ran else
+                 f"not set up: {', '.join(sorted(set(needs) - ran))} didn't run here")
+        shown.append(f"`{name}` ({why}; run `{shlex.join(check['argv'])}` in `{check.get('cwd', '.')}`; {ready})")
+    if not shown:
+        return ""
+    return "\n- the checks that read this diff, as the lead's select adds them: " + "; ".join(shown) + "."
+
+
 def finding_ledger(prior: list[dict], closed: tuple[str, ...], legacy: bool) -> dict[str, list[str]]:
     """One lens's earlier findings by where its rounds left them, each in the order first raised: `open` is exactly
     what the next reduce carries and requires in `resolvedFindings`, `closed` what a state in `closed` closed, and
@@ -2032,7 +2097,7 @@ def id_list(ids: list[str]) -> str:
 
 
 def brief(key: str, round_no: int, lens: str, candidate: str, tree: str, merge_base: str,
-          checkout: Path, prior: list[dict], prior_candidate: str | None) -> str:
+          checkout: Path, prior: list[dict], prior_candidate: str | None, readers: str = "") -> str:
     c = cfg()
     short, charter_file = c.lenses[lens]
     charter = Path(charter_file).read_text().strip()
@@ -2081,7 +2146,7 @@ def brief(key: str, round_no: int, lens: str, candidate: str, tree: str, merge_b
         "releaseId": rel["releaseId"], "profile": str(rel["profile"]), "archiveSha256": rel["archiveSha256"],
         "metadataSha256": rel["metadataSha256"], "graph": graph_digest(), "bound_text": bound_text, "kind": kind,
         "carry": carry, "resolutions": resolutions, "charter": charter, "later": later, "checkout": str(checkout),
-        "context": context, "in_app": in_app_summary(key), "severities": STORY_SEVERITIES, "checks": scoped_checks(span),
+        "context": context, "in_app": in_app_summary(key), "severities": STORY_SEVERITIES, "checks": scoped_checks(span) + readers,
         "flow": flow_command(), "machine": machine_command(), "delivery_option": delivery_option(c),
         "result": str(result_path(review_dir(key), round_no, short)),
     }
@@ -2319,16 +2384,19 @@ def review_prepare(args) -> None:
         restarts.append({"at": now(), "previousCandidate": previous["candidate"], "discardedResults": discarded,
                          "previousLenses": previous["lenses"],
                          **({"previousLensesReason": previous["lensesReason"]} if previous.get("lensesReason") else {})})
+    proposal = story_proposal(c, key, candidate)
+    setup = proposal_setup(c, proposal)
     briefs = []
     for lens in lenses:
         short = c.lenses[lens][0]
         checkout = lens_checkout(key, short)
-        ready_lens_checkout(checkout, candidate)
+        ready_lens_checkout(checkout, candidate, setup)
         if git("status", "--porcelain", cwd=checkout):
             raise Stop(f"preparing {checkout} left it dirty; the repository's prepare commands must not touch tracked files")
         prior = [next(e for e in r["entries"] if e["lens"] == lens) for r in prior_rounds]
         path = folder / f"brief-r{n}-{short}.md"
-        path.write_text(brief(key, n, lens, candidate, tree, merge_base, checkout, prior, prior_candidate))
+        path.write_text(brief(key, n, lens, candidate, tree, merge_base, checkout, prior, prior_candidate,
+                              reader_fill(proposal, setup)))
         briefs.append((lens, path, result_path(folder, n, short)))
     # The round in flight, journaled before its meta: a failed write leaves the round unprepared, to prepare again.
     started = {"round": n, "head": candidate, "lenses": lenses, "restart": bool(previous),
@@ -2352,6 +2420,8 @@ def review_prepare(args) -> None:
     print(f"{key} round {n}: candidate {candidate[:10]}, tree {tree[:10]}" + (f" (restart {len(restarts)})" if restarts else ""))
     print(f"lenses: {lenses_text(lenses, reason, requested)}")
     for line in guard_lines(key, repo(), candidate):  # shown, never run here
+        print(line)
+    for line in proposal_lines(proposal):  # shown, never run here: whether to run the rest is the lane's call
         print(line)
     print()
     if n == 1 and not restarts:
@@ -3737,8 +3807,15 @@ def check(args) -> None:
     c = cfg()
     key = c.require(args.key)
     ids = [name.strip() for text in args.ids for name in text.split(",") if name.strip()]
+    if args.proposed:
+        if ids or args.now or args.why:
+            raise Stop("--proposed prints the checks the diff brings and runs nothing: it takes no ids, --now or --why")
+        for line in proposal_lines(story_proposal(c, key, git("rev-parse", "HEAD"))):
+            print(line)
+        return
     if not ids:
-        raise Stop("name the checks to run, by id")
+        raise Stop(f"name the checks to run, by id; {flow_command()} check {key} --proposed names the ones the diff "
+                   "brings")
     why = now_and_why(args)
     head = clean_head()
     records, seconds = check_runs(c, head, ids, now_why=why)
@@ -5896,6 +5973,27 @@ def proposed_checks(c, changed: list[str], named: list[str], added: dict[str, di
     return [name for index, name in enumerate(ids) if name in known and name not in ids[:index]]
 
 
+def selection_resolution(binding: dict, proposed: list[str], changed: list[str],
+                         added: dict[str, dict] | None = None) -> tuple[list | None, list | None, str | None]:
+    """The state tool's select over `binding` for `proposed`, a candidate changing `changed`: (the checks it selects,
+    what it adds beyond `proposed` with each one's reason, None). (None, None, None) for a binding with no catalogue;
+    (None, None, why) when select would refuse the catalogue or the resolver can't answer. An entry the candidate adds
+    goes to the resolver as its object, as the acceptance's select passes it."""
+    selection = binding.get("selection") if isinstance(binding, dict) else None
+    if not isinstance(selection, dict) or not selection.get("catalogue"):
+        return None, None, None
+    tool = _validator()
+    problems = tool.catalogue_problems(binding)
+    if problems:
+        return None, None, f"the binding's catalogue is refused: {'; '.join(problems)}"
+    listed = [(added or {}).get(name, name) for name in proposed]
+    try:
+        resolved, adds = tool.resolve_selection(listed, binding, lambda: list(changed))
+    except tool.StateError as error:
+        return None, None, str(error)
+    return resolved, adds, None
+
+
 def selection_adds(c, proposed: list[str], changed: list[str], added: dict[str, dict] | None = None) -> str | None:
     """What the state tool's select adds to `proposed` for a candidate changing `changed`: each guard and each reader's
     check, with its reason, as one line; None for a binding with no catalogue, or when it adds nothing. It reads the
@@ -5905,21 +6003,111 @@ def selection_adds(c, proposed: list[str], changed: list[str], added: dict[str, 
         binding = json.loads(c.binding_path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as error:
         return f"select adds: can't say: the binding can't be read ({error})"
-    selection = binding.get("selection") if isinstance(binding, dict) else None
-    if not isinstance(selection, dict) or not selection.get("catalogue"):
-        return None
-    tool = _validator()
-    problems = tool.catalogue_problems(binding)
-    if problems:
-        return f"select adds: can't say: the binding's catalogue is refused: {'; '.join(problems)}"
-    listed = [(added or {}).get(name, name) for name in proposed]
-    try:
-        _, adds = tool.resolve_selection(listed, binding, lambda: list(changed))
-    except tool.StateError as error:
-        return f"select adds: can't say: {error}"
+    _, adds, problem = selection_resolution(binding, proposed, changed, added)
+    if problem:
+        return f"select adds: can't say: {problem}"
     if not adds:
         return None
     return "select adds: " + ", ".join(f"{entry['id']} ({entry['why']})" for entry in adds)
+
+
+def story_proposal(c, key: str, head: str, root: Path | None = None) -> dict:
+    """The checks a story's diff brings, as the lead's select would choose them over the base's binding: the test
+    modules it changes, the story's own catalogue entries, and what select adds to those (the guards, each reader's
+    check, and every prerequisite), each with why it is there and the latest record the lane keeps of it at `head`'s
+    tree, from `kept_records`, so a gate's guard runs count. The diff runs from the story's merge base with the
+    delivery base to `head`, read in the checkout at `root` (the current one by default)."""
+    root = root or repo()
+    base = git("merge-base", c.base_ref, head, cwd=root)
+    changed = sorted({path for path in git("diff", "--name-only", "--no-renames", "-z", base, head, cwd=root).split("\0")
+                      if path})
+    added = catalogue_additions(c, head, cwd=root)
+    named = proposed_checks(c, changed, list(added), added)
+    why: dict[str, str] = {}
+    for path in changed:
+        match = re.fullmatch(r"tests/(test_\w+)\.py", path)
+        if match:
+            why.setdefault(f"tests.{match.group(1)}", f"the story changes {path}")
+    for name in added:
+        why.setdefault(name, "added by this story")
+    resolved, adds, problem = selection_resolution(c.binding or {}, named, changed, added)
+    # The resolver gives a prerequisite the reason of the check that brought it; a prerequisite no reader or guard
+    # names itself is shown with the check that needs it.
+    declared = set(guard_ids(c.binding)) | {name for reader in selection_of(c).get("readers") or []
+                                            if isinstance(reader, dict) for name in reader.get("checks") or []}
+    for entry in adds or []:
+        needs = [check["id"] for check in resolved or [] if isinstance(check, dict)
+                 and entry["id"] in (check.get("prerequisites") or [])]
+        why.setdefault(entry["id"], f"a prerequisite of {needs[0]}" if needs and entry["id"] not in declared
+                       else entry["why"])
+    tree = git("rev-parse", f"{head}^{{tree}}", cwd=root)
+    latest: dict[str, dict] = {}
+    for record in kept_records(root / c.work / "review" / key):
+        name = record.get("check")
+        if record.get("tree") == tree and (name not in latest or recorded_at(record) >= recorded_at(latest[name])):
+            latest[name] = record
+    checks = [check for check in resolved or [] if isinstance(check, dict)]
+    return {"key": key, "base": base, "head": head, "tree": tree, "problem": problem, "catalogue": resolved is not None,
+            "checks": checks, "why": {check["id"]: why.get(check["id"], "selected") for check in checks},
+            "records": {check["id"]: latest[check["id"]] for check in checks if check["id"] in latest}}
+
+
+def proposal_state(proposal: dict, name: str) -> str:
+    record = proposal["records"].get(name)
+    if record is None:
+        return "not run at this tree"
+    return "passed at this tree" if record.get("result") == "passed" else f"{record.get('result')} at this tree, not passed"
+
+
+def proposal_rest(proposal: dict) -> list[str]:
+    """The proposed checks with no pass at the tree, and every prerequisite they need, in the proposal's order: what
+    one `check` run must name, since a check runs with its prerequisites in one prepared checkout."""
+    by_id = {check["id"]: check for check in proposal["checks"]}
+    needed: set[str] = set()
+
+    def need(name: str) -> None:
+        if name in by_id and name not in needed:
+            needed.add(name)
+            for prerequisite in by_id[name].get("prerequisites") or []:
+                need(prerequisite)
+
+    for name in by_id:
+        if (proposal["records"].get(name) or {}).get("result") != "passed":
+            need(name)
+    return [name for name in by_id if name in needed]
+
+
+def proposal_lines(proposal: dict) -> list[str]:
+    """The proposal as `check --proposed` and `review-prepare` print it, ending with the one `check` command that runs
+    the rest."""
+    at = proposal["head"][:10]
+    if proposal["problem"]:
+        return [f"proposed checks at {at}: can't say: {proposal['problem']}"]
+    if not proposal["catalogue"]:
+        return [f"proposed checks at {at}: none (the binding declares no selection.catalogue)"]
+    if not proposal["checks"]:
+        return [f"proposed checks at {at}: none for this diff"]
+    lines = [f"proposed checks at {at} (the diff from {proposal['base'][:10]}):"]
+    lines += [f"  {name}: {proposal['why'][name]}; {proposal_state(proposal, name)}"
+              for name in (check["id"] for check in proposal["checks"])]
+    rest = proposal_rest(proposal)
+    lines.append(f"run the rest: {flow_command()} check {proposal['key']} {','.join(rest)}" if rest
+                 else "every proposed check has passed at this tree")
+    return lines
+
+
+def proposal_unrun(proposal: dict) -> list[str]:
+    """The proposed checks the lane keeps no record of at the tree, whatever a record's result."""
+    return [check["id"] for check in proposal["checks"] if check["id"] not in proposal["records"]]
+
+
+def proposal_setup(c, proposal: dict) -> list[dict]:
+    """What sets a lens checkout up for the proposed checks: each catalogue prerequisite of one with no prerequisite
+    of its own, in catalogue order (the base's, then the story's own entries)."""
+    needed = {name for check in proposal["checks"] for name in check.get("prerequisites") or []}
+    catalogue = [entry for entry in selection_of(c).get("catalogue") or [] if isinstance(entry, dict)]
+    catalogue += [check for check in proposal["checks"] if check["id"] not in {e.get("id") for e in catalogue}]
+    return [entry for entry in catalogue if entry.get("id") in needed and not entry.get("prerequisites")]
 
 
 def pr_review_handoff(key: str, conf: dict, recorded: dict, given: list[str],
@@ -6380,8 +6568,11 @@ def handoff(args) -> None:
         # A review move a refused call left owed is retried here, at the latest.
         review_move(c, key, when, last=True)
     guarded = guard_lines(key, repo(), head)
+    unrun = proposal_unrun(story_proposal(c, key, head))
+    unrun_line = f"proposed checks with no record at {head[:10]}: {', '.join(unrun)}" if unrun else None
     post = f"hand-off: {args.pr}, head {head[:10]}, {len(rounds)} review round(s); {validation}." + "".join(
-        f" {line[0].upper() + line[1:]}." for line in guarded if line.startswith("guards skipped"))
+        f" {line[0].upper() + line[1:]}." for line in guarded if line.startswith("guards skipped")) + (
+        f" {unrun_line[0].upper() + unrun_line[1:]}." if unrun_line else "")
     if base_merge:
         post += f" Review carried from {reviewed} across base commits {', '.join(base_merge['baseCommits'])}."
     records = handoff_records(key, head)
@@ -6401,6 +6592,7 @@ def handoff(args) -> None:
         *([f"- checks run: {checks_shown(ran, added)}", f"- checks run, as recorded: {checks_recorded(ran, records)}"]
           if ran else []),
         f"- check records: {records_shown(records)}",
+        *([f"- {unrun_line}"] if unrun_line else []),
         *([f"- PR review: {pr_line}"] if pr_line else []),
         "- in-app checks: " + ("; ".join(lines) or "none required"),
         "- run: none",
@@ -12489,6 +12681,16 @@ def accept_named(c, args) -> None:
                 problems.append(f"the lane blocked '{label}': {reason} (decide; accept with --accept-blocked '{label}')")
         app_lines, app_problems = in_app_evidence(key, lane_root, head, blocked)
         problems += app_problems
+        if not merged:
+            # Derived again from the records the lane keeps, the source its hand-off read: no record field carries it.
+            lane_proposal = story_proposal(c, key, head, root=lane_root)
+            unrun = proposal_unrun(lane_proposal)
+            if lane_proposal["problem"]:
+                print(f"  proposed checks: can't say: {lane_proposal['problem']}")
+            elif unrun:
+                note = f"proposed checks with no record at {head[:10]}: {', '.join(unrun)}"
+                print(f"  {note}")
+                decisions.append(note)
         video_lines, video_problems = video_evidence(key, lane_root, head)
         app_lines += video_lines
         problems += video_problems
@@ -20223,7 +20425,10 @@ def main(argv: list[str] | None = None) -> None:
                    "why the run steps off waiting for the machine")
     p.set_defaults(fn=gate)
     p = command(sub, "check", help="run checks by id at HEAD the way the merge queue does, and keep each run's record")
-    p.add_argument("key"); p.add_argument("ids", nargs="+", help="the check ids, comma-separated or one an argument")
+    p.add_argument("key"); p.add_argument("ids", nargs="*", help="the check ids, comma-separated or one an argument")
+    p.add_argument("--proposed", action="store_true", help="print the checks the story's diff brings, as the lead's "
+                   "select would choose them, each with whether it passed at HEAD's tree, and the check command that "
+                   "runs the rest; runs nothing")
     p.add_argument("--now", action="store_true", help="run at once, whatever the machine holds; needs --why")
     p.add_argument("--why", help="with --now: why the run steps off waiting for the machine, which is recorded")
     p.set_defaults(fn=check)

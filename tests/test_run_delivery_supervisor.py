@@ -2360,6 +2360,29 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
         self.assertEqual(code, 0, out)
         self.assertEqual(kinds(fx, "check.selected")[-1]["data"]["added"], [{"id": "tests.test_two", "why": "a guard"}])
 
+    def test_a_proposed_check_with_no_record_is_named_at_hand_off_and_in_the_lead_s_notes(self) -> None:
+        fx = self.fixture(readers=[{"paths": ["src/one.txt"], "checks": ["tests.test_two"]}])
+        shown = {}
+
+        def proposed(wt: Path, url: str) -> None:
+            code, shown["out"] = fx.flow("check", "FX-2", "--proposed", cwd=wt)
+            self.assertEqual(code, 0, shown["out"])
+
+        out = hand_off(fx, "FX-2", "lane-1", checks="tests.test_one", before=proposed)
+        head = self.item(fx)["head"]
+        self.assertIn("  tests.test_two: reads src/one.txt; not run at this tree", shown["out"])
+        self.assertIn(f"run the rest: python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py "
+                      f"check FX-2 tests.test_two", shown["out"])
+        note = f"proposed checks with no record at {head[:10]}: tests.test_two"
+        self.assertIn(f"- {note}\n", out)
+        self.assertIn(f" Proposed checks with no record at {head[:10]}: tests.test_two.", out.split("Tracker post")[1])
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_one,tests.test_two", "--reason", "both",
+                            cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"  {note}", out)
+        checked = [e for e in kinds(fx, "handoff.checked") if e.get("subject") == "FX-2"][-1]
+        self.assertIn(note, checked["data"]["notes"])
+
     def test_handoff_names_the_checks_the_lane_ran_and_refuses_an_unknown_one(self) -> None:
         fx = self.fixture()
 
