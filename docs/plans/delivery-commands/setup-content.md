@@ -26,21 +26,25 @@ V26-3433.
 
 ## How it works today
 
-These facts were read from main at `16e8f879`, in `skills/run-delivery/scripts/run_delivery.py` unless another file
-is named.
+These facts were read from main at `853d8c31`, in `skills/run-delivery/scripts/run_delivery.py` unless another file
+is named. That main holds epic 1 (setup start), epic 5 (check selection) and operator messaging.
 
 **Headline and outcome (V26-3804, V26-3642).**
 
 - `draft_delivery` writes `"headline": args.headline or key`. It drafts no `outcome`.
 - `lead_init` starts the record with `c.raw.get("headline", c.delivery)`. Nothing refuses a headline that is the key.
 - `build_plan` reads the delivery file's `outcome`, and falls back to the headline for both its `summary` and its
-  `text`. No doc names `outcome`: `skills/run-delivery/references/config.md` shows `headline` in one example only.
-- `build_preview` already reads a plan's title (front matter `title`, else the first `# ` heading) and the first
-  paragraph of its `## Goal`. It does not drop a trailing " - Plan"; the program hub's naming does.
+  `text`. `skills/run-delivery/references/config.md` names neither field in prose and shows `headline` in one example
+  only. The adoption guide (`references/adopting.md`) describes `outcome` beside its example delivery file.
+- `build_preview` already reads a plan's title (front matter `title`, else the first `# ` heading, else the plan
+  file's stem) and the first paragraph of its `## Goal`. It does not drop a trailing " - Plan"; the program hub's
+  naming does.
 - No command changes a headline after `lead-init`. `lead_plan` has the actions `change`, `approval` and `why`, and
   `lead_plan_endorse` serves `endorse`.
 - The setup check (`Doctor`) has no row for the headline or the outcome. Its `story_summaries` row shows the `warn`
-  status a new warning can use. `setup_problems` is the list both `doctor --delivery` and `lead-init` refuse on.
+  status a new warning can use. `setup_problems` is the list `lead-init` refuses on; `doctor --delivery` reports the
+  same duties through its own rows. Operator messaging added a duty this way: a `messaging` doctor row, its problems
+  in `setup_problems`, and the same refusal at the top of `draft_delivery`, before anything is drafted.
 
 **Ticket sections (V26-3688).**
 
@@ -75,9 +79,15 @@ is named.
 - `setup_problems` includes `remote_base_problem`, so `lead-init` refuses until the remote base holds the
   configuration and the delivery file. The lead must publish first, and today that is a plain `git push`, outside
   the base's merge slot.
-- `remote_base_problem`'s fix line says "commit them on the base and push it". `plan_publish_command` prints a
-  plain `git push` while there is no record. `lead_setup --integration` ends "push BRANCH to the remote".
-- `merge_queue.py run-checks` needs no state folder, so the guards can run without a record.
+- `remote_base_problem`'s fix line says "commit them on BASE and push it". `plan_publish_command` prints a plain
+  `git push` while there is no record. After its draft, `lead_setup --integration` prints a `Cut from` line for a
+  stacked base, then "review the draft, commit the binding and delivery file there, then push BRANCH to REMOTE", the
+  `lead-init` and `lead-brief` commands, and "Integrate into TARGET at close-out."
+- Since epic 1, `lead-setup --integration` cuts the new base at the remote target's tip, optionally with `--merge`
+  refs merged in or `--stacked-on` another epic's candidate, and records `stackedOn` and `mergedAtSetup` in the
+  delivery file. The new branch and its lead checkout exist only locally until the lead publishes them.
+- `merge_queue.py run-checks` needs no state folder, so the guards can run without a record. `push_guards` runs them
+  before `lead_push` takes the merge slot.
 
 **Checks at `lead-push` (V26-3647).**
 
@@ -87,7 +97,12 @@ is named.
 - Open: nothing runs when a push changes gates, the binding or `prepare`. This repository's guards are
   `tests.test_linear_qualification` and `tests.test_registry`; neither runs the setup check in a fresh clone.
   `tests.test_own_deliveries` does (`FreshClone`), and no reader entry in `.agents/orchestration.json` names the
-  configuration file or the binding.
+  configuration file or the binding. The map has six entries; epic 5 added the fourth, which maps the journal
+  writers, `run_delivery.py` among them, to `tests.test_journal_shape`. `tests/test_own_deliveries.py` pins the first
+  four entries' positions, the test-module reader second to last and the hosted service's reader last.
+- Epic 5 also made the state tool's `select` reachable for any changed paths: `selection_resolution` returns the
+  guards and the check of every reader whose `paths` match, as `resolve_selection` matches them, and the lane's and
+  the lead's check proposals (`story_proposal`) read it. `lead-push` does not use it.
 
 **Amending a decision (V26-3433).**
 
@@ -213,7 +228,7 @@ Decisions 1 and 2 are the program's. The rest are proposed, the operator's to ru
 - `Labels`, which the template makes conditional, and follow-ups that aren't the parent's children.
 - Any change to the ticketing skills, and blocking any command on whether one was used.
 - A run event or stage for the ticketing step.
-- What commit setup starts from, and where it stages the binding: epic 1.
+- What commit setup starts from, and where it stages the binding: epic 1, now on main.
 - Plan-review result validation and the integration review's commands: epic 4.
 - Naming the failing test inside a failed check: epic 6's failure shape. Here a refusal names the check and its
   output.
@@ -378,7 +393,8 @@ Lane 1, tier 1, after V26-3687. Test-first. Files: `skills/run-delivery/scripts/
 Design:
 
 - **One reading of the title.** `draft_delivery` and `build_preview` share one helper for a plan's title, so the
-  preview and the delivery never name a plan differently. Only the delivery's headline drops " - Plan".
+  preview and the delivery never name a plan differently. Only the delivery's headline drops " - Plan", and only the
+  preview falls back to the plan file's stem, so a plan with no title and no heading still refuses (criterion 2).
 - **The outcome.** The snapshot's `parent` gains an optional `outcome`: the first paragraph under the epic's
   `## Outcome`, read and bounded as a summary is. `draft_delivery` writes `outcome.text` from it, else from the
   plan's `## Goal`, within the plan record's bound. A redraft with `--force` keeps an `outcome` the lead wrote.
@@ -482,16 +498,19 @@ Design:
   is a key of the binding, so a change to it is a change to the binding; a script `prepare` runs is covered when
   the entry names it.
 - **Selection.** `push_guards` lists the paths that differ between the remote base and the commit. When one matches
-  a path of a setup reader, that entry's checks join the guards in the one `check_runs` call. Otherwise only the
+  a path of a setup reader, that entry's checks join the guards in the one `check_runs` call. A path matches as the
+  state tool's `resolve_selection` matches a reader's, which epic 5's proposals already use, so `lead-push` and
+  `select` never disagree on what a setup reader reads. Otherwise only the
   guards run. A push that changes those files where no entry names them prints one line saying no check reads the
   delivery's setup, and publishes.
 - **Refusal.** A failed check refuses the push, naming each failed check with its record line and output, as a
   failed guard does today. `--skip-guards --why` skips the setup checks with the guards, and the journalled decision
   names every id skipped. `--now --why` covers them too.
 - **This repository.** `.agents/orchestration.json` gains a reader entry for `.agents/run-delivery.json`,
-  `.agents/orchestration.json` and `scripts/bootstrap-test-environment.py`, naming `tests.test_own_deliveries`, at a
-  position the reader pins in `tests/test_own_deliveries.py` leave free. `docs/own-deliveries.md`'s checks section
-  and the solution note's Prevention say what now runs.
+  `.agents/orchestration.json` and `scripts/bootstrap-test-environment.py`, naming `tests.test_own_deliveries`. It
+  goes after epic 5's journal-shape entry and before the test-module reader, the one span the reader pins in
+  `tests/test_own_deliveries.py` leave free. `docs/own-deliveries.md`'s checks section and the solution note's
+  Prevention say what now runs.
 
 Acceptance criteria:
 
@@ -561,7 +580,7 @@ Test scenarios:
 - The base moved during the wait, a dirty checkout, a story branch and a detached head: each refused as today.
 - A push interrupted after the slot is taken and before the push: the slot is free again and the remote unchanged.
 - With a record: the existing `lead-push` tests pass unchanged.
-- The adoption guide's blocks still run end to end in its test.
+- The adoption guide's blocks still run end to end in `RunDeliveryAdoptionGuideTests`.
 
 Pins this story moves: `lead-push`'s row in the commands table, the guide's delivery-commit block and the prose
 around it, and the doctor assertions in `tests/test_run_delivery.py` that compare the remote-base fix line.
@@ -649,7 +668,8 @@ V26-3642 stays closed as a duplicate of V26-3804.
 - **`skills/run-delivery/scripts/run_delivery.py`.** Lane 1 owns the file. The lead grants lane 2 these spans after
   `lead-init`, each one line wider than the edit at both ends, and regrants a span a merge has edited: `lead_push`
   with `push_guards`; `remote_base_problem`; `plan_publish_command`; the `lead-push` lines of the argument parser;
-  and, once V26-3688 has merged, the closing lines of `lead_setup`. Lane 1 touches none of these functions.
+  and, once V26-3688 has merged, the closing lines of `lead_setup`: the prints after its `draft_delivery` call, as
+  epic 1 left them. Lane 1 touches none of these functions.
   `lead_init` is edited by V26-3688 and V26-3804 only, both in lane 1; V26-3579 calls the held-decision helper and
   does not edit `lead_init`.
 - **`tests/test_run_delivery.py`.** Lane 1 owns it. Lane 2 is granted the spans of `LiveLeadChangesTests`' guards
@@ -661,7 +681,7 @@ V26-3642 stays closed as a duplicate of V26-3804.
 - **`plan_review_summary` beside epic 4.** Epic 4 changes plan-review result validation, in `plan_review_reduce`
   and `plan_check_result`, in the same wave. V26-3687 edits only `plan_review_summary`'s aligned branch and
   `lead_plan_endorse`. Whichever epic integrates second takes the other's merge at its integration step.
-- **Epic 5's reader map.** Epic 5 adds a reader entry to `.agents/orchestration.json` in wave 1. V26-3647 adds its
+- **Epic 5's reader map.** Epic 5 has merged, and its journal-shape entry is the map's fourth. V26-3647 adds its
   entry to the map as epic 5 left it, and re-derives no pin epic 5 set.
 - **`catalog.json` and `profiles/`.** Lane 1 holds them. No story adds a file under `skills/`, so no profile's
   `expectedFiles` changes; a catalog entry changes only where a story adds a degraded behaviour. If V26-3647 or
@@ -685,8 +705,8 @@ V26-3642 stays closed as a duplicate of V26-3804.
   and removed by it. The `lead-plan headline` action, `lead-setup --why`, and `lead-plan change --decision` with
   `--amendment`.
 - **Release.** Because of `work-snapshot/1`, the release that carries this epic goes out as a candidate first, is
-  applied here, and is promoted on the same commit. The program plan lists epics 3, 6 and 8 as shape changes, "at
-  least": this epic adds wave 2 to the waves that need a candidate.
+  applied here, and is promoted on the same commit. The program plan's Releases section lists this epic's two
+  fields, and wave 2 among the waves that need a candidate.
 - **Version.** Minor for the snapshot fields and the new options. The refusals make an adopter act: a delivery with
   no headline source, or a story without the template's sections, no longer sets up. Whether that makes the release
   a major is the operator's call when it is cut.
@@ -705,8 +725,11 @@ Per story, on its own branch:
 
 For every story: `.venv/bin/python scripts/validate-registry.py`,
 `.venv/bin/python scripts/update-provenance.py --check`, and the binding's guards at `gate`
-(`tests.test_linear_qualification` and `tests.test_registry`). A story that changes a skill page also brings the
-corpus tests the reader map names for `skills/**/*.md`.
+(`tests.test_linear_qualification` and `tests.test_registry`). Each story also brings the checks the reader map
+names for what it changes, which the lane's and the lead's check proposals list: `tests.test_journal_shape` for
+`run_delivery.py`, `tests.test_delivery_views_adopter` and `tests.test_delivery_views_snapshots` for `snapshot.py`,
+`tests.test_own_deliveries` for a changed `tests/test_*.py`, `tests.test_compound_learning_corpus` for
+`docs/solutions/**`, and the corpus tests for `skills/**/*.md`.
 
 For the epic, on the integration candidate: `.venv/bin/python scripts/run-tests.py --workers 4 --budget
 tests/suite-budget.json`, on macOS with Python 3.11.
@@ -724,7 +747,7 @@ cheaper in the same change.
 
 1. The operator rules on decisions 3 to 11 and approves this plan after its review aligns.
 2. The tickets are edited as "Tracker changes before setup" says, before `lead-setup` runs.
-3. Epic 1 (V26-4111) has merged before this delivery is set up.
+3. Epic 1 (V26-4111) has merged before this delivery is set up. It is on main at `853d8c31`.
 4. The operator approves cutting the wave's candidate, applying it here, and promoting it.
 
 ## Risks
@@ -733,10 +756,14 @@ cheaper in the same change.
   for epics 3 to 8 stops on each of their stories whose ticket lacks a template section. Three of this epic's own
   six tickets lack some, and the backlog's older items are written the same way. Each later epic's plan carries the
   same "Tracker changes before setup" list, or its lead steps past with `--why`.
-- **What this plan assumes of epic 1.** `lead-setup --integration` still drafts through `draft_delivery` in the
-  lead checkout, from the committed plan there, and `lead_setup` still prints its next steps after the draft.
-  Nothing else. Epic 1's plan (`setup-start.md`) was not written when this one was, so the spans lane 2 is granted in
-  `lead_setup` are checked against epic 1's merge at setup.
+- **What this plan assumes of epic 1, checked at `853d8c31`.** `lead-setup --integration` still drafts through
+  `draft_delivery` in the lead checkout, from the committed plan there, and `lead_setup` still prints its next steps
+  after the draft. Both hold on main.
+- **Open question: "writes nothing" for an integration setup.** `integration_checkout` creates the integration
+  branch and its lead checkout, with any `--merge` commits, before `draft_delivery` runs, and a rerun resumes that
+  checkout. A refusal inside `draft_delivery` (`setup.no_headline`, or a story missing a section) leaves them behind
+  and writes no delivery file. Whether "writes nothing" means no delivery file, or the checks run before the
+  checkout is cut, is the operator's to rule on.
 - **An older record writer and the new snapshot fields.** A record pinned to a writer generation from before this
   epic validates snapshots with its own schema, which refuses unknown fields. Whether a running delivery's record
   takes a snapshot that carries `sections` was not verified. V26-3688's last scenario tests it. If it is refused,

@@ -24,20 +24,29 @@ V26-3813.
 
 ## How it works today
 
-These facts were read from main at `16e8f879`, in `skills/run-delivery/scripts/run_delivery.py` unless another file is
-named.
+These facts were read from main at `853d8c31`, in `skills/run-delivery/scripts/run_delivery.py` unless another file is
+named. That main holds epic 1 (setup start), epic 5 (check selection) and operator messaging.
 
 **The integration review (V26-3609).**
 
 - `lead_integrate` journals four facts under the delivery's key. Its `round` fact writes `review.round` with the head,
   and takes the verdicts (`--verdict LENS=approve|changes`) and the counts (`--findings P0,P1,P2,P3`) as the lead
-  types them. Nothing reads a lens result.
+  types them. Nothing reads a lens result. Since epic 1, its `merged` and `requested` facts also say whether the
+  target holds a stacked-on epic's work (`stacked_line`), and every fact ends with the deliveries merging into the
+  same target (`target_peer_lines`).
 - `review_prepare` and `review_reduce` take a story: `Config.require` refuses a key that is not one, and
   `check_candidate_ownership` reads the story's lane. No command makes an integration round's checkouts or briefs.
+- Since epic 5, `review_prepare` builds the story's check proposal (`story_proposal`, over the diff from the story's
+  merge base with the delivery base), passes its setup (`proposal_setup`) to `ready_lens_checkout`, so each lens
+  checkout is set up for the proposed checks, and names the checks that read the diff in the brief (`reader_fill`,
+  through `brief`'s `readers` argument).
 - The orchestration guide's close-out step "Review the integration" and its section "Reviewing an integration base
   for the default branch" describe the round as steps the lead takes, and name `lead-integrate round` to journal it.
   `tests/test_run_delivery.py` pins that wording
-  (`test_the_close_out_reviews_the_leads_integration_between_integrating_and_merging`).
+  (`test_the_close_out_reviews_the_leads_integration_between_integrating_and_merging`). Since epic 1, the section
+  also tells a stacked delivery to merge the target in again once the epic under it lands, and to review that merge
+  as above. `skills/run-delivery/SKILL.md`'s `lead-integrate` row documents the `round` form;
+  `references/adopting.md` names no `lead-integrate` command.
 - The registry gives `review.round` no tracker update: its instruction says the lead posts the integration review's
   rounds on the epic. `tracker_publisher.Publisher.decide` therefore skips it.
 - The line map already draws an integration round. `rejoinRoundRunning` in
@@ -49,7 +58,9 @@ named.
 
 - A story round's prompt tells the reviewer to write its final JSON to its result path itself. `review_prepare` and
   the lane brief then say: for a reviewer that returned without writing, "save its final JSON message, exactly as
-  returned, to its result path". `plan_review_prepare` has no such write step and tells the lead to save every result.
+  returned, to its result path", and the skill's `review-wait` row says the lane saves it then.
+  `references/adopting.md` still says the lane saves each reviewer's final message, exactly as returned.
+  `plan_review_prepare` has no such write step and tells the lead to save every result.
 - `read_result` strips one surrounding code fence when `review_reduce` reads a story result. `plan_review_reduce`
   strips it with its own copy of the same expression. Nothing checks a result before the reduction.
 
@@ -91,6 +102,10 @@ named.
   `review.loop-bound-reached` blocker. It also says a larger bound is an operator decision.
 - `handoff` asks only that the last round is aligned at HEAD. `validate_review_outcomes` in
   `skills/orchestrate-work/scripts/delivery_state.py` takes up to 32 rounds and reads no bound.
+- Since operator messaging, every kind in `journal-kinds.json` states `messaging`, null for all but `question.asked`,
+  `question.answered`, `message.sent` and `delivery.closed`; `tests/test_journal_kinds.py` pins those four as
+  `MESSAGING`. The lead records a question to the operator and its answer as facts (`lead-ask`, `lead-answer`,
+  journalled as `question.asked` and `question.answered`).
 
 ## Scope
 
@@ -169,8 +184,8 @@ comment asks for.
   reducer in `agent_skills/workflows.py`.
 - A grant for the integration review, or for more than one round at a time.
 - A setting for the solution-note store, and the compounding rules (V26-3984's own boundary).
-- Lens checkout preparation for services (V26-3592, epic 5) and the ticketing step printed when a plan review aligns
-  (V26-3687, epic 2).
+- How a story's lens checkout is set up for its proposed checks, which epic 5 delivered (V26-3592), and the
+  ticketing step printed when a plan review aligns (V26-3687, epic 2).
 - What the program plan leaves out, V26-3428's guards inside `review-prepare` among it.
 
 ## Finish line
@@ -293,8 +308,11 @@ Lane 1, tier 1, after V26-3430. Test-first. Files: `skills/run-delivery/scripts/
   and while `open_work` names a story not merged or settled.
 - **Prepare.** `lead-integrate review-prepare --round N [--restart] [--grace --why TEXT] [--since COMMIT]` fetches
   the target, takes the clean HEAD as the candidate, and records the target's head with the round. It readies one
-  private checkout per lens with `ready_lens_checkout`, so whatever prepares a story's lens checkout prepares these.
-  It writes one brief per lens from `templates/round-brief.md`, through the same fill `brief` uses.
+  private checkout per lens with `ready_lens_checkout`, so the repository's prepare commands and the dependency
+  fingerprint that prepare a story's lens checkout prepare these. A story's prepare also passes its proposed checks'
+  setup, which `story_proposal` builds from one story's diff; whether the integration prepare passes the setup of a
+  proposal over its own scope, or none, is open (see Risks). It writes one brief per lens from
+  `templates/round-brief.md`, through the same fill `brief` uses.
   - Round 1 is an assessment round. Its scope is the lead's changes from the start (decision 3) to the candidate:
     the lead's own commits, and each merge of the target read as `git show --cc <merge>`, not as the incoming branch.
     The brief lists those merges and commits by id.
@@ -388,9 +406,10 @@ message by hand. The by-hand wording goes, with absence pins.
 
 **Pins that move.** `tests/test_run_delivery_review_wait.py`:
 `test_review_prepare_names_review_wait_and_its_prompts_tell_the_reviewer_to_write_its_result` and
-`test_the_lane_briefs_your_turn_names_review_wait` pin "save its final JSON message, exactly as returned".
-`test_every_command_the_guide_names_exists` in `tests/test_run_delivery.py` holds once `review-save` is in the tool
-and the skill's command table.
+`test_the_lane_briefs_your_turn_names_review_wait` pin "save its final JSON message, exactly as returned", and
+`test_skill_md_documents_review_wait` pins the skill's `review-wait` row, which says the lane saves a reviewer's final
+message itself. `test_every_command_the_guide_names_exists` in `tests/test_run_delivery.py` holds once `review-save`
+is in the tool and the skill's command table.
 
 ### V26-3813. Let the lead grant one review round past the bound for a single story
 
@@ -411,7 +430,8 @@ Lane 1, tier 1, after V26-3677. Test-first. Files: `skills/run-delivery/scripts/
   reduced round plus one), the `from` commit and the reason. One grant permits one round. A second grant for the
   same round is refused.
 - **The kind.** `review.granted`: story altitude, tone `decision`, data `round`, `from` (a commit) and `why`
-  (prose), posted on the ticket under "Review round granted". The state tool refuses one that names no story.
+  (prose), posted on the ticket under "Review round granted". Its `messaging` is null, so it reaches no messaging
+  channel and `MESSAGING` does not move. The state tool refuses one that names no story.
 - **Prepare.** `review_prepare` accepts round N above `bound + 1` only when the story's journal holds a grant for
   exactly N whose `from` is the previous round's candidate. Without one, its two refusals are today's, word for word.
   A granted round takes no `--grace`.
@@ -495,9 +515,9 @@ Execution Posture, Expected Sensors, Compounding Opportunity and Dependencies. T
 story's scenarios above.
 
 **V26-3609.** Rewrite Scope items 1 and 2 to the options in the design above. Add Test Scenarios and Dependencies
-("None. Epic 5's V26-3592 changes how a lens checkout is prepared; this story calls the same function."). Add to
-Expected Sensors: `tests/test_round_brief_template_corpus.py` and `tests/test_journal_shape.py`. Replace Acceptance
-Criteria with:
+("None. Epic 5's V26-3592, now on main, changed how a lens checkout is prepared; this story calls the same
+function."). Add to Expected Sensors: `tests/test_round_brief_template_corpus.py`, `tests/test_journal_shape.py` and
+`tests/test_orchestration_state.py`. Replace Acceptance Criteria with:
 
 1. From the lead's checkout of a delivery with an integration step and every story merged or settled,
    `lead-integrate review-prepare --round N` writes one brief per delivery lens at the candidate's commit, gives each
@@ -559,9 +579,10 @@ pass unchanged. Replace Acceptance Criteria with the six in the story above.
 - **`provenance.lock.json`.** A declared shared output. Each story refreshes it with `scripts/update-provenance.py`.
   On a conflict confined to the lock, take either side and run the writer, as AGENTS.md says. The queue lands one
   story at a time.
-- **Epic 5 (wave 1).** V26-3592 changes how `review_prepare` prepares a lens checkout. It lands before this epic
-  starts. The integration prepare calls the same `ready_lens_checkout`, so it takes that change with no code of its
-  own. If epic 5 is not on main when this epic is cut, the Epics table's `Cut from` names its branch.
+- **Epic 5 (wave 1).** On main: V26-3592 changed how `review_prepare` prepares a lens checkout, giving
+  `ready_lens_checkout` a `setup` argument and `brief` a `readers` argument, both from the story's check proposal.
+  The integration prepare calls the same two functions; what it passes for them is the open question under Risks.
+  This epic waits on no unmerged epic, so the Epics table needs no `Cut from` entry for it.
 - **Epic 2 (same wave).** V26-3687 prints a step when `plan-review reduce` aligns. V26-3430 edits
   `plan_check_result`, `plan_brief` and the refusal path of `plan_review_reduce`, and V26-3677 adds `plan-review
   save`. The second of the two epics to integrate takes the first's merge at its integration step and reviews it
@@ -582,15 +603,16 @@ pass unchanged. Replace Acceptance Criteria with the six in the story above.
   sentence in `review-work`.
 
 So this epic changes a record's shape. Its wave's release goes out as a candidate first, is applied here, and is
-promoted on the same commit. The program plan's Releases section names epics 3, 6 and 8 as shape changes; this
-epic is a fourth.
+promoted on the same commit. The program plan's Releases section already names this epic among its five shape
+changes, for this journal kind.
 
 ## Sensors
 
 - **V26-3981:** `.venv/bin/python scripts/run-tests.py -p test_round_brief_template_corpus.py` and `-p
   test_run_delivery.py`.
 - **V26-3430:** `-p test_run_delivery_plan_review.py` and `-p test_round_brief_template_corpus.py`.
-- **V26-3609:** `-p test_run_delivery.py`, `-p test_round_brief_template_corpus.py` and `-p test_journal_shape.py`.
+- **V26-3609:** `-p test_run_delivery.py`, `-p test_round_brief_template_corpus.py`, `-p test_journal_shape.py` and
+  `-p test_orchestration_state.py`, which reads the orchestration guide this story edits.
 - **V26-3677:** `-p test_run_delivery_review_wait.py`, `-p test_run_delivery_plan_review.py` and `-p
   test_run_delivery.py`.
 - **V26-3813:** `-p test_run_delivery.py`, `-p test_journal_kinds.py`, `-p test_journal_shape.py`, `-p
@@ -599,6 +621,13 @@ epic is a fourth.
 - **V26-3984:** `-p test_lead_assign_owns.py`.
 - **Every story:** `.venv/bin/python scripts/validate-registry.py`, `.venv/bin/python scripts/update-provenance.py
   --check`, `.venv/bin/python tests/test_registry.py`, and the binding's gates.
+- **What the readers add.** The standing binding's `selection.readers`, as epic 5 left them, add
+  `tests.test_journal_shape` to any change of `run_delivery.py`, `delivery_state.py`, `merge_queue.py`, `collab.py` or
+  `journal-kinds.json`, and six corpus modules (`test_declared_mechanics_corpus`, `test_lane_ruling_corpus`,
+  `test_live_address_corpus`, `test_review_bound_corpus`, `test_round_brief_template_corpus` and
+  `test_run_event_emission_corpus`) to any change of a `skills/**/*.md`. So every story here gets the journal-shape
+  module in its proposal, and each story that edits a skill page gets the six. Each lane runs what its proposal names
+  with the modules above.
 - **The epic:** `.venv/bin/python scripts/run-tests.py --workers 4 --budget tests/suite-budget.json` on the
   integration candidate, on macOS with Python 3.11, and `scripts/cut-release.py` after clearing `skills/` bytecode.
 
@@ -626,6 +655,16 @@ number in `tests/suite-budget.json` is raised.
 - **Who may grant.** The ticket says "lead grant" and its one case had the operator's approval. `review-work` makes a
   larger bound the operator's decision. The plan words it as the lead's command on the operator's approval. Open
   question for the operator: is that the rule, or may a lead grant alone?
+- **The operator's approval as a recorded answer.** Operator messaging now records a question to the operator and
+  its answer as facts (`question.asked`, `question.answered`). The plan has a grant (decision 9) and an integration
+  grace round (decision 6) carry the operator's approval as prose in `--why`. Open question for the operator: should
+  either also name the `question.answered` entry that holds the approval, or is prose enough?
+- **Check setup for an integration round's lens checkouts.** Since epic 5, a story's lens checkouts are set up for
+  the checks its proposal names, and its brief names the checks that read its diff. `story_proposal` reads one
+  story's diff from its merge base with the delivery base and the lane's kept check records under its key, so it
+  does not describe an integration round's scope as it stands. Open question for the operator: does the integration
+  prepare build a proposal over its own scope and set the checkouts up for it, or prepare them with the repository's
+  prepare commands only and name no reader checks in the brief?
 - **A story reviewed through a product run.** `ensure_recorded` skips the capture for a story with a `runId`,
   because its review goes through its run. Whether a granted round can reach such a story was not verified. Open
   question; the lane characterizes it first, and the lead asks the operator if the harness runtime refuses the round.
