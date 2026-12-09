@@ -9262,30 +9262,116 @@ def integration_matches(delivery: dict, binding: dict, key: str, base: str, targ
             and delivery.get("integrationTarget") == target and binding.get("base", {}).get("ref") == base)
 
 
-def verify_integration_checkout(c, root: Path, key: str, base: str, target: str) -> None:
+def verify_integration_checkout(c, root: Path, key: str, base: str, target: str,
+                                refs: list[str] | None = None) -> list[dict] | None:
+    """Resume the lead checkout. A completed setup, or an interrupted one whose delivery file is written, resumes only
+    with no --merge or the refs its delivery file records. A first draft interrupted before its delivery file returns
+    the merges its own commits hold, which the draft records; every other resume returns None."""
+    refs = refs or []
     listed = git("worktree", "list", "--porcelain").splitlines()
     if f"worktree {root}" in listed and git("branch", "--show-current", cwd=root) == base:
         delivery = load_json(root / c.deliveries_rel / f"{key}.json") or {}
         binding = load_json(root / ".agents/orchestration.json") or {}
         if integration_matches(delivery, binding, key, base, target):
-            return
-        # Setup writes the delivery first. Complete an interrupted first draft
-        # only on the original standing tree with a matching declaration.
-        start = git("rev-parse", "HEAD", cwd=root)
+            recorded_merges(key, delivery, refs)
+            return None
+        # Setup writes the delivery first. Complete an interrupted first draft only on the original standing tree,
+        # with nothing on top but setup's own merges, and with a matching declaration.
+        start, merges = setup_merges_under(git("rev-parse", "HEAD", cwd=root), root)
         # The fetched remote target decides, never a local branch named like it, which may be stale or absent.
         published = remote_target_tip(c, target)
         on_standing_history = bool(published) and is_ancestor(start, published)
         if (binding.get("base", {}).get("ref") == target
-                and integration_matches(delivery, {**binding, "base": {**binding["base"], "ref": base}}, key, base, target)
-                and on_standing_history and not git("diff", "HEAD", "--", ".agents/orchestration.json", cwd=root)):
-            add_tracker_publisher(Config(root, need_delivery=False, pick=False), base=base)
-            return
-        # A draft can fail before either file is written. Only resume that
-        # checkout if it still holds the unmodified starting tree.
+                and integration_matches(delivery, {**binding, "base": {**binding["base"], "ref": base}}, key, base, target)):
+            recorded_merges(key, delivery, refs)
+            written = f"?? {(Path(c.deliveries_rel) / f'{key}.json').as_posix()}"
+            if (on_standing_history and merges == (delivery.get("mergedAtSetup") or [])
+                    and git("status", "--porcelain", "--untracked-files=all", cwd=root).splitlines() == [written]):
+                add_tracker_publisher(Config(root, need_delivery=False, pick=False), base=base)
+                return None
+        # A draft can fail before either file is written. Only resume that checkout if it still holds the unmodified
+        # starting tree and the merges this rerun names, in its order.
         if not delivery and binding.get("base", {}).get("ref") == target and on_standing_history:
+            held = [merge["ref"] for merge in merges]
+            if held != refs:
+                raise Stop(f"{root} holds the merges of {', '.join(held) or 'none'} from an interrupted setup; rerun "
+                           "with exactly those --merge refs, in that order")
             clean_head(root)
-            return
+            return merges
     raise Stop(f"{root} already exists and does not hold the integration setup for {key} on {base}")
+
+
+SETUP_MERGE = "Setup-Merge"
+
+
+def recorded_merges(key: str, delivery: dict, refs: list[str]) -> None:
+    """A rerun naming --merge refs resumes only when they are the ones the delivery file records, in its order."""
+    recorded = [merge.get("ref") for merge in delivery.get("mergedAtSetup") or []]
+    if refs and refs != recorded:
+        raise Stop(f"{key}'s setup recorded the merges of {', '.join(recorded) or 'none'}; rerun with no --merge, or "
+                   "with exactly those refs in that order")
+
+
+def setup_merges_under(head: str, cwd: Path) -> tuple[str, list[dict]]:
+    """The merges setup made under `head`, read from the commits themselves: each merge commit carrying setup's
+    trailer, along first parents, with its second parent as the merged head. Returns the commit under them and the
+    merges in the order they were made."""
+    merges = []
+    while True:
+        parents = git("rev-list", "--parents", "-n", "1", head, cwd=cwd).split()[1:]
+        ref = git("log", "-1", f"--format=%(trailers:key={SETUP_MERGE},valueonly)", head, cwd=cwd).strip()
+        if len(parents) != 2 or not ref:
+            return head, merges[::-1]
+        merges.append({"ref": ref, "head": parents[1], "commit": head})
+        head = parents[0]
+
+
+def merge_source(c, ref: str) -> str:
+    """The fetched head a --merge ref names: a branch on the remote, or an open change request's head."""
+    branch, request = ref, None
+    if "://" in ref:
+        forge_conf = c.forge
+        if not (forge_conf.get("argv") or "get" in ADAPTER_COMMANDS.get(forge_conf.get("adapter", ""), ())):
+            raise Stop(f"--merge {ref}: the forge can't read a change request here; name its branch instead")
+        prefix = forge_conf.get("argv") or [sys.executable, "-B", str(TOOL / "adapters" / f"forge_{forge_conf['adapter']}.py")]
+        env = {**os.environ, "FLOW_FORGE_REPOSITORY": forge_conf.get("repository", ""),
+               "FLOW_FORGE_TOKEN_ENV": forge_conf.get("tokenEnv", "")}
+        request = call_adapter("forge", prefix, ("get", "--url", ref), env)
+        if request.get("state") != "open":
+            raise Stop(f"--merge {ref} is a change request that is {request.get('state') or 'not open'}; name an open one")
+        branch = request.get("source") or ""
+        if not branch:
+            raise Stop(f"--merge {ref}: the forge names no source branch for it")
+    tip = remote_target_tip(c, branch)
+    if not tip:
+        raise Stop(f"--merge {ref}: {branch} is not on the remote {c.remote}; push it first, or name a branch that is")
+    if request is not None and not same_commit(request.get("head"), tip):
+        raise Stop(f"--merge {ref}: its head {request.get('head')} is not {c.remote}/{branch} at {tip}; retry")
+    return tip
+
+
+def setup_merges(c, base: str, start: str, refs: list[str]) -> tuple[str, list[dict]]:
+    """Merge each ref into the start, in order, as merge commits made without a checkout, so a conflict or a refusal
+    leaves no branch, no checkout and no file. Returns the last commit and the merges, as the delivery file records
+    them."""
+    head, merges = start, []
+    for ref in refs:
+        source = merge_source(c, ref)
+        if source == head:
+            # git commit-tree would drop the repeated parent, leaving a merge with one parent that no rerun reads back.
+            raise Stop(f"--merge {ref}: {source} is already the base being cut; there is nothing to merge")
+        merged = run(["git", "merge-tree", "--write-tree", "--name-only", head, source], check=False)
+        lines = merged.stdout.splitlines()
+        if merged.returncode == 1:
+            conflicted = (lines[1:] + [""])[:(lines[1:] + [""]).index("")]
+            raise Stop(f"--merge {ref} conflicts with the base being cut ({', '.join(conflicted) or 'see git'}); "
+                       "nothing was written")
+        if merged.returncode or not lines:
+            raise Stop(f"git merge-tree could not merge {ref}: {(merged.stderr or merged.stdout).strip()[-400:]}")
+        message = f"Merge {ref} into {base}\n\n{SETUP_MERGE}: {ref}\n"
+        head = run(["git", "commit-tree", lines[0], "-p", head, "-p", source], input=message).stdout.strip()
+        merges.append({"ref": ref, "head": source, "commit": head})
+    return head, merges
 
 
 def setup_head(c, key: str, plan: str) -> str:
@@ -9353,8 +9439,11 @@ def setup_start(c, key: str, plan: str, target: str) -> str:
     return tip
 
 
-def integration_checkout(c, key: str, base: str, plan: str) -> tuple[Path, str]:
-    """Find or create the lead checkout, keeping the standing binding on its own branch."""
+def integration_checkout(c, key: str, base: str, plan: str,
+                         refs: list[str] | None = None) -> tuple[Path, str, list[dict] | None]:
+    """Find or create the lead checkout, keeping the standing binding on its own branch. Returns it, the target and
+    the merges a new draft records (None when a resume keeps the delivery file's)."""
+    refs = refs or []
     if not c.binding_base or git("check-ref-format", "--branch", base, check=False) != base:
         raise Stop("--integration needs a standing base and a valid integration branch name")
     if not re.fullmatch(PLAN_KEY, key):
@@ -9364,17 +9453,16 @@ def integration_checkout(c, key: str, base: str, plan: str) -> tuple[Path, str]:
         existing = c.shelf.json(f"{c.deliveries_rel}/{key}.json") or {}
         target = existing.get("integrationTarget")
         if target and integration_matches(existing, c.binding, key, base, target) and git("branch", "--show-current") == base:
-            return root, target
+            recorded_merges(key, existing, refs)
+            return root, target, None
         if c.binding_base != base and serves(c.binding, base):
-            verify_integration_checkout(c, root, key, base, c.binding_base)
-            return root, c.binding_base
+            return root, c.binding_base, verify_integration_checkout(c, root, key, base, c.binding_base, refs)
         raise Stop(f"{root} is not the lead checkout of {key} on {base}")
     target = c.binding_base
     if base == target or not serves(c.binding, base):
         raise Stop(f"integration branch {base} must differ from {target} and match a served base in the binding")
     if root.exists():
-        verify_integration_checkout(c, root, key, base, target)
-        return root, target
+        return root, target, verify_integration_checkout(c, root, key, base, target, refs)
     existing_branch = git("rev-parse", "--verify", "--quiet", f"refs/heads/{base}", check=False)
     published = git("ls-remote", "--heads", c.remote, f"refs/heads/{base}").split()
     remote_tip = published[0] if published else ""
@@ -9392,23 +9480,29 @@ def integration_checkout(c, key: str, base: str, plan: str) -> tuple[Path, str]:
         binding = Shelf(c.root, tip).json(".agents/orchestration.json") or {}
         if not integration_matches(delivery, binding, key, base, target):
             raise Stop(f"{base} already exists without a matching integration setup for {key}")
+        recorded_merges(key, delivery, refs)
         if existing_branch:
             git("worktree", "add", "-q", str(root), base)
         else:
             git("worktree", "add", "-q", "--track", "-b", base, str(root), f"{c.remote}/{base}")
     else:
-        head = setup_start(c, key, plan, target)
+        # The plan and the key are judged on the tree the merges make, so a plan only a merged ref holds is found.
+        head, merges = setup_merges(c, base, setup_start(c, key, plan, target), refs)
         if Shelf(c.root, head).text(plan) is None:
             raise Stop("name a committed repository-relative plan")
         if Shelf(c.root, head).json(f"{c.deliveries_rel}/{key}.json") is not None:
-            raise Stop(f"{key} already has a delivery file on {target}; use a new delivery key")
+            raise Stop(f"{key} already has a delivery file on {target}{' with its merges' if merges else ''}; use a new "
+                       "delivery key")
         git("worktree", "add", "-q", "--no-track", "-b", base, str(root), head)
-    return root, target
+        return root, target, merges
+    return root, target, None
 
 
 def lead_setup(args) -> None:
     """Draft a delivery from its plan and optional tracker snapshot."""
     c = Config(repo(), need_delivery=False, pick=False)
+    if args.merge and not args.integration:
+        raise Stop("--merge needs --integration: only an integration setup cuts a base to merge into")
     if not args.integration:
         draft_delivery(c, args)
         return
@@ -9418,7 +9512,7 @@ def lead_setup(args) -> None:
     pattern = re.compile(args.pattern or STORY_HEADING, re.M)
     if not {"key", "title"} <= pattern.groupindex.keys():
         raise Stop("the pattern must name groups `key` and `title`")
-    root, target = integration_checkout(c, args.key, args.integration, args.plan)
+    root, target, merges = integration_checkout(c, args.key, args.integration, args.plan, args.merge)
     args.base = args.integration
     existing = root / c.deliveries_rel / f"{args.key}.json"
     if existing.is_file() and not args.force:
@@ -9427,7 +9521,7 @@ def lead_setup(args) -> None:
     integration = Config(root, need_delivery=False, pick=False)
     # Draft against the standing config first. Its served-base patterns are
     # the authority for this branch, including while the remote has no ref.
-    draft_delivery(integration, args, integration_target=target)
+    draft_delivery(integration, args, integration_target=target, merges=merges)
     print(f"lead checkout: {root}; review the draft, commit the binding and delivery file there, then push {args.base} "
           f"to {c.remote}. Run these commands there:")
     for command in ("lead-init", "lead-brief"):
@@ -9435,7 +9529,7 @@ def lead_setup(args) -> None:
     print(f"Integrate into {target} at close-out.")
 
 
-def draft_delivery(c, args, integration_target: str | None = None) -> None:
+def draft_delivery(c, args, integration_target: str | None = None, merges: list[dict] | None = None) -> None:
     if c.bases and not args.base:
         raise Stop(f"the binding serves several bases ({', '.join([c.binding_base, *c.bases])}): pass --base to name "
                    "the one this delivery lands on, or --integration to set up a separate base")
@@ -9553,6 +9647,8 @@ def draft_delivery(c, args, integration_target: str | None = None) -> None:
         drafted.update({name: existing[name] for name in ("approvals", "outOfScope", "planReview") if name in existing})
         if existing.get("integrationTarget") and not integration_target:
             raise Stop("redraft a delivery with an integration target using --integration on its lead checkout")
+        if merges is None:
+            merges = existing.get("mergedAtSetup")
     adoptable = adoptable_plan_review(c, Path(args.plan))
     if adoptable:
         drafted.setdefault("planReview", {"lenses": json.loads(round_files(adoptable)[0].read_text())["lenses"]})
@@ -9577,6 +9673,7 @@ def draft_delivery(c, args, integration_target: str | None = None) -> None:
         "headline": args.headline or key,
         **({"baseBranch": args.base} if args.base and (integration_target or args.base != c.binding_base) else {}),
         **({"integrationTarget": integration_target} if integration_target else {}),
+        **({"mergedAtSetup": merges} if merges else {}),
         "plan": args.plan,
         "laneBrief": str(Path(args.plan).with_suffix("")) + ".lane-brief.md",
         "brief": {"notes": None},
@@ -20125,6 +20222,9 @@ def main(argv: list[str] | None = None) -> None:
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--base", help="default: the binding's base.ref")
     mode.add_argument("--integration", metavar="BRANCH", help="create or resume a named integration base for this delivery")
+    p.add_argument("--merge", metavar="REF", action="append", default=[],
+                   help="with --integration, merge this branch on the remote, or open change request's address, into "
+                   "the new base before drafting; repeatable, in order; recorded as mergedAtSetup")
     p.add_argument("--headline")
     p.add_argument("--pattern", help="a regex naming groups key and title for each story heading; default: the plan "
                    "format's `### KEY. Title` under `## Stories`")
