@@ -156,10 +156,11 @@ where it applies. `lead_sync`, `lead_authorize_base_merge`, `verify_base_merge`,
 3. **What the fallback accepts** (proposed, the operator's to rule on at approval). For a merged item without
    `landedSha`: first today's check, its head is an ancestor (a merge-commit landing). Failing that, the item has a
    recorded change request, the forge's `get` says it is `merged`, its destination is the delivery's base (or the
-   branch a recorded move left, decision 9), and its head equals the item's `syncedHead` or `head` exactly
-   (`same_commit`). No forge `get`, no change request, or any mismatch refuses, naming the item. `lead-sync` does not
-   guess the landing by tree: the forge's word is what the ruling names. A merge the reconcile pass recovered has no
-   `landedSha` and takes this path.
+   branch a recorded move left, decision 9), and the head it merged at equals the item's `syncedHead` exactly
+   (`same_commit`), or its `head` only when the item has no `syncedHead` (decision 17). A request merged at the
+   pre-sync `head` of an item whose `syncedHead` differs is a mismatch. No forge `get`, no change request, or any
+   mismatch refuses, naming the item. `lead-sync` does not guess the landing by tree: the forge's word is what the
+   ruling names. A merge the reconcile pass recovered has no `landedSha` and takes this path.
 4. **The abandon is `lead-sync --abandon`** (proposed, the operator's to rule on at approval). `--merge` stops being
    required; exactly one of `--merge`, `--abandon` and `--to-integration` is given. No new command name.
 5. **V26-3951: accept the claim at the check, don't re-anchor it at the grant** (proposed, the operator's to rule on at
@@ -202,7 +203,17 @@ where it applies. `lead_sync`, `lead_authorize_base_merge`, `verify_base_merge`,
     change.
 16. **V26-3949 carries `grantedPaths` through acceptance** (the lead's ruling of 2026-12-09, under the operator's
     delegation). It changes `accept_named` and `base_merge_evidence` to carry `grantedPaths`, inside files it already
-    lists.
+    lists. `accept_named` takes `grantedPaths` from its rerun of `verify_base_merge` and requires it to equal the
+    carry's, as it does for `baseCommits`; the journaled value is never fed back into the rebuild.
+17. **The fallback compares `syncedHead` first** (the lead's ruling of 2026-12-09, under the operator's delegation).
+    In decision 3's forge check, the head the change request merged at is compared with the item's `syncedHead` when
+    it has one, and with its `head` only when it has none. The queue pushes the synced head, so a request merged at
+    the pre-sync `head` of an item whose `syncedHead` differs is refused.
+18. **A claim granted after the merged-in base reaches the merge in two steps** (the lead's ruling of 2026-12-09,
+    under the operator's delegation). For V26-3949's granted lines, a claim granted at a base B' later than the last
+    authorized merge's base parent B maps first to B with `mapped`, where V26-3951's identical-file rule applies
+    because B is an ancestor of B', then from B to the merge M, as `check_base_merge_delta` chains two `mapped` calls.
+    When the first step refuses, the hand-off refuses, naming the lead's regrant at B.
 
 ## Out of scope
 
@@ -225,8 +236,8 @@ where it applies. `lead_sync`, `lead_authorize_base_merge`, `verify_base_merge`,
 2. The same move with the landed commit missing from the prepared base is refused, naming the item.
 3. A record with a squash-merged item and no `landedSha` completes when the forge shows its change request merged
    into the base at the recorded head, and is refused when it does not.
-4. `lead-sync --abandon` on a `prepared` move removes the intent, says what is left in the checkout, and the
-   supervisor processes again. On a `published` move it refuses, naming `--resume`.
+4. `lead-sync --abandon` on a `prepared` move removes the intent, says what is left in the checkout, no longer blocks
+   the supervisor, and prints its resume command. On a `published` move it refuses, naming `--resume`.
 5. A grant made at a base that adds only unrelated commits after a lane's fork passes that lane's `review-prepare` and
    `handoff`. One where the file changed is refused, naming the commits that changed it.
 6. A lane that already merged the base gets `lead-authorize-base-merge --merge M` and hands off with no forced push.
@@ -244,7 +255,7 @@ where it applies. `lead_sync`, `lead_authorize_base_merge`, `verify_base_merge`,
 | 1 | 1 | V26-3839 | `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/run-delivery/references/config.md`, `docs/own-deliveries.md`, `tests/test_merge_queue.py` |
 | 1 | 2 | V26-3951 | `skills/orchestrate-work/scripts/region_ownership.py`, `tests/test_region_claims.py`, `tests/test_region_grants.py` |
 | 2 | 2 | V26-3949 | `skills/orchestrate-work/references/journal-kinds.json`, `tests/test_journal_kinds.py` |
-| 3 | 1 | V26-3629 | `skills/run-delivery/scripts/run_delivery.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/run-delivery/adapters/`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`, `skills/delivery-views/scripts/views_common.py`, `tests/test_run_delivery.py`, `tests/test_orchestration_state.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/test_forge_adapters.py`, `tests/test_run_delivery_tool_commits.py`, `tests/test_delivery_views_plan.py` |
+| 3 | 1 | V26-3629 | `skills/run-delivery/scripts/run_delivery.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/run-delivery/adapters/`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`, `skills/delivery-views/scripts/views_common.py`, `tests/test_run_delivery.py`, `tests/test_orchestration_state.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/test_forge_adapters.py`, `tests/test_run_delivery_tool_commits.py`, `tests/test_delivery_views_plan.py`, `tests/test_run_event_emission_corpus.py` |
 
 Six files are changed by both lanes while both run, in different functions, classes or sections. No lane owns them
 whole until lane 2 is done; the lead grants them by region (see Shared resources). V26-3629 starts after V26-3949 has
@@ -298,11 +309,12 @@ Acceptance criteria:
 2. `lead-sync --merge` completes on a base whose merged items were squash-merged, and refuses, naming the item, when
    an item's `landedSha` is not reachable from the prepared base.
 3. For a merged item with no `landedSha`, `lead-sync --merge` accepts a head that is reachable, as today, or a
-   recorded change request the forge shows merged into the base at exactly the recorded head. Anything else is
-   refused, naming the item.
+   recorded change request the forge shows merged into the base at exactly the recorded head (its `syncedHead`, or
+   its `head` when it has none). Anything else is refused, naming the item.
 4. A base whose stories landed by merge commits behaves as today.
-5. `lead-sync --abandon` removes a pending move that has published nothing, says what it leaves in the checkout, and
-   lets the supervisor process again. A move that has published is refused, naming `--resume`.
+5. `lead-sync --abandon` removes a pending move that has published nothing, says what it leaves in the checkout, no
+   longer blocks the supervisor, and prints its resume command. A move that has published is refused, naming
+   `--resume`.
 6. An interruption at each phase of a move on a squash-merged base resumes to one `base.moved` entry, and a prepared
    generation over a record without `landedSha` completes through the fallback.
 7. The guides' "Updating an integration base" say what the rule accepts for a squash-merged story and how to
@@ -312,22 +324,29 @@ Acceptance criteria:
 Test scenarios:
 
 - **Queue** (`tests/test_merge_queue.py`): a squash landing and a merge-commit landing each leave `landedSha` equal to
-  the fetched base tip; the existing stacked pair through a squash-merging forge leaves one on each member; a
+  the fetched base tip; in the existing stacked pair through a squash-merging forge, the lower item's `landedSha`
+  equals its result's `mergedHead`, the upper item's equals the base tip after the batch, and the two differ; a
   `merged_unverified` stop leaves none.
 - **State tool** (`tests/test_orchestration_state.py`): a record without the field validates; a lead patch and a lane
   patch that set it are refused; the schema and the ownership table agree (`SchemaAgreementTests`); a recovered merge
   carries none.
-- **Base move** (`BaseMoveTests` in `tests/test_run_delivery.py`): a squash-merged item with `landedSha` moves; the
-  landed commit dropped from the prepared base is refused; a legacy item passes on a forge that reports its change
-  request merged into the base at its head, and is refused for a request still open, one merged into another base,
-  one merged at another head, an item with no change request, and a forge with no `get`; a merge-commit record
-  behaves as `test_lock_only_move_applies_the_default_archive_and_keeps_merged_shas` pins today.
+- **Base move** (`BaseMoveTests` in `tests/test_run_delivery.py`, whose seeded merged items today have `head` equal
+  to `syncedHead`): a squash-merged item with `landedSha` moves; the landed commit dropped from the prepared base is
+  refused, naming the item and its `landedSha`, against a forge whose `get` reports that item's change request
+  `merged` into the delivery base at its `syncedHead`, so the refusal can only come from the `landedSha` rule; a
+  legacy item built with `syncedHead` different from `head` passes on a forge that reports its change request merged
+  into the base at `syncedHead`, and is refused when the forge reports it merged at the pre-sync `head` (decision
+  17); a legacy item is refused for a request still open, one merged into another base, one merged at another head,
+  an item with no change request, and a forge with no `get`; a merge-commit record behaves as
+  `test_lock_only_move_applies_the_default_archive_and_keeps_merged_shas` pins today.
 - **Interruption**: a move on a squash-merged base stopped after publication reconciles once, as
   `test_retry_after_publication_transitions_the_writer_and_reconciles_once` does for merge commits; the fallback's
   forge read failing mid-resume changes nothing and the next resume completes.
 - **Abandon**: from `merging` with a conflict open, from `applied`, and from `prepared`; each leaves the remote and
-  the record byte-identical, and the supervisor's pending-move check passes after. From `published`, and with the
-  remote already at the prepared head, it refuses. A second `--abandon` says there is no pending move.
+  the record byte-identical, leaves the checkout's HEAD, index and `MERGE_HEAD` as they were, prints that phase's
+  own undo step, and the supervisor's pending-move check passes after. From `published`, with the remote already at
+  the prepared head, with the remote moved to a commit that is neither the old head nor the prepared head, and from
+  another checkout than the intent's, it refuses. A second `--abandon` says there is no pending move.
 
 Pins that move: the `lead-sync` parser no longer requires `--merge`, so any test that reads its usage; the guide
 sentences above where a corpus pin holds them; the command row in `skills/run-delivery/SKILL.md`, which
@@ -366,8 +385,13 @@ Test scenarios:
 
 - **Helper** (`tests/test_region_claims.py`): `mapped` and `carry_span` each return the recorded span for a claim
   ahead of the target with the file identical; refuse naming the commit for a file changed between them, and for a
-  mode change; refuse as today for diverged histories (the two existing "outside the target base's history" cases
-  stay green unchanged).
+  mode change, where the range between them also holds a commit touching only another path, which the refusal does
+  not name. Only the `carry_span` case in `CarryTests`
+  (`test_a_carry_is_refused_across_unrelated_history_or_a_mode_change`) is a diverged history, and it stays green
+  unchanged, refused as today. The `carve` case in `CarveTests`
+  (`test_a_carve_is_refused_whole_when_a_claim_on_the_path_does_not_map_or_gives_overlap`) is a claim ahead of its
+  target on a changed file (`self.base` adds a header line to `f.txt` over its parent `self.old`), so its expected
+  refusal moves to the new words naming that commit, and this story updates that assertion.
 - **Commands** (`tests/test_region_grants.py`, in `GrantLinesTests`' fixture): the lead pushes a commit touching
   another file, grants at the new base, and the lane forked before it passes `review-prepare` and `handoff`; with a
   commit that touches the claimed file, both refuse, name it and lead with the regrant at the lane's fork;
@@ -390,7 +414,9 @@ Design:
   reviewed head" refusal, prints the paths the merge itself changed beyond its parents (its resolutions), and journals
   `base.merge.authorized` with `merge: M`. Without `--merge` the command is unchanged.
 - **Verifying.** `verify_base_merge` accepts a merge with no trailer when an authorization for that reviewed head
-  names it as `merge`. Every other check stays, the delta check included: the story's own change must read the same
+  names it as `merge`, compared as that exact commit, never by its parents or its base parent alone. An untrailered
+  merge whose covering authorizations name another commit as `merge` refuses with "did not authorize", naming the
+  merge they name. Every other check stays, the delta check included: the story's own change must read the same
   after the merge as before. `base_merge_evidence` needs no new rule for the authorization, since it is journaled
   before the hand-off, but it needs one for the carry's shape (see Granted lines).
 - **Claims at the new base.** `check_base_merge_delta` maps a claim to the pre-merge base only when the claim's base
@@ -401,13 +427,22 @@ Design:
   as now, naming the claim and the lead's regrant at the merged-in base, and a test pins that case.
 - **Granted lines.** After the last authorized merge, `verify_base_merge` allows further commits when every hunk from
   that merge to the head lies inside a region claim of the lane whose base is one of the merged-in base commits or
-  later on the delivery base. The existing `change_report` judges it, with the merge as its base. A hunk outside, a
-  whole-file change, or a mode change refuses as now ("review the new head"). Lines a released sibling span left
-  unclaimed are outside every claim, so they refuse too, naming the lead's grant. The hand-off records the paths as
-  `grantedPaths` in its `carry` and prints them with their line counts. `base_merge_evidence` today refuses a merge
-  object with any key but `reviewed` and `baseCommits` and returns a carry without the field, so it accepts an
-  optional `grantedPaths` and returns it, and `accept_named` passes it when it rebuilds the carry to compare, or
-  `lead-accept` would refuse the hand-off's own carry as not matching.
+  later on the delivery base. A lane claim at an older base, its fork or any base before the merged-in one included,
+  does not count. The existing `change_report` judges it, with the merge M as its base, and `change_report` maps
+  every claim to M through `mapped`. A claim at the last merge's base parent B maps to M directly, since B is M's
+  parent. A claim granted at a later base B' is not in M's history, nor M in its, so it would hit the
+  diverged-history refusal; it reaches M in two steps instead (decision 18): `mapped` to B first, where V26-3951's
+  identical-file rule applies because B is an ancestor of B', then from B to M, as `check_base_merge_delta` already
+  chains two `mapped` calls. When the first step refuses (the file changed between B and B'), the hand-off refuses,
+  naming the lead's regrant at B. A hunk outside, a whole-file change, or a mode change refuses as now ("review the
+  new head"). Lines a released sibling span left unclaimed are outside every claim, so they refuse too, naming the
+  lead's grant. The hand-off records the paths as `grantedPaths` in its `carry` and prints them with their line
+  counts. `base_merge_evidence` today refuses a merge object with any key but `reviewed` and `baseCommits` and returns
+  a carry without the field, so it accepts an optional `grantedPaths` and returns it. `accept_named` rebuilds the
+  carry from `reviewed` and `baseCommits` alone and takes `grantedPaths` from its rerun of `verify_base_merge`, which
+  it requires to equal the carry's, as it does for `baseCommits` today; it never feeds the journaled `grantedPaths`
+  back into the rebuild, so a hand-off that journals a list other than the one `verify_base_merge` finds is refused
+  ("review carry refused").
 - **Guide.** The base-merge paragraph in `skills/run-delivery/SKILL.md` and `adopting.md`'s operating rules gain the
   after-the-fact form and the granted-lines rule.
 
@@ -417,8 +452,9 @@ Acceptance criteria:
    and B, and records it. A merge with other parents, or parents in the other order, is refused.
 2. A hand-off whose only commit after review is that merge carries the review, with no trailer and no forced push,
    when the story's own change reads the same after it. A merge no authorization names is refused as today.
-3. After an authorized merge, a change inside a region granted at B passes `handoff` with no new review round, and
-   the hand-off names the paths. A change outside such a region still needs a round.
+3. After an authorized merge, a change inside a region granted at B, or at a later base where the file is unchanged
+   since B, passes `handoff` with no new review round, and the hand-off names the paths. A change outside such a
+   region still needs a round.
 4. A region granted at B no longer fails the hand-off's check of the merge itself.
 
 Test scenarios:
@@ -428,10 +464,18 @@ Test scenarios:
   second merge authorized after the fact from the head the first carried.
 - **Hand-off** (beside `test_authorized_base_merge_carries_the_review_at_hand_off`, in its fixture): an untrailered
   merge named by an authorization carries; the same merge with no authorization refuses with "did not authorize"; an
-  after-the-fact merge whose resolution changed the story's own hunk refuses with the delta report.
+  after-the-fact merge whose resolution changed the story's own hunk refuses with the delta report; an authorization
+  journaled with `merge: M`, and the lane hands off M2 instead, with the same parents and a different resolution in a
+  file outside the story's change, refuses with "did not authorize" and journals nothing.
 - **Granted lines**: lines inside a region granted at B, committed after the merge, hand off with `grantedPaths`, and
-  `lead-accept` accepts that hand-off's carry; one line outside the region refuses; a region granted at a base older
-  than the reviewed head's fork does not count; a new file after the merge refuses.
+  `lead-accept` accepts that hand-off's carry; beside that pass row, a line added after the merge inside a lane claim
+  granted at the reviewed head's fork, and one inside a lane claim granted after the fork but before B, each refuse
+  with "review the new head", so the deny and allow sides meet at B; one line outside the region refuses; a region
+  granted at a base older than the reviewed head's fork does not count; a new file after the merge refuses; a region
+  granted at a base B' later than B, on a file unchanged between B and B', passes, and the same with the file changed
+  between B and B' refuses, naming the regrant at B; a `candidate.handed` whose `carry.grantedPaths` differs from what
+  `verify_base_merge` finds, once with a path missing and once with an extra path, is refused by `lead-accept` with
+  "review carry refused".
 - **Sibling landing**: a base merge across a sibling story's landing in a claimed file, whose spans were released,
   refuses at hand-off naming the claim that no longer maps and the regrant, and changes nothing recorded.
 - **State tool**: a `candidate.handed` with `carry.grantedPaths` validates and its words still read; an authorization
@@ -453,8 +497,8 @@ Lane 1, tier 3, after V26-3839 and V26-3949. Characterization-first. Files:
 `skills/run-delivery/adapters/`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`,
 `skills/run-delivery/references/config.md`, `skills/delivery-views/scripts/views_common.py`,
 `tests/test_run_delivery.py`, `tests/test_orchestration_state.py`, `tests/test_journal_kinds.py`,
-`tests/test_journal_shape.py`, `tests/test_forge_adapters.py`, `tests/test_run_delivery_tool_commits.py` and
-`tests/test_delivery_views_plan.py`.
+`tests/test_journal_shape.py`, `tests/test_forge_adapters.py`, `tests/test_run_delivery_tool_commits.py`,
+`tests/test_delivery_views_plan.py` and `tests/test_run_event_emission_corpus.py`.
 
 It is characterization-first because the move changes what a running record, its lead checkout and its lanes'
 checkouts say their base is. Those readings are captured on a default-branch fixture before anything changes.
@@ -496,7 +540,9 @@ is the binding's standing base:
   queued. BRANCH starts at the story's own base plus two files no lane owns, so its merge base and its delta are
   unchanged, its aligned review stands at the same head, and the queue's sync brings the new base in. The command
   prints, per story, what was done and what the lane still does (nothing, or a manual retarget where the forge
-  command can't).
+  command can't). These steps are the move's last phase, after the record reconciles and before the intent is
+  removed. Each is idempotent (a PR already on BRANCH, a lane base already rewritten, an item already queued is left
+  as it is), so `--resume` re-runs them all.
 - **Close-out** is an integration delivery's: `meta.integration` is what `lead-integrate` and the close read.
 - **The old refusal** in `integration_checkout` ("use a new delivery key") names this command for a running delivery.
 - **Forge.** `retarget` is added to `forge_github.py` and `forge_bitbucket.py`, to `ADAPTER_COMMANDS`, and to the
@@ -529,7 +575,8 @@ Test scenarios:
   and leave the default branch untouched; the plan chapter shows the change; `lead-integrate` accepts its first fact.
 - **Refusals**: each of criterion 4's, with nothing written and no branch created.
 - **Interruption**: stopped after the branch is created, after the commit, after publication and before the record
-  is reconciled; each resumes to the same end, once. Abandoned before publication, the delivery runs on as before.
+  is reconciled, and after the record is reconciled and before the open stories are retargeted; each resumes to the
+  same end, once. Abandoned before publication, the delivery runs on as before.
 - **Forge**: `retarget` on both adapters against the adapter tests' fake forge: an open PR moves; a merged or closed
   one is refused; a repository's own forge command without it gets the printed manual step, and the move completes.
 - **After the move**: `lead-sync --merge` on the moved delivery, its pre-move story squash-merged into the default
@@ -672,7 +719,7 @@ that added the time makes its cases cheaper before it hands off.
 ## Approval handoffs
 
 1. The operator rules on decisions 2 to 11, each marked proposed, and approves this plan after its review aligns.
-   Decisions 13 to 16 are the lead's rulings of 2026-12-09 under the operator's delegation: recorded, not pending.
+   Decisions 13 to 18 are the lead's rulings of 2026-12-09 under the operator's delegation: recorded, not pending.
 2. The tracker edits above are made, and the split under Risks is ruled on, before `lead-setup`.
 3. Epic 1 has landed (met at `e7ab22a3`); V26-3629 re-reads epic 2's setup changes before it starts.
 4. The operator approves cutting the release candidate, applying it here, and promoting it.
