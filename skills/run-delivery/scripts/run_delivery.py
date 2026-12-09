@@ -12,15 +12,15 @@ Lane:
   lane-start     <key> [--base B]
   review-prepare <key> --round N [--grace] [--restart] [--why TEXT] [--lenses IDS --lenses-reason TEXT]
   review-reduce  <key> --round N
-  gate           <key>
+  gate           <key> [--keep-going]
   build          <key>
   app-check      <key> <name> --mode hold|fail|loaded --path P [spec flags] [--baseline | --probe] [-- adapter args]
   open-pr        <key> --title T --body-file F
-  handoff        <key> --pr URL [--findings TEXT] [--blocked LABEL=REASON ...]
+  handoff        <key> --pr URL [--findings TEXT] [--blocked LABEL=REASON ...]   (gate:<id>=REASON blocks a failed gate)
   base-merge     <key>   (before hand-off, when HEAD conflicts with the moved base)
 Lead:
   lead-setup <key> --plan P --base B --pattern RE ... | lead-init | lead-brief | lead-assign <key...> --lane L --title T
-  lead-accept <key> [--accept-blocked LABEL ...] [--accept-restarts] | ship | adapter-test
+  lead-accept <key> [--accept-blocked LABEL ...] [--accept-restarts] | ship | adapter-test   (LABEL may be gate:<id>)
   lead-authorize-base-merge <key> --reviewed HEAD --base COMMIT...
   lead-carry-review <key> --from HEAD --to HEAD --reason TEXT
   lead-decide --text T --why W [--because N] [--subject KEY] | lead-block --text T [--because N] [--subject KEY]
@@ -3921,8 +3921,8 @@ def gate(args) -> None:
         if not passed:
             failed = [r["check"] for r in guards["records"] if r["check"] in guards["ids"] and r["result"] != "passed"]
             print(f"the guard(s) {', '.join(failed)} didn't pass: the repository's gates don't run")
-    gates = list(c.gates) if passed else []
-    while gates and passed:
+    gates = list(c.gates) if passed else []  # a failed guard ends the run before any gate, --keep-going or not
+    while gates and (passed or args.keep_going):
         if gates[0].get("check"):
             # Gates named by id, one after another, run in one run-checks call: one prepared checkout for them all.
             group = []
@@ -3955,6 +3955,8 @@ def gate(args) -> None:
         print(f"  {'ok' if code == 0 else 'FAILED'} in {seconds}s" + ("" if code == 0 else "\n    " + "\n    ".join(tail)))
         if code != 0:
             passed = False
+            if args.keep_going:
+                continue
             break
         # Only the in-app build itself, run from the repository root, writes the artifact the stamp belongs to.
         built = built or (build_argv is not None and g["argv"] == build_argv and g.get("cwd", ".") in (".", ""))
@@ -3970,22 +3972,79 @@ def gate(args) -> None:
         sys.exit(1)
 
 
-def gates_summary(key: str, root: Path, head: str) -> tuple[str, list[str]]:
+GATE_BLOCK = "gate:"  # a --blocked label's prefix that hands off with a failed gate: gate:<id>=<reason>
+
+
+def gate_blocks(blocked: dict[str, str] | None) -> dict[str, str]:
+    """The gate ids `--blocked gate:<id>=<reason>` labels name, each with its reason."""
+    return {label[len(GATE_BLOCK):]: reason for label, reason in (blocked or {}).items() if label.startswith(GATE_BLOCK)}
+
+
+def gates_summary(key: str, root: Path, head: str, blocked: dict[str, str] | None = None) -> tuple[str, list[str]]:
+    """(the validation line, problems) for a story's recorded gate run at `head`. `blocked` is the hand-off's
+    --blocked labels: a `gate:<id>` one lets that gate's failure at the head through, shown BLOCKED with its reason,
+    and must name a declared gate that ran and failed there."""
     c = cfg()
+    named = gate_blocks(blocked)
+    declared = [g["id"] for g in c.gates]
+    guards = guard_ids(c.binding)
+    label_problems = []
+    for gid in named:
+        label = f"--blocked '{GATE_BLOCK}{gid}'"
+        if gid in guards and gid not in declared:
+            label_problems.append(f"{label} names the guard {gid}: a guard can't be blocked; it must pass")
+        elif gid not in declared:
+            label_problems.append(f"{label} names no declared gate (the gates: {', '.join(declared) or 'none'})")
     if not c.gates:
-        if c.flow_raw.get("gates") == "none":
+        if c.flow_raw.get("gates") == "none" and not label_problems:
             return f"no gates ({c.name} says none)", []
+        if c.flow_raw.get("gates") == "none":
+            return "", label_problems
         return "", ["no gates are declared (the binding's fallback checks are empty); declare them, or set "
-                    f"'gates': 'none' in {c.name} if the repository truly has none"]
+                    f"'gates': 'none' in {c.name} if the repository truly has none", *label_problems]
     path = root / c.work / "review" / key / "gates.json"
     if not path.exists():
-        return "", [f"no gate run recorded: run {flow_command()} gate {key}"]
+        return "", [f"no gate run recorded: run {flow_command()} gate {key}", *label_problems]
     record = json.loads(path.read_text())
     if record["head"] != head:
-        return "", [f"the gates ran at {record['head'][:10]}, not {head[:10]}: run them again"]
-    if not record["passed"] or [r["id"] for r in record["results"]] != [g["id"] for g in c.gates]:
-        return "", ["the recorded gate run didn't pass every gate"]
-    return "gates at " + head[:10] + ": " + ", ".join(f"{r['id']} ok ({r['seconds']}s)" for r in record["results"]), []
+        return "", [f"the gates ran at {record['head'][:10]}, not {head[:10]}: run them again", *label_problems]
+    results = {r["id"]: r for r in record["results"]}
+    recorded = record.get("guards") or {}
+    failed_guards = [r["check"] for r in recorded.get("records", []) if r.get("check") in recorded.get("ids", [])
+                     and r.get("result") != "passed"]
+    if failed_guards:
+        return "", [f"the guard(s) {', '.join(failed_guards)} didn't pass at {head[:10]}, so no gate ran: fix them and "
+                    "run the gates again", *label_problems]
+    for gid in named:
+        if gid not in declared:
+            continue
+        if gid not in results:
+            label_problems.append(f"--blocked '{GATE_BLOCK}{gid}' names a gate with no result at {head[:10]}: run "
+                                  f"{flow_command()} gate {key} --keep-going, so every gate has one")
+        elif results[gid]["exit"] == 0:
+            label_problems.append(f"--blocked '{GATE_BLOCK}{gid}' names the gate {gid}, which passed at {head[:10]}: "
+                                  "leave it out")
+    if label_problems:
+        return "", label_problems
+    if record["passed"] and [r["id"] for r in record["results"]] == declared:
+        return "gates at " + head[:10] + ": " + ", ".join(f"{r['id']} ok ({r['seconds']}s)" for r in record["results"]), []
+    failed = [gid for gid in declared if gid in results and results[gid]["exit"] != 0]
+    unnamed = [gid for gid in failed if gid not in named]
+    missing = [gid for gid in declared if gid not in results]
+    problems = []
+    if unnamed:
+        problems.append(f"the gate(s) {', '.join(unnamed)} failed at {head[:10]}: fix them and run the gates again, "
+                        "or hand off blocked on each, with " + " ".join(f"--blocked '{GATE_BLOCK}{gid}=<reason>'"
+                                                                          for gid in unnamed))
+    if missing:
+        problems.append(f"the gate(s) {', '.join(missing)} have no result at {head[:10]}: run {flow_command()} gate "
+                        f"{key} --keep-going, so every gate has one" if failed else
+                        "the recorded gate run didn't pass every gate")
+    if problems or not failed:
+        return "", problems or ["the recorded gate run didn't pass every gate"]
+    return "gates at " + head[:10] + ": " + ", ".join(
+        f"{gid} BLOCKED ({named[gid]})" if results[gid]["exit"] != 0 else f"{gid} ok ({results[gid]['seconds']}s)"
+        for gid in declared), []
 
 
 def need_in_app() -> dict:
@@ -4748,6 +4807,7 @@ def record_is_current(rec: dict, head: str, root: Path) -> tuple[bool, str]:
 def in_app_evidence(key: str, root: Path, head: str, blocked: dict[str, str]) -> tuple[list[str], list[str]]:
     """(lines describing the evidence, problems) for a story's in-app checks at `head`."""
     c = cfg()
+    blocked = {label: reason for label, reason in blocked.items() if not label.startswith(GATE_BLOCK)}  # gates_summary's
     review = root / c.work / "review" / key
     folder = review / "app-checks"
     records = [json.loads(p.read_text()) for p in sorted(folder.glob("*.json"))] if folder.exists() else []
@@ -6245,7 +6305,7 @@ def handoff(args) -> None:
                                     *(f"{path} ({said(added, removed)}): {ask(path, owners)}"
                                       for path, owners, added, removed in moved),
                                     "then hand off again. Refreshing a listing's digests alone needs no grant."]))
-    validation, gate_problems = gates_summary(key, repo(), head)
+    validation, gate_problems = gates_summary(key, repo(), head, parse_blocked(args.blocked))
     pr_line = None
     # A lane stopped by a silent reviewer hands off blocked on it, and the lead decides that reviewer. The block holds
     # only while a required reviewer is silent at the head, and the record pr-review wrote is still required, with
@@ -6279,13 +6339,13 @@ def handoff(args) -> None:
             else:
                 saved.write_text(json.dumps(recorded, indent=2))
     blocked = parse_blocked(args.blocked)
-    (folder / "blocked.json").write_text(json.dumps({"head": head, "blocked": blocked}, indent=2))
     lines, problems = in_app_evidence(key, repo(), head, blocked)
     video_lines, video_problems = video_evidence(key, repo(), head)
     lines += video_lines
     problems = gate_problems + problems + video_problems
     if problems:
         raise Stop("the hand-off isn't complete:\n  " + "\n  ".join(problems))
+    (folder / "blocked.json").write_text(json.dumps({"head": head, "blocked": blocked}, indent=2))
     state_tool("capture-review", "--subject", key, "--candidate", reviewed,
                *[x for p in rounds for x in ("--outcome", str(p))])
     conf = tracker_conf(c)
@@ -12391,11 +12451,11 @@ def accept_named(c, args) -> None:
     if lane_root.exists():
         for line in guard_lines(key, lane_root, head):  # shown, never run here
             print(f"  {line}")
-        _, gate_problems = gates_summary(key, lane_root, head)
-        problems += gate_problems
         review = lane_root / c.work / "review" / key
         saved = json.loads((review / "blocked.json").read_text()) if (review / "blocked.json").exists() else {}
         blocked = saved.get("blocked", {}) if saved.get("head") == head else {}
+        _, gate_problems = gates_summary(key, lane_root, head, blocked)
+        problems += gate_problems
         for label, reason in blocked.items():
             if label in accepted_blocked:
                 decisions.append(f"accepted blocked '{label}' ({reason})")
@@ -20125,6 +20185,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--plan", required=True)
     p.set_defaults(fn=program_links_command)
     p = command(sub, "gate"); p.add_argument("key")
+    p.add_argument("--keep-going", action="store_true", help="after a failed gate, run the rest still, so every gate "
+                   "has a result at the head and a hand-off can block a failed one with --blocked gate:<id>=<reason>")
     p.add_argument("--skip-guards", action="store_true", help="don't run the binding's guards first; needs --why")
     p.add_argument("--now", action="store_true", help="run the guards and named gates at once, whatever the machine "
                    "holds; needs --why, which the machine's history records")
