@@ -3046,7 +3046,8 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                  f"isn't the candidate of FX-2's last reduced round, round 2: {graced}"),
                 ("a story below its grace round", ["lead-grant-round", "FX-3", "--from", graced, "--why", "w"],
                  "FX-3's last reduced round is 1: a grant follows its grace round, round 2"),
-                ("a key that isn't a story", ["lead-grant-round", "FX-9", "--from", graced, "--why", "w"], "FX-9"),
+                ("a key that isn't a story", ["lead-grant-round", "FX-9", "--from", graced, "--why", "w"],
+                 "FX-9 is not a story of FX-1"),
                 ("an empty reason", [*grant[:4], "--why", "  "], "--why is required"),
                 ("an answer that is no entry", [*grant, "--answer", "9999"], "--answer 9999 names no journal entry"),
                 ("an answer that is a question", [*grant, "--answer", str(asked)],
@@ -3056,6 +3057,13 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                 self.assertEqual(code, 2, out)
                 self.assertIn(said, out)
                 self.assertEqual(journal.read_text(), before)
+        # Only the lead grants: from a lane's checkout the grant is refused.
+        code, out = fx.flow(*grant, cwd=lanes["FX-2"])
+        self.assertEqual(code, 2, out)
+        self.assertIn("run this in the lead checkout", out)
+        self.assertEqual(journal.read_text(), before)
+        # FX-3 reaches its own grace round: only a grant naming FX-3 could permit its round 3.
+        round_of("FX-3", 2, "--grace")
         code, out = fx.flow(*grant, "--answer", str(answered), cwd=m)
         self.assertEqual(code, 0, out)
         granted = entries()[-1]
