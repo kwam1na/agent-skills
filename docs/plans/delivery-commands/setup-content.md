@@ -5,7 +5,8 @@ date: 2026-12-08
 topic: setup-content
 reviewSlug: delivery-commands-setup-content
 execution: code
-status: draft
+status: approved
+approved: 2026-12-09
 ---
 
 # Refuse an under-described delivery at setup - Plan
@@ -362,7 +363,7 @@ Test scenarios:
   refused, and the delivery file is unchanged.
 - A missing section with `--why`: setup proceeds, the held decision exists, and `lead-init` journals it once.
 - `lead-init` interrupted after journalling one of two held decisions: the next lead command run on the delivery,
-  `lead-plan`, not `lead-brief`, journals the other, neither twice, and removes the held file.
+  `lead-plan` (decision 5's helper runs before any such command, `lead-brief` included), journals the other, neither twice, and removes the held file.
 - `lead-init --replace` on a record beside a held file: the fresh record journals the held decision once, and the
   archive holds no copy of the file.
 - `lead-setup --force --why` after an earlier `--why`, with a `lead-push --skip-guards --why` entry held between:

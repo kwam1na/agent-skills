@@ -5,7 +5,8 @@ date: 2026-12-08
 topic: review-rounds
 reviewSlug: delivery-commands-review-rounds
 execution: code
-status: draft
+status: approved
+approved: 2026-12-09
 ---
 
 # Run every review round through commands - Plan
