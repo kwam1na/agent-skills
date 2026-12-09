@@ -142,6 +142,43 @@ def _round_statements(text: str, heading: str) -> dict[str, str]:
 # other side match, or declare the difference here with its reason.
 DIVERGENCES = (
     (
+        'Round kind and scope',
+        (),
+        (
+            "Carry no prior entries or candidate resolution pairs.",
+            "`<lead commit>` <its subject>, read as `git show <lead commit>`",
+            (
+                "`<merge>` <the merge's subject>, a merge read as `git show --cc <merge>`, never as the branch it "
+                "brought in"
+            ),
+            (
+                "`assessment round`: this lens's first result-carrying round; review the whole subject, the lead's "
+                "integration changes from `<start>` (<where the start came from>) to `<candidate>`, walked "
+                "first-parent: each commit below, and each merge of the target read as `git show --cc`, never as the "
+                "branch it brought in."
+            ),
+            (
+                "`verification round`: re-check every carried finding and its approval condition against the delta "
+                "from the previous candidate `<prior candidate>` to `<candidate>`, walked first-parent: each commit "
+                "below, and each merge of the target read as `git show --cc`, never as a plain range over it; then "
+                "review that delta."
+            ),
+        ),
+        "An integration round's scope: the lead's own commits by id, each merge of the target read as `git show --cc`.",
+    ),
+    (
+        'Checks this lens runs',
+        (),
+        (
+            (
+                "scoped sensor commands: none named here, and no reader module: the integration candidate's full-suite "
+                "run (`lead-suite --at <candidate>`) covers the checks."
+            ),
+            "test files in scope for this round: those the commits listed under Round kind and scope change.",
+        ),
+        "An integration round names no checks of its own: the integration candidate's full-suite run covers them.",
+    ),
+    (
         'Checks this lens runs',
         (),
         (
@@ -815,6 +852,82 @@ DIVERGENCES = (
 )
 
 
+# What an integration round's brief renders that a story's doesn't, and the reverse, with why: (kind, section, its
+# items, the reason). The two are otherwise one brief, so a line run_delivery.py drops from either shows here.
+INTEGRATION_KIND = (
+    (
+        'integration review',
+        'Round kind and scope',
+        (
+            "Carry no prior entries or candidate resolution pairs.",
+            "`<lead commit>` <its subject>, read as `git show <lead commit>`",
+            (
+                "`<merge>` <the merge's subject>, a merge read as `git show --cc <merge>`, never as the branch it "
+                "brought in"
+            ),
+            (
+                "`assessment round`: this lens's first result-carrying round; review the whole subject, the lead's "
+                "integration changes from `<start>` (<where the start came from>) to `<candidate>`, walked "
+                "first-parent: each commit below, and each merge of the target read as `git show --cc`, never as the "
+                "branch it brought in."
+            ),
+            (
+                "`verification round`: re-check every carried finding and its approval condition against the delta "
+                "from the previous candidate `<prior candidate>` to `<candidate>`, walked first-parent: each commit "
+                "below, and each merge of the target read as `git show --cc`, never as a plain range over it; then "
+                "review that delta."
+            ),
+        ),
+        "An integration round reviews the lead's own commits by id, each merge of the target read as `git show --cc`.",
+    ),
+    (
+        'integration review',
+        'Checks this lens runs',
+        (
+            (
+                "scoped sensor commands: none named here, and no reader module: the integration candidate's full-suite "
+                "run (`lead-suite --at <candidate>`) covers the checks."
+            ),
+            "test files in scope for this round: those the commits listed under Round kind and scope change.",
+        ),
+        "An integration round runs no scoped checks: the integration candidate's full-suite run covers them.",
+    ),
+    (
+        'story review',
+        'Round kind and scope',
+        (
+            (
+                "`assessment round`: this lens's first result-carrying round; review the whole subject, the delivered "
+                "diff `git diff <merge base>..<candidate>` in your checkout, and carry no prior entries or candidate "
+                "resolution pairs."
+            ),
+            (
+                "`verification round`: re-check every carried finding and its approval condition against the delta "
+                "you derive yourself (`git diff <prior candidate>..<candidate>`), then review that delta."
+            ),
+        ),
+        "A story's round reads its lane's diff from the delivery base, which a lens derives itself.",
+    ),
+    (
+        'story review',
+        'Checks this lens runs',
+        (
+            '`tests/test_example.py`.',
+            'scoped sensor commands: the sensors the plan unit names, in the context refs below.',
+            (
+                'test files in scope for this round: the tests among the files `git diff <merge base>..<candidate>` '
+                'changes, and the tests that cover the rest:'
+            ),
+            (
+                'test files in scope for this round: the tests among the files `git diff <prior candidate>..<candidate>` '
+                'changes, and the tests that cover the rest:'
+            ),
+        ),
+        "A story's round names its plan unit's sensors and the tests its diff touches.",
+    ),
+)
+
+
 # What only one kind of review renders, with why: (kind, section, its items, the reason). Taken together the two kinds
 # could stand in for each other, so each kind's renders must match this exactly: a line run_delivery.py drops from one
 # kind while the other still renders it shows here.
@@ -1090,9 +1203,10 @@ def _tool():
 def _render(brief_template: str, no_deferrals: bool = False, prior: list[dict] | None = None,
             results: bool = False) -> list[str]:
     """run-delivery's brief as run_delivery.py renders it from `brief_template`, for every round it writes: a story's
-    assessment, verification and grace rounds, and a plan review's assessment and verification rounds. Only what a
-    delivery would read from its release, settings, review folder and git is stood in for. Each result path is
-    `<result>`, or with `results`, the real one: in the story's review folder, or its `plan` folder for a plan."""
+    assessment, verification and grace rounds, a plan review's assessment and verification rounds, and an integration
+    review's assessment, verification and grace rounds. Only what a delivery would read from its release, settings, review
+    folder and git is stood in for. Each result path is `<result>`, or with `results`, the real one: in the story's
+    review folder, or its `plan` folder for a plan, or its `integration` folder for the integration."""
     tool = _tool()
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
@@ -1102,10 +1216,11 @@ def _render(brief_template: str, no_deferrals: bool = False, prior: list[dict] |
         (root / "context.md").write_text("<context refs>\n", encoding="utf-8")
         config = types.SimpleNamespace(lenses={"lens.example": ("example", str(root / "charter.md"))}, bound=4,
                                        plan="docs/plans/example.md", delivery="EX-1", plan_store=None,
-                                       no_deferrals=no_deferrals)
+                                       no_deferrals=no_deferrals, base_branch="<integration base>")
         release = {name: "<value>" for name in ("releaseId", "profile", "archiveSha256", "metadataSha256")}
         prior = prior or [{"binding": {"round": 1}, "state": "obtained", "result": {"outcome": "aligned"}}]
         story = ("EX-1", "lens.example", "<candidate>", "<tree>", "<merge base>", Path("<checkout>"))
+        scope = [("<lead commit>", False, "<its subject>"), ("<merge>", True, "<the merge's subject>")]
         stubs = {} if results else {"result_path": lambda folder, n, short: Path("<result>")}
         with mock.patch.multiple(tool, TOOL=root, cfg=lambda: config, release_tuple=lambda: release,
                                  graph_digest=lambda: "<graph>",
@@ -1122,6 +1237,12 @@ def _render(brief_template: str, no_deferrals: bool = False, prior: list[dict] |
                 tool.brief(key, 5, lens, candidate, tree, merge_base, checkout, prior, "<prior candidate>"),
                 tool.plan_brief(config, 1, lens, candidate, tree, checkout, [], None),
                 tool.plan_brief(config, 2, lens, candidate, tree, checkout, prior, "<prior candidate>"),
+                tool.integration_brief(config, 1, lens, candidate, tree, checkout, [], None, "<start>",
+                                       "<where the start came from>", scope, "<target>"),
+                tool.integration_brief(config, 2, lens, candidate, tree, checkout, prior, "<prior candidate>", None,
+                                       "the previous round's candidate", scope, "<target>"),
+                tool.integration_brief(config, 5, lens, candidate, tree, checkout, prior, "<prior candidate>", None,
+                                       "the previous round's candidate", scope, "<target>"),
             ]
 
 
@@ -1174,12 +1295,13 @@ class DeferralRecheckTests(unittest.TestCase):
         self.assertNotIn(DEFERRAL_RECHECK, assessment)
 
     def test_a_story_verification_brief_says_where_a_carried_deferral_goes(self) -> None:
-        assessment, verification, grace, *plans = self.renders()
+        assessment, verification, grace, *plans, integration_assessment, integration_verification, integration_grace = (
+            self.renders())
         self.assertEqual(len(plans), 2)
-        for render in (verification, grace):
+        for render in (verification, grace, integration_verification, integration_grace):
             self.assertIn(DEFERRAL_CARRY, render)
             self.assertIn(DEFERRAL_RECHECK, render)
-        for render in (assessment, *plans):
+        for render in (assessment, *plans, integration_assessment):
             self.assertNotIn(DEFERRAL_CARRY, render)
         for pattern in DEFERRAL_EXCUSES:
             self.assertIsNone(pattern.search(DEFERRAL_CARRY))
@@ -1213,27 +1335,31 @@ class NoDeferralsBriefTests(unittest.TestCase):
     def test_a_story_brief_under_no_deferrals_asks_for_nothing_left_unfixed_and_one_without_it_does_not(self) -> None:
         template = (ROOT / RUN_DELIVERY_BRIEF).read_text(encoding="utf-8")
         under = [" ".join(text.split()) for text in _render(template, no_deferrals=True)]
-        for text in under[:3]:  # a story's assessment, verification and grace rounds
+        for text in under[:3] + under[5:]:  # a story's assessment, verification and grace rounds, and an integration's
             self.assertIn(NO_DEFERRALS_EVIDENCE, text)
-        for text in [" ".join(text.split()) for text in _render(template)] + under[3:]:  # without it, or a plan review
+        for text in [" ".join(text.split()) for text in _render(template)] + under[3:5]:  # without it, or a plan review
             self.assertNotIn("nothing left unfixed", text)
 
 
 class PermittedWriteTests(unittest.TestCase):
     """Each round brief names its own round's result path, in its review folder, as the lens's one permitted write."""
 
-    def test_story_and_plan_briefs_name_their_rounds_result_path(self) -> None:
+    def test_story_plan_and_integration_briefs_name_their_rounds_result_path(self) -> None:
         renders = _render((ROOT / RUN_DELIVERY_BRIEF).read_text(encoding="utf-8"), results=True)
         said = re.compile(r"Its one permitted write, when its prompt asks for it, is its final JSON to `(/[^`]+)` as its "
                           r"last step")
         for render, (folder, name) in zip(renders, (("", "result-r1-example.json"), ("", "result-r2-example.json"),
                                                     ("", "result-r5-example.json"), ("plan", "result-r1-example.json"),
-                                                    ("plan", "result-r2-example.json"))):
+                                                    ("plan", "result-r2-example.json"),
+                                                    ("integration", "result-r1-example.json"),
+                                                    ("integration", "result-r2-example.json"),
+                                                    ("integration", "result-r5-example.json")), strict=True):
             with self.subTest(folder=folder, name=name):
                 path = Path(said.search(" ".join(render.split())).group(1))
                 self.assertEqual(path.name, name)
-                # The plan's store is its own `plan` folder; a story's result sits in the review folder itself.
-                self.assertEqual(path.parent.name == "plan", bool(folder), path)
+                # The plan's and the integration's stores are their own folders; a story's result sits in the review
+                # folder itself.
+                self.assertEqual(path.parent.name if folder else "", folder, path)
 
 
 class CarriedFindingIdsTests(unittest.TestCase):
@@ -1443,7 +1569,7 @@ class RoundBriefDriftTests(unittest.TestCase):
                 self.assertRegex(_brief_sections(self.brief)[heading].strip(), r"^\{\{\w+\}\}$")
 
     def test_the_briefs_differ_only_where_declared(self) -> None:
-        self.assertEqual(len(self.renders), 5)
+        self.assertEqual(len(self.renders), 8)
         found = _divergence(self.template, self.renders)
         self.assertEqual(set(self.declared()) - set(found), set(), "a declared section isn't in the template")
         self.assertDeclared(found)
@@ -1452,7 +1578,7 @@ class RoundBriefDriftTests(unittest.TestCase):
         # Taken together, one kind of review could stand in for the other: a line run_delivery.py drops from a story's
         # brief would still be found in a plan review's. So what each kind renders alone is declared, exactly.
         declared = {(kind, heading): set(items) for kind, heading, items, _ in KIND_ONLY}
-        kinds = {"story review": self.renders[:3], "plan review": self.renders[3:]}
+        kinds = {"story review": self.renders[:3], "plan review": self.renders[3:5]}
         for heading in _brief_sections(self.template):
             carried = {kind: {item for render in renders for item in _items(_brief_sections(render)[heading])}
                        for kind, renders in kinds.items()}
@@ -1463,6 +1589,21 @@ class RoundBriefDriftTests(unittest.TestCase):
         for kind, heading, items, reason in KIND_ONLY:
             with self.subTest(kind=kind, section=heading):
                 self.assertIn(kind, kinds)
+                self.assertTrue(items)
+                self.assertRegex(reason, r"^[A-Za-z`].{19,199}$")
+
+    def test_an_integration_brief_differs_from_a_story_s_only_where_declared(self) -> None:
+        declared = {(kind, heading): set(items) for kind, heading, items, _ in INTEGRATION_KIND}
+        kinds = {"story review": self.renders[:3], "integration review": self.renders[5:]}
+        for heading in _brief_sections(self.template):
+            carried = {kind: {item for render in renders for item in _items(_brief_sections(render)[heading])}
+                       for kind, renders in kinds.items()}
+            for kind, other in (("story review", "integration review"), ("integration review", "story review")):
+                with self.subTest(section=heading, kind=kind):
+                    self.assertEqual(carried[kind] - carried[other], declared.get((kind, heading), set()),
+                                     f"a {kind} renders, or no longer renders, a line the other kind does")
+        for kind, heading, items, reason in INTEGRATION_KIND:
+            with self.subTest(kind=kind, section=heading):
                 self.assertTrue(items)
                 self.assertRegex(reason, r"^[A-Za-z`].{19,199}$")
 
