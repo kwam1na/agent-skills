@@ -310,6 +310,11 @@ class DiscordFetchTests(DiscordFixture):
             code, answer = self.adapter("fetch", "--conversation", CHANNEL, "--roots", root)
         self.assertEqual((code, answer["httpStatus"]), (3, 502))
         self.assertIn("channel of its own", answer["error"])
+        # It points at the guide's section that says why the channel is the delivery's own, and that section is there.
+        self.assertIn("references/adopting.md, A messaging channel", answer["error"])
+        guide = (ROOT / "skills/run-delivery/references/adopting.md").read_text(encoding="utf-8")
+        self.assertIn("\n### A messaging channel (optional)\n", guide)
+        self.assertIn("it reads at most 5,000 messages", " ".join(guide.split()))
 
     def test_the_cursor_is_read_from_discords_clock(self) -> None:
         root = self.post("q")
@@ -499,6 +504,60 @@ class DiscordFixtureNoteTests(unittest.TestCase):
         for name, entry in shapes["shapes"].items():
             with self.subTest(shape=name):
                 self.assertTrue(entry["source"].startswith("https://docs.discord.com/developers/"))
+
+
+class MessagingDocsBlockTests(unittest.TestCase):
+    """The messaging blocks the adoption guide and the configuration reference teach are ones the tool accepts, with
+    the defaults and floors it applies."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        import re
+        scripts = str(ROOT / "skills/run-delivery/scripts")
+        if scripts not in sys.path:
+            sys.path.insert(0, scripts)
+        import messaging
+        cls.messaging, cls.re = messaging, re
+        cls.guide = (ROOT / "skills/run-delivery/references/adopting.md").read_text(encoding="utf-8")
+        cls.reference = (ROOT / "skills/run-delivery/references/config.md").read_text(encoding="utf-8")
+
+    def section(self, text: str, heading: str) -> str:
+        start = text.index(f"\n{heading}\n")
+        level = heading.split(" ", 1)[0]
+        rest = text[start + len(heading) + 2:]
+        ends = [rest.find(f"\n{marks} ") for marks in ("#" * n for n in range(1, len(level) + 1))]
+        ends = [end for end in ends if end >= 0]
+        return rest[:min(ends)] if ends else rest
+
+    def block(self, section: str, fence: str) -> str:
+        found = self.re.search(rf"^```{self.re.escape(fence)}\n(.*?)^```$", section, self.re.S | self.re.M)
+        self.assertIsNotNone(found, fence)
+        return found.group(1)
+
+    def test_the_guides_block_is_accepted_and_its_token_is_the_one_exported(self) -> None:
+        section = self.section(self.guide, "### A messaging channel (optional)")
+        block = json.loads(self.block(section, "json example outline"))
+        self.assertEqual(self.messaging.settings(block)["problems"], [])
+        exported = self.re.search(r"^export (\w+)=", self.block(section, "sh example outline ~/.zshenv"), self.re.M)
+        self.assertEqual(block["messaging"]["tokenEnv"], exported.group(1))
+
+    def test_the_references_block_is_accepted_with_the_defaults_and_floors_the_tool_applies(self) -> None:
+        text = self.block(self.section(self.reference, "## The messaging channel"), "jsonc")
+        block = json.loads(self.re.sub(r"\s*//[^\n]*", "", text))
+        found = self.messaging.settings(block)
+        self.assertEqual(found["problems"], [])
+        m = self.messaging
+        for field, default, least in (("pollSeconds", m.POLL_SECONDS, m.POLL_LEAST),
+                                      ("quietSeconds", m.QUIET_SECONDS, m.QUIET_LEAST)):
+            self.assertIn(f'"{field}": {default},', text)
+            self.assertRegex(text, rf'"{field}": {default},\s*// default {default}, at least {least}\n')
+            self.assertEqual(found["conf"][field], default)
+        self.assertIn(f'"keepCharacters": {m.KEEP_CHARACTERS} ', text)
+        self.assertEqual(found["conf"]["keepCharacters"], m.KEEP_CHARACTERS)
+
+    def test_the_guide_links_the_adapter_contract_by_its_heading(self) -> None:
+        self.assertIn("(config.md#the-messaging-adapter-contract-messaging-adapter1)", self.guide)
+        self.assertIn("\n## The messaging adapter contract (`messaging-adapter/1`)\n", self.reference)
 
 
 if __name__ == "__main__":

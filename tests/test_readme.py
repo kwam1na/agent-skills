@@ -150,6 +150,20 @@ class ReadmeKnowledgeLibraryTests(unittest.TestCase):
         guide = (ROOT / "skills/run-delivery/references/adopting.md").read_text(encoding="utf-8")
         self.assertIn("\n### A knowledge library (optional)\n", guide)
 
+    def test_the_messaging_section_points_at_the_guide_and_keeps_agents_off_the_channel(self) -> None:
+        section = " ".join(_section("The operator in a messaging channel").split())
+        for phrase in (
+            "A message never runs anything: the lead reads it, decides and replies.",
+            "No agent posts to or reads the channel itself.",
+            "The adoption guide's [messaging channel section]"
+            "(skills/run-delivery/references/adopting.md#a-messaging-channel-optional) sets it up.",
+        ):
+            with self.subTest(phrase=phrase[:40]):
+                self.assertIn(phrase, section)
+        guide = (ROOT / "skills/run-delivery/references/adopting.md").read_text(encoding="utf-8")
+        self.assertIn("\n### A messaging channel (optional)\n", guide)
+        self.assertIn("no agent posts to or reads the channel itself", " ".join(guide.split()))
+
     def test_the_archives_the_readme_says_ship_the_adapter_are_the_ones_that_do(self) -> None:
         intro = _intro()
         self.assertIn(
@@ -162,6 +176,19 @@ class ReadmeKnowledgeLibraryTests(unittest.TestCase):
                             ("core", False), ("bootstrap", False), ("delivery-views", False)):
             with self.subTest(profile=name):
                 self.assertEqual(adapter in _profile(name).get("expectedFiles", []), ships)
+
+
+class CollaborationMessagingTests(unittest.TestCase):
+    def test_the_collaboration_guide_names_the_token_and_links_the_channel_section(self) -> None:
+        text = " ".join((ROOT / "docs/collaboration.md").read_text(encoding="utf-8").split())
+        for phrase in (
+            "A delivery with a messaging channel runs its loop on one machine only, the seat holding `delivery`.",
+            "A machine that may hold `delivery` needs the channel's token variable too; any other seat runs no loop,",
+            "[messaging channel section](../skills/run-delivery/references/adopting.md#a-messaging-channel-optional)",
+        ):
+            self.assertIn(phrase, text)
+        guide = (ROOT / "skills/run-delivery/references/adopting.md").read_text(encoding="utf-8")
+        self.assertIn("\n### A messaging channel (optional)\n", guide)
 
 
 if __name__ == "__main__":

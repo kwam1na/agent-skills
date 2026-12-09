@@ -900,6 +900,68 @@ It keeps this contract exactly:
   answer carrying `errors`, or a mutation not reporting success, is never success, and `markers --ticket` refuses
   past 50 pages of comments rather than answer in part.
 
+## The messaging channel
+
+`messaging` in `.agents/run-delivery.json`, beside `tracker`, brings the operator the lead's questions, their answers
+and the "Needs you" items only the operator clears, in a messaging channel. Without it, questions and answers are
+recorded and shown in "Needs you", and nothing is posted. The adoption guide's messaging channel section sets Discord
+up.
+
+```jsonc
+{
+  "messaging": {
+    "adapter": "discord",                 // or the argv of a messaging-adapter/1 command
+    "conversation": "1234567890",         // where posts go, opaque to the tool: for Discord, the channel's id
+    "tokenEnv": "DISCORD_BOT_TOKEN",      // the variable holding the adapter's token; required for discord
+    "roster": [{ "sender": "987654321", "label": "Ama" }], // the operators whose replies count, and the name shown
+    "pollSeconds": 15,                    // default 15, at least 5
+    "quietSeconds": 300,                  // default 300, at least 60
+    "sessionOnly": [],                    // question reasons whose answer is given only in the lead's session
+    "link": "none",                       // none, or hosted: the home post carries the hosted view's link
+    "keepCharacters": 2000                // the most of a reply's text the record keeps
+  }
+}
+```
+
+The supervisor starts the messaging loop as a child, `messaging.py`, when the block names an adapter, and on
+a shared record only on the seat holding `delivery`. Every `pollSeconds` it posts what is due. It posts the delivery's
+home post first, whenever none is posted. Then, in journal order, each fact whose kind the journal kind registry
+marks for messaging, in the registry's words: a question is a post of its own, with its options, and its answer a
+reply to it reading "Recorded:". Then the operator's "Needs you" items, as replies to the home post, each amended
+to end "Cleared." when it clears. A post longer than the adapter's `postLimit` is cut to it, ending with a pointer to the record, and a
+post holding a configured secret's value is never sent. No agent posts to or reads the channel itself: the loop is the
+only path.
+
+Then, where the adapter's `describe` says it reads replies, the loop fetches the replies to its home post and its
+question posts since its cursor. A reply from a sender outside `roster` is counted and dropped, never recorded, and
+wakes nothing. A roster reply is recorded once as `message.received`, with the sender's label and at most
+`keepCharacters` of its text, which wakes the lead's `lead-wait`. A reply in a question's thread names that question,
+and one whose text is exactly one of its option ids, in any case, is that choice. A message never runs anything: the
+lead reads it, then records the operator's answer with `lead-answer <question id> --message <id>`, a decision, or a
+reply with `lead-reply`, which the loop posts. The loop itself replies at most once to a message, recording the reply
+before it posts it:
+
+- a message holding a configured secret's value is recorded with its text withheld, and the sender is asked to
+  revoke the secret;
+- a reply to a question whose reason `sessionOnly` lists is told the answer is given in the lead's session, and
+  `lead-answer --message` refuses it;
+- a message that arrives while the lead has not been listening, no `lead-wait` lease live for `quietSeconds`, is
+  told so, once in each such stretch.
+
+`messaging.jsonl`, beside the record and under its own lock, is the loop's ledger: one line per post or change, with
+its `messageRef` and outcome, `post`, `amend`, `skip` or `failed`; one per reply fetched, `received` with the journal
+id it became, or `dropped`; and the fetch cursor. Failures are classed as the tracker publisher
+classes them: a transient one stops the pass, and the next pass retries it; a permanent one is a `failed` line, shown
+in "Needs you". A post whose answer was lost is settled by the adapter's `markers`, so it is never posted twice.
+On a shared record a post's marker names its journal entry by origin, the same on every seat, and a `delivery`
+handover carries the ledger in the giving seat's partition, so the seat taking delivery continues it rather than
+starting again. The giving seat's loop posts nothing more once the handover is journalled, and stops.
+
+`doctor`, `lead-setup` and `lead-init` refuse a malformed block, naming the field, and none of them writes it. They
+refuse an empty roster when the adapter's `describe` says it reads replies, and accept one when it can't. A missing
+token variable is refused on an unshared record and on the seat holding `delivery`, and is a warning on any other
+seat, which runs no loop.
+
 ## The messaging adapter contract (`messaging-adapter/1`)
 
 A messaging adapter is called the way a tracker adapter is: the configured command, then one of these operations, and
