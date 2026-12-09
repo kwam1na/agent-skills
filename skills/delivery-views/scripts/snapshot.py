@@ -477,8 +477,8 @@ def jira_snapshot(args: argparse.Namespace, environ: dict, transport: Transport,
     # unknown and the children's snapshot stands: the record needs those, and nothing then says the parent closed.
     # A JSON answer with no fields object, or a status category it doesn't know, still fails.
     try:
-        answer = client.get(f"{site}/rest/api/3/issue/{urllib.parse.quote(args.parent)}?fields=status",
-                            missing_ok=True)
+        answer = client.get(f"{site}/rest/api/3/issue/{urllib.parse.quote(args.parent)}?fields=status"
+                            + (",description" if args.outcome else ""), missing_ok=True)
     except Failure:
         answer = None
     snapshot = {"source": "tracker", "items": items}
@@ -491,6 +491,9 @@ def jira_snapshot(args: argparse.Namespace, environ: dict, transport: Transport,
         if not isinstance(fields, dict):
             raise Failure(f"{_shown(args.parent)} has no fields")
         snapshot["parent"] = {"subject": args.parent, "state": _jira_state(args.parent, fields, canceled, mapped)[0]}
+        said = outcome_of_adf(fields.get("description")) if args.outcome else None
+        if said:
+            snapshot["parent"]["outcome"] = said
     if args.check:
         return jira_check(args, client, site, snapshot, scopes, mapped)
     return snapshot
@@ -875,9 +878,10 @@ JS_SPACE_CHARS = "\t\n\v\f\r   " + "".join(map(chr, range(0x2000, 0x200b))) \
 MAX_SUMMARY_SOURCE = 8 * SUMMARY_LIMIT
 
 
-def summary_of(description: object) -> str | None:
+def summary_of(description: object, heading_title: str = "Summary") -> str | None:
     """A ticket's summary: the first paragraph under its "## Summary" heading, as plain text,
-    within the snapshot's bound; None when there is no such paragraph."""
+    within the snapshot's bound; None when there is no such paragraph. Another title reads the
+    same way under its own heading, as an epic's "## Outcome"."""
     lines = (description if isinstance(description, str) else "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
     fenced = False
     heading = -1
@@ -885,7 +889,7 @@ def summary_of(description: object) -> str | None:
         # A heading inside a fenced code block is code, not the ticket's heading.
         if re.match(f"^[{JS_SPACE}]*(```|~~~)", line):
             fenced = not fenced
-        if not fenced and re.match(f"^##[{JS_SPACE}]*Summary[{JS_SPACE}]*$", line.strip(JS_SPACE_CHARS),
+        if not fenced and re.match(f"^##[{JS_SPACE}]*{re.escape(heading_title)}[{JS_SPACE}]*$", line.strip(JS_SPACE_CHARS),
                                    re.IGNORECASE | re.ASCII):
             heading = index
             break
@@ -1004,8 +1008,9 @@ def criteria_of_adf(document: object) -> list[str] | None:
 
 # An item's sections: at most this many level-2 heading titles, each at most this long, as work-snapshot/1 holds them.
 SECTIONS_LIMIT, SECTION_LIMIT = 100, 200
-# Asks for sections as --sections does: lead-setup sets it when it runs the binding's snapshot command, which a
-# record's sync never does, so a record written by a generation from before the field never reads one.
+# Asks for sections and the parent's outcome, as --sections and --outcome do: lead-setup sets it when it runs the
+# binding's snapshot command, which a record's sync never does, so a record written by a generation from before those
+# fields never reads one.
 SECTIONS_ENV = "AGENT_SKILLS_SNAPSHOT_SECTIONS"
 
 
@@ -1049,15 +1054,36 @@ def sections_of_adf(document: object) -> list[str]:
     return found[:SECTIONS_LIMIT]
 
 
-def _linear_parent(key: str, issue: dict) -> dict | None:
-    """The parent's own state, as the children's are read; none when the answer doesn't give it."""
+def outcome_of_adf(document: object) -> str | None:
+    """An epic's outcome from an Atlassian Document Format description: the first paragraph after its level-2
+    "Outcome" heading, as plain text within the summary's bound; None without one."""
+    blocks = document.get("content") if isinstance(document, dict) else None
+    if not isinstance(blocks, list):
+        return None
+    start = next((index for index, block in enumerate(blocks) if isinstance(block, dict)
+                  and block.get("type") == "heading" and (block.get("attrs") or {}).get("level") == 2
+                  and flatten_adf(block).strip() == "Outcome"), None)
+    if start is None:
+        return None
+    for block in blocks[start + 1:]:
+        if not isinstance(block, dict) or block.get("type") == "heading":
+            return None
+        if block.get("type") == "paragraph" and (text := _shorten(" ".join(flatten_adf(block).split()))):
+            return text
+    return None
+
+
+def _linear_parent(key: str, issue: dict, outcome: bool = False) -> dict | None:
+    """The parent's own state, as the children's are read; none when the answer doesn't give it. Asked for, its
+    outcome too: the first paragraph under its "## Outcome", read as a summary is."""
     state = issue.get("state")
     kind = state.get("type") if isinstance(state, dict) else None
     if kind is None:
         return None
     if kind not in LINEAR_STATES:
         raise Failure(f"{_shown(key)} has a state type the snapshot does not know: {_shown(kind)}")
-    return {"subject": key, "state": LINEAR_STATES[kind]}
+    said = summary_of(issue.get("description"), "Outcome") if outcome else None
+    return {"subject": key, "state": LINEAR_STATES[kind], **({"outcome": said} if said else {})}
 
 
 def linear_snapshot(args: argparse.Namespace, environ: dict, transport: Transport, deadline: float,
@@ -1079,7 +1105,10 @@ def linear_snapshot(args: argparse.Namespace, environ: dict, transport: Transpor
     after = None
     parent: dict | None = None
     while True:
-        answer = client.post(api, {"query": LINEAR_QUERY, "variables": {"parent": args.parent, "after": after}})
+        # Asked for the epic's outcome, the query reads the parent's description too.
+        query = LINEAR_QUERY.replace("    state { type }\n", "    state { type }\n    description\n", 1) \
+            if args.outcome else LINEAR_QUERY
+        answer = client.post(api, {"query": query, "variables": {"parent": args.parent, "after": after}})
         if not isinstance(answer, dict):
             raise Failure("Linear's answer could not be read")
         errors = answer.get("errors")
@@ -1092,7 +1121,7 @@ def linear_snapshot(args: argparse.Namespace, environ: dict, transport: Transpor
         if issue is None:
             raise Failure(f"the tracker has no issue {_shown(args.parent)}")
         if parent is None:
-            parent = _linear_parent(args.parent, issue)
+            parent = _linear_parent(args.parent, issue, args.outcome)
         try:
             children = issue["children"]
             nodes = children["nodes"]
@@ -1310,6 +1339,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--program")
     parser.add_argument("--sections", action="store_true",
                         help="give each tracker item its body's level-2 heading titles, as lead-setup checks them")
+    parser.add_argument("--outcome", action="store_true",
+                        help="give the parent its `## Outcome` paragraph, as lead-setup drafts the outcome from it")
     return parser
 
 
@@ -1327,7 +1358,9 @@ def run(argv: list[str], *, environ: dict, transport: Transport = urllib_transpo
     secrets: list[str] = []
     try:
         args = _parser().parse_args(argv)
+        # lead-setup's ask, in the environment, is for both of its fields.
         args.sections = args.sections or environ.get(SECTIONS_ENV) == "1"
+        args.outcome = args.outcome or environ.get(SECTIONS_ENV) == "1"
         # Whatever a provider echoes back, the token never reaches stdout, and
         # neither the token nor the user reaches stderr.
         token = environ.get(args.token_env or "")
