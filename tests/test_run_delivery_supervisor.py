@@ -1932,7 +1932,7 @@ class LeadAcceptChoosesChecksTests(unittest.TestCase):
         return kept_fixture(self, self.build_fixture, *args, **settings)
 
     def build_fixture(self, lead: bool = True, catalogue_extra: dict | None = None, provider: bool = False,
-                readers: list | None = None) -> Fixture:
+                readers: list | None = None, guards: list | None = None) -> Fixture:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
         self.addCleanup(stop_supervisors, fx.tmp)
@@ -1946,7 +1946,8 @@ class LeadAcceptChoosesChecksTests(unittest.TestCase):
             binding["selection"] = {"lead": True, "catalogue": [entry("tests.test_one"), entry("tests.test_two"),
                                                                  *([{**entry("tests.test_odd"), **catalogue_extra}]
                                                                    if catalogue_extra else [])],
-                                    **({"readers": readers} if readers else {})}
+                                    **({"readers": readers} if readers else {}),
+                                    **({"guards": guards} if guards else {})}
         else:
             binding["selection"] = {"catalogue": [entry("tests.test_one"), entry("tests.test_two")]}
         if provider:
@@ -2160,6 +2161,7 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
                       "checks on the fallback (check)", out)
         self.assertIn('proposed: lead-accept FX-2 --checks tests.test_one,tests.test_two --reason "<why these cover '
                       'the diff>", or --full-suite', out)
+        self.assertNotIn("select adds", out, "with no reader or guard, select adds nothing and no line says so")
         self.assertEqual((record(fx), self.draft(fx)), before, "a refused acceptance records nothing, and marks no draft")
         self.assertTrue(self.item(fx)["pending"])
         code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_one", "--full-suite", cwd=fx.main)
@@ -2222,8 +2224,14 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
     def test_acceptance_refuses_what_select_refuses_and_records_nothing(self) -> None:
         # A catalogue entry naming a profile the binding lacks: select refuses every selection under this binding.
         fx = self.fixture(catalogue_extra={"environmentProfile": "missing"})
-        hand_off(fx, "FX-2", "lane-1")
+        hand_off(fx, "FX-2", "lane-1", checks="tests.test_one")
         before = (record(fx), self.draft(fx))
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 1, out)
+        self.assertIn('  proposed: lead-accept FX-2 --checks tests.test_one --reason "<why these cover the diff>", or '
+                      "--full-suite\n    select adds: can't say: the binding's catalogue is refused: /selection/catalogue: "
+                      "tests.test_odd names unknown environment profile missing\n", out)
+        self.assertEqual((record(fx), self.draft(fx)), before)
         code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_one", "--reason", "why", cwd=fx.main)
         self.assertEqual(code, 1, out)
         self.assertIn("the selection was refused: /selection/catalogue: tests.test_odd names unknown environment "
@@ -2297,7 +2305,13 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
 
     def test_checks_are_selected_with_the_readers_of_the_change_from_anywhere_in_the_checkout(self) -> None:
         fx = self.fixture(readers=[{"paths": ["src/one.txt"], "checks": ["tests.test_two"]}])
-        hand_off(fx, "FX-2", "lane-1")
+        hand_off(fx, "FX-2", "lane-1", checks="tests.test_one")
+        before = record(fx)
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 1, out)
+        self.assertIn('  proposed: lead-accept FX-2 --checks tests.test_one --reason "<why these cover the diff>", or '
+                      "--full-suite\n    select adds: tests.test_two (reads src/one.txt)\n", out)
+        self.assertEqual(record(fx), before, "a refused acceptance records nothing")
         code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_one", "--reason", "one changed",
                             cwd=fx.main / "src")
         self.assertEqual(code, 0, out)
@@ -2305,6 +2319,19 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
         assert_facts(self, kinds(fx, "check.selected")[-1], "check.selected", {
             "head": self.item(fx)["head"], "checks": ["tests.test_one", "tests.test_two"], "why": "one changed",
             "added": [{"id": "tests.test_two", "why": "reads src/one.txt"}]})
+
+    def test_a_guard_is_named_under_the_proposal_and_selected_as_named(self) -> None:
+        fx = self.fixture(guards=["tests.test_two"])
+        hand_off(fx, "FX-2", "lane-1", checks="tests.test_one")
+        before = record(fx)
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 1, out)
+        self.assertIn('  proposed: lead-accept FX-2 --checks tests.test_one --reason "<why these cover the diff>", or '
+                      "--full-suite\n    select adds: tests.test_two (a guard)\n", out)
+        self.assertEqual(record(fx), before, "a refused acceptance records nothing")
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_one", "--reason", "one changed", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(kinds(fx, "check.selected")[-1]["data"]["added"], [{"id": "tests.test_two", "why": "a guard"}])
 
     def test_handoff_names_the_checks_the_lane_ran_and_refuses_an_unknown_one(self) -> None:
         fx = self.fixture()
