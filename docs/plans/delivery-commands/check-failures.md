@@ -248,7 +248,7 @@ Proposed here, each the operator's to rule on at approval:
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | V26-3556, V26-3982, V26-3948, V26-3842, V26-4138, V26-4139 | `skills/orchestrate-work/scripts/check_failures.py`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/journal_words.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/scripts/tracker_publisher.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`, `skills/delivery-views/assets/line-map.js`, `skills/delivery-views/assets/line-map.css`, `skills/delivery-views/SKILL.md`, `scripts/run-tests.py`, `.agents/orchestration.json`, `tests/test_check_failures.py`, `tests/fixtures/check-failures/`, `tests/test_merge_queue.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_lead_wait.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_adopter.py`, `tests/test_registry.py`, `tests/test_own_deliveries.py`, `tests/test_run_tests.py`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery_tracker.py`, `tests/delivery_views_page/line-map-failures.test.mjs`, `tests/delivery_views_page/line-map.test.mjs`, `tests/delivery_views_page/line-map-integration.test.mjs`, `hosted/delivery-viewer/test/browser/hosted-viewer.spec.ts`, `catalog.json`, `profiles/`, `provenance.lock.json` |
+| 1 | 1 | V26-3556, V26-3982, V26-3948, V26-3842, V26-4138, V26-4156, V26-4139 | `skills/orchestrate-work/scripts/check_failures.py`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/journal_words.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/scripts/tracker_publisher.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`, `skills/delivery-views/assets/line-map.js`, `skills/delivery-views/assets/line-map.css`, `skills/delivery-views/SKILL.md`, `scripts/run-tests.py`, `.agents/orchestration.json`, `tests/test_check_failures.py`, `tests/fixtures/check-failures/`, `tests/test_merge_queue.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_lead_wait.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_adopter.py`, `tests/test_registry.py`, `tests/test_own_deliveries.py`, `tests/test_run_tests.py`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery_tracker.py`, `tests/delivery_views_page/line-map-failures.test.mjs`, `tests/delivery_views_page/line-map.test.mjs`, `tests/delivery_views_page/line-map-integration.test.mjs`, `hosted/delivery-viewer/test/browser/hosted-viewer.spec.ts`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 
 `check_failures.py`, `tests/test_check_failures.py`, `tests/fixtures/check-failures/` and
 `tests/delivery_views_page/line-map-failures.test.mjs` are new. Every other path exists at `16e8f879`.
@@ -479,9 +479,18 @@ Suite as done, said the change request came next, and listed the suite's own che
 The record already holds what the page needs: `integration.suite.started` carries the head, `startedAt`,
 `expectedSeconds` and `budgetSeconds`. The ticket holds the criteria and test scenarios.
 
+### V26-4156. Keep the merge queue running while the lead's suite runs
+
+Lane 1, after V26-4138. Added from V26-4114's close-out: while `lead-suite` ran at the integration candidate, its
+checkout sat under the work folder, the merge queue's `serve` refused to run beside it, and the supervisor recorded the
+live run's checkout as a blocker. The refusal exists for a checkout an interrupted run left behind. This story keeps
+the queue running beside a checkout whose run is alive, by the pid its folder names, or moves the checkout outside the
+folder `serve` guards; the design settles which. It can share V26-4138's alive-or-left-behind test. The ticket holds
+the criteria and test scenarios.
+
 ### V26-4139. Show a running integration suite's progress and each failure as it lands
 
-Lane 1, after V26-4138. `lead-suite` keeps a progress record while its run goes (units done of all, tests passed, each
+Lane 1, after V26-4156. `lead-suite` keeps a progress record while its run goes (units done of all, tests passed, each
 failure with its first line and log), and the suite's run row draws it. Its failure entries share V26-3982's
 failure-summary shape. The ticket holds the criteria and test scenarios.
 
