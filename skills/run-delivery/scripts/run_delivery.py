@@ -9584,9 +9584,13 @@ def setup_problems(c) -> list[str]:
 
 def headline_problem(c) -> str | None:
     """A delivery not started yet whose headline is missing, empty or only its key: what lead-init refuses and
-    doctor --delivery reports. A started record keeps the headline it started with."""
-    if getattr(c, "state", None) is None or (c.state / "state.json").exists():
-        return None  # no delivery here to judge, or one already started
+    doctor --delivery reports. A started record keeps the headline it started with; a planning record lead-init
+    will take over has not started a delivery."""
+    if getattr(c, "state", None) is None:
+        return None  # no delivery here to judge
+    record = c.state / "state.json"
+    if record.exists() and (json_object(record).get("meta") or {}).get("phase") != "planning":
+        return None
     headline = c.raw.get("headline")
     if isinstance(headline, str) and headline.strip() and headline.strip() != c.delivery:
         return None
@@ -20777,6 +20781,9 @@ def lead_plan_headline(args) -> None:
     committed = raw.get("headline") != headline
     if committed:
         with plan_lock(c):
+            # An outcome whose summary is the old headline, as lead-setup drafts it, follows the headline.
+            if isinstance(raw.get("outcome"), dict) and raw["outcome"].get("summary") == raw.get("headline"):
+                raw["outcome"]["summary"] = headline
             raw["headline"] = headline
             c.delivery_path.write_text(json.dumps(raw, indent=2) + "\n")
             git("add", str(c.delivery_path), cwd=root)

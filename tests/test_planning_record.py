@@ -286,6 +286,13 @@ class AdoptionTests(PlanningRecordCase):
         code, out = self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md")
         self.assertEqual(code, 0, out)
         self.assertNotIn("next:", out)  # lead-setup adopted the review: the delivery owns the plan, so no ticketing step
+        # A planning record hasn't started a delivery: a headline that is only the key is refused at the takeover.
+        d = json.loads(path.read_text())
+        path.write_text(json.dumps({**d, "headline": KEY}, indent=2))
+        commit(fx.main, "FX-1: a headline that is only the key")
+        self.refused(fx, folder, "has the headline 'FX-1', only its key", "lead-init")
+        path.write_text(json.dumps(d, indent=2))
+        commit(fx.main, "FX-1: its headline again")
         before, planning = journal(folder), (folder / "journal.jsonl").read_bytes()
         code, out = self.flow(fx, "lead-init")
         self.assertEqual(code, 0, out)

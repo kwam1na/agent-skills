@@ -263,6 +263,14 @@ class JiraTests(SnapshotCase):
         self.assertEqual(code, 0)
         self.assertEqual(self.checked(out, parent="APP-10")["parent"],
                          {"subject": "APP-10", "state": "started", "outcome": "Every visitor is greeted."})
+        # An Outcome section with no paragraph before the next heading gives none.
+        answer["fields"]["description"] = {"type": "doc", "version": 1, "content": [
+            heading(2, "Outcome"), heading(2, "Scope"), paragraph("Not the outcome.")]}
+        transport = Transport((SEARCH, 200, JIRA["page-1"]), (SEARCH, 200, JIRA["page-2"]),
+                              (ISSUE + ",description", 200, answer))
+        code, out, _ = self.run_kind([*JIRA_ARGS, "--outcome"], transport, JIRA_ENV)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.checked(out, parent="APP-10")["parent"], {"subject": "APP-10", "state": "started"})
         # An epic with no level-2 Outcome gives none.
         answer["fields"]["description"] = {"type": "doc", "version": 1, "content": [heading(2, "Summary"),
                                                                                     paragraph("The epic.")]}

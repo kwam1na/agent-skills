@@ -5669,10 +5669,16 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         # A plan story the snapshot doesn't list is named as untracked, not as a ticket without a summary.
         listed = json.loads(snapshot.read_text())
         listed["items"] = [item for item in listed["items"] if item["subject"] != "EX-3"]
+        # The epic's own outcome, from the command as from a file, wins over the plan's Goal.
+        listed["parent"] = {"subject": "EX-1", "state": "started", "outcome": "The epic says what it is for."}
         snapshot.write_text(json.dumps(listed))
+        delivery = fx.main / ".agents/deliveries/EX-1.json"
+        delivery.write_text(json.dumps({key: value for key, value in json.loads(delivery.read_text()).items()
+                                        if key != "outcome"}, indent=2) + "\n")
         code, out = rerun()
         self.assertEqual(code, 0, out)
         drafted = json.loads((fx.main / ".agents/deliveries/EX-1.json").read_text())
+        self.assertEqual(drafted["outcome"], {"summary": "Greet visitors", "text": "The epic says what it is for."})
         self.assertEqual([c["id"] for c in drafted["stories"]["EX-2"]["criteria"]], ["ex-2-1", "ex-2-2"])
         self.assertNotIn("no tracker snapshot", out)
         self.assertIn("note: plan story EX-3 has no tracker item", out)
@@ -5866,6 +5872,25 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         code, out = rerun("--headline", "  Greet   everyone ")
         self.assertEqual(code, 0, out)
         self.assertEqual(json.loads(delivery.read_text())["headline"], "Greet everyone")
+        # " - Plan" goes only from the end of a title; a long headline and Goal are cut to the outcome's bounds.
+        delivery.unlink()
+        long = "---\ntitle: Fix the cache - Planning tool\n---\n\n" + example.replace(
+            "Visitors are greeted on the front page, by name once they return.", "word " * 500)
+        (fx.main / "docs/format-plan.md").write_text(long)
+        commit(fx.main, "EX-1: a long Goal")
+        self.assertEqual(rerun()[0], 0)
+        drafted = json.loads(delivery.read_text())
+        self.assertEqual(drafted["headline"], "Fix the cache - Planning tool")
+        self.assertEqual((len(drafted["outcome"]["text"]), drafted["outcome"]["text"][-1]), (2000, "…"))
+        code, out = rerun("--headline", "h" * 700)
+        self.assertEqual(code, 0, out)
+        drafted = json.loads(delivery.read_text())
+        self.assertEqual(drafted["outcome"]["text"][-1], "…")  # kept from the draft before
+        delivery.unlink()
+        self.assertEqual(rerun("--headline", "h" * 700)[0], 0)
+        self.assertEqual(len(json.loads(delivery.read_text())["outcome"]["summary"]), 600)
+        (fx.main / "docs/format-plan.md").write_text(titled)
+        commit(fx.main, "EX-1: the titled plan again")
         # The epic's `## Outcome` wins over the plan's Goal; a redraft keeps the outcome the file holds.
         snapshot = fx.tmp / "tracker.json"
         snapshot.write_text(json.dumps({"takenAt": "2026-11-09T00:00:00Z", "source": "tracker", "items": [],
@@ -10782,18 +10807,21 @@ class RunDeliverySetupTests(unittest.TestCase):
         m = fx.main
         path = plan_delivery(fx)
         d = json.loads(path.read_text())
-        del d["outcome"]  # the plan chapter then shows the headline as its outcome
+        d["outcome"]["summary"] = d["headline"]  # as lead-setup drafts it: the summary follows the headline
         path.write_text(json.dumps(d, indent=2))
-        commit(m, "FX-1: no outcome")
+        commit(m, "FX-1: a drafted outcome")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
         head = lambda: sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
-        # With no record, the file alone, and no refusal.
+        # With no record, the file alone, and no refusal; never a push.
+        remote = sh("git", "ls-remote", "origin", "refs/heads/feature/FX-1", cwd=m).stdout
         before = head()
         code, out = fx.flow("lead-plan", "headline", "--text", "Things one and two", cwd=m)
         self.assertEqual(code, 0, out)
         self.assertEqual(json.loads(path.read_text())["headline"], "Things one and two")
+        self.assertEqual(json.loads(path.read_text())["outcome"]["summary"], "Things one and two")
         self.assertEqual(sh("git", "rev-list", "--count", f"{before}..HEAD", cwd=m).stdout.strip(), "1")
         self.assertIn("lead-push", out)
+        self.assertEqual(sh("git", "ls-remote", "origin", "refs/heads/feature/FX-1", cwd=m).stdout, remote)
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
         code, out = fx.flow("lead-init", "--no-supervisor", cwd=m)
         self.assertEqual(code, 0, out)
