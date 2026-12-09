@@ -2228,6 +2228,8 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
         self.assertEqual(code, 1, out)
         self.assertIn("the selection was refused: /selection/catalogue: tests.test_odd names unknown environment "
                       "profile missing", out)
+        # The queue can't read this binding either, so the acceptance says it can't show whether a record applies.
+        self.assertIn("so whether a hand-off record applies isn't shown", out)
         self.assertEqual((record(fx), self.draft(fx)), before)
 
     def test_full_suite_accepts_on_the_fallback_as_the_lead_s_decision_and_the_row_says_so(self) -> None:
