@@ -979,6 +979,67 @@ class PlanReviewRecordTests(PlanReviewCase):
         self.assertNotIn("ended", record)
         self.assertEqual(self.check(fx, fx.main / self.RECORD), (0, f"{fx.main / self.RECORD}: a valid plan-review-evidence/1 record\n"))
 
+    def test_a_closed_finding_listed_again_is_ignored_with_a_warning_and_the_round_reduces(self) -> None:
+        """Round 2 closes both of round 1's findings and raises one. In round 3 the lens lists the two closed ones again,
+        one `fixed` and one `dropped`, beside its open one: the round reduces, warns for each, aligns and writes a record
+        the check accepts, holding the result as returned. Listing a closed one as `open`, or an id never raised, is
+        refused and writes nothing; a second reduce writes nothing."""
+        fx = self.fixture()
+        folder = self.standalone(fx)
+        closed = [{"id": "outcome-correctness-r1-1", "state": "fixed", "resolution": "Answered."},
+                  {"id": "outcome-correctness-r1-2", "state": "fixed", "resolution": "Answered."}]
+        results(fx, 2, {OC: {"findings": [finding(OC, 2, 1)], "resolved": closed}}, folder, "x-plan.plan")
+        code, out = self.flow(fx, "reduce", "--plan", self.PLAN)
+        self.assertEqual(code, 0, out)
+        plan = fx.main / self.PLAN
+        plan.write_text(plan.read_text() + "\nRound 2 is answered.\n")
+        commit(fx.main, "x: round 2 answered")
+        code, out = self.flow(fx, "prepare", "--plan", self.PLAN)
+        self.assertEqual(code, 0, out)
+        open_one = {"id": "outcome-correctness-r2-1", "state": "fixed", "resolution": "Answered."}
+        relisted = [{"id": "outcome-correctness-r1-1", "state": "fixed", "resolution": "Fixed in round 2."},
+                    {"id": "outcome-correctness-r1-2", "state": "dropped", "resolution": "Settled in round 2."}]
+        for name, entry, said in (
+                ("reopened", {"id": "outcome-correctness-r1-1", "state": "open", "resolution": "Back again."},
+                 "resolvedFindings entry 'outcome-correctness-r1-1' isn't an open finding this lens raised earlier"),
+                ("never raised", {"id": "outcome-correctness-r1-9", "state": "fixed", "resolution": "Answered."},
+                 "resolvedFindings entry 'outcome-correctness-r1-9' isn't an open finding this lens raised earlier")):
+            with self.subTest(refused=name):
+                # Beside the relisted ones, whose warnings a refused round never prints.
+                results(fx, 3, {OC: {"resolved": [*relisted, open_one, entry]}}, folder, "x-plan.plan")
+                code, out = self.flow(fx, "reduce", "--plan", self.PLAN)
+                self.assertEqual(code, 2, out)
+                self.assertIn(f"{OC}: {said}", out)
+                self.assertNotIn("warning:", out)
+                self.assertFalse((folder / "round-3.json").exists())
+                self.assertFalse((fx.main / self.RECORD).exists())
+        results(fx, 3, {OC: {"resolved": [*relisted, open_one]}}, folder, "x-plan.plan")
+        code, out = self.flow(fx, "reduce", "--plan", self.PLAN)
+        self.assertEqual(code, 0, out)
+        for k in (1, 2):
+            self.assertIn(f"warning: {OC}: resolvedFindings entry 'outcome-correctness-r1-{k}' was closed in an earlier "
+                          "round; ignored", out)
+        self.assertEqual(out.count("warning:"), 2, out)
+        self.assertIn("plan review round 3: every lens aligned", out)
+        third = json.loads((folder / "round-3.json").read_text())
+        self.assertEqual((third["outcome"], third["open"]), ("aligned", []))
+        raw = (folder / "result-r3-outcome-correctness.json").read_bytes()
+        stored = next(e["result"] for e in third["entries"] if e["lens"] == OC)
+        self.assertEqual((stored, third["resultDigests"][OC]), (json.loads(raw), hashlib.sha256(raw).hexdigest()))
+        self.assertEqual(stored["resolvedFindings"][:2], relisted)
+        record = json.loads((fx.main / self.RECORD).read_text())
+        self.assertEqual([(r["round"], r["open"]) for r in record["rounds"]],
+                         [(1, ["outcome-correctness-r1-1", "outcome-correctness-r1-2"]), (2, ["outcome-correctness-r2-1"]),
+                          (3, [])])
+        self.assertEqual(self.check(fx, fx.main / self.RECORD)[0], 0)
+        # Reduced again: the summary, and nothing written.
+        before = {p: p.read_bytes() for p in (folder / "round-3.json", fx.main / self.RECORD)}
+        code, out = self.flow(fx, "reduce", "--plan", self.PLAN)
+        self.assertEqual(code, 0, out)
+        self.assertIn("plan review round 3: every lens aligned", out)
+        self.assertNotIn("warning:", out)
+        self.assertEqual({p: p.read_bytes() for p in before}, before)
+
     def test_an_ended_review_writes_its_record_with_the_reason_and_the_findings_left_open(self) -> None:
         fx = self.fixture()
         folder = self.standalone(fx)
