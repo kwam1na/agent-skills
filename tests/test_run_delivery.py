@@ -5967,10 +5967,13 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
             self.assertEqual(worktrees(), listed)
             return out
 
+        said: list[str] = []
+
         def drafted(key: str, branch: str, *refs: str, plan: str = "docs/merged-plan.md", extra: tuple = ()) -> dict:
             before = observed()
             code, out = setup(key, branch, *refs, plan=plan, extra=extra)
             self.assertEqual(code, 0, out)
+            said.append(out)
             self.assertEqual(observed(), before)
             self.assertEqual(sh("git", "branch", "--show-current", cwd=lead_of(key)).stdout.strip(), branch)
             return delivery_of(key)
@@ -6211,6 +6214,8 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
             self.assertEqual(d["integrationTarget"], target)
             self.assertEqual(d["stackedOn"], {"branch": "epic/under", "head": tip})
             self.assertEqual(list(d)[list(d).index("integrationTarget") + 1], "stackedOn")
+            self.assertIn(f"stacked on epic/under at {tip[:12]}: write epic/under in this delivery's row", said[-1])
+            self.assertIn("`Cut from` column", said[-1])
             lead_head = sh("git", "rev-parse", "HEAD", cwd=lead_of("FX-40")).stdout.strip()
             self.assertEqual(lead_head, tip)
             self.assertNotEqual(lead_head, start)
@@ -6270,6 +6275,7 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
             self.assertFalse((m / ".agents/deliveries/FX-49.json").exists())
         with self.subTest("a completed setup with no stackedOn refuses a rerun naming one"):
             drafted("FX-44", "integrate/forty-four", plan="docs/plan.md")
+            self.assertNotIn("Cut from", said[-1])
             refused_rerun("FX-44", "integrate/forty-four", extra=stacked("epic/under"), words=("none",))
             done("FX-44")
         with self.subTest("an interrupted stacked draft before its delivery file"):
@@ -6277,6 +6283,18 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
             lead_head = sh("git", "rev-parse", "HEAD", cwd=lead_of("FX-45")).stdout.strip()
             drafted_binding = interrupt("FX-45", delivery_written=False)
             refused_rerun("FX-45", "integrate/forty-five")
+            # From the lead checkout its binding is the candidate's, which names integrate/under, not the target.
+            refused_rerun("FX-45", "integrate/forty-five", cwd=lead_of("FX-45"), extra=stacked("epic/under"),
+                          words=("no delivery file", "the target's tip"))
+            # A binding edited by hand, though it still names the candidate's base, is not an interrupted draft's.
+            binding_path = lead_of("FX-45") / ".agents/orchestration.json"
+            standing = binding_path.read_bytes()
+            edited = json.loads(standing)
+            edited["edited"] = "by hand"
+            binding_path.write_text(json.dumps(edited, indent=2) + "\n")
+            refused_rerun("FX-45", "integrate/forty-five", extra=stacked("epic/under"),
+                          words=("does not hold the integration setup",))
+            binding_path.write_bytes(standing)
             code, out = setup("FX-45", "integrate/forty-five", plan="docs/plan.md", extra=stacked("epic/under"))
             self.assertEqual(code, 0, out)
             self.assertEqual((lead_of("FX-45") / ".agents/orchestration.json").read_bytes(), drafted_binding)
@@ -6306,7 +6324,9 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
             path.write_text(written.decode().replace(kept["stackedOn"]["head"], other))
             refused_rerun("FX-47", "integrate/forty-seven", words=("does not hold the integration setup",))
             path.write_bytes(written)
-            code, out = setup("FX-47", "integrate/forty-seven", plan="docs/plan.md")
+            # From the lead checkout, only the written delivery file names the target.
+            code, out = setup("FX-47", "integrate/forty-seven", plan="docs/plan.md", cwd=lead_of("FX-47"))
+            self.assertIn(f"integration target {target}", out)
             self.assertEqual(code, 0, out)
             self.assertEqual((lead_of("FX-47") / ".agents/orchestration.json").read_bytes(), drafted_binding)
             self.assertEqual(delivery_of("FX-47"), kept)

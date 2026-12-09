@@ -9481,8 +9481,10 @@ def integration_checkout(c, key: str, base: str, plan: str, refs: list[str] | No
             return root, target, None
         if c.binding_base != base and serves(c.binding, base):
             # An interrupted draft's binding still names the base it was cut from: the target, or a stacked
-            # candidate's base, so the delivery file names the target once it is written.
-            target = target or c.binding_base
+            # candidate's base. Only a written delivery file names the target here.
+            if not target:
+                raise Stop(f"{root} holds no delivery file for {key} yet, and its binding may be a stacked candidate's, "
+                           "which cannot name the target; rerun setup from a checkout at the target's tip")
             return root, target, verify_integration_checkout(c, root, key, base, target, refs, stacked)
         raise Stop(f"{root} is not the lead checkout of {key} on {base}")
     target = c.binding_base
