@@ -168,7 +168,7 @@ comment asks for.
    operator's to rule on at approval.
 10. **A granted round is named in the portable contract.** `obtain-review`'s template and skill gain a fifth round
     statement, `granted`, and `review-work` gains one sentence: a round past the grace round is obtained only under a
-    grant the caller records first, for one subject and one delta, on the operator's approval. Without it, the tool
+    grant the caller records first, for one subject and one delta, with its reason. Without it, the tool
     would run a round its own workflow text forbids, under a brief statement the template does not allow. The
     alternative is a run-delivery-only statement declared as a divergence in the corpus test, with `review-work`
     left saying the review stops. The core library's reducer (`agent_skills/workflows.py`) is not changed. Proposed,
@@ -187,11 +187,10 @@ comment asks for.
     writing nothing, when N names no entry or an entry of another kind. `review.granted` records it in an optional
     `answer` field of type `entry`. The grace round's `review.started` names it in the entry's `because` link, which
     that kind already allows, so no field is added to it. `--why` stays required in both.
-14. **A lead grants a round only on the operator's approval.** The ticket says "lead grant" and its one case had the
-    operator's approval, and `review-work` makes a larger bound the operator's decision. So `lead-grant-round` is the
-    lead's command, run on the operator's approval, said in `--why` and named with `--answer` when it is a recorded
-    answer. The command cannot tell that approval from prose and does not try. The alternative is a lead granting
-    alone. Proposed, the operator's to rule on at approval.
+14. **The lead grants a round past the bound on its own judgement.** The operator ruled on 2026-12-09 that the lead
+    has the authority to extend the review bound on its judgement. So `lead-grant-round` is the lead's command, run
+    when the lead judges one more round worth it, with the reason in `--why`. When the grant answers a recorded
+    question, `--answer` names that entry (decision 13); the operator's approval is not required.
 
 ## Out of scope
 
@@ -490,7 +489,7 @@ Lane 1, tier 1, after V26-3677. Test-first. Files: `skills/run-delivery/scripts/
   nothing. One grant permits one round. A second grant for the same round is refused.
 - **The kind.** `review.granted`: story altitude, tone `decision`, data `round`, `from` (a commit), `why` (prose) and
   an optional `answer` (an entry), posted on the ticket under "Review round granted". Its description in
-  `journal-kinds.json` says the lead granted one round past the bound on the operator's approval, and its words name
+  `journal-kinds.json` says the lead granted one round past the bound, with its reason, and its words name
   the answer entry when it has one. Its `messaging` is null, so it reaches no messaging channel and `MESSAGING` does
   not move. The state tool refuses one that names no story.
 - **Prepare.** `review_prepare` accepts round N above `bound + 1` only when the story's journal holds a grant for
@@ -502,8 +501,8 @@ Lane 1, tier 1, after V26-3677. Test-first. Files: `skills/run-delivery/scripts/
 - **Reduce and hand-off.** `review_reduce` records the round as it records any round past the bound: aligned, or
   blocked. `handoff` already takes an aligned last round at HEAD.
 - **Texts.** The lane brief and the guide say a round past the grace round needs the lead's grant, and that the lead
-  grants one only on the operator's approval (decision 14), said in `--why` and named with `--answer` when the
-  approval is a recorded answer.
+  grants one on its own judgement (decision 14), with the reason in `--why`, and names a recorded answer with
+  `--answer` when the grant answers one.
 
 **Acceptance criteria.**
 
@@ -715,9 +714,9 @@ number in `tests/suite-budget.json` is raised.
 
 ## Approval handoffs
 
-1. The operator rules on decisions 2 to 10 and 14 (whether a lead grants a round only on the operator's approval)
-   and approves this plan after its review aligns. Decisions 12 (an integration round's checkouts and checks) and 13
-   (`--answer` on a grant and an integration grace round) are the operator's rulings of 2026-12-09.
+1. The operator rules on decisions 2 to 10 and approves this plan after its review aligns. Decisions 12 (an
+   integration round's checkouts and checks), 13 (`--answer` on a grant and an integration grace round) and 14 (the
+   lead grants a round past the bound on its own judgement) are the operator's rulings of 2026-12-09.
 2. The tracker edits above are made before `lead-setup`, and V26-3511 stays closed as V26-3609's duplicate.
 3. The integration change request into `main` is merged by the operator.
 4. The operator approves the candidate that carries this epic, and its promotion, as the program plan's Releases
