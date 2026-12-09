@@ -14499,6 +14499,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                           **({"subject": entry["subject"]} if entry.get("subject") else {}),
                           **({"lane": entry["lane"]} if entry.get("lane") else {}),
                           "fields": {"entry": entry["id"], "detail": holding_words(entry)[:300]}})
+    items += question_needs(doc)
     if (doc["state"].get("meta") or {}).get("collab"):
         # On a shared record, feedback that stops approval holds until the holder of its section settles it.
         for entry in plan_sync.blocking_feedback(doc["journal"]):
@@ -14541,6 +14542,41 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
     items += lane_change_needs(c, doc["state"])
     items += record_needs(doc, items)
     return say_needs(c, doc, items + waits_needing(c, doc, items))
+
+
+def question_needs(doc: dict) -> list[dict]:
+    """The operator's open questions, each holding the close unless asked not to, until its answer is recorded; and
+    the recorded messages no answer, decision or reply of the lead's names, the lead's to read, holding nothing. An
+    automatic reply names a message without answering it."""
+    journal = doc["journal"]
+    answered = {e["data"]["question"] for e in journal if e["kind"] == ANSWER_KIND}
+    named = {e["data"]["message"] for e in journal if e["kind"] == ANSWER_KIND and "message" in e["data"]}
+    named |= {e["data"]["inReplyTo"] for e in journal if e["kind"] == REPLY_KIND and "auto" not in e["data"]}
+    named |= {target for e in journal if e["kind"] == "decision.recorded" for target in e.get("because", [])}
+    items = []
+    for entry in journal:
+        data = entry["data"]
+        if entry["kind"] == QUESTION_KIND and entry["id"] not in answered:
+            text, recommendation = data["text"][:300], data["recommendation"][:300]
+            items.append({"holding": data["holding"], "source": f"journal entry {entry['id']} ({QUESTION_KIND})",
+                          "text": f"Question {entry['id']} for the operator: {text}. The lead recommends: "
+                          f"{recommendation}. Record the answer with {flow_command()} lead-answer {entry['id']} --text T "
+                          "--by WHO --session",
+                          "clears": f"{flow_command()} lead-answer {entry['id']}", "kind": "question", "who": "operator",
+                          "since": entry.get("at"), **({"subject": entry["subject"]} if entry.get("subject") else {}),
+                          "fields": {"entry": entry["id"], "detail": text, "recommendation": recommendation}})
+        elif entry["kind"] == MESSAGE_KIND and entry["id"] not in named:
+            said = data.get("text", "")[:300] if "withheld" not in data else ""
+            items.append({"holding": False, "source": f"journal entry {entry['id']} ({MESSAGE_KIND})",
+                          "text": f"Message {entry['id']} from {data['sender']}: "
+                          + ("its text is withheld" if "withheld" in data else said or "no text")
+                          + f". Reply with {flow_command()} lead-reply --to {entry['id']} --text T, or record what you "
+                          f"decided with {flow_command()} lead-decide --because {entry['id']}",
+                          "clears": f"{flow_command()} lead-reply --to {entry['id']}, an answer by it, or a decision "
+                          "because of it", "kind": "unansweredMessage", "who": "lead", "since": entry.get("at"),
+                          "fields": {"entry": entry["id"], "sender": data["sender"], "question": data.get("question"),
+                                     "detail": said}})
+    return items
 
 
 def seat_needs(c, doc: dict) -> list[dict]:
@@ -14700,6 +14736,7 @@ NEED_SCOPES = {
     "blocker": "lane:<lane>|seat:<origin.seat>",
     "peerHeld": "seat:<writer>", "generationDiffers": "seat:<writer>", "seatSplit": "seat:<writer>",
     "seatRequest": "delivery", "scopeRequest": "<scope>",
+    "question": "delivery", "unansweredMessage": "delivery",
 }
 
 
@@ -17646,6 +17683,107 @@ def lead_block(args) -> None:
     print(f"recorded blocker {number}; resolve it with {flow_command()} lead-resolve {number} --why TEXT")
 
 
+QUESTION_KIND, ANSWER_KIND, MESSAGE_KIND, REPLY_KIND = "question.asked", "question.answered", "message.received", "message.sent"
+
+
+def question_types(c) -> dict:
+    """The registry's types a question's facts are checked by: its reasons, and an option id's form."""
+    scripts = str(c.release / "skills/orchestrate-work/scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import delivery_state
+    return delivery_state.kinds_registry()["types"]
+
+
+def journal_entry(doc: dict, value: str, flag: str) -> dict:
+    """The journal entry a command names by its id, refused when the id isn't a number or names no entry."""
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise Stop(f"{flag} takes a journal id, not {value!r}") from None
+    entry = next((e for e in doc["journal"] if e["id"] == number), None)
+    if entry is None:
+        raise Stop(f"the journal holds no entry {number}")
+    return entry
+
+
+def question_options(c, said: list[str]) -> list[dict]:
+    """The options `--option ID=LABEL` offers, refused for an empty id or label, an id out of form, one option or more
+    than six, and two ids equal compared without case."""
+    form = question_types(c)["optionId"]
+    options, seen = [], {}
+    for one in said:
+        option_id, _, label = one.partition("=")
+        option_id, label = option_id.strip(), label.strip()
+        if not option_id or not label:
+            raise Stop(f"--option {one!r} is not ID=LABEL, both given")
+        if not re.fullmatch(form["pattern"], option_id) or len(option_id) > form["maxLength"]:
+            raise Stop(f"--option id {option_id!r} is not an option id: letters, digits, dots, dashes and underscores, "
+                       f"starting with a letter or digit, at most {form['maxLength']}")
+        same = seen.setdefault(option_id.casefold(), option_id)
+        if same != option_id:
+            raise Stop(f"--option ids {same} and {option_id} are equal compared without case: the operator replies "
+                       "with an id in any case")
+        options.append({"id": option_id, "label": label})
+    if options and not 2 <= len(options) <= 6:
+        raise Stop(f"a question offers 2 to 6 options, not {len(options)}")
+    return options
+
+
+def lead_ask(args) -> None:
+    """Record the lead's question to the operator as question.asked, with its recommendation and reason, before the
+    lead waits on it. Refused, with nothing journalled, for empty words, an unknown reason and options out of form."""
+    c = cfg()
+    text, recommendation = worded(args.text, "--text"), worded(args.recommend, "--recommend")
+    reasons = question_types(c)["questionReason"]["enum"]
+    if args.reason not in reasons:
+        raise Stop(f"--reason {args.reason!r} is not a reason the operator is asked for: one of {', '.join(reasons)}")
+    options = question_options(c, args.option or [])
+    data = {"text": text, "recommendation": recommendation, "reason": args.reason,
+            **({"options": options} if options else {}), "holding": not args.not_holding}
+    done = state_tool("journal", "--kind", "question.asked", "--data", json.dumps(data),
+                      *(["--subject", args.subject] if args.subject else []))
+    number = journal_id(done)
+    print(f"recorded question {number}" + ("" if data["holding"] else ", which doesn't hold the close")
+          + f"; record its answer with {flow_command()} lead-answer {number} --text T --by WHO --session")
+
+
+def lead_answer(args) -> None:
+    """Record the operator's answer to a question, given in the lead's session, as question.answered. Refused, with
+    nothing journalled, for an entry that is no question, a question already answered, and a choice it didn't offer."""
+    doc = load_state()
+    question = journal_entry(doc, args.id, "lead-answer")
+    if question["kind"] != QUESTION_KIND:
+        raise Stop(f"journal entry {question['id']} isn't a {QUESTION_KIND} ({question['kind']})")
+    answered = next((e for e in doc["journal"] if e["kind"] == ANSWER_KIND
+                     and e["data"]["question"] == question["id"]), None)
+    if answered is not None:
+        raise Stop(f"question {question['id']} is already answered, by entry {answered['id']}")
+    text, by = worded(args.text, "--text"), worded(args.by, "--by")
+    data = {"question": question["id"], "answer": text, "by": by.strip(), "via": "session"}
+    if args.choice is not None:
+        offered = [option["id"] for option in question["data"].get("options", [])]
+        choice = next((option for option in offered if option.casefold() == args.choice.strip().casefold()), None)
+        if choice is None:
+            raise Stop(f"question {question['id']} offers no option {args.choice!r}"
+                       + (f": its options are {', '.join(offered)}" if offered else ": it offered none"))
+        data["choice"] = choice
+    done = state_tool("journal", "--kind", "question.answered", "--data", json.dumps(data))
+    print(f"recorded the answer to question {question['id']} (journal entry {journal_id(done)})")
+
+
+def lead_reply(args) -> None:
+    """Record the lead's reply to a recorded message or question as message.sent, which the messaging loop posts where
+    one is configured. Refused, with nothing journalled, for an entry that is neither, and for empty words."""
+    doc = load_state()
+    target = journal_entry(doc, args.to, "--to")
+    if target["kind"] not in (MESSAGE_KIND, QUESTION_KIND):
+        raise Stop(f"journal entry {target['id']} isn't a {MESSAGE_KIND} or a {QUESTION_KIND} ({target['kind']})")
+    text = worded(args.text, "--text")
+    done = state_tool("journal", "--kind", "message.sent", "--data", json.dumps({"text": text, "inReplyTo": target["id"]}))
+    print(f"recorded the reply to entry {target['id']} (journal entry {journal_id(done)})")
+
+
 def lead_hold(args) -> None:
     """Record why the lead holds a planned story, as story.held, or clear the hold, as story.unheld. A hold also ends
     when the story is assigned, with nothing more journalled. Refused, with nothing written, for a story the record
@@ -20244,6 +20382,26 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--because", help="earlier journal ids it is blocked because of, comma-separated")
     p.add_argument("--subject", help="the story it blocks, whose ticket it posts on; the epic when absent")
     p.set_defaults(fn=lead_block)
+    p = command(sub, "lead-ask", help="record a question to the operator, with its recommendation")
+    p.add_argument("--text", required=True, help="the question, in the lead's words")
+    p.add_argument("--recommend", required=True, help="what the lead recommends, in its words")
+    p.add_argument("--reason", required=True, help="why the operator is asked: release-approval, scope-change, "
+                   "irreversible-action, access-grant, no-lane-can-start or ambiguous-intent")
+    p.add_argument("--option", action="append", metavar="ID=LABEL", help="an answer the question offers; 2 to 6 of them")
+    p.add_argument("--not-holding", action="store_true", help="the question doesn't hold the delivery's close")
+    p.add_argument("--subject", help="the story it is about")
+    p.set_defaults(fn=lead_ask)
+    p = command(sub, "lead-answer", help="record the operator's answer to a question")
+    p.add_argument("id", help="the question's journal id")
+    p.add_argument("--text", required=True, help="the answer, in the operator's words")
+    p.add_argument("--choice", help="the option the operator chose, by its id")
+    p.add_argument("--by", required=True, help="who answered, by a label")
+    p.add_argument("--session", action="store_true", required=True, help="the answer was given in the lead's session")
+    p.set_defaults(fn=lead_answer)
+    p = command(sub, "lead-reply", help="record a reply to a recorded message or question")
+    p.add_argument("--to", required=True, help="the message.received or question.asked it replies to, by journal id")
+    p.add_argument("--text", required=True, help="the reply, in the lead's words")
+    p.set_defaults(fn=lead_reply)
     p = command(sub, "lead-hold", help="record why the lead holds a planned story, or clear the hold")
     p.add_argument("key", help="the story the lead holds")
     held = p.add_mutually_exclusive_group(required=True)

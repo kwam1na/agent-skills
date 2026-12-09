@@ -484,6 +484,7 @@ def build_partition(directory: Path) -> tuple[dict, str]:
     if seat is None:
         raise _refuse("collab.seat_missing", "this checkout has no seat for the shared record")
     origins_of = tool.journal_origins(journal)
+    fields = entry_fields(tool.kinds_registry())
     lines = []
     for entry in journal:
         if entry["origin"]["seat"] != seat:
@@ -492,6 +493,9 @@ def build_partition(directory: Path) -> tuple[dict, str]:
         for link in ("because", "answers"):
             if entry.get(link):
                 exported[link] = [origins_of[target] for target in entry[link]]
+        named = {field: origins_of[entry["data"][field]] for field in fields.get(entry["kind"], []) if field in entry["data"]}
+        if named:
+            exported["data"] = {**entry["data"], **named}
         lines.append(json.dumps(exported, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n")
     held = []
     for path, value in tool.partition_paths(state).items():
@@ -833,8 +837,16 @@ def _apply_slice(state: dict, origins: dict, journal: list[dict], seat: str, par
     return changed
 
 
-def _localize(entry: dict, local_ids: dict[tuple, int], next_id: int) -> dict:
-    """A peer's entry as this journal holds it: the next local id, and its links by local id."""
+def entry_fields(registry: dict) -> dict[str, list[str]]:
+    """By kind, the fields of its data that name another entry of the journal by its id, as the registry types them:
+    carried between seats by origin, as links are, since ids are local to each journal."""
+    return {kind: named for kind, described in registry["kinds"].items()
+            if (named := [name for name, field in described["data"].items() if field["type"] == "entry"])}
+
+
+def _localize(entry: dict, local_ids: dict[tuple, int], next_id: int, fields: dict[str, list[str]]) -> dict:
+    """A peer's entry as this journal holds it: the next local id, and its links, and the entries its data names, by
+    local id."""
     local = {name: value for name, value in entry.items() if name not in ("because", "answers", "id")}
     local["id"] = next_id
     for link in ("because", "answers"):
@@ -844,6 +856,18 @@ def _localize(entry: dict, local_ids: dict[tuple, int], next_id: int) -> dict:
             if None in targets:
                 raise ValueError(f"its {link} names an entry this journal does not hold")
             local[link] = targets
+    data = entry.get("data")
+    if isinstance(data, dict):
+        named = {}
+        for field in fields.get(entry.get("kind"), []) if isinstance(entry.get("kind"), str) else []:
+            if field in data:
+                target = data[field]
+                found = local_ids.get((target.get("seat"), target.get("seq"))) if isinstance(target, dict) else None
+                if found is None:
+                    raise ValueError(f"its data's {field} names an entry this journal does not hold")
+                named[field] = found
+        if named:
+            local["data"] = {**data, **named}
     return local
 
 
@@ -899,6 +923,7 @@ def ingest(directory: Path, *, key: str | None = None) -> dict:
         except (ValueError, json.JSONDecodeError):
             held[seat] = "slice_invalid"
     ingested: list[dict] = []
+    fields = entry_fields(tool.kinds_registry())
     with tool.file_lock(directory / tool.STATE_LOCK), _as_sync():
         current = tool.read_state(directory, for_write=True)
         if current["meta"]["collab"].get("heldReason") == "seat_split":
@@ -928,7 +953,7 @@ def ingest(directory: Path, *, key: str | None = None) -> dict:
                             and not permitted(journal, seat):
                         break  # an unadmitted seat contributes only its request
                     try:
-                        local = _localize(entry, {(origin["seat"], origin["seq"]): local for local, origin in tool.journal_origins(journal).items()}, len(journal) + 1)
+                        local = _localize(entry, {(origin["seat"], origin["seq"]): local for local, origin in tool.journal_origins(journal).items()}, len(journal) + 1, fields)
                         written = tool._append_journal_locked(directory, current, journal, local)
                     except (ValueError, tool.StateError):
                         held[seat] = "slice_invalid"
