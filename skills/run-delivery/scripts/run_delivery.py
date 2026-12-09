@@ -9262,28 +9262,139 @@ def integration_matches(delivery: dict, binding: dict, key: str, base: str, targ
             and delivery.get("integrationTarget") == target and binding.get("base", {}).get("ref") == base)
 
 
-def verify_integration_checkout(c, root: Path, key: str, base: str, target: str) -> None:
+def verify_integration_checkout(c, root: Path, key: str, base: str, target: str, refs: list[str] | None = None,
+                                stacked: str | None = None) -> dict | None:
+    """Resume the lead checkout. A completed setup, or an interrupted one whose delivery file is written, resumes only
+    with no --merge and no --stacked-on, or with what its delivery file records. A first draft interrupted before its
+    delivery file returns what its own commits hold, for the draft to record: its merges, and the commit a stacked
+    base was cut at. Every other resume returns None."""
+    refs = refs or []
     listed = git("worktree", "list", "--porcelain").splitlines()
     if f"worktree {root}" in listed and git("branch", "--show-current", cwd=root) == base:
         delivery = load_json(root / c.deliveries_rel / f"{key}.json") or {}
         binding = load_json(root / ".agents/orchestration.json") or {}
         if integration_matches(delivery, binding, key, base, target):
-            return
-        # Setup writes the delivery first. Complete an interrupted first draft
-        # only on the original standing tree with a matching declaration.
-        start = git("rev-parse", "HEAD", cwd=root)
-        on_standing_history = is_ancestor(start, f"refs/heads/{target}")
-        if (binding.get("base", {}).get("ref") == target
-                and integration_matches(delivery, {**binding, "base": {**binding["base"], "ref": base}}, key, base, target)
-                and on_standing_history and not git("diff", "HEAD", "--", ".agents/orchestration.json", cwd=root)):
-            add_tracker_publisher(Config(root, need_delivery=False, pick=False), base=base)
-            return
-        # A draft can fail before either file is written. Only resume that
-        # checkout if it still holds the unmodified starting tree.
-        if not delivery and binding.get("base", {}).get("ref") == target and on_standing_history:
+            recorded_setup(key, delivery, refs, stacked)
+            return None
+        # Setup writes the delivery first. Complete an interrupted first draft only with its binding not yet rewritten
+        # (unchanged from HEAD, and not naming the new base, whichever base it names: a stacked candidate's names the
+        # other epic's), on the history of the branch its base was cut from, with nothing on top but setup's own
+        # merges, and with a matching declaration.
+        start, merges = setup_merges_under(git("rev-parse", "HEAD", cwd=root), root)
+        unrewritten = (binding.get("base", {}).get("ref") != base
+                       and not git("diff", "HEAD", "--", ".agents/orchestration.json", cwd=root))
+        if unrewritten and integration_matches(delivery, {**binding, "base": {**binding.get("base", {}), "ref": base}},
+                                                key, base, target):
+            recorded_setup(key, delivery, refs, stacked)
+            stack = delivery.get("stackedOn") or {}
+            written = f"?? {(Path(c.deliveries_rel) / f'{key}.json').as_posix()}"
+            if (cut_from_history(c, start, stack.get("branch"), target) and merges == (delivery.get("mergedAtSetup") or [])
+                    and (not stack or stack.get("head") == start)
+                    and git("status", "--porcelain", "--untracked-files=all", cwd=root).splitlines() == [written]):
+                add_tracker_publisher(Config(root, need_delivery=False, pick=False), base=base)
+                return None
+        # A draft can fail before either file is written. Only resume that checkout if it still holds the unmodified
+        # starting tree and the merges this rerun names, in its order, on the branch this rerun stacks on.
+        if not delivery and unrewritten and cut_from_history(c, start, stacked, target):
+            held = [merge["ref"] for merge in merges]
+            if held != refs:
+                raise Stop(f"{root} holds the merges of {', '.join(held) or 'none'} from an interrupted setup; rerun "
+                           "with exactly those --merge refs, in that order")
             clean_head(root)
-            return
+            return {"mergedAtSetup": merges, **({"stackedOn": {"branch": stacked, "head": start}} if stacked else {})}
     raise Stop(f"{root} already exists and does not hold the integration setup for {key} on {base}")
+
+
+def cut_from_history(c, start: str, stacked: str | None, target: str) -> bool:
+    """Whether `start`, the commit under setup's merges, is on the fetched remote history of the branch the base was
+    cut from: the stacked-on branch, else the target. The remote decides, never a local branch named like it, which
+    may be stale or absent. A stacked start must not already be the target's own history, which is where an
+    unstacked draft starts."""
+    published = remote_target_tip(c, stacked or target)
+    if not published or not is_ancestor(start, published):
+        return False
+    if stacked:
+        on_target = remote_target_tip(c, target)
+        return not (on_target and is_ancestor(start, on_target))
+    return True
+
+
+SETUP_MERGE = "Setup-Merge"
+
+
+def recorded_setup(key: str, delivery: dict, refs: list[str], stacked: str | None = None) -> None:
+    """A rerun naming --stacked-on resumes only on the branch the delivery file records, and one naming --merge refs
+    only when they are the ones it records, in its order."""
+    stack = (delivery.get("stackedOn") or {}).get("branch")
+    if stacked and stacked != stack:
+        raise Stop(f"{key}'s setup recorded --stacked-on {stack or 'none'}; rerun with no --stacked-on, or naming "
+                   "that branch")
+    recorded = [merge.get("ref") for merge in delivery.get("mergedAtSetup") or []]
+    if refs and refs != recorded:
+        raise Stop(f"{key}'s setup recorded the merges of {', '.join(recorded) or 'none'}; rerun with no --merge, or "
+                   "with exactly those refs in that order")
+
+
+def setup_merges_under(head: str, cwd: Path) -> tuple[str, list[dict]]:
+    """The merges setup made under `head`, read from the commits themselves: each merge commit carrying setup's
+    trailer, along first parents, with its second parent as the merged head. Returns the commit under them and the
+    merges in the order they were made."""
+    merges = []
+    while True:
+        parents = git("rev-list", "--parents", "-n", "1", head, cwd=cwd).split()[1:]
+        ref = git("log", "-1", f"--format=%(trailers:key={SETUP_MERGE},valueonly)", head, cwd=cwd).strip()
+        if len(parents) != 2 or not ref:
+            return head, merges[::-1]
+        merges.append({"ref": ref, "head": parents[1], "commit": head})
+        head = parents[0]
+
+
+def merge_source(c, ref: str) -> str:
+    """The fetched head a --merge ref names: a branch on the remote, or an open change request's head."""
+    branch, request = ref, None
+    if "://" in ref:
+        forge_conf = c.forge
+        if not (forge_conf.get("argv") or "get" in ADAPTER_COMMANDS.get(forge_conf.get("adapter", ""), ())):
+            raise Stop(f"--merge {ref}: the forge can't read a change request here; name its branch instead")
+        prefix = forge_conf.get("argv") or [sys.executable, "-B", str(TOOL / "adapters" / f"forge_{forge_conf['adapter']}.py")]
+        env = {**os.environ, "FLOW_FORGE_REPOSITORY": forge_conf.get("repository", ""),
+               "FLOW_FORGE_TOKEN_ENV": forge_conf.get("tokenEnv", "")}
+        request = call_adapter("forge", prefix, ("get", "--url", ref), env)
+        if request.get("state") != "open":
+            raise Stop(f"--merge {ref} is a change request that is {request.get('state') or 'not open'}; name an open one")
+        branch = request.get("source") or ""
+        if not branch:
+            raise Stop(f"--merge {ref}: the forge names no source branch for it")
+    tip = remote_target_tip(c, branch)
+    if not tip:
+        raise Stop(f"--merge {ref}: {branch} is not on the remote {c.remote}; push it first, or name a branch that is")
+    if request is not None and not same_commit(request.get("head"), tip):
+        raise Stop(f"--merge {ref}: its head {request.get('head')} is not {c.remote}/{branch} at {tip}; retry")
+    return tip
+
+
+def setup_merges(c, base: str, start: str, refs: list[str]) -> tuple[str, list[dict]]:
+    """Merge each ref into the start, in order, as merge commits made without a checkout, so a conflict or a refusal
+    leaves no branch, no checkout and no file. Returns the last commit and the merges, as the delivery file records
+    them."""
+    head, merges = start, []
+    for ref in refs:
+        source = merge_source(c, ref)
+        if source == head:
+            # git commit-tree would drop the repeated parent, leaving a merge with one parent that no rerun reads back.
+            raise Stop(f"--merge {ref}: {source} is already the base being cut; there is nothing to merge")
+        merged = run(["git", "merge-tree", "--write-tree", "--name-only", head, source], check=False)
+        lines = merged.stdout.splitlines()
+        if merged.returncode == 1:
+            conflicted = (lines[1:] + [""])[:(lines[1:] + [""]).index("")]
+            raise Stop(f"--merge {ref} conflicts with the base being cut ({', '.join(conflicted) or 'see git'}); "
+                       "nothing was written")
+        if merged.returncode or not lines:
+            raise Stop(f"git merge-tree could not merge {ref}: {(merged.stderr or merged.stdout).strip()[-400:]}")
+        message = f"Merge {ref} into {base}\n\n{SETUP_MERGE}: {ref}\n"
+        head = run(["git", "commit-tree", lines[0], "-p", head, "-p", source], input=message).stdout.strip()
+        merges.append({"ref": ref, "head": source, "commit": head})
+    return head, merges
 
 
 def setup_head(c, key: str, plan: str) -> str:
@@ -9295,14 +9406,21 @@ def setup_head(c, key: str, plan: str) -> str:
                ".agents/orchestration.json", CONFIG, *(old for old, new in LEGACY_NAMES if new == CONFIG),
                ".agents/delivery-views.json", "harness.config.ts"}
     changed, colliding, elsewhere = [], [], []
-    # Not stripped: the first line's leading space is its status column.
-    for line in run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=c.root).stdout.splitlines():
-        if not line.startswith("?? "):
-            changed.append(line)
-        elif line[3:] in guarded:
-            colliding.append(line)
+    # NUL-separated, so git quotes no path: each entry is its two status letters, a space and the exact path. A rename
+    # or a copy carries its source as the next field, which belongs to that entry and is never one of its own.
+    fields = iter(run(["git", "status", "--porcelain", "-z", "--untracked-files=all"], cwd=c.root).stdout.split("\0"))
+    for entry in fields:
+        if not entry:
+            continue
+        status, path = entry[:2], entry[3:]
+        if "R" in status or "C" in status:
+            next(fields, None)
+        if status != "??":
+            changed.append(entry)
+        elif path in guarded:
+            colliding.append(entry)
         else:
-            elsewhere.append(line[3:])
+            elsewhere.append(path)
     refused = []
     if changed:
         refused.append("the checkout has uncommitted changes; commit or remove them first:\n" + "\n".join(changed)[:800])
@@ -9317,8 +9435,39 @@ def setup_head(c, key: str, plan: str) -> str:
     return git("rev-parse", "HEAD", cwd=c.root)
 
 
-def integration_checkout(c, key: str, base: str, plan: str) -> tuple[Path, str]:
-    """Find or create the lead checkout, keeping the standing binding on its own branch."""
+def remote_target_tip(c, target: str) -> str:
+    """The remote tip of the target, fetched so its commit is here, or "" when the remote has no such branch."""
+    published = git("ls-remote", "--heads", c.remote, f"refs/heads/{target}").split()
+    if not published:
+        return ""
+    git("fetch", "-q", c.remote, f"+refs/heads/{target}:refs/remotes/{c.remote}/{target}")
+    tip = git("rev-parse", f"refs/remotes/{c.remote}/{target}")
+    if tip != published[0]:
+        raise Stop(f"{c.remote}/{target} moved while setup read it; retry")
+    return tip
+
+
+def setup_start(c, key: str, plan: str, target: str) -> str:
+    """The commit a new integration base is cut at. The checkout setup runs in names the target and its settings, and
+    must be clean as setup_head judges it, which is checked first. Its HEAD must then be the fetched remote target's
+    tip, on any branch or detached; that tip is the start."""
+    head = setup_head(c, key, plan)
+    tip = remote_target_tip(c, target)
+    if not tip:
+        raise Stop(f"{target} is not on the remote {c.remote}; push it first, then run setup from a checkout at its tip")
+    if head != tip:
+        where = ("behind" if is_ancestor(head, tip) else "ahead of" if is_ancestor(tip, head) else "diverged from")
+        raise Stop(f"the checkout's HEAD {head} is {where} {c.remote}/{target} at {tip}; run setup from a checkout "
+                   f"whose HEAD is {c.remote}/{target}'s tip, on any branch or detached")
+    return tip
+
+
+def integration_checkout(c, key: str, base: str, plan: str, refs: list[str] | None = None,
+                         stacked: str | None = None) -> tuple[Path, str, dict | None]:
+    """Find or create the lead checkout, keeping the standing binding on its own branch. Returns it, the target and
+    what a new draft records of how its base was cut, stackedOn and mergedAtSetup (None when a resume keeps the
+    delivery file's)."""
+    refs = refs or []
     if not c.binding_base or git("check-ref-format", "--branch", base, check=False) != base:
         raise Stop("--integration needs a standing base and a valid integration branch name")
     if not re.fullmatch(PLAN_KEY, key):
@@ -9328,17 +9477,21 @@ def integration_checkout(c, key: str, base: str, plan: str) -> tuple[Path, str]:
         existing = c.shelf.json(f"{c.deliveries_rel}/{key}.json") or {}
         target = existing.get("integrationTarget")
         if target and integration_matches(existing, c.binding, key, base, target) and git("branch", "--show-current") == base:
-            return root, target
+            recorded_setup(key, existing, refs, stacked)
+            return root, target, None
         if c.binding_base != base and serves(c.binding, base):
-            verify_integration_checkout(c, root, key, base, c.binding_base)
-            return root, c.binding_base
+            # An interrupted draft's binding still names the base it was cut from: the target, or a stacked
+            # candidate's base. Only a written delivery file names the target here.
+            if not target:
+                raise Stop(f"{root} holds no delivery file for {key} yet, and its binding may be a stacked candidate's, "
+                           "which cannot name the target; rerun setup from a checkout at the target's tip")
+            return root, target, verify_integration_checkout(c, root, key, base, target, refs, stacked)
         raise Stop(f"{root} is not the lead checkout of {key} on {base}")
     target = c.binding_base
     if base == target or not serves(c.binding, base):
         raise Stop(f"integration branch {base} must differ from {target} and match a served base in the binding")
     if root.exists():
-        verify_integration_checkout(c, root, key, base, target)
-        return root, target
+        return root, target, verify_integration_checkout(c, root, key, base, target, refs, stacked)
     existing_branch = git("rev-parse", "--verify", "--quiet", f"refs/heads/{base}", check=False)
     published = git("ls-remote", "--heads", c.remote, f"refs/heads/{base}").split()
     remote_tip = published[0] if published else ""
@@ -9346,8 +9499,6 @@ def integration_checkout(c, key: str, base: str, plan: str) -> tuple[Path, str]:
         git("fetch", "-q", c.remote, f"refs/heads/{base}:refs/remotes/{c.remote}/{base}")
         if git("rev-parse", f"{c.remote}/{base}") != remote_tip:
             raise Stop(f"{c.remote}/{base} moved while resuming; retry")
-    if git("branch", "--show-current") != target:
-        raise Stop(f"start integration setup on {target}, the standing binding's base")
     if Path(plan).is_absolute() or ".." in Path(plan).parts:
         raise Stop("name a committed repository-relative plan")
     if existing_branch or remote_tip:
@@ -9357,24 +9508,59 @@ def integration_checkout(c, key: str, base: str, plan: str) -> tuple[Path, str]:
         delivery = Shelf(c.root, tip).json(f"{c.deliveries_rel}/{key}.json") or {}
         binding = Shelf(c.root, tip).json(".agents/orchestration.json") or {}
         if not integration_matches(delivery, binding, key, base, target):
-            raise Stop(f"{base} already exists without a matching integration setup for {key}")
+            raise Stop(f"{base} already exists without a matching integration setup for {key}; setup never adopts a "
+                       "branch cut by hand: to build on another epic's candidate, name it with --stacked-on BRANCH and "
+                       "a new integration branch")
+        recorded_setup(key, delivery, refs, stacked)
         if existing_branch:
             git("worktree", "add", "-q", str(root), base)
         else:
             git("worktree", "add", "-q", "--track", "-b", base, str(root), f"{c.remote}/{base}")
     else:
-        head = setup_head(c, key, plan)
+        start = setup_start(c, key, plan, target)
+        stack = {"branch": stacked, "head": stacked_start(c, stacked, base, target, start)} if stacked else None
+        # The plan, the key and the binding are judged on the tree the merges make, so a plan only a merged ref or the
+        # stacked-on candidate holds is found.
+        head, merges = setup_merges(c, base, stack["head"] if stack else start, refs)
         if Shelf(c.root, head).text(plan) is None:
             raise Stop("name a committed repository-relative plan")
+        cut = " with its merges" if merges else ""
+        where = f"{stacked}{cut}" if stacked else f"{target}{cut}"
         if Shelf(c.root, head).json(f"{c.deliveries_rel}/{key}.json") is not None:
-            raise Stop(f"{key} already has a delivery file on {target}; use a new delivery key")
+            raise Stop(f"{key} already has a delivery file on {where}; use a new delivery key")
+        # The lead checkout drafts with the binding its tree holds, which a stacked candidate brings.
+        carried = Shelf(c.root, head).json(".agents/orchestration.json") or {}
+        if not serves(carried, base):
+            raise Stop(f"the binding on {where} names base {carried.get('base', {}).get('ref') or 'none'} and does not "
+                       f"serve {base}; the lead checkout would draft with it, so make it serve {base} first")
         git("worktree", "add", "-q", "--no-track", "-b", base, str(root), head)
-    return root, target
+        return root, target, {**({"stackedOn": stack} if stack else {}), **({"mergedAtSetup": merges} if merges else {})}
+    return root, target, None
+
+
+def stacked_start(c, stacked: str, base: str, target: str, start: str) -> str:
+    """The fetched remote tip of the branch a stacked base is cut at: another epic's candidate, sharing history with
+    the target, and neither the target nor the new base."""
+    if stacked == target:
+        raise Stop(f"--stacked-on {stacked} is the target; name another epic's candidate branch, or leave --stacked-on "
+                   "out to cut the base at the target's tip")
+    if stacked == base:
+        raise Stop(f"--stacked-on {stacked} is the new base itself; name the other epic's candidate branch")
+    tip = remote_target_tip(c, stacked)
+    if not tip:
+        raise Stop(f"--stacked-on {stacked} is not on the remote {c.remote}; push it first, or name a branch that is")
+    if run(["git", "merge-base", tip, start], check=False).returncode != 0:
+        raise Stop(f"--stacked-on {stacked} shares no history with {target}; name a candidate cut from it")
+    return tip
 
 
 def lead_setup(args) -> None:
     """Draft a delivery from its plan and optional tracker snapshot."""
     c = Config(repo(), need_delivery=False, pick=False)
+    if args.merge and not args.integration:
+        raise Stop("--merge needs --integration: only an integration setup cuts a base to merge into")
+    if args.stacked_on and not args.integration:
+        raise Stop("--stacked-on needs --integration: only an integration setup cuts a base")
     if not args.integration:
         draft_delivery(c, args)
         return
@@ -9384,7 +9570,7 @@ def lead_setup(args) -> None:
     pattern = re.compile(args.pattern or STORY_HEADING, re.M)
     if not {"key", "title"} <= pattern.groupindex.keys():
         raise Stop("the pattern must name groups `key` and `title`")
-    root, target = integration_checkout(c, args.key, args.integration, args.plan)
+    root, target, recorded = integration_checkout(c, args.key, args.integration, args.plan, args.merge, args.stacked_on)
     args.base = args.integration
     existing = root / c.deliveries_rel / f"{args.key}.json"
     if existing.is_file() and not args.force:
@@ -9393,7 +9579,11 @@ def lead_setup(args) -> None:
     integration = Config(root, need_delivery=False, pick=False)
     # Draft against the standing config first. Its served-base patterns are
     # the authority for this branch, including while the remote has no ref.
-    draft_delivery(integration, args, integration_target=target)
+    draft_delivery(integration, args, integration_target=target, recorded=recorded)
+    stack = (load_json(existing) or {}).get("stackedOn") or {}
+    if stack:
+        print(f"stacked on {stack['branch']} at {stack['head'][:12]}: write {stack['branch']} in this delivery's row of "
+              "its program plan's `Cut from` column, if it has one")
     print(f"lead checkout: {root}; review the draft, commit the binding and delivery file there, then push {args.base} "
           f"to {c.remote}. Run these commands there:")
     for command in ("lead-init", "lead-brief"):
@@ -9401,7 +9591,7 @@ def lead_setup(args) -> None:
     print(f"Integrate into {target} at close-out.")
 
 
-def draft_delivery(c, args, integration_target: str | None = None) -> None:
+def draft_delivery(c, args, integration_target: str | None = None, recorded: dict | None = None) -> None:
     if c.bases and not args.base:
         raise Stop(f"the binding serves several bases ({', '.join([c.binding_base, *c.bases])}): pass --base to name "
                    "the one this delivery lands on, or --integration to set up a separate base")
@@ -9519,6 +9709,8 @@ def draft_delivery(c, args, integration_target: str | None = None) -> None:
         drafted.update({name: existing[name] for name in ("approvals", "outOfScope", "planReview") if name in existing})
         if existing.get("integrationTarget") and not integration_target:
             raise Stop("redraft a delivery with an integration target using --integration on its lead checkout")
+        if recorded is None:
+            recorded = {name: existing[name] for name in ("stackedOn", "mergedAtSetup") if existing.get(name)}
     adoptable = adoptable_plan_review(c, Path(args.plan))
     if adoptable:
         drafted.setdefault("planReview", {"lenses": json.loads(round_files(adoptable)[0].read_text())["lenses"]})
@@ -9543,6 +9735,8 @@ def draft_delivery(c, args, integration_target: str | None = None) -> None:
         "headline": args.headline or key,
         **({"baseBranch": args.base} if args.base and (integration_target or args.base != c.binding_base) else {}),
         **({"integrationTarget": integration_target} if integration_target else {}),
+        **({"stackedOn": (recorded or {})["stackedOn"]} if (recorded or {}).get("stackedOn") else {}),
+        **({"mergedAtSetup": (recorded or {})["mergedAtSetup"]} if (recorded or {}).get("mergedAtSetup") else {}),
         "plan": args.plan,
         "laneBrief": str(Path(args.plan).with_suffix("")) + ".lane-brief.md",
         "brief": {"notes": None},
@@ -13717,21 +13911,31 @@ def render_views(c, only: str | None = None) -> str:
         f"{(done.stderr or done.stdout).strip()[-300:]}"
 
 
-def copy_latest(c) -> Path:
+def copy_latest(c, attempts: int = 5) -> Path:
     """Copy the record and the flow log, under the state lock, into the archive location's one `latest` folder, so a
-    current copy outlives the lead's checkout."""
+    current copy outlives the lead's checkout. A detached run (a fullHealth rerun writing its log, say) can change or
+    remove a file while it is copied: the copy starts again, up to `attempts` times, and raises the last error."""
     target = archive_root(c) / "latest"
     staging = target.with_name(f".latest.{os.getpid()}")
-    shutil.rmtree(staging, ignore_errors=True)
-    staging.mkdir(parents=True)
-    with open(c.state / "state.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    for attempt in range(1, attempts + 1):
+        shutil.rmtree(staging, ignore_errors=True)
+        staging.mkdir(parents=True)
         try:
-            shutil.copytree(c.state, staging / c.state.name, ignore=shutil.ignore_patterns("*.lock","hosted-*",".hosted-*"))
-            if c.flow_log.exists():
-                shutil.copytree(c.flow_log, staging / "flow-log", ignore=shutil.ignore_patterns("*.lock"))
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
+            with open(c.state / "state.lock", "a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                try:
+                    shutil.copytree(c.state, staging / c.state.name,
+                                    ignore=shutil.ignore_patterns("*.lock", "hosted-*", ".hosted-*"))
+                    if c.flow_log.exists():
+                        shutil.copytree(c.flow_log, staging / "flow-log", ignore=shutil.ignore_patterns("*.lock"))
+                finally:
+                    fcntl.flock(lock, fcntl.LOCK_UN)
+            break
+        except OSError:
+            if attempt == attempts:
+                shutil.rmtree(staging, ignore_errors=True)
+                raise
+            time.sleep(0.1 * attempt)
     copy_hosted(c,staging/c.state.name)
     old = target.with_name(f".latest.{os.getpid()}.old")
     if target.exists():
@@ -17261,12 +17465,26 @@ class Supervisor:
             # Drawn and copied once more, so neither the line map nor `latest` keeps the last running list; not when
             # the record or install is gone, which would only write a record back that no one is serving.
             if not self.lost:
-                with contextlib.suppress(OSError, Stop, subprocess.SubprocessError):
-                    write_needs(c, None, len(read_log("supervisor", c.delivery)), time.monotonic(), None)
-                    render_views(c, only="renderers")
-                    copy_latest(c)
-                    if closed:
-                        print(f"{now()} supervisor: drew the views and copied the record one last time", flush=True)
+                # Each step on its own, so one that fails skips neither of the others: `latest` still gets the record
+                # that says the supervisor isn't running. Each failure is logged by its step.
+                failed = []
+                for step, final in (
+                        ("write of Needs you",
+                         lambda: write_needs(c, None, len(read_log("supervisor", c.delivery)), time.monotonic(), None)),
+                        ("render", lambda: render_views(c, only="renderers")),
+                        ("copy to latest", lambda: copy_latest(c))):
+                    try:
+                        said = final()
+                    except Exception as error:  # noqa: BLE001 - logged by its step, and the next step still runs
+                        failed.append(step)
+                        print(f"{now()} supervisor: the final {step} failed: {type(error).__name__}: "
+                              f"{str(error)[-300:]}", flush=True)
+                        continue
+                    if isinstance(said, str) and said.startswith("render failed"):
+                        failed.append(step)
+                        print(f"{now()} supervisor: the final {step} failed: {said}", flush=True)
+                if closed and not failed:
+                    print(f"{now()} supervisor: drew the views and copied the record one last time", flush=True)
             if closed and not self.lost:
                 closing=last_close(load_state()['journal'])
                 kept=kept_close(c,closing)
@@ -17578,7 +17796,21 @@ def lead_integrate(args) -> None:
     else:
         done = state_tool("journal", "--kind", "integration.landed", "--subject", c.delivery, "--data", json.dumps(
             {"target": target, "head": head}))
-    print("\n".join([f"recorded {args.fact} as entry {journal_id(done)} at {head[:10]}", *target_peer_lines(c)]))
+    said = [f"recorded {args.fact} as entry {journal_id(done)} at {head[:10]}"]
+    stack = c.raw.get("stackedOn") or {}
+    if args.fact in ("merged", "requested") and stack.get("branch") and stack.get("head"):
+        said.append(stacked_line(stack, f"{remote}/{target}", target))
+    print("\n".join([*said, *target_peer_lines(c)]))
+
+
+def stacked_line(stack: dict, fetched: str, target: str) -> str:
+    """Whether the fetched target holds the work of the branch a stacked delivery was cut from. It speaks of that work
+    only. A squash-merged epic never becomes an ancestor of the target, so it is never shown as held."""
+    branch, head = stack["branch"], stack["head"]
+    if is_ancestor(head, fetched):
+        return f"{target} holds the work of {branch} that this delivery is stacked on (its head {head[:12]})"
+    return (f"{target} does not hold the work of {branch} that this delivery is stacked on (its head {head[:12]}) "
+            "yet: the change request carries that work too until it lands")
 
 
 def moved_head_stands(c, doc: dict, head: str, last: dict | None) -> str:
@@ -20067,6 +20299,12 @@ def main(argv: list[str] | None = None) -> None:
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--base", help="default: the binding's base.ref")
     mode.add_argument("--integration", metavar="BRANCH", help="create or resume a named integration base for this delivery")
+    p.add_argument("--merge", metavar="REF", action="append", default=[],
+                   help="with --integration, merge this branch on the remote, or open change request's address, into "
+                   "the new base before drafting; repeatable, in order; recorded as mergedAtSetup")
+    p.add_argument("--stacked-on", metavar="BRANCH",
+                   help="with --integration, cut the new base at this branch's remote tip, another epic's unmerged "
+                   "candidate, instead of the target's; recorded as stackedOn")
     p.add_argument("--headline")
     p.add_argument("--pattern", help="a regex naming groups key and title for each story heading; default: the plan "
                    "format's `### KEY. Title` under `## Stories`")

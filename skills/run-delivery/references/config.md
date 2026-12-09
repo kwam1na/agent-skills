@@ -359,6 +359,14 @@ changes: the branch comes down by an explicit refspec into its remote-tracking r
   // base.ref or match its bases), and the record lives in the lead's checkout (laneCheckout with the delivery key)
   // under the binding's state.directory. Integration setup writes baseBranch and integrationTarget, the standing
   // branch that receives the reviewed integration at close-out.
+  // "stackedOn": optional, written only by lead-setup --integration --stacked-on BRANCH: {"branch": the other epic's
+  // candidate branch the base was cut from, "head": the commit it was cut at, its fetched remote tip}. A rerun resumes
+  // with no --stacked-on or naming this branch, and --force keeps the field. lead-integrate merged and requested say
+  // whether the fetched target holds that head yet.
+  // "mergedAtSetup": optional, written only by lead-setup --integration --merge REF: each ref merged into the new
+  // base before the draft, in order, as {"ref": the branch or change request's address as named, "head": the merged
+  // head, "commit": its merge commit, whose first parent is the previous entry's commit or the start}. A rerun with
+  // --merge resumes only with these refs in this order, and --force keeps the field.
   "plan": "docs/plans/epic-1.md",
   "laneBrief": "docs/plans/epic-1.lane-brief.md",          // written by lead-brief
   "brief": { "notes": "docs/plans/epic-1.lane-notes.md" }, // this delivery's own rules, appended to the brief

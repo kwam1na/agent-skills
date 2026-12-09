@@ -5545,9 +5545,9 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         commit(m, "The standing binding serves integration bases")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
 
-        def setup(key: str, branch: str) -> tuple[int, str]:
-            return fx.flow("lead-setup", key, "--plan", "docs/plan.md", "--integration", branch, "--pattern", PATTERN,
-                           "--no-authority", cwd=m)
+        def setup(key: str, branch: str, plan: str = "docs/plan.md", cwd: Path = m) -> tuple[int, str]:
+            return fx.flow("lead-setup", key, "--plan", plan, "--integration", branch, "--pattern", PATTERN,
+                           "--no-authority", cwd=cwd)
 
         def nothing_written(key: str, branch: str) -> None:
             self.assertFalse((m / "lanes" / key).exists())
@@ -5611,7 +5611,727 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
             self.assertIn("?? .agents/orchestration.json", out)
             nothing_written("FX-6", "integrate/six")
             commit(m, "Track the binding again")
+        # Paths git would C-quote without -z: a space, and a non-ASCII character.
+        for folder in ("docs/my plans", "docs/café"):
+            with self.subTest("an untracked lane brief beside a plan whose path git quotes", folder=folder):
+                plan = f"{folder}/p.md"
+                (m / folder).mkdir(parents=True)
+                (m / plan).write_text((m / "docs/plan.md").read_text())
+                sh("git", "add", "--", plan, cwd=m)
+                sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "Plan in a quoted folder", cwd=m)
+                brief = m / f"{folder}/p.lane-brief.md"
+                brief.write_text("mine\n")
+                code, out = setup("FX-6", "integrate/six", plan)
+                self.assertEqual(code, 2, out)
+                self.assertIn("untracked files where setup reads or writes", out)
+                self.assertIn(f"?? {folder}/p.lane-brief.md", out)
+                self.assertNotIn("left alone", out)
+                self.assertEqual(brief.read_text(), "mine\n")
+                nothing_written("FX-6", "integrate/six")
+                brief.unlink()
+        # Setup starts only from the remote target's tip: publish what the cases above committed.
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        with self.subTest("an unrelated untracked file whose path git quotes"):
+            cafe = m / "docs/café.md"
+            cafe.write_text("mine\n")
+            code, out = setup("FX-7", "integrate/seven")
+            self.assertEqual(code, 0, out)
+            self.assertIn("left alone: untracked files setup doesn't read:", out)
+            self.assertIn("\n  docs/café.md\n", out + "\n")
+            self.assertNotIn('"docs/caf', out)
+            self.assertNotIn("\\303", out)
+            self.assertEqual(cafe.read_text(), "mine\n")
+            sh("git", "worktree", "remove", "--force", m / "lanes/FX-7", cwd=m)
+            cafe.unlink()
+        with self.subTest("an untracked harness config"):
+            (m / "harness.config.ts").write_text("export default {}\n")
+            code, out = setup("FX-6", "integrate/six")
+            self.assertEqual(code, 2, out)
+            self.assertIn("?? harness.config.ts", out)
+            nothing_written("FX-6", "integrate/six")
+            (m / "harness.config.ts").unlink()
+        with self.subTest("untracked run-delivery settings"):
+            sh("git", "rm", "-q", "--cached", ".agents/run-delivery.json", cwd=m)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "Leave the settings untracked", cwd=m)
+            code, out = setup("FX-6", "integrate/six")
+            self.assertEqual(code, 2, out)
+            self.assertIn("?? .agents/run-delivery.json", out)
+            nothing_written("FX-6", "integrate/six")
+            sh("git", "add", "--", ".agents/run-delivery.json", cwd=m)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "Track the settings again", cwd=m)
+        with self.subTest("a staged rename"):
+            sh("git", "mv", "src/app.txt", "src/moved.txt", cwd=m)
+            code, out = setup("FX-6", "integrate/six")
+            self.assertEqual(code, 2, out)
+            self.assertIn("uncommitted changes", out)
+            lines = out.splitlines()
+            self.assertEqual([line for line in lines if "src/moved.txt" in line], ["R  src/moved.txt"])
+            self.assertFalse([line for line in lines if line.strip() in ("src/app.txt", "R  src/app.txt")], out)
+            self.assertNotIn("->", out)
+            nothing_written("FX-6", "integrate/six")
+            sh("git", "mv", "src/moved.txt", "src/app.txt", cwd=m)
+        with self.subTest("a staged copy"):
+            sh("git", "config", "status.renames", "copies", cwd=m)
+            (m / "src/copy.txt").write_text((m / "src/app.txt").read_text())
+            (m / "src/app.txt").write_text((m / "src/app.txt").read_text() + "more\n")
+            sh("git", "add", "src/app.txt", "src/copy.txt", cwd=m)
+            code, out = setup("FX-6", "integrate/six")
+            self.assertEqual(code, 2, out)
+            lines = out.splitlines()
+            self.assertEqual([line for line in lines if "src/copy.txt" in line], ["C  src/copy.txt"])
+            self.assertEqual([line for line in lines if "src/app.txt" in line], ["M  src/app.txt"])
+            nothing_written("FX-6", "integrate/six")
+            sh("git", "reset", "-q", "--", "src/app.txt", "src/copy.txt", cwd=m)
+            sh("git", "checkout", "-q", "--", "src/app.txt", cwd=m)
+            (m / "src/copy.txt").unlink()
+            sh("git", "config", "--unset", "status.renames", cwd=m)
+        with self.subTest("a rename only the worktree holds"):
+            sh("git", "mv", "src/app.txt", "src/moved.txt", cwd=m)
+            sh("git", "reset", "-q", "--", "src/app.txt", "src/moved.txt", cwd=m)
+            sh("git", "add", "-N", "src/moved.txt", cwd=m)
+            code, out = setup("FX-6", "integrate/six")
+            self.assertEqual(code, 2, out)
+            lines = out.splitlines()
+            self.assertEqual([line for line in lines if "src/moved.txt" in line], [" R src/moved.txt"])
+            self.assertFalse([line for line in lines if "src/app.txt" in line], out)
+            nothing_written("FX-6", "integrate/six")
+            sh("git", "reset", "-q", "--", "src/moved.txt", cwd=m)
+            (m / "src/moved.txt").rename(m / "src/app.txt")
+        # Every case put back what it changed.
+        self.assertEqual(sh("git", "status", "--porcelain", "--untracked-files=all", cwd=m).stdout, "")
         self.assertEqual(notes.read_bytes(), b"the operator's own notes\n")
+
+        # The start: setup runs from any checkout whose HEAD is the remote target's tip, and a resume asks nothing of
+        # HEAD. The remote only moves from a second clone, which the checkout under test never fetches.
+        target = "feature/FX-1"
+        # A start whose parent holds the same tree, so a case one commit behind keeps every tracked setting.
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "Start here", cwd=m)
+        sh("git", "push", "-q", "origin", target, cwd=m)
+        elsewhere = fx.tmp / "elsewhere"
+        sh("git", "clone", "-q", "--branch", target, fx.origin, elsewhere)
+        quieten(elsewhere)
+
+        def advance_remote(message: str) -> str:
+            sh("git", "pull", "-q", "--ff-only", cwd=elsewhere)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", message,
+               cwd=elsewhere)
+            sh("git", "push", "-q", "origin", target, cwd=elsewhere)
+            return sh("git", "rev-parse", "HEAD", cwd=elsewhere).stdout.strip()
+
+        def observed(cwd: Path) -> list[str]:
+            return [sh("git", "rev-parse", "HEAD", cwd=cwd).stdout,
+                    sh("git", "rev-parse", "--verify", "--quiet", f"refs/heads/{target}", cwd=cwd, check=False).stdout,
+                    sh("git", "status", "--porcelain", "--untracked-files=all", cwd=cwd).stdout,
+                    sh("git", "ls-remote", "origin", f"refs/heads/{target}", cwd=cwd).stdout]
+
+        def worktrees() -> str:
+            return sh("git", "worktree", "list", "--porcelain", cwd=m).stdout
+
+        def refused(key: str, branch: str, cwd: Path, *words: str) -> str:
+            before, listed = observed(cwd), worktrees()
+            code, out = setup(key, branch, cwd=cwd)
+            self.assertEqual(code, 2, out)
+            for word in words:
+                self.assertIn(word, out)
+            self.assertEqual(observed(cwd), before)
+            self.assertFalse((m / "lanes" / key).exists())
+            self.assertEqual(sh("git", "branch", "--list", branch, cwd=m).stdout.strip(), "")
+            self.assertEqual(worktrees(), listed)
+            return out
+
+        def drafted(key: str, branch: str, cwd: Path) -> Path:
+            before = observed(cwd)
+            code, out = setup(key, branch, cwd=cwd)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(observed(cwd), before)
+            lead = m / "lanes" / key
+            self.assertEqual(sh("git", "branch", "--show-current", cwd=lead).stdout.strip(), branch)
+            self.assertEqual(json.loads((lead / ".agents/deliveries" / f"{key}.json").read_text())["baseBranch"], branch)
+            return lead
+
+        tip = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        detached = fx.tmp / "detached"
+        sh("git", "worktree", "add", "-q", "--detach", detached, f"origin/{target}", cwd=m)
+        with self.subTest("a detached worktree at the remote tip"):
+            lead = drafted("FX-8", "integrate/eight", detached)
+            self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=lead).stdout.strip(), tip)
+            sh("git", "worktree", "remove", "--force", lead, cwd=m)
+        with self.subTest("a checkout on another branch at the remote tip"):
+            sh("git", "checkout", "-q", "-b", "elsewhere/at-tip", cwd=detached)
+            lead = drafted("FX-9", "integrate/nine", detached)
+            sh("git", "worktree", "remove", "--force", lead, cwd=m)
+            sh("git", "checkout", "-q", "--detach", cwd=detached)
+            sh("git", "branch", "-q", "-D", "elsewhere/at-tip", cwd=m)
+        with self.subTest("the standing checkout behind the remote target"):
+            sh("git", "reset", "-q", "--hard", "HEAD~1", cwd=m)
+            out = refused("FX-6", "integrate/six", m, tip, "behind")
+            self.assertIn(sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip(), out)
+            sh("git", "reset", "-q", "--hard", tip, cwd=m)
+        with self.subTest("an unpushed commit ahead of the remote target"):
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "Unpushed",
+               cwd=m)
+            refused("FX-6", "integrate/six", m, tip, "ahead")
+            sh("git", "reset", "-q", "--hard", tip, cwd=m)
+        with self.subTest("an unpushed commit on a checkout also behind"):
+            sh("git", "reset", "-q", "--hard", "HEAD~1", cwd=m)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "Unpushed",
+               cwd=m)
+            refused("FX-6", "integrate/six", m, tip, "diverged")
+            sh("git", "reset", "-q", "--hard", tip, cwd=m)
+        with self.subTest("a dirty checkout also off the tip"):
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "Unpushed",
+               cwd=m)
+            (m / "src/app.txt").write_text("changed\n")
+            out = refused("FX-6", "integrate/six", m, "uncommitted changes", "src/app.txt")
+            self.assertNotIn("ahead", out)
+            sh("git", "checkout", "-q", "--", "src/app.txt", cwd=m)
+            sh("git", "reset", "-q", "--hard", tip, cwd=m)
+        with self.subTest("the remote target advanced from another clone"):
+            moved = advance_remote("Advance the target elsewhere")
+            self.assertEqual(sh("git", "rev-parse", f"origin/{target}", cwd=m).stdout.strip(), tip)
+            out = refused("FX-6", "integrate/six", m, moved, "behind")
+            sh("git", "merge", "-q", "--ff-only", moved, cwd=m)
+            tip = moved
+        with self.subTest("the target has no branch on the remote"):
+            sh("git", "push", "-q", "origin", "--delete", target, cwd=elsewhere)
+            refused("FX-6", "integrate/six", m, f"{target} is not on the remote", "push")
+            sh("git", "push", "-q", "origin", target, cwd=elsewhere)
+        def resumed(key: str, branch: str, cwd: Path) -> str:
+            before = observed(cwd)
+            code, out = setup(key, branch, cwd=cwd)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(observed(cwd), before)
+            return out
+
+        def interrupted(key: str, branch: str, delivery_written: bool) -> tuple[Path, bytes]:
+            """A first draft stopped before its binding moved: the binding still names the target, and the delivery
+            file is written or not."""
+            lead = drafted(key, branch, m)
+            drafted_binding = (lead / ".agents/orchestration.json").read_bytes()
+            sh("git", "restore", "--", ".agents/orchestration.json", cwd=lead)
+            if not delivery_written:
+                sh("git", "clean", "-fdq", cwd=lead)
+            self.assertEqual(sh("git", "status", "--porcelain", "--untracked-files=all", cwd=lead).stdout,
+                             f"?? .agents/deliveries/{key}.json\n" if delivery_written else "")
+            return lead, drafted_binding
+
+        with self.subTest("a resume through the branch asks nothing of HEAD"):
+            lead = drafted("FX-10", "integrate/ten", m)
+            commit(lead, "FX-10: draft the delivery")
+            sh("git", "worktree", "remove", lead, cwd=m)
+            sh("git", "checkout", "-q", "--detach", "HEAD~1", cwd=detached)
+            self.assertIn("resume FX-10", resumed("FX-10", "integrate/ten", detached))
+            sh("git", "worktree", "remove", "--force", lead, cwd=m)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "Unpushed",
+               cwd=m)
+            self.assertIn("resume FX-10", resumed("FX-10", "integrate/ten", m))
+            sh("git", "worktree", "remove", "--force", lead, cwd=m)
+            sh("git", "reset", "-q", "--hard", tip, cwd=m)
+        for written in (True, False):
+            key, branch = ("FX-11", "integrate/eleven") if written else ("FX-12", "integrate/twelve")
+            with self.subTest("an interrupted first draft completes from a detached worktree", written=written):
+                lead, drafted_binding = interrupted(key, branch, written)
+                tip = advance_remote(f"Advance the target after {key}'s setup starts")
+                # The local branch named like the target no longer holds the lead checkout's HEAD.
+                sh("git", "reset", "-q", "--hard", "HEAD~1", cwd=m)
+                resumed(key, branch, detached)
+                self.assertEqual((lead / ".agents/orchestration.json").read_bytes(), drafted_binding)
+                self.assertEqual(json.loads((lead / f".agents/deliveries/{key}.json").read_text())["baseBranch"], branch)
+                sh("git", "worktree", "remove", "--force", lead, cwd=m)
+                sh("git", "fetch", "-q", "origin", cwd=m)
+                sh("git", "reset", "-q", "--hard", f"origin/{target}", cwd=m)
+        with self.subTest("an interrupted first draft off the remote target's history is refused"):
+            lead, _ = interrupted("FX-13", "integrate/thirteen", True)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "Off history",
+               cwd=lead)
+            standing = (lead / ".agents/orchestration.json").read_bytes()
+            before = observed(detached)
+            code, out = setup("FX-13", "integrate/thirteen", cwd=detached)
+            self.assertEqual(code, 2, out)
+            self.assertIn("does not hold the integration setup", out)
+            self.assertEqual((lead / ".agents/orchestration.json").read_bytes(), standing)
+            self.assertEqual(observed(detached), before)
+            sh("git", "reset", "-q", "--hard", "HEAD~1", cwd=lead)
+            sh("git", "push", "-q", "origin", "--delete", target, cwd=elsewhere)
+            before = observed(detached)
+            code, out = setup("FX-13", "integrate/thirteen", cwd=detached)
+            self.assertEqual(code, 2, out)
+            self.assertIn("does not hold the integration setup", out)
+            self.assertEqual((lead / ".agents/orchestration.json").read_bytes(), standing)
+            self.assertEqual(observed(detached), before)
+            sh("git", "push", "-q", "origin", target, cwd=elsewhere)
+            sh("git", "worktree", "remove", "--force", lead, cwd=m)
+        with self.subTest("a tracked change still refuses"):
+            sh("git", "checkout", "-q", "--detach", f"origin/{target}", cwd=detached)
+            (detached / "src/app.txt").write_text("changed\n")
+            refused("FX-6", "integrate/six", detached, "uncommitted changes", "src/app.txt")
+            sh("git", "checkout", "-q", "--", "src/app.txt", cwd=detached)
+        sh("git", "worktree", "remove", "--force", detached, cwd=m)
+
+    def test_integration_setup_merges_named_work_into_the_base(self) -> None:
+        """lead-setup --integration --merge REF merges each named branch or open change request into the start, in
+        order, before anything is drafted, records each as mergedAtSetup, and resumes only with the recorded refs."""
+        fx = self.fixture()
+        m = fx.main
+        target = "feature/FX-1"
+        binding = doctor_binding()
+        binding["bases"] = ["integrate/*"]
+        del binding["state"]["trackerSnapshot"]
+        (m / ".agents/orchestration.json").write_text(json.dumps(binding, indent=2))
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        del conf["gates"]  # the binding's fallback checks are the gates
+        (m / ".agents/run-delivery.json").write_text(json.dumps(conf, indent=2))
+        (m / ".gitignore").write_text(".orchestration/\nout/\nlanes/\n")
+        commit(m, "The standing binding serves integration bases")
+        # The target's tip is an ordinary merge commit, as a default branch's often is: setup's own merges stop at it.
+        sh("git", "checkout", "-q", "-b", "side", cwd=m)
+        (m / "src/side.txt").write_text("side\n")
+        commit(m, "Side work")
+        sh("git", "checkout", "-q", target, cwd=m)
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "merge", "-q", "--no-ff", "-m", "Merge side", "side", cwd=m)
+        sh("git", "branch", "-q", "-D", "side", cwd=m)
+        sh("git", "push", "-q", "origin", target, cwd=m)
+        # The named work lives on the remote only, pushed from a second clone the setup checkout never fetches.
+        elsewhere = fx.tmp / "elsewhere"
+        sh("git", "clone", "-q", "--branch", target, fx.origin, elsewhere)
+        quieten(elsewhere)
+
+        def publish(branch: str, files: dict[str, str], start: str = target) -> str:
+            sh("git", "checkout", "-q", "-B", branch, f"origin/{start}", cwd=elsewhere)
+            for path, text in files.items():
+                (elsewhere / path).parent.mkdir(parents=True, exist_ok=True)
+                (elsewhere / path).write_text(text)
+            commit(elsewhere, f"Work on {branch}")
+            sh("git", "push", "-q", "-f", "origin", branch, cwd=elsewhere)
+            return sh("git", "rev-parse", "HEAD", cwd=elsewhere).stdout.strip()
+
+        def advance(branch: str) -> str:
+            sh("git", "fetch", "-q", "origin", cwd=elsewhere)
+            sh("git", "checkout", "-q", "-B", branch, f"origin/{branch}", cwd=elsewhere)
+            later = elsewhere / f"advanced-{branch.replace('/', '-')}.txt"
+            later.write_text((later.read_text() if later.exists() else "") + "later\n")
+            commit(elsewhere, f"Advance {branch}")
+            sh("git", "push", "-q", "origin", branch, cwd=elsewhere)
+            return sh("git", "rev-parse", "HEAD", cwd=elsewhere).stdout.strip()
+
+        def tip_of(branch: str) -> str:
+            line = sh("git", "ls-remote", "origin", f"refs/heads/{branch}", cwd=m).stdout
+            return line.split("\t")[0] if line else ""
+
+        publish("plan/only", {"docs/merged-plan.md": PLAN})
+        publish("work/more", {"src/more.txt": "more\n"})
+        publish("work/left", {"src/app.txt": "left\n"})
+        publish("work/right", {"src/app.txt": "right\n"})
+        publish("work/delivery", {".agents/deliveries/FX-24.json": "{}\n"})
+        sh("git", "branch", "local/only", cwd=m)
+        start = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        self.assertEqual(len(sh("git", "rev-list", "--parents", "-n", "1", start, cwd=m).stdout.split()), 3)
+        sh("git", "push", "-q", "origin", f"{start}:refs/heads/work/fresh", cwd=m)  # nothing on it yet
+        forge_state = Path(fx.env["FAKE_FORGE_STATE"])
+        forge_state.write_text(json.dumps({
+            "https://forge.test/pr/open": {"source": "work/more", "destination": target, "state": "open"},
+            "https://forge.test/pr/closed": {"source": "work/more", "destination": target, "state": "closed"},
+            "https://forge.test/pr/stale": {"source": "work/more", "destination": target, "state": "open", "head": start}}))
+
+        def setup(key: str, branch: str, *refs: str, plan: str = "docs/merged-plan.md", cwd: Path = m,
+                  extra: tuple = ()) -> tuple[int, str]:
+            merges = [arg for ref in refs for arg in ("--merge", ref)]
+            return fx.flow("lead-setup", key, "--plan", plan, "--integration", branch, *merges, "--pattern", PATTERN,
+                           "--no-authority", *extra, cwd=cwd)
+
+        def observed() -> list[str]:
+            return [sh("git", "rev-parse", "HEAD", cwd=m).stdout,
+                    sh("git", "rev-parse", "--verify", "--quiet", f"refs/heads/{target}", cwd=m, check=False).stdout,
+                    sh("git", "status", "--porcelain", "--untracked-files=all", cwd=m).stdout,
+                    sh("git", "ls-remote", "origin", f"refs/heads/{target}", cwd=m).stdout]
+
+        def worktrees() -> str:
+            return sh("git", "worktree", "list", "--porcelain", cwd=m).stdout
+
+        def lead_of(key: str) -> Path:
+            return m / "lanes" / key
+
+        def delivery_of(key: str) -> dict:
+            return json.loads((lead_of(key) / ".agents/deliveries" / f"{key}.json").read_text())
+
+        def refused(key: str, branch: str, *refs: str, words: tuple = (), plan: str = "docs/merged-plan.md",
+                    extra: tuple = ()) -> str:
+            before, listed = observed(), worktrees()
+            code, out = setup(key, branch, *refs, plan=plan, extra=extra)
+            self.assertEqual(code, 2, out)
+            for word in words:
+                self.assertIn(word, out)
+            self.assertEqual(observed(), before)
+            self.assertFalse(lead_of(key).exists())
+            self.assertEqual(sh("git", "branch", "--list", branch, cwd=m).stdout.strip(), "")
+            self.assertEqual(worktrees(), listed)
+            return out
+
+        said: list[str] = []
+
+        def drafted(key: str, branch: str, *refs: str, plan: str = "docs/merged-plan.md", extra: tuple = ()) -> dict:
+            before = observed()
+            code, out = setup(key, branch, *refs, plan=plan, extra=extra)
+            self.assertEqual(code, 0, out)
+            said.append(out)
+            self.assertEqual(observed(), before)
+            self.assertEqual(sh("git", "branch", "--show-current", cwd=lead_of(key)).stdout.strip(), branch)
+            return delivery_of(key)
+
+        def resumed(key: str, branch: str, *refs: str, cwd: Path = m, extra: tuple = ()) -> str:
+            before, kept = observed(), (lead_of(key) / ".agents/deliveries" / f"{key}.json").read_bytes()
+            code, out = setup(key, branch, *refs, cwd=cwd, extra=extra)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(observed(), before)
+            self.assertEqual((lead_of(key) / ".agents/deliveries" / f"{key}.json").read_bytes(), kept)
+            return out
+
+        def refused_rerun(key: str, branch: str, *refs: str, words: tuple = (), cwd: Path = m, extra: tuple = ()) -> str:
+            path = lead_of(key) / ".agents/deliveries" / f"{key}.json"
+            before, kept = observed(), path.read_bytes() if path.exists() else None
+            lead_head = sh("git", "rev-parse", "HEAD", cwd=lead_of(key)).stdout
+            code, out = setup(key, branch, *refs, cwd=cwd, extra=extra)
+            self.assertEqual(code, 2, out)
+            for word in words:
+                self.assertIn(word, out)
+            self.assertEqual(observed(), before)
+            self.assertEqual(path.read_bytes() if path.exists() else None, kept)
+            self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=lead_of(key)).stdout, lead_head)
+            return out
+
+        def parents(commit: str) -> list[str]:
+            return sh("git", "rev-list", "--parents", "-n", "1", commit, cwd=m).stdout.split()[1:]
+
+        def agrees_with_git(key: str, refs: list[str], tips: list[str], cut_at: str | None = None) -> None:
+            merged = delivery_of(key)["mergedAtSetup"]
+            self.assertEqual([entry["ref"] for entry in merged], refs)
+            previous = cut_at or start
+            for entry, tip in zip(merged, tips):
+                self.assertEqual(set(entry), {"ref", "head", "commit"})
+                self.assertEqual(parents(entry["commit"]), [previous, entry["head"]])
+                self.assertEqual(entry["head"], tip)
+                previous = entry["commit"]
+            self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=lead_of(key)).stdout.strip(), previous)
+
+        def interrupt(key: str, delivery_written: bool) -> bytes:
+            """Stop a completed first draft back to where an interruption leaves it: the binding still names the
+            target, and the delivery file written or not."""
+            lead = lead_of(key)
+            drafted_binding = (lead / ".agents/orchestration.json").read_bytes()
+            sh("git", "restore", "--", ".agents/orchestration.json", cwd=lead)
+            if not delivery_written:
+                sh("git", "clean", "-fdq", cwd=lead)
+            return drafted_binding
+
+        def done(key: str) -> None:
+            sh("git", "worktree", "remove", "--force", lead_of(key), cwd=m)
+
+        with self.subTest("the plan only on a merged branch"):
+            d = drafted("FX-20", "integrate/twenty", "plan/only")
+            self.assertEqual((lead_of("FX-20") / "docs/merged-plan.md").read_text(), PLAN)
+            self.assertFalse((m / "docs/merged-plan.md").exists())
+            self.assertEqual(sh("git", "ls-remote", "origin", f"refs/heads/{target}", cwd=m).stdout.split()[0], start)
+            agrees_with_git("FX-20", ["plan/only"], [tip_of("plan/only")])
+            done("FX-20")
+        with self.subTest("the plan branch and one more, merged in order"):
+            drafted("FX-21", "integrate/twenty-one", "plan/only", "work/more")
+            self.assertEqual((lead_of("FX-21") / "src/more.txt").read_text(), "more\n")
+            agrees_with_git("FX-21", ["plan/only", "work/more"], [tip_of("plan/only"), tip_of("work/more")])
+        with self.subTest("a merged branch that advanced on the remote"):
+            moved = advance("work/more")
+            drafted("FX-22", "integrate/twenty-two", "work/more", plan="docs/plan.md")
+            self.assertEqual(parents(delivery_of("FX-22")["mergedAtSetup"][0]["commit"])[1], moved)
+            agrees_with_git("FX-22", ["work/more"], [moved])
+            done("FX-22")
+        with self.subTest("a conflicting branch"):
+            refused("FX-23", "integrate/twenty-three", "work/left", "work/right",
+                    words=("work/right", "conflict", "src/app.txt"), plan="docs/plan.md")
+        with self.subTest("a branch with nothing on the start"):
+            refused("FX-23", "integrate/twenty-three", "work/fresh", words=("work/fresh", "nothing to merge"),
+                    plan="docs/plan.md")
+        with self.subTest("a change request whose head is not its branch's tip"):
+            refused("FX-23", "integrate/twenty-three", "https://forge.test/pr/stale",
+                    words=("https://forge.test/pr/stale", "is not"), plan="docs/plan.md")
+        with self.subTest("a branch that is only local"):
+            refused("FX-23", "integrate/twenty-three", "local/only", words=("local/only", "not on the remote"),
+                    plan="docs/plan.md")
+        with self.subTest("a change request that is not open"):
+            refused("FX-23", "integrate/twenty-three", "https://forge.test/pr/closed",
+                    words=("https://forge.test/pr/closed", "closed"), plan="docs/plan.md")
+        with self.subTest("a merged branch holding the key's delivery file"):
+            refused("FX-24", "integrate/twenty-four", "work/delivery", words=("FX-24 already has a delivery file",),
+                    plan="docs/plan.md")
+        with self.subTest("a plan on neither the start nor any merged ref"):
+            refused("FX-23", "integrate/twenty-three", "work/more", words=("name a committed repository-relative plan",),
+                    plan="docs/nowhere.md")
+        with self.subTest("a change request's address, merged at its head"):
+            drafted("FX-25", "integrate/twenty-five", "https://forge.test/pr/open", plan="docs/plan.md")
+            agrees_with_git("FX-25", ["https://forge.test/pr/open"], [tip_of("work/more")])
+            done("FX-25")
+        with self.subTest("no --merge writes today's delivery file and binding"):
+            plain = drafted("FX-26", "integrate/twenty-six", plan="docs/plan.md")
+            self.assertNotIn("mergedAtSetup", plain)
+            merged = delivery_of("FX-21")
+            self.assertEqual(list(merged), [*list(plain)[:list(plain).index("integrationTarget") + 1], "mergedAtSetup",
+                                            *list(plain)[list(plain).index("integrationTarget") + 1:]])
+            # Both plans hold the same text: only the fields naming the key, the base and the plan differ.
+            same = lambda d: {k: v for k, v in d.items()
+                              if k not in ("delivery", "headline", "baseBranch", "plan", "laneBrief", "mergedAtSetup")}
+            self.assertEqual(same(plain), same(merged))
+            plain_binding = json.loads((lead_of("FX-26") / ".agents/orchestration.json").read_text())
+            merged_binding = json.loads((lead_of("FX-21") / ".agents/orchestration.json").read_text())
+            self.assertEqual(plain_binding["base"]["ref"], "integrate/twenty-six")
+            self.assertEqual({**plain_binding, "base": merged_binding["base"]}, merged_binding)
+        with self.subTest("--merge without --integration"):
+            code, out = fx.flow("lead-setup", "FX-27", "--plan", "docs/plan.md", "--merge", "work/more",
+                                "--pattern", PATTERN, "--no-authority", cwd=m)
+            self.assertEqual(code, 2, out)
+            self.assertIn("--merge", out)
+            self.assertFalse((m / ".agents/deliveries/FX-27.json").exists())
+        with self.subTest("a completed setup resumes only with its recorded refs"):
+            self.assertIn("resume FX-21", resumed("FX-21", "integrate/twenty-one", "plan/only", "work/more"))
+            self.assertIn("resume FX-21", resumed("FX-21", "integrate/twenty-one"))
+            for refs in (["plan/only", "work/left"], ["plan/only"], ["work/more", "plan/only"],
+                         ["plan/only", "work/more", "work/left"]):
+                out = refused_rerun("FX-21", "integrate/twenty-one", *refs, words=("plan/only, work/more",))
+            self.assertIn("resume FX-26", resumed("FX-26", "integrate/twenty-six"))
+            refused_rerun("FX-26", "integrate/twenty-six", "work/more", words=("none",))
+        with self.subTest("--force on the lead checkout keeps mergedAtSetup"):
+            kept = delivery_of("FX-21")["mergedAtSetup"]
+            commit(lead_of("FX-21"), "FX-21: draft the delivery")
+            refused_rerun("FX-21", "integrate/twenty-one", "work/more", "plan/only", words=("plan/only, work/more",),
+                          cwd=lead_of("FX-21"))
+            code, out = setup("FX-21", "integrate/twenty-one", cwd=lead_of("FX-21"), extra=("--force",))
+            self.assertEqual(code, 0, out)
+            self.assertEqual(delivery_of("FX-21")["mergedAtSetup"], kept)
+            done("FX-21")
+            done("FX-26")
+        with self.subTest("a completed setup's branch, with no lead checkout, resumes only with its recorded refs"):
+            before, listed = observed(), worktrees()
+            code, out = setup("FX-21", "integrate/twenty-one", "plan/only", "work/left")
+            self.assertEqual(code, 2, out)
+            self.assertIn("plan/only, work/more", out)
+            self.assertEqual((observed(), worktrees()), (before, listed))
+            self.assertFalse(lead_of("FX-21").exists())
+        with self.subTest("an interruption before the delivery file"):
+            drafted("FX-28", "integrate/twenty-eight", "plan/only", "work/more")
+            drafted_binding = interrupt("FX-28", delivery_written=False)
+            for refs in (["plan/only", "work/left"], ["plan/only"], [], ["plan/only", "work/more", "work/left"],
+                         ["work/more", "plan/only"]):
+                refused_rerun("FX-28", "integrate/twenty-eight", *refs, words=("plan/only, work/more",))
+            resumed_out = setup("FX-28", "integrate/twenty-eight", "plan/only", "work/more")
+            self.assertEqual(resumed_out[0], 0, resumed_out[1])
+            self.assertEqual((lead_of("FX-28") / ".agents/orchestration.json").read_bytes(), drafted_binding)
+            agrees_with_git("FX-28", ["plan/only", "work/more"], [tip_of("plan/only"), tip_of("work/more")])
+            done("FX-28")
+        with self.subTest("an interruption before the delivery file, with a commit on top"):
+            drafted("FX-29", "integrate/twenty-nine", "work/more", plan="docs/plan.md")
+            interrupt("FX-29", delivery_written=False)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "On top",
+               cwd=lead_of("FX-29"))
+            refused_rerun("FX-29", "integrate/twenty-nine", "work/more", words=("does not hold the integration setup",))
+            done("FX-29")
+        with self.subTest("an interruption before the delivery file, with no merges"):
+            drafted("FX-30", "integrate/thirty", plan="docs/plan.md")
+            drafted_binding = interrupt("FX-30", delivery_written=False)
+            refused_rerun("FX-30", "integrate/thirty", "work/more", words=("none",))
+            code, out = setup("FX-30", "integrate/thirty", plan="docs/plan.md")
+            self.assertEqual(code, 0, out)
+            self.assertEqual((lead_of("FX-30") / ".agents/orchestration.json").read_bytes(), drafted_binding)
+            self.assertNotIn("mergedAtSetup", delivery_of("FX-30"))
+            done("FX-30")
+        with self.subTest("an interruption after the delivery file"):
+            drafted("FX-31", "integrate/thirty-one", "work/more", plan="docs/plan.md")
+            kept = delivery_of("FX-31")
+            drafted_binding = interrupt("FX-31", delivery_written=True)
+            refused_rerun("FX-31", "integrate/thirty-one", "plan/only", words=("work/more",))
+            stray = lead_of("FX-31") / "stray.txt"
+            stray.write_text("not setup's\n")
+            refused_rerun("FX-31", "integrate/thirty-one", "work/more", words=("does not hold the integration setup",))
+            stray.unlink()
+            written = lead_of("FX-31") / ".agents/deliveries/FX-31.json"
+            honest = written.read_bytes()
+            written.write_text(json.dumps({**kept, "mergedAtSetup": [{**kept["mergedAtSetup"][0], "head": start}]},
+                                          indent=2) + "\n")
+            refused_rerun("FX-31", "integrate/thirty-one", "work/more", words=("does not hold the integration setup",))
+            written.write_bytes(honest)
+            code, out = setup("FX-31", "integrate/thirty-one", "work/more", plan="docs/plan.md")
+            self.assertEqual(code, 0, out)
+            self.assertEqual((lead_of("FX-31") / ".agents/orchestration.json").read_bytes(), drafted_binding)
+            self.assertEqual(delivery_of("FX-31"), kept)
+            done("FX-31")
+        with self.subTest("an interruption after the delivery file, with a commit on top"):
+            drafted("FX-32", "integrate/thirty-two", "work/more", plan="docs/plan.md")
+            interrupt("FX-32", delivery_written=True)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "On top",
+               cwd=lead_of("FX-32"))
+            refused_rerun("FX-32", "integrate/thirty-two", "work/more", words=("does not hold the integration setup",))
+            done("FX-32")
+        with self.subTest("an interruption, then the merged branch advanced"):
+            drafted("FX-33", "integrate/thirty-three", "work/more", plan="docs/plan.md")
+            lead_head = sh("git", "rev-parse", "HEAD", cwd=lead_of("FX-33")).stdout.strip()
+            merged_head = tip_of("work/more")
+            interrupt("FX-33", delivery_written=False)
+            moved = advance("work/more")
+            code, out = setup("FX-33", "integrate/thirty-three", "work/more", plan="docs/plan.md")
+            self.assertEqual(code, 0, out)
+            self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=lead_of("FX-33")).stdout.strip(), lead_head)
+            entry = delivery_of("FX-33")["mergedAtSetup"][0]
+            self.assertEqual(entry["head"], parents(entry["commit"])[1])
+            self.assertEqual(entry["head"], merged_head)
+            self.assertNotEqual(entry["head"], moved)
+            done("FX-33")
+
+        # Stacked on another epic's unmerged candidate: the base is cut at that branch's remote tip. Every candidate is
+        # pushed from the second clone, and the setup checkout still stands at the target's tip.
+        def candidate(branch: str, files: dict[str, str], binding_change: dict | None = None) -> str:
+            sh("git", "fetch", "-q", "origin", cwd=elsewhere)
+            sh("git", "checkout", "-q", "-B", branch, f"origin/{target}", cwd=elsewhere)
+            for path, text in files.items():
+                (elsewhere / path).parent.mkdir(parents=True, exist_ok=True)
+                (elsewhere / path).write_text(text)
+            if binding_change is not None:
+                bound = json.loads((elsewhere / ".agents/orchestration.json").read_text())
+                (elsewhere / ".agents/orchestration.json").write_text(json.dumps({**bound, **binding_change}, indent=2))
+            commit(elsewhere, f"The other epic's work on {branch}")
+            sh("git", "push", "-q", "-f", "origin", branch, cwd=elsewhere)
+            return sh("git", "rev-parse", "HEAD", cwd=elsewhere).stdout.strip()
+
+        under_binding = {"base": {"remote": "origin", "ref": "integrate/under"}}
+        candidate("epic/under", {"src/under.txt": "under\n"}, under_binding)
+        candidate("epic/unserved", {"src/unserved.txt": "unserved\n"}, {**under_binding, "bases": []})
+        candidate("epic/delivery", {".agents/deliveries/FX-48.json": "{}\n"}, under_binding)
+        sh("git", "checkout", "-q", "--orphan", "epic/orphan", cwd=elsewhere)
+        sh("git", "rm", "-rqf", ".", cwd=elsewhere)
+        (elsewhere / "orphan.txt").write_text("no shared history\n")
+        commit(elsewhere, "An orphan")
+        sh("git", "push", "-q", "origin", "epic/orphan", cwd=elsewhere)
+        stacked = lambda branch: ("--stacked-on", branch)
+
+        with self.subTest("stacked on a candidate ahead of the target"):
+            tip = tip_of("epic/under")
+            d = drafted("FX-40", "integrate/forty", plan="docs/plan.md", extra=stacked("epic/under"))
+            self.assertEqual(d["integrationTarget"], target)
+            self.assertEqual(d["stackedOn"], {"branch": "epic/under", "head": tip})
+            self.assertEqual(list(d)[list(d).index("integrationTarget") + 1], "stackedOn")
+            self.assertIn(f"stacked on epic/under at {tip[:12]}: write epic/under in this delivery's row", said[-1])
+            self.assertIn("`Cut from` column", said[-1])
+            lead_head = sh("git", "rev-parse", "HEAD", cwd=lead_of("FX-40")).stdout.strip()
+            self.assertEqual(lead_head, tip)
+            self.assertNotEqual(lead_head, start)
+            self.assertEqual((lead_of("FX-40") / "src/under.txt").read_text(), "under\n")
+            # The candidate's binding named the other epic's base; the lead checkout's names the new one.
+            self.assertEqual(json.loads((lead_of("FX-40") / ".agents/orchestration.json").read_text())["base"]["ref"],
+                             "integrate/forty")
+        with self.subTest("a stacked setup resumes only from its recorded branch"):
+            self.assertIn("resume FX-40", resumed("FX-40", "integrate/forty"))
+            self.assertIn("resume FX-40", resumed("FX-40", "integrate/forty", extra=stacked("epic/under")))
+            refused_rerun("FX-40", "integrate/forty", extra=stacked("epic/unserved"), words=("epic/under",))
+        with self.subTest("--force on a stacked lead checkout keeps stackedOn byte for byte"):
+            path = lead_of("FX-40") / ".agents/deliveries/FX-40.json"
+            field = lambda: re.search(r'"stackedOn": \{[^}]*\}', path.read_text()).group(0)
+            kept = field()
+            commit(lead_of("FX-40"), "FX-40: draft the delivery")
+            code, out = setup("FX-40", "integrate/forty", plan="docs/plan.md", cwd=lead_of("FX-40"), extra=("--force",))
+            self.assertEqual(code, 0, out)
+            self.assertEqual(field(), kept)
+            done("FX-40")
+        with self.subTest("a hand-cut integration branch with no setup"):
+            sh("git", "branch", "integrate/hand", start, cwd=m)
+            before = observed()
+            code, out = setup("FX-41", "integrate/hand", plan="docs/plan.md")
+            self.assertEqual(code, 2, out)
+            self.assertIn("--stacked-on", out)
+            self.assertFalse(lead_of("FX-41").exists())
+            self.assertEqual(observed(), before)
+            sh("git", "branch", "-q", "-D", "integrate/hand", cwd=m)
+        with self.subTest("a candidate that advanced on the remote"):
+            moved = advance("epic/under")
+            d = drafted("FX-42", "integrate/forty-two", plan="docs/plan.md", extra=stacked("epic/under"))
+            self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=lead_of("FX-42")).stdout.strip(), moved)
+            self.assertEqual(d["stackedOn"]["head"], moved)
+            done("FX-42")
+        with self.subTest("stacked, with --merge on top of the candidate's tip"):
+            tip = tip_of("epic/under")
+            d = drafted("FX-43", "integrate/forty-three", "work/more", plan="docs/plan.md", extra=stacked("epic/under"))
+            self.assertEqual(d["stackedOn"], {"branch": "epic/under", "head": tip})
+            agrees_with_git("FX-43", ["work/more"], [tip_of("work/more")], cut_at=tip)
+            done("FX-43")
+        for branch, words in (("epic/unserved", ("epic/unserved", "does not serve", "integrate/forty-four")),
+                              ("epic/orphan", ("epic/orphan", "no history")),
+                              (target, (target, "the target")),
+                              ("local/only", ("local/only", "not on the remote")),
+                              ("integrate/forty-four", ("integrate/forty-four", "the new base"))):
+            with self.subTest("a candidate refused", branch=branch):
+                refused("FX-44", "integrate/forty-four", words=words, plan="docs/plan.md", extra=stacked(branch))
+        with self.subTest("a candidate carrying the key's delivery file"):
+            refused("FX-48", "integrate/forty-eight", words=("FX-48 already has a delivery file",), plan="docs/plan.md",
+                    extra=stacked("epic/delivery"))
+        with self.subTest("--stacked-on without --integration"):
+            code, out = fx.flow("lead-setup", "FX-49", "--plan", "docs/plan.md", "--stacked-on", "epic/under",
+                                "--pattern", PATTERN, "--no-authority", cwd=m)
+            self.assertEqual(code, 2, out)
+            self.assertIn("--stacked-on", out)
+            self.assertFalse((m / ".agents/deliveries/FX-49.json").exists())
+        with self.subTest("a completed setup with no stackedOn refuses a rerun naming one"):
+            drafted("FX-44", "integrate/forty-four", plan="docs/plan.md")
+            self.assertNotIn("Cut from", said[-1])
+            refused_rerun("FX-44", "integrate/forty-four", extra=stacked("epic/under"), words=("none",))
+            done("FX-44")
+        with self.subTest("an interrupted stacked draft before its delivery file"):
+            drafted("FX-45", "integrate/forty-five", plan="docs/plan.md", extra=stacked("epic/under"))
+            lead_head = sh("git", "rev-parse", "HEAD", cwd=lead_of("FX-45")).stdout.strip()
+            drafted_binding = interrupt("FX-45", delivery_written=False)
+            refused_rerun("FX-45", "integrate/forty-five")
+            # From the lead checkout its binding is the candidate's, which names integrate/under, not the target.
+            refused_rerun("FX-45", "integrate/forty-five", cwd=lead_of("FX-45"), extra=stacked("epic/under"),
+                          words=("no delivery file", "the target's tip"))
+            # A binding edited by hand, though it still names the candidate's base, is not an interrupted draft's.
+            binding_path = lead_of("FX-45") / ".agents/orchestration.json"
+            standing = binding_path.read_bytes()
+            edited = json.loads(standing)
+            edited["edited"] = "by hand"
+            binding_path.write_text(json.dumps(edited, indent=2) + "\n")
+            refused_rerun("FX-45", "integrate/forty-five", extra=stacked("epic/under"),
+                          words=("does not hold the integration setup",))
+            binding_path.write_bytes(standing)
+            code, out = setup("FX-45", "integrate/forty-five", plan="docs/plan.md", extra=stacked("epic/under"))
+            self.assertEqual(code, 0, out)
+            self.assertEqual((lead_of("FX-45") / ".agents/orchestration.json").read_bytes(), drafted_binding)
+            self.assertEqual(delivery_of("FX-45")["stackedOn"], {"branch": "epic/under", "head": lead_head})
+            done("FX-45")
+        with self.subTest("an interrupted stacked draft, then the candidate advanced"):
+            drafted("FX-46", "integrate/forty-six", plan="docs/plan.md", extra=stacked("epic/under"))
+            lead_head = sh("git", "rev-parse", "HEAD", cwd=lead_of("FX-46")).stdout.strip()
+            interrupt("FX-46", delivery_written=False)
+            moved = advance("epic/under")
+            code, out = setup("FX-46", "integrate/forty-six", plan="docs/plan.md", extra=stacked("epic/under"))
+            self.assertEqual(code, 0, out)
+            self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=lead_of("FX-46")).stdout.strip(), lead_head)
+            self.assertEqual(delivery_of("FX-46")["stackedOn"]["head"], lead_head)
+            self.assertNotEqual(lead_head, moved)
+            older = lead_head
+            done("FX-46")
+        with self.subTest("an interrupted stacked draft after its delivery file completes from its record"):
+            drafted("FX-47", "integrate/forty-seven", plan="docs/plan.md", extra=stacked("epic/under"))
+            kept = delivery_of("FX-47")
+            drafted_binding = interrupt("FX-47", delivery_written=True)
+            # A delivery file recording a head other than the commit the checkout was cut at is not this setup's.
+            path = lead_of("FX-47") / ".agents/deliveries/FX-47.json"
+            written = path.read_bytes()
+            other = older
+            self.assertNotEqual(other, kept["stackedOn"]["head"])
+            path.write_text(written.decode().replace(kept["stackedOn"]["head"], other))
+            refused_rerun("FX-47", "integrate/forty-seven", words=("does not hold the integration setup",))
+            path.write_bytes(written)
+            # From the lead checkout, only the written delivery file names the target.
+            code, out = setup("FX-47", "integrate/forty-seven", plan="docs/plan.md", cwd=lead_of("FX-47"))
+            self.assertIn(f"integration target {target}", out)
+            self.assertEqual(code, 0, out)
+            self.assertEqual((lead_of("FX-47") / ".agents/orchestration.json").read_bytes(), drafted_binding)
+            self.assertEqual(delivery_of("FX-47"), kept)
+            done("FX-47")
+        self.assertEqual(observed()[0].strip(), start)
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class RunDeliveryPlanTests(unittest.TestCase):
@@ -10933,6 +11653,31 @@ class RunDeliveryAdoptionGuideTests(unittest.TestCase):
                 usage = sh(sys.executable, "-B", self.generation / "skills/orchestrate-work/scripts" / script, "--help").stdout
                 self.assertIn(command, usage)
 
+    def test_the_setup_merge_option_and_its_field_are_documented(self) -> None:
+        skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        row = next(line for line in skill.splitlines() if line.startswith("| Lead | `lead-setup "))
+        self.assertIn("[--merge REF]...", row)
+        self.assertIn("`mergedAtSetup`", row)
+        config = (ROOT / "skills/run-delivery/references/config.md").read_text(encoding="utf-8")
+        reference = config[config.index("## `.agents/deliveries/<key>.json`"):]
+        self.assertIn('"mergedAtSetup"', reference[:reference.index("\n## ", 1)])
+
+    def test_the_guide_says_what_a_stacked_delivery_s_change_request_carries(self) -> None:
+        guide = (ROOT / "skills/orchestrate-work/references/orchestration-guide.md").read_text(encoding="utf-8")
+        section = guide[guide.index("### Reviewing an integration base for the default branch"):]
+        section = " ".join(section[:section.index("\n#", 1)].split())
+        self.assertIn("A stacked delivery's change request into the target carries the stacked-on epic's work too, "
+                      "until that epic lands", section)
+
+    def test_the_setup_stack_option_and_its_field_are_documented(self) -> None:
+        skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        row = next(line for line in skill.splitlines() if line.startswith("| Lead | `lead-setup "))
+        self.assertIn("[--stacked-on BRANCH]", row)
+        self.assertIn("`stackedOn`", row)
+        config = (ROOT / "skills/run-delivery/references/config.md").read_text(encoding="utf-8")
+        reference = config[config.index("## `.agents/deliveries/<key>.json`"):]
+        self.assertIn('"stackedOn"', reference[:reference.index("\n## ", 1)])
+
     def test_plan_work_hands_over_the_plans_preview_unasked(self) -> None:
         # The default posture: a plan is previewed from its first commit, and its links reach the operator unasked.
         text = " ".join((ROOT / "skills/plan-work/SKILL.md").read_text(encoding="utf-8").split())
@@ -14032,8 +14777,12 @@ class IntegrationStepTests(unittest.TestCase):
         fx = self.fixture()
         m = fx.main
         merge, target = self.merge_of_target(fx)
+        holds, lacks = "holds the work of epic/under", "does not hold the work of epic/under"
         code, out = fx.flow("lead-integrate", "merged", "--head", merge, "--conflict", "a.py", "--conflict", "b.py", cwd=m)
         self.assertEqual(code, 0, out)
+        # A delivery with no stackedOn says nothing of a stack.
+        self.assertNotIn("epic/under", out)
+        self.assertNotIn("stacked", out)
         code, out = fx.flow("lead-integrate", "round", "--round", "1", "--head", merge[:10], "--verdict", "lens.a=approve",
                             "--verdict", "lens.b=changes", "--findings", "0,1,2,3", "--started", "2026-11-18T10:00:00Z",
                             "--finished", "2026-11-18T10:20:00Z", cwd=m)
@@ -14044,6 +14793,7 @@ class IntegrationStepTests(unittest.TestCase):
         code, out = fx.flow("lead-integrate", "requested", "--change-request", "https://forge.test/pull/7", "--head", merge,
                             cwd=m)
         self.assertEqual(code, 0, out)
+        self.assertNotIn("stacked", out)
         # Round trip: the record these commands wrote, read through line_map_data into the page, draws the stops the
         # page's own rows expect: the target in, no suite yet so it is next, round 2's approval and the request at M.
         self.assertEqual(self.stops(self.record(fx)), [["merged", "filled"], ["suite", "next"], ["round", "filled"],
@@ -14086,6 +14836,45 @@ class IntegrationStepTests(unittest.TestCase):
         code, out = fx.flow("lead-integrate", "merged", "--head", merge, cwd=m)
         self.assertEqual(code, 0, out)
         self.assertEqual(self.journal(fx, "integration.merged")[-1]["data"]["conflicts"], [])
+        # Stacked on another epic's candidate: each fact says whether the fetched target holds the stacked-on head,
+        # in the {branch, head} shape setup writes, and journals as before.
+        sh("git", "fetch", "-q", "origin", cwd=elsewhere)
+        sh("git", "checkout", "-q", "-B", "epic/under", "origin/main", cwd=elsewhere)
+        (elsewhere / "src/under.txt").write_text("the epic under this one\n")
+        commit(elsewhere, "The epic under this one")
+        sh("git", "push", "-q", "origin", "epic/under", cwd=elsewhere)
+        under = sh("git", "rev-parse", "HEAD", cwd=elsewhere).stdout.strip()
+        path = m / ".agents/deliveries/FX-1.json"
+        delivery = json.loads(path.read_text())
+        path.write_text(json.dumps({**delivery, "stackedOn": {"branch": "epic/under", "head": under}}, indent=2))
+        commit(m, "FX-1: stacked on epic/under")
+        sh("git", "push", "-q", "origin", "HEAD:feature/FX-1", cwd=m)
+
+        def said(fact: str, *argv: str) -> str:
+            before = len(self.journal(fx, f"integration.{fact}"))
+            code, out = fx.flow("lead-integrate", fact, *argv, "--head", merge, cwd=m)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(len(self.journal(fx, f"integration.{fact}")), before + 1)
+            return out
+
+        for fact, argv in (("requested", ("--change-request", "https://forge.test/pull/8")), ("merged", ())):
+            with self.subTest("the target lacks the stacked-on work", fact=fact):
+                out = said(fact, *argv)
+                self.assertIn(lacks, out)
+                self.assertIn("carries", out)
+                self.assertNotIn(holds, out)
+        # The stacked-on epic lands on the target, on the remote only: lead-integrate's own fetch sees it.
+        sh("git", "checkout", "-q", "-B", "main", "origin/main", cwd=elsewhere)
+        sh("git", "pull", "-q", "--ff-only", "origin", "main", cwd=elsewhere)
+        sh("git", "merge", "-q", "--no-ff", "-m", "Land epic/under", "epic/under", cwd=elsewhere)
+        sh("git", "push", "-q", "origin", "HEAD:main", cwd=elsewhere)
+        for fact, argv in (("requested", ("--change-request", "https://forge.test/pull/9")), ("merged", ())):
+            with self.subTest("the target holds the stacked-on work", fact=fact):
+                out = said(fact, *argv)
+                self.assertIn(holds, out)
+                self.assertNotIn(lacks, out)
+        self.assertEqual(self.journal(fx, "integration.requested")[-1]["data"],
+                         {"changeRequest": "https://forge.test/pull/9", "head": merge})
 
     def test_lead_integrate_refuses_what_it_cannot_record_and_journals_nothing(self) -> None:
         fx = self.fixture()
