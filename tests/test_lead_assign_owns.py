@@ -37,14 +37,18 @@ class AssignAcceptOwnsTests(CommandCase, unittest.TestCase):
         for k in range(4):
             self.push_base({named: [f"{k}\n"], **{path: [f"{path} {k}\n"] for path in partners}}, f"FX-1: change {k}")
 
-    def share(self, path: str) -> None:
-        """``path`` becomes a declared shared output of the binding, on the base."""
+    def share(self, path: str, pattern: str | None = None) -> None:
+        """``path`` becomes a declared shared output of the binding, on the base, and with ``pattern`` every path that
+        pattern matches, on the base or not."""
         from tests.test_run_delivery import commit
         binding_path = self.fx.main / ".agents/orchestration.json"
         binding = json.loads(binding_path.read_text())
         regenerable = binding.get("regenerable") or {}
-        binding["regenerable"] = {"paths": [*regenerable.get("paths", []), path], "regenerators": [["true"]],
-                                  "listings": [*regenerable.get("listings", []), {"path": path, "argv": ["true"]}]}
+        binding["regenerable"] = {"paths": [*regenerable.get("paths", []), path, *([pattern] if pattern else [])],
+                                  "regenerators": [["true"]],
+                                  "listings": [*regenerable.get("listings", []), {"path": path, "argv": ["true"]}],
+                                  **({"shared": [*regenerable.get("shared", []), pattern]} if pattern
+                                     else {"shared": regenerable["shared"]} if "shared" in regenerable else {})}
         binding_path.write_text(json.dumps(binding, indent=2))
         commit(self.fx.main, f"FX-1: {path} is a shared output")
         self.git("push", "-q", "origin", "HEAD:feature/FX-1")
@@ -308,13 +312,15 @@ class AssignAcceptOwnsTests(CommandCase, unittest.TestCase):
         base = self.push_base({"lib/held16.txt": ["held\n"], "lib/span16.txt": numbered(6, "s")})
         self.flow("lead-own", "--grant", "lib/held16.txt", "--lane", "lane-1")
         self.grant("lib/span16.txt", "lane-1", base, 1, 3)
-        self.share("gen/shared16.json")
+        self.share("gen/shared16.json", "gen16/*.json")
         state, since = self.record()["state"], self.last_id()
         for path, said in (("lib/held16.txt", "lib/held16.txt is lane-1's: lead-assign granted nothing and assigned "
                                               "nothing. To take it: "),
                            ("lib/span16.txt", "whole-file claim conflicts with region claims for lib/span16.txt"),
                            ("gen/shared16.json", "gen/shared16.json is a declared shared output, which every lane may "
-                                                 "change and none owns")):
+                                                 "change and none owns"),
+                           # Declared by the binding's pattern, though the base doesn't hold it yet.
+                           ("gen16/new.json", "gen16/new.json is a declared shared output")):
             with self.subTest(path=path):
                 out = self.flow("lead-assign", "FX-16", "--lane", "lane-3", "--title", "lane-3", "--grant", path, ok=False)
                 self.assertIn(said, out)
@@ -325,8 +331,9 @@ class AssignAcceptOwnsTests(CommandCase, unittest.TestCase):
                       self.flow("lead-assign", "FX-16", "--lane", "lane-3", "--title", "lane-3", "--grant",
                                 "lib/held16.txt", ok=False))
         # The first path is granted, and journalled; the second is refused, and nothing is assigned.
-        self.flow("lead-assign", "FX-16", "--lane", "lane-3", "--title", "lane-3", "--grant", "docs/n16.md",
-                  "--grant", "lib/held16.txt", ok=False)
+        out = self.flow("lead-assign", "FX-16", "--lane", "lane-3", "--title", "lane-3", "--grant", "docs/n16.md",
+                        "--grant", "lib/held16.txt", ok=False)
+        self.assertIn("lib/held16.txt is lane-1's: lead-assign granted only docs/n16.md and assigned nothing.", out)
         granted = [(entry["lane"], entry["data"]["path"]) for entry in self.entries("ownership.granted", since)]
         self.assertEqual(granted, [("lane-3", "docs/n16.md")])
         self.assertEqual(self.entries("lane.assigned", since), [])
@@ -339,9 +346,12 @@ class AssignAcceptOwnsTests(CommandCase, unittest.TestCase):
         self.assertEqual([entry["subject"] for entry in self.entries("lane.assigned", again)], ["FX-16"])
 
     def test_an_unheld_named_file_s_warning_ends_with_the_grant_that_claims_it(self) -> None:
+        base = self.push_base({"lib/span17.txt": numbered(6, "s")})
         self.flow("lead-own", "--grant", "lib/h17.txt", "--lane", "lane-1")
+        self.grant("lib/span17.txt", "lane-1", base, 1, 3)
         self.names("FX-17", "lib/c17.txt")
         self.names("FX-17", "lib/h17.txt")
+        self.names("FX-17", "lib/span17.txt")
         since = self.last_id()
         out = self.flow("lead-assign", "FX-17", "--lane", "lane-3", "--title", "lane 3")
         warning = out[out.index("Files outside lane-3's owns"):out.index("Assignment message for")]
@@ -349,8 +359,16 @@ class AssignAcceptOwnsTests(CommandCase, unittest.TestCase):
                       "Or claim each file no lane holds with the assignment: ", warning)
         self.assertTrue(warning.rstrip().endswith("lead-assign FX-17 --lane lane-3 --title 'lane 3' --grant lib/c17.txt"),
                         warning)
-        self.assertNotIn("--grant lib/h17.txt", warning)
+        for held in ("--grant lib/h17.txt", "--grant lib/span17.txt"):  # another lane's, and one shared by lines
+            self.assertNotIn(held, warning)
         self.assertEqual(self.entries("ownership.granted", since), [])
+        # The rerun it names carries the assignment's own note, --force and earlier grants.
+        out = self.flow("lead-assign", "FX-17", "--lane", "lane-3", "--title", "lane 3", "--note", "a note", "--force",
+                        "--grant", "docs/n17.md")
+        warning = out[out.index("Files outside lane-3's owns"):out.index("Assignment message for")]
+        self.assertTrue(warning.rstrip().endswith(
+            "lead-assign FX-17 --lane lane-3 --title 'lane 3' --note 'a note' --force --grant docs/n17.md "
+            "--grant lib/c17.txt"), warning)
         out = self.flow("lead-assign", "FX-17", "--lane", "lane-3", "--title", "lane 3", "--grant", "lib/c17.txt")
         self.assertNotIn("FX-17 names lib/c17.txt", out)
         self.assertNotIn("Or claim each file", out)

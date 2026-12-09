@@ -12420,7 +12420,7 @@ def grant_named(c, lane: str, paths: list[str]) -> None:
             continue
         done = (f"lead-assign granted only {', '.join(granted)}" if granted else "lead-assign granted nothing") + \
             " and assigned nothing"
-        if any(fnmatch.fnmatchcase(output, path) for output in shared):
+        if path in shared or any(fnmatch.fnmatchcase(output, path) for output in shared):
             raise Stop(f"{path} is a declared shared output, which every lane may change and none owns: {done}. "
                        "Leave it out of --grant")
         held = [(other, pattern) for other in owners_of(ownership, path) if other != lane
