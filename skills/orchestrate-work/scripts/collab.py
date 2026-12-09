@@ -468,6 +468,13 @@ def _localized(path: str, value: object, local_ids: dict[tuple, int]) -> tuple[b
             return False, None
         value = copy.deepcopy(value)
         value["reuse"]["decision"] = found
+    if path.endswith("/stoppedRun") and isinstance(value, dict) and isinstance(value.get("started"), dict):
+        value = copy.deepcopy(value)
+        for holder in (value, *(value.get("checks") or [])):
+            found = local(holder.get("started"))
+            if found is None:
+                return False, None
+            holder["started"] = found
     return True, value
 
 

@@ -398,7 +398,7 @@ class TwoSeatTests(PlanningRecordCase):
         self.exchange(a, b)
         self.assertEqual(state_tool.holder(journal(b), "delivery"), seat_b)
         carried = generation_tools(self.generation)[1].peer_carried(b, seat_a)
-        self.assertEqual(sorted(carried), ["evidenceNotes", "friction", "hostedIdentity", "trackerThrough"])
+        self.assertEqual(sorted(carried), ["evidenceNotes", "friction", "hostedIdentity", "messaging", "trackerThrough"])
         self.assertEqual((carried["friction"], carried["evidenceNotes"]), ("# Friction\n\na's notes.\n", notes))
 
     def test_sections_rekeying_and_joint_approval_across_two_seats(self) -> None:

@@ -1429,6 +1429,13 @@ def carried_value(path: str, value: object, origins_of: dict[int, dict]) -> obje
     if isinstance(reuse, dict) and isinstance(reuse.get("decision"), int) and reuse["decision"] in origins_of:
         value = copy.deepcopy(value)
         value["reuse"]["decision"] = origins_of[reuse["decision"]]
+    if path.endswith("/stoppedRun") and isinstance(value, dict):
+        ids = [value.get("started"), *(check.get("started") for check in value.get("checks") or [] if isinstance(check, dict))]
+        if all(isinstance(entry, int) and entry in origins_of for entry in ids):
+            value = copy.deepcopy(value)
+            value["started"] = origins_of[value["started"]]
+            for check in value["checks"]:
+                check["started"] = origins_of[check["started"]]
     return value
 
 

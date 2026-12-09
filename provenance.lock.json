@@ -574,11 +574,11 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/collab.py",
-          "sha256": "9c5d32e35af4a2c1ff9a79736b2c8ef8c710fe1e90c26c44fe2592641fed26ce"
+          "sha256": "4fd7ee2d68f8dec6084ed87c7ccb3ae4ffb4922f652c8a9298cbfda86d3a1e4e"
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "561734487d6a4030c748e8dd792a81d82d064b84a0729b1b5f7565cca5a20996"
+          "sha256": "d4b6f836b8fd60df2b050f44fe182ad1ddb7d5d4e0f62e062c976a6ccc1b5045"
         },
         {
           "path": "skills/orchestrate-work/scripts/journal_words.py",
