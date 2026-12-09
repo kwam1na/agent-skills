@@ -601,6 +601,10 @@ DIVERGENCES = (
                 "`closed`, `fixed` or `withdrawn`: only that listing records a deferral as fixed, and one listed as "
                 "`deferred` or `open`, or not listed, stays deferred and is filed as a follow-up at close."
             ),
+            (
+                "A finding this lens deferred in an earlier round is never repeated under `findings`: list it in "
+                "`resolvedFindings` under its original id, or leave it out."
+            ),
             'A deferral (P2/P3 only) also carries `deferredIssue`.',
             'Every carried finding must appear; a plan review defers none.',
             (
@@ -900,6 +904,10 @@ KIND_ONLY = (
                 "`closed`, `fixed` or `withdrawn`: only that listing records a deferral as fixed, and one listed as "
                 "`deferred` or `open`, or not listed, stays deferred and is filed as a follow-up at close."
             ),
+            (
+                "A finding this lens deferred in an earlier round is never repeated under `findings`: list it in "
+                "`resolvedFindings` under its original id, or leave it out."
+            ),
             'A deferral (P2/P3 only) also carries `deferredIssue`.',
             (
                 'One entry per finding, `{"id", "state": "closed|fixed|withdrawn|deferred|open", "resolution": '
@@ -1145,6 +1153,13 @@ DEFERRAL_EXCUSES = (
 )
 
 
+# Where a carried deferral goes: review-reduce refuses one repeated under `findings`, naming this rule.
+DEFERRAL_CARRY = (
+    "A finding this lens deferred in an earlier round is never repeated under `findings`: list it in "
+    "`resolvedFindings` under its original id, or leave it out."
+)
+
+
 class DeferralRecheckTests(unittest.TestCase):
     """The verification brief asks each lens to re-check its earlier deferrals and list each it finds fixed, and no
     skill's text or rendered brief excuses a lens from listing one."""
@@ -1157,6 +1172,17 @@ class DeferralRecheckTests(unittest.TestCase):
         self.assertIn(DEFERRAL_RECHECK, verification)
         self.assertIn(DEFERRAL_RECHECK, grace)
         self.assertNotIn(DEFERRAL_RECHECK, assessment)
+
+    def test_a_story_verification_brief_says_where_a_carried_deferral_goes(self) -> None:
+        assessment, verification, grace, *plans = self.renders()
+        self.assertEqual(len(plans), 2)
+        for render in (verification, grace):
+            self.assertIn(DEFERRAL_CARRY, render)
+            self.assertIn(DEFERRAL_RECHECK, render)
+        for render in (assessment, *plans):
+            self.assertNotIn(DEFERRAL_CARRY, render)
+        for pattern in DEFERRAL_EXCUSES:
+            self.assertIsNone(pattern.search(DEFERRAL_CARRY))
 
     def test_nothing_excuses_a_lens_from_listing_a_deferral(self) -> None:
         texts = {f"rendered brief {n}": text for n, text in enumerate(self.renders())}

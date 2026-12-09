@@ -1315,6 +1315,40 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         expect(check(relisted, carried={"l-r1-1"}, n=2) == [], check(relisted, carried={"l-r1-1"}, n=2))
         expect(check(lens_result(lateFindings=["l-r1-9"])), "a lateFindings id that isn't one of the result's own was accepted")
 
+    def test_a_finding_repeated_from_an_earlier_round_is_refused_by_the_rule_it_breaks(self) -> None:
+        """A verification round's result that repeats one of the lens's earlier findings under `findings` is refused,
+        naming the id, the round that raised it and `resolvedFindings`. Any other id that fails the prefix keeps the
+        prefix message, an id another lens raised included, and what was accepted before still is."""
+        round_1 = {"round": 1, "entries": [
+            {"lens": "lens.l", "result": lens_result(outcome="changes-requested", findings=[
+                {"id": "l-r1-1", "severity": "P3", "summary": "s", "state": "deferred", "deferredIssue": "x"},
+                {"id": "l-r1-2", "severity": "P1", "summary": "s"}])},
+            {"lens": "lens.o", "result": lens_result(lensId="lens.o", findings=[
+                {"id": "o-r1-1", "severity": "P3", "summary": "s", "state": "deferred", "deferredIssue": "x"}])}]}
+        earlier = self.call("earlier_findings", [round_1], "lens.l")
+        self.assertEqual(earlier, {"l-r1-1": 1, "l-r1-2": 1})
+        resolved = [{"id": "l-r1-2", "state": "fixed", "resolution": "fixed"}]
+
+        def check(*findings, resolved=resolved):
+            return self.call("check_result", lens_result(round=2, findings=list(findings), resolvedFindings=resolved),
+                             key="K", lens="lens.l", short="l", n=2, meta=META, carried=["l-r1-2"], earlier=earlier,
+                             sets=("carried",))
+
+        deferred = {"id": "l-r1-1", "severity": "P3", "summary": "s", "state": "deferred", "deferredIssue": "x"}
+        rule = ("finding id {} was raised in round 1: list it in `resolvedFindings` under that id, with a state, not "
+                "under `findings`")
+        for name, finding, said in (
+                ("a deferred finding", deferred, rule.format("l-r1-1")),
+                ("an open finding", dict(deferred, id="l-r1-2"), rule.format("l-r1-2")),
+                ("a wrong prefix matching no earlier id", dict(deferred, id="l-r1-9"),
+                 "finding id l-r1-9 doesn't start with l-r2-"),
+                ("another lens's earlier id", dict(deferred, id="o-r1-1"), "finding id o-r1-1 doesn't start with l-r2-")):
+            with self.subTest(name):
+                self.assertEqual(check(finding), [said])
+        # The carried deferral listed where the brief says, and a new finding of this round, are accepted as before.
+        self.assertEqual(check(dict(deferred, id="l-r2-1"),
+                               resolved=[*resolved, {"id": "l-r1-1", "state": "deferred", "resolution": "still"}]), [])
+
     def test_a_story_review_defers_a_p1_only_when_it_is_late_in_a_verification_round_with_its_follow_up(self) -> None:
         """Decision 1: review-reduce accepts a deferred P1 only in round > 1, listed in lateFindings, with a non-empty
         deferredIssue. Every other deferred P1, and every deferred P0, is refused as before."""
