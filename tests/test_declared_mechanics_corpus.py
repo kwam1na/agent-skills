@@ -154,6 +154,9 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
         "`meta.planFile` names the approved plan, so a line map with no plan chapter says so",
         "`plan.json` in the state directory is the plan chapter's one input",
         "names it in `liveHome`, and the live view starts with `--binding`",
+        # Where a record-comparing fixture check is declared.
+        "A check that compares committed records with what the code writes today is declared as a reader of the paths"
+        " of the code that writes them, and where no path list bounds its writers it belongs in `alwaysRun`.",
     ),
     "skills/orchestrate-work/SKILL.md": (
         "the live view shows the built-in page and says so",
