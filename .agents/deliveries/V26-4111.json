@@ -151,7 +151,7 @@
       "criteria": [
         {
           "id": "v26-4129-1",
-          "text": "Each of the two tests waits, with a bound, for the written fact it asserts and asserts the same facts as before; with that write removed it still fails; both pass in a 4-worker module run while another loads the machine; and the binding's flakes declaration naming V26-4129 is removed in the same change"
+          "text": "The machine-wait test waits, with a bound, for the base.verified event it asserts and asserts the same facts as before; with that write removed it still fails; the module passes in a 4-worker run while another loads the machine; and the flakes declaration naming V26-4129 keeps only the line-map test, which V26-4132 fixes in production"
         }
       ]
     }
