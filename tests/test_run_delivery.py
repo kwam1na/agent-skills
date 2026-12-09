@@ -5545,9 +5545,9 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         commit(m, "The standing binding serves integration bases")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
 
-        def setup(key: str, branch: str, plan: str = "docs/plan.md") -> tuple[int, str]:
+        def setup(key: str, branch: str, plan: str = "docs/plan.md", cwd: Path = m) -> tuple[int, str]:
             return fx.flow("lead-setup", key, "--plan", plan, "--integration", branch, "--pattern", PATTERN,
-                           "--no-authority", cwd=m)
+                           "--no-authority", cwd=cwd)
 
         def nothing_written(key: str, branch: str) -> None:
             self.assertFalse((m / "lanes" / key).exists())
@@ -5629,6 +5629,8 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
                 self.assertEqual(brief.read_text(), "mine\n")
                 nothing_written("FX-6", "integrate/six")
                 brief.unlink()
+        # Setup starts only from the remote target's tip: publish what the cases above committed.
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
         with self.subTest("an unrelated untracked file whose path git quotes"):
             cafe = m / "docs/café.md"
             cafe.write_text("mine\n")
@@ -5698,6 +5700,173 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         # Every case put back what it changed.
         self.assertEqual(sh("git", "status", "--porcelain", "--untracked-files=all", cwd=m).stdout, "")
         self.assertEqual(notes.read_bytes(), b"the operator's own notes\n")
+
+        # The start: setup runs from any checkout whose HEAD is the remote target's tip, and a resume asks nothing of
+        # HEAD. The remote only moves from a second clone, which the checkout under test never fetches.
+        target = "feature/FX-1"
+        # A start whose parent holds the same tree, so a case one commit behind keeps every tracked setting.
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "Start here", cwd=m)
+        sh("git", "push", "-q", "origin", target, cwd=m)
+        elsewhere = fx.tmp / "elsewhere"
+        sh("git", "clone", "-q", "--branch", target, fx.origin, elsewhere)
+        quieten(elsewhere)
+
+        def advance_remote(message: str) -> str:
+            sh("git", "pull", "-q", "--ff-only", cwd=elsewhere)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", message,
+               cwd=elsewhere)
+            sh("git", "push", "-q", "origin", target, cwd=elsewhere)
+            return sh("git", "rev-parse", "HEAD", cwd=elsewhere).stdout.strip()
+
+        def observed(cwd: Path) -> list[str]:
+            return [sh("git", "rev-parse", "HEAD", cwd=cwd).stdout,
+                    sh("git", "rev-parse", "--verify", "--quiet", f"refs/heads/{target}", cwd=cwd, check=False).stdout,
+                    sh("git", "status", "--porcelain", "--untracked-files=all", cwd=cwd).stdout,
+                    sh("git", "ls-remote", "origin", f"refs/heads/{target}", cwd=cwd).stdout]
+
+        def worktrees() -> str:
+            return sh("git", "worktree", "list", "--porcelain", cwd=m).stdout
+
+        def refused(key: str, branch: str, cwd: Path, *words: str) -> str:
+            before, listed = observed(cwd), worktrees()
+            code, out = setup(key, branch, cwd=cwd)
+            self.assertEqual(code, 2, out)
+            for word in words:
+                self.assertIn(word, out)
+            self.assertEqual(observed(cwd), before)
+            self.assertFalse((m / "lanes" / key).exists())
+            self.assertEqual(sh("git", "branch", "--list", branch, cwd=m).stdout.strip(), "")
+            self.assertEqual(worktrees(), listed)
+            return out
+
+        def drafted(key: str, branch: str, cwd: Path) -> Path:
+            before = observed(cwd)
+            code, out = setup(key, branch, cwd=cwd)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(observed(cwd), before)
+            lead = m / "lanes" / key
+            self.assertEqual(sh("git", "branch", "--show-current", cwd=lead).stdout.strip(), branch)
+            self.assertEqual(json.loads((lead / ".agents/deliveries" / f"{key}.json").read_text())["baseBranch"], branch)
+            return lead
+
+        tip = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        detached = fx.tmp / "detached"
+        sh("git", "worktree", "add", "-q", "--detach", detached, f"origin/{target}", cwd=m)
+        with self.subTest("a detached worktree at the remote tip"):
+            lead = drafted("FX-8", "integrate/eight", detached)
+            self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=lead).stdout.strip(), tip)
+            sh("git", "worktree", "remove", "--force", lead, cwd=m)
+        with self.subTest("a checkout on another branch at the remote tip"):
+            sh("git", "checkout", "-q", "-b", "elsewhere/at-tip", cwd=detached)
+            lead = drafted("FX-9", "integrate/nine", detached)
+            sh("git", "worktree", "remove", "--force", lead, cwd=m)
+            sh("git", "checkout", "-q", "--detach", cwd=detached)
+            sh("git", "branch", "-q", "-D", "elsewhere/at-tip", cwd=m)
+        with self.subTest("the standing checkout behind the remote target"):
+            sh("git", "reset", "-q", "--hard", "HEAD~1", cwd=m)
+            out = refused("FX-6", "integrate/six", m, tip, "behind")
+            self.assertIn(sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip(), out)
+            sh("git", "reset", "-q", "--hard", tip, cwd=m)
+        with self.subTest("an unpushed commit ahead of the remote target"):
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "Unpushed",
+               cwd=m)
+            refused("FX-6", "integrate/six", m, tip, "ahead")
+            sh("git", "reset", "-q", "--hard", tip, cwd=m)
+        with self.subTest("an unpushed commit on a checkout also behind"):
+            sh("git", "reset", "-q", "--hard", "HEAD~1", cwd=m)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "Unpushed",
+               cwd=m)
+            refused("FX-6", "integrate/six", m, tip, "diverged")
+            sh("git", "reset", "-q", "--hard", tip, cwd=m)
+        with self.subTest("a dirty checkout also off the tip"):
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "Unpushed",
+               cwd=m)
+            (m / "src/app.txt").write_text("changed\n")
+            out = refused("FX-6", "integrate/six", m, "uncommitted changes", "src/app.txt")
+            self.assertNotIn("ahead", out)
+            sh("git", "checkout", "-q", "--", "src/app.txt", cwd=m)
+            sh("git", "reset", "-q", "--hard", tip, cwd=m)
+        with self.subTest("the remote target advanced from another clone"):
+            moved = advance_remote("Advance the target elsewhere")
+            self.assertEqual(sh("git", "rev-parse", f"origin/{target}", cwd=m).stdout.strip(), tip)
+            out = refused("FX-6", "integrate/six", m, moved, "behind")
+            sh("git", "merge", "-q", "--ff-only", moved, cwd=m)
+            tip = moved
+        with self.subTest("the target has no branch on the remote"):
+            sh("git", "push", "-q", "origin", "--delete", target, cwd=elsewhere)
+            refused("FX-6", "integrate/six", m, f"{target} is not on the remote", "push")
+            sh("git", "push", "-q", "origin", target, cwd=elsewhere)
+        def resumed(key: str, branch: str, cwd: Path) -> str:
+            before = observed(cwd)
+            code, out = setup(key, branch, cwd=cwd)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(observed(cwd), before)
+            return out
+
+        def interrupted(key: str, branch: str, delivery_written: bool) -> tuple[Path, bytes]:
+            """A first draft stopped before its binding moved: the binding still names the target, and the delivery
+            file is written or not."""
+            lead = drafted(key, branch, m)
+            drafted_binding = (lead / ".agents/orchestration.json").read_bytes()
+            sh("git", "restore", "--", ".agents/orchestration.json", cwd=lead)
+            if not delivery_written:
+                sh("git", "clean", "-fdq", cwd=lead)
+            self.assertEqual(sh("git", "status", "--porcelain", "--untracked-files=all", cwd=lead).stdout,
+                             f"?? .agents/deliveries/{key}.json\n" if delivery_written else "")
+            return lead, drafted_binding
+
+        with self.subTest("a resume through the branch asks nothing of HEAD"):
+            lead = drafted("FX-10", "integrate/ten", m)
+            commit(lead, "FX-10: draft the delivery")
+            sh("git", "worktree", "remove", lead, cwd=m)
+            sh("git", "checkout", "-q", "--detach", "HEAD~1", cwd=detached)
+            self.assertIn("resume FX-10", resumed("FX-10", "integrate/ten", detached))
+            sh("git", "worktree", "remove", "--force", lead, cwd=m)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "Unpushed",
+               cwd=m)
+            self.assertIn("resume FX-10", resumed("FX-10", "integrate/ten", m))
+            sh("git", "worktree", "remove", "--force", lead, cwd=m)
+            sh("git", "reset", "-q", "--hard", tip, cwd=m)
+        for written in (True, False):
+            key, branch = ("FX-11", "integrate/eleven") if written else ("FX-12", "integrate/twelve")
+            with self.subTest("an interrupted first draft completes from a detached worktree", written=written):
+                lead, drafted_binding = interrupted(key, branch, written)
+                tip = advance_remote(f"Advance the target after {key}'s setup starts")
+                # The local branch named like the target no longer holds the lead checkout's HEAD.
+                sh("git", "reset", "-q", "--hard", "HEAD~1", cwd=m)
+                resumed(key, branch, detached)
+                self.assertEqual((lead / ".agents/orchestration.json").read_bytes(), drafted_binding)
+                self.assertEqual(json.loads((lead / f".agents/deliveries/{key}.json").read_text())["baseBranch"], branch)
+                sh("git", "worktree", "remove", "--force", lead, cwd=m)
+                sh("git", "fetch", "-q", "origin", cwd=m)
+                sh("git", "reset", "-q", "--hard", f"origin/{target}", cwd=m)
+        with self.subTest("an interrupted first draft off the remote target's history is refused"):
+            lead, _ = interrupted("FX-13", "integrate/thirteen", True)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "Off history",
+               cwd=lead)
+            standing = (lead / ".agents/orchestration.json").read_bytes()
+            before = observed(detached)
+            code, out = setup("FX-13", "integrate/thirteen", cwd=detached)
+            self.assertEqual(code, 2, out)
+            self.assertIn("does not hold the integration setup", out)
+            self.assertEqual((lead / ".agents/orchestration.json").read_bytes(), standing)
+            self.assertEqual(observed(detached), before)
+            sh("git", "reset", "-q", "--hard", "HEAD~1", cwd=lead)
+            sh("git", "push", "-q", "origin", "--delete", target, cwd=elsewhere)
+            before = observed(detached)
+            code, out = setup("FX-13", "integrate/thirteen", cwd=detached)
+            self.assertEqual(code, 2, out)
+            self.assertIn("does not hold the integration setup", out)
+            self.assertEqual((lead / ".agents/orchestration.json").read_bytes(), standing)
+            self.assertEqual(observed(detached), before)
+            sh("git", "push", "-q", "origin", target, cwd=elsewhere)
+            sh("git", "worktree", "remove", "--force", lead, cwd=m)
+        with self.subTest("a tracked change still refuses"):
+            sh("git", "checkout", "-q", "--detach", f"origin/{target}", cwd=detached)
+            (detached / "src/app.txt").write_text("changed\n")
+            refused("FX-6", "integrate/six", detached, "uncommitted changes", "src/app.txt")
+            sh("git", "checkout", "-q", "--", "src/app.txt", cwd=detached)
+        sh("git", "worktree", "remove", "--force", detached, cwd=m)
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class RunDeliveryPlanTests(unittest.TestCase):
