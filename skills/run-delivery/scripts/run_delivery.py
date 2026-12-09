@@ -11558,8 +11558,11 @@ def setup_checks(binding: dict, head: str, since: str, guards: list[str]) -> lis
                and isinstance(reader.get("paths"), list)]
     reads = lambda reader, path: any(isinstance(pattern, str) and tool._binding_pattern(pattern).match(path)
                                      for pattern in reader["paths"])
-    changed = sorted({path for path in git("diff", "--name-only", "--no-renames", "-z", since, head).split("\0")
-                      if path})
+    diff = run(["git", "diff", "--name-only", "--no-renames", "-z", since, head], cwd=repo(), check=False)
+    if diff.returncode != 0:
+        raise Stop(f"{since[:12]}, the commit the push is read against, isn't in this checkout, so nothing was "
+                   f"published; bring the lead checkout up to date and retry {flow_command()} lead-push")
+    changed = sorted({path for path in diff.stdout.split("\0") if path})
     unread = [path for path in changed if path in setup_files and not any(reads(r, path) for r in readers)]
     if unread:
         print(f"no check reads the delivery's setup: {', '.join(unread)} changed, and no reader entry in the binding "

@@ -8348,6 +8348,38 @@ class LiveLeadChangesTests(unittest.TestCase):
                 self.assertEqual(remote(), published)
             finally:
                 sh("git", "reset", "-q", "--hard", published, cwd=m)
+        with self.subTest("a setup change in an earlier commit of the push is read against the remote base"):
+            (m / "tools/setup.py").write_text("raise SystemExit(1)\n")
+            commit(m, "lead: a setup script that fails")
+            (m / "docs/later.txt").write_text("later\n")
+            commit(m, "lead: a later commit that changes no setup")
+            try:
+                code, out = push()
+                self.assertEqual(code, 2, out)
+                self.assertIn(f"the setup check(s) setup didn't pass at {head()[:12]}", out)
+                self.assertEqual(remote(), published)
+            finally:
+                sh("git", "reset", "-q", "--hard", published, cwd=m)
+        with self.subTest("a remote base tip this checkout lacks stops the push with the fix, publishing nothing"):
+            other = fx.tmp / "other-lead"
+            sh("git", "clone", "-q", "-b", "feature/FX-1", fx.origin, other)
+            (other / "docs/elsewhere.txt").write_text("elsewhere\n")
+            commit(other, "elsewhere: a commit this checkout hasn't fetched")
+            sh("git", "push", "-q", "origin", "feature/FX-1", cwd=other)
+            moved = remote()
+            (m / "docs/here.txt").write_text("here\n")
+            commit(m, "lead: a commit beside it")
+            try:
+                code, out = push()
+                self.assertEqual(code, 2, out)
+                self.assertIn(f"{moved[:12]}, the commit the push is read against, isn't in this checkout, so nothing "
+                              "was published; bring the lead checkout up to date and retry", out)
+                self.assertNotIn("Running", out)
+                self.assertEqual(remote(), moved)
+            finally:
+                sh("git", "fetch", "-q", "origin", cwd=m)
+                sh("git", "reset", "-q", "--hard", moved, cwd=m)
+                published = moved
         with self.subTest("--now --why runs the setup checks with the guards"):
             change_binding(lambda selection: selection["catalogue"][-1]["reasons"].append("now"))
             commit(m, "lead: a setup change pushed at once")
@@ -8374,9 +8406,45 @@ class LiveLeadChangesTests(unittest.TestCase):
                 self.assertEqual(remote(), published)
             finally:
                 sh("git", "reset", "-q", "--hard", published, cwd=m)
+        with self.subTest("a reader whose glob names only the configuration file is a setup reader; a guard's "
+                          "prerequisite is not a setup check"):
+            def glob_reader(selection) -> None:
+                selection["readers"] = [{"paths": [".agents/run-*.json"], "checks": ["setup"]}]
+                selection["catalogue"][0]["prerequisites"] = ["unit"]
+
+            change_binding(glob_reader)
+            config = m / ".agents/run-delivery.json"
+            config.write_text(json.dumps(json.loads(config.read_text()), indent=4) + "\n")
+            commit(m, "lead: the configuration file rewritten, read by a glob")
+            code, out = push()
+            self.assertEqual(code, 0, out)
+            self.assertIn("no check reads the delivery's setup: .agents/orchestration.json changed, and no reader entry "
+                          "in the binding names it\n", out)
+            self.assertIn(f"Running the guards guard and the setup checks setup at {head()[:12]} before publishing.", out)
+            self.assertRegex(out, r"  guard unit passed in [\d.]+s")
+            self.assertRegex(out, r"  setup check setup passed in [\d.]+s")
+            self.assertEqual(remote(), head())
+        with self.subTest("a setup reader select refuses selects no setup check, saying why"):
+            published = remote()
+            change_binding(lambda selection: selection.update(readers=[{"paths": [".agents/orchestration.json"],
+                                                                        "checks": ["unknown"]}]))
+            commit(m, "lead: a setup reader naming a check the catalogue lacks")
+            try:
+                code, out = push()
+                self.assertIn("setup checks: can't say which run: the binding's catalogue is refused: "
+                              "/selection/readers/0: unknown is not a catalogue id\n", out)
+                self.assertNotIn("setup check ", out)
+                self.assertEqual(code, 2, out)
+                self.assertEqual(remote(), published)
+            finally:
+                sh("git", "reset", "-q", "--hard", published, cwd=m)
         with self.subTest("--skip-guards --why skips the setup checks too, and the one decision names each"):
             decisions = len(kinds(fx, "decision.recorded"))
-            change_binding(lambda selection: selection["catalogue"][-1]["reasons"].append("skipped"))
+            def restore(selection) -> None:
+                selection["readers"] = [setup_reader, {"paths": ["src/**"], "checks": ["unit"]}]
+                selection["catalogue"][0]["prerequisites"] = []
+
+            change_binding(restore)
             (m / "docs/b.txt").write_text("b\n")
             commit(m, "lead: a setup change, with b back")
             code, out = push("--skip-guards", "--why", "the setup check is being fixed")
