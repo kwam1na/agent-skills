@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import re
 import sys
 import tempfile
@@ -646,7 +647,7 @@ DIVERGENCES = (
             'Every carried finding must appear; a plan review defers none.',
             (
                 'One entry for every finding this lens raised in an earlier round and has not closed, `{"id", '
-                '"state": "closed|fixed|withdrawn|open", "resolution": "..."}`.'
+                '"state": "closed|fixed|withdrawn|dropped|open", "resolution": "..."}`.'
             ),
             (
                 'One entry per finding, `{"id", "state": "closed|fixed|withdrawn|deferred|open", "resolution": '
@@ -666,8 +667,11 @@ DIVERGENCES = (
             'Still open for this lens, so each listed in `resolvedFindings` exactly once: none.',
             'Closed in an earlier round, so `resolvedFindings` may leave them out: none.',
             'Deferred in an earlier round, to re-check as above: none.',
-            'Closed in an earlier round, so never listed in `resolvedFindings`: none.',
-            'The reduce refuses a result that lists one, or that leaves out one still open.',
+            'Closed in an earlier round, so left out of `resolvedFindings`: none.',
+            (
+                'The reduce ignores one listed again as closed, fixed, withdrawn or dropped, with a warning, and '
+                'refuses a result that lists one as open, or that leaves out one still open.'
+            ),
         ),
         "run-delivery names the ids its reduce carries, so a lens never has to work them out from the entries.",
     ),
@@ -1058,11 +1062,14 @@ KIND_ONLY = (
         'Result shape',
         (
             'Every carried finding must appear; a plan review defers none.',
-            'Closed in an earlier round, so never listed in `resolvedFindings`: none.',
-            'The reduce refuses a result that lists one, or that leaves out one still open.',
+            'Closed in an earlier round, so left out of `resolvedFindings`: none.',
+            (
+                'The reduce ignores one listed again as closed, fixed, withdrawn or dropped, with a warning, and '
+                'refuses a result that lists one as open, or that leaves out one still open.'
+            ),
             (
                 'One entry for every finding this lens raised in an earlier round and has not closed, `{"id", '
-                '"state": "closed|fixed|withdrawn|open", "resolution": "..."}`.'
+                '"state": "closed|fixed|withdrawn|dropped|open", "resolution": "..."}`.'
             ),
             'P0 and P1 are actionable, and a plan review never defers them.',
             (
@@ -1405,8 +1412,9 @@ class CarriedFindingIdsTests(unittest.TestCase):
         plan = self.renders(prior)[4]
         self.assertIn("Still open for this lens, so each listed in `resolvedFindings` exactly once: "
                       f"{self.ids(*self.STILL_OPEN)}.", plan)
-        self.assertIn(f"Closed in an earlier round, so never listed in `resolvedFindings`: {self.ids(*self.CLOSED)}.",
+        self.assertIn(f"Closed in an earlier round, so left out of `resolvedFindings`: {self.ids(*self.CLOSED)}.",
                       plan)
+        self.assertIn("The reduce ignores one listed again as closed, fixed, withdrawn or dropped, with a warning", plan)
         self.assertNotIn("Deferred in an earlier round", plan)
 
         carried = {f["id"] for f in tool.plan_review_open([{"entries": [e]} for e in prior]).values()}
@@ -1415,14 +1423,49 @@ class CarriedFindingIdsTests(unittest.TestCase):
         result = {"schemaVersion": "review-lens-result/1", "lensId": "lens.example", "subjectRef": "EX-1.plan",
                   "candidateRef": "c", "round": 3, "outcome": "aligned", "evidence": ["tree t"], "findings": [],
                   "resolvedFindings": [{"id": i, "state": "fixed", "resolution": "r"} for i in sorted(carried)]}
-        check = lambda r: tool.plan_check_result(r, subject="EX-1.plan", lens="lens.example",  # noqa: E731
-                                                 short="example", n=3, meta=meta, carried=carried, known={})
+        # Every id the lens raised, and one another lens raised.
+        known = {**{f"example-{i}": "lens.example" for i in (*self.RAISED, "r2-1")}, "other-r1-1": "lens.other"}
+
+        def check(r, warnings=None):
+            return tool.plan_check_result(r, subject="EX-1.plan", lens="lens.example", short="example", n=3,
+                                          meta=meta, carried=carried, known=known, warnings=warnings)
+
         self.assertEqual(check(result), [])
-        for closed in self.CLOSED:
-            with self.subTest(relisted=closed):
-                relisted = {**result, "resolvedFindings": [*result["resolvedFindings"], self.closure(closed, "fixed")]}
-                self.assertEqual(check(relisted), [f"resolvedFindings entry 'example-{closed}' isn't an open finding "
-                                                   "this lens raised earlier"])
+        # A closed finding listed again with any closing state is ignored with a warning, whatever its resolution says.
+        for (closed, state), resolution in zip(itertools.product(self.CLOSED, tool.PLAN_REVIEW_CLOSED),
+                                               itertools.cycle(("r", "", None))):
+            with self.subTest(relisted=closed, state=state, resolution=resolution):
+                entry = {**self.closure(closed, state), "resolution": resolution}
+                relisted = {**result, "resolvedFindings": [*result["resolvedFindings"], entry]}
+                warnings: list[str] = []
+                self.assertEqual(check(relisted, warnings), [])
+                self.assertEqual(warnings, [f"resolvedFindings entry 'example-{closed}' was closed in an earlier "
+                                            "round; ignored"])
+                self.assertEqual(check(relisted), [], "a caller that keeps no warnings was refused")
+        self.assertEqual(set(tool.PLAN_REVIEW_CLOSED), {"closed", "fixed", "withdrawn", "dropped"})
+        # A closed one listed again with a state that closes nothing is refused for its state, with no warning.
+        warnings = []
+        self.assertIn("resolvedFindings entry 'example-r1-1' has state 'gone': closed, fixed, withdrawn, dropped or open",
+                      check({**result, "resolvedFindings": [*result["resolvedFindings"], self.closure("r1-1", "gone")]},
+                            warnings))
+        self.assertEqual(warnings, [])
+        # Reopening a closed one, an id another lens raised and an id never raised are refused as before.
+        not_open = "isn't an open finding this lens raised earlier"
+        for name, entry in (("reopened", self.closure("r1-1", "open")),
+                            ("another lens's", {"id": "other-r1-1", "state": "fixed", "resolution": "r"}),
+                            ("never raised", self.closure("r9-9", "fixed"))):
+            with self.subTest(refused=name):
+                warnings = []
+                problems = check({**result, "resolvedFindings": [*result["resolvedFindings"], entry]}, warnings)
+                self.assertIn(f"resolvedFindings entry {entry['id']!r} {not_open}", problems)
+                self.assertEqual(warnings, [])
+        # Leaving out one still open is refused as before, and `dropped` is a state the check names.
+        self.assertEqual(check({**result, "resolvedFindings": result["resolvedFindings"][1:]}),
+                         [f"resolvedFindings leaves out carried finding(s) ['{sorted(carried)[0]}']"])
+        bad = {**result, "resolvedFindings": [{**x, "state": "gone"} if k == 0 else x
+                                              for k, x in enumerate(result["resolvedFindings"])]}
+        self.assertIn(f"resolvedFindings entry '{sorted(carried)[0]}' has state 'gone': closed, fixed, withdrawn, "
+                      "dropped or open", check(bad))
 
     def test_a_story_brief_names_the_ids_its_reduce_carries_and_its_deferrals(self) -> None:
         tool = _tool()
