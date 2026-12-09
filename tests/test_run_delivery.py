@@ -5954,9 +5954,10 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         def delivery_of(key: str) -> dict:
             return json.loads((lead_of(key) / ".agents/deliveries" / f"{key}.json").read_text())
 
-        def refused(key: str, branch: str, *refs: str, words: tuple = (), plan: str = "docs/merged-plan.md") -> str:
+        def refused(key: str, branch: str, *refs: str, words: tuple = (), plan: str = "docs/merged-plan.md",
+                    extra: tuple = ()) -> str:
             before, listed = observed(), worktrees()
-            code, out = setup(key, branch, *refs, plan=plan)
+            code, out = setup(key, branch, *refs, plan=plan, extra=extra)
             self.assertEqual(code, 2, out)
             for word in words:
                 self.assertIn(word, out)
@@ -5966,27 +5967,30 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
             self.assertEqual(worktrees(), listed)
             return out
 
-        def drafted(key: str, branch: str, *refs: str, plan: str = "docs/merged-plan.md") -> dict:
+        said: list[str] = []
+
+        def drafted(key: str, branch: str, *refs: str, plan: str = "docs/merged-plan.md", extra: tuple = ()) -> dict:
             before = observed()
-            code, out = setup(key, branch, *refs, plan=plan)
+            code, out = setup(key, branch, *refs, plan=plan, extra=extra)
             self.assertEqual(code, 0, out)
+            said.append(out)
             self.assertEqual(observed(), before)
             self.assertEqual(sh("git", "branch", "--show-current", cwd=lead_of(key)).stdout.strip(), branch)
             return delivery_of(key)
 
-        def resumed(key: str, branch: str, *refs: str, cwd: Path = m) -> str:
+        def resumed(key: str, branch: str, *refs: str, cwd: Path = m, extra: tuple = ()) -> str:
             before, kept = observed(), (lead_of(key) / ".agents/deliveries" / f"{key}.json").read_bytes()
-            code, out = setup(key, branch, *refs, cwd=cwd)
+            code, out = setup(key, branch, *refs, cwd=cwd, extra=extra)
             self.assertEqual(code, 0, out)
             self.assertEqual(observed(), before)
             self.assertEqual((lead_of(key) / ".agents/deliveries" / f"{key}.json").read_bytes(), kept)
             return out
 
-        def refused_rerun(key: str, branch: str, *refs: str, words: tuple = (), cwd: Path = m) -> str:
+        def refused_rerun(key: str, branch: str, *refs: str, words: tuple = (), cwd: Path = m, extra: tuple = ()) -> str:
             path = lead_of(key) / ".agents/deliveries" / f"{key}.json"
             before, kept = observed(), path.read_bytes() if path.exists() else None
             lead_head = sh("git", "rev-parse", "HEAD", cwd=lead_of(key)).stdout
-            code, out = setup(key, branch, *refs, cwd=cwd)
+            code, out = setup(key, branch, *refs, cwd=cwd, extra=extra)
             self.assertEqual(code, 2, out)
             for word in words:
                 self.assertIn(word, out)
@@ -5998,10 +6002,10 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         def parents(commit: str) -> list[str]:
             return sh("git", "rev-list", "--parents", "-n", "1", commit, cwd=m).stdout.split()[1:]
 
-        def agrees_with_git(key: str, refs: list[str], tips: list[str]) -> None:
+        def agrees_with_git(key: str, refs: list[str], tips: list[str], cut_at: str | None = None) -> None:
             merged = delivery_of(key)["mergedAtSetup"]
             self.assertEqual([entry["ref"] for entry in merged], refs)
-            previous = start
+            previous = cut_at or start
             for entry, tip in zip(merged, tips):
                 self.assertEqual(set(entry), {"ref", "head", "commit"})
                 self.assertEqual(parents(entry["commit"]), [previous, entry["head"]])
@@ -6177,6 +6181,156 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
             self.assertEqual(entry["head"], merged_head)
             self.assertNotEqual(entry["head"], moved)
             done("FX-33")
+
+        # Stacked on another epic's unmerged candidate: the base is cut at that branch's remote tip. Every candidate is
+        # pushed from the second clone, and the setup checkout still stands at the target's tip.
+        def candidate(branch: str, files: dict[str, str], binding_change: dict | None = None) -> str:
+            sh("git", "fetch", "-q", "origin", cwd=elsewhere)
+            sh("git", "checkout", "-q", "-B", branch, f"origin/{target}", cwd=elsewhere)
+            for path, text in files.items():
+                (elsewhere / path).parent.mkdir(parents=True, exist_ok=True)
+                (elsewhere / path).write_text(text)
+            if binding_change is not None:
+                bound = json.loads((elsewhere / ".agents/orchestration.json").read_text())
+                (elsewhere / ".agents/orchestration.json").write_text(json.dumps({**bound, **binding_change}, indent=2))
+            commit(elsewhere, f"The other epic's work on {branch}")
+            sh("git", "push", "-q", "-f", "origin", branch, cwd=elsewhere)
+            return sh("git", "rev-parse", "HEAD", cwd=elsewhere).stdout.strip()
+
+        under_binding = {"base": {"remote": "origin", "ref": "integrate/under"}}
+        candidate("epic/under", {"src/under.txt": "under\n"}, under_binding)
+        candidate("epic/unserved", {"src/unserved.txt": "unserved\n"}, {**under_binding, "bases": []})
+        candidate("epic/delivery", {".agents/deliveries/FX-48.json": "{}\n"}, under_binding)
+        sh("git", "checkout", "-q", "--orphan", "epic/orphan", cwd=elsewhere)
+        sh("git", "rm", "-rqf", ".", cwd=elsewhere)
+        (elsewhere / "orphan.txt").write_text("no shared history\n")
+        commit(elsewhere, "An orphan")
+        sh("git", "push", "-q", "origin", "epic/orphan", cwd=elsewhere)
+        stacked = lambda branch: ("--stacked-on", branch)
+
+        with self.subTest("stacked on a candidate ahead of the target"):
+            tip = tip_of("epic/under")
+            d = drafted("FX-40", "integrate/forty", plan="docs/plan.md", extra=stacked("epic/under"))
+            self.assertEqual(d["integrationTarget"], target)
+            self.assertEqual(d["stackedOn"], {"branch": "epic/under", "head": tip})
+            self.assertEqual(list(d)[list(d).index("integrationTarget") + 1], "stackedOn")
+            self.assertIn(f"stacked on epic/under at {tip[:12]}: write epic/under in this delivery's row", said[-1])
+            self.assertIn("`Cut from` column", said[-1])
+            lead_head = sh("git", "rev-parse", "HEAD", cwd=lead_of("FX-40")).stdout.strip()
+            self.assertEqual(lead_head, tip)
+            self.assertNotEqual(lead_head, start)
+            self.assertEqual((lead_of("FX-40") / "src/under.txt").read_text(), "under\n")
+            # The candidate's binding named the other epic's base; the lead checkout's names the new one.
+            self.assertEqual(json.loads((lead_of("FX-40") / ".agents/orchestration.json").read_text())["base"]["ref"],
+                             "integrate/forty")
+        with self.subTest("a stacked setup resumes only from its recorded branch"):
+            self.assertIn("resume FX-40", resumed("FX-40", "integrate/forty"))
+            self.assertIn("resume FX-40", resumed("FX-40", "integrate/forty", extra=stacked("epic/under")))
+            refused_rerun("FX-40", "integrate/forty", extra=stacked("epic/unserved"), words=("epic/under",))
+        with self.subTest("--force on a stacked lead checkout keeps stackedOn byte for byte"):
+            path = lead_of("FX-40") / ".agents/deliveries/FX-40.json"
+            field = lambda: re.search(r'"stackedOn": \{[^}]*\}', path.read_text()).group(0)
+            kept = field()
+            commit(lead_of("FX-40"), "FX-40: draft the delivery")
+            code, out = setup("FX-40", "integrate/forty", plan="docs/plan.md", cwd=lead_of("FX-40"), extra=("--force",))
+            self.assertEqual(code, 0, out)
+            self.assertEqual(field(), kept)
+            done("FX-40")
+        with self.subTest("a hand-cut integration branch with no setup"):
+            sh("git", "branch", "integrate/hand", start, cwd=m)
+            before = observed()
+            code, out = setup("FX-41", "integrate/hand", plan="docs/plan.md")
+            self.assertEqual(code, 2, out)
+            self.assertIn("--stacked-on", out)
+            self.assertFalse(lead_of("FX-41").exists())
+            self.assertEqual(observed(), before)
+            sh("git", "branch", "-q", "-D", "integrate/hand", cwd=m)
+        with self.subTest("a candidate that advanced on the remote"):
+            moved = advance("epic/under")
+            d = drafted("FX-42", "integrate/forty-two", plan="docs/plan.md", extra=stacked("epic/under"))
+            self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=lead_of("FX-42")).stdout.strip(), moved)
+            self.assertEqual(d["stackedOn"]["head"], moved)
+            done("FX-42")
+        with self.subTest("stacked, with --merge on top of the candidate's tip"):
+            tip = tip_of("epic/under")
+            d = drafted("FX-43", "integrate/forty-three", "work/more", plan="docs/plan.md", extra=stacked("epic/under"))
+            self.assertEqual(d["stackedOn"], {"branch": "epic/under", "head": tip})
+            agrees_with_git("FX-43", ["work/more"], [tip_of("work/more")], cut_at=tip)
+            done("FX-43")
+        for branch, words in (("epic/unserved", ("epic/unserved", "does not serve", "integrate/forty-four")),
+                              ("epic/orphan", ("epic/orphan", "no history")),
+                              (target, (target, "the target")),
+                              ("local/only", ("local/only", "not on the remote")),
+                              ("integrate/forty-four", ("integrate/forty-four", "the new base"))):
+            with self.subTest("a candidate refused", branch=branch):
+                refused("FX-44", "integrate/forty-four", words=words, plan="docs/plan.md", extra=stacked(branch))
+        with self.subTest("a candidate carrying the key's delivery file"):
+            refused("FX-48", "integrate/forty-eight", words=("FX-48 already has a delivery file",), plan="docs/plan.md",
+                    extra=stacked("epic/delivery"))
+        with self.subTest("--stacked-on without --integration"):
+            code, out = fx.flow("lead-setup", "FX-49", "--plan", "docs/plan.md", "--stacked-on", "epic/under",
+                                "--pattern", PATTERN, "--no-authority", cwd=m)
+            self.assertEqual(code, 2, out)
+            self.assertIn("--stacked-on", out)
+            self.assertFalse((m / ".agents/deliveries/FX-49.json").exists())
+        with self.subTest("a completed setup with no stackedOn refuses a rerun naming one"):
+            drafted("FX-44", "integrate/forty-four", plan="docs/plan.md")
+            self.assertNotIn("Cut from", said[-1])
+            refused_rerun("FX-44", "integrate/forty-four", extra=stacked("epic/under"), words=("none",))
+            done("FX-44")
+        with self.subTest("an interrupted stacked draft before its delivery file"):
+            drafted("FX-45", "integrate/forty-five", plan="docs/plan.md", extra=stacked("epic/under"))
+            lead_head = sh("git", "rev-parse", "HEAD", cwd=lead_of("FX-45")).stdout.strip()
+            drafted_binding = interrupt("FX-45", delivery_written=False)
+            refused_rerun("FX-45", "integrate/forty-five")
+            # From the lead checkout its binding is the candidate's, which names integrate/under, not the target.
+            refused_rerun("FX-45", "integrate/forty-five", cwd=lead_of("FX-45"), extra=stacked("epic/under"),
+                          words=("no delivery file", "the target's tip"))
+            # A binding edited by hand, though it still names the candidate's base, is not an interrupted draft's.
+            binding_path = lead_of("FX-45") / ".agents/orchestration.json"
+            standing = binding_path.read_bytes()
+            edited = json.loads(standing)
+            edited["edited"] = "by hand"
+            binding_path.write_text(json.dumps(edited, indent=2) + "\n")
+            refused_rerun("FX-45", "integrate/forty-five", extra=stacked("epic/under"),
+                          words=("does not hold the integration setup",))
+            binding_path.write_bytes(standing)
+            code, out = setup("FX-45", "integrate/forty-five", plan="docs/plan.md", extra=stacked("epic/under"))
+            self.assertEqual(code, 0, out)
+            self.assertEqual((lead_of("FX-45") / ".agents/orchestration.json").read_bytes(), drafted_binding)
+            self.assertEqual(delivery_of("FX-45")["stackedOn"], {"branch": "epic/under", "head": lead_head})
+            done("FX-45")
+        with self.subTest("an interrupted stacked draft, then the candidate advanced"):
+            drafted("FX-46", "integrate/forty-six", plan="docs/plan.md", extra=stacked("epic/under"))
+            lead_head = sh("git", "rev-parse", "HEAD", cwd=lead_of("FX-46")).stdout.strip()
+            interrupt("FX-46", delivery_written=False)
+            moved = advance("epic/under")
+            code, out = setup("FX-46", "integrate/forty-six", plan="docs/plan.md", extra=stacked("epic/under"))
+            self.assertEqual(code, 0, out)
+            self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=lead_of("FX-46")).stdout.strip(), lead_head)
+            self.assertEqual(delivery_of("FX-46")["stackedOn"]["head"], lead_head)
+            self.assertNotEqual(lead_head, moved)
+            older = lead_head
+            done("FX-46")
+        with self.subTest("an interrupted stacked draft after its delivery file completes from its record"):
+            drafted("FX-47", "integrate/forty-seven", plan="docs/plan.md", extra=stacked("epic/under"))
+            kept = delivery_of("FX-47")
+            drafted_binding = interrupt("FX-47", delivery_written=True)
+            # A delivery file recording a head other than the commit the checkout was cut at is not this setup's.
+            path = lead_of("FX-47") / ".agents/deliveries/FX-47.json"
+            written = path.read_bytes()
+            other = older
+            self.assertNotEqual(other, kept["stackedOn"]["head"])
+            path.write_text(written.decode().replace(kept["stackedOn"]["head"], other))
+            refused_rerun("FX-47", "integrate/forty-seven", words=("does not hold the integration setup",))
+            path.write_bytes(written)
+            # From the lead checkout, only the written delivery file names the target.
+            code, out = setup("FX-47", "integrate/forty-seven", plan="docs/plan.md", cwd=lead_of("FX-47"))
+            self.assertIn(f"integration target {target}", out)
+            self.assertEqual(code, 0, out)
+            self.assertEqual((lead_of("FX-47") / ".agents/orchestration.json").read_bytes(), drafted_binding)
+            self.assertEqual(delivery_of("FX-47"), kept)
+            done("FX-47")
         self.assertEqual(observed()[0].strip(), start)
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
@@ -11508,6 +11662,22 @@ class RunDeliveryAdoptionGuideTests(unittest.TestCase):
         reference = config[config.index("## `.agents/deliveries/<key>.json`"):]
         self.assertIn('"mergedAtSetup"', reference[:reference.index("\n## ", 1)])
 
+    def test_the_guide_says_what_a_stacked_delivery_s_change_request_carries(self) -> None:
+        guide = (ROOT / "skills/orchestrate-work/references/orchestration-guide.md").read_text(encoding="utf-8")
+        section = guide[guide.index("### Reviewing an integration base for the default branch"):]
+        section = " ".join(section[:section.index("\n#", 1)].split())
+        self.assertIn("A stacked delivery's change request into the target carries the stacked-on epic's work too, "
+                      "until that epic lands", section)
+
+    def test_the_setup_stack_option_and_its_field_are_documented(self) -> None:
+        skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        row = next(line for line in skill.splitlines() if line.startswith("| Lead | `lead-setup "))
+        self.assertIn("[--stacked-on BRANCH]", row)
+        self.assertIn("`stackedOn`", row)
+        config = (ROOT / "skills/run-delivery/references/config.md").read_text(encoding="utf-8")
+        reference = config[config.index("## `.agents/deliveries/<key>.json`"):]
+        self.assertIn('"stackedOn"', reference[:reference.index("\n## ", 1)])
+
     def test_plan_work_hands_over_the_plans_preview_unasked(self) -> None:
         # The default posture: a plan is previewed from its first commit, and its links reach the operator unasked.
         text = " ".join((ROOT / "skills/plan-work/SKILL.md").read_text(encoding="utf-8").split())
@@ -14607,8 +14777,12 @@ class IntegrationStepTests(unittest.TestCase):
         fx = self.fixture()
         m = fx.main
         merge, target = self.merge_of_target(fx)
+        holds, lacks = "holds the work of epic/under", "does not hold the work of epic/under"
         code, out = fx.flow("lead-integrate", "merged", "--head", merge, "--conflict", "a.py", "--conflict", "b.py", cwd=m)
         self.assertEqual(code, 0, out)
+        # A delivery with no stackedOn says nothing of a stack.
+        self.assertNotIn("epic/under", out)
+        self.assertNotIn("stacked", out)
         code, out = fx.flow("lead-integrate", "round", "--round", "1", "--head", merge[:10], "--verdict", "lens.a=approve",
                             "--verdict", "lens.b=changes", "--findings", "0,1,2,3", "--started", "2026-11-18T10:00:00Z",
                             "--finished", "2026-11-18T10:20:00Z", cwd=m)
@@ -14619,6 +14793,7 @@ class IntegrationStepTests(unittest.TestCase):
         code, out = fx.flow("lead-integrate", "requested", "--change-request", "https://forge.test/pull/7", "--head", merge,
                             cwd=m)
         self.assertEqual(code, 0, out)
+        self.assertNotIn("stacked", out)
         # Round trip: the record these commands wrote, read through line_map_data into the page, draws the stops the
         # page's own rows expect: the target in, no suite yet so it is next, round 2's approval and the request at M.
         self.assertEqual(self.stops(self.record(fx)), [["merged", "filled"], ["suite", "next"], ["round", "filled"],
@@ -14661,6 +14836,45 @@ class IntegrationStepTests(unittest.TestCase):
         code, out = fx.flow("lead-integrate", "merged", "--head", merge, cwd=m)
         self.assertEqual(code, 0, out)
         self.assertEqual(self.journal(fx, "integration.merged")[-1]["data"]["conflicts"], [])
+        # Stacked on another epic's candidate: each fact says whether the fetched target holds the stacked-on head,
+        # in the {branch, head} shape setup writes, and journals as before.
+        sh("git", "fetch", "-q", "origin", cwd=elsewhere)
+        sh("git", "checkout", "-q", "-B", "epic/under", "origin/main", cwd=elsewhere)
+        (elsewhere / "src/under.txt").write_text("the epic under this one\n")
+        commit(elsewhere, "The epic under this one")
+        sh("git", "push", "-q", "origin", "epic/under", cwd=elsewhere)
+        under = sh("git", "rev-parse", "HEAD", cwd=elsewhere).stdout.strip()
+        path = m / ".agents/deliveries/FX-1.json"
+        delivery = json.loads(path.read_text())
+        path.write_text(json.dumps({**delivery, "stackedOn": {"branch": "epic/under", "head": under}}, indent=2))
+        commit(m, "FX-1: stacked on epic/under")
+        sh("git", "push", "-q", "origin", "HEAD:feature/FX-1", cwd=m)
+
+        def said(fact: str, *argv: str) -> str:
+            before = len(self.journal(fx, f"integration.{fact}"))
+            code, out = fx.flow("lead-integrate", fact, *argv, "--head", merge, cwd=m)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(len(self.journal(fx, f"integration.{fact}")), before + 1)
+            return out
+
+        for fact, argv in (("requested", ("--change-request", "https://forge.test/pull/8")), ("merged", ())):
+            with self.subTest("the target lacks the stacked-on work", fact=fact):
+                out = said(fact, *argv)
+                self.assertIn(lacks, out)
+                self.assertIn("carries", out)
+                self.assertNotIn(holds, out)
+        # The stacked-on epic lands on the target, on the remote only: lead-integrate's own fetch sees it.
+        sh("git", "checkout", "-q", "-B", "main", "origin/main", cwd=elsewhere)
+        sh("git", "pull", "-q", "--ff-only", "origin", "main", cwd=elsewhere)
+        sh("git", "merge", "-q", "--no-ff", "-m", "Land epic/under", "epic/under", cwd=elsewhere)
+        sh("git", "push", "-q", "origin", "HEAD:main", cwd=elsewhere)
+        for fact, argv in (("requested", ("--change-request", "https://forge.test/pull/9")), ("merged", ())):
+            with self.subTest("the target holds the stacked-on work", fact=fact):
+                out = said(fact, *argv)
+                self.assertIn(holds, out)
+                self.assertNotIn(lacks, out)
+        self.assertEqual(self.journal(fx, "integration.requested")[-1]["data"],
+                         {"changeRequest": "https://forge.test/pull/9", "head": merge})
 
     def test_lead_integrate_refuses_what_it_cannot_record_and_journals_nothing(self) -> None:
         fx = self.fixture()
