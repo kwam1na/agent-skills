@@ -8270,6 +8270,194 @@ class LiveLeadChangesTests(unittest.TestCase):
                                                                 delivery="FX-1").items()},
                              {"check": "failed", "unit": "passed", "always": "passed"})
 
+    def setup_checks_at_push(self, fx: Fixture, binding_path: Path, entry) -> None:
+        """`lead-push` runs, with the guards, the checks of the binding's setup readers, the reader entries naming the
+        configuration file or the binding, when the push changes what they read, and refuses their failure."""
+        from tests.test_run_delivery_supervisor import kinds
+
+        m = fx.main
+        remote = lambda: sh("git", "ls-remote", "origin", "refs/heads/feature/FX-1", cwd=m).stdout.split()[0]
+        head = lambda: sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        push = lambda *argv: fx.flow("lead-push", *argv, cwd=m)
+
+        def change_binding(change) -> None:
+            binding = json.loads(binding_path.read_text())
+            change(binding["selection"])
+            binding_path.write_text(json.dumps(binding, indent=2) + "\n")
+
+        setup_reader = {"paths": [".agents/run-delivery.json", ".agents/orchestration.json", "tools/setup.py"],
+                        "checks": ["setup"]}
+        (m / "tools/setup.py").write_text("import pathlib, sys\nsys.exit(1 if pathlib.Path('docs/setup-bad.txt').exists() "
+                                          "else 0)\n")
+        with self.subTest("a binding with no setup reader publishes its own setup change after the guards, saying so"):
+            change_binding(lambda selection: selection["catalogue"].append(entry("setup", "setup.py")))
+            (m / "docs/b.txt").unlink()
+            commit(m, "lead: a setup check no reader names yet, and drop b so the guard passes")
+            code, out = push()
+            self.assertEqual(code, 0, out)
+            self.assertIn("no check reads the delivery's setup: .agents/orchestration.json changed, and no reader entry "
+                          "in the binding names it\n", out)
+            self.assertIn(f"Running the guards guard at {head()[:12]} before publishing.", out)
+            self.assertNotIn("setup check", out)
+            self.assertEqual(remote(), head())
+        with self.subTest("a setup reader the push itself adds is read from the commit, and its check runs"):
+            change_binding(lambda selection: selection.update(readers=[setup_reader,
+                                                                       {"paths": ["src/**"], "checks": ["unit"]}]))
+            commit(m, "lead: a setup reader and a source reader")
+            code, out = push()
+            self.assertEqual(code, 0, out)
+            self.assertIn(f"Running the guards guard and the setup checks setup at {head()[:12]} before publishing.", out)
+            self.assertRegex(out, r"  setup check setup passed in [\d.]+s at \w+ \(runner\)")
+            self.assertNotIn(" unit ", out, "the source reader's check doesn't run for a binding change")
+            self.assertNotIn("no check reads", out)
+            self.assertEqual(remote(), head())
+        for name, path in (("the plan", "docs/plan.md"), ("a source file", "src/a.py")):
+            with self.subTest(f"a push changing only {name} runs the guards alone"):
+                (m / path).write_text(f"{name}, changed\n")
+                commit(m, f"lead: {name}")
+                code, out = push()
+                self.assertEqual(code, 0, out)
+                self.assertIn(f"Running the guards guard at {head()[:12]} before publishing.", out)
+                self.assertNotIn("setup check", out)
+                self.assertNotIn(" unit ", out)
+                self.assertEqual(remote(), head())
+        with self.subTest("a setup check that fails refuses the push, naming it and its output, publishing nothing"):
+            published = remote()
+            change_binding(lambda selection: selection["catalogue"][-1]["reasons"].append("a gate that breaks setup"))
+            (m / "docs/setup-bad.txt").write_text("bad\n")
+            commit(m, "lead: a binding change that breaks the setup check")
+            try:
+                code, out = push()
+                self.assertEqual(code, 2, out)
+                self.assertIn(f"the setup check(s) setup didn't pass at {head()[:12]}, so nothing was published (setup "
+                              "failed", out)
+                self.assertIn("its output: ", out.split("the setup check(s) setup didn't pass")[1])
+                self.assertNotIn(" unit ", out)
+                self.assertEqual(remote(), published)
+            finally:
+                sh("git", "reset", "-q", "--hard", published, cwd=m)
+        with self.subTest("a change to a script only the setup reader names runs its check, and refuses its failure"):
+            (m / "tools/setup.py").write_text("raise SystemExit(1)\n")
+            commit(m, "lead: a setup script that fails")
+            try:
+                code, out = push()
+                self.assertEqual(code, 2, out)
+                self.assertIn(f"Running the guards guard and the setup checks setup at {head()[:12]} before publishing.",
+                              out)
+                self.assertIn(f"the setup check(s) setup didn't pass at {head()[:12]}", out)
+                self.assertEqual(remote(), published)
+            finally:
+                sh("git", "reset", "-q", "--hard", published, cwd=m)
+        with self.subTest("a setup change in an earlier commit of the push is read against the remote base"):
+            (m / "tools/setup.py").write_text("raise SystemExit(1)\n")
+            commit(m, "lead: a setup script that fails")
+            (m / "docs/later.txt").write_text("later\n")
+            commit(m, "lead: a later commit that changes no setup")
+            try:
+                code, out = push()
+                self.assertEqual(code, 2, out)
+                self.assertIn(f"the setup check(s) setup didn't pass at {head()[:12]}", out)
+                self.assertEqual(remote(), published)
+            finally:
+                sh("git", "reset", "-q", "--hard", published, cwd=m)
+        with self.subTest("a remote base tip this checkout lacks stops the push with the fix, publishing nothing"):
+            other = fx.tmp / "other-lead"
+            sh("git", "clone", "-q", "-b", "feature/FX-1", fx.origin, other)
+            (other / "docs/elsewhere.txt").write_text("elsewhere\n")
+            commit(other, "elsewhere: a commit this checkout hasn't fetched")
+            sh("git", "push", "-q", "origin", "feature/FX-1", cwd=other)
+            moved = remote()
+            (m / "docs/here.txt").write_text("here\n")
+            commit(m, "lead: a commit beside it")
+            try:
+                code, out = push()
+                self.assertEqual(code, 2, out)
+                self.assertIn(f"{moved[:12]}, the commit the push is read against, isn't in this checkout, so nothing "
+                              "was published; bring the lead checkout up to date and retry", out)
+                self.assertNotIn("Running", out)
+                self.assertEqual(remote(), moved)
+            finally:
+                sh("git", "fetch", "-q", "origin", cwd=m)
+                sh("git", "reset", "-q", "--hard", moved, cwd=m)
+                published = moved
+        with self.subTest("--now --why runs the setup checks with the guards"):
+            change_binding(lambda selection: selection["catalogue"][-1]["reasons"].append("now"))
+            commit(m, "lead: a setup change pushed at once")
+            code, out = push("--now", "--why", "the lead is waiting on it")
+            self.assertEqual(code, 0, out)
+            self.assertRegex(out, r"  guard guard passed in [\d.]+s")
+            self.assertRegex(out, r"  setup check setup passed in [\d.]+s")
+            self.assertEqual(remote(), head())
+        with self.subTest("a push that is already on the remote runs nothing"):
+            code, out = push()
+            self.assertEqual(code, 0, out)
+            self.assertIn(f"origin/feature/FX-1 already holds {head()[:12]}", out)
+            self.assertNotIn("Running", out)
+        with self.subTest("a reader the commit makes unreadable selects no setup check: the queue's refusal stands"):
+            published = remote()
+            change_binding(lambda selection: selection.update(readers=[{"paths": ".agents/orchestration.json",
+                                                                        "checks": "setup"}]))
+            commit(m, "lead: a reader entry the queue can't read")
+            try:
+                code, out = push()
+                self.assertEqual(code, 2, out)
+                self.assertIn(f"Running the guards guard at {head()[:12]} before publishing.", out)
+                self.assertNotIn("setup check", out)
+                self.assertEqual(remote(), published)
+            finally:
+                sh("git", "reset", "-q", "--hard", published, cwd=m)
+        with self.subTest("a reader whose glob names only the configuration file is a setup reader; a guard's "
+                          "prerequisite is not a setup check"):
+            def glob_reader(selection) -> None:
+                selection["readers"] = [{"paths": [".agents/run-*.json"], "checks": ["setup"]}]
+                selection["catalogue"][0]["prerequisites"] = ["unit"]
+
+            change_binding(glob_reader)
+            config = m / ".agents/run-delivery.json"
+            config.write_text(json.dumps(json.loads(config.read_text()), indent=4) + "\n")
+            commit(m, "lead: the configuration file rewritten, read by a glob")
+            code, out = push()
+            self.assertEqual(code, 0, out)
+            self.assertIn("no check reads the delivery's setup: .agents/orchestration.json changed, and no reader entry "
+                          "in the binding names it\n", out)
+            self.assertIn(f"Running the guards guard and the setup checks setup at {head()[:12]} before publishing.", out)
+            self.assertRegex(out, r"  guard unit passed in [\d.]+s")
+            self.assertRegex(out, r"  setup check setup passed in [\d.]+s")
+            self.assertEqual(remote(), head())
+        with self.subTest("a setup reader select refuses selects no setup check, saying why"):
+            published = remote()
+            change_binding(lambda selection: selection.update(readers=[{"paths": [".agents/orchestration.json"],
+                                                                        "checks": ["unknown"]}]))
+            commit(m, "lead: a setup reader naming a check the catalogue lacks")
+            try:
+                code, out = push()
+                self.assertIn("setup checks: can't say which run: the binding's catalogue is refused: "
+                              "/selection/readers/0: unknown is not a catalogue id\n", out)
+                self.assertNotIn("setup check ", out)
+                self.assertEqual(code, 2, out)
+                self.assertEqual(remote(), published)
+            finally:
+                sh("git", "reset", "-q", "--hard", published, cwd=m)
+        with self.subTest("--skip-guards --why skips the setup checks too, and the one decision names each"):
+            decisions = len(kinds(fx, "decision.recorded"))
+            def restore(selection) -> None:
+                selection["readers"] = [setup_reader, {"paths": ["src/**"], "checks": ["unit"]}]
+                selection["catalogue"][0]["prerequisites"] = []
+
+            change_binding(restore)
+            (m / "docs/b.txt").write_text("b\n")
+            commit(m, "lead: a setup change, with b back")
+            code, out = push("--skip-guards", "--why", "the setup check is being fixed")
+            self.assertEqual(code, 0, out)
+            self.assertIn("guards skipped: guard, setup: the setup check is being fixed", out)
+            self.assertNotIn("Running", out)
+            self.assertEqual(remote(), head())
+            journalled = kinds(fx, "decision.recorded")
+            self.assertEqual(len(journalled), decisions + 1)
+            self.assertEqual(journalled[-1]["data"], {"text": f"published {head()[:12]} to feature/FX-1 without running "
+                                                              "the guards guard and the setup checks setup",
+                                                      "why": "the setup check is being fixed"})
+
     def test_guards_run_where_a_change_is_checked_and_the_lead_sees_what_applies(self) -> None:
         """A guard runs first at `gate`, and a pass at the same tree is reused; a recorded skip reaches the hand-off;
         `lead-accept` shows whether each selected check's record applies, and records a reuse grant; `lead-push` runs
@@ -8459,6 +8647,7 @@ class LiveLeadChangesTests(unittest.TestCase):
             said = fx.call("reuse_lines", {"head": head, "evidence": [bare]}, ["unit"], cwd=m, delivery="FX-1")[0]
             self.assertTrue(said.startswith("check unit: runs: the record is missing its where, environment, host facts"),
                             said)
+        self.setup_checks_at_push(fx, binding_path, entry)
         self.machine_claims(fx, wt)
 
     def machine_claims(self, fx: Fixture, wt: Path) -> None:
