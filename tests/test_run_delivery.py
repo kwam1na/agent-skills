@@ -1325,6 +1325,10 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                 {"id": "l-r1-2", "severity": "P1", "summary": "s"}])},
             {"lens": "lens.o", "result": lens_result(lensId="lens.o", findings=[
                 {"id": "o-r1-1", "severity": "P3", "summary": "s", "state": "deferred", "deferredIssue": "x"}])}]}
+        round_2 = {"round": 2, "entries": [{"lens": "lens.l", "result": lens_result(round=2, findings=[
+            {"id": "l-r2-1", "severity": "P3", "summary": "s", "state": "deferred", "deferredIssue": "x"}])}]}
+        self.assertEqual(self.call("earlier_findings", [round_1, round_2], "lens.l"),
+                         {"l-r1-1": 1, "l-r1-2": 1, "l-r2-1": 2})
         earlier = self.call("earlier_findings", [round_1], "lens.l")
         self.assertEqual(earlier, {"l-r1-1": 1, "l-r1-2": 1})
         resolved = [{"id": "l-r1-2", "state": "fixed", "resolution": "fixed"}]
@@ -1409,6 +1413,14 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                 write_results(review, 2, "FX-2", lenses, resolved=[])
                 path = review / f"result-r2-{short0}.json"
                 first = json.loads(path.read_text())
+                # Repeating round 1's deferral under findings is refused by the rule it breaks, naming where it goes.
+                path.write_text(json.dumps(dict(first, findings=[
+                    {"id": f"{short0}-r1-1", "severity": "P3", "summary": "a copy could be shared",
+                     "state": "deferred", "deferredIssue": "share the one copy"}])))
+                code, out = fx.flow("review-reduce", "FX-2", "--round", "2", cwd=wt)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn(f"finding id {short0}-r1-1 was raised in round 1: list it in `resolvedFindings` under "
+                              "that id, with a state, not under `findings`", out)
                 first.update(outcome="aligned", lateFindings=[f"{short0}-r2-1"], findings=[
                     {"id": f"{short0}-r2-1", "severity": "P1", "summary": "the retry path swallows the error",
                      "state": "deferred", "deferredIssue": "file a follow-up for the retry path"}])

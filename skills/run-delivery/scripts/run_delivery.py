@@ -2599,11 +2599,10 @@ def check_result(result: object, *, key: str, lens: str, short: str, n: int, met
             problems.append(f"finding {f!r} lacks id or summary")
             continue
         ids.add(f["id"])
-        if f["id"] in (earlier or {}):
+        if not f["id"].startswith(f"{short}-r{n}-"):
             problems.append(f"finding id {f['id']} was raised in round {earlier[f['id']]}: list it in "
-                            "`resolvedFindings` under that id, with a state, not under `findings`")
-        elif not f["id"].startswith(f"{short}-r{n}-"):
-            problems.append(f"finding id {f['id']} doesn't start with {short}-r{n}-")
+                            "`resolvedFindings` under that id, with a state, not under `findings`"
+                            if f["id"] in (earlier or {}) else f"finding id {f['id']} doesn't start with {short}-r{n}-")
         if f.get("severity") not in SEVERITIES:
             problems.append(f"finding {f['id']} has severity {f.get('severity')!r}")
         elif f["severity"] in ("P0", "P1"):
