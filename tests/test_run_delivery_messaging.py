@@ -425,20 +425,20 @@ class SettingsTests(unittest.TestCase):
         self.assertIn("messaging.roster is empty", detail)
         self.channel.configure(fetch=False)
         status, detail = self.doctor(c)
-        self.assertEqual(status, "ok", detail)
+        self.assertEqual(status, "warn", detail)
         self.assertIn("outbound-only", detail)
 
     def test_a_missing_token_is_refused_where_the_loop_runs_and_a_warning_on_another_seat(self) -> None:
         c = self.config(block(adapter=self.channel.argv(), tokenEnv="MESSAGING_TEST_TOKEN_UNSET"))
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("MESSAGING_TEST_TOKEN_UNSET", None)
-            for roles, status in ((None, "wrong"), ({"delivery": True}, "wrong"), ({"delivery": False}, "ok")):
+            for roles, status in ((None, "wrong"), ({"delivery": True}, "wrong"), ({"delivery": False}, "warn")):
                 with self.subTest(roles=roles), mock.patch.object(run_delivery, "seat_roles", lambda c, r=roles: r):
                     found, detail = self.doctor(c)
                     self.assertEqual(found, status)
                     self.assertIn("MESSAGING_TEST_TOKEN_UNSET", detail)
-                    if status == "ok":
-                        self.assertIn("warning:", detail)
+                    if status == "warn":
+                        self.assertIn("this seat runs no messaging loop", detail)
 
 
 if __name__ == "__main__":

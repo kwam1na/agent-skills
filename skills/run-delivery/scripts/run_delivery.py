@@ -18658,7 +18658,8 @@ class Doctor:
             return "wrong", "; ".join(problems) + "; fix: correct `messaging` in the configuration (references/config.md)"
         conf = messaging_conf(c)["conf"]
         shown = conf["adapter"] if isinstance(conf["adapter"], str) else " ".join(conf["adapter"])
-        return "ok", "; ".join([f"{shown}, {len(conf['roster'])} on the roster", *(f"warning: {w}" for w in warnings_)])
+        said = "; ".join([f"{shown}, {len(conf['roster'])} on the roster", *warnings_])
+        return ("warn" if warnings_ else "ok"), said
 
     def tracker_token(self):
         argv = (((self.binding or {}).get("state") or {}).get("trackerSnapshot") or {}).get("argv") or []
