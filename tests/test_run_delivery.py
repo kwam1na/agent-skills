@@ -10805,6 +10805,13 @@ class RunDeliverySetupTests(unittest.TestCase):
     def test_lead_plan_headline_changes_the_delivery_file_and_the_record_in_one_commit(self) -> None:
         fx = self.fixture()
         m = fx.main
+        # A binding, so the doctor reads the delivery file.
+        (m / ".agents/orchestration.json").write_text(json.dumps(doctor_binding(), indent=2))
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        del conf["gates"]  # the binding's fallback checks are the gates
+        (m / ".agents/run-delivery.json").write_text(json.dumps(conf, indent=2))
+        commit(m, "FX-1: bind the repository")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
         path = plan_delivery(fx)
         d = json.loads(path.read_text())
         d["outcome"]["summary"] = d["headline"]  # as lead-setup drafts it: the summary follows the headline
@@ -10858,6 +10865,16 @@ class RunDeliverySetupTests(unittest.TestCase):
         self.assertEqual(code, 2, out)
         self.assertIn("setup.no_headline", out)
         self.assertEqual(head(), before)
+        # An outcome summary the lead wrote, unlike the headline, stays as it is.
+        written = json.loads(path.read_text())
+        written["outcome"]["summary"] = "The lead's own summary."
+        path.write_text(json.dumps(written, indent=2))
+        commit(m, "FX-1: the lead's own outcome summary")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        code, out = fx.flow("lead-plan", "headline", "--text", "Things work well", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(path.read_text())["outcome"]["summary"], "The lead's own summary.")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
         # A running delivery whose headline is its key is never refused: its commands carry on.
         path.write_text(json.dumps({**json.loads(path.read_text()), "headline": "FX-1"}, indent=2))
         commit(m, "FX-1: an older delivery's headline")
@@ -10867,7 +10884,7 @@ class RunDeliverySetupTests(unittest.TestCase):
         code, out = fx.flow("lead-plan", "approval", "approval-1", "--state", "done", cwd=m)
         self.assertNotIn("headline", out)
         _, out = fx.flow("doctor", "--delivery", "FX-1", cwd=m)
-        self.assertNotIn("headline and outcome", failing(out))
+        self.assertEqual(doctor_lines(out)["headline and outcome"], ("ok", "headline 'FX-1', with an outcome"))
 
     def test_a_decision_held_at_setup_is_journalled_once_by_lead_init_or_the_next_lead_command(self) -> None:
         fx = self.fixture()
