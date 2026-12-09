@@ -248,7 +248,7 @@ Proposed here, each the operator's to rule on at approval:
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | V26-3556, V26-3982, V26-3948, V26-3842 | `skills/orchestrate-work/scripts/check_failures.py`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/journal_words.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/scripts/tracker_publisher.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`, `skills/delivery-views/assets/line-map.js`, `skills/delivery-views/assets/line-map.css`, `skills/delivery-views/SKILL.md`, `scripts/run-tests.py`, `.agents/orchestration.json`, `tests/test_check_failures.py`, `tests/fixtures/check-failures/`, `tests/test_merge_queue.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_lead_wait.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_adopter.py`, `tests/test_registry.py`, `tests/test_own_deliveries.py`, `tests/test_run_tests.py`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery_tracker.py`, `tests/delivery_views_page/line-map-failures.test.mjs`, `tests/delivery_views_page/line-map.test.mjs`, `tests/delivery_views_page/line-map-integration.test.mjs`, `hosted/delivery-viewer/test/browser/hosted-viewer.spec.ts`, `catalog.json`, `profiles/`, `provenance.lock.json` |
+| 1 | 1 | V26-3556, V26-3982, V26-3948, V26-3842, V26-4138, V26-4139 | `skills/orchestrate-work/scripts/check_failures.py`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/journal_words.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/scripts/tracker_publisher.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`, `skills/delivery-views/assets/line-map.js`, `skills/delivery-views/assets/line-map.css`, `skills/delivery-views/SKILL.md`, `scripts/run-tests.py`, `.agents/orchestration.json`, `tests/test_check_failures.py`, `tests/fixtures/check-failures/`, `tests/test_merge_queue.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_lead_wait.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_adopter.py`, `tests/test_registry.py`, `tests/test_own_deliveries.py`, `tests/test_run_tests.py`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery_tracker.py`, `tests/delivery_views_page/line-map-failures.test.mjs`, `tests/delivery_views_page/line-map.test.mjs`, `tests/delivery_views_page/line-map-integration.test.mjs`, `hosted/delivery-viewer/test/browser/hosted-viewer.spec.ts`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 
 `check_failures.py`, `tests/test_check_failures.py`, `tests/fixtures/check-failures/` and
 `tests/delivery_views_page/line-map-failures.test.mjs` are new. Every other path exists at `16e8f879`.
@@ -461,6 +461,19 @@ Lane 1, tier 1, after V26-3948. Test-first. Files: `skills/run-delivery/scripts/
 - `lead-flake` keeps its meaning: its existing tests pass unchanged, and a flake's retry is still `check.retried`.
 - Page: an excused row reads as a known failure with its repair, in light and dark, and is never worded as a flake
   or as a plain failure.
+
+### V26-4138. Draw a running integration suite on the Now page as a live run, and keep its own checkout out of Needs you
+
+Lane 1, after V26-3982. Added from V26-4115's close-out: while the lead's integration suite ran, the Now page showed
+Suite as done, said the change request came next, and listed the suite's own checkout as a blocker holding the finish.
+The record already holds what the page needs: `integration.suite.started` carries the head, `startedAt`,
+`expectedSeconds` and `budgetSeconds`. The ticket holds the criteria and test scenarios.
+
+### V26-4139. Show a running integration suite's progress and each failure as it lands
+
+Lane 1, after V26-4138. `lead-suite` keeps a progress record while its run goes (units done of all, tests passed, each
+failure with its first line and log), and the suite's run row draws it. Its failure entries share V26-3982's
+failure-summary shape. The ticket holds the criteria and test scenarios.
 
 ## Tracker changes before setup
 
