@@ -639,6 +639,26 @@ class InboundBindingTests(Inbound):
             self.assertNotIn(f'"{entry["data"]["messageRef"]}"', sent, "never the sender's own message")
 
 
+class InboundFetchTests(Inbound):
+    def test_a_failing_fetch_stops_the_pass_to_retry_journals_nothing_and_the_next_pass_hears_the_reply(self) -> None:
+        loop = self.started()
+        self.channel.reply(self.home_ref(), "u-ama", "held")
+        lines = len(self.ledger())
+        self.channel.fail("fetch", "rate limited", 429)
+        self.assertEqual(loop.pass_once(), "stopped, to retry: fetch: rate limited")
+        self.assertEqual((self.received_all(), len(self.ledger())), ([], lines))
+        loop.pass_once()
+        self.assertEqual([entry["data"]["text"] for entry in self.received_all()], ["held"])
+
+    def test_an_adapter_that_cannot_fetch_is_never_asked_to_and_its_passes_carry_on(self) -> None:
+        self.channel.configure(fetch=False)
+        loop = self.loop(roster=[])
+        for _ in range(2):
+            self.assertFalse(loop.pass_once().startswith("stopped"))
+        self.assertEqual(self.channel.calls("fetch"), [])
+        self.assertTrue(self.home_ref())
+
+
 class InboundKeptTests(Inbound):
     def test_a_sender_outside_the_roster_is_dropped_counted_and_wakes_nothing(self) -> None:
         loop = self.started()
@@ -760,6 +780,7 @@ class NotListeningTests(Inbound):
         [auto] = self.quiet_autos()
         self.assertEqual(auto["data"]["inReplyTo"], oldest)
         self.assertIn("lead-wait", auto["data"]["text"])
+        self.assertIn("the V-1 delivery", auto["data"]["text"])
         self.assertNotIn(str(self.root), auto["data"]["text"])
         self.assertNotRegex(auto["data"]["text"], r"(^|\s)/")
         # The lead listens, then goes quiet again: a new message gets a reply of its own.

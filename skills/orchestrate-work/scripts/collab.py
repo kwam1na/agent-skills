@@ -294,15 +294,16 @@ def peer_inputs(directory: Path, seat: str) -> dict | None:
 
 def peer_carried(directory: Path, seat: str) -> dict | None:
     """What ``seat``'s fetched partition carries for the seat it passed delivery to: its hosted identity, tracker
-    position, evidence notes and friction stub, each null or empty where it carried none; None when its partition
-    can't be read."""
+    position, evidence notes, friction stub and messaging ledger, each null or empty where it carried none; None when
+    its partition can't be read."""
     try:
         partition, _ = read_partition(directory, peer_ref(_key_of(directory), seat))
     except (ValueError, OSError, subprocess.SubprocessError):
         return None
     carried = partition.get("carried") or {}
     return {"hostedIdentity": carried.get("hostedIdentity"), "trackerThrough": carried.get("trackerThrough") or {},
-            "evidenceNotes": carried.get("evidenceNotes"), "friction": carried.get("friction")}
+            "evidenceNotes": carried.get("evidenceNotes"), "friction": carried.get("friction"),
+            "messaging": carried.get("messaging")}
 
 
 def delivery_transfer(journal: list[dict], seat: str) -> dict | None:

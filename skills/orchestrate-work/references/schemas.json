@@ -4854,7 +4854,7 @@
         }
       },
       "carried": {
-        "description": "What this seat's machine carries for its peers (D21): from its first delivery handover, what it kept as it passed delivery on, its hosted publisher's identity, so the public link stays, how far its tracker ledger had posted, by each seat's last seq every entry up to which it covered, its evidence notes and its friction stub; and its machine-local inputs.",
+        "description": "What this seat's machine carries for its peers (D21): from its first delivery handover, what it kept as it passed delivery on, its hosted publisher's identity, so the public link stays, how far its tracker ledger had posted, by each seat's last seq every entry up to which it covered, its evidence notes, its friction stub and its messaging ledger; and its machine-local inputs.",
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -4973,6 +4973,20 @@
               },
               {
                 "type": "string"
+              }
+            ]
+          },
+          "messaging": {
+            "description": "The messaging ledger this seat kept when it last passed delivery on, home post and cursor included, each line naming its journal entry by origin rather than by this seat's own id; null where it kept none.",
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
               }
             ]
           }

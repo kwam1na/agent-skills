@@ -44,6 +44,8 @@ LOCK = "messaging.lock"
 # became) or dropped (a sender outside the roster, counted). The fetch cursor: cursor.
 OUTCOMES = ("post", "amend", "skip", "failed", "received", "dropped", "cursor")
 # The loop's three automatic replies, each journalled as a message.sent with its `auto` before it is posted.
+# What a pass says on a seat that doesn't run the channel now: `serve` ends on it, so the supervisor drops the child.
+NOT_HERE = "this seat does not hold delivery"
 AUTO_WORDS = {
     "secret": "Your message held a configured secret, so its text was not kept. Revoke that secret now.",
     "session-only": "This question is answered in the lead's session, not here: give your answer to the lead there.",
@@ -379,12 +381,19 @@ class Loop:
     """One messaging loop over one record. `pass_once` publishes what is due; `serve` passes every pollSeconds.
 
     `clock` gives the time in epoch seconds, so a test drives Not listening; `needs` gives this pass's "Needs you"
-    items, worded; `hosted_url` the hosted view's address, or None."""
+    items, worded; `hosted_url` the hosted view's address, or None; `runs_here` whether this seat runs the channel
+    now, and `seat` this seat on a shared record."""
 
     def __init__(self, state_dir: Path, delivery: str, conf: dict, adapter, *, secrets: list[str] | None = None,
                  clock: Callable[[], float] = time.time, needs: Callable[[], list[dict] | None] | None = None,
-                 hosted_url: Callable[[], str | None] | None = None, registry: dict | None = None):
+                 hosted_url: Callable[[], str | None] | None = None, registry: dict | None = None,
+                 runs_here: Callable[[], bool] | None = None, seat: str | None = None):
         self.state_dir, self.delivery, self.conf, self.adapter = state_dir, delivery, conf, adapter
+        # On a shared record: whether this seat holds delivery and has taken what was carried to it, read under the
+        # ledger's lock on every pass, so a pass that reaches the lock after a handover posts and fetches nothing; and
+        # this seat, whose own `seat:`-scoped items are the only ones it posts.
+        self.runs_here = runs_here or (lambda: True)
+        self.seat = seat
         self.secrets = list(secrets or [])
         self.clock = clock
         self.needs = needs if needs is not None else lambda: read_needs(state_dir)
@@ -425,6 +434,8 @@ class Loop:
         with ledger_lock(self.state_dir, wait=False) as taken:
             if not taken:
                 return "another holds the ledger"
+            if not self.runs_here():
+                return NOT_HERE
             try:
                 self.publish(journal, quiet)
                 self.listen(quiet)
@@ -434,6 +445,7 @@ class Loop:
 
     def publish(self, journal: list[dict], quiet: bool) -> None:
         self.init = tracker_publisher.init_id(journal)
+        self.origins = {entry["id"]: entry["origin"] for entry in journal if isinstance(entry.get("origin"), dict)}
         self.lines = [line for line in read_ledger(self.state_dir) if line.get("init") == self.init]
         self.known: dict[str | None, dict[str, str]] = {}
         if self.limit is None:
@@ -461,6 +473,11 @@ class Loop:
         written = append_ledger(self.state_dir, {"init": self.init, **line})
         self.lines.append(written)
         return written
+
+    def stamp_of(self, journal_id: int) -> str:
+        """What a fact's marker names: its origin on a shared record, the same on every seat, else its journal id."""
+        origin = self.origins.get(journal_id)
+        return f"{origin['seat']}.{origin['seq']}" if origin else f"j{journal_id}"
 
     def home(self) -> str | None:
         return next((line.get("messageRef") for line in self.lines if line.get("home") and line["outcome"] == "post"),
@@ -581,9 +598,9 @@ class Loop:
             if not known:
                 self.write(journal=journal_id, action="post", outcome="skip", reason="the post it replies to was never made")
             else:
-                outcome, ref, reason = self.send(f"j{journal_id}", self.fact_body(entry), parent, journal_id)
+                outcome, ref, reason = self.send(self.stamp_of(journal_id), self.fact_body(entry), parent, journal_id)
                 self.write(journal=journal_id, action="post", outcome=outcome, messageRef=ref,
-                           marker=marker(self.delivery, self.init, f"j{journal_id}"),
+                           marker=marker(self.delivery, self.init, self.stamp_of(journal_id)),
                            **({"replyTo": parent} if parent else {}), **({"reason": reason} if reason else {}))
         amends = rule.get("amends")
         if amends and self.fact_line(journal_id, "amend") is None:
@@ -618,8 +635,15 @@ class Loop:
         stands for it; and the lead's listener item, once the lead has not been listening, and while it stays listed
         once posted, so a restarted loop's own quiet stretch doesn't call it cleared."""
         due = {}
+        self.elsewhere = set()
         for item in needs:
             identity = item_identity(item)
+            scope = item.get("scope") or ""
+            if scope.startswith("seat:") and scope[len("seat:"):] != self.seat:
+                # Another seat's own item: posted only while that seat holds delivery, and, where that seat posted it
+                # before passing delivery on, left standing while it stays listed.
+                self.elsewhere.add(identity)
+                continue
             if (item.get("who") == "operator" and item.get("kind") != "question") or (
                     item.get("kind") == "listener" and (quiet or identity in opened)):
                 due[identity] = item
@@ -645,7 +669,7 @@ class Loop:
             self.write(item=identity, edge="appear", seq=seq, outcome=outcome, messageRef=ref, body=body,
                        marker=marker(self.delivery, self.init, what), **({"reason": reason} if reason else {}))
         for identity, line in opened.items():
-            if identity in due:
+            if identity in due or identity in self.elsewhere:
                 continue
             if line["outcome"] != "post":
                 self.write(item=identity, edge="clear", outcome="skip", reason="its post was never made")
@@ -670,7 +694,7 @@ class Loop:
             try:
                 messages, after = self.adapter.fetch(self.conf["conversation"], roots, cursor)
             except AdapterFailure as failure:
-                raise Transient(f"fetch: {failure}") from None
+                raise Transient(str(failure)) from None  # The adapter's failure names its operation.
             fresh = [number for message in messages if (number := self.hear(message, journal)) is not None]
             if after is not None and after != cursor:
                 self.write(cursor=after, outcome="cursor")
@@ -745,6 +769,53 @@ class Loop:
         return answered
 
 
+# A `delivery` handover carries the ledger in the giver's partition. Journal ids are each seat's own, so a carried line
+# names its entry by origin, and the taker writes it back under its own id for that origin.
+
+def carried_ledger(state_dir: Path, journal: list[dict]) -> list[dict] | None:
+    """This seat's ledger as a handover carries it, each journal id as its entry's origin; None with no ledger."""
+    if not (state_dir / LEDGER).is_file():
+        return None
+    origins = {entry["id"]: entry["origin"] for entry in journal if isinstance(entry.get("origin"), dict)}
+    carried = []
+    for line in read_ledger(state_dir):
+        line = dict(line)
+        if "journal" in line:
+            origin = origins.get(line.pop("journal"))
+            if origin is None:
+                continue  # An entry with no origin can't be named on another seat.
+            line["origin"] = {"seat": origin["seat"], "seq": origin["seq"]}
+        carried.append(line)
+    return carried
+
+
+def taken_ledger(carried: list[dict] | None, journal: list[dict]) -> list[dict] | None:
+    """The carried ledger under this seat's journal ids, or None while an entry it names has not arrived here."""
+    if carried is None:
+        return []
+    local = {(entry["origin"]["seat"], entry["origin"]["seq"]): entry["id"]
+             for entry in journal if isinstance(entry.get("origin"), dict)}
+    taken = []
+    for line in carried:
+        line = dict(line)
+        if "origin" in line:
+            number = local.get((line["origin"].get("seat"), line["origin"].get("seq")))
+            if number is None:
+                return None
+            del line["origin"]
+            line["journal"] = number
+        taken.append(line)
+    return taken
+
+
+def write_ledger(state_dir: Path, lines: list[dict]) -> None:
+    """Replace the ledger with ``lines``, under the ledger's lock the caller holds."""
+    path = state_dir / LEDGER
+    staged = path.with_name(f".{LEDGER}.{os.getpid()}")
+    staged.write_text("".join(json.dumps(line, ensure_ascii=True, sort_keys=True) + "\n" for line in lines), encoding="utf-8")
+    os.replace(staged, path)
+
+
 def journal_fact(state_dir: Path, kind: str, data: dict) -> int:
     import delivery_state
     return delivery_state.append_journal(state_dir, kind=kind, data=data)["id"]
@@ -774,6 +845,25 @@ def hosted_link(root: Path, delivery: str) -> Callable[[], str | None]:
     return url
 
 
+def runs_here(state_dir: Path) -> bool:
+    """Whether this machine runs the channel now: on an unshared record always; on a shared one only where this seat
+    holds delivery and has taken what was carried to it, as run-delivery's publishers judge it."""
+    import delivery_state
+    try:
+        return delivery_state._collab().delivery_taken(state_dir) is not False
+    except (delivery_state.StateError, OSError, ValueError):
+        return True
+
+
+def own_seat(state_dir: Path) -> str | None:
+    import delivery_state
+    try:
+        collab = delivery_state.collab_of(delivery_state.read_state(state_dir))
+        return delivery_state.local_seat(state_dir, collab["key"]) if collab else None
+    except (delivery_state.StateError, OSError, ValueError):
+        return None
+
+
 def serve(args) -> int:
     root, state_dir = Path(args.repo).resolve(), Path(args.state).resolve()
     own, _named = tracker_publisher.own_config(root)
@@ -787,10 +877,13 @@ def serve(args) -> int:
         print(f"{now()} messaging: {problem}", flush=True)
         return 2
     loop = Loop(state_dir, args.delivery, conf, Adapter(conf, root),
-                secrets=secret_values(root, own, conf), hosted_url=hosted_link(root, args.delivery))
+                secrets=secret_values(root, own, conf), hosted_url=hosted_link(root, args.delivery),
+                runs_here=lambda: runs_here(state_dir), seat=own_seat(state_dir))
     while (state_dir / "state.json").is_file():
-        print(f"{now()} messaging: {loop.pass_once()}", flush=True)
-        if args.once:
+        said = loop.pass_once()
+        print(f"{now()} messaging: {said}", flush=True)
+        if args.once or said == NOT_HERE:
+            # Passed on: this loop ends, and a later take starts a fresh one, which waits a full quietSeconds.
             break
         time.sleep(conf["pollSeconds"])
     return 0
