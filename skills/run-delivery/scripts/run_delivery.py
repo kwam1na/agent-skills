@@ -18388,9 +18388,10 @@ def integration_dir(c) -> Path:
     return path
 
 
-def integration_lenses(c, folder: Path) -> list[str]:
-    """The review's lenses: round 1's, fixed by its meta; before round 1, every declared story lens not on request."""
-    first = load_json(folder / "round-1.meta.json")
+def integration_lenses(c, folder: Path, n: int | None = None) -> list[str]:
+    """The review's lenses: round 1's, fixed by its meta; for round 1's own preparation, a restart included, every
+    declared story lens not on request."""
+    first = load_json(folder / "round-1.meta.json") if n != 1 else None
     if first is None:
         return [lens for lens in c.story_lenses if lens not in c.on_request]
     gone = [lens for lens in first["lenses"] if lens not in c.lenses]
@@ -18482,16 +18483,16 @@ def integration_review_prepare(args, c, integration: dict) -> None:
     n, why = args.round, args.why
     if why is not None and not why.strip():
         raise Stop("--why is empty: give the round's reason, or leave --why out")
-    if n < 1 or n > c.bound + 1:
-        raise Stop(f"round {n} is outside 1..{c.bound} (plus one grace round)")
-    if n == c.bound + 1 and not args.grace:
-        raise Stop(f"round {n} is past the bound of {c.bound}: a grace round needs --grace --why TEXT")
     if args.grace and why is None:
         raise Stop("--grace needs --why: say why the review takes a round past its bound")
     if args.answer is not None and not args.grace:
         raise Stop("--answer goes with --grace: it names the answer a grace round is run because of")
     if args.since is not None and n != 1:
         raise Stop("--since names round 1's start; a later round reads the delta from the previous round's candidate")
+    if n < 1 or n > c.bound + 1:
+        raise Stop(f"round {n} is outside 1..{c.bound} (plus one grace round)")
+    if n == c.bound + 1 and not args.grace:
+        raise Stop(f"round {n} is past the bound of {c.bound}: a grace round needs --grace --why TEXT")
     doc = load_state()
     if args.answer is not None:
         answered = next((e for e in doc["journal"] if e["id"] == args.answer), None)
@@ -18510,7 +18511,7 @@ def integration_review_prepare(args, c, integration: dict) -> None:
     if previous and not args.restart:
         raise Stop(f"round {n} is already prepared (at {previous['candidate'][:10]}). Reduce it, or pass --restart to "
                    "discard it; the restart is recorded")
-    lenses = integration_lenses(c, folder)
+    lenses = integration_lenses(c, folder, n)
     if not lenses:
         raise Stop("the repository declares no story lens that isn't on request: the integration review has no lens")
     target, remote = integration["target"], integration["remote"]
@@ -18553,6 +18554,11 @@ def integration_review_prepare(args, c, integration: dict) -> None:
                 path.rename(folder / f"result-r{n}-{short}.discarded{len(restarts) + 1}.json")
         restarts.append({"at": now(), "previousCandidate": previous["candidate"], "discardedResults": discarded,
                          "previousLenses": previous["lenses"]})
+        # A lens the restart no longer runs, declared or withdrawn, leaves no checkout behind.
+        keep = {lens_checkout(f"{c.delivery}-integration", c.lenses[lens][0]).name for lens in lenses}
+        for checkout in lens_checkout(f"{c.delivery}-integration", "").parent.glob(f"{c.delivery}-integration-*"):
+            if checkout.is_dir() and checkout.name not in keep:
+                remove_lens_checkout(checkout)
     briefs = []
     for lens in lenses:
         short = c.lenses[lens][0]

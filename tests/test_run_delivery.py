@@ -15670,6 +15670,7 @@ class IntegrationStepTests(unittest.TestCase):
         code, out = self.integration(fx, "reduce", 2)
         self.assertEqual(code, 0, out)
         self.assertIn("FX-1 round 2: aligned", out)
+        self.assertNotIn("Tracker post (your story)", out)
         rounds = self.journal(fx, "review.round")
         self.assertEqual([(e["subject"], e["lane"], e["data"]["round"], e["data"]["head"]) for e in rounds],
                          [("FX-1", None, 1, merge), ("FX-1", None, 2, fix)])
@@ -15682,6 +15683,11 @@ class IntegrationStepTests(unittest.TestCase):
         self.assertEqual([(e["subject"], e["lane"], e["data"]["round"]) for e in started], [("FX-1", None, 1), ("FX-1", None, 2)])
         for entry in [*started, *rounds]:
             self.validates(fx, entry)
+        self.assertEqual([e["answers"] for e in rounds], [[started[0]["id"]], [started[1]["id"]]])
+        ledger = [json.loads(line) for line in (fx.tmp / "record/tracker-published.jsonl").read_text().splitlines()]
+        self.assertEqual([(line["journal"], line["outcome"], line["ticket"]) for line in ledger
+                          if line.get("kind") == "review.round"],
+                         [(rounds[0]["id"], "comment", "FX-1"), (rounds[1]["id"], "comment", "FX-1")])
         posts = backend.read()["issues"]["FX-1"]["comments"]
         self.assertEqual(len(posts), 2)
         self.assertIn(f"Integration review round 1: {lens_a} changes, {lens_b} approve; findings P0 0, P1 1, P2 0, P3 1",
@@ -15754,6 +15760,7 @@ class IntegrationStepTests(unittest.TestCase):
         code, out = self.integration(fx, "reduce", 2)
         self.assertEqual(code, 0, out)
         self.assertEqual(len(json.loads((folder / "round-2.json").read_text())["restarts"]), 1)
+        self.assertEqual([e["data"]["restart"] for e in self.journal(fx, "review.started")], [False, True, False, True])
         self.assertEqual(self.journal(fx, "review.round")[-1]["data"]["restarts"], 1)
 
     def test_an_integration_round_refuses_mismatched_results_and_posts_once_whatever_stops_it(self) -> None:
@@ -15867,13 +15874,36 @@ class IntegrationStepTests(unittest.TestCase):
                 self.assertEqual(code, 2, out)
                 self.assertIn("the record has no integration step", out)
         (fx.tmp / "record/state.json").write_text(state)
+        # A shared record names its seats: a checkout with no seat holds no delivery scope, so both are refused.
+        shared = json.loads(state)
+        shared["meta"]["collab"] = {"key": "FX-1-shared"}
+        (fx.tmp / "record/state.json").write_text(json.dumps(shared, indent=2) + "\n")
+        journal = (fx.tmp / "record/journal.jsonl").read_text()
+        for name, args in argv.items():
+            with self.subTest("no delivery scope on a shared record", command=name):
+                code, out = fx.flow("lead-integrate", *args, cwd=m)
+                self.assertEqual(code, 2, out)
+                self.assertIn("collab.seat_missing", out)
+                self.assertEqual((fx.tmp / "record/journal.jsonl").read_text(), journal)
+                self.assertFalse(self.folder(fx).exists() and list(self.folder(fx).glob("*")))
+        (fx.tmp / "record/state.json").write_text(state)
+        # A start off HEAD's history is refused.
+        self.move_target(fx, "src/off-history.txt", "off\n")
+        sh("git", "fetch", "-q", "origin", "main", cwd=m)
+        code, out = self.integration(fx, "prepare", 1, "--since", "origin/main")
+        self.assertEqual(code, 2, out)
+        self.assertIn("(--since) isn't behind HEAD", out)
+        nothing_written(before)
         # A bound of 1, a lens on request, and round 1 from --since: the lead commit before it isn't listed.
         (m / "docs/review").mkdir(parents=True, exist_ok=True)
         (m / "docs/review/asked.md").write_text("# Asked\n\nA lens run only on request.\n")
+        (m / "docs/review/gone.md").write_text("# Gone\n\nA lens withdrawn after round 1 is prepared.\n")
         self.own_config(fx, lambda conf: (conf["review"].update(bound=1), conf["review"].setdefault("lenses", {}).update(
-            {"lens.asked": {"short": "asked", "charter": "docs/review/asked.md", "use": ["story"], "default": False}})))
+            {"lens.asked": {"short": "asked", "charter": "docs/review/asked.md", "use": ["story"], "default": False},
+             "lens.gone": {"short": "gone", "charter": "docs/review/gone.md", "use": ["story"]}})))
         lenses = self.review_lenses(fx)
         self.assertNotIn("lens.asked", dict(lenses))
+        self.assertIn("lens.gone", dict(lenses))
         since = self.lead_commit(fx, "src/lead.txt", "the lead's first change\n")
         later = self.lead_commit(fx, "src/lead.txt", "the lead's second change\n")
         code, out = self.integration(fx, "prepare", 1, "--since", since)
@@ -15883,6 +15913,17 @@ class IntegrationStepTests(unittest.TestCase):
         short_a = lenses[0][1][0]
         self.assertEqual(self.listed((folder / f"brief-r1-{short_a}.md").read_text()), [later])
         self.assertFalse((folder / "brief-r1-asked.md").exists())
+        self.assertTrue((folder / "brief-r1-gone.md").exists())
+        # A lens withdrawn once round 1 is prepared: the reduce refuses, and round 1 restarted picks its lenses again.
+        self.own_config(fx, lambda conf: conf["review"]["lenses"].pop("lens.gone"))
+        lenses = self.review_lenses(fx)
+        code, out = self.integration(fx, "reduce", 1)
+        self.assertEqual(code, 2, out)
+        self.assertIn("include lens.gone, which this repository no longer declares", out)
+        code, out = self.integration(fx, "prepare", 1, "--since", since, "--restart")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads((folder / "round-1.meta.json").read_text())["lenses"], [lens for lens, _ in lenses])
+        self.assertFalse((m / ".orchestration/lens/FX-1-integration-gone").exists())
         # Interrupted after its checkouts and before its meta: prepared again with no --restart.
         (folder / "round-1.meta.json").unlink()
         code, out = self.integration(fx, "prepare", 1, "--since", since)
@@ -15892,6 +15933,8 @@ class IntegrationStepTests(unittest.TestCase):
         code, out = self.integration(fx, "reduce", 1)
         self.assertEqual(code, 0, out)
         self.assertIn("FX-1 round 1: blocked", out)
+        # At its bound the review is done with its lens checkouts.
+        self.assertEqual(sorted((m / ".orchestration/lens").glob("FX-1-integration-*")), [])
         self.lead_commit(fx, "src/lead.txt", "the lead's third change\n")
         code, out = fx.flow("lead-ask", "--text", "One more round?", "--recommend", "Yes.", "--reason", "scope-change",
                             "--option", "yes=Yes", "--option", "no=No", cwd=m)
@@ -15904,6 +15947,9 @@ class IntegrationStepTests(unittest.TestCase):
         before = self.record(fx)["journal"]
         for grace, said in ((["--why", "the fix needs a look"], "past the bound of 1: a grace round needs --grace --why"),
                             (["--grace"], "--grace needs --why"),
+                            (["--grace", "--why", "  "], "--why is empty"),
+                            (["--why", "w", "--answer", str(answered)], "--answer goes with --grace"),
+                            (["--grace", "--why", "w", "--since", since], "--since names round 1's start"),
                             (["--grace", "--why", "w", "--answer", "9999"], "--answer 9999 names no journal entry"),
                             (["--grace", "--why", "w", "--answer", str(asked)], f"--answer {asked} names a question.asked entry")):
             with self.subTest(grace=grace):
@@ -15912,6 +15958,16 @@ class IntegrationStepTests(unittest.TestCase):
                 self.assertIn(said, out)
                 self.assertEqual(self.record(fx)["journal"], before)
                 self.assertFalse((folder / "round-2.meta.json").exists())
+        # The record refusing the round's start leaves no meta, so the next preparation needs no --restart.
+        journal = fx.tmp / "record/journal.jsonl"
+        mode = journal.stat().st_mode
+        journal.chmod(0o444)
+        try:
+            code, out = self.integration(fx, "prepare", 2, "--grace", "--why", "w")
+        finally:
+            journal.chmod(mode)
+        self.assertNotEqual(code, 0, out)
+        self.assertFalse((folder / "round-2.meta.json").exists())
         code, out = self.integration(fx, "prepare", 2, "--grace", "--why", "the operator asked for one more look",
                                      "--answer", str(answered))
         self.assertEqual(code, 0, out)
