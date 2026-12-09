@@ -17891,7 +17891,14 @@ def requeue_reuse(c, item: dict, selection: dict | None, changed: bool) -> str:
         selected = None
     else:
         selected = fallback_ids(c) + always_run_ids(c)
-    kept = [row["id"] for row in record["checks"] if selected is None or row["id"] in selected]
+    # A check another selected check builds on runs, so its output is there, as the queue's stopped_reuse rules.
+    entries = {**binding_checks(c.binding), **{check["id"]: check for check in (selection or {}).get("checks", [])
+                                               if isinstance(check, dict) and isinstance(check.get("id"), str)}}
+    needed = {name for check in (entries.values() if selected is None else
+                                 (entries[name] for name in selected if name in entries))
+              for name in check.get("prerequisites") or []}
+    kept = [row["id"] for row in record["checks"]
+            if (selected is None or row["id"] in selected) and row["id"] not in needed]
     runs = ("what the provider selects, apart from those" if selected is None else
             ", ".join(dict.fromkeys(name for name in selected if name not in kept)) or "nothing")
     return (f"reuse: {', '.join(kept) or 'nothing'} from the run that stopped at {record['syncedHead'][:10]}, each "
