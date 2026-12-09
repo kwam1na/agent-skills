@@ -3174,13 +3174,14 @@ def plan_brief(c, n: int, lens: str, candidate: str, tree: str, checkout: Path, 
         later = ("- `lateFindings`: ids of this result's own findings you raised late (against lines unchanged since "
                  "your previous round); omit when none.\n"
                  "- `resolvedFindings`: required. One entry for every finding this lens raised in an earlier round and "
-                 'has not closed, `{"id", "state": "closed|fixed|withdrawn|open", "resolution": "..."}`. Every carried '
-                 "finding must appear; a plan review defers none.")
+                 'has not closed, `{"id", "state": "closed|fixed|withdrawn|dropped|open", "resolution": "..."}`. Every '
+                 "carried finding must appear; a plan review defers none.")
         ledger = finding_ledger(prior, PLAN_REVIEW_CLOSED, legacy=False)
         later += ("\n- Still open for this lens, so each listed in `resolvedFindings` exactly once: "
                   f"{id_list(ledger['open'])}.\n"
-                  f"- Closed in an earlier round, so never listed in `resolvedFindings`: {id_list(ledger['closed'])}. "
-                  "The reduce refuses a result that lists one, or that leaves out one still open.")
+                  f"- Closed in an earlier round, so left out of `resolvedFindings`: {id_list(ledger['closed'])}. "
+                  "The reduce ignores one listed again as closed, fixed, withdrawn or dropped, with a warning, and "
+                  "refuses a result that lists one as open, or that leaves out one still open.")
     whose = "" if getattr(c, "plan_store", None) else f", the plan of delivery {c.delivery}"
     context = (f"The plan under review is `{c.plan}` in your checkout{whose}. Judge whether it is ready to approve: its outcome, scope, contract decisions, units, sensors and finish line. The plan "
                "is the whole subject; there is no ticket or code diff to review beyond it.")
@@ -3269,8 +3270,10 @@ def plan_review_prepare(args) -> None:
 
 
 def plan_check_result(result: object, *, subject: str, lens: str, short: str, n: int, meta: dict, carried: set[str],
-                      known: dict[str, str]) -> list[str]:
-    """What's wrong with one plan-review lens result, as messages; empty when it matches its brief."""
+                      known: dict[str, str], warnings: list[str] | None = None) -> list[str]:
+    """What's wrong with one plan-review lens result, as messages; empty when it matches its brief. A
+    `resolvedFindings` entry that lists a finding this lens closed earlier, with a closing state, changes nothing: it
+    is added to `warnings` instead."""
     if not isinstance(result, dict):
         return ["is not a JSON object"]
     problems = []
@@ -3311,10 +3314,15 @@ def plan_check_result(result: object, *, subject: str, lens: str, short: str, n:
     if not isinstance(closures, list) or not all(isinstance(x, dict) for x in closures):
         problems.append("resolvedFindings must be a list of objects")
         closures = []
+    closed = {i for i, raised_by in known.items() if raised_by == lens} - carried
     for x in closures:
+        if x.get("id") in closed and x.get("state") in PLAN_REVIEW_CLOSED:
+            if warnings is not None:
+                warnings.append(f"resolvedFindings entry {x['id']!r} was closed in an earlier round; ignored")
+            continue
         if x.get("state") not in (*PLAN_REVIEW_CLOSED, "open"):
             problems.append(f"resolvedFindings entry {x.get('id')!r} has state {x.get('state')!r}: closed, fixed, "
-                            "withdrawn or open")
+                            "withdrawn, dropped or open")
         if x.get("id") not in carried:
             problems.append(f"resolvedFindings entry {x.get('id')!r} isn't an open finding this lens raised earlier")
         if not isinstance(x.get("resolution"), str) or not x["resolution"].strip():
@@ -3344,7 +3352,7 @@ def plan_review_reduce(args) -> None:
     opened = plan_review_open(rounds)
     known = {f["id"]: e["lens"] for r in rounds for e in r["entries"] for f in e["result"].get("findings", [])}
     rel, graph = release_tuple(), graph_digest()
-    entries, digests, problems = [], {}, []
+    entries, digests, problems, warnings = [], {}, [], []
     for lens in meta["lenses"]:
         short = c.lenses[lens][0]
         path = result_path(folder, n, short)
@@ -3359,8 +3367,11 @@ def plan_review_reduce(args) -> None:
             problems.append(f"{lens}: {path.name} is not JSON ({error})")
             continue
         carried = {f["id"] for f in opened.values() if f["lens"] == lens}
+        ignored: list[str] = []
         problems += [f"{lens}: {p}" for p in plan_check_result(result, subject=subject, lens=lens, short=short, n=n,
-                                                                meta=meta, carried=carried, known=known)]
+                                                                meta=meta, carried=carried, known=known,
+                                                                warnings=ignored)]
+        warnings += [f"{lens}: {w}" for w in ignored]
         entries.append({"lens": lens, "binding": {"subjectRef": subject, "candidateRef": meta["candidate"], "round": n,
                                                   "release": rel, "graphSha256": graph, "candidateTree": meta["tree"]},
                         "state": "obtained", "independence": {"status": "unverified"}, "result": result})
@@ -3385,6 +3396,8 @@ def plan_review_reduce(args) -> None:
     (folder / f"round-{n}.json").write_text(json.dumps(outcome, indent=1) + "\n")
     for lens in meta["lenses"]:
         remove_checkout(folder / "checkouts" / lens)
+    for warning in warnings:
+        print(f"warning: {warning}")
     plan_review_summary(c, [*rounds, outcome])
     if getattr(c, "plan_store", None):
         if aligned:
