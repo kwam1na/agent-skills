@@ -2508,6 +2508,15 @@ if Path({str(flag)!r}).exists() and Path("src/one.txt").read_text() == "one\\n":
                                          changed=True),
                          "reuse: c from the run that stopped at ssssssssss, each while its definition and "
                          "facts still match; runs: what the provider selects, apart from those")
+        # A check the story adds reaches the selection as its own entry, and its prerequisites count too.
+        selection = {"head": "h" * 40, "checks": ["b", self.reuse_entry("d", "a")]}
+        self.assertEqual(self.reuse_line(binding, ["a", "b", "d"], ["a"], selection=selection, changed=True),
+                         "reuse: nothing from the run that stopped at ssssssssss, each while its definition and "
+                         "facts still match; runs: b, d, a")
+        # A declared check that isn't selected needs nothing of the run: what it would need is still reused.
+        self.assertEqual(self.reuse_line(binding, ["a", "b"], ["a"]),
+                         "reuse: a from the run that stopped at ssssssssss, each while its definition and "
+                         "facts still match; runs: b")
 
     def test_the_requeue_line_forecasts_no_reuse_for_another_head_or_a_moved_base(self) -> None:
         binding = {"selection": {"lead": True, "catalogue": [self.reuse_entry("a")]}}

@@ -17897,6 +17897,9 @@ def requeue_reuse(c, item: dict, selection: dict | None, changed: bool) -> str:
     needed = {name for check in (entries.values() if selected is None else
                                  (entries[name] for name in selected if name in entries))
               for name in check.get("prerequisites") or []}
+    if selected is not None:
+        # A selected check's prerequisites join the selection, as the state tool's resolver adds them.
+        selected = [*selected, *sorted(needed - set(selected))]
     kept = [row["id"] for row in record["checks"]
             if (selected is None or row["id"] in selected) and row["id"] not in needed]
     runs = ("what the provider selects, apart from those" if selected is None else
