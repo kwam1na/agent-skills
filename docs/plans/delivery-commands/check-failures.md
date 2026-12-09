@@ -462,6 +462,16 @@ Lane 1, tier 1, after V26-3948. Test-first. Files: `skills/run-delivery/scripts/
 - Page: an excused row reads as a known failure with its repair, in light and dark, and is never worded as a flake
   or as a plain failure.
 
+### V26-4131. Retry and re-run only a check's failing tests, where the binding says how to run named tests
+
+Added on 2026-12-09, after this plan's draft. A failed check is repeated whole today, once as a declared flake's retry
+and again as a base re-run: about 11 minutes each for `tests.test_run_delivery_supervisor`, to settle one test. A
+binding check may declare an argv template that runs named failure ids, the ones V26-3556's shape names; the retry and
+the base re-run then run only those, and a check without the template, or a failure with no ids, runs whole as today.
+This repository declares it for its `scripts/run-tests.py` checks, which gain an option to run named test ids. The
+ticket's Acceptance Criteria are the story's. This plan's review settles its design, its lane and its place after
+V26-3556.
+
 ## Tracker changes before setup
 
 **V26-3556.** The body lacks Summary, Scope, Test Scenarios, Execution Posture, Expected Sensors, Compounding

@@ -871,6 +871,16 @@ each `lead-integrate` fetches the target first and journals under the
 delivery's own key, and the live view draws the integration step from them. If the target moves before
 landing, incorporate it and repeat the affected review and gates.
 
+A delivery set up with `lead-setup --stacked-on BRANCH` is cut from another
+epic's unmerged candidate, and its delivery file records `stackedOn`. A stacked
+delivery's change request into the target carries the stacked-on epic's work
+too, until that epic lands. `lead-integrate merged` and `lead-integrate
+requested` say whether the fetched target holds the stacked-on head. Once the
+epic under it lands, merge the target into the integration again and review
+that merge as above, so the change request carries only this delivery's work.
+A stacked-on epic that was squash-merged is never shown as held, since its head
+never becomes an ancestor of the target: judge that case from the target itself.
+
 ## Lane brief template
 
 The lead writes one brief per epic and sends it to every lane with its first
