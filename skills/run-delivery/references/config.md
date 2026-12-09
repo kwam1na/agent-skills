@@ -900,6 +900,35 @@ It keeps this contract exactly:
   answer carrying `errors`, or a mutation not reporting success, is never success, and `markers --ticket` refuses
   past 50 pages of comments rather than answer in part.
 
+## The messaging adapter contract (`messaging-adapter/1`)
+
+A messaging adapter is called the way a tracker adapter is: the configured command, then one of these operations, and
+it prints one JSON object on stdout. The contract speaks of a conversation, a post, a reply and a sender, and each
+reference it carries is opaque: the tool stores and passes back what the adapter printed, and reads nothing inside it.
+Every provider field lives in its adapter.
+
+- `describe` prints `{"postLimit", "fetch"}`: the longest post the adapter sends, in characters, and whether it can
+  read replies. An adapter that cannot fetch is outbound-only, and `doctor` says so.
+- `post --conversation C --marker M --body-file F [--reply-to REF]` prints `{"messageRef"}`. It posts the file in the
+  conversation, storing the marker with the post. With `--reply-to`, the post is a reply to that post, and lands where
+  the provider keeps that post's replies.
+- `amend --message REF --body-file F` prints `{}`. It replaces the text of one of the adapter's own posts.
+- `markers --conversation C [--reply-to REF]` prints `{"markers": [{"marker", "messageRef"}]}`: the markers stored
+  with the adapter's own posts, among the replies to that post with `--reply-to`, and at the top of the conversation
+  without it. The tool settles a post whose answer it never read by these: a marker listed is a post made.
+- `fetch --conversation C --roots REF,... [--after CURSOR]` prints
+  `{"messages": [{"messageRef", "senderRef", "replyTo", "text", "at"}], "cursor"}`: the replies to the named posts
+  only, each `replyTo` the named post it answers, after the cursor, oldest first, never the adapter's own posts.
+  `senderRef` is the sender's identity as the provider gives it, which a configuration's roster names, and `at` the
+  time the provider stamped. The `cursor` it prints is taken before its first read, by the provider's own clock where
+  it has one and otherwise a little early, so a message posted while `fetch` runs is returned by this fetch or the
+  next; the tool's own check of each `messageRef` drops one returned twice. A named root that has no replies yet is not
+  a failure.
+
+A failure exits non-zero and prints `{"error", "httpStatus"}`, `httpStatus` null when the provider wasn't reached.
+Transient and permanent failures are classed by `httpStatus` as the tracker publisher classes them. A post whose
+answer was lost may still have been made, which is why every post carries a marker.
+
 ## The in-app check contract
 
 **The spec.** `{spec}` is a JSON file:
