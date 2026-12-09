@@ -13480,7 +13480,7 @@ class RequeueSelectionTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.tool = fresh_tool("run_delivery_for_requeue_selection")
 
-    def refused_requeue(self, before: dict | None) -> list[list[str]]:
+    def refused_requeue(self, before: dict | None, **flags) -> list[list[str]]:
         head = "a" * 40
         item = {"subject": "FX-2", "stage": "stopped", "head": head, "lane": "lane-1",
                 **({"leadSelection": before} if before else {})}
@@ -13500,7 +13500,8 @@ class RequeueSelectionTests(unittest.TestCase):
         def refuse(*a, **kw):
             raise self.tool.Stop("the record moved")
 
-        args = argparse.Namespace(checks="tests.test_two", full_suite=False, reason="chosen", reuse=None, why=None)
+        args = argparse.Namespace(**{"checks": "tests.test_two", "full_suite": False, "reason": "chosen", "reuse": None,
+                                     "why": None, **flags})
         with mock.patch.object(self.tool, "load_state", return_value=doc), \
                 mock.patch.object(self.tool, "remote_head", return_value=head), \
                 mock.patch.object(self.tool, "handed_additions", return_value={}), \
@@ -13509,8 +13510,11 @@ class RequeueSelectionTests(unittest.TestCase):
                 self.assertRaises(self.tool.Stop) as stop:
             self.tool.requeue(c, "FX-2", args)
         self.assertEqual(str(stop.exception), "the record moved")
-        self.assertEqual(calls[0][:2], ["select", "--subject"])
-        self.assertIn(json.dumps(["tests.test_two"]), calls[0])
+        if args.checks is not None:
+            self.assertEqual(calls[0][:2], ["select", "--subject"])
+            self.assertIn(json.dumps(["tests.test_two"]), calls[0])
+        else:
+            self.assertEqual(calls[0], ["select", "--subject", "FX-2", "--clear"])
         return calls[1:]
 
     def test_the_selection_that_stood_before_is_put_back(self) -> None:
@@ -13522,6 +13526,63 @@ class RequeueSelectionTests(unittest.TestCase):
 
     def test_with_none_before_the_new_selection_is_cleared(self) -> None:
         self.assertEqual(self.refused_requeue(None), [["select", "--subject", "FX-2", "--clear"]])
+
+    def test_a_selection_before_at_another_head_is_not_put_back_at_this_one(self) -> None:
+        before = {"head": "b" * 40, "checks": [{"id": "tests.test_one"}], "reason": "at an older head"}
+        self.assertEqual(self.refused_requeue(before), [["select", "--subject", "FX-2", "--clear"]])
+
+    def test_a_full_suite_requeue_refused_after_its_clear_puts_the_selection_back(self) -> None:
+        before = {"head": "a" * 40, "checks": [{"id": "tests.test_one"}], "reason": "the lead's first choice"}
+        [put_back] = self.refused_requeue(before, checks=None, full_suite=True)
+        self.assertEqual(put_back[:2] + put_back[-4:], ["select", "--subject", "--checks",
+                                                         json.dumps([{"id": "tests.test_one"}]), "--reason",
+                                                         "the lead's first choice"])
+
+    def refusal(self, binding: dict | None = None, **flags) -> str:
+        """lead-accept --requeue FX-2 with `flags`, refused before anything is read from the record or written."""
+        entry = lambda name: {"id": name, "argv": ["true"], "cwd": ".", "reasons": [name], "prerequisites": []}
+        c = types.SimpleNamespace(binding=binding or {
+            "alwaysRun": [entry("always")],
+            "selection": {"lead": True, "catalogue": [entry("tests.test_one")]}}, require=lambda key: key)
+        args = argparse.Namespace(**{"requeue": "FX-2", "key": None, "checks": None, "full_suite": False,
+                                     "reason": None, "reuse": None, "why": None, "take": None, **flags})
+        untouched = mock.Mock(side_effect=AssertionError("a refused re-queue read or wrote the record"))
+        with mock.patch.object(self.tool, "load_state", untouched), \
+                mock.patch.object(self.tool, "state_tool", untouched), \
+                mock.patch.object(self.tool, "patch_from", untouched), \
+                self.assertRaises(self.tool.Stop) as stop:
+            self.tool.accept_story(c, args)
+        return str(stop.exception)
+
+    def test_a_requeue_is_refused_what_an_acceptance_is_refused_before_anything_is_read(self) -> None:
+        for flags, said in (({"checks": "tests.test_one", "full_suite": True}, "choose one"),
+                            ({"reuse": "tests.test_one", "why": "w"}, "--reuse goes with --checks"),
+                            ({"checks": "tests.test_one", "reuse": "tests.test_one"}, "--reuse needs --why"),
+                            ({"why": "w"}, "--why goes with --reuse or --take"),
+                            ({"take": ["src/one.txt"], "why": "w"}, "--take goes with an acceptance")):
+            with self.subTest(flags=flags):
+                self.assertIn(said, self.refusal(**flags))
+        self.assertIn("doesn't enable lead selection", self.refusal({"selection": {"catalogue": []}},
+                                                                   checks="tests.test_one"))
+
+    def test_a_requeue_naming_only_always_run_ids_is_refused_before_any_selection(self) -> None:
+        head = "a" * 40
+        doc = {"state": {"queue": [{"subject": "FX-2", "stage": "stopped", "head": head}], "planned": []}}
+        entry = lambda name: {"id": name, "argv": ["true"], "cwd": ".", "reasons": [name], "prerequisites": []}
+        c = types.SimpleNamespace(binding={"alwaysRun": [entry("always")],
+                                           "selection": {"lead": True, "catalogue": [entry("tests.test_one")]}},
+                                  remote="origin", branch=lambda key: f"feature/{key}")
+        untouched = mock.Mock(side_effect=AssertionError("a refused re-queue wrote the record"))
+        with mock.patch.object(self.tool, "load_state", return_value=doc), \
+                mock.patch.object(self.tool, "remote_head", return_value=head), \
+                mock.patch.object(self.tool, "handed_additions", return_value={}), \
+                mock.patch.object(self.tool, "state_tool", untouched), \
+                mock.patch.object(self.tool, "patch_from", untouched), \
+                self.assertRaises(self.tool.Stop) as stop:
+            self.tool.requeue(c, "FX-2", argparse.Namespace(checks="always", full_suite=False, reason=None,
+                                                             reuse=None, why=None))
+        self.assertIn("--checks names only checks that run on every candidate through the binding's alwaysRun: "
+                      "always", str(stop.exception))
 
 
 class FactReaderTests(unittest.TestCase):
