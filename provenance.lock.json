@@ -562,7 +562,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
-          "sha256": "be2cbc5841ad4a0f3de0333e7a85fb6be823dbe45c69a8dadaf0fab2cecee3b1"
+          "sha256": "ed50275d01e12630244f158abdc384d50a88c3593af8ade8d945a13ba8636e4d"
         },
         {
           "path": "skills/orchestrate-work/references/story.schema.json",
@@ -578,7 +578,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "7eaaff742e01d8a787d0d7d256fec1d5a1617637839813010ca4ffeb7a9d7356"
+          "sha256": "be2b740d0f8a8da9232c680bfae16c32ff2c5b6c93edf7d84fb5bad1d2395c09"
         },
         {
           "path": "skills/orchestrate-work/scripts/journal_words.py",
@@ -590,7 +590,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/merge_queue.py",
-          "sha256": "d74311de7f9a249de13cd423d9961ade4a8fad660755e5ccc4d18f3ed5936ee5"
+          "sha256": "66540cb1ef5abcdb12f8d0104bc09eb81c9efe5384e9d36d45a2c361f491a77e"
         },
         {
           "path": "skills/orchestrate-work/scripts/narrator.py",
