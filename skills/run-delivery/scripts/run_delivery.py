@@ -9272,7 +9272,9 @@ def verify_integration_checkout(c, root: Path, key: str, base: str, target: str)
         # Setup writes the delivery first. Complete an interrupted first draft
         # only on the original standing tree with a matching declaration.
         start = git("rev-parse", "HEAD", cwd=root)
-        on_standing_history = is_ancestor(start, f"refs/heads/{target}")
+        # The fetched remote target decides, never a local branch named like it, which may be stale or absent.
+        published = remote_target_tip(c, target)
+        on_standing_history = bool(published) and is_ancestor(start, published)
         if (binding.get("base", {}).get("ref") == target
                 and integration_matches(delivery, {**binding, "base": {**binding["base"], "ref": base}}, key, base, target)
                 and on_standing_history and not git("diff", "HEAD", "--", ".agents/orchestration.json", cwd=root)):
@@ -9324,6 +9326,33 @@ def setup_head(c, key: str, plan: str) -> str:
     return git("rev-parse", "HEAD", cwd=c.root)
 
 
+def remote_target_tip(c, target: str) -> str:
+    """The remote tip of the target, fetched so its commit is here, or "" when the remote has no such branch."""
+    published = git("ls-remote", "--heads", c.remote, f"refs/heads/{target}").split()
+    if not published:
+        return ""
+    git("fetch", "-q", c.remote, f"+refs/heads/{target}:refs/remotes/{c.remote}/{target}")
+    tip = git("rev-parse", f"refs/remotes/{c.remote}/{target}")
+    if tip != published[0]:
+        raise Stop(f"{c.remote}/{target} moved while setup read it; retry")
+    return tip
+
+
+def setup_start(c, key: str, plan: str, target: str) -> str:
+    """The commit a new integration base is cut at. The checkout setup runs in names the target and its settings, and
+    must be clean as setup_head judges it, which is checked first. Its HEAD must then be the fetched remote target's
+    tip, on any branch or detached; that tip is the start."""
+    head = setup_head(c, key, plan)
+    tip = remote_target_tip(c, target)
+    if not tip:
+        raise Stop(f"{target} is not on the remote {c.remote}; push it first, then run setup from a checkout at its tip")
+    if head != tip:
+        where = ("behind" if is_ancestor(head, tip) else "ahead of" if is_ancestor(tip, head) else "diverged from")
+        raise Stop(f"the checkout's HEAD {head} is {where} {c.remote}/{target} at {tip}; run setup from a checkout "
+                   f"whose HEAD is {c.remote}/{target}'s tip, on any branch or detached")
+    return tip
+
+
 def integration_checkout(c, key: str, base: str, plan: str) -> tuple[Path, str]:
     """Find or create the lead checkout, keeping the standing binding on its own branch."""
     if not c.binding_base or git("check-ref-format", "--branch", base, check=False) != base:
@@ -9353,8 +9382,6 @@ def integration_checkout(c, key: str, base: str, plan: str) -> tuple[Path, str]:
         git("fetch", "-q", c.remote, f"refs/heads/{base}:refs/remotes/{c.remote}/{base}")
         if git("rev-parse", f"{c.remote}/{base}") != remote_tip:
             raise Stop(f"{c.remote}/{base} moved while resuming; retry")
-    if git("branch", "--show-current") != target:
-        raise Stop(f"start integration setup on {target}, the standing binding's base")
     if Path(plan).is_absolute() or ".." in Path(plan).parts:
         raise Stop("name a committed repository-relative plan")
     if existing_branch or remote_tip:
@@ -9370,7 +9397,7 @@ def integration_checkout(c, key: str, base: str, plan: str) -> tuple[Path, str]:
         else:
             git("worktree", "add", "-q", "--track", "-b", base, str(root), f"{c.remote}/{base}")
     else:
-        head = setup_head(c, key, plan)
+        head = setup_start(c, key, plan, target)
         if Shelf(c.root, head).text(plan) is None:
             raise Stop("name a committed repository-relative plan")
         if Shelf(c.root, head).json(f"{c.deliveries_rel}/{key}.json") is not None:

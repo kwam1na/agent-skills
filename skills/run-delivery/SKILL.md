@@ -182,10 +182,13 @@ and tracker publishing independent.
 
 ## Integration bases
 
-From the standing base checkout, run `lead-setup KEY --plan PATH --integration BRANCH` with the usual
-authority options. The branch must match a served base in the binding. The command creates the lead's
+From any checkout at the target's tip, run `lead-setup KEY --plan PATH --integration BRANCH` with the usual
+authority options. The target is the binding's base, and the checkout's HEAD must be its fetched remote tip, on any
+branch or detached. A checkout behind, ahead of or diverged from that tip is refused, naming both, as is a target
+the remote doesn't have. The branch must match a served base in the binding. The command creates the lead's
 delivery checkout, drafts the delivery with `baseBranch` and `integrationTarget`, and points that
-checkout's binding at the integration branch. Rerun the same setup to resume an existing matching checkout.
+checkout's binding at the integration branch. Rerun the same setup to resume an existing matching checkout; a resume
+asks nothing of the checkout's HEAD or branch.
 Review and commit the initial files there, push the integration branch, then run `--delivery KEY lead-init` and
 `--delivery KEY lead-brief` there. The brief names the lead checkout and record used by the lanes.
 
