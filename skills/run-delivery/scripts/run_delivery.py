@@ -11,6 +11,7 @@ and lens charters), found in the installed generation it runs from. It reads the
 Lane:
   lane-start     <key> [--base B]
   review-prepare <key> --round N [--grace] [--restart] [--why TEXT] [--lenses IDS --lenses-reason TEXT]
+  review-save    <key> --round N --lens ID [--from FILE]   (a lens's final message, checked, to its result path)
   review-reduce  <key> --round N
   gate           <key> [--keep-going]
   build          <key>
@@ -2494,8 +2495,8 @@ def review_prepare(args) -> None:
     print("Each reviewer writes its final JSON to its result path as its last step. Wait for them in the foreground, "
           f"inside your turn: {flow_command()} review-wait {key} --round {n} returns once every result is in, and exits "
           "4 naming the lenses still out when its time runs out, so run it again. A reviewer that returned without "
-          "writing its result: save its final JSON message, exactly as returned, to its result path. Never edit a "
-          "result.\n")
+          f"writing its result: pass its final message to {flow_command()} review-save {key} --round {n} --lens <lens>, "
+          "on stdin or with --from FILE, which checks it and saves it. Never edit a result.\n")
     for lens, path, result in briefs:
         print(f"- {lens}\n  prompt: Read {path} and follow it exactly. As your last step, write your final JSON to "
               f"{result}, then reply with only that same JSON.\n"
@@ -2782,9 +2783,76 @@ def earlier_findings(prior: list[dict], lens: str) -> dict[str, int]:
     return raised
 
 
+def strip_fence(text: str) -> str:
+    """A lens's final message without one code fence around it, with or without a `json` tag: the one place a fence
+    is stripped. Text outside the fence, or a second fence, stays, so it won't parse."""
+    return re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", text)
+
+
 def read_result(path: Path) -> object:
     """A lens's saved final message as JSON, a fenced block included; raises ValueError when it isn't JSON."""
-    return json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", path.read_bytes().decode()))
+    return json.loads(strip_fence(path.read_bytes().decode()))
+
+
+def save_result(raw: bytes, path: Path, check) -> str:
+    """Save a lens's final message to its result path: one surrounding fence stripped and nothing else, parsed, and
+    checked by the round's own `check`, which returns its problems. Written whole through a temporary file and a
+    rename, so the path holds the whole result or nothing. Refused, writing nothing, for a message that isn't JSON or
+    doesn't match its brief, and for a path that already holds other bytes; the same bytes again change nothing. A
+    refusal is no attempt: attempts are the reduction's."""
+    try:
+        stripped = strip_fence(raw.decode())
+        result = json.loads(stripped)
+    except (UnicodeDecodeError, ValueError) as error:
+        raise Stop(f"the message isn't one JSON object, bare or in one code fence ({error}); nothing was written") from None
+    problems = check(result)
+    if problems:
+        raise Stop("the message doesn't match its brief; nothing was written:\n  " + "\n  ".join(problems))
+    data = stripped.encode()
+    if path.exists():
+        if path.read_bytes() == data:
+            return f"{path} already holds this result; nothing changed"
+        raise Stop(f"{path} already holds another result; the reduce reads it as it is, so it isn't replaced")
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        temporary.write_bytes(data)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return f"saved {path}"
+
+
+def message_bytes(args) -> bytes:
+    """The lens's final message: the file `--from` names, or stdin."""
+    if args.from_file:
+        try:
+            return Path(args.from_file).read_bytes()
+        except OSError as error:
+            raise Stop(f"--from {args.from_file} can't be read: {error}") from None
+    return sys.stdin.buffer.read()
+
+
+def round_lens(meta: dict | None, n: int, lens: str, prepare: str) -> None:
+    """Refuse a round that isn't prepared, and a lens outside its set."""
+    if meta is None:
+        raise Stop(f"round {n} isn't prepared: {prepare} prepares it")
+    if lens not in meta["lenses"]:
+        raise Stop(f"{lens} isn't one of round {n}'s lenses: {', '.join(meta['lenses'])}")
+
+
+def review_save(args) -> None:
+    """`review-save <key> --round N --lens ID [--from FILE]`: save a story lens's final message to its result path."""
+    c = cfg()
+    key = c.require(args.key)
+    n, lens = args.round, args.lens
+    folder = review_dir(key)
+    meta = load_json(folder / f"round-{n}.meta.json")
+    round_lens(meta, n, lens, f"{flow_command()} review-prepare {key} --round {n}")
+    short = c.lenses[lens][0]
+    prior = [json.loads(p.read_text()) for p in round_files(folder) if int(p.stem.split("-")[1]) < n]
+    print(save_result(message_bytes(args), result_path(folder, n, short), lambda result: check_result(
+        result, key=key, lens=lens, short=short, n=n, meta=meta, carried=carried_findings(prior, lens),
+        earlier=earlier_findings(prior, lens))))
 
 
 def journal_returns(key: str, folder: Path, doc: dict) -> list[str]:
@@ -2912,7 +2980,8 @@ def review_reduce(args) -> None:
     if meta["lenses"] != expected:
         raise Stop(f"round {n} was prepared for {meta['lenses']}, not the story's lenses {expected}")
     lenses = expected
-    outcome = reduce_outcome(c, key, n, folder, meta, meta_path, lenses)
+    outcome = reduce_outcome(c, key, n, folder, meta, meta_path, lenses,
+                             f"{flow_command()} review-save {key} --round {n}")
     journal_returns(key, folder, load_state())  # any result the supervisor's pass hasn't journaled yet
     done_path.write_text(json.dumps(outcome, indent=1) + "\n")
     # Another round reuses each lens's checkout; an aligned or bounded review is done with it.
@@ -2923,10 +2992,11 @@ def review_reduce(args) -> None:
     summarize(key, outcome)
 
 
-def reduce_outcome(c, key: str, n: int, folder: Path, meta: dict, meta_path: Path, lenses: list[str]) -> dict:
+def reduce_outcome(c, key: str, n: int, folder: Path, meta: dict, meta_path: Path, lenses: list[str],
+                   save: str) -> dict:
     """Round n's outcome from its lens results, each checked against its brief, then by the release's validator: a
     story's round and an integration round alike. A result that fails is kept as an attempt and only its lens is named
-    to re-run; a missing one is named and not counted."""
+    to re-run; a missing one is named, with the `save` command that saves a returned message, and not counted."""
     prior = [json.loads(p.read_text()) for p in round_files(folder)]
     if [r["round"] for r in prior] != list(range(1, n)):
         raise Stop(f"rounds before {n} are missing or out of order: {[r['round'] for r in prior]}")
@@ -2936,7 +3006,7 @@ def reduce_outcome(c, key: str, n: int, folder: Path, meta: dict, meta_path: Pat
         short = c.lenses[lens][0]
         path = result_path(folder, n, short)
         if not path.exists():
-            problems.append(f"{lens}: missing {path}; save its subagent's final JSON there")
+            problems.append(f"{lens}: missing {path}; save its reviewer's final message with {save} --lens {lens}")
             continue
         digests[lens] = hashlib.sha256(path.read_bytes()).hexdigest()
         try:
@@ -3377,11 +3447,30 @@ def plan_review_prepare(args) -> None:
     print("Start one reviewer per lens, in parallel, each with exactly this prompt" if n == 1 and not previous else
           "Resume the same reviewer for each lens, in parallel, with exactly this message; only if one can't be resumed, "
           "start a fresh one with the same prompt")
-    print("Save each final JSON message, exactly as returned, to its result path. Never write or edit a result.\n")
+    print(f"Save each final message with {plan_review_command(c, 'save')} --lens <lens>, on stdin or with --from FILE, "
+          "which checks it and saves it to its result path. Never write or edit a result.\n")
     for lens, path, result in briefs:
         print(f"- {lens}\n  prompt: Read {path} and follow it exactly. Your final message is only the JSON it asks for.\n"
               f"  save to: {result}")
     print(f"\nThen: {plan_review_command(c, 'reduce')}")
+
+
+def plan_review_save(args) -> None:
+    """`plan-review save --lens ID [--plan PATH] [--from FILE]`: save a plan lens's final message to the prepared
+    round's result path."""
+    c = plan_review_config(args)
+    folder = plan_review_dir(c)
+    rounds = plan_review_rounds(c)
+    n = len(rounds) + 1
+    meta = load_json(folder / f"round-{n}.meta.json")
+    round_lens(meta, n, args.lens, plan_review_command(c, "prepare"))
+    short = c.lenses[args.lens][0]
+    opened = plan_review_open(rounds)
+    known = {f["id"]: e["lens"] for r in rounds for e in r["entries"] for f in e["result"].get("findings", [])}
+    carried = {f["id"] for f in opened.values() if f["lens"] == args.lens}
+    print(save_result(message_bytes(args), result_path(folder, n, short), lambda result: plan_check_result(
+        result, subject=plan_review_subject(c), lens=args.lens, short=short, n=n, meta=meta, carried=carried,
+        known=known)))
 
 
 def plan_check_result(result: object, *, subject: str, lens: str, short: str, n: int, meta: dict, carried: set[str],
@@ -3472,12 +3561,13 @@ def plan_review_reduce(args) -> None:
         short = c.lenses[lens][0]
         path = result_path(folder, n, short)
         if not path.exists():
-            problems.append(f"{lens}: missing {path}; save its reviewer's final JSON there")
+            problems.append(f"{lens}: missing {path}; save its reviewer's final message with "
+                            f"{plan_review_command(c, 'save')} --lens {lens}")
             continue
         raw = path.read_bytes()
         digests[lens] = hashlib.sha256(raw).hexdigest()
         try:
-            result = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw.decode()))
+            result = json.loads(strip_fence(raw.decode()))
         except (json.JSONDecodeError, UnicodeDecodeError) as error:
             problems.append(f"{lens}: {path.name} is not JSON ({error})")
             continue
@@ -3492,7 +3582,8 @@ def plan_review_reduce(args) -> None:
                         "state": "obtained", "independence": {"status": "unverified"}, "result": result})
     if problems:
         raise Stop("results that don't match their briefs:\n  " + "\n  ".join(problems)
-                   + "\n(re-run only those lenses with the same brief, saving over their results)")
+                   + f"\n(move each refused result aside, re-run only those lenses with the same brief, and save each "
+                   f"new message with {plan_review_command(c, 'save')} --lens <lens>)")
     failed = []
     for lens in meta["lenses"]:
         checkout = folder / "checkouts" / lens
@@ -18397,9 +18488,10 @@ def lead_integrate(args) -> None:
     merge; or prepare or reduce an integration review round. Refused, with nothing journalled, on a record without an
     integration step and for a head that isn't a commit here, once the target is fetched."""
     c = cfg()
-    if args.fact in ("review-prepare", "review-reduce"):
+    if args.fact in ("review-prepare", "review-save", "review-reduce"):
         integration = integration_review_ready(c, args.fact)
-        (integration_review_prepare if args.fact == "review-prepare" else integration_review_reduce)(args, c, integration)
+        {"review-prepare": integration_review_prepare, "review-save": integration_review_save,
+         "review-reduce": integration_review_reduce}[args.fact](args, c, integration)
         return
     integration = record_integration()
     if not integration:
@@ -18661,13 +18753,26 @@ def integration_review_prepare(args, c, integration: dict) -> None:
         print("Resume the same reviewer for each lens, in parallel, with exactly this message. Only if a reviewer "
               "can't be resumed, start a fresh one with the same prompt.")
     print("Each reviewer writes its final JSON to its result path as its last step. A reviewer that returned without "
-          "writing its result: save its final JSON message, exactly as returned, to its result path. Never edit a "
-          "result.\n")
+          f"writing its result: pass its final message to {integration_command('save', n)} --lens <lens>, on stdin or "
+          "with --from FILE, which checks it and saves it. Never edit a result.\n")
     for lens, path, result in briefs:
         print(f"- {lens}\n  prompt: Read {path} and follow it exactly. As your last step, write your final JSON to "
               f"{result}, then reply with only that same JSON.\n"
               f"  result path: {result}")
     print(f"\nThen: {integration_command('reduce', n)}, once every result is in")
+
+
+def integration_review_save(args, c, integration: dict) -> None:
+    """Save an integration lens's final message to round n's result path, checked against its brief."""
+    n, lens = args.round, args.lens
+    folder = integration_dir(c)
+    meta = load_json(folder / f"round-{n}.meta.json")
+    round_lens(meta, n, lens, integration_command("prepare", n))
+    short = c.lenses[lens][0]
+    prior = [json.loads(p.read_text()) for p in round_files(folder) if int(p.stem.split("-")[1]) < n]
+    print(save_result(message_bytes(args), result_path(folder, n, short), lambda result: check_result(
+        result, key=c.delivery, lens=lens, short=short, n=n, meta=meta, carried=carried_findings(prior, lens),
+        earlier=earlier_findings(prior, lens))))
 
 
 def integration_review_reduce(args, c, integration: dict) -> None:
@@ -18695,7 +18800,7 @@ def integration_review_reduce(args, c, integration: dict) -> None:
     lenses = integration_lenses(c, folder)
     if meta["lenses"] != lenses:
         raise Stop(f"round {n} was prepared for {meta['lenses']}, not the integration review's lenses {lenses}")
-    outcome = reduce_outcome(c, c.delivery, n, folder, meta, meta_path, lenses)
+    outcome = reduce_outcome(c, c.delivery, n, folder, meta, meta_path, lenses, integration_command("save", n))
     done_path.write_text(json.dumps(outcome, indent=1) + "\n")
     # Another round reuses each lens's checkout; an aligned or bounded review is done with it.
     if outcome["outcome"] != "unresolved":
@@ -21408,6 +21513,11 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(fn=note_gap)
     p = command(sub, "review-reduce"); p.add_argument("key"); p.add_argument("--round", type=int, required=True)
     p.set_defaults(fn=review_reduce)
+    p = command(sub, "review-save", help="save a lens's final message to its result path, checked against its brief")
+    p.add_argument("key"); p.add_argument("--round", type=int, required=True)
+    p.add_argument("--lens", required=True, help="the lens whose message it is")
+    p.add_argument("--from", dest="from_file", help="the file holding the message; stdin when absent")
+    p.set_defaults(fn=review_save)
     p = command(sub, "review-wait", help="wait in the foreground until every lens's result in a round is in")
     p.add_argument("key"); p.add_argument("--round", type=int, required=True)
     p.add_argument("--seconds", type=float, default=REVIEW_WAIT_SECONDS,
@@ -21421,6 +21531,10 @@ def main(argv: list[str] | None = None) -> None:
     q.add_argument("--plan", help=plan_help)
     q.add_argument("--lenses", help="with --plan: the comma-separated lenses, fixed at round 1 (later rounds keep them)")
     q.set_defaults(fn=with_preview(plan_review_prepare))
+    q = command(review_commands, "save", help="save a lens's final message to the prepared round's result path")
+    q.add_argument("--lens", required=True, help="the lens whose message it is")
+    q.add_argument("--from", dest="from_file", help="the file holding the message; stdin when absent")
+    q.add_argument("--plan", help=plan_help); q.set_defaults(fn=plan_review_save)
     q = command(review_commands, "reduce", help="check the lenses' results and record the round")
     q.add_argument("--plan", help=plan_help); q.set_defaults(fn=with_preview(plan_review_reduce))
     q = command(review_commands, "end", help="end a review that isn't converging, with the operator's reason")
@@ -21695,6 +21809,11 @@ def main(argv: list[str] | None = None) -> None:
     one.add_argument("--why", help="the round's reason, which the record holds; required with --grace")
     one.add_argument("--answer", type=int, help="with --grace: the question.answered entry the round is run because of")
     one.add_argument("--since", help="round 1's start, in place of the record's meta.baseHead")
+    one = facts.add_parser("review-save", help="save an integration lens's final message to its result path, checked "
+                           "against its brief")
+    one.add_argument("--round", type=int, required=True, help="the round's number, from 1")
+    one.add_argument("--lens", required=True, help="the lens whose message it is")
+    one.add_argument("--from", dest="from_file", help="the file holding the message; stdin when absent")
     one = facts.add_parser("review-reduce", help="reduce a prepared integration review round, journal it and post it "
                            "on the epic")
     one.add_argument("--round", type=int, required=True, help="the round's number, from 1")

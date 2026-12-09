@@ -15781,8 +15781,36 @@ class IntegrationStepTests(unittest.TestCase):
         self.assertIn(f"Still open for this lens, so each listed in `resolvedFindings` exactly once: `{short_a}-r1-1`.",
                       second)
         self.assertIn(f"Deferred in an earlier round, to re-check as above: `{short_a}-r1-2`.", second)
-        write_results(folder, 2, "FX-1", [lenses[0], lenses[1]],
-                      resolved=[{"id": f"{short_a}-r1-1", "state": "fixed", "resolution": "kept the line"}])
+        # Round 2's results come back as the reviewers' final messages, saved by lead-integrate review-save.
+        meta = json.loads((folder / "round-2.meta.json").read_text())
+
+        def saved(lens: str, message: str) -> subprocess.CompletedProcess:
+            return subprocess.run([sys.executable, "-B", str(fx.tool), "lead-integrate", "review-save", "--round", "2",
+                                   "--lens", lens], input=message, cwd=m, env=fx.env, text=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+
+        code, out = self.integration(fx, "reduce", 2)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"{lens_a}: missing {folder.resolve() / f'result-r2-{short_a}.json'}; save its reviewer's final "
+                      f"message with python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py "
+                      f"lead-integrate review-save --round 2 --lens {lens_a}", out)
+        bare = json.dumps({"schemaVersion": "review-lens-result/1", "lensId": lens_a, "subjectRef": "FX-1",
+                           "candidateRef": meta["candidate"], "round": 2, "outcome": "aligned", "findings": [],
+                           "evidence": [f"tree {meta['tree']}"]})
+        for lens, said in ((lens_a, f"resolvedFindings leaves out carried finding(s) ['{short_a}-r1-1']"),
+                           ("lens.elsewhere", "lens.elsewhere isn't one of round 2's lenses")):
+            done = saved(lens, bare)
+            self.assertEqual(done.returncode, 2, done.stdout)
+            self.assertIn(said, done.stdout)
+            self.assertFalse((folder / f"result-r2-{short_a}.json").exists())
+        for lens, short, extra in ((lens_a, short_a, {"resolvedFindings": [
+                {"id": f"{short_a}-r1-1", "state": "fixed", "resolution": "kept the line"}]}), (lens_b, short_b, {})):
+            message = json.dumps({"schemaVersion": "review-lens-result/1", "lensId": lens, "subjectRef": "FX-1",
+                                  "candidateRef": meta["candidate"], "round": 2, "outcome": "aligned", "findings": [],
+                                  "evidence": [f"tree {meta['tree']}"], **extra})
+            done = saved(lens, f"```json\n{message}\n```\n")
+            self.assertEqual(done.returncode, 0, done.stdout)
+            self.assertEqual((folder / f"result-r2-{short}.json").read_text(), message)
         code, out = self.integration(fx, "reduce", 2)
         self.assertEqual(code, 0, out)
         self.assertIn("FX-1 round 2: aligned", out)
