@@ -13751,21 +13751,31 @@ def render_views(c, only: str | None = None) -> str:
         f"{(done.stderr or done.stdout).strip()[-300:]}"
 
 
-def copy_latest(c) -> Path:
+def copy_latest(c, attempts: int = 5) -> Path:
     """Copy the record and the flow log, under the state lock, into the archive location's one `latest` folder, so a
-    current copy outlives the lead's checkout."""
+    current copy outlives the lead's checkout. A detached run (a fullHealth rerun writing its log, say) can change or
+    remove a file while it is copied: the copy starts again, up to `attempts` times, and raises the last error."""
     target = archive_root(c) / "latest"
     staging = target.with_name(f".latest.{os.getpid()}")
-    shutil.rmtree(staging, ignore_errors=True)
-    staging.mkdir(parents=True)
-    with open(c.state / "state.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    for attempt in range(1, attempts + 1):
+        shutil.rmtree(staging, ignore_errors=True)
+        staging.mkdir(parents=True)
         try:
-            shutil.copytree(c.state, staging / c.state.name, ignore=shutil.ignore_patterns("*.lock","hosted-*",".hosted-*"))
-            if c.flow_log.exists():
-                shutil.copytree(c.flow_log, staging / "flow-log", ignore=shutil.ignore_patterns("*.lock"))
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
+            with open(c.state / "state.lock", "a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                try:
+                    shutil.copytree(c.state, staging / c.state.name,
+                                    ignore=shutil.ignore_patterns("*.lock", "hosted-*", ".hosted-*"))
+                    if c.flow_log.exists():
+                        shutil.copytree(c.flow_log, staging / "flow-log", ignore=shutil.ignore_patterns("*.lock"))
+                finally:
+                    fcntl.flock(lock, fcntl.LOCK_UN)
+            break
+        except OSError:
+            if attempt == attempts:
+                shutil.rmtree(staging, ignore_errors=True)
+                raise
+            time.sleep(0.1 * attempt)
     copy_hosted(c,staging/c.state.name)
     old = target.with_name(f".latest.{os.getpid()}.old")
     if target.exists():
@@ -17295,12 +17305,26 @@ class Supervisor:
             # Drawn and copied once more, so neither the line map nor `latest` keeps the last running list; not when
             # the record or install is gone, which would only write a record back that no one is serving.
             if not self.lost:
-                with contextlib.suppress(OSError, Stop, subprocess.SubprocessError):
-                    write_needs(c, None, len(read_log("supervisor", c.delivery)), time.monotonic(), None)
-                    render_views(c, only="renderers")
-                    copy_latest(c)
-                    if closed:
-                        print(f"{now()} supervisor: drew the views and copied the record one last time", flush=True)
+                # Each step on its own, so one that fails skips neither of the others: `latest` still gets the record
+                # that says the supervisor isn't running. Each failure is logged by its step.
+                failed = []
+                for step, final in (
+                        ("write of Needs you",
+                         lambda: write_needs(c, None, len(read_log("supervisor", c.delivery)), time.monotonic(), None)),
+                        ("render", lambda: render_views(c, only="renderers")),
+                        ("copy to latest", lambda: copy_latest(c))):
+                    try:
+                        said = final()
+                    except Exception as error:  # noqa: BLE001 - logged by its step, and the next step still runs
+                        failed.append(step)
+                        print(f"{now()} supervisor: the final {step} failed: {type(error).__name__}: "
+                              f"{str(error)[-300:]}", flush=True)
+                        continue
+                    if isinstance(said, str) and said.startswith("render failed"):
+                        failed.append(step)
+                        print(f"{now()} supervisor: the final {step} failed: {said}", flush=True)
+                if closed and not failed:
+                    print(f"{now()} supervisor: drew the views and copied the record one last time", flush=True)
             if closed and not self.lost:
                 closing=last_close(load_state()['journal'])
                 kept=kept_close(c,closing)
