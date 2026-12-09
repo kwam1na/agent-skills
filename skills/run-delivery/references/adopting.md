@@ -312,11 +312,11 @@ Commit and push the file, as the configuration was, so lane checkouts carry it.
 
 ### A messaging channel (optional)
 
-A delivery can bring the operator its questions, and the few "Needs you" items only a person clears, in a messaging
-channel, and hear the operator's replies there. The delivery's supervisor runs the only messaging loop: it posts the
-record's facts and reads replies to its own posts, and no agent posts to or reads the channel itself. A reply wakes the
-lead and runs nothing. Skip this section and questions are still recorded and shown in "Needs you", and nothing else
-changes. This release ships one provider, Discord.
+A messaging channel can carry the lead's questions to the operator, with the few items only a person clears, and carry
+the operator's answers back. The delivery's supervisor runs the only messaging loop: it posts the record's facts and
+reads replies to its own posts, and no agent posts to or reads the channel itself. A reply wakes the lead and runs
+nothing. Skip this section and questions are still recorded and shown in "Needs you", and nothing else changes. This
+release ships one provider, Discord.
 
 **Give the delivery a channel of its own.** The adapter finds its own posts at the top of the channel by reading the
 channel's history, and it reads at most 5,000 messages. Past that it refuses to answer in part, so a post whose answer
@@ -352,8 +352,8 @@ export DISCORD_BOT_TOKEN='<bot token>'
    A running supervisor keeps the environment it started with: from a new shell, restart it with `lead-run --resume`,
    which stops it and starts it again with the variable.
 
-Then write the `messaging` block in `.agents/run-delivery.json`, beside `tracker`. `conversation` is the channel id,
-and `roster` lists every operator whose replies count, each with the user id you copied and the name posts show:
+Then write the `messaging` block in `.agents/run-delivery.json`, beside `tracker`. `conversation` is the channel id, and
+`roster` lists every operator whose answers count, each with the user id copied above and a name to show:
 
 ```json example outline
 {
@@ -366,10 +366,11 @@ and `roster` lists every operator whose replies count, each with the user id you
 }
 ```
 
-Only roster members are heard: anyone else's reply is counted and never recorded. [The configuration
-reference](config.md) lists the block's other fields and their defaults. Run `doctor` (section 5): it refuses a
-malformed block naming the field, and a missing token variable on the machine that would run the loop. Commit and push
-the file, as the configuration was.
+Only roster members are heard: anyone else's reply is counted and never recorded. An operator answers a question by
+replying in its thread; a reply that is exactly one of its option ids chooses that option, and the lead records the
+answer with `lead-answer --message`. [The configuration reference](config.md) lists the block's other fields and their
+defaults. Run `doctor` (section 5): it refuses a malformed block naming the field, and a missing token variable on the
+machine that would run the loop. Commit and push the file, as the configuration was.
 
 **Another provider.** An adapter for another provider is a command implementing `messaging-adapter/1`, its argv set as
 `messaging.adapter` in place of `"discord"`. Its five operations, `describe`, `post`, `amend`, `markers` and `fetch`,

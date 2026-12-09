@@ -1131,7 +1131,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "2fe7f1b2b640294633075147abc74bf111d63fa550e2f35b8cf7351b00cb63e5"
+          "sha256": "d47195510bafd893a0a2e178178fef516639b0ba8770ee747507f7c994522787"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1163,11 +1163,11 @@
         },
         {
           "path": "skills/run-delivery/references/adopting.md",
-          "sha256": "8f7051a876d5dd1ca88b08a1d9adf717be4a0e54b3089ec4ec1bcae543aea60d"
+          "sha256": "742034a4c9e9d7fce95e9dc0a24ea801e9bb34e1a6ba5fb61683bfeaee6f0153"
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "2d5377483248714ad7a0a2a313580c50787b5d6df552927ef41465bdfbeb3385"
+          "sha256": "ea1ffd6f57299d31bd5cb3f80023a3de22c5dbfbdda7f4937da447f8a28e672b"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",

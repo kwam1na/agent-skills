@@ -932,8 +932,25 @@ to end "Cleared." when it clears. A post longer than the adapter's `postLimit` i
 post holding a configured secret's value is never sent. No agent posts to or reads the channel itself: the loop is the
 only path.
 
+Then, where the adapter's `describe` says it reads replies, the loop fetches the replies to its home post and its
+question posts since its cursor. A reply from a sender outside `roster` is counted and dropped, never recorded, and
+wakes nothing. A roster reply is recorded once as `message.received`, with the sender's label and at most
+`keepCharacters` of its text, which wakes the lead's `lead-wait`. A reply in a question's thread names that question,
+and one whose text is exactly one of its option ids, in any case, is that choice. A message never runs anything: the
+lead reads it, then records the operator's answer with `lead-answer <question id> --message <id>`, a decision, or a
+reply with `lead-reply`, which the loop posts. The loop itself replies at most once to a message, recording the reply
+before it posts it:
+
+- a message holding a configured secret's value is recorded with its text withheld, and the sender is asked to
+  revoke the secret;
+- a reply to a question whose reason `sessionOnly` lists is told the answer is given in the lead's session, and
+  `lead-answer --message` refuses it;
+- a message that arrives while the lead has not been listening, no `lead-wait` lease live for `quietSeconds`, is
+  told so, once in each such stretch.
+
 `messaging.jsonl`, beside the record and under its own lock, is the loop's ledger: one line per post or change, with
-its `messageRef` and outcome, `post`, `amend`, `skip` or `failed`. Failures are classed as the tracker publisher
+its `messageRef` and outcome, `post`, `amend`, `skip` or `failed`; one per reply fetched, `received` with the journal
+id it became, or `dropped`; and the fetch cursor. Failures are classed as the tracker publisher
 classes them: a transient one stops the pass, and the next pass retries it; a permanent one is a `failed` line, shown
 in "Needs you". A post whose answer was lost is settled by the adapter's `markers`, so it is never posted twice.
 
