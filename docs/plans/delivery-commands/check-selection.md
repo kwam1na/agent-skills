@@ -528,6 +528,10 @@ Test scenarios:
 
 Lane 1, tier 2, after V26-3950. Added mid-delivery: A re-queue at the same head reruns every check, though the stopped run passed most of them minutes earlier; V26-3983's re-queue after one load-sensitive failure reran about 15 minutes of passed checks. The operator asked to include it in the program, and it builds on V26-3950's re-queue
 
+### V26-4138. Draw a running integration suite on the Now page as a live run, and keep its own checkout out of Needs you
+
+Lane 1, tier 2, after V26-3592. Added mid-delivery: While the lead's integration suite runs, the Now page shows Suite as done and says the change request comes next, and it lists the suite's own checkout as a blocker holding the finish; the operator asked to add it to this delivery after seeing V26-4115's close-out
+
 ## Tracker changes before setup
 
 `lead-setup` drafts each story's criteria from its ticket. The ticket template's eight required sections are Summary,

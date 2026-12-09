@@ -245,6 +245,20 @@
       "after": [
         "V26-3950"
       ]
+    },
+    "V26-4138": {
+      "title": "Draw a running integration suite on the Now page as a live run, and keep its own checkout out of Needs you",
+      "lane": "lane-1",
+      "why": "While the lead's integration suite runs, the Now page shows Suite as done and says the change request comes next, and it lists the suite's own checkout as a blocker holding the finish; the operator asked to add it to this delivery after seeing V26-4115's close-out",
+      "criteria": [
+        {
+          "id": "v26-4138-1",
+          "text": "While an integration.suite.started at the integration head has no later integration.suite, the Now page's Suite mark is live with a clock against the usual time and a run row like the queue's check rows, with the budget marked and the over-budget state; a failed finish stops the mark instead of marking it done, and no change request is said to come next; the last finished run shows as one line with its log; and a lead-suite checkout blocker whose run is still alive stays out of Needs you and doesn't hold the finish"
+        }
+      ],
+      "after": [
+        "V26-3592"
+      ]
     }
   },
   "finish": [
