@@ -505,6 +505,10 @@ Test scenarios:
 
 Lane 2, tier 1, not blocked. Added mid-delivery: Two existing supervisor tests fail under machine load and pass alone; one stopped V26-3983 in V26-4115's queue and cost about 35 minutes of checks. The operator asked for them fixed in this program, and lane-2 owns the module
 
+### V26-4132. Copy the record to latest when a stopping supervisor's final render fails
+
+Lane 1, tier 1, not blocked. Added mid-delivery: V26-4129's review traced the line-map test's flake to a copy_latest skipped by one suppress block in the supervisor's finally; run_delivery.py is lane-1's, and lane-1 is idle while V26-3860 is queued, and this doesn't touch setup_head
+
 ## Tracker changes before setup
 
 `lead-setup` reads each story's criteria from its ticket's Acceptance Criteria section. Each edit below makes the

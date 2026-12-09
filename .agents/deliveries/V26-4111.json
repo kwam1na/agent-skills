@@ -151,7 +151,18 @@
       "criteria": [
         {
           "id": "v26-4129-1",
-          "text": "Each of the two tests waits, with a bound, for the written fact it asserts and asserts the same facts as before; with that write removed it still fails; both pass in a 4-worker module run while another loads the machine; and the binding's flakes declaration naming V26-4129 is removed in the same change"
+          "text": "The machine-wait test waits, with a bound, for the base.verified event it asserts and asserts the same facts as before; with that write removed it still fails; the module passes in a 4-worker run while another loads the machine; and the flakes declaration naming V26-4129 keeps only the line-map test, which V26-4132 fixes in production"
+        }
+      ]
+    },
+    "V26-4132": {
+      "title": "Copy the record to latest when a stopping supervisor's final render fails",
+      "lane": "lane-1",
+      "why": "V26-4129's review traced the line-map test's flake to a copy_latest skipped by one suppress block in the supervisor's finally; run_delivery.py is lane-1's, and lane-1 is idle while V26-3860 is queued, and this doesn't touch setup_head",
+      "criteria": [
+        {
+          "id": "v26-4132-1",
+          "text": "A stopping supervisor runs its final needs-you write, render and copy to latest each on its own, logging each failure by step, and copy_latest retries within a bound when a file it copies changes or vanishes mid-copy, so latest says the supervisor isn't running after a failed render or a concurrent writer; a stop with nothing raising behaves as before"
         }
       ]
     }

@@ -2755,10 +2755,9 @@
     {
       "check": "tests.test_run_delivery_supervisor",
       "tests": [
-        "tests\\.test_run_delivery_supervisor\\.SupervisorTrackerTests\\.test_the_line_map_shows_each_pass_s_needs_you_and_none_once_the_supervisor_stops",
-        "tests\\.test_run_delivery_supervisor\\.SupervisorBackgroundHealthTests\\.test_a_run_waits_for_the_machine_in_its_own_process_and_is_still_the_one_run"
+        "tests\\.test_run_delivery_supervisor\\.SupervisorTrackerTests\\.test_the_line_map_shows_each_pass_s_needs_you_and_none_once_the_supervisor_stops"
       ],
-      "ref": "V26-4129"
+      "ref": "V26-4132"
     }
   ]
 }

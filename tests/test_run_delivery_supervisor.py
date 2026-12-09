@@ -6321,6 +6321,8 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
         holder.release()
         wait_for(lambda: self.results(fx), "the run's result once admitted", 90)
         self.assertEqual(health_runs(fx), 1)
+        # The run journals its base event after it writes its result: wait for the event, not only the result.
+        wait_for(lambda: self.base_events(fx), "the admitted run's base.verified event", 60)
         self.assertEqual([e["kind"] for e in self.base_events(fx)], ["base.verified"])
         wait_for(lambda: not self.run_lock(fx)["held"], "the run to let its lock go", 30)
         self.assertEqual(ledger.reading()["running"] + ledger.reading()["waiting"], [])
