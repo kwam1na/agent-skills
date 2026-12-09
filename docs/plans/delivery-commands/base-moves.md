@@ -336,7 +336,8 @@ Test scenarios:
   `merged` into the delivery base at its `syncedHead`, so the refusal can only come from the `landedSha` rule; a
   legacy item built with `syncedHead` different from `head` passes on a forge that reports its change request merged
   into the base at `syncedHead`, and is refused when the forge reports it merged at the pre-sync `head` (decision
-  17); a legacy item is refused for a request still open, one merged into another base, one merged at another head,
+  17); a legacy item with `syncedHead` null passes when the forge reports its change request merged into the base at
+  its `head`, and is refused when the forge reports it merged at another head (decision 17); a legacy item is refused for a request still open, one merged into another base, one merged at another head,
   an item with no change request, and a forge with no `get`; a merge-commit record behaves as
   `test_lock_only_move_applies_the_default_archive_and_keeps_merged_shas` pins today.
 - **Interruption**: a move on a squash-merged base stopped after publication reconciles once, as
