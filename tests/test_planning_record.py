@@ -262,6 +262,7 @@ class AdoptionTests(PlanningRecordCase):
         self.refused(fx, folder, "collab.record_elsewhere", "lead-init")
         d = json.loads(path.read_text())
         del d["stateDirectory"]
+        d["headline"] = "The adopted delivery"  # lead-init gives the record the delivery file's headline
         path.write_text(json.dumps(d, indent=2))
         commit(fx.main, "FX-1: the record stays the planning record")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
@@ -295,6 +296,7 @@ class AdoptionTests(PlanningRecordCase):
         self.assertEqual([entry["kind"] for entry in entries].count("record.started"), 1)
         self.assertEqual(state["meta"]["phase"], "delivery")
         self.assertEqual(state["meta"]["collab"]["key"], KEY)
+        self.assertEqual(state["meta"]["headline"], "The adopted delivery")
         self.assertEqual([item["subject"] for item in state["planned"]], ["FX-2", "FX-3"])
         self.assertEqual((folder / "hosted-identity.json").read_text(), '{"publicId": "a fixture\'s"}\n')
         self.assertEqual(sh("git", "rev-parse", ref, cwd=fx.origin).stdout.strip(), partition)
