@@ -34,6 +34,7 @@ CATALOGUE_MODULES = (
     "program_state",
     "program_view",
     "collab_join",
+    "collab_messaging",
     "collab_two_machines",
     "profile_inventory", "provenance", "provider_qualification", "qualification", "readme", "receipt", "region_claims", "region_grants", "registry",
     "release_archive", "release_channel", "release_entry_budget", "release_integration", "review_and_compounding",

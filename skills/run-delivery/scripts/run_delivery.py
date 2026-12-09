@@ -16786,7 +16786,7 @@ class Supervisor:
         if name == "messaging":
             # The messaging loop, where the configuration names an adapter and this machine runs it.
             found = messaging_conf(c)
-            if found["conf"] is None or found["problems"] or not runs_messaging(c):
+            if found["conf"] is None or found["problems"] or not runs_messaging(c) or not delivery_publishes(c):
                 return None
             return [sys.executable, "-B", str(c.release / "skills/run-delivery/scripts/messaging.py"), "serve",
                     "--repo", str(c.root), "--state", str(c.state), "--delivery", c.delivery]
@@ -19380,7 +19380,8 @@ def require_scope(c, scope: str, doing: str) -> None:
 
 def take_delivery(c) -> str | None:
     """Where this seat was just given delivery: write what the seat that gave it carried as this machine's own, its
-    hosted identity and how far its tracker ledger had posted, before this machine publishes anything, then resume the
+    hosted identity, how far its tracker ledger had posted and its messaging ledger, before this machine publishes
+    anything, then resume the
     hosted session with that identity, so the public link stays. None when there is nothing to take."""
     tool = _validator(c.release)
     link = tool._collab()
@@ -19396,11 +19397,17 @@ def take_delivery(c) -> str | None:
     carried = link.peer_carried(c.state, giver)
     if carried is None:
         return None  # the giver's partition can't be read yet: taken on a later pass
-    with tracker_publisher.ledger_lock(c.state, wait=True):
+    channel = messaging.taken_ledger(carried.get("messaging"), journal)
+    if channel is None:
+        return None  # an entry the carried messaging ledger names hasn't arrived here yet: taken on a later pass
+    with tracker_publisher.ledger_lock(c.state, wait=True), messaging.ledger_lock(c.state, wait=True):
         if carried.get("hostedIdentity"):
             take_hosted(c, carried["hostedIdentity"])
         posted = tracker_publisher.take_through(c.state, sorted(journal, key=lambda e: e["id"]),
                                                 carried.get("trackerThrough") or {}, giver)
+        if carried.get("messaging") is not None:
+            # The giver's ledger, home post and cursor included, becomes this machine's own, before its loop starts.
+            messaging.write_ledger(c.state, channel)
         take_evidence(c, transfer, carried)
         link.take_delivery(c.state, transfer)
     # With an identity, its session resumes; without one, this machine's publisher starts its own.
@@ -19456,9 +19463,11 @@ def lane_checkouts_left(c, folder: Path, lane: str) -> list[str]:
 
 
 def give_delivery(c, key: str, folder: Path, to: str, wait: float) -> dict:
-    """Pass delivery to seat `to` as a parked transition: once no tracker post is in flight and no hosted publication
-    is pending, holding the tracker ledger's lock so no post starts, stop this machine's hosted publisher, keep its
-    identity and the ledger's position in this seat's partition, and journal the transfer. Busy past `wait` seconds,
+    """Pass delivery to seat `to` as a parked transition: once no tracker post or messaging pass is in flight and no
+    hosted publication is pending, holding both ledgers' locks so no post starts, stop this machine's hosted
+    publisher, keep its identity, the tracker ledger's position and the messaging ledger in this seat's partition, and
+    journal the transfer. The messaging loop, which reads under its lock whether this seat still holds delivery, posts
+    nothing after it, and the supervisor stops it. Busy past `wait` seconds,
     refuse with scope.handover_busy, naming what is busy, having written nothing."""
     tool = _validator(c.release)
 
@@ -19466,8 +19475,11 @@ def give_delivery(c, key: str, folder: Path, to: str, wait: float) -> dict:
     def park(wait: float):
         deadline = time.monotonic() + wait
         while True:
-            with tracker_publisher.ledger_lock(folder, wait=False) as free:
+            with tracker_publisher.ledger_lock(folder, wait=False) as free, \
+                    messaging.ledger_lock(folder, wait=False) as channel_free:
                 busy = None if free else "a tracker post is in flight"
+                if busy is None and not channel_free:
+                    busy = "a messaging pass is in flight"
                 if busy is None:
                     busy = hosted_pending(c, folder)
                 if busy is None:
@@ -19480,6 +19492,7 @@ def give_delivery(c, key: str, folder: Path, to: str, wait: float) -> dict:
                                "trackerThrough": tracker_publisher.through_by_seat(
                                    journal, tracker_publisher.read_ledger(folder)),
                                "evidenceNotes": load_json(folder.parent / EVIDENCE_NOTES),
+                               "messaging": messaging.carried_ledger(folder, journal),
                                "friction": friction.read_text(encoding="utf-8") if friction.is_file() else None}
                         return
                     with contextlib.suppress(Stop, OSError, ValueError, subprocess.SubprocessError):
