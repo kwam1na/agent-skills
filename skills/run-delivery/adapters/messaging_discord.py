@@ -198,8 +198,8 @@ class Discord:
             if len(page) < PAGE_SIZE or not ids or min(ids) <= after:
                 return found
             before = min(ids)
-        raise Failed(f"channel {channel} holds more than {MAX_PAGES} pages after the cursor; refusing to answer in part",
-                     502)
+        raise Failed(f"channel {channel} holds more than {MAX_PAGES * PAGE_SIZE} messages to read; refusing to answer "
+                     f"in part. The conversation should be a channel of its own for the delivery", 502)
 
 
 def code_line(marker):

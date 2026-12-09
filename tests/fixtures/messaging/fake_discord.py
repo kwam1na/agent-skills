@@ -8,7 +8,7 @@ It reaches nothing outside this machine. It answers these documented endpoints: 
 Its clock is its own. Each request it answers and each message it makes moves the clock a minute on, and its ids are snowflakes of that clock, so
 order and cursors are exact. Its `Date` header reads the same clock. Listings come newest first, as the documentation
 says. `members` are senders other than the bot: a test makes them reply in a thread (starting it if none exists),
-reply in the channel, post system messages, and post the textless shapes. `rate_limit` and `fail` script the next
+reply in the channel, post system messages, and post the textless shapes. `rate_limit`, `fail` and `script` set the next
 answers to a path, and `land_while_reading` lands a reply when the adapter first reads another channel.
 """
 
@@ -67,6 +67,11 @@ class FakeDiscord:
         self.scripted: list[dict] = []
         self.landing: list[dict] = []
         self.withhold = not intent
+        # How far behind the `Date` clock message ids are stamped, as two of Discord's clocks may disagree.
+        self.id_lag_ms = 0
+        # How far the clock moves for each message made and each request answered.
+        self.message_step_ms = STEP_MS
+        self.request_step_ms = STEP_MS
         self.lock = threading.Lock()
         fake = self
 
@@ -116,9 +121,9 @@ class FakeDiscord:
     # the far side
 
     def _id(self) -> str:
-        self.clock_ms += STEP_MS
+        self.clock_ms += self.message_step_ms
         self.sequence += 1
-        return str(((self.clock_ms - DISCORD_EPOCH_MS) << 22) | (self.sequence & 0xFFF))
+        return str(((self.clock_ms - self.id_lag_ms - DISCORD_EPOCH_MS) << 22) | (self.sequence & 0xFFF))
 
     def stamp(self) -> str:
         return email.utils.formatdate(self.clock_ms / 1000, usegmt=True)
@@ -186,6 +191,10 @@ class FakeDiscord:
             self.scripted.append({"method": method, "path": path, "status": 429,
                                   "answer": shape("rate_limited", retry_after=retry_after)})
 
+    def script(self, method: str, path: str, status: int, answer: Any) -> None:
+        """Answer the next request matching `method` and the `path` pattern with exactly this."""
+        self.scripted.append({"method": method, "path": path, "status": status, "answer": answer})
+
     def fail(self, method: str, path: str, status: int, code: int = 0, message: str = "Service unavailable") -> None:
         self.scripted.append({"method": method, "path": path, "status": status,
                               "answer": shape("error", message=message, code=code)})
@@ -211,7 +220,7 @@ class FakeDiscord:
 
     def answer(self, method: str, path: str, query: dict, body: Any, authorization: str | None) -> tuple[int, Any]:
         # Time passes between requests, as it does on the wire.
-        self.clock_ms += STEP_MS
+        self.clock_ms += self.request_step_ms
         self.requests.append({"method": method, "path": path, "query": query, "body": body})
         if authorization != f"Bot {self.token}":
             return self.error(401, 0, "401: Unauthorized")

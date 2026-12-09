@@ -138,6 +138,45 @@ class DiscordThreadTests(DiscordFixture):
         self.assertEqual(reply.split("/")[0], root_id)
         self.assertEqual(self.discord.messages[self.id_of(reply)]["channel_id"], root_id)
 
+    def test_a_thread_is_named_for_the_roots_first_line_within_discords_limit(self) -> None:
+        for body, name in (("w" * 150 + "\nsecond line", "w" * 100), ("", "Replies"), ("\n\n  \n", "Replies")):
+            with self.subTest(name=name[:10]):
+                code, answer = self.adapter("post", "--conversation", CHANNEL, "--marker", f"m-{len(body)}",
+                                            "--body-file", self.file(body))
+                self.assertEqual(code, 0, answer)
+                self.post(f"r-{len(body)}", "a reply", reply_to=answer["messageRef"])
+                self.assertEqual(self.thread_starts()[-1]["body"], {"name": name})
+
+    def test_a_thread_started_meanwhile_is_used_not_started_again(self) -> None:
+        # The adapter read the root before an operator's reply started its thread, so its start request is refused
+        # with 160004, and it posts in the thread that now exists.
+        root = self.post("q")
+        root_id = self.id_of(root)
+        stale = self.discord.visible(self.discord.messages[root_id])
+        self.harness.reply(root, MEMBER, "I got there first")
+        self.discord.script("GET", rf"/api/v10/channels/{CHANNEL}/messages/{root_id}", 200, stale)
+        reply = self.post("q:reply", "an answer", reply_to=root)
+        self.assertEqual(len(self.thread_starts()), 1)
+        self.assertEqual(self.harness.posts()[-1]["path"], f"/api/v10/channels/{root_id}/messages")
+        self.assertEqual(reply.split("/")[0], root_id)
+
+    def test_either_sign_of_a_thread_is_enough(self) -> None:
+        for kept in ("thread", "flags"):
+            with self.subTest(kept=kept):
+                root = self.post(f"q-{kept}")
+                root_id = self.id_of(root)
+                self.harness.reply(root, MEMBER, "a thread exists")
+                shown = self.discord.visible(self.discord.messages[root_id])
+                if kept == "thread":
+                    shown["flags"] = 0
+                else:
+                    shown.pop("thread")
+                self.discord.script("GET", rf"/api/v10/channels/{CHANNEL}/messages/{root_id}", 200, shown)
+                before = len(self.thread_starts())
+                self.post(f"r-{kept}", "a reply", reply_to=root)
+                self.assertEqual(len(self.thread_starts()), before)
+                self.assertEqual(self.harness.posts()[-1]["path"], f"/api/v10/channels/{root_id}/messages")
+
     def test_a_reply_to_a_root_whose_thread_exists_starts_none(self) -> None:
         for starter in ("the adapter's own earlier reply", "an operator's reply"):
             with self.subTest(starter=starter):
@@ -157,6 +196,7 @@ class DiscordThreadTests(DiscordFixture):
     def test_the_post_that_started_the_thread_is_listed_under_its_parent(self) -> None:
         root = self.post("home")
         reply = self.post("home:first", "the first reply", reply_to=root)
+        self.harness.reply(root, MEMBER, "pasted from the bot\n-# rd:home:first-copy")
         listed = self.ok("markers", "--conversation", CHANNEL, "--reply-to", root)["markers"]
         self.assertEqual(listed, [{"marker": "home:first", "messageRef": reply}])
 
@@ -172,6 +212,9 @@ class DiscordThreadTests(DiscordFixture):
         self.assertEqual(request["path"], f"/api/v10/channels/{self.id_of(root)}/messages")
         self.assertEqual(request["body"]["message_reference"], {"message_id": self.id_of(inside), "fail_if_not_exists": False})
         self.assertEqual(reply.split("/")[0], self.id_of(root))
+        self.assertEqual(self.ok("markers", "--conversation", CHANNEL, "--reply-to", inside)["markers"],
+                         [{"marker": "q:reply", "messageRef": reply}])
+        self.assertEqual(self.ok("markers", "--conversation", CHANNEL)["markers"], [{"marker": "q", "messageRef": root}])
 
 
 class DiscordFetchTests(DiscordFixture):
@@ -224,6 +267,50 @@ class DiscordFetchTests(DiscordFixture):
         self.assertGreater(int(answer["cursor"]), max(int(ref.split("/")[1]) for ref in made))
         self.assertEqual(self.fetch([first, second], after=answer["cursor"])["messages"], [])
 
+    def test_a_reply_landing_in_a_read_thread_while_another_is_read_is_returned_next(self) -> None:
+        # Both roots have threads, so the reply lands while the second root's thread is read, after the first's was,
+        # and requests still follow it. In the second case the clock moves a second at a time and message ids are
+        # stamped eight seconds behind the `Date` clock, so only the cursor's margin keeps the reply after the cursor.
+        for lag_ms, step_ms in ((0, fake_discord.STEP_MS), (8000, 1000)):
+            with self.subTest(lag_ms=lag_ms):
+                self.discord.id_lag_ms = lag_ms
+                self.discord.message_step_ms = self.discord.request_step_ms = step_ms
+                first, second = self.post(f"q-a-{lag_ms}"), self.post(f"q-b-{lag_ms}")
+                self.harness.reply(first, MEMBER, "first thread")
+                self.harness.reply(second, MEMBER, "second thread")
+                cursor = self.fetch([first, second])["cursor"]
+                landed = f"landed meanwhile {lag_ms}"
+                self.harness.reply_during_fetch(first, MEMBER, landed)
+                answer = self.fetch([first, second], after=cursor)
+                self.assertNotIn(landed, [m["text"] for m in answer["messages"]])
+                following = self.fetch([first, second], after=answer["cursor"])
+                self.assertIn(landed, [m["text"] for m in following["messages"]])
+
+    def test_a_deleted_root_or_thread_leaves_the_other_roots_replies(self) -> None:
+        for refusal in ("root", "thread"):
+            with self.subTest(refusal=refusal):
+                gone, live = self.post(f"gone-{refusal}"), self.post(f"live-{refusal}")
+                self.harness.reply(gone, MEMBER, "under the gone root")
+                kept = self.harness.reply(live, MEMBER, "under the live root")
+                gone_id = self.id_of(gone)
+                if refusal == "root":
+                    self.discord.fail("GET", rf"/api/v10/channels/{CHANNEL}/messages/{gone_id}", 404, code=10008,
+                                      message="Unknown Message")
+                else:
+                    self.discord.fail("GET", rf"/api/v10/channels/{gone_id}/messages", 404, code=10003,
+                                      message="Unknown Channel")
+                answer = self.fetch([gone, live])
+                self.assertEqual([m["messageRef"] for m in answer["messages"]], [kept])
+
+    def test_a_history_past_the_page_limit_is_refused_not_answered_in_part(self) -> None:
+        root = self.post("busy")
+        for index in range(101):
+            self.harness.reply(root, MEMBER, f"reply {index}")
+        with mock.patch.object(discord_adapter, "MAX_PAGES", 1):
+            code, answer = self.adapter("fetch", "--conversation", CHANNEL, "--roots", root)
+        self.assertEqual((code, answer["httpStatus"]), (3, 502))
+        self.assertIn("channel of its own", answer["error"])
+
     def test_the_cursor_is_read_from_discords_clock(self) -> None:
         root = self.post("q")
         answer = self.fetch([root])
@@ -271,6 +358,16 @@ class DiscordContentTests(DiscordFixture):
                 messages = self.fetch([root])["messages"]
                 self.assertEqual([m["text"] for m in messages], ["opening the thread", "", "and then words"])
                 self.assertEqual(messages[-1]["messageRef"], after)
+
+    def test_a_message_with_nothing_in_it_is_returned_when_either_content_flag_is_set(self) -> None:
+        for name, flags in (("GATEWAY_MESSAGE_CONTENT_LIMITED", 1 << 19), ("GATEWAY_MESSAGE_CONTENT", 1 << 18)):
+            with self.subTest(flag=name):
+                self.discord.flags = flags
+                root = self.post(f"q-{name}")
+                self.harness.reply(root, MEMBER, "words")
+                self.discord.make(self.id_of(root), MEMBER, "")
+                messages = self.fetch([root])["messages"]
+                self.assertEqual([m["text"] for m in messages], ["words", ""])
 
     def test_a_forward_in_the_channel_is_not_a_reply(self) -> None:
         # The documentation does not state a forward's message type, so a forward of the root is left out whether it
@@ -327,7 +424,8 @@ class DiscordRequestTests(DiscordFixture):
     def test_an_amend_keeps_the_marker_and_markers_still_list_it(self) -> None:
         root = self.post("q-7", "Ship it?")
         self.ok("amend", "--message", root, "--body-file", self.file("Ship it? (answered)"))
-        self.assertEqual(self.discord.outgoing("PATCH")[-1]["body"]["content"], "Ship it? (answered)\n-# rd:q-7")
+        self.assertEqual(self.discord.outgoing("PATCH")[-1]["body"],
+                         {"content": "Ship it? (answered)\n-# rd:q-7", "allowed_mentions": {"parse": []}})
         self.assertEqual(self.ok("markers", "--conversation", CHANNEL)["markers"], [{"marker": "q-7", "messageRef": root}])
 
     def test_amending_someone_elses_message_is_discords_refusal(self) -> None:
