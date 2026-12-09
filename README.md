@@ -524,3 +524,16 @@ A delivery record can be shared between two engineers' clones through git alone:
 they write one plan together section by section, give feedback on it, approve it
 jointly, and then co-lead with split lanes or hand back to one lead. A record
 nobody shares is unchanged. See [two engineers, one delivery](docs/collaboration.md).
+
+## The operator in a messaging channel
+
+A lead's question to the operator is recorded as a fact with its recommendation,
+and its answer as another, and both show in "Needs you". A repository that
+configures a messaging channel also has the delivery's supervisor post those
+questions, and the few "Needs you" items only a person clears, to the channel,
+and record each reply from a listed operator as a fact that wakes the lead. A
+message never runs anything: the lead reads it, decides and replies. No agent
+posts to or reads the channel itself. `run-delivery` ships a Discord adapter, and
+another provider is a command implementing the `messaging-adapter/1` contract.
+The adoption guide's [messaging channel section](skills/run-delivery/references/adopting.md#a-messaging-channel-optional)
+sets it up.

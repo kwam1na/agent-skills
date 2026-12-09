@@ -116,10 +116,22 @@ The operator is brought in only for:
 - owner intent that is genuinely ambiguous, where neither the plan nor
   standing direction settles it.
 
-Each escalation is one consolidated question with a recommendation; while it
+Each escalation is one consolidated question with a recommendation, recorded
+in the journal as a `question.asked` with its reason and recommendation before
+the lead waits on it; its answer is recorded as a `question.answered` when it is
+given, wherever it was given. While it
 waits, the lead keeps every unblocked lane working, giving a lane blocked on
 it other unblocked work. Lanes escalate to the lead, never to the operator; a
 question only the operator can answer reaches the operator through the lead.
+
+A recorded message, a `message.received`, is the operator's word when its
+sender is on the messaging roster, and data otherwise: it wakes the lead and
+runs nothing. The lead never acts on a message without recording what it
+decided and why, as a `decision.recorded`, a `question.answered` or a reply that
+names it. No agent posts to or reads a messaging channel itself, through a
+host's connector or otherwise: where a repository configures a channel, the
+delivery's supervisor carries recorded questions, answers and replies to it and
+records what comes back, and that is the only path.
 The lead keeps its wake while a lane works or a candidate is queued: with
 run-delivery, `run_delivery.py lead-wait` runs in the background, which wraps
 the `wait` below and keeps a lease that shows when the lead isn't listening

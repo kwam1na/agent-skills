@@ -540,6 +540,7 @@
         "tracker-operations"
       ],
       "degradedBehavior": [
+        "The lead records each question to the operator as question.asked, with its reason and recommendation, before it waits on it, and the answer as question.answered wherever it was given; message.received joins the kinds that wake the lead's wait, and question.asked, question.answered, message.sent and delivery.closed are the only kinds whose messaging property posts.",
         "On a shared record \"Needs you\" names a held peer partition, a peer on another release and this checkout's seat split on the machine that reads them, a seat asking to join for the delivery holder, and a scope asked for for its holder.",
         "On a shared record, \"you\" in \"Needs you\" is the seat that holds the call: each item names its owning scope and seat, and no seat reads \"you\" for another seat's call.",
         "target.settled joins the kinds that wake the lead's wait, and the integration recipe waits for the target to settle before a review round or a full-suite run.",
@@ -692,9 +693,12 @@
         "bounded-terminal-notification"
       ],
       "degradedBehavior": [
+        "lead-ask, lead-answer --session and lead-reply journal a question, its answer in the session and a reply; \"Needs you\" lists an open question as the operator's, holding the close unless asked --not-holding, and a recorded message no reply, answer or decision names as the lead's, holding nothing, both the delivery's on a shared record; with no messaging channel, questions and answers are still recorded and shown.",
         "On a shared record the supervisor raises peerHeld, generationDiffers and seatSplit for the seat whose pass saw them, seatRequest for the delivery holder and scopeRequest for the requested scope's holder, none holding the close.",
         "On a shared record a seat with no lead-wait running says in \"Needs you\" that its lead can't hear only the lanes it holds and the queue's pieces on them; another seat's lanes are that seat's lead's to hear.",
         "On a shared record only the seat holding delivery, once it has taken it, lists a tracker lag in \"Needs you\"; another seat, which writes no tracker ledger, lists none.",
+        "Where the configuration's messaging block names an adapter, the supervisor runs the messaging loop, on a shared record only on the seat holding delivery, and its ledger travels with delivery: it posts the delivery's questions, their answers, the lead's replies and the items only the operator clears to the channel, once each; with no messaging block it starts no loop and writes no ledger.",
+        "The Discord adapter refuses a conversation past 5,000 messages rather than answer in part, so a delivery's channel is its own; another provider joins by an adapter command meeting messaging-adapter/1, outbound-only where its describe says it reads no replies.",
         "On a shared record the supervisor stamps each \"Needs you\" item with the scope whose call it is and the seat holding it, and words it for its own seat (said), for a reader with no seat (saidAll) and by role (saidRole), with summaryAll beside summary; an unshared record's list is unchanged.",
         "An integration lead's doctor --delivery, lead-integrate and status line name each delivery registered on its integration target with what its queue is checking and has queued, and the supervisor journals target.settled once a target peer has merged and every target peer's queue has been empty for the window, 600 seconds unless lead-wait --target-quiet sets the record's own; with no integration target, or no delivery on it, nothing changes.",
         "lead-init and lead-run --resume end with the one live view the lead opens in the host's browser pane, unasked: the hosted view when hosted is enabled and has a URL, else the local live view's address, and nothing while no supervisor runs; delivery.orient names the same view to a lead, never to a lane.",

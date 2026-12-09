@@ -739,6 +739,7 @@ def journal_errors(entries: list[object], registry: dict | None = None) -> list[
             if problems:
                 continue
             errors.extend(f"entry {index + 1}: {problem}" for problem in _review_problems(entry))
+            errors.extend(f"entry {index + 1}{problem}" for problem in _question_problems(entry, entries[:index]))
             if entry["kind"] in SUBJECT_KINDS and not entry["subject"]:
                 errors.append(f"entry {index + 1}: a {entry['kind']} names its story")
             if entry["kind"] == AUTHORIZATION_KIND and (not entry["lane"] or not entry["data"]["baseCommits"]):
@@ -818,6 +819,64 @@ def _kind_problems(entry: dict, earlier: list[object], registry: dict) -> list[s
                 problems.append(f"/{link}: entry {target} is not an earlier entry of this journal")
             elif link == "answers" and earlier_kinds[target] not in described["answers"]:
                 problems.append(f"/answers: a {kind} does not answer a {earlier_kinds[target]}")
+    return problems
+
+
+# A question to the operator, its answer, and the messages that reach the lead and leave it. A question offers 2 to 6
+# options, whose ids differ compared without case; an answer names a question not yet answered, and a choice it offered.
+QUESTION_KIND, ANSWER_KIND, MESSAGE_KIND, REPLY_KIND = "question.asked", "question.answered", "message.received", "message.sent"
+QUESTION_OPTIONS = (2, 6)
+
+
+def _question_problems(entry: dict, earlier: list[object]) -> list[str]:
+    """What the registry cannot say about a question, an answer, a message or a reply, whose facts it has checked: the
+    entries they name by id, which must be earlier entries of the right kinds."""
+    kind, data = entry["kind"], entry["data"]
+    if kind not in (QUESTION_KIND, ANSWER_KIND, MESSAGE_KIND, REPLY_KIND):
+        return []
+    by_id = {item.get("id"): item for item in earlier if isinstance(item, dict)}
+
+    def named(field: str, kinds: tuple[str, ...]) -> dict | None:
+        found = by_id.get(data[field])
+        return found if found is not None and found.get("kind") in kinds else None
+
+    problems = []
+    if kind == QUESTION_KIND and "options" in data:
+        low, high = QUESTION_OPTIONS
+        if not low <= len(data["options"]) <= high:
+            problems.append(f"/data/options: a question offers {low} to {high} options, not {len(data['options'])}")
+        seen: dict[str, str] = {}
+        for option in data["options"]:
+            same = seen.setdefault(option["id"].casefold(), option["id"])
+            if same != option["id"]:
+                problems.append(f"/data/options: option ids {same} and {option['id']} are equal compared without case")
+    if kind == ANSWER_KIND:
+        question = named("question", (QUESTION_KIND,))
+        if question is None:
+            problems.append(f"/data/question: entry {data['question']} is not a {QUESTION_KIND}")
+        else:
+            answered = next((item for item in earlier if isinstance(item, dict) and item.get("kind") == ANSWER_KIND
+                             and item["data"].get("question") == question["id"]), None)
+            if answered is not None:
+                problems.append(f"/data/question: question {question['id']} is already answered, by entry {answered['id']}")
+            offered = [option["id"] for option in question["data"].get("options", [])]
+            if "choice" in data and data["choice"] not in offered:
+                problems.append(f"/data/choice: question {question['id']} offers no option {data['choice']}")
+        if data["via"] == "message" and "message" not in data:
+            problems.append(f"/data/message: an answer given by message names its {MESSAGE_KIND}")
+        elif data["via"] != "message" and "message" in data:
+            problems.append("/data/message: only an answer given by message names a message")
+        elif "message" in data and named("message", (MESSAGE_KIND,)) is None:
+            problems.append(f"/data/message: entry {data['message']} is not a {MESSAGE_KIND}")
+    if kind == MESSAGE_KIND:
+        if "text" in data and "withheld" in data:
+            problems.append("/data: a message keeps its text or withholds it, not both")
+        if "question" in data and named("question", (QUESTION_KIND,)) is None:
+            problems.append(f"/data/question: entry {data['question']} is not a {QUESTION_KIND}")
+        if "choice" in data and "question" not in data:
+            problems.append("/data/choice: only a reply to a question chooses an option")
+    if kind == REPLY_KIND and named("inReplyTo", (MESSAGE_KIND, QUESTION_KIND)) is None:
+        problems.append(f"/data/inReplyTo: entry {data['inReplyTo']} is not a {MESSAGE_KIND} or a {QUESTION_KIND}")
     return problems
 
 
@@ -6849,7 +6908,9 @@ def _checks_argument(value: str) -> object:
 WAIT_KINDS = frozenset({"candidate.handed", "check.failed", "candidate.merged", "candidate.stopped", "base.broken", "blocker.recorded",
                         "serving.held", "sibling.landed", "target.settled",
                         # On a shared record: a peer's feedback, request for a scope and request to join.
-                        "feedback.raised", "scope.requested", "seat.requested"})
+                        "feedback.raised", "scope.requested", "seat.requested",
+                        # An operator's message from the messaging channel, which only the lead acts on.
+                        "message.received"})
 # 0 is a wake and 1 an error, so a lead can tell what ended a wait left running in the background.
 WAIT_EXPIRED_EXIT = 3
 WAIT_TIMEOUT_SECONDS = 1800.0

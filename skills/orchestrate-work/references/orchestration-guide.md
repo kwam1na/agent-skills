@@ -180,7 +180,8 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
   seat it had ingested. Ids stay local and dense from 1, and links still name
   local ids: a seat's partition carries them by origin, and the sync writer
   translates them as it ingests a peer's entry, once every entry its `seen`
-  names is here. The skill page's "Shared records" says how seats, partitions
+  names is here. A field of an entry's data the registry types `entry`, such as
+  a `question.answered`'s `question`, travels the same way. The skill page's "Shared records" says how seats, partitions
   and the sync loop work.
 - **A person's decision says why.** `decision.recorded` needs `data.text` and
   `data.why`, and `blocker.recorded` needs `data.text`; none may be empty or
@@ -189,6 +190,19 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
   landed, each setback and each decision. `story` adds each step an engineer
   follows: rounds, hand-offs, checks. `bookkeeping` is the rest, and a
   bookkeeping kind is never a problem and never posts to the tracker.
+- **A kind says whether it reaches a messaging channel.** Its `messaging` is null
+  for every kind but four: `question.asked` starts a post of its own,
+  `question.answered` replies under its question's post and amends it,
+  `message.sent` replies where the entry its `inReplyTo` names landed, and
+  `delivery.closed` replies under the delivery's home post and amends it. Where a
+  repository configures a channel, run-delivery's messaging loop reads it as the
+  tracker publisher reads `tracker`. A `message.received` is journalled, never
+  posted.
+- **A question names what it answers by id.** A `question.answered` names a
+  `question.asked` that has no answer yet, and a `choice` only among the options
+  it offered; a question offers 2 to 6 options whose ids differ compared without
+  case. A `message.received` names only a `question.asked` it replies to, and a
+  `message.sent` names the `message.received` or `question.asked` it replies to.
 - **A kind is added in the registry, and nowhere else.** Give it every member a
   kind has, with words that reach each of its bracketed parts and variants, and
   add vectors for them beside the registry's own test. Kinds beginning `x.` are
@@ -310,6 +324,10 @@ the lead and the lanes make them instead, as the commands print them.
 | `feedback.raised` | None: feedback shows on the plan's own page and in the record. | nowhere | - |
 | `feedback.resolved` | None: settled feedback shows on the plan's own page and in the record. | nowhere | - |
 | `queue.stopped` | None: the queue's handover journals it just ahead of the transfer, and the entry shows in the record and the views. | nowhere | - |
+| `question.asked` | None: a question reaches the operator in Needs you, and through the messaging channel where one is configured. | nowhere | - |
+| `question.answered` | None: the answer clears its question in Needs you, and reaches the messaging channel where one is configured. | nowhere | - |
+| `message.received` | None: a message wakes the lead, who records what it decided; the entry shows in the record and the views. | nowhere | - |
+| `message.sent` | None: a reply goes to the messaging channel, and the entry shows in the record and the views. | nowhere | - |
 | `delivery.closed` | On the epic: the close-out summary; the epic moves to its final state. | the epic | Delivery closed |
 
 The lead posts the updates in this table, including every cross-lane
@@ -853,6 +871,16 @@ each `lead-integrate` fetches the target first and journals under the
 delivery's own key, and the live view draws the integration step from them. If the target moves before
 landing, incorporate it and repeat the affected review and gates.
 
+A delivery set up with `lead-setup --stacked-on BRANCH` is cut from another
+epic's unmerged candidate, and its delivery file records `stackedOn`. A stacked
+delivery's change request into the target carries the stacked-on epic's work
+too, until that epic lands. `lead-integrate merged` and `lead-integrate
+requested` say whether the fetched target holds the stacked-on head. Once the
+epic under it lands, merge the target into the integration again and review
+that merge as above, so the change request carries only this delivery's work.
+A stacked-on epic that was squash-merged is never shown as held, since its head
+never becomes an ancestor of the target: judge that case from the target itself.
+
 ## Lane brief template
 
 The lead writes one brief per epic and sends it to every lane with its first
@@ -1270,11 +1298,13 @@ file, and reads no CI or forge. It returns on the first thing needing the lead:
 - a journal entry after `--after` of kind `candidate.handed`, `check.failed`,
   `candidate.merged`, `candidate.stopped`, `base.broken`, `blocker.recorded`,
   `serving.held`, `sibling.landed`, `target.settled`, `feedback.raised`,
-  `scope.requested` or `seat.requested`; `sibling.landed` frees a story that waits
-  on a sibling delivery's story, `target.settled` says the deliveries merging into
-  the integration target have gone quiet, and the last three, on a shared record,
-  are a peer's feedback, request for a scope or request to join, which only this
-  seat may answer;
+  `scope.requested`, `seat.requested` or `message.received`; `sibling.landed` frees
+  a story that waits on a sibling delivery's story, `target.settled` says the
+  deliveries merging into the integration target have gone quiet, `feedback.raised`,
+  `scope.requested` and `seat.requested`, on a shared record, are a peer's feedback,
+  request for a scope or request to join, which only this seat may answer, and
+  `message.received` records an operator's message from the messaging channel, a
+  peer's too on a shared record, for the lead to act on by recording what it decided;
 - a lane in the `blocked` state. A lane in the `waiting` state waits on a story, which goes on by itself when it
   lands: it wakes no wait, is never reported quiet, isn't in "Needs you" and doesn't hold the close;
 - machine pressure: five-minute load above `--load-multiple` times the cores

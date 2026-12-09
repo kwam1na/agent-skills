@@ -1973,7 +1973,7 @@
   "journal-kinds/1": {
     "$id": "urn:agent-skills:orchestrate-work:journal-kinds:1",
     "title": "journal-kinds/1",
-    "description": "The registry of journal kinds, references/journal-kinds.json: the only place a kind or a tone is described. Each kind gives its data's fields, typed or prose, its links, whether it opens a thread, its altitude and tone, its label, its words and explanation, and its tracker update.",
+    "description": "The registry of journal kinds, references/journal-kinds.json: the only place a kind or a tone is described. Each kind gives its data's fields, typed or prose, its links, whether it opens a thread, its altitude and tone, its label, its words and explanation, its tracker update, and whether and how it posts to a messaging channel.",
     "type": "object",
     "additionalProperties": false,
     "required": [
@@ -2091,7 +2091,8 @@
           "words",
           "explain",
           "tracker",
-          "instruction"
+          "instruction",
+          "messaging"
         ],
         "properties": {
           "altitude": {
@@ -2228,6 +2229,37 @@
             "description": "The kind's tracker instruction, as the guide's table prints it: what its update holds beyond where it posts and under what heading, or, beginning \"None: \", why it posts nothing.",
             "type": "string",
             "minLength": 1
+          },
+          "messaging": {
+            "description": "Whether an entry of this kind posts to the delivery's messaging channel, and where; null posts nothing. root starts a post of its own; home replies under the delivery's home post; question replies under the post of the question the entry's question names; inReplyTo replies where the entry its inReplyTo names landed. amends names the post an entry also amends: its question's, or the home post.",
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "posts"
+                ],
+                "properties": {
+                  "posts": {
+                    "enum": [
+                      "root",
+                      "home",
+                      "question",
+                      "inReplyTo"
+                    ]
+                  },
+                  "amends": {
+                    "enum": [
+                      "question",
+                      "home"
+                    ]
+                  }
+                }
+              }
+            ]
           }
         }
       }
@@ -4897,7 +4929,7 @@
         }
       },
       "carried": {
-        "description": "What this seat's machine carries for its peers (D21): from its first delivery handover, what it kept as it passed delivery on, its hosted publisher's identity, so the public link stays, how far its tracker ledger had posted, by each seat's last seq every entry up to which it covered, its evidence notes and its friction stub; and its machine-local inputs.",
+        "description": "What this seat's machine carries for its peers (D21): from its first delivery handover, what it kept as it passed delivery on, its hosted publisher's identity, so the public link stays, how far its tracker ledger had posted, by each seat's last seq every entry up to which it covered, its evidence notes, its friction stub and its messaging ledger; and its machine-local inputs.",
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -5016,6 +5048,20 @@
               },
               {
                 "type": "string"
+              }
+            ]
+          },
+          "messaging": {
+            "description": "The messaging ledger this seat kept when it last passed delivery on, home post and cursor included, each line naming its journal entry by origin rather than by this seat's own id; null where it kept none.",
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
               }
             ]
           }

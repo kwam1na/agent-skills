@@ -4755,6 +4755,98 @@ class SupervisorTrackerTests(unittest.TestCase):
         self.assertFalse(json.loads((latest / "needs-you.json").read_text())["running"])
         self.assertFalse(self.embedded_needs((latest / "line-map.html").read_text())["running"])
 
+    # A stopping supervisor's final steps, observed in a real `lead-run --once`: a child interpreter imports the tool,
+    # wraps the three steps to record each call once the stop's write begins, makes the one named step fail (or, for
+    # "render-returns", report a failed renderer as render_views does, and for "race", a flow-log file vanish during
+    # the first copy), and runs the command's entry point.
+    STOPPING = (
+        "import os, shutil, sys\n"
+        "tool, calls, fail, *argv = sys.argv[1:]\n"
+        "sys.path.insert(0, os.path.dirname(tool))\n"
+        "import run_delivery as flow\n"
+        "stopping = []\n"
+        "def called(step):\n"
+        "    with open(calls, 'a') as out:\n"
+        "        out.write(step + '\\n')\n"
+        "write, render, copy, copytree = flow.write_needs, flow.render_views, flow.copy_latest, shutil.copytree\n"
+        "def write_needs(c, items, *args, **kwargs):\n"
+        "    if items is None:\n"
+        "        stopping.append(True)\n"
+        "        called('write')\n"
+        "        if fail == 'write':\n"
+        "            raise ValueError('the injected write failure')\n"
+        "    return write(c, items, *args, **kwargs)\n"
+        "def render_views(c, only=None):\n"
+        "    if stopping:\n"
+        "        called('render')\n"
+        "        if fail == 'render':\n"
+        "            raise OSError('the injected render failure')\n"
+        "        if fail == 'render-returns':\n"
+        "            return 'render failed (1): the injected renderer exit'\n"
+        "    return render(c, only=only)\n"
+        "def copy_latest(c, *args, **kwargs):\n"
+        "    if stopping:\n"
+        "        called('copy')\n"
+        "    return copy(c, *args, **kwargs)\n"
+        "def racing_copytree(src, dst, *args, **kwargs):\n"
+        "    vanishing = os.path.join(src, 'detached-run.log')\n"
+        "    if stopping and fail == 'race' and os.path.exists(vanishing):\n"
+        "        called('vanished')\n"
+        "        def copy_function(source, target, **options):\n"
+        "            if os.path.exists(vanishing):\n"
+        "                os.remove(vanishing)\n"
+        "            return shutil.copy2(source, target, **options)\n"
+        "        kwargs['copy_function'] = copy_function\n"
+        "    return copytree(src, dst, *args, **kwargs)\n"
+        "flow.write_needs, flow.render_views, flow.copy_latest = write_needs, render_views, copy_latest\n"
+        "shutil.copytree = racing_copytree\n"
+        "flow.main(argv)\n"
+    )
+
+    def stopping_once(self, fx: Fixture, fail: str) -> tuple[list[str], str, dict]:
+        """One `lead-run --once` whose stop fails at `fail`: the final steps called, its output, and `latest`'s
+        needs-you.json, which the pass itself has just copied saying running."""
+        calls = fx.tmp / f"final-steps-{fail}.txt"
+        done = subprocess.run([sys.executable, "-B", "-c", self.STOPPING, str(fx.tool), str(calls), fail,
+                               "lead-run", "--once"], cwd=fx.main, env=fx.env, text=True, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, timeout=300)
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertNotIn("Traceback (most recent call last)", done.stdout)
+        latest = json.loads((fx.tmp / "archive/FX-1/latest/record/needs-you.json").read_text())
+        return calls.read_text().splitlines(), done.stdout, latest
+
+    def test_a_stopping_supervisor_runs_each_final_step_and_copies_latest_whatever_fails_or_races(self) -> None:
+        fx, _ = self.fixture()
+        # Nothing fails: written, drawn and copied, in that order, and `latest` says it isn't running.
+        steps, out, latest = self.stopping_once(fx, "none")
+        self.assertEqual(steps, ["write", "render", "copy"], out)
+        self.assertEqual((latest["running"], latest["items"]), (False, []), latest)
+        self.assertNotIn("failed", "\n".join(line for line in out.splitlines() if "final" in line), out)
+        # The render fails: the copy still runs, `latest` says it isn't running, and the log names the render.
+        steps, out, latest = self.stopping_once(fx, "render")
+        self.assertEqual(steps, ["write", "render", "copy"], out)
+        self.assertFalse(latest["running"], latest)
+        self.assertIn("supervisor: the final render failed: OSError: the injected render failure", out)
+        # A renderer exits non-zero, which render_views reports rather than raises: logged as the render's failure,
+        # and the copy still runs.
+        steps, out, latest = self.stopping_once(fx, "render-returns")
+        self.assertEqual(steps, ["write", "render", "copy"], out)
+        self.assertFalse(latest["running"], latest)
+        self.assertIn("supervisor: the final render failed: render failed (1): the injected renderer exit", out)
+        # The write fails with an error that isn't an OSError: the render and the copy still run, and the log names
+        # the write.
+        steps, out, latest = self.stopping_once(fx, "write")
+        self.assertEqual(steps, ["write", "render", "copy"], out)
+        self.assertIn("supervisor: the final write of Needs you failed: ValueError: the injected write failure", out)
+        # A detached run's log vanishes during the first copy: the copy tries again, and `latest` holds the stopped
+        # record and not the vanished file.
+        (fx.tmp / "flow-log/detached-run.log").write_text("a fullHealth rerun writing its log\n")
+        steps, out, latest = self.stopping_once(fx, "race")
+        self.assertEqual(steps, ["write", "render", "copy", "vanished"], out)
+        self.assertFalse(latest["running"], latest)
+        self.assertNotIn("failed", "\n".join(line for line in out.splitlines() if "final" in line), out)
+        self.assertFalse((fx.tmp / "archive/FX-1/latest/flow-log/detached-run.log").exists())
+
     def test_a_follow_up_whose_filing_fails_once_holds_the_close_and_is_filed_once(self) -> None:
         # `"noDeferrals": false` is a delivery without the key: the deferred finding is filed as a follow-up.
         fx, backend = self.fixture(noDeferrals=False)
@@ -5939,11 +6031,36 @@ class SupervisorPostMergeTests(unittest.TestCase):
         self.assertEqual(lead_binding.read_bytes(), drafted_binding)
         initial.write_bytes(kept)
         sh("git", "restore", "--", ".agents/orchestration.json", cwd=lead)
-        # Simulate a stop after staging and before replacing the binding.
-        git_dir = Path(sh("git", "rev-parse", "--absolute-git-dir", cwd=lead).stdout.strip())
-        staged = git_dir / "run-delivery/integration-setup-interrupted/orchestration.json"
-        staged.parent.mkdir(parents=True)
-        staged.write_bytes(drafted_binding)
+        restored = lead_binding.read_bytes()
+        # Stop a real setup at the move of its staged binding: a child interpreter imports the tool, wraps os.replace
+        # to record where the binding was staged and end the process there, and runs the command's entry point.
+        seen = fx.tmp / "staged-binding.txt"
+        interrupt = (
+            "import os, sys\n"
+            "tool, seen, *argv = sys.argv[1:]\n"
+            "sys.path.insert(0, os.path.dirname(tool))\n"
+            "import run_delivery\n"
+            "replace = os.replace\n"
+            "def stop(src, dst, *args, **kwargs):\n"
+            "    if os.fspath(dst).endswith(os.path.join('.agents', 'orchestration.json')):\n"
+            "        with open(seen, 'w') as out:\n"
+            "            out.write(os.path.abspath(os.fspath(src)))\n"
+            "        os._exit(75)\n"
+            "    return replace(src, dst, *args, **kwargs)\n"
+            "os.replace = stop\n"
+            "run_delivery.main(argv)\n"
+        )
+        stopped = subprocess.run([sys.executable, "-B", "-c", interrupt, str(fx.tool), str(seen), *setup], cwd=m,
+                                 env=fx.env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+        self.assertEqual(stopped.returncode, 75, stopped.stdout)
+        staged = Path(seen.read_text()).resolve()
+        git_dir = Path(sh("git", "rev-parse", "--absolute-git-dir", cwd=lead).stdout.strip()).resolve()
+        self.assertTrue(staged.parent.is_relative_to(git_dir), (staged, git_dir))
+        self.assertFalse(staged.parent.is_relative_to(lead), (staged, lead))
+        self.assertTrue(staged.is_file(), staged)
+        self.assertEqual(lead_binding.read_bytes(), restored)
+        self.assertEqual(sh("git", "ls-files", "--others", "--exclude-standard", cwd=lead).stdout.splitlines(),
+                         [".agents/deliveries/FX-1.json"])
         (m / "main-advanced.txt").write_text("independent main work\n")
         commit(m, "Advance the standing branch after setup starts")
         self.assertIn("resume", flow(*setup).lower())
@@ -5956,6 +6073,14 @@ class SupervisorPostMergeTests(unittest.TestCase):
         d["lanes"] = {"lane-1": {"owns": ["src/one.txt"]}}
         initial.write_text(json.dumps(d, indent=2))
         commit(lead, "Configure the approved fixture story")
+        # The first integration commit holds the binding and the delivery file, and nothing setup staged.
+        self.assertEqual(sh("git", "rev-list", "--count", "origin/main..HEAD", cwd=lead).stdout.strip(), "1")
+        self.assertEqual(sh("git", "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD", cwd=lead)
+                         .stdout.splitlines(), [".agents/deliveries/FX-1.json", ".agents/orchestration.json"])
+        tree = sh("git", "ls-tree", "-r", "--name-only", "HEAD", cwd=lead).stdout.splitlines()
+        leftovers = [path for path in tree if "integration-setup-" in path
+                     or (Path(path).name == staged.name and path != ".agents/orchestration.json")]
+        self.assertEqual(leftovers, [])
         sh("git", "push", "-q", "-u", "origin", "integrate/fixture", cwd=lead)
         tip = sh("git", "rev-parse", "HEAD", cwd=lead).stdout.strip()
         sh("git", "worktree", "remove", lead, cwd=m)
@@ -6668,6 +6793,8 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
         holder.release()
         wait_for(lambda: self.results(fx), "the run's result once admitted", 90)
         self.assertEqual(health_runs(fx), 1)
+        # The run journals its base event after it writes its result: wait for the event, not only the result.
+        wait_for(lambda: self.base_events(fx), "the admitted run's base.verified event", 60)
         self.assertEqual([e["kind"] for e in self.base_events(fx)], ["base.verified"])
         wait_for(lambda: not self.run_lock(fx)["held"], "the run to let its lock go", 30)
         self.assertEqual(ledger.reading()["running"] + ledger.reading()["waiting"], [])

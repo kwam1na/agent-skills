@@ -1,0 +1,1031 @@
+"""The messaging loop. Its outbound half: the `messaging` block and its refusals in doctor, lead-setup and lead-init, the
+supervisor child, the home post, each fact posted once where it belongs, the operator's items posted and amended,
+uncertain posts settled by markers, what a post may hold, and the `listener` item under Not listening.
+
+Every loop row runs in this process against the file-backed fake `messaging-adapter/1` command, called through the
+loop's own adapter wrapper, on a real record the state tool writes; the loop's clock is the test's. No test reaches a
+provider.
+
+Its inbound half: replies fetched under the loop's own posts, the roster, what a message keeps, its binding to a
+question and an option, the three automatic replies, and `lead-answer --message` with `sessionOnly`.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import datetime
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from tests import test_run_delivery_questions as questions
+from tests import test_waits as waits
+from tests.fixtures import messaging_adapter_fake as fake
+
+run_delivery, state_tool = waits.run_delivery, waits.state_tool
+messaging = run_delivery.messaging
+BASE = {"base": {"ref": "main", "head": "a" * 40}}
+OPTIONS = [{"id": "ship", "label": "Ship it today"}, {"id": "hold", "label": "Hold it a week"}]
+
+
+class InProcessAdapter(messaging.Adapter):
+    """The loop's adapter wrapper, its command run in this process: the fake's `run` stands for the subprocess."""
+
+    def __init__(self, channel: fake.FakeChannel):
+        self.channel = channel
+        self.prefix = ["fake"]
+
+    def call(self, *args: str) -> dict:
+        status, answer = self.channel.run(*args)
+        if status == 0:
+            return answer
+        raise messaging.AdapterFailure(f"{args[0]}: {answer.get('error')}", answer.get("httpStatus"))
+
+
+def stamp(at: float) -> str:
+    return datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def block(**given) -> dict:
+    return {"adapter": ["fake"], "conversation": "conversation-1", "roster": [{"sender": "u-ama", "label": "Ama"}],
+            **given}
+
+
+class Channel(unittest.TestCase):
+    """A fresh record and fake channel for each case, and loops run against them in this process."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.state = self.root / "state"
+        state_tool.init(self.state, "Messaging")
+        state_tool.append_journal(self.state, kind="record.started", data=BASE)
+        self.channel = fake.FakeChannel(self.root / "fake.json")
+        self.items: list[dict] = []
+        self.now = [1_000_000.0]
+        self.secrets: list[str] = []
+        self.url: str | None = None
+
+    def conf(self, **given) -> dict:
+        found = messaging.settings({"messaging": block(**given)})
+        self.assertEqual(found["problems"], [])
+        return found["conf"]
+
+    def loop(self, needs=None, **given) -> messaging.Loop:
+        """A loop on the record; `needs=False` reads "Needs you" from the record's needs-you.json, as in production."""
+        chosen = None if needs is False else needs or (lambda: list(self.items))
+        return messaging.Loop(self.state, "V-1", self.conf(**given), InProcessAdapter(self.channel),
+                              secrets=self.secrets, clock=lambda: self.now[0], needs=chosen,
+                              hosted_url=lambda: self.url)
+
+    def write_needs(self, items: list[dict] | None) -> None:
+        """needs-you.json as the supervisor writes it (delivery-needs-you/1): running with its items, or not running."""
+        (self.state / messaging.NEEDS_FILE).write_text(json.dumps(
+            {"spec": "delivery-needs-you/1", "running": items is not None, "pass": 1, "at": "2026-12-09T00:00:00Z",
+             "items": items or []}, indent=2) + "\n")
+
+    def journal(self, kind: str, subject: str | None = None, **data) -> int:
+        return state_tool.append_journal(self.state, kind=kind, data=data, subject=subject)["id"]
+
+    def ask(self, text: str = "Ship the candidate?", reason: str = "release-approval", **data) -> int:
+        return self.journal("question.asked", text=text, recommendation="Ship it.", reason=reason, holding=True, **data)
+
+    def answer(self, question: int, **data) -> int:
+        return self.journal("question.answered", question=question, answer="Ship it.", by="Ama", via="session", **data)
+
+    def received(self, reply_to: str, ref: str, **data) -> int:
+        return self.journal("message.received", sender="Ama", senderRef="u-ama", messageRef=ref, replyTo=reply_to,
+                            text="How far along is it?", truncated=False, **data)
+
+    def posts(self) -> list[dict]:
+        return self.channel.calls("post")
+
+    def amends(self) -> list[dict]:
+        return self.channel.calls("amend")
+
+    def ledger(self) -> list[dict]:
+        return messaging.read_ledger(self.state)
+
+    def ref_of(self, journal_id: int) -> str:
+        return next(line["messageRef"] for line in self.ledger()
+                    if line.get("journal") == journal_id and line.get("action") == "post")
+
+    def home_ref(self) -> str:
+        return next(line["messageRef"] for line in self.ledger() if line.get("home") and line["outcome"] == "post")
+
+    def lease(self, at: float) -> None:
+        (self.state / messaging.LEAD_WAIT_LEASE).write_text(json.dumps({"pid": os.getpid(), "updatedAt": stamp(at)}))
+
+    def no_lease(self) -> None:
+        (self.state / messaging.LEAD_WAIT_LEASE).unlink(missing_ok=True)
+
+
+class OutboundOnceTests(Channel):
+    def test_each_fact_posts_once_across_two_runs_and_a_question_item_adds_no_post(self) -> None:
+        question = self.ask()
+        self.items = [{"kind": "question", "who": "operator", "source": f"journal entry {question}",
+                       "saidAll": {"headline": f"Question {question} for the operator"}}]
+        first = self.loop()
+        first.pass_once()
+        message = self.received(self.ref_of(question), "m-1")
+        self.journal("decision.recorded", text="Hold the close", why="The operator asked")
+        self.journal("message.sent", text="It is nearly done.", inReplyTo=question)
+        self.answer(question)
+        self.journal("message.sent", text="Thanks.", inReplyTo=message)
+        self.journal("delivery.closed")
+        first.pass_once()
+        second = self.loop()
+        second.pass_once()
+        second.pass_once()
+        facts = [entry for entry in state_tool.read_journal(self.state)
+                 if entry["kind"] in ("question.asked", "question.answered", "message.sent", "delivery.closed")]
+        self.assertEqual(len(self.posts()), len(facts) + 1, "each fact once, and the home post")
+        self.assertEqual(len({call["options"]["marker"] for call in self.posts()}), len(self.posts()))
+
+    def test_a_record_with_entries_and_no_home_post_gets_one_first_and_only_once(self) -> None:
+        self.ask()
+        self.ask("Hold the release?")
+        self.loop().pass_once()
+        self.loop().pass_once()
+        first = self.posts()[0]
+        self.assertNotIn("reply-to", first["options"])
+        self.assertIn("The V-1 delivery", first["body"])
+        self.assertEqual(sum(1 for line in self.ledger() if line.get("home")), 1)
+        self.assertEqual(len(self.posts()), 3)
+
+    def test_an_operator_item_posts_on_appearing_and_amends_on_clearing_and_a_flicker_posts_nothing(self) -> None:
+        item = {"kind": "laneAsks", "who": "operator", "source": "lane-2's state", "lane": "lane-2",
+                "saidAll": {"headline": "lane-2 waits on the operator", "why": "Which port?", "clears": "An answer."}}
+        # "Needs you" is sampled once a pass: an item there on the first read and gone on the next is judged on one.
+        reads = []
+        flicker = self.loop(needs=lambda: reads.append(1) or ([item] if len(reads) == 1 else []))
+        flicker.pass_once()
+        self.assertEqual((len(self.posts()), len(self.amends())), (2, 0), "the home post and the item, no amend")
+        # An item already posted, on a pass whose second read would drop it, stays: no amend either.
+        reads.clear()
+        flicker.pass_once()
+        self.assertEqual((len(self.posts()), len(self.amends())), (2, 0), "judged on the pass's one sample")
+        self.channel = fake.FakeChannel(self.root / "fresh.json")
+        (self.state / messaging.LEDGER).unlink()
+        loop = self.loop()
+        loop.pass_once()
+        before = len(self.posts())
+        self.items = [item]
+        loop.pass_once()
+        loop.pass_once()
+        self.assertEqual(len(self.posts()), before + 1)
+        posted = self.posts()[-1]
+        self.assertEqual(posted["options"]["reply-to"], self.home_ref())
+        self.assertEqual(posted["body"], "lane-2 waits on the operator\n\nWhich port?\n\nAn answer.")
+        self.items = []
+        loop.pass_once()
+        loop.pass_once()
+        self.assertEqual(len(self.posts()), before + 1)
+        [amended] = self.amends()
+        item_lines = [line for line in self.ledger() if "item" in line]
+        self.assertEqual(amended["options"]["message"], item_lines[-2]["messageRef"])
+        self.assertTrue(amended["body"].endswith("Cleared."))
+        # It appears again: a post of its own, with a marker of its own.
+        self.items = [item]
+        loop.pass_once()
+        self.assertEqual(len(self.posts()), before + 2)
+        self.assertNotEqual(self.posts()[-1]["options"]["marker"], posted["options"]["marker"])
+
+    def test_with_no_messaging_block_no_loop_starts_and_no_ledger_is_written(self) -> None:
+        c = SimpleNamespace(flow_raw={}, root=self.root, state=self.state, release=waits.PRODUCT_ROOT, delivery="V-1")
+        supervisor = run_delivery.Supervisor.__new__(run_delivery.Supervisor)
+        supervisor.c = c
+        with mock.patch.object(run_delivery, "planning_phase", lambda c: False), \
+                mock.patch.object(run_delivery, "seat_roles", lambda c: None), \
+                mock.patch.object(run_delivery, "binding_state", lambda c: None):
+            self.assertNotIn("messaging", supervisor.wanted_children())
+            self.assertIsNone(supervisor.child_argv("messaging"))
+            c.flow_raw = {"messaging": block()}
+            self.assertIn("messaging", supervisor.wanted_children())
+            argv = supervisor.child_argv("messaging")
+            self.assertEqual(argv[2:4], [str(c.release / "skills/run-delivery/scripts/messaging.py"), "serve"])
+            self.assertEqual(argv[argv.index("--delivery") + 1], "V-1")
+            c.flow_raw = {"messaging": block(link="public")}
+            self.assertIsNone(supervisor.child_argv("messaging"), "a malformed block starts no loop")
+        with mock.patch.object(run_delivery, "planning_phase", lambda c: False), \
+                mock.patch.object(run_delivery, "seat_roles", lambda c: {"delivery": False, "queue": False}), \
+                mock.patch.object(run_delivery, "binding_state", lambda c: None):
+            self.assertNotIn("messaging", supervisor.wanted_children(), "a seat without delivery runs no loop")
+        self.assertFalse((self.state / messaging.LEDGER).exists())
+
+
+class OutboundWhereTests(Channel):
+    def test_each_post_lands_where_its_fact_belongs(self) -> None:
+        question = self.ask(options=OPTIONS)
+        loop = self.loop()
+        loop.pass_once()
+        home, asked = self.home_ref(), self.ref_of(question)
+        under_home = self.received(home, "m-home")
+        under_question = self.received(asked, "m-question")
+        replies = [self.journal("message.sent", text="On it.", inReplyTo=under_home),
+                   self.journal("message.sent", text="Nearly.", inReplyTo=under_question),
+                   self.journal("message.sent", text="Soon.", inReplyTo=question)]
+        answer = self.answer(question, choice="ship")
+        self.items = [{"kind": "laneAsks", "who": "operator", "source": "lane-1's state",
+                       "saidAll": {"headline": "lane-1 waits on the operator"}}]
+        closed = self.journal("delivery.closed")
+        loop.pass_once()
+        posts = self.posts()
+        self.assertNotIn("reply-to", posts[0]["options"])
+        self.assertNotIn("reply-to", posts[1]["options"], "a question is a post of its own")
+        self.assertIn("ship: Ship it today", posts[1]["body"])
+        landed = {line["journal"]: line.get("replyTo") for line in self.ledger()
+                  if line.get("action") == "post" and "journal" in line}
+        self.assertEqual([landed[reply] for reply in replies], [home, asked, asked],
+                         "a reply to a message lands under the post that message replied to, never the message")
+        self.assertEqual(landed[answer], asked)
+        self.assertEqual(landed[closed], home)
+        by_marker = {call["options"]["marker"]: call for call in posts}
+        answered = by_marker[messaging.marker("V-1", messaging.tracker_publisher.init_id(
+            state_tool.read_journal(self.state)), f"j{answer}")]
+        self.assertTrue(answered["body"].startswith("Recorded: "))
+        [question_amend] = [call for call in self.amends() if call["options"]["message"] == asked]
+        self.assertIn(f"Answered: journal entry {answer}.", question_amend["body"])
+        self.assertNotIn("m-home", json.dumps([call["options"] for call in posts]))
+        self.assertNotIn("m-question", json.dumps([call["options"] for call in posts]))
+        self.assertEqual(posts[-1]["options"]["reply-to"], home, "the operator item replies to the home post")
+        amended = {call["options"]["message"] for call in self.amends()}
+        self.assertEqual(amended, {asked, home}, "the answer amends its question, the close amends the home post")
+
+
+class UncertainPostTests(Channel):
+    def test_a_post_markers_lists_is_recorded_and_not_posted_again(self) -> None:
+        loop = self.loop()
+        loop.pass_once()
+        question = self.ask()
+        self.channel.fail("post", "the answer was lost", None, applied=True)
+        self.assertIn("stopped, to retry", loop.pass_once())
+        made = len(self.posts())
+        loop.pass_once()
+        loop.pass_once()
+        self.assertEqual(len(self.posts()), made, "settled by its marker, never posted twice")
+        self.assertEqual(self.ref_of(question), self.channel.snapshot()["messages"][-1]["messageRef"])
+
+    def test_a_post_markers_does_not_list_is_posted_on_the_next_pass_once_with_the_same_marker(self) -> None:
+        loop = self.loop()
+        loop.pass_once()
+        self.ask()
+        self.channel.fail("post", "the provider was down", None)
+        loop.pass_once()
+        tried = self.posts()[-1]["options"]["marker"]
+        loop.pass_once()
+        loop.pass_once()
+        markers = [call["options"]["marker"] for call in self.posts()]
+        self.assertEqual(markers.count(tried), 2, "tried once, failed, posted once more with the same marker")
+        self.assertEqual(sum(1 for message in self.channel.snapshot()["messages"] if message["marker"] == tried), 1)
+
+
+class WhatAPostHoldsTests(Channel):
+    def test_only_the_home_post_carries_the_hosted_link_and_only_with_link_hosted(self) -> None:
+        self.url = "https://example.test/d/V-1"
+        self.ask()
+        self.loop(link="hosted").pass_once()
+        self.assertIn(self.url, self.posts()[0]["body"])
+        self.assertFalse(any(self.url in call["body"] for call in self.posts()[1:]))
+        other = fake.FakeChannel(self.root / "other.json")
+        self.channel = other
+        (self.state / messaging.LEDGER).unlink()
+        self.loop(link="none").pass_once()
+        self.assertNotIn(self.url, other.calls("post")[0]["body"])
+
+    def test_a_post_holding_a_configured_secret_is_failed_listed_and_never_sent(self) -> None:
+        self.secrets = ["s3cret-token-value"]
+        question = self.ask("Rotate s3cret-token-value now?")
+        self.loop().pass_once()
+        self.assertFalse(any("s3cret-token-value" in call["body"] for call in self.posts()))
+        [line] = [line for line in self.ledger() if line.get("journal") == question]
+        self.assertEqual((line["outcome"], line["reason"]), ("failed", "it holds a configured secret's value"))
+        [item] = run_delivery.messaging_needs(SimpleNamespace(state=self.state))
+        self.assertEqual((item["kind"], item["who"], item["holding"]), ("messagingLedger", "lead", False))
+        self.assertIn(f"journal entry {question}", item["fields"]["detail"])
+
+    def test_a_body_of_the_post_limit_is_sent_whole_and_a_longer_one_is_cut_to_it_with_a_pointer(self) -> None:
+        self.channel.configure(post_limit=120)
+        loop = self.loop()
+        loop.pass_once()
+        exact, longer = "x" * 120, "y" * 121
+        for text in (exact, longer):
+            self.items = [{"kind": "laneAsks", "who": "operator", "source": text[:1], "saidAll": {"headline": text}}]
+            loop.pass_once()
+        whole, cut = self.posts()[-2]["body"], self.posts()[-1]["body"]
+        self.assertEqual(whole, exact)
+        self.assertEqual(len(cut), 120)
+        self.assertTrue(cut.endswith("the rest is in the V-1 delivery record.]"))
+
+
+class ListenerTests(Channel):
+    """The `listener` item, posted only once the lead has not been listening for quietSeconds; the loop's clock is
+    the test's."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.items = [{"kind": "listener", "who": "lead", "source": "lead-wait.json in the record",
+                       "saidAll": {"headline": "The lead isn't listening"}}]
+
+    def listener_posts(self) -> int:
+        return sum(1 for call in self.posts() if call["body"].startswith("The lead isn't listening"))
+
+    def at(self, loop: messaging.Loop, seconds: float) -> int:
+        self.now[0] = loop.started + seconds
+        loop.pass_once()
+        return self.listener_posts()
+
+    def test_on_a_first_start_with_no_lease_it_waits_a_full_quiet_stretch(self) -> None:
+        loop = self.loop(quietSeconds=60)
+        self.assertEqual(self.at(loop, 30), 0)
+        self.assertEqual(self.at(loop, 60), 1)
+        self.assertEqual(self.at(loop, 90), 1, "posted once while it stands")
+
+    def test_a_wake_shorter_than_the_quiet_stretch_posts_nothing_on_a_loop_long_started(self) -> None:
+        loop = self.loop(quietSeconds=60)
+        self.lease(loop.started + 500)
+        self.at(loop, 500)
+        self.no_lease()
+        self.assertEqual(self.at(loop, 530), 0)
+        self.assertEqual(self.at(loop, 559), 0)
+        self.assertEqual(self.at(loop, 560), 1)
+        # The lead listens again: "Needs you" drops the item, and its post is amended.
+        self.lease(loop.started + 600)
+        self.items = []
+        self.at(loop, 600)
+        self.assertTrue(self.amends()[-1]["body"].endswith("Cleared."))
+
+    def test_a_restarted_loop_keeps_an_open_listener_post_while_it_stays_listed(self) -> None:
+        first = self.loop(quietSeconds=60)
+        self.assertEqual(self.at(first, 60), 1)
+        self.now[0] = first.started + 100
+        restarted = self.loop(quietSeconds=60)
+        self.assertEqual(self.at(restarted, 10), 1)
+        self.assertEqual(self.amends(), [], "still not listening: never called cleared")
+
+    def test_a_stale_lease_or_a_dead_pid_is_no_lease(self) -> None:
+        loop = self.loop(quietSeconds=60)
+        at = loop.started + 1000
+        (self.state / messaging.LEAD_WAIT_LEASE).write_text(json.dumps(
+            {"pid": os.getpid(), "updatedAt": stamp(at - messaging.LEASE_LIVE_SECONDS)}))
+        self.assertFalse(messaging.lease_live(self.state, at), "a lease as old as LEASE_LIVE_SECONDS is not live")
+        self.assertTrue(messaging.lease_live(self.state, at - 1))
+        done = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True)
+        (self.state / messaging.LEAD_WAIT_LEASE).write_text(json.dumps(
+            {"pid": int(done.stdout), "updatedAt": stamp(at)}))
+        self.assertFalse(messaging.lease_live(self.state, at), "a fresh lease whose pid is gone is not live")
+        # A stale lease leaves the lead not listening: the listener item is posted once quietSeconds pass.
+        (self.state / messaging.LEAD_WAIT_LEASE).write_text(json.dumps(
+            {"pid": os.getpid(), "updatedAt": stamp(loop.started - 200)}))
+        self.assertEqual(self.at(loop, 60), 1)
+
+    def test_a_restarted_loop_counts_from_its_restart_however_long_ago_the_last_lease(self) -> None:
+        first = self.loop(quietSeconds=60)
+        self.lease(first.started)
+        self.at(first, 0)
+        self.no_lease()
+        self.now[0] = first.started + 10_000
+        restarted = self.loop(quietSeconds=60)
+        self.assertEqual(self.at(restarted, 30), 0)
+        self.assertEqual(self.at(restarted, 61), 1)
+
+
+class NeedsFileTests(Channel):
+    """The loop's own source of items: needs-you.json as the supervisor writes it."""
+
+    ITEM = {"holding": True, "source": "lane-2's state", "kind": "laneAsks", "who": "operator", "lane": "lane-2",
+            "text": "lane-2 waits on the operator: Which port?", "clears": "the lane no longer waiting",
+            "said": {"headline": "lane-2 waits on the operator", "why": "Which port?",
+                     "clears": "Clears when lane-2 no longer waits.", "who": "The operator acts."}}
+
+    def test_a_running_list_is_posted_and_a_stopped_or_missing_one_moves_nothing(self) -> None:
+        loop = self.loop(needs=False)
+        loop.pass_once()
+        self.assertEqual(len(self.posts()), 1, "no list yet: only the home post")
+        self.write_needs([self.ITEM, {**self.ITEM, "who": "lead", "source": "other", "kind": "laneBlocked"}])
+        loop.pass_once()
+        [posted] = self.posts()[1:]
+        self.assertEqual((posted["options"]["reply-to"], posted["body"]),
+                         (self.home_ref(), "lane-2 waits on the operator\n\nWhich port?\n\n"
+                                           "Clears when lane-2 no longer waits."))
+        # The supervisor stops, and a new one starts its loop before its first pass writes the list again.
+        self.write_needs(None)
+        loop.pass_once()
+        restarted = self.loop(needs=False)
+        restarted.pass_once()
+        (self.state / messaging.NEEDS_FILE).unlink()
+        restarted.pass_once()
+        self.assertEqual((len(self.posts()), self.amends()), (2, []), "neither cleared nor posted again")
+        self.write_needs([self.ITEM])
+        restarted.pass_once()
+        self.assertEqual((len(self.posts()), self.amends()), (2, []))
+        self.write_needs([])
+        restarted.pass_once()
+        self.assertEqual(len(self.amends()), 1, "cleared once a running list drops it")
+
+
+class FailureTests(Channel):
+    def test_a_permanent_refusal_is_failed_and_the_pass_goes_on_and_a_transient_one_stops_it(self) -> None:
+        loop = self.loop()
+        loop.pass_once()
+        refused, later = self.ask("Refused?"), self.ask("Later?")
+        self.channel.fail("post", "forbidden", 400)
+        loop.pass_once()
+        line = next(line for line in self.ledger() if line.get("journal") == refused)
+        self.assertEqual((line["outcome"], line["reason"]), ("failed", "post: forbidden"))
+        self.assertIsNotNone(self.ref_of(later), "the pass went on to the later fact")
+        for status in (429, 503):
+            with self.subTest(status=status):
+                question = self.ask(f"After {status}?")
+                self.channel.fail("post", "busy", status)
+                self.assertIn("stopped, to retry", loop.pass_once())
+                self.assertFalse(any(line.get("journal") == question for line in self.ledger()))
+                loop.pass_once()
+                self.assertIsNotNone(self.ref_of(question))
+
+    def test_a_home_failure_with_another_reason_writes_a_line_of_its_own(self) -> None:
+        self.ask()
+        loop = self.loop()
+        for status, error in ((404, "unknown channel"), (404, "unknown channel"), (400, "bad request")):
+            self.channel.fail("post", error, status)
+            loop.pass_once()
+        self.assertEqual([line["reason"] for line in self.ledger() if line.get("home")],
+                         ["post: unknown channel", "post: bad request"])
+
+    def test_a_failing_home_post_is_listed_once_and_tried_until_it_posts_and_what_replies_to_it_waits(self) -> None:
+        self.ask()
+        closed = self.journal("delivery.closed")
+        self.items = [{"kind": "drafts", "who": "operator", "source": "acceptance",
+                       "saidAll": {"headline": "APP-1 waits to be marked ready"}}]
+        loop = self.loop()
+        for _ in range(3):
+            self.channel.fail("post", "unknown channel", 404)
+            loop.pass_once()
+        homes = [line for line in self.ledger() if line.get("home")]
+        self.assertEqual([line["outcome"] for line in homes], ["failed"], "the same failure is one line")
+        self.assertEqual(sum(1 for call in self.posts() if call["options"]["marker"] == homes[0]["marker"]), 3)
+        self.assertEqual(len(run_delivery.messaging_needs(SimpleNamespace(state=self.state))), 1)
+        self.assertFalse(any("item" in line or line.get("journal") == closed for line in self.ledger()),
+                         "the item and the close wait for the home post")
+        # The channel is fixed: the next pass posts the home post, then the item and the close under it.
+        loop.pass_once()
+        home = self.home_ref()
+        landed = [call["options"].get("reply-to") for call in self.posts()[-2:]]
+        self.assertEqual(landed, [home, home])
+        self.assertEqual({call["options"]["message"] for call in self.amends()}, {home})
+
+
+class SecretTests(Channel):
+    """Configured secrets, from where the production loop reads them, kept out of every post and amend."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        (self.root / ".agents").mkdir()
+        (self.root / ".agents/delivery-views.json").write_text(json.dumps({"scrubEnv": ["VIEWS_SCRUBBED"]}))
+        own = {"messaging": block(tokenEnv="CHANNEL_TOKEN"), "tracker": {"tokenEnv": "TRACKER_TOKEN"}}
+        environ = {"CHANNEL_TOKEN": "channel-token-value", "TRACKER_TOKEN": "tracker-token-value",
+                   "VIEWS_SCRUBBED": "scrubbed-value", "UNRELATED": "unrelated-value"}
+        self.secrets = messaging.secret_values(self.root, own, self.conf(tokenEnv="CHANNEL_TOKEN"), environ)
+
+    def needs_you(self) -> list[dict]:
+        """needs_you itself on the record, nothing outside it answering, as test_waits runs it."""
+        here = SimpleNamespace(release=waits.PRODUCT_ROOT, state=self.state, flow_log=self.root / "flow",
+                               delivery="V-1", forge={})
+        with mock.patch.multiple(run_delivery, tracker_conf=lambda c: {}, base_head=lambda c: None,
+                                 full_health_running=lambda c: None, read_log=lambda *a, **k: [],
+                                 lead_listener=lambda *a, **k: {"pid": 1},
+                                 only_full_health_breaks=lambda journal: False), \
+                mock.patch.object(run_delivery.tracker_publisher, "needs_you", lambda *a, **k: []):
+            return run_delivery.needs_you(here, run_delivery.shown_record(waits.PRODUCT_ROOT, self.state))
+
+    def test_each_configured_secret_is_refused_failed_and_listed_in_needs_you(self) -> None:
+        self.assertEqual(sorted(self.secrets), ["channel-token-value", "scrubbed-value", "tracker-token-value"])
+        loop = self.loop()
+        loop.pass_once()
+        asked = [self.ask(f"Rotate {secret}?") for secret in self.secrets]
+        loop.pass_once()
+        self.assertEqual(len(self.posts()), 1, "only the home post is sent")
+        self.assertEqual([next(line for line in self.ledger() if line.get("journal") == number)["outcome"]
+                          for number in asked], ["failed"] * 3)
+        listed = [item for item in self.needs_you() if item["kind"] == "messagingLedger"]
+        self.assertEqual(sorted(item["said"]["why"] for item in listed),
+                         sorted(f"journal entry {number}: it holds a configured secret's value." for number in asked))
+
+    def test_an_amend_holding_a_secret_is_failed_and_never_sent(self) -> None:
+        question = self.ask()
+        loop = self.loop()
+        loop.pass_once()
+        answer = self.answer(question)
+        with mock.patch.object(messaging, "said", lambda entry, registry: f"words with {self.secrets[0]}"):
+            loop.pass_once()
+        line = next(line for line in self.ledger() if line.get("journal") == answer and line["action"] == "amend")
+        self.assertEqual(line["outcome"], "failed")
+        self.assertEqual(self.amends(), [])
+        self.assertFalse(any(self.secrets[0] in call["body"] for call in self.posts()))
+
+    def test_a_secret_lying_across_the_post_limit_is_still_refused(self) -> None:
+        self.channel.configure(post_limit=200)
+        loop = self.loop()
+        loop.pass_once()
+        secret = self.secrets[0]
+        # The cut keeps the body's first 200 characters less the pointer's: the secret starts just before that.
+        kept = 200 - len("\n\n[Cut to 200 characters; the rest is in the V-1 delivery record.]")
+        text = "x" * (kept - 4) + secret + "y" * 100
+        self.items = [{"kind": "laneAsks", "who": "operator", "source": "s", "saidAll": {"headline": text}}]
+        loop.pass_once()
+        self.assertEqual(len(self.posts()), 1)
+        self.assertFalse(any(secret[:8] in call["body"] for call in self.posts()))
+        self.assertEqual(self.ledger()[-1]["outcome"], "failed")
+
+
+class HostedLinkTests(unittest.TestCase):
+    def test_the_production_link_is_the_hosted_views_url(self) -> None:
+        seen = []
+        with mock.patch.object(run_delivery, "Config", lambda root, delivery: seen.append((root, delivery)) or "c"), \
+                mock.patch.object(run_delivery, "hosted_info", lambda c: {"state": "published", "url": "https://h.test/V-1"}):
+            self.assertEqual(messaging.hosted_link(Path("/repo"), "V-1")(), "https://h.test/V-1")
+        self.assertEqual(seen, [(Path("/repo"), "V-1")])
+
+
+class Inbound(Channel):
+    """A loop that has posted its home post and two questions, the second offering options, and members' replies the
+    fake channel holds for its fetch."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.first = self.ask("First?")
+        self.second = self.ask("Second?", options=OPTIONS, reason="scope-change")
+
+    def started(self, **given) -> messaging.Loop:
+        loop = self.loop(**given)
+        loop.pass_once()
+        return loop
+
+    def received_all(self) -> list[dict]:
+        return [entry for entry in state_tool.read_journal(self.state) if entry["kind"] == "message.received"]
+
+    def autos(self) -> list[dict]:
+        return [entry for entry in state_tool.read_journal(self.state)
+                if entry["kind"] == "message.sent" and entry["data"].get("auto")]
+
+    def drop_lines(self, test) -> None:
+        path = self.state / messaging.LEDGER
+        kept = [line for line in path.read_text().splitlines() if not test(json.loads(line))]
+        path.write_text("".join(f"{line}\n" for line in kept))
+
+
+class InboundBindingTests(Inbound):
+    def test_a_reply_carries_the_question_whose_post_it_answers_and_only_that(self) -> None:
+        loop = self.started()
+        self.channel.reply(self.ref_of(self.first), "u-ama", "ship")
+        self.channel.reply(self.home_ref(), "u-ama", "ship")
+        loop.pass_once()
+        first, home = self.received_all()
+        self.assertEqual((first["data"]["question"], "choice" in first["data"]), (self.first, False))
+        self.assertNotIn("question", home["data"], "a reply to the home post answers no question")
+        self.assertNotIn("choice", home["data"])
+        self.assertEqual((first["data"]["sender"], first["data"]["senderRef"]), ("Ama", "u-ama"))
+
+    def test_a_reply_to_an_operator_items_post_names_no_question_even_as_an_option_id(self) -> None:
+        self.items = [{"kind": "drafts", "who": "operator", "source": "acceptance",
+                       "saidAll": {"headline": "APP-1 waits to be marked ready"}}]
+        loop = self.started()
+        item_post = next(line["messageRef"] for line in self.ledger() if "item" in line)
+        self.channel.reply(item_post, "u-ama", "hold")
+        loop.pass_once()
+        [entry] = self.received_all()
+        self.assertEqual(entry["data"]["replyTo"], self.home_ref())
+        self.assertFalse({"question", "choice"} & set(entry["data"]))
+
+    def test_an_exact_option_id_in_any_case_and_spacing_is_the_choice_and_a_near_one_is_none(self) -> None:
+        loop = self.started()
+        asked = self.ref_of(self.second)
+        for text in ("  SHIP ", "ship it", "shipp"):
+            self.channel.reply(asked, "u-ama", text)
+        loop.pass_once()
+        self.assertEqual([entry["data"].get("choice") for entry in self.received_all()], ["ship", None, None])
+        self.assertEqual({entry["data"]["question"] for entry in self.received_all()}, {self.second})
+
+    def test_end_to_end_replies_land_under_the_post_the_message_replied_to(self) -> None:
+        self.secrets = ["s3cret-token-value"]
+        loop = self.started()
+        home, asked = self.home_ref(), self.ref_of(self.first)
+        self.channel.reply(home, "u-ama", "How far along?")
+        self.channel.reply(asked, "u-ama", "Why?")
+        self.channel.reply(home, "u-ama", "my key is s3cret-token-value")
+        loop.pass_once()
+        under_home, under_question, secret = self.received_all()
+        here = SimpleNamespace(release=waits.PRODUCT_ROOT, state=self.state)
+        with mock.patch.object(run_delivery, "cfg", lambda: here), mock.patch.object(run_delivery, "CFG", None), \
+                mock.patch.dict(sys.modules, {"delivery_state": state_tool}), \
+                mock.patch.object(run_delivery, "print", lambda *a, **k: None, create=True):
+            for entry in (under_home, under_question):
+                run_delivery.lead_reply(SimpleNamespace(to=str(entry["id"]), text="On it."))
+        loop.pass_once()
+        landed = {line["journal"]: line.get("replyTo") for line in self.ledger() if line.get("action") == "post"}
+        replies = [entry for entry in state_tool.read_journal(self.state) if entry["kind"] == "message.sent"]
+        by_target = {entry["data"]["inReplyTo"]: landed[entry["id"]] for entry in replies}
+        self.assertEqual(by_target, {under_home["id"]: home, under_question["id"]: asked, secret["id"]: home})
+        sent = json.dumps([call["options"] for call in self.posts()])
+        for entry in (under_home, under_question, secret):
+            self.assertNotIn(f'"{entry["data"]["messageRef"]}"', sent, "never the sender's own message")
+
+
+class InboundFetchTests(Inbound):
+    def test_a_failing_fetch_stops_the_pass_to_retry_journals_nothing_and_the_next_pass_hears_the_reply(self) -> None:
+        loop = self.started()
+        self.channel.reply(self.home_ref(), "u-ama", "held")
+        lines = len(self.ledger())
+        self.channel.fail("fetch", "rate limited", 429)
+        self.assertEqual(loop.pass_once(), "stopped, to retry: fetch: rate limited")
+        self.assertEqual((self.received_all(), len(self.ledger())), ([], lines))
+        loop.pass_once()
+        self.assertEqual([entry["data"]["text"] for entry in self.received_all()], ["held"])
+
+    def test_an_adapter_that_cannot_fetch_is_never_asked_to_and_its_passes_carry_on(self) -> None:
+        self.channel.configure(fetch=False)
+        loop = self.loop(roster=[])
+        for _ in range(2):
+            self.assertFalse(loop.pass_once().startswith("stopped"))
+        self.assertEqual(self.channel.calls("fetch"), [])
+        self.assertTrue(self.home_ref())
+
+
+class InboundKeptTests(Inbound):
+    def test_a_sender_outside_the_roster_is_dropped_counted_and_wakes_nothing(self) -> None:
+        loop = self.started()
+        self.channel.reply(self.home_ref(), "u-stranger", "hello")
+        loop.pass_once()
+        loop.pass_once()
+        self.assertEqual(self.received_all(), [])
+        self.assertEqual([(line["outcome"], line["senderRef"]) for line in self.ledger() if "inbound" in line],
+                         [("dropped", "u-stranger")])
+
+    def test_a_reply_fetched_twice_or_journalled_without_its_line_is_journalled_once(self) -> None:
+        loop = self.started()
+        self.channel.reply(self.home_ref(), "u-ama", "once")
+        loop.pass_once()
+        loop.pass_once()
+        afters = [call["options"].get("after") for call in self.channel.calls("fetch")]
+        cursors = [line["cursor"] for line in self.ledger() if line["outcome"] == "cursor"]
+        self.assertEqual(afters, [None, *cursors][:len(afters)], "each fetch starts at the cursor the last one gave")
+        self.drop_lines(lambda line: line["outcome"] == "cursor")
+        loop.pass_once()
+        self.assertEqual(len(self.received_all()), 1, "fetched again from the start: skipped by its ledger line")
+        self.assertEqual(len([line for line in self.ledger() if line["outcome"] == "received"]), 1)
+        self.drop_lines(lambda line: line["outcome"] in ("cursor", "received"))
+        loop.pass_once()
+        self.assertEqual(len(self.received_all()), 1, "journalled before: its line is written, not the message")
+        [line] = [line for line in self.ledger() if line["outcome"] == "received"]
+        self.assertEqual(line["journal"], self.received_all()[0]["id"])
+
+    def test_text_is_kept_to_keep_characters_and_marked_when_cut(self) -> None:
+        loop = self.started(keepCharacters=10)
+        self.channel.reply(self.home_ref(), "u-ama", "x" * 10)
+        self.channel.reply(self.home_ref(), "u-ama", "y" * 11)
+        loop.pass_once()
+        self.assertEqual([(entry["data"]["text"], entry["data"]["truncated"]) for entry in self.received_all()],
+                         [("x" * 10, False), ("y" * 10, True)])
+
+    def test_a_secret_anywhere_in_the_full_text_is_withheld_and_answered_once(self) -> None:
+        self.secrets = ["s3cret-token-value"]
+        loop = self.started(keepCharacters=10)
+        self.channel.reply(self.home_ref(), "u-ama", "s3cret-token-value")
+        self.channel.reply(self.home_ref(), "u-ama", "123456s3cret-token-value")
+        loop.pass_once()
+        loop.pass_once()
+        for entry in self.received_all():
+            self.assertEqual(entry["data"]["withheld"], "secret")
+            self.assertNotIn("text", entry["data"])
+        self.assertEqual(sorted((entry["data"]["auto"], entry["data"]["inReplyTo"]) for entry in self.autos()),
+                         sorted(("secret", entry["id"]) for entry in self.received_all()))
+
+    def test_a_secret_reply_to_a_session_only_question_while_not_listening_gets_only_the_secret_reply(self) -> None:
+        self.secrets = ["s3cret-token-value"]
+        loop = self.started(sessionOnly=["release-approval"], quietSeconds=60)
+        self.now[0] = loop.started + 120
+        self.channel.reply(self.ref_of(self.first), "u-ama", "s3cret-token-value")
+        loop.pass_once()
+        loop.pass_once()
+        self.assertEqual([entry["data"]["auto"] for entry in self.autos()], ["secret"])
+
+    def test_a_loop_stopped_before_a_secrets_line_and_reply_writes_the_line_and_replies_once(self) -> None:
+        self.secrets = ["s3cret-token-value"]
+        loop = self.started()
+        home = self.home_ref()
+        ref = self.channel.reply(home, "u-ama", "s3cret-token-value")
+        # The stopped pass journalled the message, and wrote neither its ledger line nor its reply.
+        state_tool.append_journal(self.state, kind="message.received", data={
+            "sender": "Ama", "senderRef": "u-ama", "messageRef": ref, "replyTo": home, "withheld": "secret",
+            "truncated": False})
+        restarted = self.loop()
+        restarted.pass_once()
+        self.assertEqual([entry["data"]["auto"] for entry in self.autos()], ["secret"])
+        self.assertEqual(len(self.received_all()), 1)
+        restarted.pass_once()
+        self.assertEqual(self.posts()[-1]["options"]["reply-to"], home)
+        restarted.pass_once()
+        self.assertEqual(len(self.autos()), 1)
+
+
+class SessionOnlyTests(Inbound):
+    def test_a_reply_to_a_session_only_question_gets_one_reply_naming_the_session_and_another_none(self) -> None:
+        loop = self.started(sessionOnly=["release-approval"])
+        self.channel.reply(self.ref_of(self.first), "u-ama", "ship")
+        self.channel.reply(self.ref_of(self.second), "u-ama", "ship")
+        loop.pass_once()
+        loop.pass_once()
+        [auto] = self.autos()
+        self.assertEqual((auto["data"]["auto"], auto["data"]["inReplyTo"]),
+                         ("session-only", self.received_all()[0]["id"]))
+        self.assertIn("the lead's session", auto["data"]["text"])
+
+    def test_a_loop_stopped_before_its_session_only_reply_journals_exactly_that_one(self) -> None:
+        loop = self.started(sessionOnly=["release-approval"])
+        ref = self.channel.reply(self.ref_of(self.first), "u-ama", "ship")
+        self.received(self.ref_of(self.first), ref, question=self.first)
+        restarted = self.loop(sessionOnly=["release-approval"])
+        restarted.pass_once()
+        restarted.pass_once()
+        self.assertEqual([entry["data"]["auto"] for entry in self.autos()], ["session-only"])
+
+
+class NotListeningTests(Inbound):
+    """The loop's clock is the test's; quietSeconds is 60."""
+
+    def at(self, loop: messaging.Loop, seconds: float) -> None:
+        self.now[0] = loop.started + seconds
+        loop.pass_once()
+
+    def quiet_autos(self) -> list[dict]:
+        return [entry for entry in self.autos() if entry["data"]["auto"] == "not-listening"]
+
+    def test_one_reply_a_stretch_naming_its_oldest_message_and_another_for_the_next_stretch(self) -> None:
+        loop = self.started(quietSeconds=60)
+        home = self.home_ref()
+        self.channel.reply(home, "u-ama", "one")
+        self.channel.reply(home, "u-ama", "two")
+        self.at(loop, 100)
+        self.channel.reply(home, "u-ama", "three")
+        self.at(loop, 110)
+        oldest = self.received_all()[0]["id"]
+        [auto] = self.quiet_autos()
+        self.assertEqual(auto["data"]["inReplyTo"], oldest)
+        self.assertIn("lead-wait", auto["data"]["text"])
+        self.assertIn("the V-1 delivery", auto["data"]["text"])
+        self.assertNotIn(str(self.root), auto["data"]["text"])
+        self.assertNotRegex(auto["data"]["text"], r"(^|\s)/")
+        # The lead listens, then goes quiet again: a new message gets a reply of its own.
+        self.lease(loop.started + 200)
+        self.at(loop, 200)
+        self.no_lease()
+        self.channel.reply(home, "u-ama", "four")
+        self.at(loop, 270)
+        self.assertEqual([entry["data"]["inReplyTo"] for entry in self.quiet_autos()],
+                         [oldest, self.received_all()[-1]["id"]])
+
+    def test_a_quiet_stretch_with_no_new_message_journals_no_reply(self) -> None:
+        loop = self.started(quietSeconds=60)
+        self.channel.reply(self.home_ref(), "u-ama", "one")
+        self.at(loop, 100)
+        self.lease(loop.started + 200)
+        self.at(loop, 200)
+        self.no_lease()
+        for seconds in (270, 300, 400):
+            self.at(loop, seconds)
+        self.assertEqual(len(self.quiet_autos()), 1)
+
+    def test_a_message_heard_while_listening_or_soon_after_never_gets_one(self) -> None:
+        loop = self.started(quietSeconds=60)
+        self.lease(loop.started + 100)
+        self.channel.reply(self.home_ref(), "u-ama", "while listening")
+        self.at(loop, 100)
+        self.no_lease()
+        self.channel.reply(self.home_ref(), "u-ama", "soon after")
+        self.at(loop, 130)
+        for seconds in (200, 300):
+            self.at(loop, seconds)
+        self.assertEqual(len(self.received_all()), 2)
+        self.assertEqual(self.quiet_autos(), [], "decided only on the pass that fetches it")
+
+    def test_on_a_long_started_loop_the_quiet_stretch_counts_from_the_last_lease(self) -> None:
+        for ago, replies in ((30, 0), (61, 1)):
+            with self.subTest(ago=ago):
+                self.setUp()
+                loop = self.started(quietSeconds=60)
+                self.lease(loop.started + 500)
+                self.at(loop, 500)
+                self.no_lease()
+                self.channel.reply(self.home_ref(), "u-ama", "hello")
+                self.at(loop, 500 + ago)
+                self.assertEqual(len(self.quiet_autos()), replies)
+
+    def test_a_first_start_or_a_restart_waits_a_full_quiet_stretch_from_its_start(self) -> None:
+        loop = self.started(quietSeconds=60)
+        self.channel.reply(self.home_ref(), "u-ama", "early")
+        self.at(loop, 30)
+        self.assertEqual(self.quiet_autos(), [])
+        self.channel.reply(self.home_ref(), "u-ama", "late")
+        self.at(loop, 60)
+        self.assertEqual(len(self.quiet_autos()), 1)
+        self.now[0] = loop.started + 10_000
+        restarted = self.loop(quietSeconds=60)
+        self.channel.reply(self.home_ref(), "u-ama", "after restart")
+        self.at(restarted, 30)
+        self.assertEqual(len(self.quiet_autos()), 1)
+        self.channel.reply(self.home_ref(), "u-ama", "later still")
+        self.at(restarted, 60)
+        self.assertEqual(len(self.quiet_autos()), 2)
+
+
+class AnsweringByMessageTests(questions.QuestionRecord):
+    """`lead-answer <question> --message N`, run in this process on a real record."""
+
+    def by_message(self, question: int, message: int, **given) -> SimpleNamespace:
+        return SimpleNamespace(**{"id": str(question), "text": None, "choice": None, "by": None, "session": False,
+                                  "message": message, **given})
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.configured([])
+
+    def configured(self, only: list[str]) -> None:
+        here = SimpleNamespace(release=waits.PRODUCT_ROOT, state=self.state,
+                               flow_raw={"messaging": block(sessionOnly=only)} if only else {})
+        patcher = mock.patch.object(run_delivery, "cfg", lambda: here)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_each_reason_is_answered_by_its_message_and_its_needs_you_items_clear(self) -> None:
+        for reason in questions.REASONS:
+            with self.subTest(reason=reason):
+                number = self.ask(reason=reason, option=questions.OPTIONS)
+                self.assertEqual(len([item for item in self.needs() if item["kind"] == "question"]), 1)
+                message = self.message(question=number, choice="ship", text="ship")
+                self.run_command(run_delivery.lead_answer, self.by_message(number, message))
+                entry = self.journal()[-1]
+                self.assertEqual(entry["data"], {"question": number, "answer": "ship", "by": "ama", "via": "message",
+                                                 "message": message, "choice": "ship"})
+                self.assertEqual(self.needs(), [], "the question's and the message's items clear")
+
+    def test_a_session_only_reason_is_refused_by_message_and_another_accepted(self) -> None:
+        self.configured(["release-approval"])
+        held = self.ask(reason="release-approval")
+        free = self.ask(reason="scope-change")
+        self.refused(run_delivery.lead_answer, self.by_message(held, self.message(question=held)),
+                     "is answered in the lead's session (messaging.sessionOnly)")
+        self.run_command(run_delivery.lead_answer, self.by_message(free, self.message(question=free)))
+        self.assertEqual(self.journal()[-1]["data"]["via"], "message")
+
+    def test_a_message_replying_to_another_question_or_none_or_withheld_is_refused(self) -> None:
+        one, two = self.ask(), self.ask(text="Hold it?")
+        self.refused(run_delivery.lead_answer, self.by_message(one, self.message(question=two)),
+                     f"replies to question {two}, not question {one}")
+        self.refused(run_delivery.lead_answer, self.by_message(one, self.message()),
+                     f"replies to no question, not question {one}")
+        withheld = state_tool.append_journal(self.state, kind="message.received", data={
+            "sender": "ama", "senderRef": "u-1", "messageRef": "m-w", "replyTo": "p-1", "withheld": "secret",
+            "truncated": False, "question": one})["id"]
+        self.refused(run_delivery.lead_answer, self.by_message(one, withheld), "--text is required")
+        self.run_command(run_delivery.lead_answer, self.by_message(one, withheld, text="Ship it."))
+        self.assertEqual(self.journal()[-1]["data"]["answer"], "Ship it.")
+
+    def test_the_command_line_takes_session_or_message_and_not_both_nor_neither(self) -> None:
+        reached = []
+        quiet = {name: (lambda *a, **k: None) for name in ("receive_hosted_credentials", "quarantine_hosted_checkout",
+                                                           "adopt_node", "supervisor_line", "hosted_line")}
+        with mock.patch.multiple(run_delivery, hubs_registered=lambda: False, **quiet,
+                                 lead_answer=lambda args: reached.append(vars(args))), \
+                mock.patch.object(run_delivery.signal, "signal", lambda *a: None):
+            run_delivery.main(["lead-answer", "7", "--message", "9"])
+            for wrong in (["--message", "9", "--session"], ["--text", "Ship it.", "--by", "ama"]):
+                with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                    run_delivery.main(["lead-answer", "7", *wrong])
+        self.assertEqual([{key: given[key] for key in ("id", "message", "session", "text", "by", "choice")}
+                          for given in reached],
+                         [{"id": "7", "message": 9, "session": False, "text": None, "by": None, "choice": None}])
+
+
+class ProfileTests(unittest.TestCase):
+    def test_the_loop_ships_in_run_delivery_linear_and_jira_and_not_in_core_or_bootstrap(self) -> None:
+        loop = "skills/run-delivery/scripts/messaging.py"
+        root = waits.PRODUCT_ROOT
+        for profile, ships in (("run-delivery", True), ("linear", True), ("jira", True), ("core", False),
+                               ("bootstrap", False)):
+            with self.subTest(profile=profile):
+                files = json.loads((root / "profiles" / f"{profile}.json").read_text())["expectedFiles"]
+                self.assertEqual(loop in files, ships)
+
+
+class SettingsTests(unittest.TestCase):
+    """The block and its refusals: doctor, lead-setup and lead-init refuse the same block, naming the field, and
+    leave its bytes as they were."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.channel = fake.FakeChannel(self.root / "fake.json")
+
+    def config(self, messaging_block: object) -> SimpleNamespace:
+        path = self.root / "run-delivery.json"
+        path.write_text(json.dumps({"messaging": messaging_block}, indent=2) + "\n")
+        return SimpleNamespace(flow_raw=json.loads(path.read_text()), root=self.root, state=None, path=path)
+
+    def doctor(self, c: SimpleNamespace) -> tuple[str, str]:
+        doctor = run_delivery.Doctor.__new__(run_delivery.Doctor)
+        doctor.c, doctor.delivery = c, None
+        return doctor.messaging()
+
+    def setup_refuses(self, c: SimpleNamespace) -> str:
+        """lead-setup's refusal: drafting stops before anything is written."""
+        c.bases, c.binding_base = [], None
+        with mock.patch.object(run_delivery, "tracker_conf", lambda c: {"unrunnable": []}), \
+                self.assertRaises(run_delivery.Stop) as refused:
+            run_delivery.draft_delivery(c, SimpleNamespace(base=None, key="V-1"))
+        return str(refused.exception)
+
+    def init_problems(self, c: SimpleNamespace) -> list[str]:
+        """lead-init's problems, everything but the messaging block standing."""
+        c.stories, c.shelf = [], SimpleNamespace(json=lambda rel: None)
+        with mock.patch.object(run_delivery, "plan_problems", lambda c, keys: []), \
+                mock.patch.object(run_delivery, "context_problems", lambda c: []), \
+                mock.patch.object(run_delivery, "ready_problem", lambda c: None), \
+                mock.patch.object(run_delivery, "node_problem", lambda release: None), \
+                mock.patch.object(run_delivery, "remote_base_problem", lambda c: None):
+            c.release = waits.PRODUCT_ROOT
+            return run_delivery.setup_problems(c)
+
+    def test_an_absent_block_is_an_ok_row(self) -> None:
+        c = SimpleNamespace(flow_raw={}, root=self.root, state=None)
+        self.assertEqual(messaging.settings({}), {"conf": None, "problems": []})
+        self.assertEqual(self.doctor(c)[0], "ok")
+
+    def test_each_malformed_field_is_refused_by_doctor_lead_setup_and_lead_init_naming_it(self) -> None:
+        argv = self.channel.argv()
+        for field, given in (
+                ("adapter", {"adapter": "slack"}),
+                ("adapter", {"adapter": []}),
+                ("conversation", {"conversation": " "}),
+                ("tokenEnv", {"adapter": "discord", "tokenEnv": None}),
+                ("pollSeconds", {"pollSeconds": 4}),
+                ("quietSeconds", {"quietSeconds": 59}),
+                ("keepCharacters", {"keepCharacters": 0}),
+                ("roster", {"roster": [{"sender": "u-ama"}]}),
+                ("sessionOnly", {"sessionOnly": ["curiosity"]}),
+                ("link", {"link": "public"}),
+                ("channel", {"channel": "C-1"})):
+            with self.subTest(field=field, given=given):
+                c = self.config({k: v for k, v in {**block(adapter=argv), **given}.items() if v is not None})
+                before = c.path.read_bytes()
+                named = f"messaging.{field}"
+                status, detail = self.doctor(c)
+                self.assertEqual(status, "wrong")
+                self.assertIn(named, detail)
+                self.assertIn(named, self.setup_refuses(c))
+                self.assertTrue(any(named in problem for problem in self.init_problems(c)))
+                self.assertEqual(c.path.read_bytes(), before, "nothing writes the block")
+
+    def test_an_argv_block_without_a_token_variable_is_ok(self) -> None:
+        status, detail = self.doctor(self.config(block(adapter=self.channel.argv())))
+        self.assertEqual(status, "ok", detail)
+
+    def test_an_empty_roster_is_refused_with_an_adapter_that_fetches_and_accepted_with_one_that_does_not(self) -> None:
+        c = self.config(block(adapter=self.channel.argv(), roster=[]))
+        status, detail = self.doctor(c)
+        self.assertEqual(status, "wrong")
+        self.assertIn("messaging.roster is empty", detail)
+        self.channel.configure(fetch=False)
+        status, detail = self.doctor(c)
+        self.assertEqual(status, "warn", detail)
+        self.assertIn("outbound-only", detail)
+
+    def test_a_failing_describe_is_a_wrong_row(self) -> None:
+        self.channel.fail("describe", "unreachable", None)
+        status, detail = self.doctor(self.config(block(adapter=self.channel.argv())))
+        self.assertEqual(status, "wrong")
+        self.assertIn("messaging.adapter's describe failed", detail)
+
+    def test_a_missing_token_is_refused_where_the_loop_runs_and_a_warning_on_another_seat(self) -> None:
+        c = self.config(block(adapter=self.channel.argv(), tokenEnv="MESSAGING_TEST_TOKEN_UNSET"))
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("MESSAGING_TEST_TOKEN_UNSET", None)
+            for roles, status in ((None, "wrong"), ({"delivery": True}, "wrong"), ({"delivery": False}, "warn")):
+                with self.subTest(roles=roles), mock.patch.object(run_delivery, "seat_roles", lambda c, r=roles: r):
+                    found, detail = self.doctor(c)
+                    self.assertEqual(found, status)
+                    self.assertIn("MESSAGING_TEST_TOKEN_UNSET", detail)
+                    if status == "warn":
+                        self.assertIn("this seat runs no messaging loop", detail)
+
+
+if __name__ == "__main__":
+    unittest.main()

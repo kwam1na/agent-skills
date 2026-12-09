@@ -1,0 +1,224 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4111",
+  "headline": "Start a delivery from where the work is",
+  "baseBranch": "integrate/setup-start",
+  "integrationTarget": "main",
+  "plan": "docs/plans/delivery-commands/setup-start.md",
+  "laneBrief": "docs/plans/delivery-commands/setup-start.lane-brief.md",
+  "brief": {
+    "notes": "Lane 1 runs V26-3860, V26-3639, V26-3840 and V26-4061 in that order: all four edit setup_head, integration_checkout and verify_integration_checkout in run_delivery.py. Lane 2 runs V26-3475 alongside; it replaces part of one test in tests/test_run_delivery_supervisor.py and changes no production file. Lane 1 runs that module as a check and does not edit it; if a lane-1 story must, it asks the lead. Epic 5 (V26-4115, integrate/check-selection) runs beside this delivery and edits check_ids, the selection proposal, requeue and handoff in run_delivery.py, and adds cases to tests/test_run_delivery.py in other classes; the second epic to merge takes the first's at its integration step. Until epic 5's reader entry (V26-3674) lands, a story that changes run_delivery.py, V26-4061 above all since it edits lead_integrate, names tests.test_journal_shape in its own checks. Scenarios that move the remote push from a second clone the checkout under test never fetches, and every scenario asserts the setup checkout's HEAD, target ref, git status and the remote target unchanged. Every lane-1 story refreshes provenance.lock.json with scripts/update-provenance.py and updates the run-delivery and orchestrate-work catalog entries and profiles where their text names the changed behaviour. No story raises a number in tests/suite-budget.json: V26-3860's and V26-3639's cases are subtests on an existing fixture, V26-3840 adds one fixture that V26-4061 extends. Module and suite runs go through the delivery's gate and check, which claim machine slots."
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "docs/own-deliveries.md",
+        "tests/test_run_delivery.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        "tests/test_run_delivery_supervisor.py"
+      ]
+    }
+  },
+  "stories": {
+    "V26-3860": {
+      "title": "Make lead-setup's untracked-file check read quoted paths",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-3860-1",
+          "text": "An untracked file at a guarded path whose name has a space or a non-ASCII character is refused, writing nothing."
+        },
+        {
+          "id": "v26-3860-2",
+          "text": "Unrelated untracked files with such names are listed unquoted and left alone."
+        },
+        {
+          "id": "v26-3860-3",
+          "text": "An untracked harness.config.ts and an untracked .agents/run-delivery.json are each refused, writing nothing."
+        }
+      ]
+    },
+    "V26-3639": {
+      "title": "Let integration setup run from any checkout at the base's tip, and judge cleanliness on what it writes",
+      "lane": "lane-1",
+      "after": [
+        "V26-3860"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3639-1",
+          "text": "lead-setup KEY --plan P --integration B succeeds from a detached worktree at origin/<target>, and from a checkout on another branch whose HEAD is that tip."
+        },
+        {
+          "id": "v26-3639-2",
+          "text": "A checkout whose HEAD isn't the remote target's tip is refused, on the target branch too, naming the tip, and nothing is created."
+        },
+        {
+          "id": "v26-3639-3",
+          "text": "A rerun that resumes a matching setup succeeds whatever the checkout's HEAD and branch are."
+        }
+      ]
+    },
+    "V26-3840": {
+      "title": "Let lead-setup --integration cut the base from main plus pull requests already open",
+      "lane": "lane-1",
+      "after": [
+        "V26-3639"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3840-1",
+          "text": "Setup with --merge naming an unmerged branch that holds the plan creates a base whose tree holds the plan, and leaves the target's remote tip where it was."
+        },
+        {
+          "id": "v26-3840-2",
+          "text": "Setup naming a further branch merges it before drafting, in the order given, and the delivery file's mergedAtSetup records each ref, its head and its merge commit."
+        },
+        {
+          "id": "v26-3840-3",
+          "text": "A ref that conflicts, is not on the remote, or is a change request that is not open stops setup, with no branch, no lead checkout and no file written."
+        },
+        {
+          "id": "v26-3840-4",
+          "text": "Setup without --merge writes the same delivery file and binding as before, with no mergedAtSetup."
+        }
+      ]
+    },
+    "V26-4061": {
+      "title": "Let lead-setup --integration stack an epic on another epic's unmerged candidate branch",
+      "lane": "lane-1",
+      "after": [
+        "V26-3840"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4061-1",
+          "text": "Setup with --stacked-on naming another epic's unmerged candidate creates the base at that branch's remote tip and writes the delivery file, the binding and integrationTarget, with stackedOn naming the branch and that tip."
+        },
+        {
+          "id": "v26-4061-2",
+          "text": "A --stacked-on branch that is not on the remote, is the target or the new base, shares no history with the target, or whose binding does not serve the new base is refused, naming why, and nothing is created."
+        },
+        {
+          "id": "v26-4061-3",
+          "text": "lead-integrate merged and lead-integrate requested on a stacked delivery each print whether the fetched target holds the stacked-on head, and journal integration.merged and integration.requested as they do today."
+        },
+        {
+          "id": "v26-4061-4",
+          "text": "An integration branch that exists without a matching setup is still refused, and the refusal names --stacked-on."
+        }
+      ]
+    },
+    "V26-3475": {
+      "title": "Prove integration setup stages its binding outside tracked files",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-3475-1",
+          "text": "The test observes the folder production stages the binding in during an interrupted integration setup."
+        },
+        {
+          "id": "v26-3475-2",
+          "text": "It passes while that folder is in worktree-private git metadata."
+        },
+        {
+          "id": "v26-3475-3",
+          "text": "Changing the staging folder to c.binding_path.parent makes the test fail on its own assertion."
+        },
+        {
+          "id": "v26-3475-4",
+          "text": "A retry preserves the draft and commits no temporary binding artifact in the first integration commit."
+        }
+      ]
+    },
+    "V26-4129": {
+      "title": "Make two load-sensitive supervisor tests wait for what they assert",
+      "lane": "lane-2",
+      "why": "Two existing supervisor tests fail under machine load and pass alone; one stopped V26-3983 in V26-4115's queue and cost about 35 minutes of checks. The operator asked for them fixed in this program, and lane-2 owns the module",
+      "criteria": [
+        {
+          "id": "v26-4129-1",
+          "text": "The machine-wait test waits, with a bound, for the base.verified event it asserts and asserts the same facts as before; with that write removed it still fails; the module passes in a 4-worker run while another loads the machine; and the flakes declaration naming V26-4129 keeps only the line-map test, which V26-4132 fixes in production"
+        }
+      ]
+    },
+    "V26-4132": {
+      "title": "Copy the record to latest when a stopping supervisor's final render fails",
+      "lane": "lane-1",
+      "why": "V26-4129's review traced the line-map test's flake to a copy_latest skipped by one suppress block in the supervisor's finally; run_delivery.py is lane-1's, and lane-1 is idle while V26-3860 is queued, and this doesn't touch setup_head",
+      "criteria": [
+        {
+          "id": "v26-4132-1",
+          "text": "A stopping supervisor runs its final needs-you write, render and copy to latest each on its own, logging each failure by step, and copy_latest retries within a bound when a file it copies changes or vanishes mid-copy, so latest says the supervisor isn't running after a failed render or a concurrent writer; a stop with nothing raising behaves as before"
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "stories",
+      "label": "The stories",
+      "text": "V26-3860, V26-3639, V26-3840, V26-4061 and V26-3475 land on integrate/setup-start through its merge queue, each with every criterion met",
+      "covers": {
+        "criteria": "all",
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "unchanged-setup",
+      "label": "Setup as before",
+      "text": "Setup with none of the new options, from a checkout on the target at its remote tip, writes the same delivery file and binding as before this epic",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "local-suite",
+      "label": "Local suite",
+      "text": "Catalog, profiles and provenance are refreshed, and the full local suite passes on macOS with Python 3.11 at the integration head, with --workers 4 --budget tests/suite-budget.json and no number in the budget raised",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "integration-review",
+      "label": "Into main",
+      "text": "The integration base is reviewed for main, as the orchestrate-work guide's integration review says, merged into main, and CI's cut-release passes on the change request",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "kwamina",
+    "grantedOn": "2026-12-08"
+  },
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}

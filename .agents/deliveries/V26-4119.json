@@ -1,0 +1,292 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4119",
+  "headline": "Reach the operator through a messaging channel, and hear the answer there",
+  "baseBranch": "integrate/operator-messaging",
+  "integrationTarget": "main",
+  "plan": "docs/plans/2026-12-08-operator-messaging.md",
+  "laneBrief": "docs/plans/2026-12-08-operator-messaging.lane-brief.md",
+  "brief": {
+    "notes": "This delivery ships the Discord adapter only; the Slack adapter (V26-4126) is deferred and sits outside the epic, so no story writes messaging_slack.py or accepts adapter: slack. Lane 1 runs V26-4120, V26-4122, V26-4124 and V26-4125 in that order: all of them edit run_delivery.py, and V26-4122 to V26-4125 share messaging.py and tests/test_run_delivery_messaging.py. Lane 2 runs V26-4121 alongside V26-4120, then waits for V26-4122 to merge, then runs V26-4123 and V26-4127. catalog.json and profiles/* are lane 1's until V26-4122 merges; the lead then moves them to lane 2 with lead-own --move for the Discord adapter's catalog sentence and expectedFiles. V26-4123 needs a live Discord to record its exchange: before it starts, the operator sets up the test server, the bot and DISCORD_BOT_TOKEN as its ticket's 'Before starting' section says, and lane 2 raises a blocker rather than inventing a recording. Every new test module is catalogued in .agents/orchestration.json (canonical sorted order) and in CATALOGUE_MODULES in tests/test_own_deliveries.py in the story that adds it, and named in its own handoff --checks. Neither lane owns those two files: run claims-check, and the lead grants the span it asks for with lead-own --region --around the neighbouring entry. Epics V26-4111 (integrate/setup-start) and V26-4115 (integrate/check-selection) run beside this delivery and also edit run_delivery.py, SKILL.md, config.md, catalog.json and profiles; the epic that integrates later takes the earlier's changes at its integration step. Every story refreshes provenance.lock.json for its own outputs with scripts/update-provenance.py, and no lane owns the lock. No story raises a number in tests/suite-budget.json: the loop's tests share one supervisor fixture per class and use the in-process fake elsewhere. Module and suite runs go through the delivery's gate and check, which claim machine slots."
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/orchestrate-work/*",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "catalog.json",
+        "profiles/*",
+        "tests/test_journal_kinds.py",
+        "tests/fixtures/journal-kinds/vectors.json",
+        "tests/test_run_delivery_tracker.py",
+        "tests/test_run_delivery_questions.py",
+        "tests/test_lead_wait.py",
+        "skills/run-delivery/scripts/messaging.py",
+        "tests/test_run_delivery_messaging.py",
+        "tests/test_collab_messaging.py"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        "skills/run-delivery/references/config.md",
+        "agent_skills/validate.py",
+        "tests/fixtures/messaging_adapter_fake.py",
+        "tests/test_messaging_contract.py",
+        "tests/test_core_boundary.py",
+        "skills/run-delivery/adapters/messaging_discord.py",
+        "tests/fixtures/messaging/*",
+        "tests/test_messaging_adapters.py",
+        "README.md",
+        "skills/run-delivery/references/adopting.md",
+        "docs/collaboration.md",
+        "tests/test_readme.py"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4120": {
+      "title": "Record the lead's question to the operator, and its answer, as facts",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4120-1",
+          "text": "Each new kind validates, refuses an unknown field, and has narrator and wait words."
+        },
+        {
+          "id": "v26-4120-2",
+          "text": "A question.answered for a non-question, or a second one for the same question, is refused."
+        },
+        {
+          "id": "v26-4120-3",
+          "text": "lead-ask refuses, and journals nothing for, an empty recommendation, an unknown reason, one option or more than six, and option ids that differ only by case."
+        },
+        {
+          "id": "v26-4120-4",
+          "text": "lead-answer --session refuses an answered question and an unoffered --choice."
+        },
+        {
+          "id": "v26-4120-5",
+          "text": "\"Needs you\" shows and clears both item kinds as specified."
+        },
+        {
+          "id": "v26-4120-6",
+          "text": "A running lead-wait returns on message.received."
+        }
+      ]
+    },
+    "V26-4121": {
+      "title": "Define the messaging adapter contract, and keep its providers out of core",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-4121-1",
+          "text": "The contract section exists and carries a presence pin on replyTo."
+        },
+        {
+          "id": "v26-4121-2",
+          "text": "The fake passes the conformance class: output keys by set equality, the failure shape, and the value rows the fake can satisfy."
+        },
+        {
+          "id": "v26-4121-3",
+          "text": "A core skill planted with \"Post the question to Discord.\" and its digest refreshed fails with core.leakage. The same holds for slack."
+        },
+        {
+          "id": "v26-4121-4",
+          "text": "slackened and START_SLACK_SECONDS scan clean."
+        }
+      ]
+    },
+    "V26-4122": {
+      "title": "Post questions, answers and operator items to the channel",
+      "lane": "lane-1",
+      "after": [
+        "V26-4120",
+        "V26-4121"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4122-1",
+          "text": "Across two loop runs, each posting kind posts exactly once. The fake's post count equals those facts plus the home post."
+        },
+        {
+          "id": "v26-4122-2",
+          "text": "Every post lands where the plan says, read from the fake's recorded arguments."
+        },
+        {
+          "id": "v26-4122-3",
+          "text": "An uncertain post is settled by markers and posted again at most once, with the same marker."
+        },
+        {
+          "id": "v26-4122-4",
+          "text": "The link, postLimit and secret rules hold."
+        },
+        {
+          "id": "v26-4122-5",
+          "text": "No messaging block means no loop and no ledger."
+        },
+        {
+          "id": "v26-4122-6",
+          "text": "The listener item is governed by quietSeconds as specified."
+        }
+      ]
+    },
+    "V26-4123": {
+      "title": "Ship the Discord adapter",
+      "lane": "lane-2",
+      "after": [
+        "V26-4122"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4123-1",
+          "text": "The Discord adapter passes the shared conformance class unchanged, on both shape and values, against its recorded exchange."
+        },
+        {
+          "id": "v26-4123-2",
+          "text": "Every Contract, Discord row holds."
+        },
+        {
+          "id": "v26-4123-3",
+          "text": "The Discord facts are confirmed and their sources recorded."
+        }
+      ]
+    },
+    "V26-4124": {
+      "title": "Hear the operator's replies, and wake the lead on them",
+      "lane": "lane-1",
+      "after": [
+        "V26-4122"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4124-1",
+          "text": "A reply binds to the right question when two are open."
+        },
+        {
+          "id": "v26-4124-2",
+          "text": "A reply to the home post or to an item's post carries no question or choice."
+        },
+        {
+          "id": "v26-4124-3",
+          "text": "A non-roster reply wakes nothing."
+        },
+        {
+          "id": "v26-4124-4",
+          "text": "Ingest is idempotent across double fetches and across a crash between journal and ledger."
+        },
+        {
+          "id": "v26-4124-5",
+          "text": "Each automatic reply is sent exactly once, including after a stop between journalling and replying."
+        },
+        {
+          "id": "v26-4124-6",
+          "text": "lead-answer --message journals via: message and clears the \"Needs you\" item. It honours sessionOnly."
+        }
+      ]
+    },
+    "V26-4125": {
+      "title": "Carry the channel across a `delivery` handover",
+      "lane": "lane-1",
+      "after": [
+        "V26-4124"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4125-1",
+          "text": "A seat without delivery starts no loop."
+        },
+        {
+          "id": "v26-4125-2",
+          "text": "After a delivery handover the new holder doesn't repost a question the old holder posted, posts a question asked after the handover exactly once, journals a newly fetched reply once and skips one the old holder journalled, and amends the old holder's question post when it is answered."
+        },
+        {
+          "id": "v26-4125-3",
+          "text": "A message fetched less than quietSeconds after the new loop starts gets no auto: not-listening reply."
+        },
+        {
+          "id": "v26-4125-4",
+          "text": "A handover waits for a post in flight."
+        }
+      ]
+    },
+    "V26-4127": {
+      "title": "Document adopting a messaging channel",
+      "lane": "lane-2",
+      "after": [
+        "V26-4123"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4127-1",
+          "text": "An adopter can configure a Discord channel from adopting.md alone. Slack is deferred (V26-4126), and the docs don't offer it."
+        },
+        {
+          "id": "v26-4127-2",
+          "text": "The README and collaboration paragraphs are present."
+        },
+        {
+          "id": "v26-4127-3",
+          "text": "tests/test_readme.py pins the README paragraph."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "stories",
+      "label": "The stories",
+      "text": "V26-4120 to V26-4125 and V26-4127 land on integrate/operator-messaging through its merge queue, each with every criterion met",
+      "covers": {
+        "criteria": "all",
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "local-suite",
+      "label": "Local suite",
+      "text": "The registry validates, catalog, profiles and provenance are current, a delivery with no messaging block starts no loop and writes no ledger, and the full local suite passes on macOS with Python 3.11 at the integration head, with --workers 4 --budget tests/suite-budget.json and no number in the budget raised",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "integration-review",
+      "label": "Into main",
+      "text": "The integration base is reviewed for main, as the orchestrate-work guide's integration review says, merged into main, and CI's cut-release passes on the change request",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "discord-question",
+      "label": "A real question on Discord",
+      "text": "Under a candidate release applied in this repository, one real question is asked with lead-ask and answered through a Discord channel in this repository's own delivery, with one lead-reply to the operator's message seen in the question's thread, before the final is tagged",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "kwamina",
+    "grantedOn": "2026-12-08"
+  },
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}
