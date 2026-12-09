@@ -6157,9 +6157,10 @@ class StoppedRunReuseTests(MergeQueueTestCase):
 
     CATALOGUE = [check_entry("a"), check_entry("b", "--flaky-once", "test_b"), check_entry("c")]
 
-    def stopping(self, catalogue: list[dict] | None = None) -> Adopter:
+    def stopping(self, catalogue: list[dict] | None = None, binding: dict | None = None) -> Adopter:
         """b fails the first time only, so the first run stops on it, a and c passed."""
-        adopter = self.adopter({"selection": {"lead": True, "catalogue": catalogue or self.CATALOGUE}})
+        adopter = self.adopter({"selection": {"lead": True, "catalogue": catalogue or self.CATALOGUE},
+                                **(binding or {})})
         self.candidate(adopter, {"src/feature.txt": "feature\n"})
         run("fetch", "--quiet", "origin", cwd=adopter.operator)
         state_tool.select_checks(adopter.state, "feature", binding=adopter.binding, head=adopter.item("feature")["head"],
@@ -6198,18 +6199,15 @@ class StoppedRunReuseTests(MergeQueueTestCase):
         kept = stopped["stoppedRun"]
         self.assertEqual((kept["head"], kept["syncedHead"], kept["baseHead"], kept["started"]),
                          (stopped["head"], stopped["syncedHead"], adopter.tip("main"), started["id"]))
-        self.assertEqual([row["id"] for row in kept["checks"]], ["a", "c", "always"])
+        # The binding's alwaysRun check passed too, but it uses {head}, which the tree does not determine: no record.
+        self.assertEqual([row["id"] for row in kept["checks"]], ["a", "c"])
         self.assertTrue(all(row["head"] == stopped["syncedHead"] and row["started"] == started["id"]
                             for row in kept["checks"]), kept)
         self.requeue(adopter)
         self.assertIn("stoppedRun", adopter.item("feature"))
         results = self.run_queue(adopter, "feature")
         self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document()["stop"])
-        # The binding's alwaysRun check passed too, but it uses {head}, which the tree does not determine: it runs.
         self.assertEqual(self.runs(adopter), {"always": 1, "b": 1})
-        notes = [note for result in results for note in result.document()["notes"]]
-        self.assertTrue([note for note in notes if note.startswith("always was run, not reused from the stopped run: "
-                                                                   "it uses {head}")], notes)
         reused = self.journal(adopter, "check.reused")
         self.assertEqual([entry["data"]["check"] for entry in reused], ["a", "c"])
         for entry in reused:
@@ -6256,6 +6254,15 @@ class StoppedRunReuseTests(MergeQueueTestCase):
                 notes = [note for result in results for note in result.document()["notes"]]
                 self.assertTrue([note for note in notes if note.startswith("c was run, not reused from the stopped run")
                                  and reason in note], notes)
+
+    def test_a_check_the_binding_excludes_from_reuse_is_never_kept_and_runs_again(self) -> None:
+        adopter = self.stopping(binding={"reuse": {"exclude": [{"check": "a", "why": "it reads the clock"}]}})
+        self.assertEqual([row["id"] for row in adopter.item("feature")["stoppedRun"]["checks"]], ["c"])
+        self.requeue(adopter)
+        results = self.run_queue(adopter, "feature")
+        self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document()["stop"])
+        self.assertEqual(self.runs(adopter), {"always": 1, "a": 1, "b": 1})
+        self.assertEqual([entry["data"]["check"] for entry in self.journal(adopter, "check.reused")], ["c"])
 
     def test_a_new_hand_off_at_another_head_reuses_nothing_from_the_stopped_run(self) -> None:
         adopter = self.stopping()

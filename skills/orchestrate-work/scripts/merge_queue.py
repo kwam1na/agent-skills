@@ -3024,10 +3024,14 @@ class Runner:
                        outcomes: dict[str, str], result: Result, carry: dict, again: dict) -> dict:
         """What a re-queue at this head may reuse if a failed check stops this run: each check this run ran and passed,
         with its definition and the facts its run had, and each it reused from an earlier stopped run, as recorded
-        there. A check carried over a base move or reused from the lane's records is judged again its own way."""
+        there. A check carried over a base move or reused from the lane's records is judged again its own way, and one
+        that no run can stand for, excluded from reuse or using what the tree does not determine, is left out."""
         ran = {entry["id"]: entry for entry in result.checks if entry.get("state") == "passed"}
+        excluded = {entry["check"] for entry in self.binding.get("reuse", {}).get("exclude", [])}
         rows = []
         for check in checks:
+            if check["id"] in excluded or undetermined(check, self.binding):
+                continue
             if check["id"] in again:
                 rows.append(again[check["id"]]["row"])
             elif outcomes.get(check["id"]) == "passed" and check["id"] not in carry and check["id"] in ran:

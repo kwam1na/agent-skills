@@ -590,7 +590,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/merge_queue.py",
-          "sha256": "66540cb1ef5abcdb12f8d0104bc09eb81c9efe5384e9d36d45a2c361f491a77e"
+          "sha256": "d676a29710357460cbb1dc91f52d117c71ecf3d6774966badcc6f07f56f5bb37"
         },
         {
           "path": "skills/orchestrate-work/scripts/narrator.py",
@@ -1179,7 +1179,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "a512dbd60895535d216b6070826e934072d90f9967bbd8420ed8dbc4d400be46"
+          "sha256": "cddf5f51a66eeea3b19afcc19593834dba66479239a52eebea74b58f67a6c5a7"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
