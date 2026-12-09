@@ -2421,8 +2421,9 @@ def review_prepare(args) -> None:
     print(f"lenses: {lenses_text(lenses, reason, requested)}")
     for line in guard_lines(key, repo(), candidate):  # shown, never run here
         print(line)
-    for line in proposal_lines(proposal):  # shown, never run here: whether to run the rest is the lane's call
-        print(line)
+    if proposal["catalogue"] or proposal["problem"]:  # shown, never run here: whether to run the rest is the lane's call
+        for line in proposal_lines(proposal):
+            print(line)
     print()
     if n == 1 and not restarts:
         print("Start one reviewer per lens, in parallel, each with exactly this prompt. Keep track of each reviewer: "
@@ -6097,8 +6098,11 @@ def proposal_lines(proposal: dict) -> list[str]:
 
 
 def proposal_unrun(proposal: dict) -> list[str]:
-    """The proposed checks the lane keeps no record of at the tree, whatever a record's result."""
-    return [check["id"] for check in proposal["checks"] if check["id"] not in proposal["records"]]
+    """The proposed checks the lane keeps no pass of at the tree, each as `<id> (not run)` or `<id> (<result>)`: a
+    record at an ancestor only is no record at the tree, and a failed one is no pass."""
+    return [f"{check['id']} ({(proposal['records'].get(check['id']) or {}).get('result') or 'not run'})"
+            for check in proposal["checks"]
+            if (proposal["records"].get(check["id"]) or {}).get("result") != "passed"]
 
 
 def proposal_setup(c, proposal: dict) -> list[dict]:
@@ -6569,7 +6573,7 @@ def handoff(args) -> None:
         review_move(c, key, when, last=True)
     guarded = guard_lines(key, repo(), head)
     unrun = proposal_unrun(story_proposal(c, key, head))
-    unrun_line = f"proposed checks with no record at {head[:10]}: {', '.join(unrun)}" if unrun else None
+    unrun_line = f"proposed checks not passed at {head[:10]}: {', '.join(unrun)}" if unrun else None
     post = f"hand-off: {args.pr}, head {head[:10]}, {len(rounds)} review round(s); {validation}." + "".join(
         f" {line[0].upper() + line[1:]}." for line in guarded if line.startswith("guards skipped")) + (
         f" {unrun_line[0].upper() + unrun_line[1:]}." if unrun_line else "")
@@ -12688,7 +12692,7 @@ def accept_named(c, args) -> None:
             if lane_proposal["problem"]:
                 print(f"  proposed checks: can't say: {lane_proposal['problem']}")
             elif unrun:
-                note = f"proposed checks with no record at {head[:10]}: {', '.join(unrun)}"
+                note = f"proposed checks not passed at {head[:10]}: {', '.join(unrun)}"
                 print(f"  {note}")
                 decisions.append(note)
         video_lines, video_problems = video_evidence(key, lane_root, head)

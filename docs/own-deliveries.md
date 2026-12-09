@@ -188,7 +188,7 @@ whether the lane keeps a pass of it at `HEAD`'s tree, and the last line is the `
 command that runs the rest. `review-prepare` prints the same proposal for its candidate
 and sets each lens checkout up for the proposed checks by running their root
 prerequisites there, such as `hosted.install`. The hand-off names each proposed check
-with no record at the handed head, and `lead-accept` prints that again, from the
+with no pass at the handed head's tree, and `lead-accept` prints that again, from the
 lane's records, into its `handoff.checked` notes.
 
 Each entry runs its module through `scripts/run-tests.py --workers 4`, as the full

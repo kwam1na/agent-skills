@@ -1597,6 +1597,7 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                                                                     if line.startswith(CONTEXT_TODO)), "- evidence"))
                 code, out = fx.flow("review-prepare", "FX-2", "--round", str(n), cwd=wt)
             self.assertEqual(code, 0, out)
+            self.assertNotIn("proposed checks", out, "a binding with no catalogue printed a proposal")
             found = {}
             for _, (short, _) in lenses:
                 brief = (review / f"brief-r{n}-{short}.md").read_text()
@@ -1664,6 +1665,12 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         fx = self.fixture()
         m = fx.main
         setup_delivery(fx)
+        config = m / ".agents/run-delivery.json"
+        settings = json.loads(config.read_text())
+        settings["review"]["bound"] = 4  # a round each for a kept, a re-made and a re-prepared checkout
+        config.write_text(json.dumps(settings, indent=2))
+        commit(m, "FX-1: four review rounds")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
         code, out = fx.flow("lead-init", cwd=m)
         self.assertEqual(code, 0, out)
         runs, fail = fx.tmp / "setup.log", fx.tmp / "fail-setup"
@@ -1679,8 +1686,9 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         (m / "svc/README.txt").write_text("a service\n")
         commit(m, "FX-1: a service its checks read")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
-        code, out = fx.flow("lead-own", "--lane", "lane-1", "--grant", "src/reads/a.txt", cwd=m)
-        self.assertEqual(code, 0, out)
+        for path in ("src/reads/a.txt", "requirements.txt"):
+            code, out = fx.flow("lead-own", "--lane", "lane-1", "--grant", path, cwd=m)
+            self.assertEqual(code, 0, out)
         wt = fx.lane("FX-2")
         review = wt / ".orchestration/review/FX-2"
         lenses = fx.lenses(wt)
@@ -1752,12 +1760,23 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                       "ran in this checkout)", (review / f"brief-r2-{short0}.md").read_text())
         reduce(2)
 
-        # Round 3: the checkouts are already set up, so nothing runs again.
+        # Round 3: a checkout gone between rounds is made afresh and set up there; the one kept isn't set up again.
+        gone = checkouts(2)[0]
+        sh("git", "worktree", "remove", "--force", gone, cwd=wt)
         code, out = prepare(3, "src/one.txt", "three\n")
         self.assertEqual(code, 0, out)
-        self.assertEqual(count(), ran, "a later round set a checkout up again")
+        self.assertEqual(count(), ran + 1, "only the re-made checkout is set up")
         for checkout in checkouts(3):
             self.assertEqual((checkout / "svc/out/marker").read_text(), "from-binding")
+        reduce(3)
+
+        # Round 4: a dependency change clears each checkout's environment, and the setup runs again in every one.
+        code, out = prepare(4, "requirements.txt", "example==1.0\n")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(count(), ran + 1 + len(lenses), "a dependency change didn't set each checkout up again")
+        for checkout in checkouts(4):
+            self.assertEqual((checkout / "svc/out/marker").read_text(), "from-binding")
+            self.assertEqual(sh("git", "status", "--porcelain", cwd=checkout).stdout, "", f"{checkout} isn't clean")
 
     def lens_round_one(self, bound: int = 3) -> tuple:
         """FX-2 with a counting prepare step, through round 1's prepare: (fixture, lane, review folder, lenses,
@@ -14090,6 +14109,9 @@ class StoryProposalTests(unittest.TestCase):
         earlier = self.change("src/reads/a.txt")
         self.keep("svc.test", "passed", earlier)
         head = self.change("src/other.txt", "moved on\n")
+        self.assertEqual(self.tool.proposal_unrun(self.proposal(head)),
+                         ["tests.test_guard (not run)", "svc.install (not run)", "svc.test (not run)"],
+                         "a pass at an ancestor only is no pass at the tree")
         self.keep("tests.test_guard", "passed", head)
         self.keep("svc.install", "passed", head)
         self.assertEqual(self.lines(head)[1:], [
@@ -14109,7 +14131,8 @@ class StoryProposalTests(unittest.TestCase):
         lines = self.lines(head)
         self.assertIn("  tests.test_one: the story changes tests/test_one.py; failed at this tree, not passed", lines)
         self.assertEqual(lines[-1], "run the rest: run_delivery.py check FX-2 tests.test_one")
-        self.assertEqual(self.tool.proposal_unrun(self.proposal(head)), [], "a failed record is a record")
+        self.assertEqual(self.tool.proposal_unrun(self.proposal(head)), ["tests.test_one (failed)"],
+                         "a failed record is no pass")
 
     def test_no_catalogue_or_a_refused_one_says_so(self) -> None:
         head = self.change("src/reads/a.txt")
@@ -14147,6 +14170,19 @@ class StoryProposalTests(unittest.TestCase):
         self.assertTrue(all(a["why"] == f"reads {changed[0]}" for a in adds if a["id"].startswith("hosted.")), adds)
         c = types.SimpleNamespace(binding=binding)
         self.assertEqual([entry["id"] for entry in self.tool.proposal_setup(c, {"checks": resolved})], ["hosted.install"])
+
+    def test_a_setup_step_past_its_timeout_or_that_cannot_start_stops_naming_it(self) -> None:
+        (self.repo / "svc").mkdir()
+        c = types.SimpleNamespace(binding={"environment": {}})
+        with mock.patch.object(self.tool, "cfg", lambda: c):
+            with self.assertRaises(self.tool.Stop) as stop:
+                self.tool.run_setup(self.repo, [{"id": "svc.install", "argv": ["sleep", "5"], "cwd": "svc",
+                                                 "timeoutSeconds": 1}])
+            self.assertIn("svc.install ran past its 1s in svc", str(stop.exception))
+            with self.assertRaises(self.tool.Stop) as stop:
+                self.tool.run_setup(self.repo, [{"id": "svc.install", "argv": [str(self.repo / "no-such-tool")],
+                                                 "cwd": "svc"}])
+            self.assertIn("svc.install couldn't start in svc", str(stop.exception))
 
     def test_proposed_with_ids_is_a_usage_error_and_runs_nothing(self) -> None:
         ran = mock.Mock()

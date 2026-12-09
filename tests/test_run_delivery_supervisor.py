@@ -2360,28 +2360,57 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
         self.assertEqual(code, 0, out)
         self.assertEqual(kinds(fx, "check.selected")[-1]["data"]["added"], [{"id": "tests.test_two", "why": "a guard"}])
 
-    def test_a_proposed_check_with_no_record_is_named_at_hand_off_and_in_the_lead_s_notes(self) -> None:
-        fx = self.fixture(readers=[{"paths": ["src/one.txt"], "checks": ["tests.test_two"]}])
+    def test_a_proposed_check_not_run_failed_or_passed_only_at_an_ancestor_is_named_at_hand_off_and_by_the_lead(self) -> None:
+        fx = self.fixture(readers=[{"paths": ["src/one.txt"], "checks": ["tests.test_one", "tests.test_two",
+                                                                         "tests.test_odd"]}],
+                          catalogue_extra={"argv": [sys.executable, "-B", "-c", "raise SystemExit('fails')"]})
         shown = {}
 
-        def proposed(wt: Path, url: str) -> None:
+        def ran(wt: Path, url: str) -> None:
+            code, out = fx.flow("check", "FX-2", "tests.test_odd", cwd=wt)
+            self.assertEqual(code, 1, out)
+            code, out = fx.flow("check", "FX-2", "tests.test_two", cwd=wt)
+            self.assertEqual(code, 0, out)
+            # tests.test_two's pass moved to the head's parent: a record at an ancestor only.
+            parent = sh("git", "rev-parse", "HEAD~1", cwd=wt).stdout.strip()
+            tree = sh("git", "rev-parse", "HEAD~1^{tree}", cwd=wt).stdout.strip()
+            kept = wt / ".orchestration/review/FX-2/checks.jsonl"
+            kept.write_text("".join(json.dumps({**r, "head": parent, "tree": tree} if r["check"] == "tests.test_two"
+                                               else r) + "\n" for r in map(json.loads, kept.read_text().splitlines())))
             code, shown["out"] = fx.flow("check", "FX-2", "--proposed", cwd=wt)
             self.assertEqual(code, 0, shown["out"])
 
-        out = hand_off(fx, "FX-2", "lane-1", checks="tests.test_one", before=proposed)
+        out = hand_off(fx, "FX-2", "lane-1", checks="tests.test_one", before=ran)
         head = self.item(fx)["head"]
         self.assertIn("  tests.test_two: reads src/one.txt; not run at this tree", shown["out"])
-        self.assertIn(f"run the rest: python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py "
-                      f"check FX-2 tests.test_two", shown["out"])
-        note = f"proposed checks with no record at {head[:10]}: tests.test_two"
+        self.assertIn("  tests.test_odd: reads src/one.txt; failed at this tree, not passed", shown["out"])
+        self.assertIn("run the rest: python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py "
+                      "check FX-2 tests.test_one,tests.test_two,tests.test_odd", shown["out"])
+        note = (f"proposed checks not passed at {head[:10]}: tests.test_one (not run), tests.test_two (not run), "
+                "tests.test_odd (failed)")
         self.assertIn(f"- {note}\n", out)
-        self.assertIn(f" Proposed checks with no record at {head[:10]}: tests.test_two.", out.split("Tracker post")[1])
+        self.assertIn(f" {note[0].upper() + note[1:]}.", out.split("Tracker post")[1])
         code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_one,tests.test_two", "--reason", "both",
                             cwd=fx.main)
         self.assertEqual(code, 0, out)
         self.assertIn(f"  {note}", out)
         checked = [e for e in kinds(fx, "handoff.checked") if e.get("subject") == "FX-2"][-1]
         self.assertIn(note, checked["data"]["notes"])
+
+    def test_a_hand_off_that_ran_every_proposed_check_names_none_and_the_lead_reads_the_lane_s_records(self) -> None:
+        fx = self.fixture(readers=[{"paths": ["src/one.txt"], "checks": ["tests.test_two"]}])
+
+        def ran(wt: Path, url: str) -> None:
+            code, out = fx.flow("check", "FX-2", "tests.test_two", cwd=wt)
+            self.assertEqual(code, 0, out)
+
+        out = hand_off(fx, "FX-2", "lane-1", checks="tests.test_two", before=ran)
+        self.assertNotIn("proposed checks not passed", out)
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_two", "--reason", "ran", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("proposed checks", out, "the lead read records other than the lane's")
+        checked = [e for e in kinds(fx, "handoff.checked") if e.get("subject") == "FX-2"][-1]
+        self.assertFalse([n for n in checked["data"]["notes"] if "proposed checks" in n], checked["data"]["notes"])
 
     def test_handoff_names_the_checks_the_lane_ran_and_refuses_an_unknown_one(self) -> None:
         fx = self.fixture()
