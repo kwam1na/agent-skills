@@ -345,6 +345,17 @@ class ListenerTests(Channel):
         self.assertEqual(self.at(restarted, 61), 1)
 
 
+class ProfileTests(unittest.TestCase):
+    def test_the_loop_ships_in_run_delivery_linear_and_jira_and_not_in_core_or_bootstrap(self) -> None:
+        loop = "skills/run-delivery/scripts/messaging.py"
+        root = waits.PRODUCT_ROOT
+        for profile, ships in (("run-delivery", True), ("linear", True), ("jira", True), ("core", False),
+                               ("bootstrap", False)):
+            with self.subTest(profile=profile):
+                files = json.loads((root / "profiles" / f"{profile}.json").read_text())["expectedFiles"]
+                self.assertEqual(loop in files, ships)
+
+
 class SettingsTests(unittest.TestCase):
     """The block and its refusals: doctor, lead-setup and lead-init refuse the same block, naming the field, and
     leave its bytes as they were."""
