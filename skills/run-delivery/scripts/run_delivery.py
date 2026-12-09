@@ -5896,6 +5896,32 @@ def proposed_checks(c, changed: list[str], named: list[str], added: dict[str, di
     return [name for index, name in enumerate(ids) if name in known and name not in ids[:index]]
 
 
+def selection_adds(c, proposed: list[str], changed: list[str], added: dict[str, dict] | None = None) -> str | None:
+    """What the state tool's select adds to `proposed` for a candidate changing `changed`: each guard and each reader's
+    check, with its reason, as one line; None for a binding with no catalogue, or when it adds nothing. It reads the
+    binding select reads, refuses a catalogue select refuses, and resolves as select does. When it can't answer, the
+    line says why."""
+    try:
+        binding = json.loads(c.binding_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as error:
+        return f"select adds: can't say: the binding can't be read ({error})"
+    selection = binding.get("selection") if isinstance(binding, dict) else None
+    if not isinstance(selection, dict) or not selection.get("catalogue"):
+        return None
+    tool = _validator()
+    problems = tool.catalogue_problems(binding)
+    if problems:
+        return f"select adds: can't say: the binding's catalogue is refused: {'; '.join(problems)}"
+    listed = [(added or {}).get(name, name) for name in proposed]
+    try:
+        _, adds = tool.resolve_selection(listed, binding, lambda: list(changed))
+    except tool.StateError as error:
+        return f"select adds: can't say: {error}"
+    if not adds:
+        return None
+    return "select adds: " + ", ".join(f"{entry['id']} ({entry['why']})" for entry in adds)
+
+
 def pr_review_handoff(key: str, conf: dict, recorded: dict, given: list[str],
                       on_silent: bool) -> tuple[str | None, list[str]]:
     """The list's PR review at hand-off, from the record at the head: every configured reviewer recorded, and each
@@ -12533,6 +12559,9 @@ def accept_named(c, args) -> None:
             alternative = "" if provider_selects(c) else (", or" if proposal else "") + " --full-suite"
             print(f"  proposed: lead-accept {key} " + (f"--checks {','.join(proposal)} " if proposal else "")
                   + "--reason \"<why these cover the diff>\"" + alternative)
+            adds = selection_adds(c, proposal, changed, added)
+            if adds:
+                print(f"    {adds}")
         sys.exit(1)
     if args.full_suite and not merged and before:
         # A selection still standing would be what the runner runs: the fallback the lead chose wouldn't.

@@ -13805,6 +13805,85 @@ class BlockedGateTests(unittest.TestCase):
         self.assertEqual((lines, problems), (["BLOCKED needs-loaded: no data", "BLOCKED pr-review: silent"], []))
 
 
+class SelectionAddsTests(unittest.TestCase):
+    """What lead-accept's refusal says select adds under its proposal: each guard and each reader's check with its
+    reason, from the binding select reads and through the state tool's own resolver; nothing for a binding with no
+    catalogue or nothing to add; the reason, when the catalogue is refused or the resolver can't answer."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tool = fresh_tool("run_delivery_for_selection_adds")
+        spec = importlib.util.spec_from_file_location(
+            "delivery_state_for_selection_adds", ROOT / "skills/orchestrate-work/scripts/delivery_state.py")
+        cls.state = importlib.util.module_from_spec(spec)
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(cls.state)
+        finally:
+            sys.dont_write_bytecode = previous
+
+    @staticmethod
+    def entry(name: str, **extra) -> dict:
+        return {"id": name, "argv": ["python3", "-B", "tools/check.py"], "cwd": ".", "reasons": [name],
+                "prerequisites": [], **extra}
+
+    def setUp(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="run-delivery-selection-adds-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.c = types.SimpleNamespace(binding_path=folder / "orchestration.json")
+        patcher = mock.patch.object(self.tool, "_validator", lambda release=None: self.state)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def adds(self, selection: dict | None, proposed: list[str], changed: list[str], added: dict | None = None,
+             **binding) -> str | None:
+        self.c.binding_path.write_text(json.dumps({**binding, **({"selection": selection} if selection else {})}))
+        return self.tool.selection_adds(self.c, proposed, changed, added)
+
+    def selection(self, **extra) -> dict:
+        return {"lead": True, "catalogue": [self.entry("tests.test_one"), self.entry("tests.test_two"),
+                                            self.entry("tests.test_guard")], **extra}
+
+    def test_a_reader_of_a_changed_path_is_named_with_the_path_it_reads(self) -> None:
+        readers = [{"paths": ["src/*.py"], "checks": ["tests.test_two"]}]
+        self.assertEqual(self.adds(self.selection(readers=readers), ["tests.test_one"], ["docs/a.md", "src/b.py"]),
+                         "select adds: tests.test_two (reads src/b.py)")
+        self.assertIsNone(self.adds(self.selection(readers=readers), ["tests.test_two"], ["src/b.py"]),
+                          "a reader's check the proposal already holds is added by nothing")
+
+    def test_a_guard_is_named_as_a_guard_and_nothing_else_when_no_reader_matches(self) -> None:
+        readers = [{"paths": ["src/*.py"], "checks": ["tests.test_two"]}]
+        self.assertEqual(self.adds(self.selection(readers=readers, guards=["tests.test_guard"]), ["tests.test_one"],
+                                   ["docs/a.md"]),
+                         "select adds: tests.test_guard (a guard)")
+        self.assertEqual(self.adds(self.selection(readers=readers, guards=["tests.test_guard"]), [], ["src/b.py"]),
+                         "select adds: tests.test_guard (a guard), tests.test_two (reads src/b.py)")
+
+    def test_nothing_to_add_or_no_catalogue_prints_no_line(self) -> None:
+        self.assertIsNone(self.adds(self.selection(), ["tests.test_one"], ["src/b.py"]))
+        self.assertIsNone(self.adds({"lead": True}, [], ["src/b.py"]))
+        self.assertIsNone(self.adds(None, [], ["src/b.py"]))
+
+    def test_a_refused_catalogue_or_a_resolver_refusal_gives_its_reason(self) -> None:
+        bad = self.selection()
+        bad["catalogue"].append(self.entry("tests.test_odd", environmentProfile="missing"))
+        self.assertEqual(self.adds(bad, ["tests.test_one"], ["src/b.py"], profiles={}),
+                         "select adds: can't say: the binding's catalogue is refused: /selection/catalogue: "
+                         "tests.test_odd names unknown environment profile missing")
+        said = self.adds(self.selection(), ["tests.test_nope"], ["src/b.py"])
+        self.assertTrue(said.startswith("select adds: can't say: unknown check ids tests.test_nope"), said)
+        self.c.binding_path.write_text("{not json")
+        said = self.tool.selection_adds(self.c, [], [])
+        self.assertTrue(said.startswith("select adds: can't say: the binding can't be read"), said)
+
+    def test_an_entry_the_candidate_adds_goes_to_the_resolver_as_its_object(self) -> None:
+        new = self.entry("tests.test_new")
+        self.assertEqual(self.adds(self.selection(guards=["tests.test_guard"]), ["tests.test_new"], [],
+                                   {"tests.test_new": new}),
+                         "select adds: tests.test_guard (a guard)")
+
+
 class FactReaderTests(unittest.TestCase):
     """Each reader of a journal entry reads its facts, the same whatever its prose says; an entry with only a
     sentence is refused at the journal, so no reader sees one."""

@@ -1774,7 +1774,9 @@ or a selection that leaves it out.
   selection. Name every reader of a file here, the captured fixtures written
   against a schema included, rather than inferring them from what a test
   mentions: a test that only names the file is not a reader unless the binding
-  says so. `select` reads the diff from `--repo`, the current directory when
+  says so. A check that compares committed records with what the code writes
+  today is declared as a reader of the paths of the code that writes them, and
+  where no path list bounds its writers it belongs in `alwaysRun`. `select` reads the diff from `--repo`, the current directory when
   left out, against the base's remote-tracking ref there (or `--base-head`),
   and refuses rather than skips the readers when it can't. Fetch the base
   first. A plain readers entry says only which checks a change to its paths
