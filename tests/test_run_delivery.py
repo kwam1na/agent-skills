@@ -13863,6 +13863,9 @@ class SelectionAddsTests(unittest.TestCase):
     def test_nothing_to_add_or_no_catalogue_prints_no_line(self) -> None:
         self.assertIsNone(self.adds(self.selection(), ["tests.test_one"], ["src/b.py"]))
         self.assertIsNone(self.adds({"lead": True}, [], ["src/b.py"]))
+        self.assertIsNone(self.adds({"lead": True, "guards": ["tests.test_guard"],
+                                     "readers": [{"paths": ["src/*"], "checks": ["tests.test_two"]}]}, [], ["src/b.py"]),
+                          "a binding with no catalogue has nothing for select to add, whatever else it names")
         self.assertIsNone(self.adds(None, [], ["src/b.py"]))
 
     def test_a_refused_catalogue_or_a_resolver_refusal_gives_its_reason(self) -> None:
