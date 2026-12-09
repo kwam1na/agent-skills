@@ -3447,41 +3447,28 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         self.assertIn("Lanes have no authority to push, open pull requests or mark one ready in this delivery", brief)
 
     def brief_names_checks_only_with_a_catalogue(self, fx: Fixture) -> None:
-        """The brief's hand-off names --checks only for a binding with a selection catalogue, and names its ids up to
-        twenty; with more, their count and where they are declared. Rendered twice, it is the same bytes."""
+        """The brief's hand-off names --checks only for a binding with a selection catalogue, and then names its ids;
+        rendered twice, it is the same bytes. The count past twenty is `BriefChecksTests`'."""
         m = fx.main
         binding_path, brief_path = m / ".agents/orchestration.json", m / "docs/lane-brief.md"
-        original = binding_path.read_text()
-        self.assertNotIn("selection", json.loads(original))
+        self.assertFalse(binding_path.exists(), "the fixture gained a binding")
         self.assertNotIn("--checks", brief_path.read_text())
         self.assertIn("handoff <key> --pr <PR link> [--findings", brief_path.read_text())
         entry = lambda name: {"id": name, "argv": ["true"], "cwd": ".", "reasons": [name], "prerequisites": []}
-        paragraph = ("`--checks` names the test modules you ran by the binding's catalogue ids, comma-separated: the "
-                     "lead's acceptance proposes them for the candidate's checks.")
+        binding_path.write_text(json.dumps({**doctor_binding(), "selection": {
+            "catalogue": [entry("tests.test_one"), entry("tests.test_two")]}}, indent=2))
         try:
-            for count in (2, 20, 21):
-                ids = [f"tests.test_{n:02}" for n in range(count)]
-                binding_path.write_text(json.dumps({**json.loads(original), "selection": {
-                    "catalogue": [entry(name) for name in ids]}}, indent=2))
-                with self.subTest(count=count):
-                    code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
-                    first = brief_path.read_bytes()
-                    brief = " ".join(first.decode().split())
-                    self.assertIn("handoff <key> --pr <PR link> [--checks <catalogue ids you ran>] [--findings", brief)
-                    self.assertIn(paragraph, brief)
-                    listed = "The catalogue's ids: " + ", ".join(f"`{name}`" for name in ids) + "."
-                    counted = (f"The binding declares {count} ids under `selection.catalogue` in "
-                               "`.agents/orchestration.json`: name them as it does.")
-                    if count <= 20:
-                        self.assertIn(listed, brief)
-                        self.assertNotIn("ids under `selection.catalogue`", brief)
-                    else:
-                        self.assertIn(counted, brief)
-                        self.assertNotIn("`tests.test_00`", brief)
-                    code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
-                    self.assertEqual(brief_path.read_bytes(), first, "a brief rendered twice differs")
+            code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
+            first = brief_path.read_bytes()
+            brief = " ".join(first.decode().split())
+            self.assertIn("handoff <key> --pr <PR link> [--checks <catalogue ids you ran>] [--findings", brief)
+            self.assertIn("`--checks` names the test modules you ran by the binding's catalogue ids, comma-separated: "
+                          "the lead's acceptance proposes them for the candidate's checks. The catalogue's ids: "
+                          "`tests.test_one`, `tests.test_two`. Every `--blocked` item", brief)
+            code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
+            self.assertEqual(brief_path.read_bytes(), first, "a brief rendered twice differs")
         finally:
-            binding_path.write_text(original)
+            binding_path.unlink()
         code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
         self.assertNotIn("--checks", brief_path.read_text())
 
@@ -13453,6 +13440,36 @@ class AddedCatalogueEntryTests(unittest.TestCase):
         # The base's own id stands, as the base defines it.
         self.assertEqual(self.tool.check_ids(self.c, "tests.test_run_delivery", "--checks", added),
                          ["tests.test_run_delivery"])
+
+
+class BriefChecksTests(unittest.TestCase):
+    """The lane brief's `--checks` fills: none with no catalogue; the option and every id up to twenty; past twenty,
+    the count and where the ids are declared."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tool = fresh_tool("run_delivery_for_brief_checks")
+
+    def fills(self, count: int | None) -> dict:
+        selection = {} if count is None else {"catalogue": [{"id": f"tests.test_{n:02}"} for n in range(count)]}
+        return self.tool.brief_checks(types.SimpleNamespace(binding={"selection": selection}))
+
+    def test_no_catalogue_fills_nothing(self) -> None:
+        self.assertEqual(self.fills(None), {"handoff_checks": "", "handoff_checks_note": ""})
+        self.assertEqual(self.fills(0), {"handoff_checks": "", "handoff_checks_note": ""})
+
+    def test_twenty_ids_are_listed_and_twenty_one_counted(self) -> None:
+        twenty = self.fills(20)
+        self.assertEqual(twenty["handoff_checks"], " [--checks <catalogue ids you ran>]")
+        self.assertIn("The catalogue's ids: " + ", ".join(f"`tests.test_{n:02}`" for n in range(20)) + ".\n\n",
+                      twenty["handoff_checks_note"])
+        more = self.fills(21)
+        self.assertEqual(more["handoff_checks"], " [--checks <catalogue ids you ran>]")
+        self.assertTrue(more["handoff_checks_note"].endswith(
+            "The binding declares 21 ids under `selection.catalogue` in `.agents/orchestration.json`: name them as it "
+            "does.\n\n"), more["handoff_checks_note"])
+        self.assertNotIn("tests.test_00", more["handoff_checks_note"])
+        self.assertEqual(self.fills(21), more, "the fills differ between two renders")
 
 
 class FactReaderTests(unittest.TestCase):
