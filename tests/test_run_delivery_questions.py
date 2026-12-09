@@ -318,8 +318,8 @@ LETS_AN_AGENT_MESSAGE = (
 AGENT = r"\b(?:the lead|leads?|lanes?|agents?|you)\b"
 ACT = r"\b(?:posts?|posting|sends?|sending|reads?|reading|pings?|notif(?:y|ies)|replies)\b"
 CHANNEL = r"\b(?:messaging channel|discord|slack|channel)\b"
-# A denial stands before the act it denies: "No agent posts", "never reads", "does not post".
-DENIED = re.compile(r"\b(?:no|never|not|nothing)\b(?:\W+\w+){0,3}?\W+" + ACT, re.IGNORECASE)
+# A denial stands before the act it denies, in the same clause: "No agent posts", "never reads", "does not post".
+DENIED = re.compile(r"\b(?:no|never|not|nothing)\b(?:\s+\w+){0,3}?\s+" + ACT, re.IGNORECASE)
 
 
 def shipped_text() -> dict[str, str]:
