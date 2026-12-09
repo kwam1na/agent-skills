@@ -364,7 +364,7 @@ class Loop:
     items, worded; `hosted_url` the hosted view's address, or None."""
 
     def __init__(self, state_dir: Path, delivery: str, conf: dict, adapter, *, secrets: list[str] | None = None,
-                 clock: Callable[[], float] = time.time, needs: Callable[[], list[dict]] | None = None,
+                 clock: Callable[[], float] = time.time, needs: Callable[[], list[dict] | None] | None = None,
                  hosted_url: Callable[[], str | None] | None = None, registry: dict | None = None):
         self.state_dir, self.delivery, self.conf, self.adapter = state_dir, delivery, conf, adapter
         self.secrets = list(secrets or [])
@@ -414,7 +414,8 @@ class Loop:
         self.known: dict[str | None, dict[str, str]] = {}
         if self.limit is None:
             self.limit = self.describe().get("postLimit")
-        if self.home() is None:
+        if self.home() is None and not any(line.get("home") for line in self.lines):
+            # A home post that failed is listed in "Needs you" once and not tried again on this record.
             self.post_home()
         by_id = {entry["id"]: entry for entry in journal}
         kinds = self.registry["kinds"]
@@ -453,10 +454,9 @@ class Loop:
 
     def checked(self, body: str, journal_id: int | None) -> tuple[str, str | None]:
         """The body as sent, and why it can't be: a configured secret's value anywhere in it."""
-        body = cut(body, self.limit, self.delivery, journal_id)
         if any(secret in body for secret in self.secrets):
             return body, "it holds a configured secret's value"
-        return body, None
+        return cut(body, self.limit, self.delivery, journal_id), None
 
     def settled(self, what: str, parent: str | None) -> str | None:
         """The messageRef of a post already made with this marker under `parent`, read once a pass from markers."""
@@ -583,18 +583,25 @@ class Loop:
                     opened.pop(line["item"], None)
         return opened
 
-    def due_items(self, quiet: bool) -> dict[str, dict]:
+    def due_items(self, needs: list[dict], quiet: bool, opened: dict[str, dict]) -> dict[str, dict]:
         """The items posted to the channel this pass: each the operator clears, but a question, whose own post
-        stands for it; and the lead's listener item, once the lead has not been listening."""
+        stands for it; and the lead's listener item, once the lead has not been listening, and while it stays listed
+        once posted, so a restarted loop's own quiet stretch doesn't call it cleared."""
         due = {}
-        for item in self.needs():
+        for item in needs:
+            identity = item_identity(item)
             if (item.get("who") == "operator" and item.get("kind") != "question") or (
-                    item.get("kind") == "listener" and quiet):
-                due[item_identity(item)] = item
+                    item.get("kind") == "listener" and (quiet or identity in opened)):
+                due[identity] = item
         return due
 
     def publish_items(self, quiet: bool) -> None:
-        due, opened = self.due_items(quiet), self.open_items()
+        # "Needs you" is read once a pass, so an item is judged on one sample; with no running list, nothing moves.
+        needs = self.needs()
+        if needs is None:
+            return
+        opened = self.open_items()
+        due = self.due_items(needs, quiet, opened)
         home = self.home()
         for identity, item in due.items():
             if identity in opened:
@@ -624,11 +631,12 @@ def read_journal(state_dir: Path) -> list[dict]:
     return delivery_state.read_journal(state_dir)
 
 
-def read_needs(state_dir: Path) -> list[dict]:
-    """This pass's "Needs you" items, as the supervisor last wrote them; none while it isn't running."""
+def read_needs(state_dir: Path) -> list[dict] | None:
+    """This pass's "Needs you" items, as the supervisor last wrote them; None while it isn't running or hasn't written a
+    list, which says nothing about what waits: no item is posted or cleared on it."""
     written = tracker_publisher._json(state_dir / NEEDS_FILE)
-    items = written.get("items") if written.get("running") else None
-    return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
+    items = written.get("items") if written.get("running") is True else None
+    return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else None
 
 
 # -- the command ---------------------------------------------------------------------------
