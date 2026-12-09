@@ -5883,6 +5883,13 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         (m / ".agents/run-delivery.json").write_text(json.dumps(conf, indent=2))
         (m / ".gitignore").write_text(".orchestration/\nout/\nlanes/\n")
         commit(m, "The standing binding serves integration bases")
+        # The target's tip is an ordinary merge commit, as a default branch's often is: setup's own merges stop at it.
+        sh("git", "checkout", "-q", "-b", "side", cwd=m)
+        (m / "src/side.txt").write_text("side\n")
+        commit(m, "Side work")
+        sh("git", "checkout", "-q", target, cwd=m)
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "merge", "-q", "--no-ff", "-m", "Merge side", "side", cwd=m)
+        sh("git", "branch", "-q", "-D", "side", cwd=m)
         sh("git", "push", "-q", "origin", target, cwd=m)
         # The named work lives on the remote only, pushed from a second clone the setup checkout never fetches.
         elsewhere = fx.tmp / "elsewhere"
@@ -5917,11 +5924,14 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         publish("work/right", {"src/app.txt": "right\n"})
         publish("work/delivery", {".agents/deliveries/FX-24.json": "{}\n"})
         sh("git", "branch", "local/only", cwd=m)
+        start = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        self.assertEqual(len(sh("git", "rev-list", "--parents", "-n", "1", start, cwd=m).stdout.split()), 3)
+        sh("git", "push", "-q", "origin", f"{start}:refs/heads/work/fresh", cwd=m)  # nothing on it yet
         forge_state = Path(fx.env["FAKE_FORGE_STATE"])
         forge_state.write_text(json.dumps({
             "https://forge.test/pr/open": {"source": "work/more", "destination": target, "state": "open"},
-            "https://forge.test/pr/closed": {"source": "work/more", "destination": target, "state": "closed"}}))
-        start = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+            "https://forge.test/pr/closed": {"source": "work/more", "destination": target, "state": "closed"},
+            "https://forge.test/pr/stale": {"source": "work/more", "destination": target, "state": "open", "head": start}}))
 
         def setup(key: str, branch: str, *refs: str, plan: str = "docs/merged-plan.md", cwd: Path = m,
                   extra: tuple = ()) -> tuple[int, str]:
@@ -5972,11 +5982,11 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
             self.assertEqual((lead_of(key) / ".agents/deliveries" / f"{key}.json").read_bytes(), kept)
             return out
 
-        def refused_rerun(key: str, branch: str, *refs: str, words: tuple = ()) -> str:
+        def refused_rerun(key: str, branch: str, *refs: str, words: tuple = (), cwd: Path = m) -> str:
             path = lead_of(key) / ".agents/deliveries" / f"{key}.json"
             before, kept = observed(), path.read_bytes() if path.exists() else None
             lead_head = sh("git", "rev-parse", "HEAD", cwd=lead_of(key)).stdout
-            code, out = setup(key, branch, *refs)
+            code, out = setup(key, branch, *refs, cwd=cwd)
             self.assertEqual(code, 2, out)
             for word in words:
                 self.assertIn(word, out)
@@ -6030,8 +6040,14 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
             agrees_with_git("FX-22", ["work/more"], [moved])
             done("FX-22")
         with self.subTest("a conflicting branch"):
-            refused("FX-23", "integrate/twenty-three", "work/left", "work/right", words=("work/right", "conflict"),
+            refused("FX-23", "integrate/twenty-three", "work/left", "work/right",
+                    words=("work/right", "conflict", "src/app.txt"), plan="docs/plan.md")
+        with self.subTest("a branch with nothing on the start"):
+            refused("FX-23", "integrate/twenty-three", "work/fresh", words=("work/fresh", "nothing to merge"),
                     plan="docs/plan.md")
+        with self.subTest("a change request whose head is not its branch's tip"):
+            refused("FX-23", "integrate/twenty-three", "https://forge.test/pr/stale",
+                    words=("https://forge.test/pr/stale", "is not"), plan="docs/plan.md")
         with self.subTest("a branch that is only local"):
             refused("FX-23", "integrate/twenty-three", "local/only", words=("local/only", "not on the remote"),
                     plan="docs/plan.md")
@@ -6079,17 +6095,26 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         with self.subTest("--force on the lead checkout keeps mergedAtSetup"):
             kept = delivery_of("FX-21")["mergedAtSetup"]
             commit(lead_of("FX-21"), "FX-21: draft the delivery")
+            refused_rerun("FX-21", "integrate/twenty-one", "work/more", "plan/only", words=("plan/only, work/more",),
+                          cwd=lead_of("FX-21"))
             code, out = setup("FX-21", "integrate/twenty-one", cwd=lead_of("FX-21"), extra=("--force",))
             self.assertEqual(code, 0, out)
             self.assertEqual(delivery_of("FX-21")["mergedAtSetup"], kept)
             done("FX-21")
             done("FX-26")
+        with self.subTest("a completed setup's branch, with no lead checkout, resumes only with its recorded refs"):
+            before, listed = observed(), worktrees()
+            code, out = setup("FX-21", "integrate/twenty-one", "plan/only", "work/left")
+            self.assertEqual(code, 2, out)
+            self.assertIn("plan/only, work/more", out)
+            self.assertEqual((observed(), worktrees()), (before, listed))
+            self.assertFalse(lead_of("FX-21").exists())
         with self.subTest("an interruption before the delivery file"):
             drafted("FX-28", "integrate/twenty-eight", "plan/only", "work/more")
             drafted_binding = interrupt("FX-28", delivery_written=False)
-            refused_rerun("FX-28", "integrate/twenty-eight", "plan/only", "work/left")
-            refused_rerun("FX-28", "integrate/twenty-eight", "plan/only")
-            refused_rerun("FX-28", "integrate/twenty-eight")
+            for refs in (["plan/only", "work/left"], ["plan/only"], [], ["plan/only", "work/more", "work/left"],
+                         ["work/more", "plan/only"]):
+                refused_rerun("FX-28", "integrate/twenty-eight", *refs, words=("plan/only, work/more",))
             resumed_out = setup("FX-28", "integrate/twenty-eight", "plan/only", "work/more")
             self.assertEqual(resumed_out[0], 0, resumed_out[1])
             self.assertEqual((lead_of("FX-28") / ".agents/orchestration.json").read_bytes(), drafted_binding)
@@ -6105,6 +6130,7 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         with self.subTest("an interruption before the delivery file, with no merges"):
             drafted("FX-30", "integrate/thirty", plan="docs/plan.md")
             drafted_binding = interrupt("FX-30", delivery_written=False)
+            refused_rerun("FX-30", "integrate/thirty", "work/more", words=("none",))
             code, out = setup("FX-30", "integrate/thirty", plan="docs/plan.md")
             self.assertEqual(code, 0, out)
             self.assertEqual((lead_of("FX-30") / ".agents/orchestration.json").read_bytes(), drafted_binding)

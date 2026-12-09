@@ -9357,6 +9357,9 @@ def setup_merges(c, base: str, start: str, refs: list[str]) -> tuple[str, list[d
     head, merges = start, []
     for ref in refs:
         source = merge_source(c, ref)
+        if source == head:
+            # git commit-tree would drop the repeated parent, leaving a merge with one parent that no rerun reads back.
+            raise Stop(f"--merge {ref}: {source} is already the base being cut; there is nothing to merge")
         merged = run(["git", "merge-tree", "--write-tree", "--name-only", head, source], check=False)
         lines = merged.stdout.splitlines()
         if merged.returncode == 1:
