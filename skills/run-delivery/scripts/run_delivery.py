@@ -11507,7 +11507,7 @@ def lead_push(args) -> None:
         raise Stop(f"{c.remote} has no base branch {c.base_branch}")
     skipped = None
     if before != head:
-        skipped = push_guards(c, head, args)
+        skipped = push_guards(c, head, args, before)
 
     scripts = str(c.release / "skills/orchestrate-work/scripts")
     if scripts not in sys.path:
@@ -11540,37 +11540,76 @@ def lead_push(args) -> None:
             state_tool("journal", "--kind", "base.published", "--data", json.dumps({"base": {"ref": c.base_ref, "head": head}, "from": current}))
             if skipped:
                 state_tool("journal", "--kind", "decision.recorded", "--text",
-                           f"published {head[:12]} to {c.base_branch} without running the guards {', '.join(skipped)}",
+                           f"published {head[:12]} to {c.base_branch} without running {skipped}",
                            "--why", args.why.strip())
     except delivery_state.StateError as error:
         raise Stop(f"{error.code}: {error}") from None
     print(f"published {c.remote}/{c.base_branch} at {head[:12]}")
 
 
-def push_guards(c, head: str, args) -> list[str] | None:
-    """Run the guards of the binding at `head` through run-checks at the commit `lead-push` would publish, since the
-    lead's own checkout isn't assumed prepared, refusing on a failure, which protects the shared base. With
-    --skip-guards, run none and return their ids, for the decision the push journals."""
+def push_guards(c, head: str, args, since: str) -> str | None:
+    """Run the guards of the binding at `head`, with the checks of its setup readers when the push changes what they
+    read since `since`, through run-checks at the commit `lead-push` would publish, since the lead's own checkout isn't
+    assumed prepared, refusing on a failure, which protects the shared base. With --skip-guards, run none and return
+    what was skipped, for the decision the push journals."""
     shown = run(["git", "show", f"{head}:.agents/orchestration.json"], cwd=repo(), check=False)
     try:
-        ids = guard_ids(json.loads(shown.stdout)) if shown.returncode == 0 else []
+        binding = json.loads(shown.stdout) if shown.returncode == 0 else None
     except json.JSONDecodeError:
-        ids = []  # an unreadable binding is the queue's to refuse
-    if not ids:
+        binding = None  # an unreadable binding is the queue's to refuse
+    ids = guard_ids(binding if isinstance(binding, dict) else None)
+    setup = setup_checks(binding, head, since, ids) if isinstance(binding, dict) else []
+    if not ids and not setup:
         return None
+    named = " and ".join(part for part in (f"the guards {', '.join(ids)}" if ids else "",
+                                           f"the setup checks {', '.join(setup)}" if setup else "") if part)
     if args.skip_guards:
-        print(f"guards skipped: {', '.join(ids)}: {args.why.strip()}")
-        return ids
-    print(f"Running the guards {', '.join(ids)} at {head[:12]} before publishing.", flush=True)
-    # The guards claim their own slots in run-checks, before the merge slot is taken: lead-push claims none itself.
-    records, _ = check_runs(c, head, ids, now_why=now_and_why(args, skip=args.skip_guards))
+        print(f"guards skipped: {', '.join(ids + setup)}: {args.why.strip()}")
+        return named
+    print(f"Running {named} at {head[:12]} before publishing.", flush=True)
+    # The checks claim their own slots in run-checks, before the merge slot is taken: lead-push claims none itself.
+    records, _ = check_runs(c, head, ids + setup, now_why=now_and_why(args, skip=args.skip_guards))
     for record in records:
-        print(f"  guard {record_line(record)}; {check_median(c, record['check'])}")
+        print(f"  {'setup check' if record['check'] in setup else 'guard'} {record_line(record)}; "
+              f"{check_median(c, record['check'])}")
     failed = [record for record in records if record["check"] in ids and record["result"] != "passed"]
     if failed:
         raise Stop(f"the guard(s) {', '.join(r['check'] for r in failed)} didn't pass at {head[:12]}, so nothing was "
                    f"published; fix the base, or publish with --skip-guards --why <reason>")
+    failed = [record for record in records if record["check"] in setup and record["result"] != "passed"]
+    if failed:
+        raise Stop(f"the setup check(s) {', '.join(r['check'] for r in failed)} didn't pass at {head[:12]}, so nothing "
+                   "was published (" + "; ".join(record_line(r) for r in failed) + "); fix the setup, or publish "
+                   "with --skip-guards --why <reason>")
     return None
+
+
+def setup_checks(binding: dict, head: str, since: str, guards: list[str]) -> list[str]:
+    """The checks of the binding's setup readers, the reader entries naming the configuration file or the binding,
+    whose paths the push from `since` to `head` changes, matched as the state tool's select matches a reader's, beyond
+    the guards. A changed setup file no reader names is said, and selects nothing."""
+    setup_files = [CONFIG, *(old for old, new in LEGACY_NAMES if new == CONFIG), ".agents/orchestration.json"]
+    tool = _validator()
+    selection = binding.get("selection") if isinstance(binding.get("selection"), dict) else {}
+    readers = [reader for reader in selection.get("readers") or [] if isinstance(reader, dict)
+               and isinstance(reader.get("paths"), list)]
+    reads = lambda reader, path: any(isinstance(pattern, str) and tool._binding_pattern(pattern).match(path)
+                                     for pattern in reader["paths"])
+    changed = sorted({path for path in git("diff", "--name-only", "--no-renames", "-z", since, head).split("\0")
+                      if path})
+    unread = [path for path in changed if path in setup_files and not any(reads(r, path) for r in readers)]
+    if unread:
+        print(f"no check reads the delivery's setup: {', '.join(unread)} changed, and no reader entry in the binding "
+              "names it")
+    setup = [reader for reader in readers if any(reads(reader, path) for path in setup_files)]
+    if not setup:
+        return []
+    _, adds, problem = selection_resolution({**binding, "selection": {**selection, "readers": setup}}, [], changed)
+    if problem:
+        print(f"setup checks: can't say which run: {problem}")
+        return []
+    # A guard's prerequisites come with the guard's reason; a setup reader's check and its own with what it reads.
+    return [entry["id"] for entry in adds or [] if entry["why"].startswith("reads ") and entry["id"] not in guards]
 
 
 def story_added(c, key: str, why: str | None = None) -> dict:
