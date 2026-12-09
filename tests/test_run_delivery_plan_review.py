@@ -324,6 +324,14 @@ class PlanReviewWithoutDeliveryTests(PlanReviewCase):
                             "--reason", "Done.", cwd=fx.main)
         self.assertEqual(code, 0, out)
         endorsed(True)
+        # A hand-written review record names no commit: this machine's store says what aligned.
+        written = fx.main / "docs/plan.review.json"
+        hand = {key: value for key, value in json.loads(written.read_text()).items()
+                if key not in ("planCommit", "writtenBy")}
+        written.write_text(json.dumps(hand, indent=2) + "\n")
+        commit(fx.main, "a hand-written review record")
+        endorsed(True)
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "revert", "--no-edit", "HEAD", cwd=fx.main)
         # A seat on another machine has no review store: the committed review record says what aligned.
         shutil.rmtree(source)
         endorsed(True)

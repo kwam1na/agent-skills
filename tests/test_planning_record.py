@@ -282,7 +282,9 @@ class AdoptionTests(PlanningRecordCase):
         self.assertEqual(self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md")[0], 0)
         self.refused(fx, folder, "plan.not_aligned", "lead-init")
         sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "revert", "--no-edit", "HEAD", cwd=fx.main)
-        self.assertEqual(self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md")[0], 0)
+        code, out = self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("next:", out)  # lead-setup adopted the review: the delivery owns the plan, so no ticketing step
         before, planning = journal(folder), (folder / "journal.jsonl").read_bytes()
         code, out = self.flow(fx, "lead-init")
         self.assertEqual(code, 0, out)
@@ -313,6 +315,7 @@ class AdoptionTests(PlanningRecordCase):
         code, out = self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md")
         self.assertEqual(code, 0, out)
         self.assertNotIn("plan view:", out)
+        self.assertNotIn("next:", out)  # the delivery's record now: no ticketing step
         sh("git", "switch", "-q", "-c", "lead/FX-1", cwd=fx.main)
         sh("git", "push", "-q", "-u", "origin", "lead/FX-1", cwd=fx.main)
         plan = fx.main / "docs/plan.md"

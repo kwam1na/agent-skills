@@ -20683,18 +20683,20 @@ def lead_plan_endorse(args) -> None:
 
 def approved_step(c, plan: Path, shared: tuple[str, Path]) -> str | None:
     """The ticketing step, once this endorsement completes the plan's joint approval, for a plan reviewed in its own
-    store; None while an approval rule still refuses, or when a delivery adopted the review. What the review aligned
+    store; None while an approval rule still refuses, or once a delivery owns the plan: its record taken over, or the
+    review adopted. What the review aligned
     on is read from the plan's committed review record, which every seat's checkout holds, else from this machine's
     store, so a seat on another machine completes the approval as the reviewer's does."""
     text = (c.root / plan).read_text() if (c.root / plan).is_file() else ""
     slug = review_slug(plan, text)
     store = c.main / c.work / "plan-review" / slug if slug else None
-    if store is not None and (store / "adopted.json").exists():
-        return None  # a delivery's own plan review runs after its stories are tickets
+    phase = (json_object(shared[1] / "state.json").get("meta") or {}).get("phase")
+    if phase == "delivery" or (store is not None and (store / "adopted.json").exists()):
+        return None  # a delivery owns the plan: its own plan review runs after its stories are tickets
     record = load_json(c.root / plan.with_name(plan.stem + ".review.json"))
-    if isinstance(record, dict) and record.get("outcome") == PLAN_REVIEW_OUTCOMES["aligned"]:
-        aligned = record.get("planCommit")
-    else:
+    aligned = record.get("planCommit") if isinstance(record, dict) \
+        and record.get("outcome") == PLAN_REVIEW_OUTCOMES["aligned"] else None
+    if aligned is None:  # no record, an ended review's, or a hand-written one, which names no commit
         rounds = [json.loads(path.read_text()) for path in round_files(store)] if store and store.is_dir() else []
         aligned = rounds[-1]["candidate"] if rounds and rounds[-1]["outcome"] == "aligned" else None
     tool = _validator()
