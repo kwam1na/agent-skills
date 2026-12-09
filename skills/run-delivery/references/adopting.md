@@ -371,12 +371,12 @@ reference](config.md) lists the block's other fields and their defaults. Run `do
 malformed block naming the field, and a missing token variable on the machine that would run the loop. Commit and push
 the file, as the configuration was.
 
-**Another provider.** An adapter for another provider is a command implementing `messaging-adapter/1`, set as
-`messaging.argv` in place of `adapter`. Its five operations, `describe`, `post`, `amend`, `markers` and `fetch`, and
-their output are in [the configuration reference](config.md#the-messaging-adapter-contract-messaging-adapter1). Every
-reference it prints is opaque to the tool, so a provider's own fields stay in the adapter. An adapter whose `describe`
-says it cannot fetch is outbound-only: the loop posts and never hears a reply, and the roster may be empty. `tokenEnv`
-is optional for such a command.
+**Another provider.** An adapter for another provider is a command implementing `messaging-adapter/1`, its argv set as
+`messaging.adapter` in place of `"discord"`. Its five operations, `describe`, `post`, `amend`, `markers` and `fetch`,
+and their output are in [the configuration reference](config.md#the-messaging-adapter-contract-messaging-adapter1).
+Every reference it prints is opaque to the tool, so a provider's own fields stay in the adapter. An adapter whose
+`describe` says it cannot fetch is outbound-only: the loop posts and never hears a reply, and the roster may be empty.
+`tokenEnv` is optional for such a command.
 
 ## 5. Run the setup check
 

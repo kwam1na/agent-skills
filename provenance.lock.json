@@ -1163,11 +1163,11 @@
         },
         {
           "path": "skills/run-delivery/references/adopting.md",
-          "sha256": "3103908a2504e29488dda2ab1012151305c3f8e00250b9a6116aaaf554d2f142"
+          "sha256": "8f7051a876d5dd1ca88b08a1d9adf717be4a0e54b3089ec4ec1bcae543aea60d"
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "4b9758d79a0ef478c4ef08e302979032a8e8c082ead8379b961e17f284e3c664"
+          "sha256": "2d5377483248714ad7a0a2a313580c50787b5d6df552927ef41465bdfbeb3385"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",
