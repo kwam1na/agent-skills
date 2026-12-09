@@ -831,7 +831,9 @@ three steps, with the supervisor or without it:
    brief per lens listing the lead's commits by id and each merge of the target
    as `git show --cc <merge>`. Round 1 reads from the record's `meta.baseHead`,
    or `--since <commit>`; a later round reads the delta from the previous
-   candidate and carries each lens's open findings. Reduce it with
+   candidate and carries each lens's open findings. A lens that returned its
+   result without writing it has it saved with `lead-integrate review-save
+   --round <n> --lens <lens>`, which checks it against the brief. Reduce it with
    `lead-integrate review-reduce --round <n>`: it checks each lens's result
    against its brief, reads the verdicts and counts from the results, journals
    the round and posts it on the epic. A round whose target moved since it was

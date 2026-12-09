@@ -18414,9 +18414,10 @@ def lead_integrate(args) -> None:
     merge; or prepare or reduce an integration review round. Refused, with nothing journalled, on a record without an
     integration step and for a head that isn't a commit here, once the target is fetched."""
     c = cfg()
-    if args.fact in ("review-prepare", "review-reduce"):
+    if args.fact in ("review-prepare", "review-save", "review-reduce"):
         integration = integration_review_ready(c, args.fact)
-        (integration_review_prepare if args.fact == "review-prepare" else integration_review_reduce)(args, c, integration)
+        {"review-prepare": integration_review_prepare, "review-save": integration_review_save,
+         "review-reduce": integration_review_reduce}[args.fact](args, c, integration)
         return
     integration = record_integration()
     if not integration:
@@ -18678,13 +18679,26 @@ def integration_review_prepare(args, c, integration: dict) -> None:
         print("Resume the same reviewer for each lens, in parallel, with exactly this message. Only if a reviewer "
               "can't be resumed, start a fresh one with the same prompt.")
     print("Each reviewer writes its final JSON to its result path as its last step. A reviewer that returned without "
-          "writing its result: save its final JSON message, exactly as returned, to its result path. Never edit a "
-          "result.\n")
+          f"writing its result: pass its final message to {integration_command('save', n)} --lens <lens>, on stdin or "
+          "with --from FILE, which checks it and saves it. Never edit a result.\n")
     for lens, path, result in briefs:
         print(f"- {lens}\n  prompt: Read {path} and follow it exactly. As your last step, write your final JSON to "
               f"{result}, then reply with only that same JSON.\n"
               f"  result path: {result}")
     print(f"\nThen: {integration_command('reduce', n)}, once every result is in")
+
+
+def integration_review_save(args, c, integration: dict) -> None:
+    """Save an integration lens's final message to round n's result path, checked against its brief."""
+    n, lens = args.round, args.lens
+    folder = integration_dir(c)
+    meta = load_json(folder / f"round-{n}.meta.json")
+    round_lens(meta, n, lens, integration_command("prepare", n))
+    short = c.lenses[lens][0]
+    prior = [json.loads(p.read_text()) for p in round_files(folder) if int(p.stem.split("-")[1]) < n]
+    print(save_result(message_bytes(args), result_path(folder, n, short), lambda result: check_result(
+        result, key=c.delivery, lens=lens, short=short, n=n, meta=meta, carried=carried_findings(prior, lens),
+        earlier=earlier_findings(prior, lens))))
 
 
 def integration_review_reduce(args, c, integration: dict) -> None:
@@ -21721,6 +21735,11 @@ def main(argv: list[str] | None = None) -> None:
     one.add_argument("--why", help="the round's reason, which the record holds; required with --grace")
     one.add_argument("--answer", type=int, help="with --grace: the question.answered entry the round is run because of")
     one.add_argument("--since", help="round 1's start, in place of the record's meta.baseHead")
+    one = facts.add_parser("review-save", help="save an integration lens's final message to its result path, checked "
+                           "against its brief")
+    one.add_argument("--round", type=int, required=True, help="the round's number, from 1")
+    one.add_argument("--lens", required=True, help="the lens whose message it is")
+    one.add_argument("--from", dest="from_file", help="the file holding the message; stdin when absent")
     one = facts.add_parser("review-reduce", help="reduce a prepared integration review round, journal it and post it "
                            "on the epic")
     one.add_argument("--round", type=int, required=True, help="the round's number, from 1")
