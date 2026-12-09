@@ -110,7 +110,9 @@ lens. If the lead asks for a set in the delivery notes, choose it.
    and deferred findings, and the tracker post. A result that doesn't match its brief is kept as an attempt and the
    round refused: re-run only that lens with the same brief; the other results stand. Attempts are recorded.
 5. Fix the blocking findings, commit, and go to step 2 with the next round. At the bound without alignment the round
-   is `blocked`: stop and tell the lead (a grace round, `--grace`, needs the lead's say-so).
+   is `blocked`: stop and tell the lead (a grace round, `--grace`, needs the lead's say-so). A round past the grace
+   round needs the lead's grant, which the lead gives on its own judgement with `{{flow}} lead-grant-round <key> --from
+   <the last round's candidate> --why <reason>`; the grant permits that one round, prepared with no `--grace`.
 6. If you ever lose your review folder (a recreated checkout, say), tell the lead: the lead-side log still has your
    earlier preparations, and the lead decides on them at acceptance.
 

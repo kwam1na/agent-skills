@@ -285,6 +285,31 @@
       "line": "From 9f3c2b1 to 4e66a05. The guide named a file the skill does not ship."
     },
     {
+      "kind": "review.granted",
+      "lane": null,
+      "subject": "APP-12",
+      "data": {
+        "round": 6,
+        "from": "0123456789abcdef0123456789abcdef01234567",
+        "why": "The queue's full suite found a fix the grace round approved without"
+      },
+      "head": "The lead granted APP-12 review round 6",
+      "line": "Past the bound and its grace round, for the delta from 0123456. The queue's full suite found a fix the grace round approved without"
+    },
+    {
+      "kind": "review.granted",
+      "lane": null,
+      "subject": "APP-12",
+      "data": {
+        "round": 6,
+        "from": "0123456789abcdef0123456789abcdef01234567",
+        "why": "One round for the suite's fix",
+        "answer": 41
+      },
+      "head": "The lead granted APP-12 review round 6",
+      "line": "Past the bound and its grace round, for the delta from 0123456, answering entry 41. One round for the suite's fix"
+    },
+    {
       "kind": "candidate.handed",
       "lane": "lane-1",
       "subject": "APP-12",

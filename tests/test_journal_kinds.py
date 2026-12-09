@@ -62,6 +62,7 @@ TABLE = {
     "review.lens.returned": ("B", "note", "round lens verdict findings", "", "-"),
     "review.recorded": ("B", "note", "digest candidateRef", "", "-"),
     "review.carried": ("S", "decision", "from to digest baseCommits? *why*", "", "ticket: Review carried"),
+    "review.granted": ("S", "decision", "round from *why* answer?", "", "ticket: Review round granted"),
     "candidate.handed": ("S", "ready", "head changeRequest? rounds? checks evidence? noChange? carry?", "answers:candidate.stopped",
                          "ticket: Handed off and queued"),
     "handoff.checked": ("S", "decision", "head rounds afterMerge noChange *notes*", "cause", "-"),
@@ -668,6 +669,7 @@ class JournalFactsTests(unittest.TestCase):
         recovered = {"head": HEAD, "recovery": {"head": HEAD, "changeRequest": None}}
         # Each in its right form is accepted.
         for kind, data, fields in (("base.merge.authorized", authorized, {}), ("candidate.handed", handed, {}),
+                                   ("review.granted", {"round": 6, "from": HEAD, "why": "w"}, {}),
                                    ("candidate.merged", recovered, {"occurredAt": None}),
                                    ("review.recorded", {"digest": "a" * 64, "candidateRef": HEAD}, {})):
             with self.subTest(kind=kind):
@@ -681,12 +683,28 @@ class JournalFactsTests(unittest.TestCase):
                  "a base.merge.authorized names its story"),
                 ("a capture about no story", entry("review.recorded", {"digest": "a" * 64, "candidateRef": HEAD}, subject=None),
                  "a review.recorded names its story"),
+                ("a grant about no story", entry("review.granted", {"round": 6, "from": HEAD, "why": "w"}, subject=None),
+                 "a review.granted names its story"),
                 ("a hand-off's carry with no base commits", entry("candidate.handed", {**handed, "carry": {**carry, "baseCommits": []}}),
                  "a base merge carry names its base commits"),
                 ("a recovery never recovered", entry("candidate.merged", recovered),
                  "only a recovered merge carries source identity")):
             with self.subTest(name):
                 self.assertEqual(state_tool.journal_errors([wrong]), [f"entry 1: {expected}"])
+
+    def test_a_grant_names_a_question_answered_entry_when_it_follows_an_answer(self) -> None:
+        asked = {"id": 1, "at": "2026-11-16T10:00:00Z", "kind": "question.asked", "lane": None, "subject": None,
+                 "data": {"text": "Another round?", "recommendation": "Yes.", "reason": "scope-change", "holding": True}}
+        answered = {"id": 2, "at": "2026-11-16T10:01:00Z", "kind": "question.answered", "lane": None, "subject": None,
+                    "data": {"question": 1, "answer": "Yes.", "by": "operator", "via": "session"}}
+
+        def granted(answer: int) -> dict:
+            return {"id": 3, "at": "2026-11-16T10:02:00Z", "kind": "review.granted", "lane": None, "subject": "APP-12",
+                    "data": {"round": 6, "from": HEAD, "why": "w", "answer": answer}}
+
+        self.assertEqual(state_tool.journal_errors([asked, answered, granted(2)]), [])
+        self.assertEqual(state_tool.journal_errors([asked, answered, granted(1)]),
+                         ["entry 3/data/answer: entry 1 is not a question.answered"])
 
     def test_an_entry_may_say_when_it_happened_but_not_after_it_was_journaled(self) -> None:
         started = {"id": 1, "at": "2026-11-16T10:00:00Z", "kind": "check.started", "lane": None, "subject": "APP-12", "data": {}}

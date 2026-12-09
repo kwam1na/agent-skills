@@ -239,6 +239,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `review.lens.returned` | None: the verdict posts with the round's own update, and the reviewer's return shows in the record and the views. | nowhere | - |
 | `review.recorded` | None: the lane already posted each captured round on its own ticket; the evidence shows in the record and the views. | nowhere | - |
 | `review.carried` | On the ticket: the lead carried the review from the head it covered to the queued head, and why it still covers the piece. | the ticket | Review carried |
+| `review.granted` | On the ticket: the lead granted one review round past the bound and its grace round, on its own judgement, for the delta from the reviewed head, with its reason, and the operator's answer when the grant follows one. | the ticket | Review round granted |
 | `candidate.handed` | On the ticket: the hand-off checked as a claim and queued, with its change request, reviewed head and review rounds. | the ticket | Handed off and queued |
 | `handoff.checked` | None: the acceptance posts with `handoff.accepted`, and the lead's notes show in the record and the views. | nowhere | - |
 | `handoff.accepted` | On the ticket: the lead accepted the hand-off, and the queue takes the piece, or it settled with no change. | the ticket | Accepted |
@@ -934,6 +935,11 @@ from the plan and the repository's own instructions, and keep everything else.
    unit, and tell them not to spawn subagents. Resume the same reviewers each
    round until both approve, within `$review-work`'s round bound. At the
    bound, stop and report the blocker to the lead.
+   A round past the grace round needs the lead's grant. The lead grants one on
+   its own judgement with run-delivery's `lead-grant-round <key> --from <the
+   last round's candidate> --why <reason>`, and names the operator's recorded
+   answer with `--answer <id>` when the grant answers one; the operator's
+   approval is not required. One grant permits one round of one story.
    A round forced by a base merge counts against that bound: a merge forces
    one only when the story's own change reads differently after it, so that
    round is about the story.
