@@ -225,10 +225,20 @@ Each is proposed, the operator's to rule on at approval, unless it says the oper
 
 The lead's rulings of 2026-12-09, under the operator's standing delegation of judgement calls for this program:
 
-13. **`--follow` is used only on a host whose transcript proves it.** The skill's text names no host, and the printed
-    command stays the one-shot form until a later release has run the proof in this repository's own deliveries.
-14. **If the in-host proof fails, the `parent` rule is dropped.** V26-3646 then rests on the session and unread
-    rules, which still catch a wake nobody read.
+13. **`--follow` is used only on a host whose transcript proves it, and the proof comes first.** The lead's ruling of
+    2026-12-09. Lane 2 records the in-host proof before it builds the `parent` rule or prints any `--follow` advice:
+    a transcript, kept in V26-3615's evidence, in which this repository's host runs `lead-wait --follow` as its own
+    background command and shows (a) a wake line reaching the session while the command runs, and (b) the process
+    that started the listener, the one the lease records as `parent`, still alive after the start. The skill's text
+    names no host. The printed `--follow` advice appears only on a proven host: lane 2 adds it once the proof is
+    recorded, and prints it only where that host runs the command, which it tells by `SESSION_VARIABLE`. Only the
+    printed default may wait: the command the tools print stays the one-shot form. If (a) fails, `--follow` has no
+    reader, and the story stops and returns to the operator (see Risks).
+14. **If the proof's (b) fails, the `parent` rule is dropped inside this epic.** The lead's ruling of 2026-12-09. The
+    lead records it with `lead-decide`, and the plan and tracker items lose exactly these: the "ending the process
+    that started it" clause of finish line 7; the parent clause of V26-3615 c3, and its scenario 6; V26-3646 c1, and
+    its scenarios 1 and 13; and the parent row of `messaging.lease_live`. V26-3646 then rests on the session and
+    unread rules, which still catch a wake nobody read, and its remaining criteria are c2 to c5.
 15. **A wake caused only by pressure still holds the stop.** One `lead-wake` reads a run of them. When the wait wakes
     on pressure stays out of scope: it is the state tool's rule, and V26-3952's subject.
 
@@ -266,8 +276,12 @@ All of these hold on the integration candidate.
 7. One `lead-wait --follow` keeps its lease live across three events and a simulated 31 minutes, and writes three
    wakes. Stopping it, or ending the process that started it, removes the lease.
 8. `lead.may-stop` under `enforce` blocks while a wake is unread, and allows after `lead-wake`.
-9. The full local suite passes on macOS with Python 3.11 inside `tests/suite-budget.json`.
-10. Catalog, profiles and provenance are current for `run-delivery` and `orchestrate-work`.
+9. V26-3615's evidence holds the in-host transcript decision 13 asks for, recorded before the `parent` rule was built
+   or any `--follow` advice printed: a wake line reaching the session while `lead-wait --follow` ran as the host's own
+   background command, and the recorded `parent` alive after the start. Where (b) failed, decision 14's removals are
+   made and recorded instead.
+10. The full local suite passes on macOS with Python 3.11 inside `tests/suite-budget.json`.
+11. Catalog, profiles and provenance are current for `run-delivery` and `orchestrate-work`.
 
 ## Units and order
 
@@ -352,6 +366,7 @@ Test scenarios:
    run. The publisher's `crash_seam` and the markers already give this; one row holds it for an archive.
 8. `tracker-retry --archive` on a folder with no record, or with two: refused, naming the folder.
 9. A manual tracker (`mode` other than `publisher`): the close and its lists are unchanged.
+10. A shared record's archive whose seat did not hold delivery: `tracker-retry --archive` posts nothing and says so.
 
 ### V26-3437. Post a blocker whose subject isn't a ticket to the delivery's epic, not nowhere
 
@@ -379,7 +394,8 @@ Test scenarios:
    is `comment`, not `failed`; "Needs you" shows no refused update.
 2. Its `blocker.resolved`: posts on the epic too.
 3. A blocker whose subject is a story of the record: posts on that story's ticket, as today.
-4. A blocker with no subject: posts on the epic, as today, with no added line.
+4. A blocker with no subject: posts on the epic, as today, with no added line. A blocker whose subject is the epic's
+   key: on the epic, with no added line.
 5. A `decision.recorded` on a subject that is not a work item: on the epic, naming it.
 6. No epic and a subject that is not a work item: skipped with a reason, never `failed`.
 7. Replayed: a second publisher run posts nothing, by the same marker.
@@ -423,7 +439,10 @@ their commands and not deleted. This is the only fallback, and the close says it
   untracked file, has no other checkout inside it, has its head on a remote branch or merged, and no process works
   inside it (`cwd_holders`). A lens checkout is a detached copy of a reviewed head and holds nothing to keep: it goes
   when it holds no change and no process works inside it, before the checkout it sits in. The lead's checkout goes
-  last, under the rules `retire_lead` has now.
+  after every other checkout, under the rules `retire_lead` has now.
+- **The order** is other checkouts, then the lead's checkout, then local branches, then remote branches. A local
+  branch a checkout still has checked out cannot be deleted, and the lead's checkout's pushed-head test
+  (`git branch -r --contains`, kept from `retire_lead`) needs the remote branches still standing.
 - **A local branch** goes when its tip is merged into the integration target, or into a branch that was, or its
   recorded change request is merged with the tip at or below the merged head, as `squash_merged` judges a story.
   If epic 3's `landedSha` has landed by then, a story's branch is judged as the queue's other readers judge it then.
@@ -439,14 +458,16 @@ their commands and not deleted. This is the only fallback, and the close says it
 **Stores.** Once the archive is written, the close removes `.orchestration/review/<key>/` in the main checkout and
 `.orchestration/plan-review/<slug>/` when its `adopted.json` names this delivery. Each file is compared with the
 archive's copy first. A file the archive lacks, or holds differently, keeps its folder, and the close names it. A
-lens checkout left in a store is removed as a worktree first, when it holds no change.
+lens checkout left in a store is removed as a worktree first, when it holds no change. `archive_delivery` copies
+only the record, the flow log, the evidence and the plan review today, so it also copies the integration review's
+store, `review/<key>/integration`, without its lens checkouts, as `archive_plan_review` does for the plan review.
 
 **Carried findings (decision 6).** `lead-decide --subject STORY --carries FINDING --into KEY` refuses a finding the
 story's review does not hold deferred and a KEY that is not a story of the delivery. `followups_step` leaves out a
 deferred finding that such a decision carries into a story that has merged. A finding carried into a story that was
-removed, or never merged, is filed as today. `write_friction_stub` gains a generated section, "Carried, not filed",
-naming each finding and its story. Under `noDeferrals` nothing changes: a finding still deferred at merge is a
-breach.
+removed, or is still in the record but not merged, is filed as today. `write_friction_stub` gains a generated
+section, "Carried, not filed", naming each finding and its story. Under `noDeferrals` nothing changes: a finding
+still deferred at merge is a breach.
 
 **The close-out reason.** The `fullhealth.skipped` words in `journal-kinds.json` say the run was skipped under the
 named posture, declared on the named source, and give the reason as that declaration's. The entry's facts already
@@ -474,9 +495,13 @@ Test scenarios:
    `git worktree list`, and no ledger branch locally; with `deleteRemoteBranches` true, none on the remote.
 2. `deleteRemoteBranches` not true: each remote branch is listed with its delete command, and none is deleted.
 3. A branch of the same naming pattern that no command recorded: still there, and listed with its command.
-4. `lead-made --branch` for a hand-made review branch, then the close: the branch goes. `lead-made` naming the base,
-   the target, the default branch, the main checkout, the `stackedOn` branch, or another delivery's branch: refused.
-5. A checkout with an uncommitted file, a process working inside it, or a checkout nested in it: kept, each named.
+4. `lead-made --branch` for a hand-made review branch, then the close: the branch goes. `lead-made --checkout` for a
+   hand-made review checkout, then the close: the checkout goes. `lead-made` naming the base, the target, the default
+   branch, the main checkout, the `stackedOn` branch, or another delivery's branch: refused.
+5. A checkout with an uncommitted file, a process working inside it, or a checkout nested in it: kept, each named. A
+   ledger checkout on a detached head with a local commit that is neither pushed nor merged: kept, and named with the
+   reason. A ledger checkout path that is no longer a worktree of this repository (an ordinary directory at that
+   path): kept and named, and nothing under it is deleted.
 6. A branch whose tip is past the merged head: kept, named.
 7. Not landed yet: the integration and review branches stay and are listed; after the landing, `lead-retire` from the
    main checkout removes them from the ledger alone.
@@ -484,22 +509,37 @@ Test scenarios:
    twice. A ledger whose last line a crash cut short is read without it.
 9. A record with no ledger: stories clean up as today, the lead's checkout goes, and the close says the other
    branches are unlisted.
-10. Stores: both go when the archive holds every file; a file changed after the archive keeps its folder, named.
+10. Stores: both go when the archive holds every file, the review store's `plan/` and `integration/` both present; a
+    file changed after the archive keeps its folder, named.
 11. A carried finding whose story merged: no `followup.filed`, and the friction note lists it. Carried into a removed
-    story: filed. An unknown finding or story: `lead-decide` refuses, journalling nothing.
+    story: filed. Carried into a story still in the record but not merged: filed. An unknown finding or story:
+    `lead-decide` refuses, journalling nothing.
 12. `fullhealth.skipped`'s words name the posture and the source; an entry of the older words still reads.
 13. A lens checkout an unresolved integration review left inside the lead's checkout: removed first, and the lead's
     checkout then goes. The same with a change in it: kept, named, and the lead's checkout kept for it.
+14. A ledger story branch whose change request the forge reports merged by squash, its tip at the merged head:
+    deleted locally, and on the remote with `deleteRemoteBranches` true.
+15. With `deleteRemoteBranches` true, a merged ledger remote branch that still has an open change request: kept, and
+    listed with its delete command.
 
 Scenarios 1 to 10 and 13 are in-process cases over plain git fixtures made with `tests/quiet_git.py`, in
-`RunDeliveryLeadWorktreeTests`. Scenario 11 joins `FixedDeferralTests` in `tests/test_run_delivery_finish.py`, which
-calls `followups_step` without a supervisor.
+`RunDeliveryLeadWorktreeTests`. Scenarios 14 and 15 use the forge fake that
+`test_cleanup_takes_a_story_its_forge_merged_by_squash_only_at_or_below_the_merged_head` already uses, beside it in
+`RunDeliveryCharacterizationTests`. Scenario 11 joins `FixedDeferralTests` in `tests/test_run_delivery_finish.py`,
+which calls `followups_step` without a supervisor.
 
 ### V26-3615. Keep the lead's wait listening across wakes, instead of restarting it after each one
 
 Lane 2, tier 1, not blocked. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
 `skills/run-delivery/SKILL.md`, `skills/orchestrate-work/references/orchestration-guide.md`,
 `tests/test_lead_wait.py` and `tests/test_run_delivery.py`.
+
+**The in-host proof, first (decision 13).** Before the lane builds the rule that ends a listener whose starting
+process is gone, or prints any `--follow` advice, it runs `lead-wait --follow` as this repository's host's own
+background command in a real session, and records the transcript in the story's evidence: (a) a wake line reaching
+the session while the command runs, and (b) the process that started it, which the lease will record as `parent`,
+still alive after the start. If (a) fails, the story stops and returns to the operator. If (b) fails, decision 14
+applies, and the listener ends only by a signal, the close or its record's removal.
 
 **The listener.** `lead-wait --follow` takes the wait's own arguments. It starts the state tool's `wait`, and each
 time that ends it starts the next one itself, with the arguments the result's `restart` names. One lease stands
@@ -528,17 +568,19 @@ across all of them; its `after` moves with each restart.
   counts a follow listener as listening.
 
 **The one-shot form** stays, for a host that hears only a command's end. It also appends its one result to the wake
-log before it exits, so `lead-wake` serves both forms.
+log before it exits, when that result is a wake by the rule above, so `lead-wake` serves both forms. An expiry with
+nothing to say is not logged, so a quiet timeout holds no stop.
 
 **`lead-wake`.** New. Prints each wake not yet read, oldest first, in the lead's words, or as documents with
 `--json`, and records the last one shown in a read mark beside the wake log. For a one-shot wait it ends with the
 exact `lead-wait` to start next; while a follow listener runs it says so. With nothing unread it says that.
 
-**What the commands print.** `listener_lines` and `lead_wait_command` keep printing the one-shot command, and add
-one line: on a host that passes a running command's lines to the session, add `--follow` and start it once. They
-also say to start it as the host's own background command, not with a shell `&`, which the host does not track.
-`lead.may-stop`'s reason says the same. While a follow listener runs, they say it keeps listening and that
-`lead-wake` reads each wake, in place of "start it again".
+**What the commands print.** `listener_lines` and `lead_wait_command` keep printing the one-shot command, the printed
+default. They say to start it as the host's own background command, not with a shell `&`, which the host does not
+track. Only on a proven host (decision 13) do they add one line: add `--follow` and start it once. That line is added
+once the proof is recorded, is printed only where `SESSION_VARIABLE` shows the proven host runs the command, and is
+not added at all if (a) fails. `lead.may-stop`'s reason says the same, under the same condition. While a follow
+listener runs, they say it keeps listening and that `lead-wake` reads each wake, in place of "start it again".
 
 **Documents.** The `lead-wait` row and a `lead-wake` row in `SKILL.md`, and "The lead's wake" in the orchestration
 guide. The adoption guide's text may name no host (`host_terms` in `tests/test_run_delivery.py`); the guide's and
@@ -565,16 +607,23 @@ Test scenarios:
 6. The process that started it ends: the listener ends within one check and the lease is gone.
 7. The delivery's close finishes: the listener ends and the lease is gone. The record's folder removed: the same.
 8. A failed inner wait: one wake with the error, exit non-zero, no loop.
-9. A second listener while one is live: refused, naming the pid. After the first ends: it starts.
+9. A second listener while one is live: refused, naming the pid. After the first ends: it starts. A lease whose pid
+   has ended, and a lease whose `updatedAt` is past `LEAD_WAIT_LIVE_SECONDS` on the injected clock: in both cases a
+   new `lead-wait --follow` starts and writes its own lease. A one-shot `lead-wait` while a follow listener is live:
+   refused, naming its pid.
 10. The one-shot form: its arguments, output file and exit code are what they are today, and its result is in the
-    wake log.
+    wake log when it is a wake. A one-shot expiry with nothing to say writes no wake.
 11. `lead-wake` with two unread wakes prints both in order and marks them; run again it prints none.
 12. Interrupted: a wake log whose last line a crash cut short is read without that line.
 13. A pressure wake: the next inner wait starts with that result's `restart` whole, its seen marks included, so a
     steady load wakes nothing more until it clears and returns. A `message.received` wakes it as one event.
+14. On the injected clock and the `RecordCase` record, a lane passes the quiet threshold and the inner wait expires
+    with that lane in `quietLanes`: one wake in `<delivery>.wakes.jsonl` and one printed line. The next inner wait
+    starts with that result's `restart`, its `--seen-quiet` included.
 
-The lifetime rows use `FakeWait` and the injected clock `LeaseTests` already has, and the event rows use the
-`Record` fixture `RecordCase` builds. No row waits on a real minute.
+The in-host proof is a recorded transcript, not a suite row (finish line 9). The lifetime rows use `FakeWait` and
+the injected clock `LeaseTests` already has, and the event rows use the `Record` fixture `RecordCase` builds. No row
+waits on a real minute.
 
 ### V26-3646. Notice a lead's wait that runs with nobody listening
 
@@ -706,7 +755,8 @@ each item as follows before setup.
      made by hand.
   2. Once the change request into the target has landed, `lead-retire`, which `lead-close` runs last, removes every
      checkout the ledger lists, by its recorded path, when it holds no change, has its head pushed or merged, has no
-     checkout inside it and no process working inside it. The lead's checkout goes last.
+     checkout inside it and no process working inside it. It removes the other checkouts, then the lead's checkout,
+     then local branches, then remote branches.
   3. It deletes each local branch the ledger lists once its tip is merged into the target, or into a branch that
      was, or its recorded change request is merged with the tip at or below the merged head.
   4. It deletes each remote branch the ledger lists under the same test, when `cleanup.deleteRemoteBranches` is true
@@ -723,7 +773,7 @@ each item as follows before setup.
      reason as that declaration's.
   10. A delivery with no ledger cleans up its stories and its lead's checkout as today, and the close says its other
       branches are unlisted.
-- Add Test Scenarios: the thirteen in this plan's story section.
+- Add Test Scenarios: the fifteen in this plan's story section.
 - Expected Sensors item 1: replace with `tests.test_run_delivery`, `tests.test_run_delivery_finish`,
   `tests.test_run_delivery_compounding`, `tests.test_run_delivery_supervisor`, `tests.test_journal_kinds` and
   `tests.test_journal_shape`.
@@ -743,7 +793,7 @@ each item as follows before setup.
     So does the delivery's close.
   - c4: The one-shot form's arguments, output and exit code are unchanged.
   - c5: A second listener is refused while one is live.
-- Add Test Scenarios: the thirteen in this plan's story section.
+- Add Test Scenarios: the fourteen in this plan's story section.
 - Add Dependencies: "None. V26-3646 follows it in one lane."
 
 **V26-3646.**
@@ -810,7 +860,7 @@ each item as follows before setup.
 - **The delivery file:** no field.
 - **The binding and `.agents/run-delivery.json`:** no key. `cleanup.deleteRemoteBranches` covers more branches.
 - **`closed.json`:** gains the member `tracker`, and is written into the archive at the close (V26-3806).
-- **The archive:** gains `closed.json` at its top and a copy of the resource ledger.
+- **The archive:** gains `closed.json` at its top, a copy of the resource ledger, and the integration review's store.
 - **The lease `lead-wait.json`:** gains `follow`, `parent` (the starting process's pid and start time) and
   `session`. An older lease is still read, by `run_delivery.py` and by `messaging.py`.
 - **New local files, not part of the record:** the resource ledger beside the repository; the wake log and its read
@@ -844,9 +894,9 @@ Discovered from AGENTS.md and the tests the stories name.
 
 **The budget.** No number in `tests/suite-budget.json` is raised. The epic adds no test module and no class that
 starts a process of its own. V26-3806 turns three supervisor tests into their opposites in place. V26-3762's cases
-are in-process, over git fixtures. Lane 2's cases use the fakes and the injected clock `tests/test_lead_wait.py` has.
-`tracker-retry` is tested by calling the publisher over a copied record, against the fake trackers
-`tests/test_run_delivery_tracker.py` already starts.
+are in-process, over git fixtures, and its two forge rows reuse the fixture the squash cleanup test builds. Lane
+2's cases use the fakes and the injected clock `tests/test_lead_wait.py` has. `tracker-retry` is tested by calling
+the publisher over a copied record, against the fake trackers `tests/test_run_delivery_tracker.py` already starts.
 
 ## Approval handoffs
 
@@ -861,8 +911,9 @@ are in-process, over git fixtures. Lane 2's cases use the fakes and the injected
 
 - **Whether a host delivers a running command's lines is not proven here.** Decision 8 rests on it for `--follow`.
   The repository installs hooks for one host and has no test of any host's background reader. V26-3615's lane proves
-  it first, in a real session of that host, and records the transcript as evidence. If no supported host does it,
-  `--follow` has no reader: the story stops there and returns to the operator. What this repository's own deliveries
+  it first, in a real session of that host, and records the transcript as evidence (decision 13, finish line 9),
+  before it builds the `parent` rule or prints any `--follow` advice. If no supported host does it, `--follow` has no
+  reader: the story stops there and returns to the operator. What this repository's own deliveries
   show so far: a one-shot wait started as the host's own background command reaches the session when it ends, and
   one started with a shell `&` inside the command does not. Which hosts `--follow` is used on, and the printed
   default, are settled by decision 13.
@@ -870,8 +921,9 @@ are in-process, over git fixtures. Lane 2's cases use the fakes and the injected
   detached rule assumes it: a host that starts a background command through a shell that exits at once would make
   every listener end itself, and every stop would be held. The shell `&` case above is the one the rule is for, and
   shows that a shell which exits at once loses the wake whatever the rule says. The same in-host proof covers it,
-  before the rule is built. If it fails, the `parent` rule is dropped, and V26-3646 rests on the session and unread
-  rules alone, which still meet its tracker criteria (decision 14).
+  before the rule is built. If it fails, the `parent` rule is dropped inside this epic (decision 14), and with it the
+  "ending the process that started it" clause of finish line 7, the parent clause of V26-3615 c3 and scenario 6,
+  V26-3646 c1 and scenarios 1 and 13, and the parent row of `messaging.lease_live`.
 - **A loaded machine makes many wakes.** The lead's wait woke every few minutes on pressure with no lane event in this
   repository's own deliveries. Under V26-3646 each is an unread wake that holds the stop until `lead-wake`, as
   decision 15 rules. The guide already has the lead act on every pressure wake before taking more work, and

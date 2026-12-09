@@ -177,7 +177,8 @@ V26-4114) have merged. Where one of them moved what this plan relies on, the bul
   - `{files}` is every file that differs from the merge base with the delivery's base, committed or not, and every
     untracked file git doesn't ignore.
   - Never passed: deleted files, symlinks, submodules, the installed release, the work and record folders, the
-    delivery file, the plan with its lane brief and notes, and anything `exclude` matches.
+    delivery file, the plan with its lane brief, notes and review record (`<plan stem>.review.json`, which
+    `plan_review_record` writes and whose `planSha256` digests the plan), and anything `exclude` matches.
   - With no file left, the fix command doesn't run. A long list is passed in several runs.
   - Where the fix program doesn't resolve, as in a checkout no prepare step ran in, it says so and names the binding's
     prepare step. It changes nothing.
@@ -186,7 +187,9 @@ V26-4114) have merged. Where one of them moved what this plan relies on, the bul
   - `handoff` and `lead-accept` say the same in the refusal `gates_summary` builds for a failed guard, after the
     words that name the guard.
   - `lead-push` says it in its refusal.
-  - `record_needs` adds the fix to the stopped candidate's "Needs you" line, and `lane_next` gives `format <key>`.
+  - `record_needs` adds the fix to the stopped candidate's "Needs you" line, and `lane_next` gives `format <key>`,
+    then a commit and `gate <key>`, as one next step. The queue item stays stopped until the lane hands off again, so
+    a bare `format <key>` would send the lane back to a command that changes nothing after its commit.
 - **The lane brief.** With `format` declared, `lead_brief` fills a new `{{format}}` placeholder in step 2 of the
   focused lane profile with the format command, beside epic 5's `--keep-going` sentence. Without it the placeholder
   is empty, and the brief reads as now.
@@ -222,7 +225,7 @@ V26-4114) have merged. Where one of them moved what this plan relies on, the bul
 ## Decisions recorded here
 
 Decisions 1 to 8 and 10 to 14 are proposed, the operator's to rule on at approval. Each settles a choice the ticket
-or the code left open. Decision 9 is the operator's ruling. Decisions 15 to 18 are the lead's rulings of 2026-12-09,
+or the code left open. Decision 9 is the operator's ruling. Decisions 15 to 20 are the lead's rulings of 2026-12-09,
 made under the operator's standing delegation of judgement calls for this program.
 
 1. **Formatting is a guard, not a mechanism of its own** (proposed). The ticket's own Decisions section says to rework
@@ -337,6 +340,18 @@ made under the operator's standing delegation of judgement calls for this progra
     started. Starting every lane up front, as "Running lanes" says, stays the first answer on Remote Control and on
     any host that starts a session only in a turn the operator began. This program's deliveries ran that way. The
     reading narrows where the ruling's Remote Control example applies, and decision 11's "When" states it.
+19. **The regenerator case tells a real kill from a false one by outcome** (the lead's ruling of 2026-12-09, under the
+    operator's delegation, on an alternative plan review round 1 offered). The record carries a check's exit and
+    seconds, not its output, so a case where both paths end `killed` can't tell the test's assertion from
+    `release.source_validation`. The fixture plants a mutant in a file its lock lists that the fixture's assertion does
+    not catch: with regenerators it is `survived`, and under `--no-regenerate` it is `killed`. The case also asserts
+    that the checkout's lock is byte-identical after the regenerated run. Distinct exit codes for the two failures were
+    the other alternative, and are not taken.
+20. **The copy's lock is an `flock`, released with the process** (the lead's ruling of 2026-12-09, under the
+    operator's delegation, on an alternative plan review round 1 offered). The lock file holds the holder's pid for the
+    refusal's words, but what refuses is the held `flock`, which the kernel releases when the process ends, however it
+    ends. A run killed by SIGKILL therefore never leaves a lock that refuses later runs. The after-kill case kills a
+    real run with SIGKILL by the pid it recorded, rather than writing the state by hand.
 
 From the program plan, binding here: epic 7 depends on epic 5, and runs in wave 4 beside epic 8.
 
@@ -375,7 +390,7 @@ shows it:
 2. `lead-push` refuses to publish a commit the format check fails. The queue stops an unformatted candidate as
    `check_failed`, and "Needs you" and the lane's next command name the format command.
 3. `format` never passes a deleted file, a symlink, the installed release, the delivery file, the plan, the lane
-   brief or an excluded file, and runs nothing when no file is left.
+   brief, the plan's review record or an excluded file, and runs nothing when no file is left.
 4. With `format.laneHooks: "bypass"`, a commit in a lane checkout runs no hook, and a commit in the main checkout
    still runs every hook. Without it, a lane's commit runs every hook, as now.
 5. A repository with no `format` behaves as before: every existing test passes unchanged, apart from the pins the
@@ -435,8 +450,10 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/run-delivery/scripts/run
     `gates` row counts it.
 
   It reports as `warn`:
-  - each generated path that `ignoreFile` leaves unexcluded: the delivery files folder, the plan's lane brief and the
-    installed release;
+  - each tracked path the tool writes or digests that `format` never passes, where `ignoreFile` leaves it unexcluded:
+    the delivery files folder, the plan, its lane brief, its review record `<plan stem>.review.json` and the installed
+    release. A formatter that rewrites the review record fails a whole-tree guard on every candidate, and one that
+    rewrites the plan breaks the record's `planSha256`, and `format <key>` can repair neither;
   - that every hook is skipped in lane checkouts, when `laneHooks` is `bypass`.
 
   With no `ignoreFile`, the line names those paths and says nothing checked them. With `--run-gates`, the format
@@ -447,19 +464,32 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/run-delivery/scripts/run
   already reads the failed guards from the records `gate` kept in `gates.json` at the handed head (epic 5): the
   helper's line follows its guard refusal when the format check is among them. A gate run with the guards skipped is
   not a formatting failure: `guard_lines` shows the skip and its reason, as for any guard. `record_needs` puts the
-  line in the stopped item's `detail`, so `wait-words.json` doesn't change.
+  line in the stopped item's `detail`, so `wait-words.json` doesn't change. `lane_next` words its next step as
+  `format <key>`, then commit and `gate <key>`, so a lane that already formatted and committed is not sent back to a
+  command that changes nothing.
 - **Lane hooks.** `lane-start` sets the worktree's `core.hooksPath` on every run, so a lane checkout made before the
   setting gets it on the next `lane-start`, and loses it when the setting goes. It prints what it set or removed. It
   touches no other checkout's configuration.
+- **The adoption guide's ignore example.** The `.prettierignore` block under "Formatter and hook ignores" in
+  `skills/run-delivery/references/adopting.md` gains the plan and `docs/plans/*.review.json` beside `.orchestration/`
+  and `docs/plans/*.lane-brief.md`, so an adopter who copies it leaves every path `doctor` warns on excluded.
 
 **Acceptance criteria.** As in "Tracker changes before setup".
 
 **Test scenarios.**
 
+- **Reading `format`** (`tests/test_run_delivery_format.py`): a minimal valid `format` (`check` and `fix` only)
+  loads. Each of an unknown member, a `fix` with no `{files}`, a `fix` with `{files}` inside a larger element
+  (`"--files={files}"`), a `fix` with two `{files}` elements, and `laneHooks: "skip"` makes a command refuse with a
+  configuration conflict naming the field.
 - **The file list** (`tests/test_run_delivery_format.py`, small git repositories through `tests/quiet_git.py`):
   - an added, a modified, a renamed and an untracked file are passed;
-  - a deleted file, a symlink, a git-ignored file, a file under the installed release, the delivery file, the plan,
-    its lane brief and a file `exclude` matches are not;
+  - a change committed on the story branch is passed, and a change committed on the base after the fork is not, so
+    the list is taken against the merge base, committed changes included;
+  - a deleted file, a symlink, a git-ignored file, a submodule entry, a file under the installed release, the delivery
+    file, the plan, its lane brief, its notes, its review record and a file `exclude` matches are not;
+  - a file under the work folder and one under the record folder, in a fixture that does not git-ignore them, are
+    not, so the explicit filter is what leaves them out;
   - a path with a space or a quote is passed as one argument;
   - no file left: the fix program is never started;
   - a list too long for one command line is passed in several runs, each file once.
@@ -469,17 +499,22 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/run-delivery/scripts/run
   `LiveLeadChangesTests.test_guards_run_where_a_change_is_checked_and_the_lead_sees_what_applies`):
   - an unformatted head: `gate` fails naming formatting and the fix, and `handoff` refuses with the same words;
   - after the fix and a commit, both pass, and the hand-off's lines read as today;
-  - `gate --skip-guards --why`: the hand-off goes through and shows the reason.
+  - a second guard in the same fixture failing while the format check passes: `gate` fails naming that guard, and its
+    output holds neither the formatting line nor `format <key>`;
+  - `gate --skip-guards --why`: the hand-off goes through and shows the reason, and no output holds the formatting
+    line.
 - **In `gates_summary`** (`BlockedGateTests`, on a written `gates.json`, with no repository):
   - the format check failed: the guard refusal names it and is followed by the formatting line, which `lead-accept`
     shows through the same call;
   - another guard failing while the format check passes: no formatting line;
   - `--blocked 'gate:<format check id>=<reason>'`: refused as a guard, as today.
 - **At `lead-push`:** a commit the format check fails is not published, and the refusal names formatting after
-  today's words, which the existing `assertIn` on them still finds.
+  today's words, which the existing `assertIn` on them still finds. A commit the second guard fails while the format
+  check passes is not published either, and its refusal holds neither the formatting line nor `format <key>`.
 - **In the queue:** a stopped candidate whose failed check is the format check reads "formatting" with the fix in
-  "Needs you" (`tests/test_run_delivery_supervisor.py`), and `lane_next` gives `format <key>`
-  (`DeliveryOrientTests` in `tests/test_run_delivery_hooks.py`). One stopped on another check reads as today.
+  "Needs you" (`tests/test_run_delivery_supervisor.py`), and `lane_next` gives `format <key>`, then commit and
+  `gate <key>` (`DeliveryOrientTests` in `tests/test_run_delivery_hooks.py`). One stopped on another check reads as
+  today.
 - **Lane hooks** (`LaneStartAndReadinessTests`, with a failing hook in the fixture repository):
   - `laneHooks: "bypass"`: a plain `git commit` in the lane checkout succeeds, and one in the main checkout fails on
     the hook;
@@ -487,7 +522,15 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/run-delivery/scripts/run
   - the setting removed and `lane-start` run again: the lane's commit fails on the hook again;
   - the case clears git configuration passed through the environment first, as
     `docs/solutions/test-failures/a-test-that-reads-git-configuration-sees-the-queues-own-2026-11-19.md` says.
-- **`doctor`** (`RunDeliveryDoctorTests`): one case for each `wrong` and each `warn` above, and a clean `ok`.
+- **`doctor`** (`RunDeliveryDoctorTests`): one case for each `wrong` and each `warn` above, and a clean `ok`. Among
+  them:
+  - an `ignoreFile` that excludes the delivery files folder and the lane brief but leaves the review record
+    unexcluded: a `warn` naming `<plan stem>.review.json`;
+  - `doctor --run-gates` on a base the format check fails: the row says the base isn't formatted and that every
+    candidate would stop;
+  - a `fix` whose program is an untracked relative path a prepare step makes: the row is `ok`, not `wrong`.
+- **The lane brief with `format`** (the rendered-brief tests in `tests/test_run_delivery.py`): with `format`
+  declared, step 2 of the focused lane profile holds `run_delivery.py format <key>`.
 - **No `format`:** the rendered lane brief is byte-identical to today's, and `lane-start` writes no configuration.
 
 **Pins that move.**
@@ -518,11 +561,15 @@ Lane 1, tier 1, after V26-3652. Test-first. Files: `skills/run-delivery/scripts/
   the record.
 - **The copy.** One detached worktree a story, under the work folder, made and reset by `ready_lens_checkout` itself,
   with no `setup` entries, since `ARGV` is no catalogue check: forced to HEAD, untracked files cleaned, prepared again
-  only when a dependency file changed. A lock beside it lets
-  one run use it at a time, and a second run names the holder's pid and stops.
+  only when a dependency file changed. A run whose HEAD has moved since the last brings the copy to the new HEAD. A
+  lock beside it lets one run use it at a time: an `flock` the kernel releases when the process ends, however it ends
+  (decision 20). The lock file holds the holder's pid, and a second run names it and stops.
 - **Each mutant.** Apply. Run the binding's regenerators. Run the check, bounded by `--timeout`. Restore every tracked
   file and clean untracked ones. Then check that the copy is clean and at HEAD's tree before the next mutant. A copy
   that isn't is made afresh.
+- **Ignored files are out of scope.** The reset keeps git-ignored files, as `ready_lens_checkout` does, since they are
+  the prepared environment. A check that writes an ignored file can carry it into the next mutant. Beyond
+  `PYTHONDONTWRITEBYTECODE` from the binding's `environment`, the command doesn't guard against that.
 - **Outcomes.** `killed` (the check exited non-zero), `survived` (it exited 0), `not applied` and `not judged`, the
   last two with a reason. Every judged mutant carries the check's exit and seconds.
 - **The record.** `{schemaVersion, key, name, head, tree, check, regenerated, finished, interrupted, baseline,
@@ -531,11 +578,13 @@ Lane 1, tier 1, after V26-3652. Test-first. Files: `skills/run-delivery/scripts/
 - **The citation.** The last line printed names the record, its sha256 and the counts, in the words killed, survived,
   not applied and not judged. It never holds "surviving mutant", so a clean run cited under `noDeferrals` marks
   nothing as left unfixed.
-- **Exit.** 0 when every mutant was killed. 1 when any survived, did not apply or was not judged. 130 when
-  interrupted.
+- **Exit.** 0 when every mutant was killed. 1 when any survived, did not apply or was not judged. 2 on a usage
+  error, a `FILE` with no entries among them, which writes nothing: an empty list would otherwise exit 0 and cite a
+  record that proves nothing. 130 when interrupted.
 - **Interruption.** On SIGINT or SIGTERM the command stops the check's process group by the pid it recorded, resets
   the copy, writes the record with `interrupted: true` and the unrun mutants as not judged, and exits 130. After a
-  kill it can't catch, the next run's reset discards any half-applied mutant.
+  kill it can't catch, the kernel has released the lock, so the next run takes it, and its reset discards any
+  half-applied mutant.
 - **This repository.** Its `mutants` runs refresh `provenance.lock.json` in the copy through the binding's
   regenerator, and run the check with `PYTHONDONTWRITEBYTECODE` from the binding's `environment`, so the kept copy
   never gathers bytecode under `skills/` that would fail a later release build there. This is the proof AGENTS.md asks
@@ -550,18 +599,28 @@ already builds, with a check that is one short Python command):
 - two mutants, one killed and one survived: both reported with the check's exit, exit 1, and the checkout's HEAD,
   index, tracked and untracked files byte-identical;
 - every mutant killed: exit 0;
+- a `FILE` holding `[]`: a usage error, exit 2, and no copy or record written;
 - a `find` that is missing, one that matches twice, a `replace` equal to `find`, a file outside the checkout and a
-  symlink: each not applied with its reason, none counted as killed, and the check not run for it;
+  symlink: each not applied with its reason, none counted as killed, and the check not run for it. A run of only
+  such mutants, with no survivor, exits 1;
 - the check failing with no mutant: refused, and no mutant is judged;
-- a check that outlasts `--timeout`: not judged, and its processes are gone;
+- a check that outlasts `--timeout`: not judged, and its processes are gone. The run, with no survivor, exits 1;
 - a check that writes a file and edits a tracked one: the next mutant starts from a clean copy;
-- regenerators: a mutant in a file a fixture lock lists is killed by the test's own assertion with them, and is shown
-  as a false kill by the validation error under `--no-regenerate`, with the record saying which ran;
-- a failing regenerator: not judged;
-- interrupted by SIGINT during a check: exit 130, the check's process gone, the copy clean, the record unfinished,
-  and the checkout byte-identical;
-- a copy left with a half-applied mutant, as after a kill: the next run resets it and judges correctly;
+- a check that commits in the copy, so the restore leaves it off HEAD's tree: the copy is made afresh, and the next
+  mutant starts at HEAD's tree;
+- regenerators (decision 19): a mutant in a file a fixture lock lists, which the fixture's assertion does not catch,
+  is `survived` with them and `killed` under `--no-regenerate`, by the stale digest's validation error, with the
+  record saying which ran. After the regenerated run the checkout's lock is byte-identical;
+- a failing regenerator: not judged, and the run, with no survivor, exits 1;
+- interrupted by SIGINT during a check, and again by SIGTERM: each exits 130, with the check's process gone, the copy
+  clean, the record unfinished, and the checkout byte-identical;
+- after a kill (decision 20): a real run is killed with SIGKILL, by the pid the test recorded when it started it,
+  while a mutant is applied. The next run takes the lock, resets the copy and judges correctly;
 - a second run while one holds the copy: refused, naming the holder;
+- a commit made between two runs: the second run's copy is at the new HEAD, and `--out` writes its record at the
+  path given and not under the review folder;
+- run from a lens's checkout (`lens_checkout`), with `--out` beside a result path: the record is at `--out`, and the
+  lens's checkout is byte-identical afterwards;
 - uncommitted changes in the checkout: refused before anything is made;
 - the citation line holds none of `EVIDENCE_NOTE_WORDS`, and its sha256 is the record's.
 
@@ -649,10 +708,19 @@ shown able to fail by planted sentences:
 - **A subagent lane on a host that can start sessions.** No sentence offers a choice ("a session or a subagent",
   "may run a lane as a subagent", "prefer", "faster", "cheaper", "to save") or allows one without the host condition.
   Every sentence that names a subagent lane as allowed also names the host that cannot start or message sessions.
+  Its planted sentences include the operator-turn host (decision 18): "A host that cannot start sessions outside a
+  turn the operator began runs its lanes as subagent lanes", and a sentence that allows subagent lanes on Remote
+  Control without starting every lane up front. The pin fails on each.
 - **The lead working a lane.** No sentence lets the lead take a ticket, a story or a lane's work itself, in its own
   session, in sequence or otherwise.
 - **A relayed approval.** No sentence that names a sign-in, a password, a credential or an approval lets a lane act
   on an agent's word ("may", "can", "once the lead", "when the lead", "on the lead's word", and their synonyms).
+
+**A presence pin on the narrow reading.** In the guide's "Without a session capability" and in run-delivery's
+"Running lanes", the narrow rule's statement names starting every lane up front before it names the subagent
+exception, and the pin holds that order. `tests/test_live_address_corpus.py` already pins `LANES_UP_FRONT` in "Running
+lanes" and reads that passage and "Host behaviour" for host names (`HOST_NAMES`): lane 2 keeps each of those
+sentences whole and names no host tool there.
 
 Each pin is proved red once by changing the pinned text and refreshing that file's digest together, as AGENTS.md
 says, so the build succeeds and the pin's own assertion fails. A red run carrying `release.source_validation` is not
@@ -671,6 +739,8 @@ a proof.
   - `HookDocumentationTests` keeps its pin on the config reference's session sentence and gains one on the added
     sentence (decision 16);
   - a `lane-start` under an id of its own is recorded as the story's lane, as today;
+  - `lane-start FX-2` under `LANE_SESSION`, then `lane-start` for a second story under the same `LANE_SESSION`: the
+    entry now names the second story, and `delivery.orient` names it, so only a `lead` entry is kept;
   - a session taking a story over from another lane session is recorded, as today;
 - the rendered lane brief (`tests/test_run_delivery.py`) holds the pattern section, and the in-app section's two
   sets of steps when the repository declares in-app checks.
@@ -695,8 +765,9 @@ The body has Decisions, Problem, Proposal and Acceptance. Replace it with the te
      not one of the binding's `selection.guards`, a binding without `selection.lead`, a check a run at a commit can't
      run, and a `fix` program that doesn't resolve.
   2. `run_delivery.py format [<key>]` runs `fix` over the checkout's changed files and prints the files it changed.
-     Deleted files, symlinks, the installed release, the work and record folders, the delivery file, the plan and
-     its lane brief, and files `exclude` matches are never passed. With no file left, the fix command does not run.
+     Deleted files, symlinks, submodules, the installed release, the work and record folders, the delivery file, the
+     plan with its lane brief, notes and review record, and files `exclude` matches are never passed. With no file
+     left, the fix command does not run.
   3. `gate` fails an unformatted head and `handoff` and `lead-accept` refuse it, each saying the head isn't
      formatted and naming `run_delivery.py format <key>`. A formatted head gates and hands off as today. Another
      guard's failure never reads as formatting.
@@ -706,8 +777,10 @@ The body has Decisions, Problem, Proposal and Acceptance. Replace it with the te
   6. With `format` declared, the lane brief names the format command. With `format.laneHooks: "bypass"`, a commit in
      a lane checkout runs no repository hook, and a commit in the main checkout runs every hook. Without it, a
      lane's commit runs every hook.
-  7. `doctor` warns for each generated file `ignoreFile` leaves unexcluded, and that every hook is skipped in lane
-     checkouts under the bypass. With `--run-gates` it runs the format check on the base.
+  7. `doctor` warns for each tracked path the tool writes or digests that `format` never passes, where `ignoreFile`
+     leaves it unexcluded: the delivery files folder, the plan, its lane brief, its review record
+     `<plan stem>.review.json` and the installed release. It warns that every hook is skipped in lane checkouts under
+     the bypass. With `--run-gates` it runs the format check on the base.
   8. A repository with no `format` behaves exactly as before.
   9. The config reference and the adoption guide describe the key, the command, the bypass and the ignore file.
 - **Test Scenarios:** this plan's list for the story.
@@ -737,11 +810,13 @@ Replace Acceptance Criteria, and add two test scenarios. The other sections stan
   5. Where the binding declares regenerators, they run after each mutant applies and before the check, unless
      `--no-regenerate`, which the record states.
   6. Interrupted, the command stops the check's processes, restores the copy and leaves a record marked unfinished.
-     A copy left half-applied by a killed run is reset before the next run judges anything.
+     A copy left half-applied by a killed run is reset before the next run judges anything, and the killed run's
+     lock never refuses a later run.
   7. The command prints one line citing the record by path and sha256, and exits 0 only when every mutant was killed.
-     The round brief names the command, and so does the lane brief's "Local load".
-- **Test Scenarios:** add "The check fails with no mutant: refused" and "A mutant in a generated-digest file: judged
-  by the test's assertion with regenerators, a false kill without".
+     A mutant list with no entries is refused as a usage error. The round brief names the command, and so does the
+     lane brief's "Local load".
+- **Test Scenarios:** add "The check fails with no mutant: refused" and "A mutant in a generated-digest file that the
+  test's assertion doesn't catch: survived with regenerators, killed without, and the checkout's lock unchanged".
 - **Compounding Opportunity:** change "Point the adversarial-testing lens charter at the command" to "Point the lens
   round brief at the command" (decision 8).
 
@@ -784,10 +859,12 @@ Expected Sensors. No new item is filed: the amendment is carried here (decision 
   6. A `lane-start` run under the lead's session id leaves that session recorded as the lead, and the host hooks
      still seat it as the lead. The config reference's "Host hooks" says so in a sentence a corpus test pins.
 - **Test Scenarios:** corpus pins on the amended rule in each document and the catalog; absence pins with planted
-  sentences; `lane-start` under the lead's session id, under its own, and taking a story over; the rendered brief.
+  sentences, the operator-turn host among them; `lane-start` under the lead's session id, under its own, taking a
+  story over, and a lane session moving to its next story; the rendered brief.
 - **Execution Posture:** `characterization-first`.
-- **Expected Sensors:** `tests/test_lane_ruling_corpus.py`, `tests/test_run_delivery_hooks.py`, the run-delivery
-  brief tests, `scripts/validate-registry.py`; the full suite per AGENTS.md before release.
+- **Expected Sensors:** `tests/test_lane_ruling_corpus.py`, `tests/test_run_delivery_hooks.py`,
+  `tests/test_live_address_corpus.py`, the run-delivery brief tests, `scripts/validate-registry.py`; the full suite
+  per AGENTS.md before release.
 
 ## Shared resources
 
@@ -861,7 +938,8 @@ Expected Sensors. No new item is filed: the amendment is carried here (decision 
 - **V26-4062:** `.venv/bin/python scripts/run-tests.py --workers 4 -p test_run_delivery_mutants.py`, and the same for
   `test_round_brief_template_corpus.py` and `test_run_delivery.py`.
 - **V26-4064:** `.venv/bin/python scripts/run-tests.py --workers 4 -p test_lane_ruling_corpus.py`, the same for
-  `test_run_delivery_hooks.py` and `test_run_delivery.py`, and the corpus checks the binding's reader for
+  `test_run_delivery_hooks.py`, `test_run_delivery.py` and `test_live_address_corpus.py` (the pin on the up-front
+  sentences in "Running lanes" that the story must keep whole), and the corpus checks the binding's reader for
   `skills/**/*.md` brings. `.venv/bin/python tests/test_registry.py` for the catalog and profiles.
 - **Every story:** `.venv/bin/python scripts/validate-registry.py`, `.venv/bin/python scripts/update-provenance.py
   --check`, and the lane gates of `.agents/run-delivery.json` (`validate-registry`, `provenance`, `catalogue`), after
@@ -876,8 +954,8 @@ Expected Sensors. No new item is filed: the amendment is carried here (decision 
     their fixture. The `gates_summary` cases join `BlockedGateTests`, which builds no repository. The file-list cases
     use small git repositories and start no release build.
   - The mutants cases share the delivery fixture and installed release `tests/test_run_delivery.py` builds once, and
-    their check is one short Python command. Only the interruption case waits on a real process: its class is marked
-    `run_quietly`, never `run_serially`.
+    their check is one short Python command. Only the interruption and after-kill cases wait on a real process: their
+    class is marked `run_quietly`, never `run_serially`.
   - V26-4064 adds text reads to a corpus module, and its `record_session` and brief cases join classes that already
     build their fixture. It starts no process of its own.
   - If the run still goes over, the lane makes its own cases cheaper in the same change.
@@ -888,8 +966,9 @@ Expected Sensors. No new item is filed: the amendment is carried here (decision 
    1 to 8 and 10 to 14 when approving this plan. Decisions 11 and 12 set how narrow the amended ruling is, and are
    theirs above all. Decisions 15 to 18, the four questions the update to e7ab22a3 left open, are recorded: the lead
    ruled on them on 2026-12-09 under the operator's standing delegation of judgement calls for this program, taking
-   each recommendation. Decision 18 is the lead's reading of the operator's decision 9, and the operator may
-   overrule it at approval like any delegated call.
+   each recommendation. Decisions 19 and 20 settle the two alternatives plan review round 1 offered, ruled by the
+   lead the same day under the same delegation. Decision 18 is the lead's reading of the operator's decision 9, and
+   the operator may overrule it, or any of 15 to 20, at approval like any delegated call.
 2. The tracker edits above are made before `lead-setup`, by the lead, once the plan is approved.
 3. Epic 5 (V26-4115), which this epic depends on, is on main: it merged at 25d39404.
 4. The wave's release, its candidate and its promotion are the operator's, as the program plan says.
