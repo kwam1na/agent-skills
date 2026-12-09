@@ -122,6 +122,7 @@
     "skills/run-delivery/SKILL.md",
     "skills/run-delivery/adapters/forge_bitbucket.py",
     "skills/run-delivery/adapters/forge_github.py",
+    "skills/run-delivery/adapters/messaging_discord.py",
     "skills/run-delivery/adapters/tracker_jira.py",
     "skills/run-delivery/adapters/tracker_linear.py",
     "skills/run-delivery/assets/adapter-fixture/index.html",
