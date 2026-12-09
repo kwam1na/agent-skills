@@ -3452,10 +3452,13 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         m = fx.main
         binding_path, brief_path = m / ".agents/orchestration.json", m / "docs/lane-brief.md"
         self.assertFalse(binding_path.exists(), "the fixture gained a binding")
-        self.assertNotIn("--checks", brief_path.read_text())
+        self.assertFalse("--checks" in brief_path.read_text(), "a brief with no catalogue names --checks")
         self.assertIn("handoff <key> --pr <PR link> [--findings", brief_path.read_text())
         entry = lambda name: {"id": name, "argv": ["true"], "cwd": ".", "reasons": [name], "prerequisites": []}
-        binding_path.write_text(json.dumps({**doctor_binding(), "selection": {
+        # Its fallback is the configuration's gates, so the two agree.
+        gates = json.loads((m / ".agents/run-delivery.json").read_text())["gates"]
+        binding_path.write_text(json.dumps({**doctor_binding(), "fallback": [{**entry(g["id"]), "argv": g["argv"]}
+                                                                             for g in gates], "selection": {
             "catalogue": [entry("tests.test_one"), entry("tests.test_two")]}}, indent=2))
         try:
             code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
@@ -3470,7 +3473,7 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         finally:
             binding_path.unlink()
         code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
-        self.assertNotIn("--checks", brief_path.read_text())
+        self.assertFalse("--checks" in brief_path.read_text(), "the brief kept --checks once the catalogue went")
 
     def test_lanes_push_and_open_prs_only_as_granted(self) -> None:
         fx = self.fixture()
