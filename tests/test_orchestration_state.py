@@ -478,6 +478,13 @@ class StateToolTests(unittest.TestCase):
             state_tool.complete_base_switch_locked(fresh, **moved)
         self.assertEqual(refused.exception.code, "base_switch_stale")
         self.assertEqual(state_tool.read_journal(fresh), [])
+        # Reconciled, then the base moved on: the same switch again is stale, not a second reconciliation.
+        state_tool.patch(self.directory, writer="runner", version=first["version"], changes={"meta": {"baseHead": HEAD_A}})
+        with state_tool.file_lock(self.directory / state_tool.QUEUE_LOCK):
+            with self.assertRaises(state_tool.StateError) as refused:
+                state_tool.complete_base_switch_locked(self.directory, **moved)
+        self.assertEqual(refused.exception.code, "base_switch_stale")
+        self.assertEqual(len(state_tool.read_journal(self.directory)), 1)
 
     def test_an_invalid_hold_names_the_required_shape(self) -> None:
         before = self.state_bytes()

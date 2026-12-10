@@ -11825,6 +11825,8 @@ def read_base_switch(path: Path) -> dict | None:
             raise ValueError()
         if any(not Path(intent[key]).is_absolute() for key in ("checkout", "recordDirectory")):
             raise ValueError()
+        if not isinstance(intent.get("left"), str) or not intent["left"]:
+            raise ValueError()
     except (OSError, ValueError, KeyError, TypeError):
         raise Stop(f"the pending base switch at {path} is malformed or unreadable; inspect it before resuming") from None
     return intent
@@ -11965,7 +11967,9 @@ def switch_base(c, args) -> None:
         intent = {"schemaVersion": SWITCH_SCHEMA, "checkout": str(c.root.resolve()),
                   "recordDirectory": str(c.state.resolve()), "remote": c.remote, "from": c.base_branch,
                   "branch": args.to_integration, "start": start, "recordHead": load_state()["state"]["meta"]["baseHead"],
-                  "phase": "creating", "reason": args.reason.strip()}
+                  "phase": "creating", "reason": args.reason.strip(),
+                  # The branch the lead checkout was on, HEAD when detached: an abandon puts it back there.
+                  "left": git("rev-parse", "--abbrev-ref", "HEAD")}
     said = ask_supervisor_to_stop(c, why="integration base switch")
     if said:
         print(said)
@@ -12071,8 +12075,8 @@ def switch_base(c, args) -> None:
 
 
 def abandon_base_switch(c, args, intent: dict) -> None:
-    """Drop a pending base switch that published nothing: the lead checkout goes back to the branch it left, and the
-    branch the move created here is deleted. The record and the remote are not touched."""
+    """Drop a pending base switch that published nothing: the lead checkout goes back to the branch it was on when the
+    switch started (detached at the start, if it was), and the branch the move created here is deleted. The record and the remote are not touched."""
     path = base_move_path(c)
     branch = intent["branch"]
     if intent["checkout"] != str(c.root.resolve()):
@@ -12095,21 +12099,22 @@ def abandon_base_switch(c, args, intent: dict) -> None:
                 raise Stop(f"the pending base switch published {branch}; finish it with {switch_command(branch)}")
             current = git("rev-parse", "--abbrev-ref", "HEAD")
             dirty = git("status", "--porcelain", "--untracked-files=no")
+            left = intent["left"]
             if current == branch:
                 if dirty:
                     git("restore", "--staged", "--worktree", "--", ".")
-                git("switch", "-q", intent["from"])
-            elif current != intent["from"]:
-                raise Stop(f"the lead checkout is on {current}, neither {intent['from']} nor {branch}; inspect it "
-                           f"before removing the pending switch at {path}")
+                git("switch", "-q", *(["--detach", intent["start"]] if left == "HEAD" else [left]))
+            elif current != left:
+                raise Stop(f"the lead checkout is on {current}, neither {left}, where the switch started, nor {branch}; "
+                           f"inspect it before removing the pending switch at {path}")
             if git("rev-parse", "HEAD") != intent["start"]:
-                raise Stop(f"{intent['from']} moved off the switch's start {intent['start']}; inspect it before removing "
-                           f"the pending switch at {path}")
+                raise Stop(f"{left} moved off the switch's start {intent['start']}; inspect it before removing the "
+                           f"pending switch at {path}")
             git("branch", "-q", "-D", branch, check=False)
             path.unlink()
     except delivery_state.StateError as error:
         raise Stop(f"{error.code}: {error}") from None
-    print(f"abandoned the pending switch of {c.delivery} onto {branch}: the lead checkout is back on {intent['from']} "
+    print(f"abandoned the pending switch of {c.delivery} onto {branch}: the lead checkout is back on {intent['left']} "
           f"at {intent['start']}, {branch} is gone, and {c.remote} and the record are unchanged")
     resume_supervisor = [sys.executable, "-B", str(c.root / TOOL_PATH), "--delivery", c.delivery, "lead-run", "--resume"]
     print(f"supervisor: parked; resume with {shlex.join(resume_supervisor)}")

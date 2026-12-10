@@ -1087,4 +1087,4 @@ base plus that one commit, so their merge bases and deltas are unchanged and the
 stay on the default branch, which a later `lead-sync --merge` brings in, and the close-out integrates BRANCH as for a
 delivery set up on one. Its pending intent shares the base move's path; an interrupted switch resumes with
 `lead-sync --to-integration BRANCH --resume`, and one that published nothing is dropped with `lead-sync --abandon`,
-which puts the lead checkout back on the default branch and deletes BRANCH here.
+which puts the lead checkout back where the switch started and deletes BRANCH here.

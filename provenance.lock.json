@@ -1167,7 +1167,7 @@
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "6dd4e8072821c086d9a3c7e5856ebf051687d463c9bca1fe5862ee20974ad044"
+          "sha256": "15bed8ff1bfe32e65baadab42be37f635c6c73a5d34e7cc848fd3970dab20f84"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",
@@ -1187,7 +1187,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "849a5450a4a92ed4e0db8f0df0c4cd70749c5892856906088d9b091224e2611f"
+          "sha256": "c131b8db2c0274d8cde6dc47734f71d6cccc8b8d211999158c26f6ca6dff1b71"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
