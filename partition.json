@@ -1685,12 +1685,25 @@
     {
       "origin": {
         "seat": "s-478b5e34829a",
-        "seq": 1
+        "seen": {
+          "s-7f43c28fd54c": 12
+        },
+        "seq": 61
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-10T18:23:40.735209Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4031",
+          "title": "Never let a lane work on a story the record doesn't show as started"
+        }
       }
     },
     {
@@ -2684,10 +2697,10 @@
         "seen": {
           "s-7f43c28fd54c": 12
         },
-        "seq": 57
+        "seq": 61
       },
       "path": "queue[subject=V26-4031]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
