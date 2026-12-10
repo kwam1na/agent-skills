@@ -1071,6 +1071,10 @@
                   "host": {
                     "description": "The host facts of the check's run. Absent on a check that didn't run, and on a row written before the runner recorded them.",
                     "$ref": "#/$defs/runHost"
+                  },
+                  "found": {
+                    "description": "For a failed or timed-out check that declares a report: what it found. failures then holds the report's ids.",
+                    "$ref": "#/$defs/found"
                   }
                 }
               }
@@ -1790,6 +1794,35 @@
             "description": "A readable name for a person, such as \"Webapp e2e (Playwright)\", shown in place of the id where the check is reported. Optional; the id stays the check's name everywhere else. The runner copies it into the delivery record, cut to 200 characters.",
             "type": "string",
             "minLength": 1
+          },
+          "report": {
+            "description": "Where the check's runner writes what failed, read after a failed or timed-out run and recorded as found. path is relative to the check's cwd, stays in the checkout, belongs to this check alone and must be ignored by git. It is removed before every run of the check. It changes what is recorded, not how the check runs, so it is not part of the check's definition digest.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "format"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "format": {
+                "description": "junit: JUnit XML. check-failures/1: the found shape written directly as JSON, with version check-failures/1.",
+                "enum": [
+                  "junit",
+                  "check-failures/1"
+                ]
+              },
+              "rerun": {
+                "description": "For a junit report: an argv template filled per failure from {id}, {file}, {name} and {classname}, as that failure's rerun command. Without it a failure is offered by its id alone.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },
@@ -1855,6 +1888,115 @@
           "generation_differs",
           "slice_invalid"
         ]
+      },
+      "found": {
+        "description": "What a failed check's declared report found, as check_failures.py reads it after a failed or timed-out run. It sits beside the check's other facts, never in place of them. Every string is cut to its stated length.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "failures"
+        ],
+        "properties": {
+          "failures": {
+            "description": "The failures the report names, at most 10, in its order.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id"
+              ],
+              "properties": {
+                "id": {
+                  "description": "What reruns the failure, as the report names it. Opaque: matched by a flake's patterns, never read for words.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "title": {
+                  "description": "The failure's readable name, made once by the reader: the report's own words, or its identifier's last part split into words.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "where": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "file"
+                  ],
+                  "properties": {
+                    "file": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096
+                    },
+                    "line": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                },
+                "message": {
+                  "description": "The first line of what the failure said.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "cases": {
+                  "description": "The sub-cases that failed, at most 10.",
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "moreCases": {
+                  "description": "How many failed sub-cases are not in cases.",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "rerun": {
+                  "description": "One command line that runs the failure again.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                }
+              }
+            }
+          },
+          "more": {
+            "description": "How many failures are not in failures.",
+            "type": "integer",
+            "minimum": 1
+          },
+          "totals": {
+            "description": "Every test the report counts, the failed and the skipped among them.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ran": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "skipped": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "unread": {
+            "description": "Why the declared report gave nothing, as one sentence: missing, not its format, or larger than 4 MiB. failures is then empty.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        }
       }
     }
   },
@@ -2365,6 +2507,35 @@
             "description": "A readable name for a person, such as \"Webapp e2e (Playwright)\", shown in place of the id where the check is reported. Optional; the id stays the check's name everywhere else. The runner copies it into the delivery record, cut to 200 characters.",
             "type": "string",
             "minLength": 1
+          },
+          "report": {
+            "description": "Where the check's runner writes what failed, read after a failed or timed-out run and recorded as found. path is relative to the check's cwd, stays in the checkout, belongs to this check alone and must be ignored by git. It is removed before every run of the check. It changes what is recorded, not how the check runs, so it is not part of the check's definition digest.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "format"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "format": {
+                "description": "junit: JUnit XML. check-failures/1: the found shape written directly as JSON, with version check-failures/1.",
+                "enum": [
+                  "junit",
+                  "check-failures/1"
+                ]
+              },
+              "rerun": {
+                "description": "For a junit report: an argv template filled per failure from {id}, {file}, {name} and {classname}, as that failure's rerun command. Without it a failure is offered by its id alone.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },
@@ -2833,6 +3004,10 @@
             "host": {
               "description": "The host facts of the check's run. Absent on a check that didn't run.",
               "$ref": "#/$defs/runHost"
+            },
+            "found": {
+              "description": "For a failed or timed-out check that declares a report: what it found. failures then holds the report's ids.",
+              "$ref": "#/$defs/found"
             }
           }
         }
@@ -3028,6 +3203,115 @@
                 }
               ]
             }
+          }
+        }
+      },
+      "found": {
+        "description": "What a failed check's declared report found, as check_failures.py reads it after a failed or timed-out run. It sits beside the check's other facts, never in place of them. Every string is cut to its stated length.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "failures"
+        ],
+        "properties": {
+          "failures": {
+            "description": "The failures the report names, at most 10, in its order.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id"
+              ],
+              "properties": {
+                "id": {
+                  "description": "What reruns the failure, as the report names it. Opaque: matched by a flake's patterns, never read for words.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "title": {
+                  "description": "The failure's readable name, made once by the reader: the report's own words, or its identifier's last part split into words.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "where": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "file"
+                  ],
+                  "properties": {
+                    "file": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096
+                    },
+                    "line": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                },
+                "message": {
+                  "description": "The first line of what the failure said.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "cases": {
+                  "description": "The sub-cases that failed, at most 10.",
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "moreCases": {
+                  "description": "How many failed sub-cases are not in cases.",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "rerun": {
+                  "description": "One command line that runs the failure again.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                }
+              }
+            }
+          },
+          "more": {
+            "description": "How many failures are not in failures.",
+            "type": "integer",
+            "minimum": 1
+          },
+          "totals": {
+            "description": "Every test the report counts, the failed and the skipped among them.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ran": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "skipped": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "unread": {
+            "description": "Why the declared report gave nothing, as one sentence: missing, not its format, or larger than 4 MiB. failures is then empty.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
           }
         }
       }
@@ -3902,6 +4186,35 @@
             "description": "A readable name for a person, such as \"Webapp e2e (Playwright)\", shown in place of the id where the check is reported. Optional; the id stays the check's name everywhere else. The runner copies it into the delivery record, cut to 200 characters.",
             "type": "string",
             "minLength": 1
+          },
+          "report": {
+            "description": "Where the check's runner writes what failed, read after a failed or timed-out run and recorded as found. path is relative to the check's cwd, stays in the checkout, belongs to this check alone and must be ignored by git. It is removed before every run of the check. It changes what is recorded, not how the check runs, so it is not part of the check's definition digest.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "format"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "format": {
+                "description": "junit: JUnit XML. check-failures/1: the found shape written directly as JSON, with version check-failures/1.",
+                "enum": [
+                  "junit",
+                  "check-failures/1"
+                ]
+              },
+              "rerun": {
+                "description": "For a junit report: an argv template filled per failure from {id}, {file}, {name} and {classname}, as that failure's rerun command. Without it a failure is offered by its id alone.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }

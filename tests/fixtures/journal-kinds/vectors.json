@@ -737,6 +737,112 @@
       "line": ""
     },
     {
+      "kind": "check.failed",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "timedOut": false,
+        "failing": [],
+        "more": 0,
+        "log": "logs/20261116T101500Z-003-a1b2c3d4-unit.log",
+        "found": {
+          "failures": [
+            {
+              "id": "src/sum.test.ts.sum > handles negative numbers",
+              "title": "sum > handles negative numbers",
+              "where": {
+                "file": "src/sum.test.ts",
+                "line": 8
+              },
+              "message": "expected -2 to be -3",
+              "cases": [
+                "minus"
+              ],
+              "rerun": "npx vitest run src/sum.test.ts -t 'sum > handles negative numbers'"
+            },
+            {
+              "id": "tests.test_sum.test_rounds"
+            }
+          ],
+          "more": 3,
+          "totals": {
+            "ran": 340,
+            "failed": 5,
+            "skipped": 2
+          }
+        }
+      },
+      "head": "unit failed",
+      "line": "5 of 340 failed: sum > handles negative numbers (src/sum.test.ts:8), tests.test_sum.test_rounds and 3 more"
+    },
+    {
+      "kind": "check.failed",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "timedOut": false,
+        "failing": [],
+        "more": 0,
+        "log": "logs/20261116T101500Z-003-a1b2c3d4-unit.log",
+        "found": {
+          "failures": [
+            {
+              "id": "tests.test_sum.SumTests.test_adds",
+              "title": "Adds",
+              "where": {
+                "file": "tests/test_sum.py"
+              }
+            }
+          ],
+          "totals": {
+            "failed": 1
+          }
+        }
+      },
+      "head": "unit failed",
+      "line": "1 failed: Adds (tests/test_sum.py)"
+    },
+    {
+      "kind": "check.failed",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "timedOut": false,
+        "failing": [
+          "tests.test_guide.test_names_shipped_files"
+        ],
+        "more": 0,
+        "log": "logs/20261116T101500Z-003-a1b2c3d4-unit.log",
+        "found": {
+          "failures": [],
+          "unread": "the check wrote no reports/unit.xml"
+        }
+      },
+      "head": "unit failed; its report could not be read: the check wrote no reports/unit.xml",
+      "line": "Failing: tests.test_guide.test_names_shipped_files"
+    },
+    {
+      "kind": "check.failed",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "timedOut": true,
+        "failing": [],
+        "more": 0,
+        "log": "logs/20261116T101500Z-003-a1b2c3d4-unit.log",
+        "found": {
+          "failures": [],
+          "unread": "reports/unit.xml is larger than 4 MiB"
+        }
+      },
+      "head": "unit ran out of time; its report could not be read: reports/unit.xml is larger than 4 MiB",
+      "line": ""
+    },
+    {
       "kind": "check.superseded",
       "lane": "lane-1",
       "subject": "APP-12",

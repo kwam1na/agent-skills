@@ -1,0 +1,28 @@
+{
+  "version": "check-failures/1",
+  "failures": [
+    {
+      "id": "tests.test_sum.SumTests.test_handles_negative_numbers",
+      "where": {
+        "file": "tests/test_sum.py",
+        "line": 9
+      },
+      "message": "AssertionError: -2 != -3",
+      "cases": [
+        "sign='minus'",
+        "sign='both'"
+      ],
+      "rerun": ".venv/bin/python -B -m unittest tests.test_sum.SumTests.test_handles_negative_numbers"
+    },
+    {
+      "id": "tests.test_sum.SumTests.test_rounds",
+      "title": "Rounds floats to the nearest cent",
+      "message": "AssertionError: 0.30000000000000004 != 0.3"
+    }
+  ],
+  "totals": {
+    "ran": 40,
+    "failed": 2,
+    "skipped": 1
+  }
+}
