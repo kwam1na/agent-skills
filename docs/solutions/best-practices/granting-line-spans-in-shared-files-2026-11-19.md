@@ -1,7 +1,7 @@
 ---
 title: "Grant line spans one line wider than the edit, and grant the registry-pinned tests with them"
 date: 2026-11-19
-last_updated: 2026-12-09
+last_updated: 2026-12-10
 category: best-practices
 module: run-delivery
 problem_type: best_practice
