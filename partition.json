@@ -1610,10 +1610,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 149
+        "seq": 150
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4180: round 1 needs tests/test_journal_shape.py granted, and review-reduce refuses run_delivery.py's claim at df85a45"
+      "value": "V26-4180: fixing round 1's four findings on the merged head, then restarting round 1"
     },
     {
       "origin": {
@@ -1621,10 +1621,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 149
+        "seq": 150
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-10T22:29:37.841455Z"
+      "value": "2026-12-10T22:31:06.519091Z"
     },
     {
       "origin": {
@@ -1646,10 +1646,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 149
+        "seq": 150
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-10T22:29:37.841247Z"
+      "value": "2026-12-10T22:31:06.518873Z"
     },
     {
       "origin": {
@@ -1657,10 +1657,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 149
+        "seq": 150
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "blocked"
+      "value": "working"
     },
     {
       "origin": {
@@ -1679,21 +1679,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 149
-      },
-      "path": "lanes[id=lane-1]/waitingBy",
-      "value": "lane"
-    },
-    {
-      "origin": {
-        "seat": "s-478b5e34829a",
-        "seen": {
-          "s-7f43c28fd54c": 28
-        },
-        "seq": 149
+        "seq": 150
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": "lead"
+      "value": null
     },
     {
       "origin": {
@@ -6716,6 +6705,17 @@
         "seq": 30
       },
       "path": "followups[id=V26-4180]",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 150
+      },
+      "path": "lanes[id=lane-1]/waitingBy",
       "removed": true
     },
     {
