@@ -12,6 +12,7 @@
                                                               "approvals": [{"account", "name", "at", "commit"}],
                                                               "reports": null}
   ready --url URL                                         -> {"url", "draft": false}
+  retarget --url URL --destination D                      -> {"url", "destination"}
   merge --url URL --strategy merge|squash [--head SHA]    -> {"url", "state": "merged"}
   merge --source BRANCH --head SHA --strategy merge|squash [--destination D] -> {"url", "state": "merged"}
 
@@ -21,9 +22,11 @@ PR-review wait retries. A review's `account` is its author's login. A check's `d
 has a real one (an unfinished check run reports 0001-01-01).
 `candidate` is a merge queue's candidate step for the conventional branch: it prints the branch `--prefix` + `--key`
 names and that branch's tip, and refuses when no branch has that name or when several answer to it, differing only in
-case, as a case-insensitive checkout would mix them. It writes three ways: it opens a pull request as a draft (a lane's open-pr), marks one ready (the lead's acceptance,
-under the delivery's readyPullRequests grant), and merges one (the binding's merge step), refusing a head that moved
-when --head is given. `merge --source` merges the branch's one open pull request at exactly `--head`, so a binding's
+case, as a case-insensitive checkout would mix them. It writes four ways: it opens a pull request as a draft (a lane's open-pr), marks one ready (the lead's acceptance,
+under the delivery's readyPullRequests grant), moves an open one to another base (`retarget`, the lead's move of a
+running delivery onto its own integration base), and merges one (the binding's merge step), refusing a head that moved
+when --head is given. `retarget` refuses a pull request that is not open, and leaves one already on the destination as
+it is. `merge --source` merges the branch's one open pull request at exactly `--head`, so a binding's
 merge step, which knows the branch and the checked head but not the pull request, can call it; it refuses a branch
 with no open pull request or with more than one. With the optional `--destination`, which a binding serving several
 bases passes as `{base}`, it also refuses unless that pull request targets that branch, so a pull request retargeted to another base is never merged. A token gh reads from the environment is never printed.
@@ -122,6 +125,7 @@ def main():
     p = sub.add_parser("get"); p.add_argument("--url", required=True)
     p = sub.add_parser("reviews"); p.add_argument("--url", required=True); p.add_argument("--head", required=True)
     p = sub.add_parser("ready"); p.add_argument("--url", required=True)
+    p = sub.add_parser("retarget"); p.add_argument("--url", required=True); p.add_argument("--destination", required=True)
     p = sub.add_parser("merge"); target = p.add_mutually_exclusive_group(required=True)
     target.add_argument("--url"); target.add_argument("--source")
     p.add_argument("--destination", help="with --source: the branch the pull request must target")
@@ -167,6 +171,13 @@ def main():
     elif args.command == "ready":
         gh("pr", "ready", pull_request(args.url))
         print(json.dumps({"url": args.url, "draft": False}))
+    elif args.command == "retarget":
+        pr = json.loads(gh("pr", "view", pull_request(args.url), "--json", "state,baseRefName"))
+        if pr.get("state") != "OPEN":
+            fail(f"github: {args.url} is {pr.get('state', 'in no state').lower()}, not open; not retargeted")
+        if pr.get("baseRefName") != args.destination:
+            gh("pr", "edit", args.url, "--base", args.destination)
+        print(json.dumps({"url": args.url, "destination": args.destination}))
     elif args.command == "merge":
         url = args.url
         if args.destination is not None and not args.source:

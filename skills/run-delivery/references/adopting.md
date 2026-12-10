@@ -178,7 +178,10 @@ A repository that delivers to more than one long-lived base, such as `main` and 
 them in the binding's optional `bases`, beside `base.ref`, which stays the default:
 `"bases": ["main", "integration-*"]`. Each entry is an exact branch name, or a pattern whose `*` matches within one
 segment of the name. A delivery to any base that matches then needs no edit to the binding. `lead-setup` requires
-`--base` once `bases` is declared, so where the work lands is settled before any lane starts. Lanes and the merge queue
+`--base` or `--integration` once `bases` serves more than `base.ref`, so where the work lands is settled before any
+lane starts: without one it refuses with the question to put to the operator, naming each served base once, and with
+one it needs `--base-chosen-by WHO`, which the delivery file records as its approval `base`. A delivery already
+running on `base.ref` moves onto its own integration base with `lead-sync --to-integration BRANCH --reason TEXT`. Lanes and the merge queue
 read the binding from the delivery's own base, so every base it serves carries a binding that lists it: cut a new base
 after the binding gained `bases`, or commit the binding there too. [Base mismatch](#base-mismatch) covers the
 refusals.
@@ -914,8 +917,8 @@ publisher from its own ledger, and the start move at each `lane-start`. A delive
 setup, which `bases` then requires:
 
 ```text example outline
-run_delivery.py lead-setup <delivery-key> --base integration-2 --plan docs/plans/<delivery-key>.md \
-  --pattern '^### (?P<key>[A-Z]+-[0-9]+)\. (?P<title>.+)$' --review-when pipeline-green \
+run_delivery.py lead-setup <delivery-key> --base integration-2 --base-chosen-by 'the operator' \
+  --plan docs/plans/<delivery-key>.md --pattern '^### (?P<key>[A-Z]+-[0-9]+)\. (?P<title>.+)$' --review-when pipeline-green \
   --authority push,draftPullRequests,readyPullRequests --granted-by 'the operator'
 ```
 
@@ -1064,7 +1067,11 @@ Where a host offers less otherwise, the workflow takes the path on the right:
 - **The merge queue normally syncs the base into the lane branch.** To direct a base merge before hand-off,
   the lead first runs `lead-authorize-base-merge KEY --reviewed HEAD --base COMMIT` and sends the printed
   merge commands to the lane. A lane that follows them can retain its aligned review if its owned content and story delta are unchanged. It runs its
-  gates and any required in-app and PR checks at the merged head.
+  gates and any required in-app and PR checks at the merged head. A merge the lane already made is authorized after
+  the fact with `--merge MERGE` and one `--base`, when its parents are the reviewed head (or a head carried from it)
+  and that base; it hands off as it is. Lines added after the last authorized merge need no new round when each hunk
+  lies inside a region the lead granted the lane at a merged-in base or later, on a file unchanged since that base;
+  the hand-off names their paths as `grantedPaths`.
 - **Review evidence is captured at hand-off.** `handoff` captures each round's review evidence; without it the line map
   shows no rounds for the story.
 - **Long-running commands restart after an update.** The supervisor, `lead-run`, and the merge queue's `serve` and the
@@ -1134,7 +1141,12 @@ The command parks the supervisor, takes the queue lock, merges history and appli
 through its product lifecycle. It regenerates provenance and publishes a normal fast-forward update. The
 writer pin and recorded base reconcile together. A pending move blocks supervisor processing, including
 an interruption after the remote accepts the new head. `lead-sync --merge --resume` recognizes that head
-and finishes the record once. Existing merged SHAs keep their identities and remain reachable.
+and finishes the record once. Recorded identities are kept. Each merged story must be on the prepared base:
+its `landedSha`, the commit the queue recorded it landed as, must be reachable, which a squash merge
+satisfies. An item recorded without one is placed by its reachable head, or by its change request the
+forge shows merged into the base at exactly its recorded head; anything else refuses, naming the item.
+`lead-sync --abandon` drops a pending move that published nothing, says what it left in the checkout
+with the step that undoes each, and changes neither the record nor the remote.
 
 Resolve named substantive conflicts and stage the resolutions while leaving the merge open, then resume.
 If both sides changed the provenance output listing differently, merge that listing deliberately. After success,

@@ -503,6 +503,10 @@ The command is called with one of:
 - `ready --url URL` marks a draft ready and prints `{"url", "draft": false}`. `lead-accept` calls it, before the queue
   may take the candidate, when the delivery's `authority` grants `readyPullRequests`. A refusal leaves the hand-off
   pending.
+- `retarget --url URL --destination D` moves an open PR to the base `D` and prints `{"url", "destination"}`. It
+  refuses a PR that is not open, and leaves one already on `D` as it is. `lead-sync --to-integration` calls it for each
+  open story. A repository's own forge command need not answer it: where it doesn't, the move names the PR and the base
+  to move it to, and goes on.
 - `merge --url URL --strategy merge|squash [--head SHA]` merges the PR through the forge and prints `{"url", "state":
   "merged"}`, refusing a PR whose head moved from `--head`.
 - `merge --source BRANCH --head SHA --strategy merge|squash [--destination D]` merges the branch's one open PR, at
@@ -741,7 +745,8 @@ lead. Any other session, and a closed delivery, is neither, and both hooks allow
 
 These are not the host hooks above. run-delivery's own commits run none of the repository's git hooks: `lead-plan
 change` and `lead-plan approval`, which commit the delivery file and the plan, and `lead-sync --merge`, which merges
-the default branch and commits the prepared merge. Each runs git with `core.hooksPath` set to an empty folder,
+the default branch and commits the prepared merge, and `lead-sync --to-integration`, which commits the delivery file
+and the binding on the new integration base. Each runs git with `core.hooksPath` set to an empty folder,
 `run-delivery/empty-hooks` under the git common directory, as the merge queue does under `hooks: "bypass"`, and does so
 whatever the binding's `hooks` says. Every hook is skipped, `pre-commit`, `commit-msg` and a secret scanner's included,
 not only a formatter: the tool wrote the files it commits, and a merge brings in commits that already passed their
@@ -1130,4 +1135,24 @@ The delivery's `integrationTarget` names the default branch. The command takes `
 files whose digests equal that branch's applied receipt. It uses the supported product apply and recovery
 lifecycle. Its pending intent is in the repository's common Git metadata at `run-delivery/base-move-<delivery>.json`.
 It remains discoverable when a merged binding changes configuration. Keep it through an interrupted publication and run `lead-sync --merge --resume` from the same checkout. The supervisor stays parked until
-record reconciliation finishes. `--no-supervisor` also leaves it parked after success.
+record reconciliation finishes. `--no-supervisor` also leaves it parked after success. A move that published
+nothing can be dropped with `lead-sync --abandon`, which removes the intent and changes neither the record nor
+the remote. Before publishing, each merged queue item must be on the prepared base by its `landedSha`, or, for an
+item without one, by its head or by its change request the forge's `get` shows merged into the base at that head,
+or into the branch a `base.switched` entry says the delivery left.
+
+`lead-sync --to-integration BRANCH --reason TEXT` moves a running delivery from the default branch onto its own
+integration base, keeping its key, record, landed stories and review evidence. Run it in the lead checkout, clean and
+at the default branch's published tip. It refuses, before writing anything, a delivery that already has an
+`integrationTarget`, a branch the binding doesn't serve, the default branch itself, a branch that exists here or on the
+remote, a candidate the queue is checking or merging, and a pending base move. Under the supervisor lock, the default
+branch's merge slot and the queue lock, it creates BRANCH at that tip, commits the delivery file with `baseBranch` and
+`integrationTarget` and the binding with `base.ref` set to BRANCH, puts the lead checkout on BRANCH and publishes it.
+The record then reconciles once: `meta.baseHead`, `meta.integration` and one `base.switched` entry with the reason; the
+plan log gets a `changed` entry. Last, each open story follows: its PR is retargeted, its lane checkout here records the
+new base, and a queued candidate stays queued, for the queue's next sync to bring the new base in. BRANCH starts at the stories' own
+base plus that one commit, so their merge bases and deltas are unchanged and their aligned reviews carry. Landed stories
+stay on the default branch, which a later `lead-sync --merge` brings in, and the close-out integrates BRANCH as for a
+delivery set up on one. Its pending intent shares the base move's path; an interrupted switch resumes with
+`lead-sync --to-integration BRANCH --resume`, and one that published nothing is dropped with `lead-sync --abandon`,
+which puts the lead checkout back where the switch started and deletes BRANCH here.

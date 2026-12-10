@@ -44,6 +44,7 @@ def _key(function: str, kinds: set[str]) -> tuple[str, str]:
 INVENTORY = {
     "delivery_state.py": Counter({
         _key("complete_base_move_locked", {"base.moved"}): 1,
+        _key("complete_base_switch_locked", {"base.switched"}): 1,
         _key("handoff", {"candidate.handed"}): 1,
         _key("no_change_handoff", {"candidate.handed"}): 1,
         _key("accept_handoff", {"handoff.accepted"}): 1,

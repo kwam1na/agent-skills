@@ -90,13 +90,14 @@ TABLE = {
     "base.verified": ("S", "note", "source head after?", "", "-"),
     "base.flaky": ("S", "problem", "source head after? failing", "", "-"),
     "base.moved": ("S", "note", "from to merged *why*", "", "epic: Delivery base updated"),
+    "base.switched": ("S", "note", "from to head *why*", "", "epic: Delivery moved onto its integration base"),
     "integration.merged": ("S", "note", "target targetHead head conflicts", "", "-"),
     "integration.suite": ("S", "note", "head result seconds budgetSeconds? stopped?", "", "-"),
     "integration.suite.started": ("S", "note", "head startedAt expectedSeconds? budgetSeconds?", "", "-"),
     "integration.requested": ("S", "ready", "changeRequest head", "", "-"),
     "integration.landed": ("S", "landed", "target head", "", "-"),
     "base.published": ("B", "note", "base from", "", "-"),
-    "base.merge.authorized": ("S", "decision", "reviewed baseCommits token by?", "", "-"),
+    "base.merge.authorized": ("S", "decision", "reviewed baseCommits token by? merge?", "", "-"),
     "ownership.granted": ("B", "note", "path span? base? movedFrom?", "", "-"),
     "ownership.revoked": ("B", "note", "path span? base? movedFrom?", "", "-"),
     "ownership.released": ("B", "note", "path span base merge", "", "-"),
@@ -667,13 +668,22 @@ class JournalFactsTests(unittest.TestCase):
         carry = {"from": HEAD, "to": BASE_HEAD, "digest": "a" * 64, "baseCommits": [BASE_HEAD]}
         handed = {"head": BASE_HEAD, "checks": [], "carry": carry}
         recovered = {"head": HEAD, "recovery": {"head": HEAD, "changeRequest": None}}
-        # Each in its right form is accepted.
+        # Each in its right form is accepted, an authorization made after the fact naming its merge, and a carry
+        # naming the paths changed after the merge inside regions granted at a merged-in base.
+        granted = {**handed, "carry": {**carry, "grantedPaths": ["src/a.txt", "src/b.txt"]}}
         for kind, data, fields in (("base.merge.authorized", authorized, {}), ("candidate.handed", handed, {}),
+                                   ("base.merge.authorized", {**authorized, "merge": HEAD}, {}),
+                                   ("candidate.handed", granted, {}),
                                    ("review.granted", {"round": 6, "from": HEAD, "why": "w"}, {}),
                                    ("candidate.merged", recovered, {"occurredAt": None}),
                                    ("review.recorded", {"digest": "a" * 64, "candidateRef": HEAD}, {})):
             with self.subTest(kind=kind):
                 self.assertEqual(state_tool.journal_errors([entry(kind, data, **fields)]), [])
+        described = registry()
+        self.assertEqual(words_tool.words(entry("candidate.handed", granted), described)["line"],
+                         "Ready, its review carried from 4e66a05")
+        self.assertEqual(words_tool.words(entry("base.merge.authorized", {**authorized, "merge": HEAD}), described)["line"],
+                         "9f3c2b1, from 4e66a05")
         for name, wrong, expected in (
                 ("an authorization without its lane", entry("base.merge.authorized", authorized, lane=None),
                  "a base merge authorization names a lane and base commits"),

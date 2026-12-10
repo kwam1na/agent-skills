@@ -265,6 +265,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `base.verified` | None: the post-merge `fullHealth` passed at the base head the named merge reached, and the result shows in the record and the views. | nowhere | - |
 | `base.flaky` | None: the post-merge `fullHealth` failed and its failing tests passed when re-run alone, so the base isn't broken; the flaky tests show in the record, the views and "Needs you". | nowhere | - |
 | `base.moved` | On the epic, record the previous and published base heads and the default branch commit. | the epic | Delivery base updated |
+| `base.switched` | On the epic, record the branch the delivery left, its new integration base, the base's first commit and why. | the epic | Delivery moved onto its integration base |
 | `integration.merged` | None: the integration step shows in the record and the live view. | nowhere | - |
 | `integration.suite` | None: the integration step shows in the record and the live view. | nowhere | - |
 | `integration.suite.started` | None: the integration step shows in the record and the live view. | nowhere | - |
@@ -2327,8 +2328,38 @@ merge open, then run `lead-sync --merge --resume`.
 The pending move records the original base, default commit, prepared tree and published head. Publication
 uses a normal fast-forward push. The applied writer and record base head reconcile together, and `base.moved`
 records the result once. A retry recognizes an already published head and finishes reconciliation without
-another commit. The supervisor refuses processing while the pending move remains. Existing merged SHAs
-stay reachable through the merge parents, and their recorded identities are retained.
+another commit. The supervisor refuses processing while the pending move remains. Recorded identities
+are retained.
+
+Before publishing, every merged queue item must be on the prepared base. The queue records the commit each
+story landed as, `landedSha`, whichever strategy the forge merged with, and that commit must be reachable.
+A squash lands a story as a new commit, so its synced head is never reachable; its `landedSha` is. An item
+without `landedSha`, from a record written before the queue recorded it or a merge the reconcile pass
+recovered, is placed when its head is reachable, as a merge commit leaves it, or when the forge's `get`
+shows its change request merged into the delivery base at exactly its `syncedHead` (its `head` when it has
+none), or into the branch a `base.switched` entry says the delivery left. Anything else refuses, naming the item,
+and publishes nothing.
+
+A delivery set up on the default branch moves onto its own integration base with `run-delivery lead-sync
+--to-integration BRANCH --reason TEXT`, keeping its key, record, landed stories and review evidence. It refuses,
+writing nothing, a delivery already on an integration base, a branch the binding doesn't serve, the default branch, a
+branch that exists, a candidate the queue is checking or merging, and a pending move. It creates BRANCH at the default
+branch's published tip and commits there the delivery file with `baseBranch` and `integrationTarget` and the binding
+with `base.ref` set to BRANCH, as an integration setup writes them, then publishes it. The record reconciles once:
+`meta.baseHead`, `meta.integration` and one `base.switched` entry; the plan log gets a `changed` entry with the
+reason. Each open story then follows: its change request is retargeted, its lane checkout records the new base, and its aligned
+review carries, since the new base is its own base plus one commit no lane owns. Landed stories stay on the default
+branch until a later `lead-sync --merge`, and the close-out integrates BRANCH as for a delivery set up on one. A
+switch interrupted at any step resumes with `lead-sync --to-integration BRANCH --resume`; one that published nothing
+is dropped with `lead-sync --abandon`, which puts the lead checkout back.
+
+A move that published nothing can be dropped with `lead-sync --abandon` from the same checkout. It takes the
+same locks, removes the pending move and lists what the move left in the checkout (an open merge, an
+applied generation, a prepared commit, files the apply wrote), each with the git step that undoes it. It
+changes neither the record nor the remote, journals nothing, and leaves the supervisor parked with its
+resume command. Once the move has published, it refuses and names `lead-sync --merge --resume`. When the
+remote base moved to a commit that is neither the move's old head nor its prepared head, a resume refuses too,
+so the abandon refuses and names the pending move's file to inspect.
 
 Lanes start newly assigned stories from the moved remote base. Existing branches follow the lead's
 base-merge authorization and review rules. Review and gate the integration candidate on its current head.

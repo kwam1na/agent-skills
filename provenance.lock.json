@@ -550,19 +550,19 @@
       "outputs": [
         {
           "path": "skills/orchestrate-work/SKILL.md",
-          "sha256": "ca2ff49961355d41dbad0e778296bf9b8d19d746364918d20505fe9b0fccf686"
+          "sha256": "5b4c7b99a81b84e404f18185ee9c9117cf27dbffcc74472798d66fc248c805ff"
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "sha256": "bfb188212d711c3abc076c7a735ed0d2f6a48845b9ca0d7b6e9959c7f24d824a"
+          "sha256": "c6080c322f980ac02b818428a0772cdcdaea685ed3b47510fabc341e6c70469a"
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "d00e6e6b4225b28ba00cdcc0674a791782feaa5cf18ceef91b9b6fe7ad4a74e0"
+          "sha256": "b174593c8d33c9da3123395aaf050700277066130037bdd651a509b16490c219"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
-          "sha256": "caceb3b8263e44dee9834680d0a5e67cb7cc407a4c38a6e5137fc396d1ccf4d8"
+          "sha256": "d4126a1169ea43a270bf75ae35ab2d25e65f3ee337b6717a0433f05040cf4e61"
         },
         {
           "path": "skills/orchestrate-work/references/story.schema.json",
@@ -578,7 +578,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "2a9dd25d0fb5b89f4dc8c0c2e6ce31a1c3a224adf7bb451a845178bf93b5350a"
+          "sha256": "0de1acbb04f979ec722104c1f118dd8ad51296c4e4e8c4ec1a1a572cc44d043d"
         },
         {
           "path": "skills/orchestrate-work/scripts/journal_words.py",
@@ -590,7 +590,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/merge_queue.py",
-          "sha256": "d676a29710357460cbb1dc91f52d117c71ecf3d6774966badcc6f07f56f5bb37"
+          "sha256": "c1f43d215fa607c279abe49bcf22b5f6b14b3f0520cc82780846691de4a687ae"
         },
         {
           "path": "skills/orchestrate-work/scripts/narrator.py",
@@ -598,7 +598,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/region_ownership.py",
-          "sha256": "a5c92ae0ebf4bd4bfe9264a8dc5bf29fbfb944f721c8b60ded9c7167d5d8306b"
+          "sha256": "ee6b83dbc0db84ac6afa967baf50382591e678d9f5dcd05da50ac8582aacc68a"
         },
         {
           "path": "skills/orchestrate-work/scripts/render_state.py",
@@ -1131,15 +1131,15 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "7dbd22eebe89b3b1471e0f962b780fe312bb86dfb2022e0952e8a88557b3ffe4"
+          "sha256": "97c1969848999f2dd46bba6c8d2acbb329cd540b327fa8c94fc9042bd949563a"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
-          "sha256": "d766bc69e89a9ef6696dc2dc428f1beb6f7c46544ee45dc76a56e579ce8818a9"
+          "sha256": "c059d96b0d93d93e0f3f03a212cff401a3bbfbd8a9d92b3758bcdd5e1c4ef117"
         },
         {
           "path": "skills/run-delivery/adapters/forge_github.py",
-          "sha256": "7b441555cc03ced5883149f208d0a6a8aa01157d960d969d008b9e335d12cdf5"
+          "sha256": "18222d4cb73b374936d54ddf9ffb91558c66190cd666f3caeee0588907c612e6"
         },
         {
           "path": "skills/run-delivery/adapters/messaging_discord.py",
@@ -1163,11 +1163,11 @@
         },
         {
           "path": "skills/run-delivery/references/adopting.md",
-          "sha256": "61fcad1351987ef45f00884979ec1d79947398a86711a9131042769fc9e551f8"
+          "sha256": "03e67283cbccf65a58e16deb93a6bc54383610fa46f48dfe8eb9a0b064b0c61e"
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "a32f6bd0fd928be9644a3273a786427151d042f52638e5a205871c5630b58108"
+          "sha256": "be79b4419923b2d1e8857c7a9c0f30d050449848544a15be7f8af458cfe3d340"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",
@@ -1187,7 +1187,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "679f2d3a04753fc2201e6bbf8ea8824c7f63e9cc16640ad5cc4c02892a63b6b8"
+          "sha256": "0f1f9c545371e57107cf009876195e17ded552d34814be8f1c7ba58095dedcb4"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

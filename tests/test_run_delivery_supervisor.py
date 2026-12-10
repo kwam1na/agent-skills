@@ -6031,7 +6031,7 @@ class SupervisorPostMergeTests(unittest.TestCase):
             return out
 
         setup = ("lead-setup", "FX-1", "--plan", "docs/plan.md", "--integration", "integrate/fixture",
-                 "--pattern", PATTERN, "--authority", "push,draftPullRequests,readyPullRequests",
+                 "--base-chosen-by", "operator", "--pattern", PATTERN, "--authority", "push,draftPullRequests,readyPullRequests",
                  "--granted-by", "operator")
         rejected = list(setup)
         rejected[5] = "unserved/fixture"

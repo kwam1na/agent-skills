@@ -729,6 +729,12 @@ the supervisor runs the queue, publishes, meets each finish line the record
 proves, and closes out, as each checklist step says. A lead reading the
 checklist does none of those twice.
 
+Which base a delivery lands on is the operator's choice, asked at setup: the default branch, where stories land one at
+a time, or a named integration branch, reviewed into the default branch at close-out, offering only the bases the
+binding serves. The lead records the answer and who gave it with the delivery, and never picks a base the operator did
+not name. A delivery already running on the default branch moves onto its own integration base with run-delivery's
+`lead-sync --to-integration`, keeping its key, record, landed stories and review evidence.
+
 ## Telemetry and tracker updates
 
 Telemetry is best-effort. Each existing run emission is attempted at most
@@ -919,7 +925,9 @@ A published integration-base move uses the applied generation's `base-move` tran
 writer and state locks it reconciles `meta.baseHead`, `meta.baseMove` and `meta.writerGeneration` together.
 The `base.moved` journal event is idempotent, including retry after the state write succeeds and the journal
 append is interrupted. Ordinary patches cannot replace `meta.baseMove`. Use `run-delivery lead-sync --merge`
-to coordinate merge, publication, the writer transition and supervisor recovery.
+to coordinate merge, publication, the writer transition and supervisor recovery. The queue records on each item
+it merges the commit the item landed as, `landedSha`, in the write that marks it merged; only the runner writes
+it. A base move checks that commit's ancestry, so a squash-merged story stays placed on the moved base.
 
 ## Shared records
 

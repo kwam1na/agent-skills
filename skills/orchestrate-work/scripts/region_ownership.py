@@ -139,6 +139,27 @@ def refuse_ambiguous_shifts(
         shift += added - removed
 
 
+class ChangedSinceError(RegionError):
+    """A claim ahead of its target on a file changed between them, refused in words that stand on their own."""
+
+
+def unchanged_since(repo: Path, target: str, anchor: str, path: str) -> bool:
+    """Whether a claim at ``anchor`` holds at ``target`` as recorded: ``anchor`` descends from ``target`` and ``path``
+    has one mode and blob at both. False when the histories diverged. Raises ChangedSinceError naming each commit
+    between them that changed ``path``, leading with the regrant at ``target``, which always holds."""
+    if git(repo, "merge-base", "--is-ancestor", target, anchor, check=False).returncode:
+        return False
+    listed = [git(repo, "ls-tree", "-z", "--full-tree", commit, "--", path).stdout for commit in (target, anchor)]
+    if listed[0] and listed[0] == listed[1]:
+        return True
+    log = git(repo, "log", "--no-renames", "--format=%H%x00%s", f"{target}..{anchor}", "--", path).stdout.decode()
+    commits = [line.split("\0", 1) for line in log.splitlines() if line]
+    named = ", ".join(f"{commit[:12]} ({subject})" for commit, subject in commits) or f"{target[:12]}..{anchor[:12]}"
+    raise ChangedSinceError(f"the file changed since {target[:12]} in {named}. Regrant it at {target[:12]}, the base "
+                            f"it is checked against (a lane's fork); once the story has an aligned round, the lane can "
+                            f"merge the base instead")
+
+
 def mapped(repo: Path, claim: dict, base: str) -> tuple[int, int]:
     anchor, path = claim["baseHead"], claim["path"]
     start, end = claim["start"], claim["end"]
@@ -147,7 +168,9 @@ def mapped(repo: Path, claim: dict, base: str) -> tuple[int, int]:
         if anchor == base:
             return start, end
         if git(repo, "merge-base", "--is-ancestor", anchor, base, check=False).returncode:
-            raise RegionError("the claim's base is outside the target base's history")
+            if not unchanged_since(repo, base, anchor, path):
+                raise RegionError("the claim's base is outside the target base's history")
+            return start, end
         old_mode, old = entry(repo, anchor, path)
         new_mode, new = entry(repo, base, path)
         if old_mode != new_mode:
@@ -166,6 +189,8 @@ def mapped(repo: Path, claim: dict, base: str) -> tuple[int, int]:
         if after[first - 1:last - 1] != before[start - 1:end - 1]:
             raise RegionError("the claimed lines differ on the target base")
         return result
+    except ChangedSinceError as error:
+        raise RegionError(f"{path} [{start}, {end}) at {anchor[:12]}: {error}") from error
     except RegionError as error:
         raise RegionError(f"{path} [{start}, {end}) at {anchor[:12]}: {error}. Regrant it against the current base") from error
 
@@ -385,7 +410,9 @@ def carry_span(repo: Path, claim: dict, target: str) -> tuple[int, int]:
     if anchor == target:
         return start, end
     if git(repo, "merge-base", "--is-ancestor", anchor, target, check=False).returncode:
-        raise RegionError("the claim's base is outside the target base's history")
+        if not unchanged_since(repo, target, anchor, path):
+            raise RegionError("the claim's base is outside the target base's history")
+        return start, end
     old_mode, old = entry(repo, anchor, path)
     new_mode, new = entry(repo, target, path)
     if old_mode != new_mode:
