@@ -196,6 +196,53 @@ class ParallelRunnerTests(unittest.TestCase):
         self.assertIn("Ran 1 test", rerun.stderr)
         self.assertIn("test_wrong", rerun.stderr)
 
+    def test_a_run_keeps_its_progress_as_each_unit_finishes_and_marks_it_final(self) -> None:
+        # Three units, one at a time: each test copies the record as it finds it, so the second sees one unit done and
+        # the third sees two, the failure among them.
+        body = """
+            import os, shutil, unittest
+            class {name}(unittest.TestCase):
+                def test_it(self):
+                    seen = os.environ["SEEN"]
+                    if os.path.exists(seen):
+                        shutil.copyfile(seen, os.environ["TRACE"] + ".{name}")
+                    {last}
+        """
+        self.module("test_a", body.format(name="First", last="pass"))
+        self.module("test_b", body.format(name="Second", last="self.assertEqual('left', 'right')"))
+        self.module("test_c", body.format(name="Third", last="pass"))
+        progress = self.root / "state" / "suite-progress.json"
+        progress.parent.mkdir()
+        # lead-suite names the commit; the runner keeps it.
+        progress.write_text(json.dumps({"commit": "0123456789ab"}))
+        run = subprocess.run([sys.executable, "-B", str(RUNNER), "-s", "suite", "-t", ".", "--workers", "1"],
+                             cwd=self.root, capture_output=True, text=True, timeout=120,
+                             env={**os.environ, "TRACE": str(self.trace), "SEEN": str(progress),
+                                  "RUN_DELIVERY_SUITE_PROGRESS": str(progress)})
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        # The units never see the variable, so a runner a test starts writes nothing over this run's record.
+        read = lambda path: json.loads(Path(path).read_text(encoding="utf-8"))
+        one = read(f"{self.trace}.Second")
+        self.assertEqual((one["version"], one["commit"], one["units"], one["passed"], one["final"]),
+                         ("suite-progress/1", "0123456789ab", {"done": 1, "total": 3}, 1, False))
+        self.assertEqual(one["found"]["failures"], [])
+        two = read(f"{self.trace}.Third")
+        self.assertEqual((two["units"], two["passed"], two["final"]), ({"done": 2, "total": 3}, 1, False))
+        [failure] = two["found"]["failures"]
+        self.assertEqual((failure["id"], failure["message"]),
+                         ("suite.test_b.Second.test_it", "AssertionError: 'left' != 'right'"))
+        self.assertEqual(two["found"]["totals"], {"ran": 2, "failed": 1, "skipped": 0})
+        # Its unit's log is kept beside the record, and holds the failure.
+        self.assertEqual(Path(failure["log"]).parent, progress.parent / "suite-progress.json.logs")
+        self.assertIn("AssertionError", Path(failure["log"]).read_text(encoding="utf-8"))
+        last = read(progress)
+        self.assertEqual((last["units"], last["passed"], last["final"]), ({"done": 3, "total": 3}, 2, True))
+        self.assertNotIn("stopped", last)
+        self.assertEqual(last["found"]["totals"], {"ran": 3, "failed": 1, "skipped": 0})
+        # The record holds ids, counts, messages and paths: nothing of the run's environment.
+        self.assertNotIn(str(self.trace), progress.read_text(encoding="utf-8").replace(str(progress.parent), ""))
+        self.assertEqual(sorted(last), ["commit", "final", "found", "passed", "units", "version"])
+
     def test_a_module_that_cannot_import_fails_the_run(self) -> None:
         self.passing_suite()
         self.module("test_delta", "import no_such_module_anywhere\n")
@@ -853,8 +900,9 @@ class ParallelRunnerTests(unittest.TestCase):
                     time.sleep(30)
         """)
         runner = subprocess.Popen([sys.executable, "-B", str(RUNNER), "-s", "suite", "-t", ".", "--workers", "2",
-                                   "--unit-timeout", "1"], cwd=self.root, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True, env={**os.environ, "TRACE": str(self.trace)})
+                                   "--unit-timeout", "1", "--progress", "progress.json"], cwd=self.root,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                  env={**os.environ, "TRACE": str(self.trace)})
         self.addCleanup(lambda: runner.poll() is None and runner.kill())
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline and not (self.trace.exists() and self.trace.read_text().strip()):
@@ -868,6 +916,9 @@ class ParallelRunnerTests(unittest.TestCase):
         self.assertEqual(runner.returncode, 130, err)
         self.assertLess(time.monotonic() - started, 15, "not after the rest of the run")
         self.assert_gone(recorded)
+        # Its progress record is left final and stopped, so nothing reads it as a run still going.
+        left = json.loads((self.root / "progress.json").read_text(encoding="utf-8"))
+        self.assertEqual((left["final"], left["stopped"], left["units"]["total"]), (True, True, 2))
 
     def test_the_unit_timeout_defaults_from_earlier_timings_and_the_option_overrides_it(self) -> None:
         self.passing_suite()

@@ -71,6 +71,17 @@ test)`` line, so a run of named ids never passes without running them. With
 named ids, ``--failures`` writes the run's totals on a pass too, so a caller can
 tell that every id ran. A budget is for the whole suite, so it is refused with
 named ids.
+
+``--progress PATH``, or the ``RUN_DELIVERY_SUITE_PROGRESS`` variable that
+run-delivery's ``lead-suite`` sets, keeps a ``suite-progress/1`` record there
+while the run goes, replaced whole as each unit finishes: units done of all,
+the tests that passed, and what has failed so far in the ``check-failures/1``
+shape, each failure with its unit's log, kept beside the record in
+``PATH.logs/``. A ``commit`` the file already names is kept. The run's end
+marks it ``final``, and an interrupt marks it ``final`` and ``stopped``. The
+variable is not passed on to the units, so a suite that runs this runner in
+its own tests writes nothing there. A record that can't be written is said
+once, and changes nothing else.
 """
 
 from __future__ import annotations
@@ -111,6 +122,9 @@ BUDGET_LIMITS = ("wallSeconds", "serialSeconds", "unitSeconds")
 FAILURES_FORMAT = "check-failures/1"
 FAILURES_LISTED = 10
 FAILURES_LIMITS = {"id": 2048, "message": 500, "case": 500, "rerun": 2048, "file": 4096}
+# What --progress writes, and the variable that names its path when the option doesn't.
+PROGRESS_FORMAT = "suite-progress/1"
+PROGRESS_VARIABLE = "RUN_DELIVERY_SUITE_PROGRESS"
 # A traceback's frame, and the setUpClass-style error a fixture leaves: "setUpClass (suite.test_x.Class)".
 FRAME = re.compile(r'^  File "(?P<file>.+)", line (?P<line>\d+)')
 FIXTURE_ERROR = re.compile(r"^(?P<fixture>\w+) \((?P<owner>[^()\s]+)\)$")
@@ -434,8 +448,80 @@ def _direct_git(environment: dict[str, str]) -> dict[str, str]:
     return {**environment, "PATH": os.pathsep.join([programs, environment.get("PATH", "")])}
 
 
+def empty_result() -> dict:
+    """A run's combined result before any unit has finished."""
+    return {"testsRun": 0, "failures": [], "errors": [], "skipped": 0, "expectedFailures": 0,
+            "unexpectedSuccesses": [], "crashed": [], "timedOut": [], "timings": {}, "units": {}, "unitTemp": {}}
+
+
+class Progress:
+    """A run's suite-progress/1 record at ``path``, replaced whole as each unit finishes."""
+
+    def __init__(self, path: Path, total: int, top: str):
+        self.path, self.total, self.top = path, total, top
+        self.logs = path.parent / f"{path.name}.logs"
+        # Which unit each failure came from, so its row names that unit's log.
+        self.unit_of: dict[str, str] = {}
+        self.kept: dict[str, str] = {}
+        self.last = empty_result()
+        self.said = False
+        try:
+            written = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            written = None
+        commit = written.get("commit") if isinstance(written, dict) else None
+        self.commit = commit if isinstance(commit, str) and commit else None
+        shutil.rmtree(self.logs, ignore_errors=True)
+
+    def unit(self, combined: dict, name: str, log: Path, failed: list[str]) -> None:
+        """Record a finished unit: what failed in it, with a copy of its log, then the record."""
+        if failed:
+            kept = self.logs / f"{len(combined['units']):04d}-{re.sub(r'[^A-Za-z0-9_.-]', '-', name)}.log"
+            try:
+                self.logs.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(log, kept)
+                self.kept[name] = str(kept)
+            except OSError:
+                pass
+            for identifier in failed:
+                self.unit_of.setdefault(identifier, name)
+        self.write(combined)
+
+    def document(self, combined: dict, final: bool, stopped: bool) -> dict:
+        found = failures_document(combined, self.top)
+        for failure in found["failures"]:
+            log = self.kept.get(self.unit_of.get(failure["id"], ""))
+            if log:
+                failure["log"] = log
+        failing = {entry.get("base", entry["test"]) for kind in ("failures", "errors") for entry in combined[kind]}
+        failing |= set(combined["unexpectedSuccesses"])
+        passed = max(0, combined["testsRun"] - combined["skipped"] - len(failing))
+        return {"version": PROGRESS_FORMAT, **({"commit": self.commit} if self.commit else {}),
+                "units": {"done": len(combined["units"]), "total": self.total}, "passed": passed,
+                "found": found, "final": final, **({"stopped": True} if stopped else {})}
+
+    def write(self, combined: dict, final: bool = False, stopped: bool = False) -> None:
+        """Replace the record whole; one that can't be written is said once, and the run goes on."""
+        self.last = combined
+        try:
+            text = json.dumps(self.document(combined, final, stopped), indent=2, ensure_ascii=False) + "\n"
+            handle, temporary = tempfile.mkstemp(prefix=f".{self.path.name}.", dir=self.path.parent)
+            try:
+                with os.fdopen(handle, "w", encoding="utf-8") as written:
+                    written.write(text)
+                os.replace(temporary, self.path)
+            except BaseException:
+                Path(temporary).unlink(missing_ok=True)
+                raise
+        except OSError as error:
+            if not self.said:
+                self.said = True
+                print(f"--progress: could not write {self.path}: {error.strerror or error}", file=sys.stderr, flush=True)
+
+
 def run_suite(units: list[dict], *, workers: int, top: str, unit_timeout: float | None = None,
-              out=sys.stdout, unit_temp: Path | None = None, quiet_workers: int = 1) -> dict:
+              out=sys.stdout, unit_temp: Path | None = None, quiet_workers: int = 1,
+              progress: Progress | None = None) -> dict:
     """Run every unit, at most ``workers`` at once, serial units alone; return the combined result.
 
     While a quiet unit runs, at most ``quiet_workers`` units run in all. The
@@ -449,12 +535,13 @@ def run_suite(units: list[dict], *, workers: int, top: str, unit_timeout: float 
     """
     scratch = Path(tempfile.mkdtemp(prefix="run-tests-"))
     environment = _direct_git(dict(os.environ))
+    # A unit that runs this runner in its own tests writes no progress of its own over this run's.
+    environment.pop(PROGRESS_VARIABLE, None)
     serial = [unit for unit in units if unit["serial"]]
     quiet = [unit for unit in units if not unit["serial"] and unit.get("quiet")]
     pending = [unit for unit in units if not unit["serial"] and not unit.get("quiet")]
     running: dict[str, tuple[subprocess.Popen, Path, Path, float, dict]] = {}
-    combined = {"testsRun": 0, "failures": [], "errors": [], "skipped": 0, "expectedFailures": 0,
-                "unexpectedSuccesses": [], "crashed": [], "timedOut": [], "timings": {}, "units": {}, "unitTemp": {}}
+    combined = empty_result()
 
     def start(unit: dict) -> None:
         index = len(combined["units"]) + len(running)
@@ -493,6 +580,8 @@ def run_suite(units: list[dict], *, workers: int, top: str, unit_timeout: float 
             tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
             combined["crashed"].append({"unit": name, "exit": process.returncode, "log": tail})
             print(f"CRASHED {name} (exit {process.returncode})", file=out, flush=True)
+            if progress is not None:
+                progress.unit(combined, name, log_path, [name])
             return
         for key in ("testsRun", "skipped", "expectedFailures"):
             combined[key] += result[key]
@@ -502,6 +591,9 @@ def run_suite(units: list[dict], *, workers: int, top: str, unit_timeout: float 
         bad = len(result["failures"]) + len(result["errors"]) + len(result["unexpectedSuccesses"])
         print(f"{'FAIL' if bad else 'ok  '} {name} ({result['testsRun']} tests, {combined['units'][name]:.1f}s)",
               file=out, flush=True)
+        if progress is not None:
+            progress.unit(combined, name, log_path, [entry.get("base", entry["test"]) for kind in ("failures", "errors")
+                                                    for entry in result[kind]] + list(result["unexpectedSuccesses"]))
 
     def expire(names: list[str]) -> None:
         # Out of the running set first: an interrupt then never signals a worker that is already reaped.
@@ -522,6 +614,8 @@ def run_suite(units: list[dict], *, workers: int, top: str, unit_timeout: float 
             tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
             combined["timedOut"].append({"unit": name, "seconds": unit_timeout, "tests": unit["ids"], "log": tail})
             print(f"TIMED OUT {name} (after {unit_timeout:g}s)", file=out, flush=True)
+            if progress is not None:
+                progress.unit(combined, name, log_path, [name])
 
     def room() -> int:
         # A quiet unit still running holds every unit beside it to its own bound.
@@ -683,6 +777,8 @@ def main(argv: list[str] | None = None) -> int:
                              f"least {UNIT_TIMEOUT_FLOOR}, or {UNIT_TIMEOUT_DEFAULT} without it; 0 sets no limit")
     parser.add_argument("--failures", type=Path,
                         help="when the run fails, write what failed here as check-failures/1")
+    parser.add_argument("--progress", type=Path, default=os.environ.get(PROGRESS_VARIABLE) or None,
+                        help=f"keep a {PROGRESS_FORMAT} record here while the run goes; ${PROGRESS_VARIABLE} when absent")
     parser.add_argument("--list", action="store_true", help="print the units, serial ones marked, and run nothing")
     parser.add_argument("tests", nargs="*", help="test, class or module ids to run instead of the whole suite")
     parser.add_argument("--unit", type=Path, help=argparse.SUPPRESS)
@@ -775,14 +871,22 @@ def _discover_and_run(args: argparse.Namespace) -> int:
     note = f" (default: {timings_note})" if timings_note and args.unit_timeout is None else ""
     print(f"unit timeout: {f'{unit_timeout:g}s' if unit_timeout else 'none'}{note}", flush=True)
     started = time.perf_counter()
+    progress = Progress(Path(args.progress), len(units), args.top_level_dir) if args.progress is not None else None
+    if progress is not None:
+        # Nothing has run yet: a record that says so, so a reader never takes an earlier run's for this one's.
+        progress.write(empty_result())
     try:
         combined = run_suite(units, workers=args.workers, top=args.top_level_dir, unit_timeout=unit_timeout,
-                             quiet_workers=args.quiet_workers)
+                             quiet_workers=args.quiet_workers, progress=progress)
     except KeyboardInterrupt:
+        if progress is not None:
+            progress.write(progress.last, final=True, stopped=True)
         print("interrupted: every worker was stopped", file=sys.stderr)
         return 130
     seconds = time.perf_counter() - started
     combined["unknown"] = unknown
+    if progress is not None:
+        progress.write(combined, final=True)
     passed = report(combined, seconds)
     # A named run says its totals on a pass too, so its caller can tell that every id ran.
     if args.failures is not None and (not passed or (args.tests and ran_anything(combined))):
