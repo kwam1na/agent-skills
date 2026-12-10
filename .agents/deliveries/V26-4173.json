@@ -310,6 +310,23 @@
         "criteria": [],
         "proofs": []
       }
+    },
+    {
+      "id": "feedback-seen",
+      "text": "On a shared record, open non-blocking feedback shows on Needs you for its section's holder without holding approval, and a seat whose last plan.seen is older than the plan's commit is told the plan changed until it reads it",
+      "label": "Feedback seen",
+      "covers": {
+        "criteria": [
+          "v26-4180-1",
+          "v26-4180-2",
+          "v26-4180-3"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "at": "2026-12-10T16:50:39.095390Z"
     }
   ],
   "authority": {
