@@ -11,12 +11,15 @@ import copy
 import hashlib
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import unittest
 from pathlib import Path
 
-from tests.test_run_delivery import POSIX_ONLY, ROOT, Fixture, call, commit, installed_release, plan_delivery, sh
+from tests.test_run_delivery import POSIX_ONLY, ROOT, Fixture, call, commit, doctor_binding, installed_release, \
+    plan_delivery, sh
 
 RUN_QUIETLY = True
 
@@ -202,6 +205,145 @@ class PlanReviewWithoutDeliveryTests(PlanReviewCase):
                          ["round-1.json", "round-2.json"])
         self.assertFalse((fx.main / ".agents/deliveries").exists())
         self.assertFalse((fx.main / ".orchestration/review").exists())
+
+    def test_an_aligned_review_of_a_plan_names_the_configured_trackers_ticketing_skill(self) -> None:
+        fx = self.fixture()
+        with_slug(fx, "docs/plans/x.md", "x-plan", "# X\n\n## Outcome\n\nSomething works.\n")
+        # The generation holding both ticketing skills for this case, and a binding whose tracker snapshot is Linear's.
+        generation = fx.release
+        for skill in ("create-linear-ticket", "create-jira-ticket"):
+            if not (generation / "skills" / skill).exists():
+                (generation / "skills" / skill).mkdir()
+                self.addCleanup(shutil.rmtree, generation / "skills" / skill, True)
+        conf_path = fx.main / ".agents/run-delivery.json"
+        conf = json.loads(conf_path.read_text())
+        del conf["gates"]  # the binding's fallback checks are the gates
+        conf_path.write_text(json.dumps(conf, indent=2))
+        binding = doctor_binding()
+        argv = binding["state"]["trackerSnapshot"]["argv"]
+        argv[argv.index("--kind") + 1] = "linear"
+        (fx.main / ".agents/orchestration.json").write_text(json.dumps(binding, indent=2))
+        commit(fx.main, "a Linear tracker")
+        folder = slug_store(fx, "x-plan")
+        plan = ("--plan", "docs/plans/x.md")
+        code, out = self.flow(fx, "prepare", *plan, "--lenses", OC)
+        self.assertEqual(code, 0, out)
+        results(fx, 1, {OC: {"findings": [finding(OC, 1, 1)]}}, folder, "x-plan.plan")
+        code, out = self.flow(fx, "reduce", *plan)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("next:", out)
+        revise(fx, "Round 1 is answered.")
+        self.assertEqual(self.flow(fx, "prepare", *plan)[0], 0)
+        results(fx, 2, {OC: {"resolved": [{"id": "outcome-correctness-r1-1", "state": "fixed", "resolution": "Done."}]}},
+                folder, "x-plan.plan")
+        code, out = self.flow(fx, "reduce", *plan)
+        self.assertEqual(code, 0, out)
+        self.assertIn("plan docs/plans/x.md plan review round 2: every lens aligned; the plan is ready for the "
+                      "operator's approval\n  wrote the review record docs/plans/x.review.json; commit it with the plan\n"
+                      "next: $create-linear-ticket docs/plans/x.md\n", out)
+        # Reduced again with no prepared round: the summary and the step again, each with the tracker it resolves.
+        jira = {"adapter": "jira", "site": "https://tracker.test", "tokenEnv": "FX_TRACKER_TOKEN"}
+        for tracker, removed, step in (
+                (None, None, "$create-linear-ticket docs/plans/x.md"),
+                (jira, None, "$create-jira-ticket docs/plans/x.md"),
+                (jira, "create-jira-ticket", "no ticketing skill is configured for this repository's tracker (the "
+                                             "installed generation holds no create-jira-ticket)"),
+                ({"argv": ["true"]}, None, "no ticketing skill is configured for this repository's tracker (the "
+                                           "tracker runs its own command (argv))"),
+                ({}, None, "no ticketing skill is configured for this repository's tracker (no tracker is "
+                           "configured)")):
+            with self.subTest(tracker=tracker, removed=removed):
+                conf["tracker"] = {"issueUrl": "https://tracker.test/{key}", **(tracker or {})}
+                conf_path.write_text(json.dumps(conf, indent=2))
+                if removed:
+                    shutil.rmtree(generation / "skills" / removed)
+                if tracker == {}:
+                    (fx.main / ".agents/orchestration.json").unlink()
+                if sh("git", "status", "--porcelain", cwd=fx.main).stdout:
+                    commit(fx.main, f"the tracker: {tracker}")
+                code, out = self.flow(fx, "reduce", *plan)
+                self.assertEqual(code, 0, out)
+                self.assertIn(f"round 2: every lens aligned; the plan is ready for the operator's approval\nnext: "
+                              f"{step}\n", out)
+                self.assertEqual(out.count("next:"), 1)
+        # An open review ended by the operator prints no step.
+        with_slug(fx, "docs/plans/y.md", "y-plan", "# Y\n")
+        self.assertEqual(self.flow(fx, "prepare", "--plan", "docs/plans/y.md", "--lenses", OC)[0], 0)
+        results(fx, 1, {OC: {"findings": [finding(OC, 1, 1)]}}, slug_store(fx, "y-plan"), "y-plan.plan")
+        self.assertEqual(self.flow(fx, "reduce", "--plan", "docs/plans/y.md")[0], 0)
+        code, out = self.flow(fx, "end", "--plan", "docs/plans/y.md", "--reason", "The operator decided.")
+        self.assertEqual(code, 0, out)
+        self.assertIn("plan review ended after round 1", out)
+        self.assertNotIn("next:", out)
+
+    def test_the_endorsement_that_completes_a_shared_plans_approval_names_the_ticketing_step(self) -> None:
+        fx = self.fixture()
+        with_slug(fx, "docs/plan.md", "fixture-plan")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+        code, out = fx.flow("plan-open", "--plan", "docs/plan.md", "--key", "FX-1", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        folder = Path(re.search(r"planning record of \S+ at (\S+):", out).group(1))
+        source = slug_store(fx, "fixture-plan")
+        step = "next: no ticketing skill is configured for this repository's tracker (no tracker is configured)\n"
+
+        def endorsed(printed: bool) -> None:
+            code, out = fx.flow("lead-plan", "endorse", "--plan", "docs/plan.md", cwd=fx.main)
+            self.assertEqual(code, 0, out)
+            self.assertIn("endorsed docs/plan.md", out)
+            if printed:
+                self.assertTrue(out.endswith(step), out)
+            else:
+                self.assertNotIn("next:", out)
+
+        # Short of joint approval, each by its own rule, an endorsement prints no step and refuses nothing: before any
+        # review, with a round prepared and not reduced, and at the candidate of a round left with open findings.
+        endorsed(False)
+        self.assertEqual(self.flow(fx, "prepare", "--plan", "docs/plan.md", "--lenses", OC)[0], 0)
+        endorsed(False)
+        results(fx, 1, {OC: {"findings": [finding(OC, 1, 1)]}}, source, "fixture-plan.plan")
+        self.assertEqual(self.flow(fx, "reduce", "--plan", "docs/plan.md")[0], 0)
+        endorsed(False)
+        revise(fx, "Round 1 is answered.")
+        self.assertEqual(self.flow(fx, "prepare", "--plan", "docs/plan.md")[0], 0)
+        results(fx, 2, {OC: {"resolved": [{"id": "outcome-correctness-r1-1", "state": "fixed", "resolution": "Done."}]}},
+                source, "fixture-plan.plan")
+        code, out = self.flow(fx, "reduce", "--plan", "docs/plan.md")
+        self.assertEqual(code, 0, out)
+        commit(fx.main, "the plan review's record")
+        # At a commit no review aligned on: short of approval.
+        revise(fx, "An edit no review saw.")
+        endorsed(False)
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "revert", "--no-edit", "HEAD", cwd=fx.main)
+        # Blocking feedback holds the approval, and the step, until it is settled.
+        code, out = fx.flow("collab", "feedback", "add", "--anchor", "## Decisions", "--text", "Not yet.", "--blocking",
+                            cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        endorsed(False)
+        raised = next(json.loads(line) for line in (folder / "journal.jsonl").read_text().splitlines()
+                      if json.loads(line)["kind"] == "feedback.raised")
+        code, out = fx.flow("collab", "feedback", "resolve", "--id", str(raised["id"]), "--outcome", "accepted",
+                            "--reason", "Done.", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        endorsed(True)
+        # A hand-written review record names no commit: this machine's store says what aligned.
+        written = fx.main / "docs/plan.review.json"
+        hand = {key: value for key, value in json.loads(written.read_text()).items()
+                if key not in ("planCommit", "writtenBy")}
+        written.write_text(json.dumps(hand, indent=2) + "\n")
+        commit(fx.main, "a hand-written review record")
+        endorsed(True)
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "revert", "--no-edit", "HEAD", cwd=fx.main)
+        # A seat on another machine has no review store: the committed review record says what aligned.
+        shutil.rmtree(source)
+        endorsed(True)
+
+    def test_plan_works_handoff_names_the_ticketing_step_by_role_and_no_tracker_s_skill(self) -> None:
+        text = " ".join((ROOT / "skills/plan-work/SKILL.md").read_text(encoding="utf-8").split())
+        self.assertIn("For a plan a delivery will run, the next step is the configured tracker's ticketing skill, "
+                      "which turns its stories into tickets; the run-delivery tool names that skill when the plan's "
+                      "review aligns.", text)
+        for named in ("$create-linear-ticket", "$create-jira-ticket", "create-linear-ticket", "create-jira-ticket"):
+            self.assertNotIn(named, text)
 
     def test_a_plan_without_a_review_slug_is_refused_with_the_line_to_add(self) -> None:
         fx = self.fixture()
@@ -400,6 +542,7 @@ class PlanReviewCommandTests(PlanReviewCase):
         code, out = self.flow(fx, "reduce")
         self.assertEqual(code, 0, out)
         self.assertIn("plan review round 3: every lens aligned", out)
+        self.assertNotIn("next:", out)  # a delivery's own plan review runs after its stories are tickets
         rounds = [json.loads((store(fx) / f"round-{n}.json").read_text()) for n in (1, 2, 3)]
         self.assertEqual([r["candidate"] for r in rounds], [meta["candidate"], second, third])
         self.assertEqual([r["outcome"] for r in rounds], ["unresolved", "unresolved", "aligned"])

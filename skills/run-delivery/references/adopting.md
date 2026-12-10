@@ -500,9 +500,14 @@ the file, mark each approval that blocks work `"blocking": true`; the plan chapt
 work", naming it, until `lead-plan approval <id> --state done` records it done and commits the delivery file. One that
 is merely ahead stays in the chapter's "Approvals ahead" fold.
 
-Commit it, check the delivery, create the record and write the lane brief. `lead-init` refuses each setup gap
-`doctor --delivery` reports, then starts the supervisor and prints the live view's address; every lead command
-repeats it.
+Commit it, publish it, check the delivery, create the record and write the lane brief. `lead-push` publishes before
+the record exists as it does after: under the base's merge slot, which every delivery on the base shares, so it waits
+for another delivery's merge or push, and after the binding's guards and the checks of its setup readers pass at the
+commit. It takes the delivery's queue lock and journals only once the record exists; a guard skipped with
+`--skip-guards --why` before then is held, and `lead-init` journals it. When the remote has no base branch yet and
+the delivery file names an `integrationTarget`, as an integration setup's does, `lead-push` creates the base at the
+commit, refusing if the branch appears while it waits. `lead-init` refuses each setup gap `doctor --delivery`
+reports, then starts the supervisor and prints the live view's address; every lead command repeats it.
 
 A command with no `--delivery` finds its delivery once `.agents/deliveries/` holds more than one file: the delivery
 whose record is open in this checkout (not in a checkout nested inside it, such as a lead's under the lanes folder);
@@ -515,8 +520,8 @@ naming the open delivery, and saying when the key is one of a delivery's stories
 ```sh example repo
 git add -A
 git commit -q -m "<delivery-key>: the delivery"
-# On an unprotected base: push it. On a protected one, open a pull request (section 8).
-git push -q origin main
+# On an unprotected base: publish it. On a protected one, open a pull request (section 8).
+python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery <delivery-key> lead-push
 python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py doctor --delivery <delivery-key>
 python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py lead-init
 python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py lead-brief
@@ -1245,8 +1250,9 @@ do. A line marked `skipped` names the check it waits on: fix that one first.
 --delivery` reports the same. It also refuses when the state directory already holds a record, or the flow log holds
 a plan snapshot or a supervisor's lock: the line names the delivery, its base and when it started. A `lead-plan change`
 made before `lead-init` doesn't count. `lead-init --replace` stops that supervisor, confirms its process is gone, moves
-the record and the flow log into the archive (`cleanup.archive`), and starts afresh, carrying nothing over: the plan
-it approves is the delivery file as it stands.
+the record and the flow log into the archive (`cleanup.archive`), and starts afresh. It carries over only the
+decisions held at setup, such as `lead-setup --why` and a `lead-push --skip-guards --why` before the record, which the
+fresh record journals once each; the plan it approves is the delivery file as it stands.
 
 ### Base mismatch
 

@@ -215,7 +215,12 @@ journal kind to the one skill that owns it. A change to any of the four scripts
 that write the journal, `delivery_state.py`, `merge_queue.py`, `run_delivery.py` and
 `collab.py`, or to `skills/orchestrate-work/references/journal-kinds.json` brings
 `tests.test_journal_shape`, which holds every journal write to the kinds that
-registry lists. A change to any `tests/test_*.py` module
+registry lists. A change to the delivery's setup, `.agents/run-delivery.json`,
+`.agents/orchestration.json` or the `prepare` script `scripts/bootstrap-test-environment.py`,
+brings `tests.test_own_deliveries`, whose `FreshClone` runs the setup check in a fresh
+clone. That entry names the configuration file and the binding, so it is a setup reader:
+`lead-push` runs its check with the guards when the lead's own commits change a path it
+names, and publishes nothing when it fails. A change to any `tests/test_*.py` module
 brings `tests.test_own_deliveries`, so a module added without its entry fails in the
 queue. Corpus validation stays in `alwaysRun`.
 The acceptance's decision names every check it selected, those added with them.

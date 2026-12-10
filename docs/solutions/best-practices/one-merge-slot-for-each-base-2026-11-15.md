@@ -30,6 +30,10 @@ one.
 - **Who takes it.** Every queue command takes it before the delivery's own `queue.lock` and holds it until the
   command ends, however it ends. `lead-push`, `lead-sync` and `lead-upgrade-writer` take it the same way. One
   order for both locks everywhere means a delivery's lead command and its own queue never deadlock.
+- **Before the record.** `lead-push` publishes a delivery's setup commits before `lead-init` under the slot alone:
+  there is no `queue.lock` yet, and nothing to journal. It still waits for another delivery's merge on the base,
+  and the guards still run. A plain `git push` of setup commits took no slot and could move the base under
+  another delivery's running check.
 - **Waiting.** A queue command that waits past the binding's check timeout attempts nothing. Its candidate stays
   queued and `serve` tries again next turn. A lead command refuses, naming the holder's delivery.
 - **Fairness.** A waiting command leaves its pid in a `waiting` folder beside the lock. A queue that has just
@@ -49,6 +53,8 @@ check costs that check's whole time, and a full suite is the longest check there
 - Put a lock where everything that touches the shared thing can see it: beside the shared resource, not beside
   one of its users.
 - Take nested locks in one order everywhere. Here the order is the slot, then `queue.lock`.
+- A command that guards a shared thing must run before the record that names its user exists. The base is
+  shared from a delivery's first commit, so the slot cannot wait for the record.
 - Prove a lock with two real processes. Have the holder wait on a file the test controls, stop a dead holder
   by the pid you recorded, and never trust a pid file to say a lock is held.
 
