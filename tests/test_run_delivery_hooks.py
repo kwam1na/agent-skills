@@ -410,6 +410,14 @@ class SessionSeatTests(HookCase):
         self.mode(fx, lead_may_stop="enforce")
         self.assertEqual(self.stop(fx, session_id="takeover-session"), {"verdict": "allow"})
 
+    def test_lane_start_under_the_leads_session_id_keeps_it_the_lead(self) -> None:
+        fx = self.fixture()
+        self.assign(fx)
+        code, out = fx.flow("lane-start", "FX-2", "--base", "feature/FX-1", cwd=fx.main)  # the lead's session id
+        self.assertEqual(code, 0, out)
+        # Characterization: today the lane entry replaces the lead's.
+        self.assertEqual(self.sessions(fx), {LEAD_SESSION: {"role": "lane", "story": "FX-2"}})
+
     def test_a_recorded_lane_on_a_story_the_delivery_doesnt_hold_is_seated_by_cwd(self) -> None:
         fx = self.fixture()
         lane = self.lane_started(fx)
