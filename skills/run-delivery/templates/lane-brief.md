@@ -182,7 +182,7 @@ session. In a session, the rest of this brief applies as written. As a subagent 
 - Where you can start no reviewer, run `review-prepare`, then end your run with `<KEY> NEEDS: reviewers for round N`.
   The lead starts one reviewer a lens from the prompts it printed; once resumed, you run `review-wait` and
   `review-reduce`.
-- For an in-app check, end your run with `<KEY> NEEDS: dev server`, as In-app checks says.
+- If an in-app check reports you're signed out, end your run with `<KEY> NEEDS: dev server`, as In-app checks says.
 - No session start tells you your role: the prompt the lead gave you carries it, with your next command.
 
 ## Your turn

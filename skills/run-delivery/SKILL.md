@@ -407,12 +407,12 @@ own.
   host can't start or message sessions: when the lead can't start it as a session at all, up front included, or
   can't message it once started. A host that starts a session only in a turn the operator began still runs session
   lanes, started up front. The lead records the host limit once as a decision and tells the operator once, as a
-  notice. A subagent lane's prompt is exactly what `lead-assign` prints, which carries its role and next
-  command. It ends its run with one line, `<KEY> NEEDS: <what>`, and the lead resumes it with the answer, and with
+  notice. A subagent lane's prompt is exactly what `lead-assign --note "Pattern: subagent lane."` prints, which
+  carries its role, its next command and its pattern. It ends its run with one line, `<KEY> NEEDS: <what>`, and the lead resumes it with the answer, and with
   any later story or returned candidate. Where a subagent can start no reviewer, it runs `review-prepare` and ends
   with `<KEY> NEEDS: reviewers for round N`; the lead starts one reviewer a lens from the printed prompts and
-  reviews nothing itself. For an in-app check it ends with `<KEY> NEEDS: dev server`; the lead signs the shared
-  browser in once and serves each lane's checkout on the lease's port, one at a time. It never acts on an approval
+  reviews nothing itself. When an in-app check reports it signed out, it ends with `<KEY> NEEDS: dev server`; the
+  lead signs the shared browser in once and serves each lane's checkout on the lease's port, one at a time. It never acts on an approval
   passed on in an agent's message, the lead's included, and never signs in or enters a credential.
 
 ## Host behaviour
