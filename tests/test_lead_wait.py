@@ -1894,11 +1894,12 @@ class TargetQuietTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             state = Path(folder) / "state"
             Record(state)
-            c = types.SimpleNamespace(state=state, release=ROOT, root=Path(folder), delivery="FX-1")
+            c = types.SimpleNamespace(state=state, release=ROOT, root=Path(folder), delivery="FX-1",
+                                      flow_log=Path(folder) / "out")
             started = []
             with mock.patch.object(self.flow, "cfg", lambda: c), mock.patch.object(self.flow, "record_session", lambda *a: None), \
                     mock.patch.object(self.flow, "wait_output", lambda _: Path(folder) / "out/wait.json"), \
-                    mock.patch.object(self.flow.subprocess, "Popen", lambda argv: started.append(argv)), \
+                    mock.patch.object(self.flow.subprocess, "Popen", lambda argv, **_: started.append(argv)), \
                     mock.patch.object(self.flow, "hold_lease", lambda *a, **k: 0), self.assertRaises(SystemExit):
                 self.flow.lead_wait(types.SimpleNamespace(wait_args=["--after", "1", "--target-quiet", "5"]))
             self.assertEqual(self.flow.target_quiet_seconds(state), 5)
