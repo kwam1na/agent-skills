@@ -554,11 +554,11 @@
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "sha256": "42c89fb29f72c4dde71b5c336b78ddfc78567b29833d27964fd923c98d0511d2"
+          "sha256": "9ffdb4358f8f5405b960fc6f661188fa1d926ce8b989f3adbd1db8cf1c697920"
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "17a64c915e448ac484401a917352a8d1bcb5f425334769a05de6abbc0ba307a3"
+          "sha256": "e7fc9aee98e2e6a16a19847d1f92c1890660be2acbb870d22d42775886c893ad"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
@@ -582,7 +582,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "7dfdd4a5445fcc516dc1fba911f6e89870aea94eebff262b81b669e4352e727f"
+          "sha256": "a56821f296869b76703530673c620510ed1f6d7373c314566c5116e90d48043a"
         },
         {
           "path": "skills/orchestrate-work/scripts/journal_words.py",
@@ -594,7 +594,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/merge_queue.py",
-          "sha256": "e052e2f3371884c3f6a5307323b13a243769bf6a3ddc99dbb90bed335bf218d8"
+          "sha256": "dcf7f62c26219a3f7be25292bd2d3179397c6056f5563d1ab81248c423447bf1"
         },
         {
           "path": "skills/orchestrate-work/scripts/narrator.py",

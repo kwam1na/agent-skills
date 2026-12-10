@@ -1328,6 +1328,11 @@ file, and reads no CI or forge. It returns on the first thing needing the lead:
   peer's too on a shared record, for the lead to act on by recording what it decided;
 - a lane in the `blocked` state. A lane in the `waiting` state waits on a story, which goes on by itself when it
   lands: it wakes no wait, is never reported quiet, isn't in "Needs you" and doesn't hold the close;
+- a standing break: a `base.broken` with no `base.repaired` after it, which this wait hasn't seen, however long before
+  `--after` it was journaled. It wakes the wait once: `baseBroken` names the break's entry, its facts and the state
+  tool's two repairs, naming a queued candidate as its repair with `repair --subject KEY` or landing the fix by hand
+  and journalling `base.repaired`. `restart` marks it seen with `--seen-break`, so it stays quiet while the same break
+  stands, and a break after a repair wakes it again;
 - machine pressure: five-minute load above `--load-multiple` times the cores
   (2 by default), free disk under `--min-free-bytes` (20 GiB), or swap grown by
   more than `--swap-growth-bytes` (4 GiB);
@@ -1340,7 +1345,8 @@ It exits 0 on a wake, 1 on an error, such as a malformed journal or a missing
 state directory, 2 on a usage error, and exits 3 when `--timeout` passes, 30
 minutes by default. It
 prints what it found: `woke` (`event`, `pressure`, `claim` or `expired`), `events`, `blockedLanes`, `pressure`,
-`quietLanes`, `claimWaits`, `machine`, `unavailable`, `through` and `restart`. `machine` holds the pressure counters,
+`quietLanes`, `claimWaits`, `baseBroken` (null unless a break woke it), `machine`, `unavailable`, `through` and
+`restart`. `machine` holds the pressure counters,
 `cores`, `load5`, `diskFreeBytes` and `swapUsedBytes`, and the ledger as any agent reads it: `capacity`, `used`,
 `running`, `waiting` in order and the last five `overrides`; with a ledger that can't be read, `unavailable` and the
 reason take the ledger's place. `claimWaits` names each long claim wait that woke it. Without `--after` it starts after the
@@ -2127,6 +2133,17 @@ authorized merge of the base, pushes as a fast-forward, with no forced push.
   `base_broken` stop and its `base.broken` entry name the check, its failing
   tests and the re-run's log, in the words `check.failed` uses for the
   candidate's run, and `base.rerun.finished` links each re-run's log.
+- **A check the base doesn't have.** A lead's selection carries whole checks, so
+  it can run one only the candidate's binding catalogues. Under a lead's
+  selection, a failed check whose id the base's binding has nowhere, in its
+  catalogue, `alwaysRun` or `fallback`, is not run on the base: the re-run lists
+  it as `not_on_base`, and makes no base checkout when nothing else is left to
+  run. With no check judged there (a pass, a failure or a known failure), the
+  verdict is `not_on_base`, the candidate stops as `check_failed`, no `base.broken` is journaled and the queue stays
+  free. Only a base binding that keeps a catalogue says which lead checks it
+  has, so without one, or under a provider, every failed check is re-run as
+  before. A re-run that runs no test although the base has the check is judged
+  as any other.
 - **A stopped base re-run.** A re-run whose check was stopped is no verdict on
   the base: one that died by a signal, one that exited 129 up to 128 plus the
   platform's highest signal number (130 or 143 from a runner that was

@@ -279,10 +279,11 @@
       "pattern": "\\S"
     },
     "rerunVerdict": {
-      "description": "What a re-run on the main line found: the main line is broken, the failure is the piece's, or no verdict was reached.",
+      "description": "What a re-run on the main line found: the main line is broken, the failure is the piece's, the main line doesn't have the failed check, or no verdict was reached.",
       "enum": [
         "base_broken",
         "candidate_failed",
+        "not_on_base",
         "no_verdict"
       ]
     },
@@ -305,6 +306,7 @@
               "failed",
               "not_judged",
               "not_started",
+              "not_on_base",
               "known"
             ]
           },
@@ -1876,7 +1878,8 @@
           "by": "verdict",
           "cases": {
             "base_broken": "The main line failed it too",
-            "candidate_failed": "The main line passed it"
+            "candidate_failed": "The main line passed it",
+            "not_on_base": "The main line doesn't have the check"
           },
           "otherwise": "The main line gave no verdict"
         },
