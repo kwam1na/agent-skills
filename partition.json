@@ -1225,12 +1225,11 @@
         "seen": {
           "s-7f43c28fd54c": 10
         },
-        "seq": 24
+        "seq": 25
       },
       "path": "laneOwnership",
       "value": {
         "lane-1": [
-          "skills/run-delivery/scripts/run_delivery.py",
           "skills/orchestrate-work/scripts/delivery_state.py",
           "skills/run-delivery/SKILL.md",
           "skills/run-delivery/references/config.md",
