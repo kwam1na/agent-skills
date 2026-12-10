@@ -3887,7 +3887,7 @@
         "seq": 88
       },
       "path": "queue[subject=V26-4032]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
@@ -3895,10 +3895,10 @@
         "seen": {
           "s-7f43c28fd54c": 19
         },
-        "seq": 83
+        "seq": 88
       },
       "path": "queue[subject=V26-4032]/syncedHead",
-      "value": null
+      "value": "ee6d38d6d56685d6c26128b0bb1b58e9458f32d5"
     },
     {
       "origin": {
