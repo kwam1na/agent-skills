@@ -4565,7 +4565,9 @@ class LeadListenerTests(unittest.TestCase):
         lease_path = fx.tmp / "record/lead-wait.json"
         wait_for(lease_path.exists, "the lease")
         lease = json.loads(lease_path.read_text())
-        self.assertEqual(set(lease), {"pid", "startedAt", "updatedAt", "after", "checkout", "follow"})
+        self.assertEqual(set(lease), {"pid", "startedAt", "updatedAt", "after", "checkout", "follow", "pidStarted", "parent",
+                                      "session"})
+        self.assertEqual(lease["parent"]["pid"], os.getpid())
         self.assertEqual((lease["pid"], lease["after"], lease["follow"]), (proc.pid, through, False))
         self.assertEqual(Path(lease["checkout"]).resolve(), fx.main.resolve())
         self.assertEqual(self.flow.lead_listener(fx.tmp / "record"), lease)
@@ -4595,6 +4597,36 @@ class LeadListenerTests(unittest.TestCase):
                                           "updatedAt": self.flow.utc_stamp(time.time() - 180)}))
         self.assertIsNone(self.flow.lead_listener(fx.tmp / "record"))
         self.shown(fx, True)
+        # As is one whose starting process is gone, though its pid lives: the wait runs detached, and nobody hears it.
+        lease_path.write_text(json.dumps({**lease, "pid": os.getpid(), "updatedAt": self.flow.utc_stamp(time.time()),
+                                          "parent": {"pid": dead.pid, "started": None}}))
+        self.assertIsNone(self.flow.lead_listener(fx.tmp / "record"))
+        self.shown(fx, True)
+        # A wake nobody has read is an item of its own, holding nothing, and the status line says it, until lead-wake.
+        fresh()
+        self.shown(fx, False)
+        (fx.tmp / "flow-log/FX-1.wakes.jsonl").write_text(json.dumps({"wake": 1, "ok": True, "woke": "event"}) + "\n")
+
+        def unread():
+            with contextlib.suppress(OSError, ValueError):  # it may be read mid-write
+                items = json.loads((fx.tmp / "record/needs-you.json").read_text())["items"]
+                return [item for item in items if item["text"].startswith("The lead hasn't read")]
+            return None
+
+        [item] = wait_for(unread, "the unread wake in Needs you", 60)
+        self.assertEqual(item["text"], "The lead hasn't read wake 1 of its wait (event). What woke it may need the lead.")
+        self.assertEqual((item["kind"], item["holding"], item["source"], item["clears"]),
+                         ("listener", False, "FX-1.wakes.jsonl beside the flow logs", "the lead has read its wakes"))
+        # Its row is headed and cleared by its own words, never as a listener that isn't there.
+        self.assertEqual((item["said"]["headline"], item["said"]["clears"]),
+                         ("The lead hasn't read its wakes", "Clears when the lead has read its wakes."))
+        code, out = fx.flow("lead-hints", cwd=fx.main)
+        self.assertIn("1 unread wake, the latest wake 1 (event): lead-wake reads them", out)
+        code, out = fx.flow("lead-wake", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        wait_for(lambda: unread() == [], "the read wake gone from Needs you", 60)
+        code, out = fx.flow("lead-hints", cwd=fx.main)
+        self.assertNotIn("unread wake", out)
 
     def test_lead_wait_is_the_wait_and_ends_with_it(self) -> None:
         fx, _ = self.fixture()

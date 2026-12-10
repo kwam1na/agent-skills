@@ -323,7 +323,8 @@ def marker(delivery: str, init: str, what: str) -> str:
 # -- what is posted ------------------------------------------------------------------------
 
 def lease_live(state_dir: Path, at: float) -> bool:
-    """Whether lead-wait's lease is live at `at`: its pid alive and its `updatedAt` under LEASE_LIVE_SECONDS old."""
+    """Whether lead-wait's lease is live at `at`: its pid alive, its `updatedAt` under LEASE_LIVE_SECONDS old, and
+    the process that started it still there, by pid and start time, when the lease records one."""
     try:
         lease = json.loads((state_dir / LEAD_WAIT_LEASE).read_text())
     except (OSError, ValueError):
@@ -338,13 +339,39 @@ def lease_live(state_dir: Path, at: float) -> bool:
             break
     if updated is None or not -LEASE_REFRESH_SECONDS <= at - updated < LEASE_LIVE_SECONDS:
         return False
+    return pid_alive(lease["pid"]) and not parent_gone(lease.get("parent"))
+
+
+def pid_alive(pid: int) -> bool:
     try:
-        os.kill(lease["pid"], 0)
+        os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
         return True
     return True
+
+
+def process_started(pid: int) -> str | None:
+    """When the process with this pid started, as ps says it, in UTC and the C locale, as run_delivery reads it."""
+    done = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, check=False,
+                          env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
+    return done.stdout.strip() or None
+
+
+def parent_gone(parent: object) -> bool:
+    """Whether the lease's starting process is gone, as run_delivery's parent_gone says: re-parented to pid 1, ended,
+    or its pid now naming a process that started at another time. A lease without one, from an older generation, has
+    none to lose."""
+    if not isinstance(parent, dict):
+        return False
+    pid = parent.get("pid")
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid < 1:
+        return False
+    if pid == 1:
+        return True
+    started = parent.get("started")
+    return not pid_alive(pid) if not isinstance(started, str) else process_started(pid) != started
 
 
 def said(entry: dict, registry: dict) -> str:

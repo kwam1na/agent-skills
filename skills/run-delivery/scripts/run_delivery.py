@@ -14851,7 +14851,7 @@ def stamp_seconds(value: object) -> float | None:
     return None
 
 
-def lead_listener(state: Path, at: float | None = None) -> dict | None:
+def live_lease(state: Path, at: float | None = None) -> dict | None:
     """The live lease, or None: a lease is live while its pid is alive and its `updatedAt` is under
     LEAD_WAIT_LIVE_SECONDS old. A missing, unreadable or malformed lease, or one stamped in the future past a refresh,
     is absent."""
@@ -14868,6 +14868,44 @@ def lead_listener(state: Path, at: float | None = None) -> dict | None:
     if not -LEAD_WAIT_REFRESH_SECONDS <= age < LEAD_WAIT_LIVE_SECONDS or process_gone(lease["pid"]):
         return None
     return lease
+
+
+def parent_gone(lease: dict) -> bool:
+    """Whether the process that started the lease's listener is gone: its pid has ended, or now names a process that
+    started at another time. A lease with no `parent`, from an older generation, has none to lose."""
+    parent = lease.get("parent")
+    if not isinstance(parent, dict):
+        return False
+    if type(parent.get("pid")) is int and parent["pid"] == 1:  # its starter had ended before it read it: detached
+        return True
+    if not valid_pid(parent.get("pid")):
+        return False
+    started = parent.get("started")
+    if not isinstance(started, str):
+        return process_gone(parent["pid"])
+    return process_started(parent["pid"]) != started
+
+
+def lead_listener(state: Path, at: float | None = None) -> dict | None:
+    """The live lease whose listener someone started and is still there to hear it, or None: a live lease whose
+    starting process is gone listens to nobody."""
+    lease = live_lease(state, at)
+    return None if lease is None or parent_gone(lease) else lease
+
+
+def lease_reach(state: Path, session: object, at: float | None = None) -> tuple[dict | None, str | None]:
+    """The live lease, and why its listener can't tell the session `session`, or None when it can: `detached` when
+    its starting process is gone, `session` when it and `session` are both known and differ. With no live lease,
+    (None, None)."""
+    lease = live_lease(state, at)
+    if lease is None:
+        return None, None
+    if parent_gone(lease):
+        return lease, "detached"
+    theirs = lease.get("session")
+    if isinstance(session, str) and session and isinstance(theirs, str) and theirs and theirs != session:
+        return lease, "session"
+    return lease, None
 
 
 def write_lease(state: Path, lease: dict) -> None:
@@ -14910,8 +14948,13 @@ def hold_lease(state: Path, proc, *, after: int, checkout: Path, follow: bool = 
     every = LEAD_WAIT_REFRESH_SECONDS if every is None else every
     pid = os.getpid()
     started = utc_stamp(clock())
+    # Who listens: this process with its own start time, the process that started it with its start time, so a reused
+    # pid is told apart, and the host's session.
+    parent = os.getppid()
     lease = {"pid": pid, "startedAt": started, "updatedAt": started, "after": after, "checkout": str(checkout),
-             "follow": follow}
+             "follow": follow, "pidStarted": process_started(pid),
+             "parent": {"pid": parent, "started": process_started(parent)},
+             "session": os.environ.get(SESSION_VARIABLE, "").strip() or None}
 
     def refresh() -> None:
         lease["updatedAt"] = utc_stamp(clock())
@@ -15035,8 +15078,8 @@ class Listener:
     """The state tool's wait, as `hold_lease` holds a process: one wait, or with `follow` one after another, each
     started with the last result's `restart`. Each result that is a wake goes into the wake log; under `follow` it is
     also one line on standard output, and an expiry with nothing to say starts the next wait silently. A failed wait
-    is logged and ends it with its code. `ended` says when the delivery no longer needs it (its close finished, its
-    record gone)."""
+    is logged and ends it with its code. `ended` says when nobody needs it any more (its starter gone, its close
+    finished, its record gone): either form then ends at its next check."""
 
     def __init__(self, start: Callable[[list[str]], object], passed: list[str], *, output: Path, log: Path,
                  follow: bool, after: int, ended: Callable[[], bool] = lambda: False, say=print) -> None:
@@ -15066,14 +15109,14 @@ class Listener:
             try:
                 code = self.proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
-                if self.follow and self.ended():
+                if self.ended():
                     self.terminate()
                     self.code = 0
                     break
                 raise
             result = self.result(code)
             failed = code not in (0, WAIT_EXPIRED) or not result.get("ok", False)
-            if failed and self.follow and self.ended():  # the record went with the close: nothing failed
+            if failed and self.ended():  # the record went with the close: nothing failed
                 self.code = 0
                 break
             if failed or is_wake(code, result):
@@ -15193,15 +15236,18 @@ def open_view_lines(c) -> list[str]:
 
 
 def listener_words(c) -> str:
-    """The status line's word on the listener: empty while one listens or nothing needs one."""
+    """The status line's word on the listener: the wakes nobody has read, and that nobody listens while something needs
+    it; empty otherwise."""
+    unread = unread_wakes(c)
+    said = f"; {unread_words(unread)}: lead-wake reads them" if unread else ""
     if lead_listener(c.state) is not None:
-        return ""
+        return said
     try:  # read as the record holds it, as on_fallback reads it: a status line never refuses over it
         state = load_json(c.state / "state.json") or {}
     except (OSError, ValueError):
-        return ""
+        return said
     needed = listener_needed(state) if isinstance(state, dict) else []
-    return f"; the lead isn't listening: no lead-wait runs while {', '.join(needed)}" if needed else ""
+    return said + (f"; the lead isn't listening: no lead-wait runs while {', '.join(needed)}" if needed else "")
 
 
 def lead_wait(args) -> None:
@@ -15210,15 +15256,19 @@ def lead_wait(args) -> None:
     c = cfg()
     if not (c.state / "state.json").exists():
         raise Stop(f"no record at {c.state}: lead-init starts it")
-    # A refused lead-wait changes nothing: it is refused before it records its session or a settle window.
+    # A refused lead-wait changes nothing: it is refused, over another listener or its own arguments, before it stops
+    # another session's listener or records its session or a settle window.
     held = lead_listener(c.state)
-    if held is not None and held.get("pid") != os.getpid():
-        raise Stop(f"another lead-wait is listening (pid {held['pid']}): one listener at a time")
-    record_session(c, "lead")
+    replacing = held is not None and held.get("pid") != os.getpid()
+    if replacing:
+        check_replace(held)
     quiet, passed = target_quiet_argument(list(args.wait_args))
+    parsed = _validator().wait_arguments(passed)
+    if replacing:
+        print(replace_listener(held), flush=True)
+    record_session(c, "lead")
     if quiet is not None:
         write_target_quiet(c.state, quiet)
-    parsed = _validator().wait_arguments(passed)
     after = parsed.after
     if after is None:
         journal = load_state()["journal"]
@@ -15235,11 +15285,35 @@ def lead_wait(args) -> None:
     start = lambda words: subprocess.Popen([sys.executable, "-B", str(script), "--dir", str(c.state), "wait", *words],
                                            **quiet)
     parent = os.getppid()
-    # A follow listener whose starting process is gone has nobody to tell: its parent changes when that process ends.
+    # A listener whose starting process is gone has nobody to tell: its parent changes when that process ends.
     # One whose starter ended before it read its parent was re-parented already, to pid 1: it started detached.
     listener = Listener(start, passed, output=output, log=wake_log(c), follow=follow, after=after,
                         ended=lambda: parent == 1 or os.getppid() != parent or listener_ended(c))
     sys.exit(hold_lease(c.state, listener, after=after, checkout=c.root, follow=follow))
+
+
+def check_replace(held: dict) -> None:
+    """Refuse a lead-wait over another process's live lease unless the lease names another known session."""
+    mine, theirs = os.environ.get(SESSION_VARIABLE, "").strip(), held.get("session")
+    if not mine or not isinstance(theirs, str) or not theirs or theirs == mine:
+        raise Stop(f"another lead-wait is listening (pid {held['pid']}): one listener at a time")
+
+
+def replace_listener(held: dict) -> str:
+    """Take the live lease of another session's listener, saying how, or refuse: a lease this session's own, or one
+    whose session or this one's isn't known, is one listener at a time. The old listener is stopped only while its pid
+    still names the process that wrote the lease; otherwise the lease is stale and is taken without a signal."""
+    check_replace(held)
+    theirs, started = held["session"], held.get("pidStarted")
+    if not isinstance(started, str):
+        return (f"Took the lease of lead-wait pid {held['pid']}, from session {theirs}, as stale without stopping it: "
+                "the lease records no start time to tell its process by.")
+    if process_started(held["pid"]) != started:
+        return (f"Took the lease of lead-wait pid {held['pid']}, from session {theirs}, as stale without stopping it: "
+                "that pid now names a process that started at another time.")
+    with contextlib.suppress(ProcessLookupError):
+        os.kill(held["pid"], signal.SIGTERM)
+    return f"Replaced lead-wait pid {held['pid']}, which listened for session {theirs}: it was stopped."
 
 
 def wake_mark(c) -> Path:
@@ -15253,6 +15327,20 @@ def wakes_read(c) -> int:
         if isinstance(number, int) and not isinstance(number, bool):
             return number
     return 0
+
+
+def unread_wakes(c) -> list[dict]:
+    """The wakes past the read mark, oldest first: each holds the lead's stop until lead-wake shows it."""
+    read = wakes_read(c)
+    return [wake for wake in read_wakes(wake_log(c)) if wake["wake"] > read]
+
+
+def unread_words(unread: list[dict]) -> str:
+    """The unread wakes in a clause: how many, and the latest with what woke it."""
+    latest = unread[-1]
+    woke = latest.get("woke") if latest.get("ok", True) else "a failed wait"
+    count = "1 unread wake" if len(unread) == 1 else f"{len(unread)} unread wakes"
+    return f"{count}, the latest wake {latest['wake']} ({woke})"
 
 
 def wake_words(wake: dict) -> list[str]:
@@ -15279,7 +15367,7 @@ def lead_wake(args) -> None:
     c = cfg()
     if not (c.state / "state.json").exists():
         raise Stop(f"no record at {c.state}: lead-init starts it")
-    unread = [wake for wake in read_wakes(wake_log(c)) if wake["wake"] > wakes_read(c)]
+    unread = unread_wakes(c)
     if args.json:
         print(json.dumps(unread, indent=2, sort_keys=True))
     elif not unread:
@@ -15522,18 +15610,47 @@ def as_lead(c) -> None:
     CFG = c
 
 
-def missing_listener(c) -> tuple[dict, list[str]] | None:
-    """The record and what needs the lead to listen, when something does and no lead-wait listens; else None."""
+def missing_listener(c, session: object = None) -> tuple[dict, list[str], dict | None, str | None, list[dict]] | None:
+    """What holds this lead's stop, read once each: the record, what needs the lead to listen, the live lease and why
+    its listener can't tell the session `session` (None when nothing needs one or it can), and the unread wakes; or
+    None when nothing holds it. An unread wake holds whether or not anything still needs a listener."""
+    unread = unread_wakes(c)
     doc = record_of(c)
     needed = listener_needed(doc["state"])
-    return (doc, needed) if needed and lead_listener(c.state) is None else None
+    lease, why = lease_reach(c.state, session)
+    absent = bool(needed) and (lease is None or why is not None)
+    if not absent and not unread:
+        return None
+    return doc, needed if absent else [], lease, why if absent else None, unread
+
+
+def stop_reason(c, doc: dict, needed: list[str], lease: dict | None, why: str | None, unread: list[dict]) -> str:
+    """One delivery's held stop in the lead's words: who can't be heard, and the wakes nobody read."""
+    words = []
+    if needed:
+        start = ("Start this in the background before you stop, as the host's own background command, not with a "
+                 "shell `&`, and after each wake read it with lead-wake, which names the lead-wait to start next: "
+                 f"{lead_wait_command(c, doc)}")
+        if why == "detached":
+            said = (f"lead-wait pid {lease['pid']} runs detached, its starting process gone, so no wake reaches this "
+                    f"session, while {', '.join(needed)}")
+        elif why == "session":
+            said = (f"lead-wait pid {lease['pid']} listens for another session, not this one, while "
+                    f"{', '.join(needed)}")
+        else:
+            said = f"no lead-wait runs while {', '.join(needed)}"
+        words += [f"Delivery {c.delivery}: the lead isn't listening: {said}. {start}", *follow_advice()]
+    if unread:
+        words.append(f"Delivery {c.delivery}: {unread_words(unread)}, not read: read them with "
+                     f"{flow_command()} --delivery {c.delivery} lead-wake before you stop.")
+    return " ".join(words)
 
 
 def lead_may_stop(payload: dict) -> dict:
-    """lead.may-stop: hold a lead's stop while a lane works or a candidate is queued and no lead-wait listens.
-    `block` under enforce with one open delivery in the checkout; `warn` under warn, and whenever two or more open
-    deliveries share the checkout, since which one this session leads can't be told. A hold the session hasn't
-    already been held for journals one hook.held in each delivery it names."""
+    """lead.may-stop: hold a lead's stop while a lane works or a candidate is queued and no lead-wait this session can
+    hear listens, or while a wake is unread. `block` under enforce with one open delivery in the checkout; `warn` under
+    warn, and whenever two or more open deliveries share the checkout, since which one this session leads can't be
+    told. A hold the session hasn't already been held for journals one hook.held in each delivery it names."""
     seat = seat_of(payload)
     if seat is None or seat.role != "lead":
         return {"verdict": "allow"}
@@ -15542,7 +15659,7 @@ def lead_may_stop(payload: dict) -> dict:
         return {"verdict": "allow"}
     missing = []
     for c in seat.configs:
-        found = missing_listener(c)
+        found = missing_listener(c, payload.get("session_id"))
         if found is not None:
             missing.append((c, *found))
     if not missing:
@@ -15550,19 +15667,15 @@ def lead_may_stop(payload: dict) -> dict:
     shared = len(seat.configs) > 1
     verdict = "block" if mode == "enforce" and not shared else "warn"
     reasons = []
-    for c, doc, needed in missing:
+    for c, *found in missing:
         as_lead(c)
-        reasons.append(" ".join([f"Delivery {c.delivery}: the lead isn't listening: no lead-wait runs while "
-                                 f"{', '.join(needed)}. Start this in the background before you stop, as the host's own "
-                                 "background command, not with a shell `&`, and after each wake read it with lead-wake, "
-                                 f"which names the lead-wait to start next: {lead_wait_command(c, doc)}",
-                                 *follow_advice()]))
+        reasons.append(stop_reason(c, *found))
     if shared:
         reasons.insert(0, f"{len(seat.configs)} open deliveries share this checkout "
                           f"({', '.join(c.delivery for c in seat.configs)}), so which one this session leads can't be "
                           "told; lead each from its own checkout.")
     if payload.get("stop_hook_active") is not True:
-        for c, doc, needed in missing:
+        for c, doc, *_ in missing:
             tool = c.release / "skills/orchestrate-work/scripts/delivery_state.py"
             done = run([sys.executable, "-B", str(tool), "--dir", str(c.state), "journal", "--kind", HOOK_HELD,
                         "--data", json.dumps({"hook": "lead.may-stop", "verdict": verdict, **listener_facts(doc["state"])})],
@@ -15874,7 +15987,14 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
     if needed and lead_listener(c.state) is None:
         listening = listening_words(c, heard)
         items.append({"holding": False, "source": f"{LEAD_WAIT_LEASE} in the record", **listening, "kind": "listener",
-                      "who": "lead", "fields": {"detail": listening["text"]}})
+                      "who": "lead", "fields": {"detail": listening["text"], "head": listening_said(c, "head"),
+                                                "until": listening["clears"]}})
+    unread = unread_wakes(c)
+    if unread:
+        said = unread_listening(c, unread)
+        items.append({"holding": False, "source": f"{wake_log(c).name} beside the flow logs", **said, "kind": "listener",
+                      "who": "lead", "fields": {"detail": said["text"], "head": listening_said(c, "unreadHead"),
+                                                "until": said["clears"]}})
     for name in flapping:
         items.append({"holding": True, "source": f"the supervisor's {name}", "clears": f"the {name} staying up",
                       "text": f"The supervisor's {name} won't stay up; its log is "
@@ -15999,6 +16119,30 @@ def listening_words(c, state: dict) -> dict:
     lanes = [lane[:1].upper() + lane[1:] for lane in lanes[:1]] + lanes[1:]
     return {"text": delivery_state.wait_said(table, "listening", "text", {"lanes": lanes, "count": len(lanes)}),
             "clears": delivery_state.wait_said(table, "listening", "clears", {})}
+
+
+def listening_said(c, name: str) -> str:
+    """One fixed sentence of the table's `listening` group: a listener item's headline, which its row shows."""
+    scripts = str(c.release / "skills/orchestrate-work/scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import delivery_state
+    return delivery_state.wait_said(delivery_state.load_wait_words(), "listening", name, {})
+
+
+def unread_listening(c, unread: list[dict]) -> dict:
+    """The "Needs you" item's text and what clears it while a wake is unread, from the table of wait sentences: how
+    many, and the latest with what woke it. It holds nothing: the lead's stop is what it holds."""
+    scripts = str(c.release / "skills/orchestrate-work/scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import delivery_state
+    table = delivery_state.load_wait_words()
+    latest = unread[-1]
+    fields = {"count": len(unread), "latest": latest["wake"],
+              "woke": latest.get("woke") if latest.get("ok", True) else "a failed wait"}
+    return {"text": delivery_state.wait_said(table, "listening", "unread", fields),
+            "clears": delivery_state.wait_said(table, "listening", "unreadClears", {})}
 
 
 # Who a lane's question can wait on, besides the lead and another lane: the operator, by the names a lane gives them.
