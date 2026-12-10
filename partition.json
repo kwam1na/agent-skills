@@ -1225,7 +1225,7 @@
         "seen": {
           "s-7f43c28fd54c": 10
         },
-        "seq": 25
+        "seq": 26
       },
       "path": "laneOwnership",
       "value": {
@@ -1234,7 +1234,6 @@
           "skills/run-delivery/SKILL.md",
           "skills/run-delivery/references/config.md",
           "skills/orchestrate-work/references/wait-words.json",
-          "skills/orchestrate-work/references/schemas.json",
           "docs/solutions/best-practices/granting-line-spans-in-shared-files-2026-11-19.md",
           ".agents/run-delivery.json",
           "tests/test_run_delivery.py",
@@ -1254,6 +1253,85 @@
           "tests/test_run_delivery_peers.py"
         ]
       }
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 27
+      },
+      "path": "laneRegions",
+      "value": [
+        {
+          "baseHead": "6ad1ebc0aa3839148694d8a11e044e7e39f6b35a",
+          "end": 11649,
+          "lane": "lane-1",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 1
+        },
+        {
+          "baseHead": "6ad1ebc0aa3839148694d8a11e044e7e39f6b35a",
+          "end": 11686,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 11649,
+          "story": "V26-3930"
+        },
+        {
+          "baseHead": "6ad1ebc0aa3839148694d8a11e044e7e39f6b35a",
+          "end": 15642,
+          "lane": "lane-1",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 11686
+        },
+        {
+          "baseHead": "6ad1ebc0aa3839148694d8a11e044e7e39f6b35a",
+          "end": 15664,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 15642,
+          "story": "V26-3930"
+        },
+        {
+          "baseHead": "6ad1ebc0aa3839148694d8a11e044e7e39f6b35a",
+          "end": 18811,
+          "lane": "lane-1",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 15664
+        },
+        {
+          "baseHead": "6ad1ebc0aa3839148694d8a11e044e7e39f6b35a",
+          "end": 18922,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 18811,
+          "story": "V26-3930"
+        },
+        {
+          "baseHead": "6ad1ebc0aa3839148694d8a11e044e7e39f6b35a",
+          "end": 21613,
+          "lane": "lane-1",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 18922
+        },
+        {
+          "baseHead": "6ad1ebc0aa3839148694d8a11e044e7e39f6b35a",
+          "end": 21741,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 21613,
+          "story": "V26-3930"
+        },
+        {
+          "baseHead": "6ad1ebc0aa3839148694d8a11e044e7e39f6b35a",
+          "end": 23115,
+          "lane": "lane-1",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 21741
+        }
+      ]
     },
     {
       "origin": {
@@ -1791,5 +1869,5 @@
       }
     }
   ],
-  "through": 25
+  "through": 28
 }
