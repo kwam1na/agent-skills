@@ -1702,9 +1702,9 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 14
+          "s-7f43c28fd54c": 23
         },
-        "seq": 64
+        "seq": 91
       },
       "path": "meta/checkHistory",
       "value": {
@@ -1712,30 +1712,35 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              5
+              5,
+              6
             ]
           },
           "tests.test_declared_mechanics_corpus": {
             "flakes": 0,
             "seconds": [
+              1,
               1
             ]
           },
           "tests.test_journal_shape": {
             "flakes": 0,
             "seconds": [
-              3
+              3,
+              4
             ]
           },
           "tests.test_lane_ruling_corpus": {
             "flakes": 0,
             "seconds": [
+              0,
               0
             ]
           },
           "tests.test_live_address_corpus": {
             "flakes": 0,
             "seconds": [
+              0,
               0
             ]
           },
@@ -1748,7 +1753,8 @@
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              26
+              26,
+              35
             ]
           },
           "tests.test_planning_record": {
@@ -1760,19 +1766,28 @@
           "tests.test_review_bound_corpus": {
             "flakes": 0,
             "seconds": [
+              0,
               0
             ]
           },
           "tests.test_round_brief_template_corpus": {
             "flakes": 0,
             "seconds": [
+              1,
               1
             ]
           },
           "tests.test_run_delivery": {
             "flakes": 0,
             "seconds": [
-              558
+              558,
+              655
+            ]
+          },
+          "tests.test_run_delivery_hooks": {
+            "flakes": 0,
+            "seconds": [
+              61
             ]
           },
           "tests.test_run_delivery_tracker": {
@@ -1784,7 +1799,8 @@
           "tests.test_run_event_emission_corpus": {
             "flakes": 0,
             "seconds": [
-              3
+              3,
+              4
             ]
           },
           "tests.test_waits": {
@@ -1796,6 +1812,7 @@
           "validate-registry": {
             "flakes": 0,
             "seconds": [
+              0,
               0
             ]
           }
@@ -1807,7 +1824,7 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 22
+          "s-7f43c28fd54c": 23
         },
         "seq": 91
       },
@@ -1822,9 +1839,10 @@
           "startedAt": "2026-12-10T19:53:59.616635Z",
           "steps": [
             {
+              "finishedAt": "2026-12-10T20:08:09.066444Z",
               "label": "tests.test_run_delivery_hooks",
               "startedAt": "2026-12-10T20:07:05.789852Z",
-              "state": "running"
+              "state": "passed"
             },
             {
               "expectedSeconds": 558,
@@ -3559,15 +3577,47 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 22
+          "s-7f43c28fd54c": 23
         },
         "seq": 91
       },
       "path": "queue[subject=V26-4032]/checks",
       "value": [
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 24.6.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:ca2aa0df94c15d303d5fc924ec4c5630d56691ed0bad79553ecc108b0cf17cdb",
+              "git": "sha256:7588ceab299393618d6f8861502ac0588d1594025f301d9a61a898215b5571d3",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:f13707ff725eb3675d57e0f04527a4dada0511cebfb7cbd80f5cab72733a2a9d"
+            }
+          },
           "id": "tests.test_run_delivery_hooks",
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
@@ -4477,12 +4527,12 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 19
+          "s-7f43c28fd54c": 23
         },
-        "seq": 88
+        "seq": 91
       },
       "path": "queue[subject=V26-4032]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
