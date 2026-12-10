@@ -1,0 +1,202 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4117",
+  "headline": "Give lanes the checks they improvise today",
+  "baseBranch": "integrate/lane-checks",
+  "integrationTarget": "main",
+  "plan": "docs/plans/delivery-commands/lane-checks.md",
+  "laneBrief": "docs/plans/delivery-commands/lane-checks.lane-brief.md",
+  "brief": {
+    "notes": "Lane 1 runs V26-3652 (the format command), then V26-4062 (the mutant command). Lane 2 runs V26-4064 (the lane ruling's amendment) alongside. Lane 2 also edits sections of seven lane-1 files (run-delivery's SKILL.md \"Running lanes\", config.md's \"Host hooks\" sentence, the lane brief template, tests/test_run_delivery_hooks.py's SessionSeatTests and HookDocumentationTests, and the rest the plan's Shared resources names): before your first review round run claims-check and send the lead its requests; the lead grants each span for its story, one line wider than the edit, and gives the file back whole to lane 1 once the story lands. A story forked before a regrant may plain-merge the base before its round 1. Lane 2's absence pins must hold the narrow reading of decision 9 (decision 18): a subagent lane only where a lane can't be started or messaged as a session at all, starting every lane up front coming first. Every story refreshes provenance.lock.json with scripts/update-provenance.py; V26-3652 and V26-4062 add test modules, so they add their catalogue entries in .agents/orchestration.json and CATALOGUE_MODULES in tests/test_own_deliveries.py at matching positions. No story raises a number in tests/suite-budget.json. Run modules with run_delivery.py check, which records results the queue reuses; lanes never run the full suite."
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "skills/run-delivery/references/adopting.md",
+        "skills/run-delivery/templates/lane-brief.md",
+        "skills/run-delivery/templates/round-brief.md",
+        "tests/test_run_delivery.py",
+        "tests/test_run_delivery_format.py",
+        "tests/test_run_delivery_mutants.py",
+        "tests/test_run_delivery_tool_commits.py",
+        "tests/test_run_delivery_hooks.py",
+        "tests/test_run_delivery_supervisor.py",
+        "tests/test_round_brief_template_corpus.py",
+        ".agents/orchestration.json"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        "skills/orchestrate-work/SKILL.md",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/run-delivery/templates/lane-brief.in-app.md",
+        "tests/test_lane_ruling_corpus.py",
+        "catalog.json",
+        "profiles/*",
+        "tests/test_live_address_corpus.py"
+      ]
+    }
+  },
+  "stories": {
+    "V26-3652": {
+      "title": "Make formatting something the delivery does, not a git hook each checkout must have installed",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-3652-1",
+          "text": ".agents/run-delivery.json can declare format: check, the id of a binding check; fix, an argv over {files}; and optionally exclude, ignoreFile and laneHooks. doctor reports as wrong a check that is not one of the binding's selection.guards, a binding without selection.lead, a check a run at a commit can't run, and a fix program that doesn't resolve."
+        },
+        {
+          "id": "v26-3652-2",
+          "text": "run_delivery.py format [] runs fix over the checkout's changed files and prints the files it changed. Deleted files, symlinks, submodules, the installed release, the work and record folders, the delivery file, the plan with its lane brief, notes and review record, and files exclude matches are never passed. With no file left, the fix command does not run."
+        },
+        {
+          "id": "v26-3652-3",
+          "text": "gate fails an unformatted head and handoff and lead-accept refuse it, each saying the head isn't formatted and naming run_delivery.py format . A formatted head gates and hands off as today. Another guard's failure never reads as formatting."
+        },
+        {
+          "id": "v26-3652-4",
+          "text": "lead-push refuses to publish a commit the format check fails, with the same words."
+        },
+        {
+          "id": "v26-3652-5",
+          "text": "The merge queue stops an unformatted candidate as check_failed, naming the format check. \"Needs you\" and the lane's next command name the format command. A formatted candidate passes."
+        },
+        {
+          "id": "v26-3652-6",
+          "text": "With format declared, the lane brief names the format command. With format.laneHooks: \"bypass\", a commit in a lane checkout runs no repository hook, and a commit in the main checkout runs every hook. Without it, a lane's commit runs every hook."
+        },
+        {
+          "id": "v26-3652-7",
+          "text": "doctor warns for each tracked path the tool writes or digests that format never passes, where ignoreFile leaves it unexcluded: the delivery files folder, the plan, its lane brief, its review record .review.json and the installed release. It warns that every hook is skipped in lane checkouts under the bypass. With --run-gates it runs the format check on the base."
+        },
+        {
+          "id": "v26-3652-8",
+          "text": "A repository with no format behaves exactly as before."
+        },
+        {
+          "id": "v26-3652-9",
+          "text": "The config reference and the adoption guide describe the key, the command, the bypass and the ignore file."
+        }
+      ]
+    },
+    "V26-4062": {
+      "title": "Give lanes a mutant runner to prove a story's specs kill named mutants",
+      "lane": "lane-1",
+      "after": [
+        "V26-3652"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4062-1",
+          "text": "run_delivery.py mutants applies each listed mutant in a private copy of HEAD, runs the given check there, and restores the copy before the next. The checkout it is run from is byte-identical after any run, finished or interrupted: HEAD, index, tracked and untracked files."
+        },
+        {
+          "id": "v26-4062-2",
+          "text": "The check runs once with no mutant first. Unless it passes, the command refuses and judges nothing."
+        },
+        {
+          "id": "v26-4062-3",
+          "text": "The record names each judged mutant as killed or survived, with the check's exit."
+        },
+        {
+          "id": "v26-4062-4",
+          "text": "A mutant that doesn't apply (no match, several matches, no change, or a file that isn't a tracked regular file in the checkout) is reported as not applied with its reason, and never counted as killed. A check that timed out or a regenerator that failed is reported as not judged, and never counted as killed."
+        },
+        {
+          "id": "v26-4062-5",
+          "text": "Where the binding declares regenerators, they run after each mutant applies and before the check, unless --no-regenerate, which the record states."
+        },
+        {
+          "id": "v26-4062-6",
+          "text": "Interrupted, the command stops the check's processes, restores the copy and leaves a record marked unfinished. A copy left half-applied by a killed run is reset before the next run judges anything, and the killed run's lock never refuses a later run."
+        },
+        {
+          "id": "v26-4062-7",
+          "text": "The command prints one line citing the record by path and sha256, and exits 0 only when every mutant was killed. A mutant list with no entries is refused as a usage error. The round brief names the command, and so does the lane brief's \"Local load\"."
+        }
+      ]
+    },
+    "V26-4064": {
+      "title": "Say how subagent lanes run in-app checks that need a sign-in",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-4064-1",
+          "text": "orchestrate-work's skill and guide, run-delivery's skill and adoption guide and the catalog state the amended rule: a lane is a session of its own by default, runs as a subagent of the lead only when the host can't start or message sessions, and is never the lead working in its own session. Corpus tests pin it in each, with \"default\" in the pinned phrase."
+        },
+        {
+          "id": "v26-4064-2",
+          "text": "On a host that can start neither sessions nor subagents, no lane starts, and the operator may choose $execute-work one ticket at a time. The lead journals decision.recorded once when it runs subagent lanes."
+        },
+        {
+          "id": "v26-4064-3",
+          "text": "The guide and the brief state, in their own words, each loss of a subagent lane and its cover: it never acts on an approval passed on in an agent's message, the lead's included, and never signs in or enters a credential; it ends its run with NEEDS: and the lead resumes it; the lead starts its reviewers where it can start none; the lead signs the shared browser in once and serves each lane's checkout on the shared port."
+        },
+        {
+          "id": "v26-4064-4",
+          "text": "The lane brief names both patterns and says which applies, and its in-app section gives each pattern's steps."
+        },
+        {
+          "id": "v26-4064-5",
+          "text": "Absence pins hold that nothing allows a subagent lane on a host that can start sessions, lets the lead work a lane itself, or lets a lane sign in or act on a relayed approval. Planted sentences show each pin can fail."
+        },
+        {
+          "id": "v26-4064-6",
+          "text": "A lane-start run under the lead's session id leaves that session recorded as the lead, and the host hooks still seat it as the lead. The config reference's \"Host hooks\" says so in a sentence a corpus test pins."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "stories",
+      "label": "The stories",
+      "text": "V26-3652, V26-4062 and V26-4064 land on integrate/lane-checks through its merge queue, each with every criterion met",
+      "covers": {
+        "criteria": "all",
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "local-suite",
+      "label": "Local suite",
+      "text": "Catalog, profiles and provenance are current, and the full local suite passes on macOS with Python 3.11 at the integration head, with --workers 4 --budget tests/suite-budget.json and no number in the budget raised",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "integration-review",
+      "label": "Into main",
+      "text": "The integration base is reviewed for main, as the orchestrate-work guide's integration review says, merged into main, and CI's cut-release passes on the change request",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "kwamina",
+    "grantedOn": "2026-12-10"
+  },
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}
