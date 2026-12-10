@@ -2192,6 +2192,24 @@ patterns can only vouch for failures they can name. A declaration without
 on the base re-run: a flake failing there is retried once there, journaled as
 `check.retried` and counted, before the queue stops with `base_broken`.
 
+A check may say how to run only some of its tests: `namedTests`, an argv run
+in place of `argv`, with the same `cwd`, environment and timeout, whose one
+`{ids}` element becomes the failing test ids, each an element of its own,
+after the other placeholders are filled. It needs a `report`, and the runner
+refuses one without it, naming the check, or without exactly one `{ids}`. A
+declared flake's retry on the candidate then runs only the failing tests, when
+the first run's report was read and named every failure: no `more`, and a
+`totals.failed`, when given, equal to the failures listed. `check.retried`
+names them in `only`, and the result's `retried` does too. The narrowed run's
+report is read whatever its exit, and the retry passes only when the run exits
+0 and its report lists no failure and counts at least as many tests run as ids
+retried. A narrowed run with no readable report, or one that ran fewer, fails
+the check as a failed retry does, and `check.failed` names the ids it didn't
+show in `unshown`. Otherwise the retry runs the whole check. The base re-run,
+and a flake's retry on the base, always run `argv`, so a test a candidate adds
+to an existing module is never asked of a base that lacks it. `namedTests` is
+not part of how the check runs, so it changes no reuse evidence.
+
 ### Reused checks
 
 A check the lane already ran need not run again. A lane runs it with

@@ -1823,6 +1823,14 @@
                 }
               }
             }
+          },
+          "namedTests": {
+            "description": "How to run only some of the check's tests: an argv run in place of argv, with the check's cwd, environment and timeout, whose one {ids} element becomes the failing test ids, each an element of its own. A declared flake's retry on the candidate runs only the failing tests through it, when the check also declares a report and that report named every failure; the retry then passes only when its own report shows each id ran and passed. A base re-run always runs argv. It needs report, and it is not part of how the check runs.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       },
@@ -2536,6 +2544,14 @@
                 }
               }
             }
+          },
+          "namedTests": {
+            "description": "How to run only some of the check's tests: an argv run in place of argv, with the check's cwd, environment and timeout, whose one {ids} element becomes the failing test ids, each an element of its own. A declared flake's retry on the candidate runs only the failing tests through it, when the check also declares a report and that report named every failure; the retry then passes only when its own report shows each id ran and passed. A base re-run always runs argv. It needs report, and it is not part of how the check runs.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       },
@@ -2957,6 +2973,14 @@
                       "type": "integer"
                     }
                   ]
+                },
+                "only": {
+                  "description": "The failing test ids its retry ran alone, through the check's namedTests.",
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
                 }
               }
             },
@@ -3008,6 +3032,14 @@
             "found": {
               "description": "For a failed or timed-out check that declares a report: what it found. failures then holds the report's ids.",
               "$ref": "#/$defs/found"
+            },
+            "unshown": {
+              "description": "For a retry of only some tests that failed: the ids its own report didn't show ran and passed, where it named no failure.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
             }
           }
         }
@@ -4214,6 +4246,14 @@
                   "type": "string"
                 }
               }
+            }
+          },
+          "namedTests": {
+            "description": "How to run only some of the check's tests: an argv run in place of argv, with the check's cwd, environment and timeout, whose one {ids} element becomes the failing test ids, each an element of its own. A declared flake's retry on the candidate runs only the failing tests through it, when the check also declares a report and that report named every failure; the retry then passes only when its own report shows each id ran and passed. A base re-run always runs argv. It needs report, and it is not part of how the check runs.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
             }
           }
         }

@@ -298,6 +298,18 @@ or a passing run that leaves it behind stops as `dirty_checkout`. Once a report 
 declared flake is matched against, so check your `flakes` patterns against them. A report that is missing, malformed
 or over 4 MiB changes nothing about the verdict: the failure says the report could not be read.
 
+A check with a report may also say how to run only some of its tests, so a declared flake's retry runs just the
+failing ones: `namedTests`, an argv like `argv` whose one `{ids}` element becomes the failing ids, each an argument
+of its own. Its runner must take back as arguments the ids its report names, and write the same report on a pass as
+well, with the number of tests it ran in `totals.ran`: the retry passes only when its own report shows every id ran
+and passed. Without a complete failure list the retry runs the whole check, and the base re-run always does.
+
+```text example outline
+{"id": "unit", "argv": ["./run-unit-tests", "--report", "reports/unit.json"], "cwd": ".", "reasons": ["unit tests"],
+ "prerequisites": [], "report": {"path": "reports/unit.json", "format": "check-failures/1"},
+ "namedTests": ["./run-unit-tests", "--report", "reports/unit.json", "{ids}"]}
+```
+
 ### A knowledge library (optional)
 
 A team that keeps reviewed lessons in a shared hive-mined library can have deliveries consult it: `plan-work`,

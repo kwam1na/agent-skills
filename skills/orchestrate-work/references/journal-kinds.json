@@ -1521,6 +1521,10 @@
         "found": {
           "type": "found",
           "optional": true
+        },
+        "unshown": {
+          "type": "names",
+          "optional": true
         }
       },
       "because": {
@@ -1532,9 +1536,9 @@
         "head": {
           "by": "timedOut",
           "cases": {
-            "true": "{check} ran out of time[; its report could not be read: {found.unread}]"
+            "true": "{check} ran out of time[; its retry didn't show {unshown:list} ran and passed][; its report could not be read: {found.unread}]"
           },
-          "otherwise": "{check} failed[; its report could not be read: {found.unread}]"
+          "otherwise": "{check} failed[; its retry didn't show {unshown:list} ran and passed][; its report could not be read: {found.unread}]"
         },
         "line": "[{found:failures}][Failing: {failing:list}][ and {more:count:more|more}]"
       },
@@ -1597,6 +1601,10 @@
         },
         "onBase": {
           "type": "flag"
+        },
+        "only": {
+          "type": "names",
+          "optional": true
         }
       },
       "because": {
@@ -1612,7 +1620,7 @@
           },
           "otherwise": "{check} ran again"
         },
-        "line": "Known as flaky: {flake:list}"
+        "line": "Known as flaky: {flake:list}[; only {only:list} ran again]"
       },
       "explain": "A check that failed in a known flaky way was given one more try.",
       "tracker": {

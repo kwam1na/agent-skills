@@ -843,6 +843,49 @@
       "line": ""
     },
     {
+      "kind": "check.failed",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "timedOut": false,
+        "failing": [],
+        "more": 0,
+        "log": "logs/unit.log",
+        "found": {
+          "failures": [],
+          "totals": {
+            "ran": 1,
+            "failed": 0,
+            "skipped": 0
+          }
+        },
+        "unshown": [
+          "tests.a.A.test_one",
+          "tests.a.A.test_two"
+        ]
+      },
+      "head": "unit failed; its retry didn't show tests.a.A.test_one and tests.a.A.test_two ran and passed",
+      "line": "0 of 1 failed"
+    },
+    {
+      "kind": "check.failed",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "check": "unit",
+        "timedOut": true,
+        "failing": [],
+        "more": 0,
+        "log": "logs/unit.log",
+        "unshown": [
+          "tests.a.A.test_one"
+        ]
+      },
+      "head": "unit ran out of time; its retry didn't show tests.a.A.test_one ran and passed",
+      "line": ""
+    },
+    {
       "kind": "check.superseded",
       "lane": "lane-1",
       "subject": "APP-12",
@@ -924,6 +967,26 @@
       },
       "head": "unit ran again",
       "line": "Known as flaky: https://github.com/example/app/issues/7"
+    },
+    {
+      "kind": "check.retried",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "failing": [
+          "tests.test_guide.Guide.test_names"
+        ],
+        "flake": [
+          "FLAKE-4"
+        ],
+        "onBase": false,
+        "only": [
+          "tests.test_guide.Guide.test_names"
+        ]
+      },
+      "head": "unit ran again",
+      "line": "Known as flaky: FLAKE-4; only tests.test_guide.Guide.test_names ran again"
     },
     {
       "kind": "check.reused",

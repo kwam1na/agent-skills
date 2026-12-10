@@ -44,6 +44,8 @@ from xml.parsers import expat
 FORMATS = ("junit", "check-failures/1")
 DIRECT = "check-failures/1"
 # The most of a report the reader reads: one byte more, and it is unread.
+# The element of a check's namedTests template that becomes the failing test ids.
+NAMED_IDS = "{ids}"
 REPORT_LIMIT = 4 * 1024 * 1024
 FAILURE_LIMIT = 10
 CASE_LIMIT = 10
@@ -129,9 +131,18 @@ def report_file(check: dict) -> str | None:
 
 def declaration_errors(checks: list[dict]) -> list[str]:
     """Problems with the reports a list of checks declares: a path leaving the checkout, a rerun template that
-    doesn't fit, and two checks whose reports are one file, each named."""
+    doesn't fit, a namedTests template without a report or its one {ids}, and two checks whose reports are one
+    file, each named."""
     problems = []
     for check in checks:
+        named = check.get("namedTests")
+        if named is not None:
+            if check.get("report") is None:
+                problems.append(f"{check['id']}: namedTests needs a report, which shows the named tests ran; declare one "
+                                "or drop namedTests")
+            if named.count(NAMED_IDS) != 1:
+                problems.append(f"{check['id']}: namedTests must hold {NAMED_IDS} once, as an element of its own, where "
+                                "the failing test ids go")
         report = check.get("report")
         if report is None:
             continue

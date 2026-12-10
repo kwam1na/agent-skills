@@ -103,6 +103,32 @@ class ParallelRunnerTests(unittest.TestCase):
         self.assertIn("Ran 7 tests", reference.stderr)
         self.assertIn("OK (skipped=1, expected failures=1)", run.stdout)
 
+    def test_named_ids_run_only_those_tests_and_say_their_totals_on_a_pass_too(self) -> None:
+        self.passing_suite()
+        run = self.run_runner("--failures", "failures.json", "suite.test_alpha.One.test_a", "suite.test_beta.Four.test_g")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("Ran 2 tests", run.stdout)
+        # A named run says what it ran on a pass as well, so its caller can tell it ran every id.
+        self.assertEqual(self.read_failures(), {"failures": [], "totals": {"ran": 2, "failed": 0, "skipped": 0}})
+        # An id that names no test fails the run, saying so, and is written under that id: never a vacuous pass.
+        run = self.run_runner("--failures", "failures.json", "suite.test_alpha.One.test_b", "suite.test_alpha.One.test_nope")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn("ERROR: suite.test_alpha.One.test_nope (no such test)", run.stdout)
+        self.assertEqual(self.named(run), ["suite.test_alpha.One.test_nope"])
+        found = self.read_failures()
+        self.assertEqual(found["failures"], [{"id": "suite.test_alpha.One.test_nope", "title": "Nope",
+                                              "message": "no test has this id"}])
+        self.assertEqual(found["totals"], {"ran": 1, "failed": 1, "skipped": 0})
+        # A class's id runs its tests, and so does a split unit's name, as a crashed or timed-out unit is reported.
+        for name in ("suite.test_alpha.Two", "suite.test_alpha.Two[2/3]"):
+            run = self.run_runner("--chunk", "1", name)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("Ran 3 tests", run.stdout)
+        # A budget is for the whole suite.
+        refused = self.run_runner("--budget", "budget.json", "suite.test_alpha.Two")
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("named tests", refused.stderr)
+
     def test_classes_are_units_and_a_module_with_module_fixtures_stays_whole(self) -> None:
         self.passing_suite()
         listed = self.run_runner("--list")
