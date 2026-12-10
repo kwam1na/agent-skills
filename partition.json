@@ -1610,10 +1610,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 150
+        "seq": 151
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4180: fixing round 1's four findings on the merged head, then restarting round 1"
+      "value": "V26-4180 review round 1"
     },
     {
       "origin": {
@@ -1621,10 +1621,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 150
+        "seq": 151
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-10T22:31:06.519091Z"
+      "value": "2026-12-10T22:40:04.222778Z"
     },
     {
       "origin": {
@@ -1646,10 +1646,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 150
+        "seq": 151
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-10T22:31:06.518873Z"
+      "value": "2026-12-10T22:40:04.222587Z"
     },
     {
       "origin": {
@@ -1657,10 +1657,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 150
+        "seq": 151
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "working"
+      "value": "reviewing"
     },
     {
       "origin": {
@@ -6818,5 +6818,5 @@
       "removed": true
     }
   ],
-  "through": 150
+  "through": 151
 }
