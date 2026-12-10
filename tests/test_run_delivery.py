@@ -5812,7 +5812,8 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         snapshot.write_text(json.dumps({"takenAt": "2026-11-09T00:00:00Z", "source": "tracker", "items": [
             {"subject": "EX-2", "state": "completed", "summary": "Done.", "criteria": ["It serves"]},
             {"subject": "EX-3", "state": "canceled", "summary": "Dropped.", "criteria": ["It shows"]},
-            {"subject": "EX-4", "state": "backlog", "summary": "To do.", "criteria": ["It greets"]}]}))
+            {"subject": "EX-4", "state": "backlog", "summary": "To do.", "criteria": ["It greets"]},
+            {"subject": "EX-9", "state": "completed", "summary": "Elsewhere.", "criteria": ["Not this plan's"]}]}))
         code, out, drafted = self.setup(fx, plan_format_example(), "--tracker-snapshot", str(snapshot))
         self.assertEqual(code, 0, out)
         self.assertIn("note: plan story EX-2's tracker item is completed: the plan says it will close it; take it out "
@@ -5821,6 +5822,7 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
                       "of the plan, or reopen the item", out)
         self.assertNotIn("plan story EX-3 has no tracker item", out)
         self.assertNotIn("EX-4's tracker item is", out)
+        self.assertNotIn("EX-9's tracker item is", out)  # not a plan story: the plan says nothing of closing it
         self.assertEqual(sorted(drafted["stories"]), ["EX-2", "EX-3", "EX-4"])
 
     def test_lead_setup_names_the_files_a_storys_paths_reach_that_it_neither_lists_nor_owns(self) -> None:
@@ -5849,11 +5851,32 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertNotIn("EX-2 names src/api/registry.json, which", out)
         self.assertNotIn("EX-2 adds tests/test_new.py, which", out)
+        # A malformed rule is the configuration's problem: lead-setup refuses, naming it, and drafts nothing.
+        self.reach(fx, [{"when": "src/api/registry.json"}])
+        code, out, _ = self.setup(fx, plan + "\n", "--force")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("the repository's configs disagree", out)
+        self.assertIn('run-delivery.json planReach[0] must be {"when": PATTERN, "new": true|false, "alsoTouches": '
+                      '[PATH, ...]}', out)
         # A binding without planReach names nothing.
         self.reach(fx, None)
         code, out, _ = self.setup(fx, plan, "--force")
         self.assertEqual(code, 0, out)
         self.assertNotIn("which also changes", out)
+
+    def test_lead_setup_reads_a_table_row_naming_a_story_by_its_label_as_doctor_does(self) -> None:
+        fx = self.fixture()
+        self.reach(fx, [{"when": "src/one-registry.json", "alsoTouches": ["src/pins.txt"]}])
+        # In the decisions table, outside every story's section: only the label names the story.
+        row = "| Copy | \"Couldn't be loaded.\" |\n"
+        self.assertIn(row, PLAN)
+        (fx.main / "docs/plan.md").write_text(PLAN.replace(row, row + "| S1's registry | `src/one-registry.json` |\n"))
+        commit(fx.main, "FX-1: a row names S1's registry")
+        code, out = fx.flow("lead-setup", "FX-1", "--plan", "docs/plan.md", "--base", "feature/FX-1", "--pattern",
+                            PATTERN, "--no-authority", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn("note: plan story FX-2 adds src/one-registry.json, which also changes src/pins.txt", out)
+        self.assertNotIn("plan story FX-3 adds src/one-registry.json", out)
 
     def test_this_repositorys_binding_reaches_the_registries_its_solution_note_lists(self) -> None:
         conf = json.loads((ROOT / ".agents/run-delivery.json").read_text())
@@ -5885,9 +5908,24 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         self.assertEqual(tool.reach_gaps(conf["planReach"], ["skills/x/scripts/new.py", "profiles/linear.json"],
                                          tracked, lambda path: path == "provenance.lock.json"),
                          [("skills/x/scripts/new.py", ["tests/test_release_integration.py"])])
+        others = lambda path: path.startswith("tests/") or path == "provenance.lock.json"
+        every = lambda path: path.startswith("profiles/") and path != "profiles/"
         self.assertEqual(tool.reach_gaps(conf["planReach"], ["skills/x/scripts/new.py"], tracked,
-                                         lambda path: path.startswith("profiles/") or path.startswith("tests/")
-                                         or path == "provenance.lock.json"), [])
+                                         lambda path: others(path) or every(path)), [])
+        one = lambda path: path == "profiles/linear.json"
+        self.assertEqual(tool.reach_gaps(conf["planReach"], ["skills/x/scripts/new.py"], tracked,
+                                         lambda path: others(path) or one(path)),
+                         [("skills/x/scripts/new.py", ["profiles/"])])
+        # A malformed planReach is the configuration's problem, named by key; a well-formed one is none.
+        self.assertEqual(tool.plan_reach_problems(conf["planReach"], "run-delivery.json"), [])
+        self.assertEqual(tool.plan_reach_problems(self.REACH, "run-delivery.json"), [])
+        rule = 'run-delivery.json planReach[0] must be {"when": PATTERN, "new": true|false, "alsoTouches": [PATH, ...]}'
+        for bad, said in (({"when": "a"}, ["run-delivery.json planReach must be a list of {when, new, alsoTouches}"]),
+                          ([{"when": "a"}], [rule]), ([{"when": "a", "new": "yes", "alsoTouches": ["b"]}], [rule]),
+                          ([{"when": "a", "alsoTouches": []}], [rule]), ([{"when": "", "alsoTouches": ["b"]}], [rule]),
+                          ([{"when": "a", "alsoTouches": ["b"], "also": 1}], [rule])):
+            with self.subTest(bad=bad):
+                self.assertEqual(tool.plan_reach_problems(bad, "run-delivery.json"), said)
 
     FINISH = ("## Finish line\n\n- Every story is merged into the base.\n- The full suite passes on the base,\n  run once"
               " with four workers.\n  - A nested note stays with its line.\n- The lead has read the live view.\n\n")

@@ -67,7 +67,8 @@ When a story does one of the following, grant these with its files:
   - `CATALOGUE_MODULES` in `tests/test_own_deliveries.py`;
   - an entry in `.agents/orchestration.json`'s `selection.catalogue`.
 
-  `CATALOGUE_MODULES` and the catalogue are both sorted, so each edit goes at its sorted position.
+  `CATALOGUE_IDS` sorts `CATALOGUE_MODULES`, so a module's place in that tuple doesn't matter. The binding's
+  `selection.catalogue` test ids are sorted, so that entry goes at its sorted position.
 
 `.agents/run-delivery.json`'s `planReach` holds these rules as data: for the journal kind registry, a new script under a
 skill and a new test module. `lead-setup` notes, and `doctor --delivery` warns of, each of those files a story neither
