@@ -3590,6 +3590,7 @@ def plan_review_reduce(args) -> None:
     if meta is None:
         if rounds:
             plan_review_summary(c, rounds)
+            plan_review_next(c, rounds)
             return
         raise Stop(f"no plan review round is prepared: run {plan_review_command(c, 'prepare')} first")
     subject = plan_review_subject(c)
@@ -3650,6 +3651,14 @@ def plan_review_reduce(args) -> None:
             print(f"  {write_plan_review_record(c, [*rounds, outcome])}")
     elif (c.state / "state.json").exists():
         print(f"  {rebuild_plan_quietly(c)}")
+    plan_review_next(c, [*rounds, outcome])
+
+
+def plan_review_next(c, rounds: list[dict]) -> None:
+    """The last line of a reduce that leaves a plan reviewed in its own store aligned: its tickets come next. A
+    delivery's own plan review runs after they are, and prints none."""
+    if getattr(c, "plan_store", None) and rounds[-1]["outcome"] == "aligned":
+        print(ticketing_step(c, c.plan))
 
 
 def plan_review_summary(c, rounds: list[dict]) -> None:
@@ -7932,17 +7941,28 @@ def preview_store(c, slug: str) -> tuple[Path, dict | None]:
     return (Path(adopted["store"]) if adopted and adopted.get("store") else own), adopted
 
 
+def plan_title(text: str) -> str | None:
+    """A plan's title, as the preview and the delivery both read it: its front matter `title`, else its first `# `
+    heading, whitespace collapsed; None with neither."""
+    heading = re.search(r"^# (.+)$", text, re.M)
+    return " ".join((front_matter(text).get("title") or (heading.group(1) if heading else "")).split()) or None
+
+
+def plan_goal(text: str) -> str | None:
+    """The first paragraph of a plan's `## Goal`, on one line; None without one."""
+    goal = next((body for level, name, body in plan_sections(text) if level == 2 and name == "Goal"), None)
+    return next((" ".join(part.split()) for part in re.split(r"\n\s*\n", goal.split("\n", 1)[1] if goal and "\n" in goal
+                 else "") if part.strip() and not part.lstrip().startswith("#")), None)
+
+
 def build_preview(c, plan: Path, text: str, commit: str, at: str, store: Path, adopted: dict | None) -> tuple[dict, dict]:
     """The preview's delivery-plan/1 and the record's seed (headline, planned, finish), from the plan's text."""
     sections = plan_sections(text)
-    meta = front_matter(text)
-    heading = re.search(r"^# (.+)$", text, re.M)
-    title = " ".join((meta.get("title") or (heading.group(1) if heading else "") or plan.stem).split())
+    # Only the preview falls back to the file's name: a delivery with no title refuses at setup.
+    title = plan_title(text) or " ".join(plan.stem.split())
     room = 600 - len(PREVIEW_PREFIX)
     summary = PREVIEW_PREFIX + (title if len(title) <= room else title[:room - 1] + "…")
-    goal = next((body for level, name, body in sections if level == 2 and name == "Goal"), None)
-    paragraph = next((" ".join(part.split()) for part in re.split(r"\n\s*\n", goal.split("\n", 1)[1] if goal and "\n" in goal
-                      else "") if part.strip() and not part.lstrip().startswith("#")), None)
+    paragraph = plan_goal(text)
     stories = next((body for level, name, body in sections if level == 2 and name == "Stories"), None)
     table, _ = units_table(text)
     lane_of = {key: row["lane"] for row in table or [] for key in row["items"]}
@@ -9191,9 +9211,7 @@ def check_lead_plan_commits(c, base: str, head: str) -> None:
 
 
 def plan_publish_command(c) -> str:
-    if (c.state / "state.json").is_file():
-        return f"{flow_command()} --delivery {shlex.quote(c.delivery)} lead-push"
-    return shlex.join(["git", "push", c.remote, f"HEAD:{c.base_branch}"])
+    return f"{flow_command()} --delivery {shlex.quote(c.delivery)} lead-push"
 
 
 def lead_plan(args) -> None:
@@ -9210,6 +9228,14 @@ def lead_plan(args) -> None:
             given = getattr(args, flag) != [] if flag == "subjects" else getattr(args, flag) is not None  # --subjects defaults to []
             if given and args.kind not in kinds:
                 raise Stop(f"--kind {args.kind} doesn't use --{flag}; it is for --kind {' or '.join(kinds)}")
+        # An amendment rides any kind of change, and names the decision it amends.
+        decision, amendment = getattr(args, "decision", None), getattr(args, "amendment", None)
+        if (decision is None) != (amendment is None):
+            given, missing = ("--decision", "--amendment") if decision is not None else ("--amendment", "--decision")
+            raise Stop(f"{given} goes with {missing}: an amendment names the decision N it amends, and the decision "
+                       "takes the amendment's words")
+        if amendment is not None and not " ".join(amendment.split()):
+            raise Stop("--amendment needs words: what the change amends in the decision")
     dropping = args.action == "change" and args.kind == "removed" and args.criterion is not None
     log = read_plan_log(c)
     if not plan_declared(c) and not any(entry["type"] == "snapshot" for entry in log):
@@ -9236,6 +9262,7 @@ def lead_plan(args) -> None:
         plan_approval(c, raw, args)
         return
     stories = raw["stories"]
+    amending = getattr(args, "decision", None) is not None
     change: dict = {"kind": args.kind, "subjects": args.subjects or [], "by": args.by, "why": args.why, "source": "lead-plan"}
     for key in ("title", "ref"):
         if getattr(args, key):
@@ -9394,11 +9421,18 @@ def lead_plan(args) -> None:
         line.update(covers=covers, at=now())
         change.update(finish=args.finish)
     with plan_lock(c):
+        plan_path = c.root / c.plan
+        if amending:
+            # The id this change will take, under the lock it is recorded under, so the marker names it. A plan
+            # without decision N is refused here, before anything is written.
+            coming = f"c{sum(1 for entry in read_plan_log(c) if entry['type'] == 'change') + 1}"
+            plan_text = plan_with_amendment(plan_text if plan_text is not None else plan_path.read_text(), args.decision,
+                                            f"Amended during delivery (plan change {coming}): "
+                                            f"{' '.join(args.amendment.split())}")
         # A delivery started before its criteria has no snapshot yet: it is taken of the plan before this change.
         if (c.state / "state.json").exists() and not any(entry["type"] == "snapshot" for entry in read_plan_log(c)):
             write_snapshot(c, late=True)
         original = c.delivery_path.read_text()
-        plan_path = c.root / c.plan
         plan_original = plan_path.read_text() if plan_text is not None else None
         c.delivery_path.write_text(json.dumps(raw, indent=2) + "\n")
         if plan_text is not None:
@@ -9532,7 +9566,7 @@ def stale_record(c) -> str | None:
     """What an earlier lead-init left where this one would start: a record, a supervisor's lock, or a plan snapshot.
     A lead-plan change made before lead-init, and plan.lock, are this delivery's own and don't count."""
     fix = ("fix: run lead-init --replace, which stops its supervisor and archives the record and the flow log, "
-           "carrying nothing over; or give this delivery its own stateDirectory, in a folder of its own, since the "
+           "carrying over only the decisions held at setup; or give this delivery its own stateDirectory, in a folder of its own, since the "
            "flow log sits beside it")
     if (c.state / "state.json").exists():
         try:
@@ -9602,20 +9636,30 @@ def archive_root(c) -> Path:
 
 
 def replace_record(c) -> list[str]:
-    """lead-init --replace: stop any supervisor, then move the record and the flow log into the archive. Nothing
-    carries over: every flow-log file names entries of the archived journal, whose ids the fresh one reuses."""
+    """lead-init --replace: stop any supervisor, then move the record and the flow log into the archive. Only the
+    decisions held at setup carry over: every other flow-log file names entries of the archived journal, whose ids the
+    fresh one reuses."""
     held, recorded = read_lock(supervisor_lock_path(c))
     if held:
         # Before the signal, so the supervisor's own handler finds it and the archived record keeps it.
         write_supervisor_status(c.state, recorded.get("pid"), False, "replaced")
     said = [line for line in [stop_supervisor(c), stop_view(c.state), stop_full_health_run(c)] if line]
+    # The decisions held at setup are the delivery's, not the archived journal's: the fresh record journals them.
+    held = held_decisions_path(c.flow_log)
+    kept = held.read_bytes() if held.exists() else None
     present = [path for path in (c.state, c.flow_log) if path.exists()]
     if present:
         archive = archive_root(c) / (datetime.datetime.now().strftime("%Y%m%dT%H%M%S.%f") + "-replaced")
         archive.mkdir(parents=True)
+        if kept is not None:
+            held.unlink()
         for source in present:
             shutil.move(str(source), str(archive / source.name))
         said.append(f"archived the record and the flow log in {archive}")
+    if kept is not None:
+        c.flow_log.mkdir(parents=True, exist_ok=True)
+        held.write_bytes(kept)
+        said.append(f"kept the decisions held at setup in {held}, for the fresh record to journal")
     return said
 
 
@@ -10143,8 +10187,9 @@ def remote_base_problem(c) -> str | None:
     their own working tree, says so with RUN_DELIVERY_LOCAL=1."""
     if setting("RUN_DELIVERY_LOCAL") == "1" or setting("RUN_DELIVERY_CONFIG"):
         return None
-    fix = (f"fix: commit them on {c.base_branch} and push it, or set RUN_DELIVERY_LOCAL=1 for a local setup, whose "
-           "lanes read their own working tree")
+    fix = (f"fix: commit them on {c.base_branch} and publish it with {flow_command()} --delivery "
+           f"{shlex.quote(c.delivery)} lead-push, or set RUN_DELIVERY_LOCAL=1 for a local setup, whose lanes read their "
+           "own working tree")
     if not OFFLINE:
         run(["git", "fetch", "-q", c.remote, c.base_branch], cwd=c.root, check=False)
     if run(["git", "rev-parse", "--verify", "--quiet", c.base_ref], cwd=c.root, check=False).returncode != 0:
@@ -10171,6 +10216,9 @@ def setup_problems(c) -> list[str]:
     """Every duty the workflow can't do for this delivery here, each with its fix: what doctor --delivery reports and
     lead-init refuses on."""
     problems = plan_problems(c, list(c.stories)) + context_problems(c)
+    headline = headline_problem(c)
+    if headline:
+        problems.append(headline)
     ready = ready_problem(c)
     if ready:
         problems.append(ready)
@@ -10186,6 +10234,24 @@ def setup_problems(c) -> list[str]:
     if remote:
         problems.append(remote)
     return list(dict.fromkeys(problems))
+
+
+def headline_problem(c) -> str | None:
+    """A delivery not started yet whose headline is missing, empty or only its key: what lead-init refuses and
+    doctor --delivery reports. A started record keeps the headline it started with; a planning record lead-init
+    will take over has not started a delivery."""
+    if getattr(c, "state", None) is None:
+        return None  # no delivery here to judge
+    record = c.state / "state.json"
+    if record.exists() and (json_object(record).get("meta") or {}).get("phase") != "planning":
+        return None
+    headline = c.raw.get("headline")
+    if isinstance(headline, str) and headline.strip() and headline.strip() != c.delivery:
+        return None
+    said = "has no headline" if not isinstance(headline, str) or not headline.strip() else \
+        f"has the headline {headline.strip()!r}, only its key"
+    return (f"{c.delivery_where} {said}; fix: run lead-setup {c.delivery} --force --headline TEXT, or write the "
+            "delivery file's `headline`, saying what the delivery delivers")
 
 
 # -- lead ----------------------------------------------------------------------------------
@@ -10459,10 +10525,11 @@ def setup_start(c, key: str, plan: str, target: str) -> str:
 
 
 def integration_checkout(c, key: str, base: str, plan: str, refs: list[str] | None = None,
-                         stacked: str | None = None) -> tuple[Path, str, dict | None]:
+                         stacked: str | None = None, check=None, force: bool = False) -> tuple[Path, str, dict | None]:
     """Find or create the lead checkout, keeping the standing binding on its own branch. Returns it, the target and
     what a new draft records of how its base was cut, stackedOn and mergedAtSetup (None when a resume keeps the
-    delivery file's)."""
+    delivery file's). When setup will draft in a checkout this adds, `check` reads the plan at the commit it would
+    check out first, so a refusal cuts no branch and adds no checkout."""
     refs = refs or []
     if not c.binding_base or git("check-ref-format", "--branch", base, check=False) != base:
         raise Stop("--integration needs a standing base and a valid integration branch name")
@@ -10508,6 +10575,8 @@ def integration_checkout(c, key: str, base: str, plan: str, refs: list[str] | No
                        "branch cut by hand: to build on another epic's candidate, name it with --stacked-on BRANCH and "
                        "a new integration branch")
         recorded_setup(key, delivery, refs, stacked)
+        if check and force and (planned := Shelf(c.root, tip).text(plan)) is not None:
+            check(planned)
         if existing_branch:
             git("worktree", "add", "-q", str(root), base)
         else:
@@ -10518,7 +10587,8 @@ def integration_checkout(c, key: str, base: str, plan: str, refs: list[str] | No
         # The plan, the key and the binding are judged on the tree the merges make, so a plan only a merged ref or the
         # stacked-on candidate holds is found.
         head, merges = setup_merges(c, base, stack["head"] if stack else start, refs)
-        if Shelf(c.root, head).text(plan) is None:
+        planned = Shelf(c.root, head).text(plan)
+        if planned is None:
             raise Stop("name a committed repository-relative plan")
         cut = " with its merges" if merges else ""
         where = f"{stacked}{cut}" if stacked else f"{target}{cut}"
@@ -10529,6 +10599,8 @@ def integration_checkout(c, key: str, base: str, plan: str, refs: list[str] | No
         if not serves(carried, base):
             raise Stop(f"the binding on {where} names base {carried.get('base', {}).get('ref') or 'none'} and does not "
                        f"serve {base}; the lead checkout would draft with it, so make it serve {base} first")
+        if check:
+            check(planned)
         git("worktree", "add", "-q", "--no-track", "-b", base, str(root), head)
         return root, target, {**({"stackedOn": stack} if stack else {}), **({"mergedAtSetup": merges} if merges else {})}
     return root, target, None
@@ -10566,7 +10638,17 @@ def lead_setup(args) -> None:
     pattern = re.compile(args.pattern or STORY_HEADING, re.M)
     if not {"key", "title"} <= pattern.groupindex.keys():
         raise Stop("the pattern must name groups `key` and `title`")
-    root, target, recorded = integration_checkout(c, args.key, args.integration, args.plan, args.merge, args.stacked_on)
+    # The tracker is read once, and only when setup drafts: before a cut, for the content check, and for the draft.
+    taken = []
+
+    def snapshot_once() -> tuple[list[dict] | None, str | None, dict | None]:
+        if not taken:
+            taken.append(setup_tracker_snapshot(c, args, args.key))
+        return taken[0]
+
+    root, target, recorded = integration_checkout(c, args.key, args.integration, args.plan, args.merge, args.stacked_on,
+                                                  check=lambda text: section_check(c, args, text, snapshot_once()),
+                                                  force=args.force)
     args.base = args.integration
     existing = root / c.deliveries_rel / f"{args.key}.json"
     if existing.is_file() and not args.force:
@@ -10575,19 +10657,20 @@ def lead_setup(args) -> None:
     integration = Config(root, need_delivery=False, pick=False)
     # Draft against the standing config first. Its served-base patterns are
     # the authority for this branch, including while the remote has no ref.
-    draft_delivery(integration, args, integration_target=target, recorded=recorded)
+    draft_delivery(integration, args, integration_target=target, recorded=recorded, taken=snapshot_once())
     stack = (load_json(existing) or {}).get("stackedOn") or {}
     if stack:
         print(f"stacked on {stack['branch']} at {stack['head'][:12]}: write {stack['branch']} in this delivery's row of "
               "its program plan's `Cut from` column, if it has one")
-    print(f"lead checkout: {root}; review the draft, commit the binding and delivery file there, then push {args.base} "
-          f"to {c.remote}. Run these commands there:")
-    for command in ("lead-init", "lead-brief"):
+    print(f"lead checkout: {root}; review the draft and commit the binding and delivery file there. Run these commands "
+          f"there; lead-push creates {args.base} on {c.remote}:")
+    for command in ("lead-push", "lead-init", "lead-brief"):
         print(f"  {flow_command()} --delivery {args.key} {command}")
     print(f"Integrate into {target} at close-out.")
 
 
-def draft_delivery(c, args, integration_target: str | None = None, recorded: dict | None = None) -> None:
+def draft_delivery(c, args, integration_target: str | None = None, recorded: dict | None = None,
+                   taken: tuple[list[dict] | None, str | None, dict | None] | None = None) -> None:
     if c.bases and not args.base:
         raise Stop(f"the binding serves several bases ({', '.join([c.binding_base, *c.bases])}): pass --base to name "
                    "the one this delivery lands on, or --integration to set up a separate base")
@@ -10670,9 +10753,19 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
     for lane in sorted({story["lane"] for story in stories.values() if story["lane"] != "unassigned"} - set(lanes)):
         notes.append(f"{lane} has stories but no row in the plan's '{UNITS_SECTION}' table: drafted it owning nothing")
         lanes[lane] = []
-    snapshot, said = setup_tracker_snapshot(c, args, key)
+    snapshot, said, parent = taken if taken is not None else setup_tracker_snapshot(c, args, key)
+    held, unchecked = section_check(c, args, text, (snapshot, said))
     if said:
         notes.append(said)
+    if unchecked:
+        notes.append(unchecked)
+    headline = setup_headline(args, text)
+    # A redraft keeps the outcome the delivery file already holds, as the lead may have written it.
+    outcome = (existing or {}).get("outcome") or setup_outcome(headline, parent, text)
+    if not outcome:
+        notes.append("no outcome: neither the tracker's epic gives an `## Outcome` paragraph nor the plan a "
+                     "`## Goal` one; write the delivery file's `outcome` (references/config.md), or the live view "
+                     "shows the headline in its place")
     if snapshot is not None:
         tracked = {i["subject"]: i for i in snapshot if i["subject"] != key and i.get("state") != "canceled"}
         for subject, item in tracked.items():
@@ -10731,7 +10824,8 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
     delivery = {
         "schemaVersion": "delivery-flow-delivery/1",
         "delivery": key,
-        "headline": args.headline or key,
+        "headline": headline,
+        **({"outcome": outcome} if outcome else {}),
         **({"baseBranch": args.base} if args.base and (integration_target or args.base != c.binding_base) else {}),
         **({"integrationTarget": integration_target} if integration_target else {}),
         **({"stackedOn": (recorded or {})["stackedOn"]} if (recorded or {}).get("stackedOn") else {}),
@@ -10752,6 +10846,10 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(delivery, indent=2) + "\n")
     print(f"drafted {path}: {len(stories)} stories")
+    held_path = held_decisions_path(c.state_of(key, delivery).parent / "flow-log")
+    hold_setup_decision(held_path, held)
+    if held:
+        print(f"held for lead-init to journal, in {held_path}: {held['text']}; why: {held['why']}")
     added = add_tracker_publisher(c, base=base if integration_target else None)
     if added:
         print(f"added the tracker publisher ({added}) to {c.binding_path.name}'s state.publishers: commit it with the "
@@ -10792,29 +10890,205 @@ def lead_hints(args) -> None:
     print(json.dumps({"items": items}, indent=2))
 
 
-def setup_tracker_snapshot(c, args, key: str) -> tuple[list[dict] | None, str | None]:
-    """The tracker snapshot lead-setup drafts criteria from, as its items: the --tracker-snapshot file, else the
-    binding's trackerSnapshot command run for the delivery's own key. None, with why, when there is neither or the
-    command fails."""
+def setup_tracker_snapshot(c, args, key: str) -> tuple[list[dict] | None, str | None, dict | None]:
+    """The tracker snapshot lead-setup drafts criteria from, as its items, and its epic's own item, `parent`: the
+    --tracker-snapshot file, else the binding's trackerSnapshot command run for the delivery's own key. None, with
+    why, when there is neither or the command fails."""
     if args.tracker_snapshot:
-        return json.loads(Path(args.tracker_snapshot).read_text()).get("items", []), None
+        given = json.loads(Path(args.tracker_snapshot).read_text())
+        return given.get("items", []), None, given.get("parent") if isinstance(given.get("parent"), dict) else None
     spec = (c.binding.get("state") or {}).get("trackerSnapshot")
     if not spec:
         return None, ("no tracker snapshot (pass --tracker-snapshot, or declare the binding's state.trackerSnapshot): "
-                      "drafted no story's criteria")
+                      "drafted no story's criteria"), None
     argv = expand_argv(spec["argv"], stateDirectory=str(c.main / c.state_rel), parent=key)
     try:
-        taken = run(argv, cwd=c.root, check=False, timeout=int(spec.get("timeoutSeconds", 60)))
+        # The shipped snapshot gives each item its sections, and the epic its outcome, only when asked: only setup asks.
+        taken = run(argv, cwd=c.root, check=False, timeout=int(spec.get("timeoutSeconds", 60)),
+                    env={**os.environ, SNAPSHOT_SECTIONS_ENV: "1"})
     except subprocess.TimeoutExpired:
-        return None, "the binding's tracker snapshot timed out: drafted no story's criteria"
+        return None, "the binding's tracker snapshot timed out: drafted no story's criteria", None
     if taken.returncode != 0:
         return None, (f"the binding's tracker snapshot failed ({taken.returncode}: "
-                      f"{(taken.stderr or taken.stdout).strip()[-200:]}): drafted no story's criteria")
+                      f"{(taken.stderr or taken.stdout).strip()[-200:]}): drafted no story's criteria"), None
     try:
-        items = json.loads(taken.stdout).get("items", [])
+        printed = json.loads(taken.stdout)
+        items = printed.get("items", [])
     except (ValueError, AttributeError):
-        return None, "the binding's tracker snapshot printed no snapshot: drafted no story's criteria"
-    return items, None
+        return None, "the binding's tracker snapshot printed no snapshot: drafted no story's criteria", None
+    return items, None, printed.get("parent") if isinstance(printed.get("parent"), dict) else None
+
+
+# The level-2 headings every story's ticket holds: both atomic-ticket templates' own, without Labels. A test keeps
+# this list equal to each template's.
+TICKET_SECTIONS = ("Summary", "Scope", "Acceptance Criteria", "Test Scenarios", "Execution Posture",
+                   "Expected Sensors", "Compounding Opportunity", "Dependencies")
+TICKETING_SKILLS = {"linear": "create-linear-ticket", "jira": "create-jira-ticket"}
+# What asks the shipped tracker snapshot for each item's sections and the epic's outcome, as --sections and --outcome do.
+SNAPSHOT_SECTIONS_ENV = "AGENT_SKILLS_SNAPSHOT_SECTIONS"
+# Decisions made before the delivery's record exists, one JSON object a line in its flow log folder: lead-init, or
+# the next lead command after it, journals each as decision.recorded and then removes the file.
+HELD_DECISIONS = "held-decisions.jsonl"
+
+
+def ticketing_skill(c) -> tuple[str | None, str | None]:
+    """The configured tracker's ticketing skill, as `$name`; or None, with why, when an argv adapter, no tracker, or a
+    generation without the skill's folder names none."""
+    adapter = (tracker_conf(c).get("adapter") or {}).get("name")
+    skill = TICKETING_SKILLS.get(adapter)
+    if skill is None:
+        return None, f"the tracker runs its own command ({adapter})" if adapter else "no tracker is configured"
+    if not (c.release / "skills" / skill).is_dir():
+        return None, f"the installed generation holds no {skill}"
+    return f"${skill}", None
+
+
+def ticketing_step(c, plan: Path) -> str:
+    """The step after a plan settles, printed where its review aligns and where its joint approval completes: the
+    configured tracker's ticketing skill, with the plan, or that none is configured and why. Nothing is refused."""
+    skill, why = ticketing_skill(c)
+    if skill:
+        return f"next: {skill} {Path(plan).as_posix()}"
+    return f"next: no ticketing skill is configured for this repository's tracker ({why})"
+
+
+def plan_story_keys(text: str, own: str | None) -> list[str]:
+    """The story keys a plan names, read as draft_delivery reads them: under `## Stories` with the plan format's
+    heading, or anywhere in the plan with a pattern of the lead's own."""
+    pattern = re.compile(own or STORY_HEADING, re.M)
+    scope = next((body for level, title, body in plan_sections(text) if level == 2 and title == "Stories"), None) \
+        if own is None else None
+    return list(dict.fromkeys(m.group("key") for m in pattern.finditer(scope if scope is not None else text)))
+
+
+def setup_headline(args, text: str) -> str:
+    """The headline lead-setup drafts: --headline, else the plan's title without a trailing " - Plan". Refused, as
+    setup.no_headline, when there is none or it is only the delivery's key: a delivery says what it is."""
+    if args.headline is not None:
+        headline, source = " ".join(args.headline.split()), "--headline"
+    else:
+        headline, source = re.sub(r"\s+-\s+Plan$", "", plan_title(text) or ""), "the plan's title"
+    if not headline or headline == args.key:
+        said = (f"{source} is only the key {args.key}" if headline else
+                "--headline is empty" if args.headline is not None else
+                f"{args.plan} has no front matter `title` and no `# ` heading")
+        raise Stop(f"setup.no_headline: {said}; fix: pass --headline TEXT saying what the delivery delivers, or give "
+                   f"{args.plan} a title")
+    return headline
+
+
+# What the drafted outcome holds, within the plan record's bounds.
+OUTCOME_SUMMARY, OUTCOME_TEXT = 600, 2000
+
+
+def setup_outcome(headline: str, parent: dict | None, text: str) -> dict | None:
+    """The outcome lead-setup drafts: the headline as its summary, and as its text the epic's `## Outcome` paragraph
+    when the tracker snapshot's parent gives it, else the first paragraph of the plan's `## Goal`; None with neither.
+    The epic's wins: it is the operator's own statement."""
+    body = (parent or {}).get("outcome") or plan_goal(text)
+    if not isinstance(body, str) or not body.strip():
+        return None
+    bound = lambda words, room: words if len(words) <= room else words[:room - 1] + "…"
+    return {"summary": bound(headline, OUTCOME_SUMMARY), "text": bound(" ".join(body.split()), OUTCOME_TEXT)}
+
+
+def section_check(c, args, text: str, taken: tuple) -> tuple[dict | None, str | None]:
+    """lead-setup's content check, from the plan text and the tracker snapshot alone: a delivery with no headline
+    stops setup, and so does each story the plan names and the snapshot lists whose ticket lacks a template section,
+    unless --why says why. Returns the decision to hold for lead-init, and the note when nothing, or not every story,
+    could be checked."""
+    setup_headline(args, text)
+    snapshot, said = taken[:2]
+    why = (getattr(args, "why", None) or "").strip() or None
+    if getattr(args, "why", None) is not None and why is None:
+        raise Stop("--why needs words: say why setup proceeds past the stop")
+    keys = plan_story_keys(text, args.pattern)
+    listed = {i["subject"]: i for i in snapshot or [] if i.get("state") != "canceled"}
+    checked = [key for key in keys if key in listed and isinstance(listed[key].get("sections"), list)]
+    unchecked = [key for key in keys if key in listed and key not in checked]
+    if snapshot is None:
+        note = "the stories' ticket sections weren't checked: there is no tracker snapshot to read them from"
+    elif unchecked:
+        note = (f"the ticket sections of {', '.join(unchecked)} weren't checked: the tracker snapshot gives "
+                f"{'it' if len(unchecked) == 1 else 'them'} no sections")
+    else:
+        note = None
+    missing = {key: [title for title in TICKET_SECTIONS if title not in listed[key]["sections"]] for key in checked}
+    missing = {key: titles for key, titles in missing.items() if titles}
+    if why is not None and not checked:
+        raise Stop(f"--why steps past missing ticket sections, but nothing was checked: {note}")
+    if why is not None and not missing:
+        raise Stop("--why steps past missing ticket sections, but every checked story's ticket has them all: run "
+                   "lead-setup without --why")
+    if not missing:
+        return None, note
+    named = "; ".join(f"{key} ({', '.join(titles)})" for key, titles in missing.items())
+    if why is None:
+        found, unnamed = ticketing_skill(c)
+        skill = f"{found} writes a new one" if found else f"no ticketing skill is configured: {unnamed}"
+        raise Stop(f"setup.missing_sections: these stories' tickets lack the ticket template's sections: {named}; fix: "
+                   f"add each section to its item in the tracker, where an existing item is fixed ({skill}), then run "
+                   "lead-setup again; or pass --why TEXT to set up anyway, a decision lead-init journals")
+    return {"text": f"set up with stories whose tickets lack the ticket template's sections: {named}", "why": why,
+            "from": "lead-setup"}, note
+
+
+def held_decisions_path(flow_log_folder: Path) -> Path:
+    return Path(flow_log_folder) / HELD_DECISIONS
+
+
+def read_held_decisions(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+
+
+def hold_setup_decision(path: Path, held: dict | None) -> None:
+    """Keep lead-setup's own held decision, replacing the one an earlier draft held, and keeping every other
+    command's. A draft that holds none drops setup's earlier one."""
+    entries = [entry for entry in read_held_decisions(path) if entry.get("from") != "lead-setup"]
+    if held is not None:
+        entries.append({**held, "at": now()})
+    if not entries:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    staging = path.with_name(f".{path.name}.{os.getpid()}")
+    staging.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
+    os.replace(staging, path)
+
+
+def journal_held_before() -> list[str]:
+    """What main journals before a lead command: the decisions still held beside the delivery's started record. The
+    command's configuration is built and kept only when there are some, so a command that reads none is unchanged."""
+    global CFG
+    probe = CFG or Config(repo(), DELIVERY_ARG)
+    if not (held_decisions_path(probe.flow_log).exists() and (probe.state / "state.json").exists()):
+        return []
+    CFG = probe
+    return journal_held_decisions(probe)
+
+
+def journal_held_decisions(c) -> list[str]:
+    """Journal each decision still held beside a started record as decision.recorded, skipping one whose text and
+    reason the journal already carries, then remove the file. A planning record still in planning holds them."""
+    path = held_decisions_path(c.flow_log)
+    if not path.exists() or not (c.state / "state.json").exists():
+        return []
+    if (json_object(c.state / "state.json").get("meta") or {}).get("phase") == "planning":
+        return []  # a shared plan's planning record is not the delivery's: lead-init journals them once it takes it over
+    journal = c.state / "journal.jsonl"
+    done = {(entry["data"].get("text"), entry["data"].get("why"))
+            for entry in (json.loads(line) for line in (journal.read_text().splitlines() if journal.exists() else [])
+                          if line.strip())
+            if entry.get("kind") == "decision.recorded" and isinstance(entry.get("data"), dict)}
+    said = []
+    for entry in read_held_decisions(path):
+        if (entry["text"], entry["why"]) in done:
+            continue
+        state_tool("journal", "--kind", "decision.recorded", "--text", entry["text"], "--why", entry["why"])
+        done.add((entry["text"], entry["why"]))
+        said.append(f"journalled the decision held at setup: {entry['text']}")
+    path.unlink()
+    return said
 
 
 def review_when_note(c, answer: str | None, notes: list[str]) -> None:
@@ -10975,6 +11249,49 @@ def plan_with_story(text: str, key: str, title: str, lane: str, after: list[str]
     end = text.index(body) + len(body)
     rest = text[end:].lstrip("\n")
     return text[:end] + "\n\n" + section + ("\n" + rest if rest else "")
+
+
+def plan_with_amendment(text: str, number: int, words: str) -> str:
+    """The plan with `words` appended to its decision `number` as a nested bullet, after the item's own lines and
+    bullets. The decisions are the numbered top-level items of the level-2 section whose title starts "Decisions", as
+    plan_decisions reads them, and the number is an item's own. Refused, writing nothing, when the plan has no such
+    section, its list isn't numbered, or no item has the number."""
+    body = next((body for level, title, body in plan_sections(text) if level == 2 and title.startswith("Decisions")),
+                None)
+    if body is None:
+        raise Stop("plan.no_decisions: the plan has no level-2 section whose title starts \"Decisions\", so --decision "
+                   "names nothing; add the decision to the plan by hand")
+    start = text.index(body)
+    lines = body.split("\n")
+    items, paragraphs, listed, end = [], [], False, len(lines)
+    for index, line in enumerate(lines[1:], start=1):
+        if line.startswith("#"):
+            end = index
+            break
+        numbered = re.match(r"^(\d+)[.)]\s+", line)
+        if numbered or re.match(r"^[-*+]\s+", line):
+            listed = True
+            items.append((int(numbered.group(1)) if numbered else None, index))
+        elif line.strip() and line[:1] not in (" ", "\t"):
+            paragraphs.append(index)  # a paragraph between items ends the item before it, as plan_decisions reads it
+    # A list with no numbered item isn't numbered; a bullet beside numbered decisions ends the item before it.
+    if not listed or all(item_number is None for item_number, _ in items):
+        raise Stop("plan.decisions_unnumbered: the plan's decisions aren't a numbered list, so --decision N names no "
+                   "item; number them, or amend the decision by hand")
+    found = [n for n, (item_number, _) in enumerate(items) if item_number == number]
+    if not found:
+        raise Stop(f"plan.no_decision: the plan has no decision numbered {number}; it numbers "
+                   f"{', '.join(str(item_number) for item_number, _ in items if item_number is not None)}")
+    first = items[found[0]][1]
+    stop = min([items[found[0] + 1][1] if found[0] + 1 < len(items) else end,
+                *(index for index in paragraphs if index > first)])
+    last = max(index for index in range(first, stop) if lines[index].strip())
+    bullet = re.match(r"^(\s+)[-*+]\s+", lines[last]) if last > first else None
+    # Beside the item's own last bullet, or as a list of its own under the item's text.
+    indent = bullet.group(1) if bullet else " " * len(re.match(r"^\d+[.)]\s+", lines[first]).group(0))
+    added = ([] if bullet else [""]) + [f"{indent}- {words}"]
+    lines[last + 1:last + 1] = added
+    return text[:start] + "\n".join(lines) + text[start + len(body):]
 
 
 def plan_list_items(body: str) -> list[str]:
@@ -11165,11 +11482,14 @@ def lead_init(args) -> None:
         if (said := ask_supervisor_to_stop(c, why="held")):
             print(said)
         state_tool("patch", "--writer", "lead", "--version", str(json_object(c.state / "state.json")["version"]),
-                   "--patch", json.dumps({**seed, "meta": {**seed["meta"], "phase": "delivery"}}))
+                   "--patch", json.dumps({**seed, "meta": {**seed["meta"], "phase": "delivery",
+                                                           "headline": c.raw.get("headline", c.delivery)}}))
     else:
         state_tool("init", "--headline", c.raw.get("headline", c.delivery), "--seed", json.dumps(seed))
         state_tool("journal", "--kind", "record.started",
                    "--data", json.dumps({"base": {"ref": c.base_ref, "head": git("rev-parse", c.base_ref)}}))
+    for line in journal_held_decisions(c):
+        print(line)
     for item in planned:  # in plan order: the plan's approval refines each story, when the tracker refines
         if (approved := story_approved(c, item["subject"])) is not None:
             state_tool("journal", "--kind", "story.approved", "--subject", item["subject"], "--data", json.dumps(approved))
@@ -12137,13 +12457,15 @@ def lead_upgrade_writer(args) -> None:
 
 
 def lead_push(args) -> None:
+    """Publish the lead's commits to the base under its merge slot, with a record or before lead-init. Before the
+    record exists it takes no queue lock and journals nothing, and a skipped guard's decision is held for lead-init.
+    A base the remote lacks is created at the commit when the delivery file names an integrationTarget."""
     c = cfg()
     branch = git("rev-parse", "--abbrev-ref", "HEAD")
     refuse_story_branch(c, branch, "lead-push")
     if branch == "HEAD":
         raise Stop("publish from the lead's branch")
-    if not (c.state / "state.json").is_file():
-        raise Stop("initialize the delivery record before publishing the base")
+    record = (c.state / "state.json").is_file()
     if args.wait_seconds < 0:
         raise Stop("--wait-seconds must be zero or greater")
     if args.skip_guards and not (args.why or "").strip():
@@ -12151,11 +12473,18 @@ def lead_push(args) -> None:
     now_and_why(args, skip=args.skip_guards)
     head = clean_head()
     before = remote_head(c.base_branch)
+    since = before
     if not before:
-        raise Stop(f"{c.remote} has no base branch {c.base_branch}")
+        target = c.raw.get("integrationTarget")
+        if not target:
+            raise Stop(f"{c.remote} has no base branch {c.base_branch}")
+        since = remote_target_tip(c, target)
+        if not since:
+            raise Stop(f"{c.remote} has no base branch {c.base_branch}, and no integration target {target} to read the "
+                       f"push against, so nothing was published; publish {target} first, or fix integrationTarget")
     skipped = None
     if before != head:
-        skipped = push_guards(c, head, args)
+        skipped = push_guards(c, head, args, since)
 
     scripts = str(c.release / "skills/orchestrate-work/scripts")
     if scripts not in sys.path:
@@ -12167,15 +12496,18 @@ def lead_push(args) -> None:
     try:
         with delivery_state.merge_slot(c.root, c.base_branch, delivery=c.delivery, timeout=args.wait_seconds,
                                        doing={"what": "push"}), \
-                delivery_state.file_lock(c.state / delivery_state.QUEUE_LOCK, timeout=args.wait_seconds):
-            git("fetch", "-q", c.remote, c.base_branch)
+                (delivery_state.file_lock(c.state / delivery_state.QUEUE_LOCK, timeout=args.wait_seconds) if record
+                 else contextlib.nullcontext()):
+            git("fetch", "-q", c.remote, c.base_branch, check=bool(before))
             current = remote_head(c.base_branch)
             if current != before:
-                raise Stop(f"{c.base_branch}: base moved while waiting ({before[:12]} to {current[:12] or 'missing'}); "
+                moved = (f"{before[:12]} to {current[:12] or 'missing'}" if before
+                         else f"it appeared on {c.remote} at {current[:12]}")
+                raise Stop(f"{c.base_branch}: base moved while waiting ({moved}); "
                            f"bring the lead checkout up to date and retry {flow_command()} lead-push")
             if clean_head() != head or git("rev-parse", "--abbrev-ref", "HEAD") != branch:
                 raise Stop("the lead checkout changed while waiting; inspect it and retry")
-            if not is_ancestor(current, head):
+            if current and not is_ancestor(current, head):
                 raise Stop(f"{head[:12]} cannot fast-forward {c.remote}/{c.base_branch} at {current[:12]}; "
                            "bring the lead checkout up to date and retry")
             if current == head:
@@ -12183,37 +12515,87 @@ def lead_push(args) -> None:
                 return
             if not is_lead_checkout(c, branch):
                 # Older plan worktrees may have any branch name. Keep their plan-only scope.
-                check_lead_plan_commits(c, current, head)
-            git("push", c.remote, f"{head}:refs/heads/{c.base_branch}")
-            state_tool("journal", "--kind", "base.published", "--data", json.dumps({"base": {"ref": c.base_ref, "head": head}, "from": current}))
-            if skipped:
-                state_tool("journal", "--kind", "decision.recorded", "--text",
-                           f"published {head[:12]} to {c.base_branch} without running the guards {', '.join(skipped)}",
-                           "--why", args.why.strip())
+                check_lead_plan_commits(c, since, head)
+            if current:
+                git("push", c.remote, f"{head}:refs/heads/{c.base_branch}")
+            else:
+                # Created only while the remote still lacks it: a branch made meanwhile refuses the push.
+                git("push", f"--force-with-lease=refs/heads/{c.base_branch}:", c.remote,
+                    f"{head}:refs/heads/{c.base_branch}")
+            decided = (f"published {head[:12]} to {c.base_branch} without running {skipped}" if skipped else None)
+            if record:
+                state_tool("journal", "--kind", "base.published", "--data",
+                           json.dumps({"base": {"ref": c.base_ref, "head": head}, "from": current or since}))
+                if decided:
+                    state_tool("journal", "--kind", "decision.recorded", "--text", decided, "--why", args.why.strip())
+            elif decided:
+                path = held_decisions_path(c.flow_log)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open("a") as held:
+                    held.write(json.dumps({"text": decided, "why": args.why.strip(), "from": "lead-push",
+                                           "at": now()}) + "\n")
+                print(f"held for lead-init: {decided}")
     except delivery_state.StateError as error:
         raise Stop(f"{error.code}: {error}") from None
-    print(f"published {c.remote}/{c.base_branch} at {head[:12]}")
+    print(f"{'published' if current else 'created'} {c.remote}/{c.base_branch} at {head[:12]}")
 
 
-def push_guards(c, head: str, args) -> list[str] | None:
-    """Run the guards of the binding at `head` through run-checks at the commit `lead-push` would publish, since the
-    lead's own checkout isn't assumed prepared, refusing on a failure, which protects the shared base. With
-    --skip-guards, run none and return their ids, for the decision the push journals."""
+def setup_checks(binding: dict, head: str, since: str, guards: list[str]) -> list[str]:
+    """The checks of the binding's setup readers, the reader entries naming the configuration file or the binding,
+    whose paths the push from `since` to `head` changes, matched as the state tool's select matches a reader's, beyond
+    the guards. A changed setup file no reader names is said, and selects nothing."""
+    setup_files = [CONFIG, *(old for old, new in LEGACY_NAMES if new == CONFIG), ".agents/orchestration.json"]
+    tool = _validator()
+    selection = binding.get("selection") if isinstance(binding.get("selection"), dict) else {}
+    readers = [reader for reader in selection.get("readers") or [] if isinstance(reader, dict)
+               and isinstance(reader.get("paths"), list)]
+    reads = lambda reader, path: any(isinstance(pattern, str) and tool._binding_pattern(pattern).match(path)
+                                     for pattern in reader["paths"])
+    diff = run(["git", "diff", "--name-only", "--no-renames", "-z", since, head], cwd=repo(), check=False)
+    if diff.returncode != 0:
+        raise Stop(f"{since[:12]}, the commit the push is read against, isn't in this checkout, so nothing was "
+                   f"published; bring the lead checkout up to date and retry {flow_command()} lead-push")
+    changed = sorted({path for path in diff.stdout.split("\0") if path})
+    unread = [path for path in changed if path in setup_files and not any(reads(r, path) for r in readers)]
+    if unread:
+        print(f"no check reads the delivery's setup: {', '.join(unread)} changed, and no reader entry in the binding "
+              "names it")
+    setup = [reader for reader in readers if any(reads(reader, path) for path in setup_files)]
+    if not setup:
+        return []
+    _, adds, problem = selection_resolution({**binding, "selection": {**selection, "readers": setup}}, [], changed)
+    if problem:
+        print(f"setup checks: can't say which run: {problem}")
+        return []
+    # A guard's prerequisites come with the guard's reason; a setup reader's check and its own with what it reads.
+    return [entry["id"] for entry in adds or [] if entry["why"].startswith("reads ") and entry["id"] not in guards]
+
+
+def push_guards(c, head: str, args, since: str) -> str | None:
+    """Run the guards of the binding at `head`, with the checks of its setup readers when the push changes what they
+    read since `since`, through run-checks at the commit `lead-push` would publish, since the lead's own checkout isn't
+    assumed prepared, refusing on a failure, which protects the shared base. With --skip-guards, run none and return
+    what was skipped, for the decision the push journals."""
     shown = run(["git", "show", f"{head}:.agents/orchestration.json"], cwd=repo(), check=False)
     try:
-        ids = guard_ids(json.loads(shown.stdout)) if shown.returncode == 0 else []
+        binding = json.loads(shown.stdout) if shown.returncode == 0 else None
     except json.JSONDecodeError:
-        ids = []  # an unreadable binding is the queue's to refuse
-    if not ids:
+        binding = None  # an unreadable binding is the queue's to refuse
+    ids = guard_ids(binding if isinstance(binding, dict) else None)
+    setup = setup_checks(binding, head, since, ids) if isinstance(binding, dict) else []
+    if not ids and not setup:
         return None
+    named = " and ".join(part for part in (f"the guards {', '.join(ids)}" if ids else "",
+                                           f"the setup checks {', '.join(setup)}" if setup else "") if part)
     if args.skip_guards:
-        print(f"guards skipped: {', '.join(ids)}: {args.why.strip()}")
-        return ids
-    print(f"Running the guards {', '.join(ids)} at {head[:12]} before publishing.", flush=True)
-    # The guards claim their own slots in run-checks, before the merge slot is taken: lead-push claims none itself.
-    records, _ = check_runs(c, head, ids, now_why=now_and_why(args, skip=args.skip_guards))
+        print(f"guards skipped: {', '.join(ids + setup)}: {args.why.strip()}")
+        return named
+    print(f"Running {named} at {head[:12]} before publishing.", flush=True)
+    # The checks claim their own slots in run-checks, before the merge slot is taken: lead-push claims none itself.
+    records, _ = check_runs(c, head, ids + setup, now_why=now_and_why(args, skip=args.skip_guards))
     for record in records:
-        print(f"  guard {record_line(record)}; {check_median(c, record['check'])}")
+        print(f"  {'setup check' if record['check'] in setup else 'guard'} {record_line(record)}; "
+              f"{check_median(c, record['check'])}")
     failed = [record for record in records if record["check"] in ids and record["result"] != "passed"]
     if failed:
         names = [r["check"] for r in failed]
@@ -12221,6 +12603,11 @@ def push_guards(c, head: str, args) -> list[str] | None:
                    f"published; fix the base, or publish with --skip-guards --why <reason>"
                    + (f"\n{format_line(c)}" if format_failed(c, [r["check"] for r in failed if r["result"] == "failed"])
                       else ""))
+    failed = [record for record in records if record["check"] in setup and record["result"] != "passed"]
+    if failed:
+        raise Stop(f"the setup check(s) {', '.join(r['check'] for r in failed)} didn't pass at {head[:12]}, so nothing "
+                   "was published (" + "; ".join(record_line(r) for r in failed) + "); fix the setup, or publish "
+                   "with --skip-guards --why <reason>")
     return None
 
 
@@ -20198,6 +20585,7 @@ class Doctor:
             ("story-files", "story files", ("plan-sections",), self.story_files),
             ("readiness", "story readiness", ("delivery",), self.story_readiness),
             ("summaries", "story summaries", ("delivery",), self.story_summaries),
+            ("headline", "headline and outcome", ("delivery",), self.headline_outcome),
             ("context-sections", "context sections", ("delivery",), self.context_planned),
             ("finish-lines", "finish lines", ("delivery",), self.finish_lines),
             ("remote-base", "configuration on the remote base", ("delivery",), self.remote_base),
@@ -20999,6 +21387,18 @@ class Doctor:
         listed = sum(1 for key in d.stories if key in items)
         return "ok", f"each of the {listed} stories the tracker snapshot lists has a summary"
 
+    def headline_outcome(self):
+        d = self.delivery
+        problem = headline_problem(d)
+        if problem:
+            return "wrong", problem
+        headline = d.raw.get("headline", d.delivery)
+        if not d.raw.get("outcome"):
+            # A warning, not a failure: the live view shows the headline where the outcome would be.
+            return "warn", (f"{d.delivery_where} has no `outcome`, so the live view shows the headline {headline!r} in "
+                            "its place; fix: write `outcome` as {summary, text} (references/config.md)")
+        return "ok", f"headline {headline!r}, with an outcome"
+
     def context_planned(self):
         d = self.delivery
         if not d.context_sections:
@@ -21557,6 +21957,42 @@ def plan_open(args) -> None:
         print(f"supervisor: running; live view {start_supervisor(c)}{live_fallback(c.state)}")
 
 
+def lead_plan_headline(args) -> None:
+    """Change the delivery's headline: the delivery file in one tool commit in the lead's plan checkout, never a push,
+    and the record's `meta.headline`, which the live view's title reads. Run again after a record patch that failed,
+    it finds the file already saying it, commits nothing, and patches the record. A headline is not a criterion: no
+    plan change is recorded."""
+    c = cfg()
+    headline = " ".join(worded(args.text, "--text").split())
+    if headline == c.delivery:
+        raise Stop(f"setup.no_headline: --text is only the key {c.delivery}; say what the delivery delivers")
+    root = lead_plan_checkout(c)
+    raw = json.loads(c.delivery_path.read_text())
+    committed = raw.get("headline") != headline
+    if committed:
+        with plan_lock(c):
+            # An outcome whose summary is the old headline, as lead-setup drafts it, follows the headline.
+            if isinstance(raw.get("outcome"), dict) and raw["outcome"].get("summary") == raw.get("headline"):
+                raw["outcome"]["summary"] = headline
+            raw["headline"] = headline
+            c.delivery_path.write_text(json.dumps(raw, indent=2) + "\n")
+            git("add", str(c.delivery_path), cwd=root)
+            tool_commit("commit", "-q", "-m", f"{c.delivery}: headline {headline}", cwd=root)
+            c.load_delivery(c.delivery)
+        print(f"committed the headline {headline!r} to {c.delivery_where}")
+    else:
+        print(f"{c.delivery_where} already has the headline {headline!r}")
+    if (c.state / "state.json").exists():
+        patched = patch_from(lambda doc: None if doc["state"]["meta"].get("headline") == headline
+                             else {"meta": {"headline": headline}}, "the headline")
+        print("the record's headline " + ("now reads it" if patched else "already read it"))
+        if (c.state / PLAN_FILE).exists():
+            with plan_lock(c):
+                rebuild_plan(c)
+    if committed:
+        print(f"push it so lanes see it: {plan_publish_command(c)}")
+
+
 def lead_plan_endorse(args) -> None:
     """This checkout's seat endorses the plan at its current commit: plan.endorsed, which lead-init's joint approval
     counts from every admitted approver seat."""
@@ -21580,6 +22016,33 @@ def lead_plan_endorse(args) -> None:
             said = f"not rebuilt: {error}"
         if said:
             print(f"plan view: the planning record of {shared[0]}: {said}")
+    if (step := approved_step(c, plan, shared)) is not None:
+        print(step)
+
+
+def approved_step(c, plan: Path, shared: tuple[str, Path]) -> str | None:
+    """The ticketing step, once this endorsement completes the plan's joint approval, for a plan reviewed in its own
+    store; None while an approval rule still refuses, or once a delivery owns the plan: its record taken over, or the
+    review adopted. What the review aligned
+    on is read from the plan's committed review record, which every seat's checkout holds, else from this machine's
+    store, so a seat on another machine completes the approval as the reviewer's does."""
+    text = (c.root / plan).read_text() if (c.root / plan).is_file() else ""
+    slug = review_slug(plan, text)
+    store = c.main / c.work / "plan-review" / slug if slug else None
+    phase = (json_object(shared[1] / "state.json").get("meta") or {}).get("phase")
+    if phase == "delivery" or (store is not None and (store / "adopted.json").exists()):
+        return None  # a delivery owns the plan: its own plan review runs after its stories are tickets
+    record = load_json(c.root / plan.with_name(plan.stem + ".review.json"))
+    aligned = record.get("planCommit") if isinstance(record, dict) \
+        and record.get("outcome") == PLAN_REVIEW_OUTCOMES["aligned"] else None
+    if aligned is None:  # no record, an ended review's, or a hand-written one, which names no commit
+        rounds = [json.loads(path.read_text()) for path in round_files(store)] if store and store.is_dir() else []
+        aligned = rounds[-1]["candidate"] if rounds and rounds[-1]["outcome"] == "aligned" else None
+    tool = _validator()
+    journal = tool.read_journal(shared[1])
+    refusal = plan_sync.approval_refusal(journal, tool.derived_seats(journal), plan_commit(c, plan), aligned,
+                                         lambda commit: plan_sync.shown(c.root, commit, plan.as_posix()))
+    return ticketing_step(c, plan) if refusal is None else None
 
 
 def state_tool_at(c, folder: Path, *args: str) -> dict:
@@ -22198,6 +22661,8 @@ def main(argv: list[str] | None = None) -> None:
                    "format's `### KEY. Title` under `## Stories`")
     p.add_argument("--tracker-snapshot"); p.add_argument("--ship-from"); p.add_argument("--ship-path", action="append")
     p.add_argument("--context-section", action="append"); p.add_argument("--force", action="store_true")
+    p.add_argument("--why", help="set up although a story's ticket lacks the ticket template's sections, for this "
+                   "reason: held, and journalled by lead-init as decision.recorded")
     p.add_argument("--approvals-section", help="draft approvals from this plan section's list")
     p.add_argument("--out-of-scope-section", help="draft outOfScope from this plan section's list")
     p.add_argument("--authority", help="the operator's grant: push,draftPullRequests for lanes (either or both), and "
@@ -22453,12 +22918,18 @@ def main(argv: list[str] | None = None) -> None:
     q.add_argument("--by", default="lead"); q.add_argument("--ref"); q.add_argument("--title")
     q.add_argument("--lane", help="added, for a story not yet in the delivery: its lane")
     q.add_argument("--after", nargs="*", help="added, for a story not yet in the delivery: the stories it comes after")
+    q.add_argument("--decision", type=int, metavar="N", help="with --amendment: the plan's decision N this change amends")
+    q.add_argument("--amendment", metavar="TEXT",
+                   help="with --decision: the words appended under that decision, marked with this change's id")
     q.set_defaults(fn=lead_plan)
     q = command(plan_commands, "approval", help="mark one approval done or waiting, and commit the delivery file")
     q.add_argument("id"); q.add_argument("--state", required=True, choices=["done", "waiting"]); q.add_argument("--who")
     q.set_defaults(fn=lead_plan)
     q = command(plan_commands, "why", help="give a recorded change its reason")
     q.add_argument("change"); q.add_argument("--why", required=True); q.set_defaults(fn=lead_plan)
+    q = command(plan_commands, "headline", help="change the delivery's headline, in the delivery file and the record")
+    q.add_argument("--text", required=True, help="what the delivery delivers, never only its key")
+    q.set_defaults(fn=lead_plan_headline)
     q = command(plan_commands, "endorse", help="on a shared record: this seat endorses the plan at its current commit")
     q.add_argument("--plan", help="the shared plan, before a delivery file names it (default: the delivery's)")
     q.set_defaults(fn=lead_plan_endorse)
@@ -22600,6 +23071,12 @@ def main(argv: list[str] | None = None) -> None:
                 if hubs_registered():
                     for said in restart_hubs(Config(repo(), need_delivery=False, pick=False)):
                         print(said, file=sys.stderr)
+        # A decision held at setup that an interrupted lead-init left beside its started record is journalled by the
+        # next lead command run on the delivery.
+        if args.command.startswith("lead-") and args.command not in ("lead-setup", "lead-init"):
+            with contextlib.suppress(Stop, ValueError, OSError, AttributeError):
+                for line in journal_held_before():
+                    print(line, file=sys.stderr)
         try:
             args.fn(args)
         except SystemExit:

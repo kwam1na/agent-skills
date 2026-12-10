@@ -644,6 +644,36 @@ class StandingBinding(unittest.TestCase):
                       "`merge_queue.py`, `run_delivery.py` and `collab.py`, or to "
                       "`skills/orchestrate-work/references/journal-kinds.json` brings `tests.test_journal_shape`,", text)
 
+    def test_the_delivery_s_setup_brings_the_fresh_clone_check(self) -> None:
+        # A lead's gate whose argv only resolved in a prepared checkout broke the setup check on the base; lead-push now
+        # runs a setup reader's check when the lead's own commits change what it names.
+        import importlib.util
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec = importlib.util.spec_from_file_location("own_delivery_state", ROOT / STATE_TOOL)
+            tool = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(tool)
+        finally:
+            sys.dont_write_bytecode = previous
+        binding = json.loads((ROOT / ".agents/orchestration.json").read_text(encoding="utf-8"))
+        readers = binding["selection"]["readers"]
+        setup = [".agents/run-delivery.json", ".agents/orchestration.json", "scripts/bootstrap-test-environment.py"]
+        # Fifth: after the journal-shape entry and before the test-module and hosted readers the position pins name.
+        self.assertEqual(readers[4], {"paths": setup, "checks": ["tests.test_own_deliveries"]})
+        self.assertEqual((readers[3]["checks"], readers[-2], readers[-1]["checks"][0], len(readers)),
+                         (["tests.test_journal_shape"], TEST_MODULE_READER, "hosted.install", 7))
+        self.assertEqual(binding["prepare"], [["python3", "-B", setup[2]]])
+        for changed, brought in (*(([path], True) for path in setup), (["docs/plan.md", "README.md"], False)):
+            with self.subTest(changed=changed):
+                checks, added = tool.resolve_selection([], binding, lambda: changed)
+                self.assertEqual("tests.test_own_deliveries" in [check["id"] for check in checks], brought)
+                if brought:
+                    self.assertIn({"id": "tests.test_own_deliveries", "why": f"reads {changed[0]}"}, added)
+        text = " ".join((ROOT / "docs/own-deliveries.md").read_text(encoding="utf-8").split())
+        self.assertIn("`lead-push` runs its check with the guards when the lead's own commits change a path it names, "
+                      "and publishes nothing when it fails.", text)
+
     def test_the_checks_section_names_the_binding_s_guards_and_readers(self) -> None:
         binding = json.loads((ROOT / ".agents/orchestration.json").read_text(encoding="utf-8"))
         selection = binding["selection"]

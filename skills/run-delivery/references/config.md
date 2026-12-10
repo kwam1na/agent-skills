@@ -365,7 +365,11 @@ changes: the branch comes down by an explicit refspec into its remote-tracking r
 {
   "schemaVersion": "delivery-flow-delivery/1",
   "delivery": "EPIC-1",                       // the parent tracker item: the record's tracker parent
-  "headline": "EPIC-1: what the delivery does",
+  "headline": "Greet returning visitors",     // what the delivery delivers, never only its key: see below
+  "outcome": {                                // optional, drafted by lead-setup: see below
+    "summary": "Greet returning visitors",
+    "text": "Visitors are greeted on the front page, by name once they return."
+  },
   // "baseBranch" and "stateDirectory" are optional overrides: the binding names the base (baseBranch must be its
   // base.ref or match its bases), and the record lives in the lead's checkout (laneCheckout with the delivery key)
   // under the binding's state.directory. Integration setup writes baseBranch and integrationTarget, the standing
@@ -463,6 +467,23 @@ nothing and says so. `lead-setup --force` keeps `planReview`, `approvals` and `o
 are blocking work" until `run_delivery.py lead-plan approval <id> --state done` marks it done. An approval that isn't
 blocking stays in the chapter's "Approvals ahead" fold. `lead-plan approval` commits the delivery file in the lead's
 clean checkout, as `lead-plan change` does, and never pushes; an approval without an `id` is changed by hand.
+
+### The headline and the outcome
+
+`headline` names what the delivery delivers. The record's `meta.headline` starts as it, and the live view's title, the
+delivery history and the program hub show it. `lead-setup` drafts it from `--headline`, else the plan's front matter
+`title`, else its first `# ` heading, each without a trailing " - Plan". It refuses, with `setup.no_headline` and before
+anything is written, when there is none or it is only the delivery key. `lead-init` refuses a delivery file whose
+`headline` is missing, empty or the key, and `doctor --delivery` reports the same as `wrong`. A delivery already
+started keeps the headline it started with, and `lead-plan headline --text T` changes it in the delivery file and the
+record together.
+
+`outcome`, `{summary, text}`, is what the delivery is for: the live view's plan chapter shows its summary as the outcome
+line and its text beneath it, and shows the headline in its place when there is none. `lead-setup` drafts it with the
+headline as the summary, at most 600 characters, and as the text, at most 2000, the first paragraph of the epic's
+`## Outcome` when the tracker snapshot's `parent` gives one, else the first paragraph of the plan's `## Goal`. With
+neither it drafts none and says so, and `doctor --delivery` warns, without failing. A redraft with `--force` keeps the
+`outcome` the delivery file holds.
 
 ## The forge contract
 

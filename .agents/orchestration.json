@@ -2673,6 +2673,16 @@
       },
       {
         "paths": [
+          ".agents/run-delivery.json",
+          ".agents/orchestration.json",
+          "scripts/bootstrap-test-environment.py"
+        ],
+        "checks": [
+          "tests.test_own_deliveries"
+        ]
+      },
+      {
+        "paths": [
           "tests/test_*.py"
         ],
         "checks": [

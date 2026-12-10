@@ -1,7 +1,7 @@
 ---
 title: "Grant line spans one line wider than the edit, and grant the registry-pinned tests with them"
 date: 2026-11-19
-last_updated: 2026-12-09
+last_updated: 2026-12-10
 category: best-practices
 module: run-delivery
 problem_type: best_practice
@@ -45,6 +45,10 @@ When granting a span:
   outside its branch (`writer_not_owned`), and `base-merge` refuses before the story's first aligned round. Before
   round 1 nothing has been reviewed, so a plain `git merge origin/<base>` in the lane's checkout is the way through;
   after an aligned round, the lead authorizes the merge with `lead-authorize-base-merge` as usual.
+- When a reviewed story has to carry its review across an authorized base merge, regrant its spans at the merge base
+  of its reviewed head, not at the current base. Hand-off checks the carried review against that older commit, so a
+  span granted at a newer base is refused ("the claim's base is outside the target base's history") even when the
+  story's hunks are unchanged across the merge, and the lane then needs a verification round to hand off.
 
 When a story does one of the following, grant these with its files:
 
