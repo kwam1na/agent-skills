@@ -1,0 +1,306 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4173",
+  "headline": "V26-4173",
+  "baseBranch": "integrate/start-from-the-record",
+  "integrationTarget": "main",
+  "plan": "docs/plans/2026-12-10-start-from-the-record.md",
+  "laneBrief": "docs/plans/2026-12-10-start-from-the-record.lane-brief.md",
+  "brief": {
+    "notes": "Shared record, two seats on two machines. Lane 1 (seat 1, this machine) runs V26-4031, V26-4032, V26-3635, V26-3612 in that order. Lane 2 (seat 2, the other machine, holding lane:lane-2) runs V26-3930 alongside. Seat 1 keeps delivery and queue, and accepts and merges both lanes' stories. Lane 2 also edits spans of two lane-1 files, run_delivery.py (give_delivery through take_delivery, peer_merges and target_settles, the target-quiet helpers and lead_wait) and schemas.json (delivery-partition/1's carried properties), carved to lane 2 before it starts. Each seat stays on linear-v4.9.0 for the whole delivery. Lanes run the plan's sensors and touched modules, never the full suite."
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "skills/orchestrate-work/references/wait-words.json",
+        "skills/orchestrate-work/references/schemas.json",
+        "docs/solutions/best-practices/granting-line-spans-in-shared-files-2026-11-19.md",
+        ".agents/run-delivery.json",
+        "tests/test_run_delivery.py",
+        "tests/test_run_delivery_hooks.py",
+        "tests/test_waits.py",
+        "tests/test_orchestration_state.py",
+        "catalog.json",
+        "profiles/*"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        "skills/run-delivery/scripts/tracker_publisher.py",
+        "skills/orchestrate-work/scripts/collab.py",
+        "skills/orchestrate-work/SKILL.md",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "tests/test_collab_colead_runtime.py",
+        "tests/test_lead_wait.py",
+        "tests/test_run_delivery_peers.py"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4031": {
+      "title": "Never let a lane work on a story the record doesn't show as started",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4031-1",
+          "text": "After lead-setup and lead-init on a plan in plan-work's format, the record's lanes and assignments match the plan, and lane-start succeeds with no lead-assign."
+        },
+        {
+          "id": "v26-4031-2",
+          "text": "lane-start of an unassigned story leaves no checkout, branch or prepare marker behind, records no session, leaves the record's state and journal byte-identical, and prints the lead-assign command."
+        },
+        {
+          "id": "v26-4031-3",
+          "text": "lead-brief and doctor --delivery each name every unassigned startable story, and name nothing after a plain seeded init."
+        },
+        {
+          "id": "v26-4031-4",
+          "text": "A story checkout whose story is still planned appears in Needs you and on the live view, and clears once the start is recorded."
+        },
+        {
+          "id": "v26-4031-5",
+          "text": "SKILL.md's claim that lead-init seeds story lanes is true, and a test holds it."
+        }
+      ]
+    },
+    "V26-4032": {
+      "title": "Don't treat a lane session in the lead's checkout as the lead in the stop hook",
+      "lane": "lane-1",
+      "after": [
+        "V26-4031"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4032-1",
+          "text": "A lane session whose lane-start refused, working in the lead's checkout while another session is the recorded lead, ends a turn without being blocked, and its message names both roles."
+        },
+        {
+          "id": "v26-4032-2",
+          "text": "The recorded lead session in that checkout is still blocked with the lead-wait demand when it has none running."
+        },
+        {
+          "id": "v26-4032-3",
+          "text": "A session whose role can't be told apart gets a message saying so and naming both roles, not the lead's block."
+        }
+      ]
+    },
+    "V26-3635": {
+      "title": "Draft the delivery's finish lines at setup",
+      "lane": "lane-1",
+      "after": [
+        "V26-4032"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3635-1",
+          "text": "lead-setup drafts one finish line per bullet in the plan's finish-line section."
+        },
+        {
+          "id": "v26-3635-2",
+          "text": "With no such section, it notes it, as it does for criteria."
+        },
+        {
+          "id": "v26-3635-3",
+          "text": "A rerun with --force keeps finish lines the lead edited."
+        }
+      ]
+    },
+    "V26-3612": {
+      "title": "Have lead-setup and doctor check the tracker items a plan names and the files a new kind must reach",
+      "lane": "lane-1",
+      "after": [
+        "V26-3635"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3612-1",
+          "text": "A plan story whose tracker item is completed or canceled is noted by lead-setup."
+        },
+        {
+          "id": "v26-3612-2",
+          "text": "A plan story naming journal-kinds.json without the registry files it pins, listed or owned by its lane, is warned of by lead-setup and by doctor --delivery."
+        },
+        {
+          "id": "v26-3612-3",
+          "text": "A story adding a test module gets the catalogue files named."
+        },
+        {
+          "id": "v26-3612-4",
+          "text": "Neither reader refuses, and a binding without planReach gives no reach warning."
+        }
+      ]
+    },
+    "V26-3930": {
+      "title": "Carry the integration target's settle state when delivery moves between seats",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-3930-1",
+          "text": "Across a collab give --scope delivery, seat B's target step journals no second target.settled for a merge seat A settled, and keeps A's window."
+        },
+        {
+          "id": "v26-3930-2",
+          "text": "Seat B's peers step journals no second peer.merged for a merge A journalled."
+        },
+        {
+          "id": "v26-3930-3",
+          "text": "lead-wait --target-quiet on a seat without delivery refuses with scope.not_held and writes nothing."
+        },
+        {
+          "id": "v26-3930-4",
+          "text": "The skill page's input rows for targets, target-quiet.json and peers say what the code does."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "record-rows",
+      "label": "Lanes seeded",
+      "text": "After lead-setup and lead-init on a plan in plan-work's format, the record holds one row for each lane the delivery file names, and lane-start of a first-tier story succeeds with no lead-assign",
+      "covers": {
+        "criteria": [
+          "v26-4031-1",
+          "v26-4031-5"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "refuse-first",
+      "label": "Refuse before acting",
+      "text": "lane-start of an unassigned story refuses, leaves no checkout, branch or prepare marker, and prints the lead-assign command that would assign it",
+      "covers": {
+        "criteria": [
+          "v26-4031-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "owed-and-unrecorded",
+      "label": "Owed and unrecorded starts",
+      "text": "lead-brief and doctor --delivery each name every unassigned startable story. A story checkout whose story is still planned is a Needs you item, and it clears once the start is recorded",
+      "covers": {
+        "criteria": [
+          "v26-4031-3",
+          "v26-4031-4"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "hook-roles",
+      "label": "Hook roles",
+      "text": "A session the hook can't place is warned, not blocked, by a message that says so and names both roles' commands. The recorded lead, and a lead whose id is the only one in the lead's checkout, are still blocked until they wait",
+      "covers": {
+        "criteria": [
+          "v26-4032-1",
+          "v26-4032-2",
+          "v26-4032-3"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "finish-drafted",
+      "label": "Finish lines drafted",
+      "text": "lead-setup drafts one finish line per bullet of the plan's Finish line section, and notes a plan without one",
+      "covers": {
+        "criteria": [
+          "v26-3635-1",
+          "v26-3635-2",
+          "v26-3635-3"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "delivery-move",
+      "label": "Delivery move",
+      "text": "Across a collab give --scope delivery, the new holder journals no second target.settled or peer.merged for what the old holder already journalled, and keeps the settle window. lead-wait --target-quiet on a seat without delivery refuses with scope.not_held and writes nothing",
+      "covers": {
+        "criteria": [
+          "v26-3930-1",
+          "v26-3930-2",
+          "v26-3930-3",
+          "v26-3930-4"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "plan-reach",
+      "label": "Plan reach",
+      "text": "lead-setup notes a plan story whose tracker item is completed or canceled. With this repository's binding, lead-setup and doctor --delivery warn of a story that names journal-kinds.json, or a new script or test module, without listing or owning the files that registry pins",
+      "covers": {
+        "criteria": [
+          "v26-3612-1",
+          "v26-3612-2",
+          "v26-3612-3",
+          "v26-3612-4"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "two-seats",
+      "label": "Two seats",
+      "text": "This delivery ran as a shared record with two seats on two machines. Seat 2 held lane 2 and handed off V26-3930, which seat 1 accepted and merged through the queue it held",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "local-suite",
+      "label": "Local suite",
+      "text": "Every story merged with its lenses aligned. Catalog, profiles and provenance are refreshed. The full suite passes on macOS with Python 3.11 inside tests/suite-budget.json, with no number in the budget raised",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "kwamina",
+    "grantedOn": "2026-12-10"
+  },
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}
