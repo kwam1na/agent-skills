@@ -1646,10 +1646,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 155
+        "seq": 159
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-10T22:47:54.428665Z"
+      "value": "2026-12-10T22:48:30.947115Z"
     },
     {
       "origin": {
@@ -1657,10 +1657,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 155
+        "seq": 159
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -1679,10 +1679,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 150
+        "seq": 159
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": null
+      "value": "V26-4180"
     },
     {
       "origin": {
@@ -6610,6 +6610,19 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
+        "seq": 159
+      },
+      "path": "queue[subject=V26-4180]/acceptedRegionPaths",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
         "seq": 155
       },
       "path": "queue[subject=V26-4180]/after",
@@ -7136,17 +7149,6 @@
         },
         "seq": 155
       },
-      "path": "queue[subject=V26-4180]/pending",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-478b5e34829a",
-        "seen": {
-          "s-7f43c28fd54c": 28
-        },
-        "seq": 155
-      },
       "path": "queue[subject=V26-4180]/reportedRounds",
       "value": 1
     },
@@ -7371,7 +7373,18 @@
       },
       "path": "queue[subject=V26-4032]/pending",
       "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 159
+      },
+      "path": "queue[subject=V26-4180]/pending",
+      "removed": true
     }
   ],
-  "through": 158
+  "through": 159
 }
