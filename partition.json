@@ -1792,14 +1792,24 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 14
+          "s-7f43c28fd54c": 19
         },
-        "seq": 65
+        "seq": 88
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-10T19:53:19.254335Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4032",
+          "title": "Don't treat a lane session in the lead's checkout as the lead in the stop hook"
+        }
       }
     },
     {
@@ -3874,10 +3884,10 @@
         "seen": {
           "s-7f43c28fd54c": 19
         },
-        "seq": 83
+        "seq": 88
       },
       "path": "queue[subject=V26-4032]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
