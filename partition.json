@@ -626,6 +626,24 @@
                 "lens.adversarial-testing": "approve",
                 "lens.outcome-correctness": "approve"
               }
+            },
+            {
+              "at": "2026-12-10T16:05:01.586253Z",
+              "candidateRef": "46f119aa75582564c38f266121933c6b0236229b",
+              "findings": {
+                "P0": 0,
+                "P1": 0,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "approve",
+              "raised": [],
+              "round": 6,
+              "settled": [],
+              "verdicts": {
+                "lens.adversarial-testing": "approve",
+                "lens.outcome-correctness": "approve"
+              }
             }
           ],
           "state": "aligned"
@@ -790,7 +808,7 @@
             "title": "Carry the integration target's settle state when delivery moves between seats"
           }
         ],
-        "updated": "2026-12-10T16:03:38.424336Z"
+        "updated": "2026-12-10T16:05:05.394222Z"
       }
     }
   },
