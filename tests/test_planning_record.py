@@ -307,6 +307,9 @@ class AdoptionTests(PlanningRecordCase):
         self.assertEqual(state["meta"]["collab"]["key"], KEY)
         self.assertEqual(state["meta"]["headline"], "The adopted delivery")
         self.assertEqual([item["subject"] for item in state["planned"]], ["FX-2", "FX-3"])
+        # The same lane rows a plain lead-init seeds: one per lane, assigned its first story.
+        self.assertEqual([(row["id"], row["state"], row["focus"]) for row in state["lanes"]],
+                         [("lane-1", "assigned", "assigned FX-2"), ("lane-2", "assigned", "assigned FX-3")])
         self.assertEqual((folder / "hosted-identity.json").read_text(), '{"publicId": "a fixture\'s"}\n')
         self.assertEqual(sh("git", "rev-parse", ref, cwd=fx.origin).stdout.strip(), partition)
         # meta.phase moves to delivery once: a second lead-init finds a delivery's record, and leaves it.

@@ -670,6 +670,8 @@ class NeedsYouRowTests(unittest.TestCase):
                             "Lane 2 changed src/a.py outside what it holds"),
             "laneUnreadable": ({"branch": "claude/APP-2", "detail": "no common history"}, {"lane": "lane-2"},
                                "Lane 2's branch claude/APP-2 can't be read"),
+            "startUnrecorded": ({"path": "/w/APP-2", "command": "run_delivery.py lane-start APP-2 --base main"},
+                                {"subject": "APP-2", "lane": "lane-2"}, "APP-2's start isn't recorded"),
             "stopped": ({"detail": "e2e failed"}, {"subject": "APP-1"}, "APP-1 was stopped"),
             "free": ({}, {"subject": "APP-2", "lane": "lane-1"}, "APP-2 is free to start"),
             "sibling": ({"on": "ZZZ-1"}, {"subject": "APP-4"}, "APP-4 comes after ZZZ-1, which no sibling lists"),
@@ -830,6 +832,7 @@ class SeatStampTests(unittest.TestCase):
             "unaccepted": "lane:<lane>", "stopped": "lane:<lane>", "laneBlocked": "lane:<lane>", "laneAsks": "lane:<lane>",
             "feedback": "plan:<anchor>",
             "flapping": "seat:<writer>", "listener": "seat:<writer>", "laneUnreadable": "seat:<writer>",
+            "startUnrecorded": "seat:<writer>",
             "blocker": "lane:<lane>|seat:<origin.seat>",
             "peerHeld": "seat:<writer>", "generationDiffers": "seat:<writer>", "seatSplit": "seat:<writer>",
             "seatRequest": "delivery", "scopeRequest": "<scope>",
@@ -887,6 +890,17 @@ class SeatStampTests(unittest.TestCase):
         self.assertNotIn("scope", said)
         self.assertNotIn("seat", said)
         self.assertEqual([said[name]["who"] for name in ("said", "saidAll", "saidRole")], ["The lead"] * 3)
+
+    def test_an_unrecorded_start_is_the_seat_holding_its_checkouts_never_the_delivery_holders(self) -> None:
+        # a holds delivery; b's pass sees b's own prepared checkout under a planned story.
+        document = shared(record())
+        start = item("startUnrecorded", subject="APP-2", lane="lane-2",
+                     fields={"path": "/w/APP-2", "command": "run_delivery.py lane-start APP-2 --base main"})
+        [on_b] = self.said(document, [start], writer=SEAT_B)
+        self.assertEqual((on_b["scope"], on_b["seat"]), (f"seat:{SEAT_B}", SEAT_B))
+        # b's lead runs the lane-start again; anyone else reads it as Ben's, never as a's, which holds delivery.
+        self.assertEqual((on_b["said"]["who"], on_b["saidAll"]["who"]), ("The lead", "Ben's lead"))
+        self.assertEqual(on_b["said"]["clears"], "Clears when run_delivery.py lane-start APP-2 --base main records the start.")
 
     def test_a_draft_is_the_queue_holders_call_you_to_them_and_their_label_to_anyone_else(self) -> None:
         document = shared(record())
