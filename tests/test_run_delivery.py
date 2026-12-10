@@ -14407,7 +14407,11 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         if legacy:
             state.pop("laneOwnership")
         for entry in state["planned"]:
-            entry.update(planned.get(entry["subject"], {}))
+            for name, value in planned.get(entry["subject"], {}).items():
+                if value is None:
+                    entry.pop(name, None)
+                else:
+                    entry[name] = value
         path.write_text(json.dumps(state, indent=2) + "\n")
 
     def written(self, fx) -> tuple[bytes, bytes]:
@@ -14469,6 +14473,19 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("  FX-2 (lane-1 has no row in the record): ", out)
         self.assertNotIn("  FX-3 (", out)
+        # Once FX-2 settles, FX-3 is startable, and owed.
+        settled = {"evidence": "It already holds.", "baseHead": "0" * 40, "handedAt": "2026-12-10T00:00:00Z",
+                   "settledAt": "2026-12-10T00:00:00Z"}
+        self.without_rows(fx, **{"FX-2": {"stage": "settled", "noChange": settled}})
+        self.doctor(fx, again=True)
+        status, said = fx.doctor_lines["story assignments"]
+        self.assertEqual(status, "warn", said)
+        self.assertIn("FX-3 is startable and not assigned (lane-2 has no row in the record): ", said)
+        self.assertNotIn("FX-2 is startable", said)
+        code, out = fx.flow("lead-brief", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn("  FX-3 (lane-2 has no row in the record): ", out)
+        self.without_rows(fx, **{"FX-2": {"stage": "planned", "noChange": None}})
         # An older record, holding no ownership, that plans FX-3 on another lane than the delivery file gives it, with
         # both lanes' rows: refused, and owed.
         self.without_rows(fx, rows=(("lane-1", "Lane 1"), ("lane-2", "Lane 2")), legacy=True,
@@ -14478,6 +14495,7 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertEqual(code, 2, out)
         self.assertIn("lane.unassigned: the record doesn't show FX-3 assigned to lane-2 (it is planned on lane-1, not "
                       "lane-2)", out)
+        self.assertIn("lead-own --seed, then ", out)
         self.assertIn("lead-assign FX-3 --lane lane-2 --title 'Lane 2'", out)
         self.assertEqual(self.written(fx), before)
         self.assertFalse(path.exists())
@@ -14486,6 +14504,11 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertEqual(status, "warn", said)
         self.assertIn("FX-3 is startable and not assigned (it is planned on lane-1, not lane-2)", said)
         self.assertNotIn("FX-2 is startable", said)
+        # The printed commands clear it.
+        for argv in (("lead-own", "--seed"), ("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2")):
+            code, out = fx.flow(*argv, cwd=fx.main)
+            self.assertEqual(code, 0, out)
+        self.assertIn("lane-2 started it: now building", self.started(fx))
 
     def test_a_prepared_checkout_under_a_planned_story_is_a_needs_you_item_until_its_start_is_recorded(self) -> None:
         fx = self.delivery(assign=False)
@@ -14502,13 +14525,17 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         sh("git", "worktree", "add", "-q", "--no-track", "-b", "feature/FX-3", path, "origin/feature/FX-1", cwd=fx.main)
         marker = path / sh("git", "rev-parse", "--git-path", "run-delivery/lane.json", cwd=path).stdout.strip()
         marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(json.dumps({"base": "feature/FX-1"}) + "\n")
+        # Started on another base than the delivery's: the item names the one its checkout records.
+        marker.write_text(json.dumps({"base": "integrate/other"}) + "\n")
         self.assertEqual(needs(), [])
         # V26-4031's own shape: a prepared checkout, and a record that never moved its story.
         marker.with_name("prepared").write_text("2026-12-10T00:00:00Z\n")
         [item] = needs()
-        self.assertEqual((item["subject"], item["lane"], item["holding"]), ("FX-3", "lane-2", False))
-        self.assertIn("lane-start FX-3 --base feature/FX-1", item["text"])
+        self.assertEqual((item["subject"], item["lane"], item["holding"], item["who"]), ("FX-3", "lane-2", False, "lead"))
+        self.assertIn(" lane-start FX-3 --base integrate/other again to record its start", item["text"])
+        self.assertTrue(item["said"]["clears"].endswith(" lane-start FX-3 --base integrate/other records the start."),
+                        item["said"])
+        marker.write_text(json.dumps({"base": "feature/FX-1"}) + "\n")
         self.assertEqual(item["said"]["headline"], "FX-3's start isn't recorded")
         self.assign(fx)
         self.assertIn("lane-2 started it: now building", self.started(fx))

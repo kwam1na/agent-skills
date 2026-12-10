@@ -11505,9 +11505,6 @@ def lead_init(args) -> None:
             rebuild_plan(c)
     print(f"initialized {c.state} with {len(planned)} planned stories across {len(c.lanes)} lanes"
           + (f"; wrote {c.state / PLAN_FILE}" if (c.state / PLAN_FILE).exists() else ""))
-    # Its own seed leaves nothing owed; a record whose rows another generation wrote may still owe some.
-    for line in owed_lines(c, c.record_state()):
-        print(line)
     if (apart := c.record_apart_note()):
         print(apart)
     record_session(c, "lead")
@@ -11781,10 +11778,14 @@ def assignment_problem(c, key: str, state: dict) -> str | None:
 
 
 def assign_command(c, key: str, state: dict) -> str:
-    """The lead-assign that records ``key`` on its lane, titled as the lane's row is, else by the lane's name."""
+    """The lead-assign that records ``key`` on its lane, titled as the lane's row is, else by the lane's name. On a
+    record holding no ownership, lead-assign moves no planned entry, so a planned lane that differs is seeded first."""
     lane = c.lane_of(key, state)
     title = next((row.get("title") for row in state.get("lanes") or [] if row.get("id") == lane), None) or lane
-    return f"{flow_command()} lead-assign {key} --lane {lane} --title {shlex.quote(title)}"
+    entry = next((e for e in state.get("planned", []) if e.get("subject") == key), None)
+    seed = (f"{flow_command()} lead-own --seed, then "
+            if "laneOwnership" not in state and entry is not None and entry.get("lane") != lane else "")
+    return f"{seed}{flow_command()} lead-assign {key} --lane {lane} --title {shlex.quote(title)}"
 
 
 def owed_assignments(c, state: dict) -> list[tuple[str, str]]:
@@ -11803,7 +11804,8 @@ def owed_assignments(c, state: dict) -> list[tuple[str, str]]:
 
 
 def owed_lines(c, state: dict) -> list[str]:
-    """The owed assignments as lead-brief and lead-init print them: nothing when none is owed."""
+    """The owed assignments as lead-brief prints them: nothing when none is owed. lead-init prints none, since a fresh
+    record and a planning takeover both take its seeded rows, and it refuses a record that already exists."""
     owed = owed_assignments(c, state)
     if not owed:
         return []
