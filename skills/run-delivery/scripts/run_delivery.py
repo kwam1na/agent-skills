@@ -6654,7 +6654,8 @@ def shown_lines(lines: list[bytes], limit: int = 10) -> list[str]:
     return text or ["(nothing)"]
 
 
-def check_base_merge_delta(c, state: dict, lane: str, prior: str, head: str, old_base: str, new_base: str) -> None:
+def check_base_merge_delta(c, state: dict, lane: str, prior: str, head: str, old_base: str, new_base: str,
+                           merges_after: bool = False) -> None:
     """Decision 1's carry: the story's own change, `old_base..prior`, reads the same as `new_base..head`. The same
     paths, each with the same status and modes and the same hunks in order, compared both ways. Who owns what the base
     touched doesn't matter; a region claim must still map from the old base to the new one, for ownership."""
@@ -6669,6 +6670,9 @@ def check_base_merge_delta(c, state: dict, lane: str, prior: str, head: str, old
             except helper.RegionError:
                 if not is_ancestor(old_base, claim["baseHead"]):
                     raise
+                if merges_after and not is_ancestor(claim["baseHead"], new_base):
+                    # Granted after this merge's base: a later merge brings it in, and is checked against it there.
+                    continue
                 # Granted after the pre-merge base, at the merged-in base or between: checked at the new base alone.
                 helper.mapped(c.root, claim, new_base)
                 continue
@@ -6724,8 +6728,9 @@ def verify_base_merge(c, key: str, lane: str, reviewed: str, head: str, doc: dic
               and entry["kind"] == "base.merge.authorized" and entry["data"].get("reviewed") == reviewed]
     prior = reviewed
     base_commits = []
-    for merge in history:
-        _, *parents = git("rev-list", "--parents", "-n", "1", merge).split()
+    lineage = {merge: git("rev-list", "--parents", "-n", "1", merge).split()[1:] for merge in history}
+    for index, merge in enumerate(history):
+        parents = lineage[merge]
         if len(parents) != 2 or parents[0] != prior:
             if base_commits:
                 # After the last authorized merge, only lines the lead granted at a merged-in base or later.
@@ -6762,7 +6767,9 @@ def verify_base_merge(c, key: str, lane: str, reviewed: str, head: str, doc: dic
         new_base = git("merge-base", c.base_ref, merge)
         if new_base != base or old_base == new_base or not is_ancestor(old_base, new_base):
             raise Stop(f"{base} does not advance the candidate's delivery-base ancestor")
-        check_base_merge_delta(c, doc["state"], lane, prior, merge, old_base, new_base)
+        following = lineage[history[index + 1]] if index + 1 < len(history) else []
+        check_base_merge_delta(c, doc["state"], lane, prior, merge, old_base, new_base,
+                               merges_after=len(following) == 2 and following[0] == merge)
         base_commits.append(base)
         prior = merge
     return {"reviewed": reviewed, "baseCommits": base_commits}

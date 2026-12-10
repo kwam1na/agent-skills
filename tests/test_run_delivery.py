@@ -2520,7 +2520,9 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                       cwd=m).stdout.strip()
 
         off_base = sh("git", "commit-tree", f"{base}^{{tree}}", "-p", base, "-m", "Off the delivery base", cwd=m).stdout.strip()
+        uncarried = crafted(reviewed)
         for parents, named, reason in (((upstream, reviewed), upstream, "in that order"),
+                                       ((uncarried, upstream), upstream, "is neither the reviewed head"),
                                        ((reviewed, upstream, mid), upstream, "in that order"),
                                        ((reviewed, base), base, "outside the reviewed head's history"),
                                        ((reviewed, off_base), off_base, "must be on"),
@@ -2531,6 +2533,11 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                 self.assertEqual(code, 2, out)
                 self.assertIn(reason, out)
                 self.assertEqual(authorizations(), [])
+        code, out = fx.flow("lead-authorize-base-merge", "FX-2", "--reviewed", reviewed, "--base", upstream, "--base", mid,
+                            "--merge", crafted(reviewed, upstream), cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn("--merge names one merge", out)
+        self.assertEqual(authorizations(), [])
 
         def handed():
             sh("git", "push", "-q", "--force", "origin", "HEAD:feature/FX-2", cwd=wt)
@@ -2578,6 +2585,8 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                    "later": (later, 16, 19)}
         for at_base, start, end in regions.values():
             flow("lead-own", "--lane", "lane-1", "--region", granted, "--base", at_base, "--start", start, "--end", end)
+        # And one at the merged-in base on the file it changed, which maps to the fork by no rule.
+        flow("lead-own", "--lane", "lane-1", "--region", file, "--base", upstream, "--start", 18, "--end", 21)
         at(merged)
         # A region granted at the merged-in base or later no longer fails the hand-off's check of the merge itself.
         code, out = handed()
@@ -2608,6 +2617,8 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         flow("lead-push")
         changed = ["--lane", "lane-1", "--base", head_of(m), "--start", 22, "--end", 25]
         flow("lead-own", "--region", granted, *changed)
+        at(merged)
+        refused(f"{granted} [22, 25) at {head_of(m)[:12]} does not map across the base merge {merged[:12]}")
         after_merge(12)
         refused(f"the lead regrants it at {upstream[:12]}")
         flow("lead-own", "--revoke-region", granted, *changed)
@@ -2631,8 +2642,19 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         refused(f"{file} [8, 16) at {base[:12]} does not map across the base merge {second[:12]}")
         refused(f"the lead regrants it at {sibling[:12]}")
         self.assertEqual(self.shown(record)["state"]["laneRegions"], before["laneRegions"])
+        # The regrant it names clears it: the first merge leaves a claim granted at the second merge's base to that one.
+        story_claim = ["--lane", "lane-1", "--base", base, "--start", 8, "--end", 16]
+        regranted = ["--lane", "lane-1", "--base", sibling, "--start", 10, "--end", 18]
+        flow("lead-own", "--revoke-region", file, *story_claim)
+        flow("lead-own", "--region", file, *regranted)
+        code, out = handed()
+        self.assertEqual(code, 2, out)
+        self.assertNotIn("review the new head", out)
+        self.assertIn("gates ran at", out)
         sh("git", "revert", "--no-edit", sibling, cwd=m)
         flow("lead-push")
+        flow("lead-own", "--revoke-region", file, *regranted)
+        flow("lead-own", "--region", file, *story_claim)
 
         # Lines inside regions granted at the merged-in base and later, on a file unchanged since it, hand off.
         after_merge(12, 17)
