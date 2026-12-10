@@ -8687,7 +8687,8 @@ class LiveLeadChangesTests(unittest.TestCase):
         commit(m, "FX-1: a format check among the guards, and format declared")
         lead_line = ("format checks formatting: the head isn't formatted; run python3 -B "
                      ".agent-skills/current/skills/run-delivery/scripts/run_delivery.py format, then commit what it "
-                     "changed and")
+                     "changed and python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py lead-push "
+                     "again")
         named = "python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py"
         lane_line = lambda key: (f"format checks formatting: the head isn't formatted; run {named} format {key}, "
                                  f"then commit what it changed and {named} gate {key}")
@@ -10660,6 +10661,18 @@ class RunDeliveryDoctorTests(unittest.TestCase):
         self.assertEqual(status, "wrong", out)
         self.assertIn("the format check format fails on origin/feature/FX-1: the base isn't formatted, so every "
                       "candidate would stop", detail)
+        # A format check with prerequisites, which run-checks runs first and doctor doesn't, isn't blamed on the base.
+        binding["selection"]["catalogue"].insert(0, {"id": "deps", "argv": ["true"], "cwd": ".",
+                                                     "reasons": ["the formatter's install"], "prerequisites": []})
+        binding["selection"]["catalogue"][1]["prerequisites"] = ["deps"]
+        (m / ".agents/orchestration.json").write_text(json.dumps(binding, indent=2))
+        commit(m, "FX-1: the format check needs its install first")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        out = self.doctor(fx, "--offline", "--run-gates")
+        status, detail = doctor_lines(out)["gates on the base"]
+        self.assertEqual(status, "wrong", out)
+        self.assertIn("the format check format fails on origin/feature/FX-1, run without its prerequisites deps", detail)
+        self.assertNotIn("the base isn't formatted", detail)
         (m / "src/unformatted.txt").unlink()
         commit(m, "FX-1: the base formatted")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
@@ -15146,6 +15159,16 @@ class BlockedGateTests(unittest.TestCase):
         line, problems = self.summary({"gate:format": "the formatter is down"})
         self.assertIn("--blocked 'gate:format' names the guard format: a guard can't be blocked; it must pass",
                       "\n".join(problems))
+        for result in ("timed_out", "skipped"):
+            with self.subTest(f"a format guard that {result} gave no verdict on formatting"):
+                guards = {"ids": ["guard", "format"], "records": [{"check": "guard", "result": "passed"},
+                                                                   {"check": "format", "result": result}]}
+                code, _ = self.gate({"lint": 0, "test": 0, "build": 0}, keep_going=False, guards=(guards, False))
+                self.assertEqual(code, 1)
+                self.assertIn("the guard(s) format didn't pass", self.out.getvalue())
+                self.assertNotIn("formatting", self.out.getvalue())
+                self.write({"results": [], "passed": False, "guards": guards})
+                self.assertNotIn("formatting", "\n".join(self.summary()[1]))
 
     def test_gate_labels_are_left_out_of_the_in_app_lines(self) -> None:
         with mock.patch.object(self.tool, "check_history", lambda key, records: []):

@@ -2780,9 +2780,9 @@ class FormatNeedsTests(unittest.TestCase):
                                        format={"check": "format", "fix": ["fmt", "{files}"], "exclude": [],
                                                "laneHooks": "run"})
 
-    def needs(self, failed: str, c=None) -> dict:
+    def needs(self, failed: str, c=None, state: str = "failed") -> dict:
         doc = {"state": {"queue": [{"subject": "FX-2", "stage": "stopped", "lane": "lane-1", "checks": [
-                   {"id": "unit", "state": "passed"}, {"id": failed, "state": "failed", "detail": "exit 1"}]}],
+                   {"id": "unit", "state": "passed"}, {"id": failed, "state": state, "detail": "exit 1"}]}],
                          "planned": [], "lanes": [], "meta": {}},
                "journal": [{"id": 7, "kind": "candidate.stopped", "subject": "FX-2", "at": "2026-12-10T00:00:00Z",
                             "data": {"reason": "check_failed"}}]}
@@ -2805,8 +2805,11 @@ class FormatNeedsTests(unittest.TestCase):
                 item = self.needs(failed, c)
                 self.assertEqual(item["text"], f"FX-2 stopped: {failed} failed")
                 self.assertNotIn("formatting", json.dumps(item))
+        item = self.needs("format", state="timed_out")
+        self.assertEqual(item["text"], "FX-2 stopped: format timed out", "a timeout gave no verdict on formatting")
 
 
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class SupervisorBlockerTests(unittest.TestCase):
     """The supervisor journals what holds the delivery so the lead's wait hears it: a child that won't stay up, once,
     resolved once it has stayed up for a pass; and a lead-suite checkout left under the work folder, removed when its

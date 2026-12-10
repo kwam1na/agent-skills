@@ -64,6 +64,8 @@ class ReadFormatTests(unittest.TestCase):
         self.assertEqual(value, {"check": "format", "fix": ["prettier", "--write", "{files}"], "exclude": [],
                                  "laneHooks": "run"})
         self.assertEqual(self.tool.read_format(None, "run-delivery.json"), (None, []))
+        self.assertEqual(self.tool.read_format(["fmt"], "run-delivery.json"),
+                         (None, ["run-delivery.json format must be an object, not ['fmt']"]))
 
     def test_each_wrong_member_is_a_conflict_naming_the_field(self) -> None:
         base = {"check": "format", "fix": ["fmt", "{files}"]}
@@ -75,6 +77,12 @@ class ReadFormatTests(unittest.TestCase):
             "two {files} elements": ({**base, "fix": ["fmt", "{files}", "{files}"]},
                                      "format.fix must hold exactly one whole"),
             "laneHooks skip": ({**base, "laneHooks": "skip"}, "format.laneHooks must be run or bypass, not 'skip'"),
+            "no check": ({"fix": base["fix"]}, "format.check must name the binding check"),
+            "an empty check": ({**base, "check": ""}, "format.check must name the binding check"),
+            "a fix element that isn't a string": ({**base, "fix": ["fmt", 3, "{files}"]}, "format.fix must be an argv"),
+            "an empty fix element": ({**base, "fix": ["", "{files}"]}, "format.fix must be an argv"),
+            "an exclude that isn't a list": ({**base, "exclude": "vendor/"}, "format.exclude must be a list"),
+            "an empty ignoreFile": ({**base, "ignoreFile": ""}, "format.ignoreFile must be a repository path"),
         }
         for name, (value, said) in cases.items():
             with self.subTest(name):
@@ -82,6 +90,13 @@ class ReadFormatTests(unittest.TestCase):
                 self.assertIsNone(loaded)
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn(f"run-delivery.json {said}", problems[0])
+
+    def test_format_refuses_where_none_is_declared(self) -> None:
+        c = types.SimpleNamespace(format=None, name="run-delivery.json", require=lambda key: key)
+        with mock.patch.object(self.tool, "cfg", lambda: c), self.assertRaises(self.tool.Stop) as raised:
+            self.tool.format_cmd(types.SimpleNamespace(key="FX-2"))
+        self.assertEqual(str(raised.exception), "run-delivery.json declares no format: see `format` in "
+                                                "references/config.md")
 
     def test_a_command_refuses_a_wrong_format_as_a_configuration_conflict(self) -> None:
         root = Path(tempfile.mkdtemp(prefix="run-delivery-format-config-"))
@@ -143,16 +158,18 @@ class FormatFilesTests(unittest.TestCase):
         git(root, "submodule", "add", "-q", str(sub), "sub")
         git(root, "add", "-A")
         git(root, "commit", "-q", "-m", "story")
-        # The base moves after the fork: its change is never the story's.
+        # The base moves after the fork: its change is never the story's. A file both have, changed on the base alone,
+        # differs between the base's tip and the story, so only a list taken against the merge base leaves it out.
         git(root, "checkout", "-q", "main")
         write(root, "base-only.txt")
+        write(root, "keep.txt", "keep.txt changed on the base after the fork\n")
         git(root, "add", "-A")
         git(root, "commit", "-q", "-m", "base moves")
         git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
         git(root, "checkout", "-q", "story")
         write(root, "uncommitted.txt", "changed, not committed\n")
         for rel in ("untracked.txt", "with space.txt", "it's \"quoted\".txt", "ignored.txt",
-                    ".orchestration/review/FX-2/context.md", ".orchestration/state/state.json"):
+                    ".orchestration/review/FX-2/context.md", "records/FX-1/state.json"):
             write(root, rel)
 
     @classmethod
@@ -162,13 +179,14 @@ class FormatFilesTests(unittest.TestCase):
     def config(self, root: Path, **format_) -> types.SimpleNamespace:
         return types.SimpleNamespace(
             base_ref="origin/main", remote="origin", base_branch="main", root=root,
-            release=root / ".agent-skills/current", work=".orchestration", state_rel=".orchestration/state",
+            release=root / ".agent-skills/current", work=".orchestration", state_rel="records/FX-1",
             deliveries=root / ".agents/deliveries", delivery="FX-1", plan=Path("docs/plan.md"),
             lane_brief=Path("docs/plan.lane-brief.md"), brief_notes="docs/plan.notes.md",
             format={"check": "format", "fix": ["fmt", "{files}"], "exclude": ["gen/"], "laneHooks": "run", **format_})
 
     def test_the_list_is_the_change_against_the_merge_base_less_what_is_never_passed(self) -> None:
         files = self.tool.format_files(self.config(self.root), self.root)
+        self.assertNotIn("keep.txt", files, "a change the base made after the fork was passed")
         # .gitmodules is a changed regular file, which the submodule's entry brought; the entry itself is not.
         self.assertEqual(sorted(files), sorted(["edited.txt", "renamed-to.txt", "added.txt", "uncommitted.txt",
                                                 "untracked.txt", "with space.txt", "it's \"quoted\".txt",
@@ -206,6 +224,14 @@ class FormatFilesTests(unittest.TestCase):
         self.assertIn("no changed file to pass, so the fix didn't run", out.getvalue())
 
     def test_a_long_list_is_passed_in_several_runs_each_file_once(self) -> None:
+        long = [f"long/file-{i:04d}-{'n' * 600}.txt" for i in range(150)]  # under the file count, over the bytes
+        self.assertLess(len(long), self.tool.FORMAT_BATCH_FILES)
+        self.assertGreater(sum(len(name) + 1 for name in long), self.tool.FORMAT_BATCH_BYTES)
+        split = self.tool.format_batches(long)
+        self.assertGreater(len(split), 1, "the byte limit didn't split the list")
+        self.assertEqual([name for batch in split for name in batch], long)
+        for batch in split:
+            self.assertLessEqual(sum(len(name) + 1 for name in batch), self.tool.FORMAT_BATCH_BYTES)
         names = [f"many/file-{i:04d}-{'n' * 180}.txt" for i in range(self.tool.FORMAT_BATCH_FILES + 50)]
         batches = self.tool.format_batches(names)
         self.assertGreater(len(batches), 1)
@@ -333,6 +359,16 @@ class FormatDoctorRowTests(unittest.TestCase):
         self.assertEqual(self.row(fmt={"fix": ["node_modules/.bin/prettier", "{files}"]}, prepare=[["npm", "ci"]],
                                   ignore=self.ALL_EXCLUDED),
                          ("ok", "format is a guard; format.fix runs node_modules/.bin/prettier"))
+
+    def test_a_check_using_only_the_placeholders_a_commit_fills_is_ok(self) -> None:
+        status, detail = self.row(argv=("fmt-check", "{treeSha}", "--cache", "{workRoot}/fmt"), ignore=self.ALL_EXCLUDED)
+        self.assertEqual(status, "ok", detail)
+
+    def test_an_ignore_file_that_does_not_exist_is_a_warning(self) -> None:
+        status, detail = self.row(fmt={"ignoreFile": ".missingignore"})
+        self.assertEqual(status, "warn", detail)
+        self.assertIn("format.ignoreFile .missingignore doesn't exist, so nothing checked that the formatter leaves "
+                      ".agent-skills/", detail)
 
     def test_an_ignore_file_that_covers_every_path_is_ok(self) -> None:
         status, detail = self.row(ignore=self.ALL_EXCLUDED)

@@ -4297,7 +4297,7 @@ def gate(args) -> None:
         if not passed:
             failed = [r["check"] for r in guards["records"] if r["check"] in guards["ids"] and r["result"] != "passed"]
             print(f"the guard(s) {', '.join(failed)} didn't pass: the repository's gates don't run")
-            if format_failed(c, failed):
+            if format_failed(c, [r["check"] for r in guards["records"] if r["result"] == "failed"]):
                 print(format_line(c, key))
     gates = list(c.gates) if passed else []  # a failed guard ends the run before any gate, --keep-going or not
     while gates and (passed or args.keep_going):
@@ -4392,7 +4392,8 @@ def gates_summary(key: str, root: Path, head: str, blocked: dict[str, str] | Non
                      and r.get("result") != "passed"]
     if failed_guards:
         return "", [f"the guard(s) {', '.join(failed_guards)} didn't pass at {head[:10]}, so no gate ran: fix them and "
-                    "run the gates again", *([format_line(c, key)] if format_failed(c, failed_guards) else []),
+                    "run the gates again", *([format_line(c, key)] if format_failed(c, [
+                        r["check"] for r in recorded.get("records", []) if r.get("result") == "failed"]) else []),
                     *label_problems]
     for gid in named:
         if gid not in declared:
@@ -12003,7 +12004,8 @@ def push_guards(c, head: str, args) -> list[str] | None:
         names = [r["check"] for r in failed]
         raise Stop(f"the guard(s) {', '.join(names)} didn't pass at {head[:12]}, so nothing was "
                    f"published; fix the base, or publish with --skip-guards --why <reason>"
-                   + (f"\n{format_line(c)}" if format_failed(c, names) else ""))
+                   + (f"\n{format_line(c)}" if format_failed(c, [r["check"] for r in failed if r["result"] == "failed"])
+                      else ""))
     return None
 
 
@@ -15782,9 +15784,10 @@ def lane_needs(state: dict) -> list[dict]:
 
 
 def stopped_checks(item: dict) -> list[str]:
-    """The ids of the checks that failed or timed out on a queue item."""
+    """The ids of the checks that failed on a queue item: a check that timed out or was skipped gave no verdict on
+    formatting, so it never reads as an unformatted head."""
     return [check.get("id") for check in item.get("checks") or [] if isinstance(check, dict)
-            and check.get("state") in ("failed", "timed_out")]
+            and check.get("state") == "failed"]
 
 
 def format_needs(c, doc: dict, items: list[dict]) -> list[dict]:
@@ -20899,6 +20902,11 @@ class Doctor:
                 tree = git("rev-parse", f"{ref}^{{tree}}", cwd=self.root)
                 argv = [a.replace("{treeSha}", tree).replace("{workRoot}", str(checkout.parent)) for a in check["argv"]]
                 code, out = run_group(argv, checkout / check.get("cwd", "."), int(check.get("timeoutSeconds", 1800)))
+                if code != 0 and check.get("prerequisites"):
+                    # Its prerequisites are checks run-checks runs first, which doctor doesn't: say what failed, not why.
+                    return "wrong", (f"the format check {check['id']} fails on {ref}, run without its prerequisites "
+                                     f"{', '.join(check['prerequisites'])}: {out.strip()[-300:]}; fix: run the check "
+                                     "and its prerequisites on the base, and format the base if that is what fails")
                 if code != 0:
                     return "wrong", (f"the format check {check['id']} fails on {ref}: the base isn't formatted, so "
                                      f"every candidate would stop: {out.strip()[-300:]}; fix: format the base once, or "
