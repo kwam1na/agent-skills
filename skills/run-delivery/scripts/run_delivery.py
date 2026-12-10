@@ -15022,8 +15022,9 @@ def lead_wait(args) -> None:
                                            **quiet)
     parent = os.getppid()
     # A follow listener whose starting process is gone has nobody to tell: its parent changes when that process ends.
+    # One whose starter ended before it read its parent was re-parented already, to pid 1: it started detached.
     listener = Listener(start, passed, output=output, log=wake_log(c), follow=follow, after=after,
-                        ended=lambda: os.getppid() != parent or listener_ended(c))
+                        ended=lambda: parent == 1 or os.getppid() != parent or listener_ended(c))
     sys.exit(hold_lease(c.state, listener, after=after, checkout=c.root, follow=follow))
 
 

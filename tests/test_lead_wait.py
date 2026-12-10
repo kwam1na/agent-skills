@@ -1803,7 +1803,10 @@ class OneListenerTests(unittest.TestCase):
         for held, follow in ((True, True), (True, False), (False, True), (False, False)):
             with self.subTest(held_follow=held, follow=follow), self.assertRaisesRegex(flow.Stop, f"pid {os.getppid()}"):
                 self.lease(follow=held)
-                with mock.patch.object(flow, "cfg", lambda: self.c):
+                # A refusal that doesn't happen fails here at once, not on a real wait.
+                with mock.patch.object(flow, "cfg", lambda: self.c), \
+                        mock.patch.object(flow.subprocess, "Popen", lambda argv, **_: self.fail("the wait started")), \
+                        mock.patch.object(flow, "hold_lease", lambda *a, **k: self.fail("the lease was taken")):
                     flow.lead_wait(types.SimpleNamespace(wait_args=["--after", "0"], follow=follow))
 
     def test_a_refused_lead_wait_changes_nothing(self) -> None:
@@ -1818,6 +1821,21 @@ class OneListenerTests(unittest.TestCase):
             with self.subTest(fields=list(fields)):
                 self.lease(**fields)
                 self.assertEqual([held["follow"] for held in self.lead_wait(follow=True)], [True])
+
+    def test_a_listener_whose_starter_was_gone_before_it_read_its_parent_ends(self) -> None:
+        # A starter that ended at once, as a shell's `&` does, leaves the listener re-parented to pid 1 before it reads
+        # its parent: that listener started detached, and its first check ends it.
+        listeners = []
+        for ppid, ended in ((1, True), (os.getppid(), False)):
+            with self.subTest(ppid=ppid), mock.patch.object(flow, "cfg", lambda: self.c), \
+                    mock.patch.object(flow, "record_session", lambda *a: None), \
+                    mock.patch.object(flow.os, "getppid", lambda: ppid), \
+                    mock.patch.object(flow.subprocess, "Popen", lambda argv, **_: FakeWait(ticks=0)), \
+                    mock.patch.object(flow, "hold_lease", lambda state, listener, **_: listeners.append(listener) or 0), \
+                    self.assertRaises(SystemExit):
+                flow.lead_wait(types.SimpleNamespace(wait_args=["--after", "0"], follow=True))
+            with mock.patch.object(flow.os, "getppid", lambda: ppid):
+                self.assertIs(listeners[-1].ended(), ended)
 
     def test_main_lifts_follow_out_of_the_waits_arguments(self) -> None:
         taken = []
