@@ -5860,6 +5860,36 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         self.assertEqual([line["id"] for line in drafted["finish"]], ["finish-1", "finish-2", "finish-3", "evidence-page"])
         self.assertNotIn("covers", drafted["finish"][-1])
 
+    def test_a_forced_redraft_adds_the_evidence_page_once_a_story_gains_video_evidence(self) -> None:
+        fx = self.fixture()
+        path = fx.main / ".agents/deliveries/FX-1.json"
+        # First drafted with no pinned story, so no video evidence and no evidence-page line.
+        (fx.main / "docs/plan.md").write_text(self.with_finish(PLAN.replace(". Regex `/api/one$`", "")))
+        commit(fx.main, "FX-1: the plan, nothing pinned")
+        setup = lambda *extra: fx.flow("lead-setup", "FX-1", "--plan", "docs/plan.md", "--base", "feature/FX-1",
+                                       "--pattern", PATTERN, "--no-authority", *extra, cwd=fx.main)
+        code, out = setup()
+        self.assertEqual(code, 0, out)
+        drafted = json.loads(path.read_text())
+        self.assertEqual([line["id"] for line in drafted["finish"]], ["finish-1", "finish-2", "finish-3"])
+        edited = [{**drafted["finish"][0], "text": "Every story merged, as the lead words it."}]
+        path.write_text(json.dumps({**drafted, "finish": edited}, indent=2) + "\n")
+        # The plan pins a request now: FX-2 gains video evidence, and the lead's lines gain the evidence page.
+        (fx.main / "docs/plan.md").write_text(self.with_finish(PLAN))
+        commit(fx.main, "FX-1: FX-2 pins its request")
+        code, out = setup("--force")
+        self.assertEqual(code, 0, out)
+        redrafted = json.loads(path.read_text())
+        self.assertEqual(redrafted["stories"]["FX-2"].get("evidence"), "video", redrafted)
+        self.assertEqual(redrafted["finish"], [*edited, redrafted["finish"][-1]])
+        self.assertEqual(redrafted["finish"][-1]["id"], "evidence-page")
+        self.assertIn("kept the delivery file's finish lines and added evidence-page: a story has video evidence", out)
+        # Run again, it is there already: kept as it is, added once.
+        code, out = setup("--force")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(path.read_text())["finish"], redrafted["finish"])
+        self.assertNotIn("added evidence-page", out)
+
     def test_a_forced_redraft_keeps_the_finish_lines_the_lead_edited(self) -> None:
         fx = self.fixture()
         code, out, drafted = self.setup(fx, self.with_finish(plan_format_example()))

@@ -10818,10 +10818,15 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
         notes.append("the plan has no 'Finish line' section: drafted no finish lines")
     elif not lines:
         notes.append("the plan's 'Finish line' section holds no list: drafted no finish lines")
-    if any(st.get("evidence") == "video" for st in stories.values()):
+    video = any(st.get("evidence") == "video" for st in stories.values())
+    if video:
         finish.append(EVIDENCE_FINISH)
     if existing and "finish" in existing:
         finish = existing["finish"]  # the lead's lines, as they may have narrowed or reworded them
+        # A story that has gained video evidence since still owes its evidence page, whatever the lead kept.
+        if video and not any(isinstance(line, dict) and line.get("id") == EVIDENCE_FINISH["id"] for line in finish):
+            finish = [*finish, EVIDENCE_FINISH]
+            print(f"kept the delivery file's finish lines and added {EVIDENCE_FINISH['id']}: a story has video evidence")
     elif lines:
         print(f"drafted {len(lines)} finish line{'s' if len(lines) != 1 else ''} from 'Finish line': each is the "
               "lead's to mark until its covers name what the record proves; narrow covers on any line the record can "
