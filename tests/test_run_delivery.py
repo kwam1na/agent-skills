@@ -6700,8 +6700,14 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
                                             *list(plain)[list(plain).index("integrationTarget") + 1:]])
             # Both plans hold the same text: only the fields naming the key, the base and the plan differ.
             same = lambda d: {k: v for k, v in d.items()
-                              if k not in ("delivery", "headline", "baseBranch", "plan", "laneBrief", "mergedAtSetup")}
+                              if k not in ("delivery", "headline", "baseBranch", "plan", "laneBrief", "mergedAtSetup",
+                                           "approvals")}
             self.assertEqual(same(plain), same(merged))
+            # Each names who chose its own base, beside the authority grant.
+            for drafted_file, base in ((plain, "integrate/twenty-six"), (merged, "integrate/twenty-one")):
+                self.assertEqual(drafted_file["approvals"], [{
+                    "id": "base", "state": "done", "who": "the operator",
+                    "text": f"Base: lands on {base}, its own integration base, reviewed into feature/FX-1 at close-out"}])
             plain_binding = json.loads((lead_of("FX-26") / ".agents/orchestration.json").read_text())
             merged_binding = json.loads((lead_of("FX-21") / ".agents/orchestration.json").read_text())
             self.assertEqual(plain_binding["base"]["ref"], "integrate/twenty-six")
