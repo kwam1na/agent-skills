@@ -1794,7 +1794,7 @@
         "seen": {
           "s-7f43c28fd54c": 19
         },
-        "seq": 88
+        "seq": 89
       },
       "path": "meta/checking",
       "value": {
@@ -1807,8 +1807,60 @@
           "startedAt": "2026-12-10T19:53:59.616635Z",
           "steps": [
             {
-              "label": "selecting checks",
-              "state": "running"
+              "label": "tests.test_run_delivery_hooks",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_run_delivery",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_registry",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_linear_qualification",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_declared_mechanics_corpus",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_lane_ruling_corpus",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_live_address_corpus",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_review_bound_corpus",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_round_brief_template_corpus",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_run_event_emission_corpus",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_journal_shape",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_own_deliveries",
+              "state": "pending"
+            },
+            {
+              "label": "validate-registry",
+              "state": "pending"
+            },
+            {
+              "label": "plan-record-fixtures",
+              "state": "pending"
             }
           ],
           "subject": "V26-4032",
@@ -3443,10 +3495,82 @@
         "seen": {
           "s-7f43c28fd54c": 19
         },
-        "seq": 83
+        "seq": 89
+      },
+      "path": "queue[subject=V26-4032]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "ee6d38d6d56685d6c26128b0bb1b58e9458f32d5",
+        "reason": "V26-4032's hook and lane-start changes, plus the hook module that repairs the base's three LeadMayStopTests failures, and the registry and corpus pins for config.md."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 19
+        },
+        "seq": 89
       },
       "path": "queue[subject=V26-4032]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_run_delivery_hooks",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_declared_mechanics_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_ruling_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_live_address_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_review_bound_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_round_brief_template_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_event_emission_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_journal_shape",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
@@ -4039,5 +4163,5 @@
       "removed": true
     }
   ],
-  "through": 89
+  "through": 90
 }
