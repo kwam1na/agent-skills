@@ -16280,8 +16280,11 @@ class IntegrationStepTests(unittest.TestCase):
         # pattern comes first. Either way the tail is kept as the last error lines.
         checks = {"failurePattern": r"^FAIL: (?P<id>\S+)"}
         rerun = {"argv": ["gen/python", "{tests}"], "failurePattern": r"RERUN (\S+)", "ranPattern": "OK"}
+        # A pattern anchored at the start reads only the start of the whole output, as the rerun reads it.
+        anchored = {**rerun, "failurePattern": r"^RERUN (\S+)"}
         for changes, ids in (({"checkOutput": checks}, ["tests.test_web.Sum.test_negative"]),
                              ({"checkOutput": checks, "fullHealthRerun": rerun}, ["tests.test_api.Api.test_slow"]),
+                             ({"checkOutput": checks, "fullHealthRerun": anchored}, None),
                              ({}, None)):
             with self.subTest(changes=sorted(changes)):
                 bind(**changes)
