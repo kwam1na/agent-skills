@@ -109,8 +109,8 @@ All of the following hold at the integration base's head when it merges into `ma
 7. `lead-setup` notes a plan story whose tracker item is completed or canceled. With this repository's binding,
    `lead-setup` and `doctor --delivery` warn of a story that names `journal-kinds.json`, or a new script or test
    module, without listing or owning the files that registry pins.
-8. This delivery ran as a shared record with two seats on two machines. Seat 2 held lane 2 and merged V26-3930
-   through the queue that seat 1 held.
+8. This delivery ran as a shared record with two seats on two machines. Seat 2 held lane 2 and handed off V26-3930,
+   which seat 1 accepted and merged through the queue it held.
 9. Every story merged with its lenses aligned. Catalog, profiles and provenance are refreshed. The full suite passes
    on macOS with Python 3.11 inside `tests/suite-budget.json`, with no number in the budget raised.
 
@@ -386,9 +386,9 @@ This epic is planned and delivered as a shared record, to exercise that flow end
    record over in place.
 5. After `lead-init`, seat 1 gives `lane:lane-2` to seat 2, and seat 2 builds V26-3930 in its own checkout. Seat 1
    keeps `delivery` and `queue`, and accepts and merges both lanes' stories.
-6. A move of `delivery` to seat 2 and back, after V26-3930 merges, is the operator's call at the time. It would
-   exercise that story on the delivery that made it, under the installed generation, which doesn't carry the new
-   member yet.
+6. A move of `delivery` to seat 2 and back is the operator's call, and it proves V26-3930 only once the candidate
+   carrying it is applied on both machines, as Record shape and release plans. A move made under `linear-v4.9.0`
+   runs the code before the story, so it shows the double journalling the story fixes rather than the fix.
 
 Each seat runs the same installed generation, `linear-v4.9.0`. A partition from another generation is held, so neither
 seat updates during the delivery.
