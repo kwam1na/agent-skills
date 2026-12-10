@@ -11592,9 +11592,9 @@ def abandon_base_move(c, args) -> None:
                             f"the reset above puts back the base's tracked installation")
             untracked = git("ls-files", "--others", "--exclude-standard", "--", *intent["installationPaths"]).splitlines()
             if untracked:
-                left.append(f"{len(untracked)} untracked file(s) the move's apply wrote under "
-                            f"{', '.join(intent['installationPaths'])}: remove them with "
-                            f"`git clean -fdq -- {' '.join(shlex.quote(p) for p in intent['installationPaths'])}`")
+                # The move started from a clean checkout, so no untracked file predates it.
+                left.append(f"{len(untracked)} untracked file(s) the move's apply wrote in the installation: "
+                            f"remove them with `git clean -fdq`")
             path.unlink()
     except delivery_state.StateError as error:
         raise Stop(f"{error.code}: {error}") from None
