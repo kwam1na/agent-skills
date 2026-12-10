@@ -1225,7 +1225,7 @@
         "seen": {
           "s-7f43c28fd54c": 10
         },
-        "seq": 26
+        "seq": 37
       },
       "path": "laneOwnership",
       "value": {
@@ -1241,7 +1241,11 @@
           "tests/test_waits.py",
           "tests/test_orchestration_state.py",
           "catalog.json",
-          "profiles/*"
+          "profiles/*",
+          "skills/run-delivery/scripts/plan_sync.py",
+          "tests/test_collab_join.py",
+          "tests/test_collab_two_machines.py",
+          "tests/test_planning_record.py"
         ],
         "lane-2": [
           "skills/run-delivery/scripts/tracker_publisher.py",
@@ -1963,5 +1967,5 @@
       "removed": true
     }
   ],
-  "through": 33
+  "through": 38
 }
