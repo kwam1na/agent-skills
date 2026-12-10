@@ -11685,17 +11685,6 @@ def target_quiet_argument(passed: list[str]) -> tuple[float | None, list[str]]:
     return quiet, rest
 
 
-def merge_head(peer_state: Path, entry: dict) -> str | None:
-    """The head a peer's `candidate.merged` names, from its facts, else from that story's item in the peer's queue: the
-    same merge on every machine, where its journal id is only this machine's reading. None when neither names one."""
-    head = (entry.get("data") or {}).get("head")
-    if not isinstance(head, str) or not head:
-        item = next((q for q in json_object(Path(peer_state) / "state.json").get("queue") or []
-                     if isinstance(q, dict) and q.get("subject") == entry.get("subject")), {})
-        head = item.get("syncedHead") or item.get("head")
-    return head if isinstance(head, str) and head else None
-
-
 def kept_target_peers(found: list[dict], log: list[dict]) -> tuple[list[dict], list[dict]]:
     """The target peers the settle reads, and the flow log rows to keep. Each listed peer's record is kept once it is
     listed and again when its path changes, the last row winning. A kept peer that has left the registry, as one that
@@ -21674,6 +21663,17 @@ def target_peer_records(c, log: list[dict]) -> dict[str, Path]:
     log keeps."""
     found, _ = kept_target_peers(peer_deliveries(c, target=True), log)
     return {peer["key"]: Path(peer["state"]) for peer in found}
+
+
+def merge_head(peer_state: Path, entry: dict) -> str | None:
+    """The head a peer's `candidate.merged` names, from its facts, else from that story's item in the peer's queue: the
+    same merge on every machine, where its journal id is only this machine's reading. None when neither names one."""
+    head = (entry.get("data") or {}).get("head")
+    if not isinstance(head, str) or not head:
+        item = next((q for q in json_object(Path(peer_state) / "state.json").get("queue") or []
+                     if isinstance(q, dict) and q.get("subject") == entry.get("subject")), {})
+        head = item.get("syncedHead") or item.get("head")
+    return head if isinstance(head, str) and head else None
 
 
 def target_settle_carried(c, folder: Path) -> dict:
