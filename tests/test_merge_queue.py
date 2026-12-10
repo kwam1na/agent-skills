@@ -167,7 +167,8 @@ if args[:1] == ["--named"]:
     # --named PATH FAILING HOW [ID...]: a whole run fails with the candidate's change on each comma-separated test in
     # FAILING, writing check-failures/1 at PATH; the base passes. With ids, the run of only those ids goes as HOW
     # says: pass (each ran and passed), none (writes nothing, exits 0), zero (ran none, exits 0), one (ran only the
-    # first, exits 0), exit1 (every id ran and passed, exits 1) or fail (each fails again). Each run is noted.
+    # first, exits 0), exit1 (every id ran and passed, exits 1), fail (each fails again) or hang (runs past any
+    # timeout). Each run is noted.
     import json
     report, failing, how, ids = pathlib.Path(args[1]), [t for t in args[2].split(",") if t], args[3], args[4:]
     with open(os.environ["MQ_LOG"] + ".named-runs", "a") as runs:
@@ -185,6 +186,8 @@ if args[:1] == ["--named"]:
         sys.exit(1)
     if how == "none":
         sys.exit(0)
+    if how == "hang":
+        time.sleep(60)
     if how == "fail":
         for test in ids:
             print("FAIL: " + test + " boom")
@@ -5120,6 +5123,8 @@ class CheckVisibilityTests(MergeQueueTestCase):
         """A check that runs named tests through its template, failing on FAILING, each a declared flake."""
         argv = ["--named", "reports/suite.json", failing, how]
         more: dict = {"report": self.DIRECT} if report else {}
+        if how == "hang":
+            more["timeoutSeconds"] = 5
         if template:
             more["namedTests"] = [PY, "tools/check.py", "suite", *argv, "{ids}"]
         adopter = self.visible_adopter([check_entry("suite", *argv, **more)], flakes=self.NAMED_FLAKE)
@@ -5130,24 +5135,32 @@ class CheckVisibilityTests(MergeQueueTestCase):
         path = Path(str(adopter.log) + ".named-runs")
         return path.read_text().splitlines() if path.exists() else []
 
-    def test_a_declared_flake_with_named_tests_retries_only_its_failing_test_and_says_so(self) -> None:
-        adopter = self.named_adopter("test_one", "pass")
-        self.candidate(adopter)
-        results = self.run_queue(adopter, "feature")
-        self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document()["stop"])
-        self.assertEqual(self.named_runs(adopter), ["whole", "named test_one"])
-        [retried] = self.journal(adopter, "check.retried")
-        self.assertEqual(retried["data"], {"check": "suite", "failing": ["test_one"], "flake": ["FLAKE-4"],
-                                           "onBase": False, "only": ["test_one"]})
-        self.assertEqual(state_tool.journal_words.words(retried)["line"],
-                         "Known as flaky: FLAKE-4; only test_one ran again")
-        entry = self.check_entry_of(results, "suite")
-        self.assertEqual((entry["state"], entry["retried"]["only"]), ("passed", ["test_one"]))
-        Draft202012Validator(schema("merge-queue-result")).validate(results[-1].document())
+    def test_a_declared_flake_with_named_tests_retries_only_its_failing_tests_and_says_so(self) -> None:
+        for failing in ("test_one", "test_one,test_two"):
+            with self.subTest(failing=failing):
+                self.fresh()
+                ids = failing.split(",")
+                adopter = self.named_adopter(failing, "pass")
+                self.candidate(adopter)
+                results = self.run_queue(adopter, "feature")
+                self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document()["stop"])
+                # Each id is an argument of its own.
+                self.assertEqual(self.named_runs(adopter), ["whole", "named " + " ".join(ids)])
+                [retried] = self.journal(adopter, "check.retried")
+                self.assertEqual(retried["data"], {"check": "suite", "failing": ids, "flake": ["FLAKE-4"],
+                                                   "onBase": False, "only": ids})
+                self.assertEqual(state_tool.journal_words.words(retried)["line"],
+                                 f"Known as flaky: FLAKE-4; only {' and '.join(ids)} ran again")
+                entry = self.check_entry_of(results, "suite")
+                self.assertEqual((entry["state"], entry["retried"]["only"]), ("passed", ids))
+                # A run of some tests says nothing of how long the whole check takes.
+                history = state_tool.read_state(adopter.state)["meta"]["checkHistory"]["checks"]
+                self.assertEqual(history.get("suite", {}).get("seconds", []), [])
+                Draft202012Validator(schema("merge-queue-result")).validate(results[-1].document())
 
     def test_a_narrowed_retry_that_does_not_show_each_id_ran_and_passed_fails_and_the_base_runs_whole(self) -> None:
         for how, failing in (("none", "test_one"), ("zero", "test_one"), ("one", "test_one,test_two"),
-                             ("exit1", "test_one")):
+                             ("exit1", "test_one"), ("fail", "test_one"), ("hang", "test_one")):
             with self.subTest(how=how):
                 self.fresh()
                 adopter = self.named_adopter(failing, how)
@@ -5161,10 +5174,18 @@ class CheckVisibilityTests(MergeQueueTestCase):
                 self.assertEqual(finished["data"]["verdict"], "candidate_failed")
                 self.assertEqual(self.journal(adopter, "base.broken"), [])
                 [failed] = self.journal(adopter, "check.failed")
+                row = next(check for check in adopter.item("feature")["checks"] if check["id"] == "suite")
+                self.assertEqual((row["failures"], failed["data"]["timedOut"]), (ids, how == "hang"))
+                self.assertIn(ids[0], document["stop"]["detail"])
+                if how == "fail":
+                    # A retry that names its failures says them, never that it didn't show them passing.
+                    self.assertNotIn("unshown", failed["data"])
+                    self.assertEqual([failure["id"] for failure in failed["data"]["found"]["failures"]], ids)
+                    continue
                 self.assertEqual(failed["data"]["unshown"], ids)
                 self.assertTrue(state_tool.journal_words.words(failed)["head"].startswith(
-                    f"suite failed; its retry didn't show {' and '.join(ids)} ran and passed"))
-                self.assertIn(ids[0], document["stop"]["detail"])
+                    f"suite {'ran out of time' if how == 'hang' else 'failed'}; its retry didn't show "
+                    f"{' and '.join(ids)} ran and passed"))
                 Draft202012Validator(schema("merge-queue-result")).validate(document)
 
     def test_a_retry_runs_whole_without_both_declarations_or_a_complete_list(self) -> None:

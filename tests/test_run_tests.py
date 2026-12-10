@@ -119,10 +119,12 @@ class ParallelRunnerTests(unittest.TestCase):
         self.assertEqual(found["failures"], [{"id": "suite.test_alpha.One.test_nope", "title": "Nope",
                                               "message": "no test has this id"}])
         self.assertEqual(found["totals"], {"ran": 1, "failed": 1, "skipped": 0})
-        # A class's id runs its tests; a budget is for the whole suite.
-        run = self.run_runner("suite.test_alpha.Two")
-        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertIn("Ran 3 tests", run.stdout)
+        # A class's id runs its tests, and so does a split unit's name, as a crashed or timed-out unit is reported.
+        for name in ("suite.test_alpha.Two", "suite.test_alpha.Two[2/3]"):
+            run = self.run_runner("--chunk", "1", name)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("Ran 3 tests", run.stdout)
+        # A budget is for the whole suite.
         refused = self.run_runner("--budget", "budget.json", "suite.test_alpha.Two")
         self.assertEqual(refused.returncode, 2)
         self.assertIn("named tests", refused.stderr)

@@ -114,6 +114,8 @@ FAILURES_LIMITS = {"id": 2048, "message": 500, "case": 500, "rerun": 2048, "file
 # A traceback's frame, and the setUpClass-style error a fixture leaves: "setUpClass (suite.test_x.Class)".
 FRAME = re.compile(r'^  File "(?P<file>.+)", line (?P<line>\d+)')
 FIXTURE_ERROR = re.compile(r"^(?P<fixture>\w+) \((?P<owner>[^()\s]+)\)$")
+# A split unit's part, as a crashed or timed-out unit is named: "suite.test_x.Class[2/3]".
+UNIT_PART = re.compile(r"\[\d+/\d+\]$")
 # macOS's git: a launcher that looks the real one up on every call.
 MACOS_GIT_LAUNCHER = "/usr/bin/git"
 
@@ -139,8 +141,11 @@ def discover_units(start: str, top: str, pattern: str, chunk: int = CHUNK,
     """The units to run, in discovery order: ``{name, names, serial, quiet, split, tests}``, and the named ids that
     name no discovered test.
 
-    With ``named``, only the tests those ids name run, each loaded by its own id, in the units they would run in.
+    With ``named``, only the tests those ids name run, each loaded by its own id, in the units they would run in. A
+    split unit's name, as a crashed or timed-out unit is reported, names its whole class.
     """
+    if named is not None:
+        named = [UNIT_PART.sub("", name) for name in named]
     sys.path.insert(0, os.path.abspath(top))
     suite = unittest.defaultTestLoader.discover(start, pattern=pattern, top_level_dir=top)
     groups: dict[str, dict] = {}

@@ -3560,7 +3560,9 @@ class Runner:
             for key in ("failures", "found", "log"):
                 record.pop(key, None)
             if state == "passed":
-                passed[check["id"]] = int(round(completed.seconds))
+                if ids is None:
+                    # Only a whole run says how long the check takes.
+                    passed[check["id"]] = int(round(completed.seconds))
             else:
                 if found is not None:
                     entry["found"] = record["found"] = found

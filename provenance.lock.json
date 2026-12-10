@@ -594,7 +594,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/merge_queue.py",
-          "sha256": "f92b216cc8ac7bb1c137361115d159591a8999d7c90156a851e8c8054a7db5ee"
+          "sha256": "83bbaaf49f583faf80ce65df3cf8ea7e6c7b69e05a1c2ebca72cabae4ef89c6b"
         },
         {
           "path": "skills/orchestrate-work/scripts/narrator.py",
