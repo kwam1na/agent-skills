@@ -9002,7 +9002,7 @@ if Path.cwd().name.endswith("-check") and not started.exists():
                     self.assertEqual(kinds(fx, "check.excused"), [])
                 self.assertEqual(kinds(fx, "check.retried"), [])
 
-    def test_a_known_failure_is_refused_when_the_base_moves_while_it_is_declared(self) -> None:
+    def test_a_known_failure_is_refused_when_the_base_moves_and_named_when_a_landing_moves_it(self) -> None:
         from tests.test_run_delivery_supervisor import kinds, record
 
         fx = Fixture(self.release.generation, self.release.receipt)
@@ -9036,6 +9036,47 @@ if Path.cwd().name.endswith("-check") and not started.exists():
         self.assertIn("moved while declaring the known failure; retry on its current head", out.getvalue())
         self.assertNotIn("knownFailures", record(fx)["state"])
         self.assertEqual(kinds(fx, "decision.recorded"), [])
+        # A queue landing between the declaration and the naming of its decision moves it to the merged head: the
+        # decision is still named on it, so each check.excused it causes has its cause.
+        real, merged = tool.state_tool, "c" * 40
+
+        def landing(*args, check=True):
+            done = real(*args, check=check)
+            if args[:1] == ("journal",):
+                state = json.loads(real("show").stdout)["state"]
+                real("patch", "--writer", "runner", "--version", str(state["version"]), "--patch", json.dumps(
+                    {"knownFailures": [{**entry, "baseHead": merged} for entry in state["knownFailures"]]}))
+            return done
+        out = io.StringIO()
+        try:
+            os.chdir(fx.main)
+            with mock.patch.dict(os.environ, fx.env, clear=True), mock.patch.object(tool, "remote_head", lambda *_: "a" * 40), \
+                    mock.patch.object(tool, "state_tool", landing), mock.patch.object(tool.signal, "signal"), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                tool.main(["lead-known-failure", "--check", "check", "--test", "test_known", "--repair", "FX-18",
+                           "--why", "main fails it"])
+        except SystemExit as stopped:
+            self.assertEqual(stopped.code, 0, out.getvalue())
+        finally:
+            os.chdir(here)
+        [decision] = kinds(fx, "decision.recorded")
+        self.assertEqual(record(fx)["state"]["knownFailures"], [
+            {"baseHead": merged, "check": "check", "tests": ["test_known"], "repair": "FX-18", "reason": "main fails it",
+             "decision": decision["id"]}])
+        # A declaration at the current head drops those at any other, for every check.
+        out = io.StringIO()
+        try:
+            os.chdir(fx.main)
+            with mock.patch.dict(os.environ, fx.env, clear=True), mock.patch.object(tool, "remote_head", lambda *_: "a" * 40), \
+                    mock.patch.object(tool.signal, "signal"), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                tool.main(["lead-known-failure", "--check", "other", "--test", "test_other", "--repair", "FX-19",
+                           "--why", "main fails it too"])
+        except SystemExit as stopped:
+            self.assertEqual(stopped.code, 0, out.getvalue())
+        finally:
+            os.chdir(here)
+        self.assertEqual([(entry["baseHead"], entry["check"]) for entry in record(fx)["state"]["knownFailures"]],
+                         [("a" * 40, "other")])
 
 
 

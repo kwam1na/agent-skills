@@ -1894,13 +1894,17 @@ class Runner:
         """The record's known failures once the queue lands a candidate on ``base_head`` as ``merged``.
 
         Each one declared at ``base_head`` moves to the merged head unless the landed row ran its check and passed it,
-        which is the repair arriving; one declared at a head the base has left lapses. Nothing changes when none is
-        declared."""
+        which is the repair arriving; one declared at a head the base has left lapses. One the lead already declared
+        at the merged head, having read the remote base before this write, stands, and no moved one replaces it.
+        Nothing changes when none is declared."""
         known = current.get("knownFailures")
         if not known:
             return {}
-        return {"knownFailures": [{**entry, "baseHead": merged} for entry in known if entry["baseHead"] == base_head
-                                  and landed.get(entry["check"], {}).get("state") not in ("passed", "reused")]}
+        standing = [entry for entry in known if entry["baseHead"] == merged]
+        taken = {entry["check"] for entry in standing}
+        return {"knownFailures": standing + [
+            {**entry, "baseHead": merged} for entry in known if entry["baseHead"] == base_head
+            and entry["check"] not in taken and landed.get(entry["check"], {}).get("state") not in ("passed", "reused")]}
 
     def finish_checking(self, subject: str) -> None:
         """Clear the checking panel; a check left running, by a stop mid-check, reads pending again.

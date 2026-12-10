@@ -214,6 +214,18 @@ if args[:1] == ["--report-says"]:
         pathlib.Path(args[1]).parent.mkdir(parents=True, exist_ok=True)
         pathlib.Path(args[1]).write_text(args[2])
     sys.exit(1)
+if args[:1] == ["--says-always"]:
+    # --says-always REPORT LINE...: fails on the base and a candidate alike, printing each LINE and writing REPORT at
+    # reports/<name>.json, a path no argv element names.
+    for line in args[2:]:
+        print(line)
+    pathlib.Path("reports").mkdir(exist_ok=True)
+    pathlib.Path("reports/" + name + ".json").write_text(args[1])
+    sys.exit(1)
+if args[:1] == ["--hang-always"]:
+    # Names a failing test, then runs past any timeout, on the base and a candidate alike.
+    print("FAIL: " + args[1] + " boom", flush=True)
+    time.sleep(60)
 if args[:1] == ["--fail-then-hang"]:
     # With the candidate's change, names a failing test, then runs past any timeout; the base passes.
     if pathlib.Path("src/app.txt").read_text() == "app one\\n":
@@ -5486,12 +5498,13 @@ class KnownFailureTests(MergeQueueTestCase):
         adopter = self.known_adopter([self.SUITE])
         adopter.advance_base({"notes/suite.txt": "test_known\n"})
         decision = self.declare(adopter, "suite", ["test_known"])
-        self.candidate(adopter, {"notes/suite.txt": "test_known\ntest_new\n"})
+        # The new failure's id holds the declared one: a declared pattern matches an id in full, never a part of it.
+        self.candidate(adopter, {"notes/suite.txt": "test_known\ntest_known_extra\n"})
         document = self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
         self.assertFalse(document["stop"]["queueStopped"])
         self.assertEqual(self.journal(adopter, "base.broken"), [])
         [failed] = self.journal(adopter, "check.failed")
-        self.assertEqual(failed["data"]["failing"], ["test_known", "test_new"])
+        self.assertEqual(failed["data"]["failing"], ["test_known", "test_known_extra"])
         # The base fails only what is declared: a known failure there too, so the base reads as passing.
         [excused] = self.journal(adopter, "check.excused")
         self.assertFacts(excused, "check.excused", {"check": "suite", "tests": ["test_known"], "repair": "FIX-1",
@@ -5511,6 +5524,25 @@ class KnownFailureTests(MergeQueueTestCase):
         document = self.assertStopped(self.run_queue(adopter, "feature"), "base_broken")
         self.assertTrue(document["stop"]["queueStopped"])
         self.assertEqual(self.journal(adopter, "check.excused"), [])
+
+    def test_a_base_rerun_that_timed_out_or_lists_too_few_is_never_excused(self) -> None:
+        more = json.dumps({"version": "check-failures/1", "failures": [{"id": "test_known"}], "more": 1,
+                           "totals": {"ran": 20, "failed": 2, "skipped": 0}})
+        for name, check in (
+                ("a timed-out run", check_entry("suite", "--hang-always", "test_known", timeoutSeconds=2)),
+                ("a report with more than it lists", check_entry("suite", "--says-always", more, "FAIL: test_known boom",
+                                                                 report={"path": "reports/suite.json",
+                                                                         "format": "check-failures/1"}))):
+            with self.subTest(name):
+                self.fresh()
+                adopter = self.known_adopter([check])
+                adopter.advance_base({".gitignore": "reports/\n"})
+                self.declare(adopter, "suite", ["test_known"])
+                self.candidate(adopter, {"notes/feature.txt": "feature\n"})
+                # The base re-run names only the declared test, yet can't be excused: the base is broken.
+                document = self.assertStopped(self.run_queue(adopter, "feature"), "base_broken")
+                self.assertTrue(document["stop"]["queueStopped"])
+                self.assertEqual(self.journal(adopter, "check.excused"), [])
 
     def test_only_a_complete_list_of_declared_failures_is_excused_and_its_dependants_run(self) -> None:
         def report(failures: list[str], more: int, failed: int) -> str:
@@ -5575,6 +5607,27 @@ class KnownFailureTests(MergeQueueTestCase):
         self.assertEqual(sorted(entry["data"]["check"] for entry in self.journal(adopter, "check.failed")),
                          sorted(set(ended) - {"report-ids", "after", "unit"}))
         Draft202012Validator(schema("merge-queue-result")).validate(document)
+
+    def test_a_landing_keeps_a_declaration_the_lead_made_at_the_merged_head(self) -> None:
+        # The lead read the remote base after the forge merged and before the runner's write: its declaration stands,
+        # and the one moved from the old head for the same check doesn't replace it.
+        old, merged = "a" * 40, "b" * 40
+
+        def known(head: str, check: str, repair: str) -> dict:
+            return {"baseHead": head, "check": check, "tests": ["test_known"], "repair": repair, "reason": "r"}
+
+        current = {"knownFailures": [known(old, "suite", "OLD"), known(merged, "suite", "NEW"), known(old, "lint", "L")]}
+        landed = queue.Runner.known_after_landing(current, old, merged, {})
+        self.assertEqual(landed, {"knownFailures": [known(merged, "suite", "NEW"), known(merged, "lint", "L")]})
+        self.assertTrue(state_tool.landed_known(current["knownFailures"], landed["knownFailures"]))
+        # One at a head the base has left lapses, whatever the landing ran; one whose check the landed row reused from
+        # a passing run lapses, as a run that passed it does; one it excused, skipped or never ran moves on.
+        current = {"knownFailures": [known("c" * 40, "stale", "S"), known(old, "reused", "R"), known(old, "excused", "E"),
+                                     known(old, "skipped", "K"), known(old, "unrun", "U")]}
+        rows = {"stale": {"state": "failed"}, "reused": {"state": "reused"}, "excused": {"state": "failed", "known": "E"},
+                "skipped": {"state": "skipped"}}
+        self.assertEqual(queue.Runner.known_after_landing(current, old, merged, rows), {"knownFailures": [
+            known(merged, "excused", "E"), known(merged, "skipped", "K"), known(merged, "unrun", "U")]})
 
     def test_an_excused_guard_lets_the_run_go_on(self) -> None:
         adopter = self.adopter({"alwaysRun": [check_entry("always")], "checkOutput": FAILURE_OUTPUT, "selection": {

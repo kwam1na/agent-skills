@@ -120,3 +120,12 @@ test("the checking panel draws an excused check as a known failure, never as one
     expect(/flak/i.test(panel.textContent)).toBe(false);
   }
 });
+
+test("a piece's merge check lists its check.excused, worded as a known failure on the main line", async () => {
+  const document = record({ queue: [item("A", "queued")], journal: journal([[10, "candidate.handed", "A"], [11, "check.started", "A"],
+    [12, "check.excused", "A", { data: { check: "suite", tests: ["tests.test_known"], repair: "FIX-1", onBase: false } }]]) });
+  const [, card] = await open(document, [{ click: ':is(.stop-btn, .mg-tick)[data-subject="A"]' }]);
+  const steps = [...card.app.querySelectorAll("#detail .mh li span")].map((row) => row.textContent);
+  expect(steps.at(-1)).toBe("suite failed only where the main line is known to fail: Known on the main line: tests.test_known; tracked at FIX-1");
+  expect(/flak/i.test(steps.join(" "))).toBe(false);
+});

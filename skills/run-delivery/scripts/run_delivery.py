@@ -11867,10 +11867,12 @@ def lead_known_failure(args) -> None:
         f"{args.check} is known to fail at {base[:12]} on {', '.join(args.test)}, tracked at {repair}", "--why", why))
 
     def name(doc: dict) -> dict | None:
+        # A queue landing in between may have moved it to the merged head: everything else of it is the same.
+        same = lambda entry: {**entry, "baseHead": base} == known
         entries = doc["state"].get("knownFailures", [])
-        if known not in entries:
+        if not any(same(entry) for entry in entries):
             return None  # replaced or lapsed since: nothing to name
-        return {"knownFailures": [{**entry, "decision": decision} if entry == known else entry for entry in entries]}
+        return {"knownFailures": [{**entry, "decision": decision} if same(entry) else entry for entry in entries]}
 
     patch_from(name, f"the decision behind the known failure of {args.check}")
     print(f"Declared {args.check} known to fail at {base} on {', '.join(args.test)}, tracked at {repair} (decision "
