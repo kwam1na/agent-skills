@@ -4651,24 +4651,68 @@ class SupervisorTrackerTests(unittest.TestCase):
            "--binding", fx.main / ".agents/orchestration.json", cwd=fx.main, env=fx.env)
         return wt
 
-    def test_a_failing_publisher_holds_the_close_and_the_fake_jira_gets_delivery_closed_once_it_clears(self) -> None:
+    def closed_listing(self, fx: Fixture) -> tuple[dict, Path]:
+        """closed.json once the close has archived, after checking the archive holds the same object at its top and
+        its friction note names what the tracker lacked with the command that posts it."""
+        closed = closed_of(fx)
+        archive = Path(closed["archive"])
+        self.assertEqual(json.loads((archive / "closed.json").read_text()), closed)
+        if "tracker" in closed:
+            friction = Path(closed["friction"]).read_text()
+            left = friction[friction.index("## What the close-out left to you"):]
+            self.assertIn(f"tracker-retry --archive {archive}", left)
+            self.assertIn(", ".join(map(str, closed["tracker"]["unposted"][:10])), left)
+        return closed, archive
+
+    def retried(self, fx: Fixture, archive: Path) -> tuple[int, str]:
+        return fx.flow("tracker-retry", "--archive", str(archive), cwd=fx.main)
+
+    def test_a_failing_publisher_never_holds_the_close_and_tracker_retry_posts_what_it_lacked_once(self) -> None:
         fx, backend = self.fixture(JiraBackend)
         with backend.edit() as store:
             store["token"] = "revoked"
         self.closable(fx)
-        held = self.once(fx)["closeHeldBy"]
-        self.assertTrue(any(h.startswith("The tracker publisher hasn't posted journal entries") for h in held), held)
-        self.assertEqual(kinds(fx, "delivery.closed"), [])
-        with backend.edit() as store:
-            store["token"] = "good"
         for _ in range(3):
             last = self.once(fx)
             if (fx.tmp / "flow-log/FX-1.closed.json").exists():
                 break
+        # Closed, archived and stopped, with "Needs you" showing the lag as holding nothing.
         self.assertTrue((fx.tmp / "flow-log/FX-1.closed.json").exists(), last)
-        self.assertEqual(len(kinds(fx, "delivery.closed")), 1)
+        self.assertFalse(read_lock_held(fx))
+        lag = [item for each in passes(fx) for item in each.get("needsYou", []) if item["source"] == "tracker publisher"]
+        self.assertTrue(lag, passes(fx))
+        self.assertEqual({item["holding"] for item in lag}, {False}, lag)
+        self.assertTrue(all("unauthorized" in item["text"] for item in lag), lag)
+        self.assertFalse(any(h.startswith("The tracker publisher") for each in passes(fx) for h in each.get("closeHeldBy", [])))
+        [closing] = kinds(fx, "delivery.closed")
+        closed, archive = self.closed_listing(fx)
+        self.assertIn(closing["id"], closed["tracker"]["unposted"])
+        self.assertIn("unauthorized", closed["tracker"]["error"])
+        self.assertEqual(closed["tracker"]["unfiled"], [])
+        self.assertTrue(any(line.startswith("the tracker hasn't had journal entries") for line in last["closeOut"]), last)
+        self.assertFalse([text for text in epic_comments(backend) if "Delivery closed" in text])
+        # From the archive afterwards, with the tracker answering: each once, and a second run posts nothing.
+        with backend.edit() as store:
+            store["token"] = "good"
+        code, out = self.retried(fx, archive)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"posted journal entry {closing['id']}: its comment on FX-1", out)
+        code, out = self.retried(fx, archive)
+        self.assertEqual(code, 0, out)
+        self.assertIn("nothing to post", out)
         self.assertEqual(len([text for text in epic_comments(backend) if "Delivery closed" in text]), 1,
                          epic_comments(backend))
+        # A folder with no record, or with two, is refused, naming the folder.
+        empty = fx.tmp / "no-record"
+        empty.mkdir()
+        code, out = self.retried(fx, empty)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn(f"{empty} holds no record", out)
+        for name in ("one", "two"):
+            shutil.copytree(archive / "record", empty / name)
+        code, out = self.retried(fx, empty)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn(f"{empty} holds several records (one, two)", out)
 
     def drawn(self, fx: Fixture) -> None:
         """The binding also renders the line map into the record, as an adopter's live view does."""
@@ -4729,25 +4773,20 @@ class SupervisorTrackerTests(unittest.TestCase):
         for item in last["needsYou"]:
             if item["holding"]:
                 self.assertIn(item["text"], last["closeHeldBy"])
-        # The supervisor's own pass still holds the close on the publisher's lag.
+        # The supervisor's own pass doesn't hold the close on the publisher's lag either: the tracker is a mirror.
         [publisher] = [item for item in last["needsYou"] if item["source"] == "tracker publisher"]
-        self.assertTrue(publisher["holding"], publisher)
-        self.assertIn(publisher["text"], last["closeHeldBy"])
+        self.assertFalse(publisher["holding"], publisher)
+        self.assertNotIn(publisher["text"], last["closeHeldBy"])
         self.assertEqual(kinds(fx, "delivery.closed"), [])
-        # Clearing one removes it on a following pass; the lag still holds the close, and the line map keeps its row
-        # without saying it holds up the finish. The rerun passes, so it repairs the base.
+        # Clearing the holds closes the delivery with the tracker still refusing: the rerun passes, so it repairs the
+        # base, and the supervisor closes, lists what the tracker lacked, and stops.
         (fx.tmp / "health").write_text("pass")
         code, out = fx.flow("lead-resolve", "full-health", "--why", "flaky", cwd=fx.main)
         self.assertEqual(code, 0, out)
-        cleared = wait_for(lambda: (lambda d: d if holding(d) == [] and lagging(d) else None)(
-            self.embedded_needs(page.read_text())), "fullHealth cleared")
-        self.assertEqual([item["holding"] for item in lagging(cleared)], [False], cleared)
-        self.assertTrue(any("tracker publisher" in item["source"] and item["text"] in passes(fx)[-1]["closeHeldBy"]
-                            for item in passes(fx)[-1]["needsYou"]), passes(fx)[-1])
-        self.assertEqual(kinds(fx, "delivery.closed"), [])
+        wait_for(lambda: not alive(pid), "the supervisor to stop once the delivery closed")
+        self.assertEqual(len(kinds(fx, "delivery.closed")), 1)
+        self.assertIn(kinds(fx, "delivery.closed")[0]["id"], closed_of(fx)["tracker"]["unposted"])
         # Stopped, it says so: the list, the line map and `latest` all say it isn't running, and keep no items.
-        os.kill(pid, signal.SIGTERM)
-        wait_for(lambda: not alive(pid), "the supervisor to stop")
         written = json.loads((fx.tmp / "record/needs-you.json").read_text())
         self.assertEqual((written["running"], written["items"]), (False, []), written)
         self.assertFalse(self.embedded_needs(page.read_text())["running"])
@@ -4847,28 +4886,37 @@ class SupervisorTrackerTests(unittest.TestCase):
         self.assertNotIn("failed", "\n".join(line for line in out.splitlines() if "final" in line), out)
         self.assertFalse((fx.tmp / "archive/FX-1/latest/flow-log/detached-run.log").exists())
 
-    def test_a_follow_up_whose_filing_fails_once_holds_the_close_and_is_filed_once(self) -> None:
+    def test_a_follow_up_whose_filing_fails_doesnt_hold_the_close_is_listed_unfiled_and_is_filed_once(self) -> None:
         # `"noDeferrals": false` is a delivery without the key: the deferred finding is filed as a follow-up.
         fx, backend = self.fixture(noDeferrals=False)
         self.closable(fx, deferred=True)
         with backend.edit() as store:
-            store["failures"].append({"op": "create", "ticket": None, "status": 409, "times": 1})
-        last = self.once(fx)
-        self.assertTrue(any(line.startswith("follow-ups: waiting for the tracker publisher") for line in
-                            last.get("closeOut", [])), last)
-        self.assertEqual(kinds(fx, "delivery.closed"), [])
+            store["failures"].append({"op": "create", "ticket": None, "status": 409, "times": -1})
         for _ in range(3):
             last = self.once(fx)
             if (fx.tmp / "flow-log/FX-1.closed.json").exists():
                 break
         self.assertTrue((fx.tmp / "flow-log/FX-1.closed.json").exists(), last)
+        [filed] = kinds(fx, "followup.filed")
+        self.assertIn(f"follow-ups: 1 recorded, 0 filed or refused; the tracker publisher hasn't filed journal entries "
+                      f"{filed['id']} yet", last["closeOut"])
+        closed, archive = self.closed_listing(fx)
+        self.assertEqual(closed["tracker"]["unfiled"], [filed["data"]["followup"]])
+        self.assertIn(filed["id"], closed["tracker"]["unposted"])
+        self.assertTrue(any(line.startswith(f"the tracker hasn't filed follow-ups {filed['data']['followup']}")
+                            for line in last["closeOut"]), last)
+        self.assertEqual([call for call in backend.read()["calls"] if call[0] == "create"], [])
+        with backend.edit() as store:
+            store["failures"].clear()
+        for _ in range(2):
+            code, out = fx.flow("tracker-retry", "--archive", str(archive), cwd=fx.main)
+            self.assertEqual(code, 0, out)
         created = [call for call in backend.read()["calls"] if call[0] == "create"]
         self.assertEqual(len(created), 1, created)
         followups = [f["id"] for f in record(fx)["state"]["followups"]]
         self.assertEqual(len(followups), 1, followups)
         self.assertTrue(followups[0].startswith("FX-2-"), followups)
         # Journalled as the follow-up's own kind, which posts nothing; the publisher files the follow-up from its mark.
-        [filed] = kinds(fx, "followup.filed")
         finding = followups[0][len("FX-2-"):]
         self.assertEqual((filed["subject"], filed["data"]["finding"], filed["data"]["followup"]), ("FX-2", finding, followups[0]))
         self.assertEqual(filed["data"]["title"], record(fx)["state"]["followups"][0]["title"])
@@ -4919,7 +4967,7 @@ class SupervisorTrackerTests(unittest.TestCase):
         friction = Path(json.loads((fx.tmp / "flow-log/FX-1.closed.json").read_text())["friction"]).read_text()
         self.assertIn("was refused", friction)
 
-    def test_the_close_waits_until_the_publisher_has_posted_delivery_closed(self) -> None:
+    def test_the_close_doesnt_wait_for_the_publisher_to_post_delivery_closed(self) -> None:
         fx, backend = self.fixture()
         self.closable(fx)
         state_tool(fx, "focus", "--lane", "lane-1", "--text", "still here", "--state", "working")
@@ -4928,12 +4976,15 @@ class SupervisorTrackerTests(unittest.TestCase):
         with backend.edit() as store:
             store["failures"].append({"op": "comment", "ticket": "FX-1", "status": 409, "times": 1})
         last = self.once(fx)
-        self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
-        self.assertTrue(any(line.startswith("waiting for the tracker publisher to cover journal entries")
-                            for line in last.get("closeOut", [])), last)
-        self.assertFalse((fx.tmp / "flow-log/FX-1.closed.json").exists(), "archived before the tracker had it")
-        last = self.once(fx)
+        [closing] = kinds(fx, "delivery.closed")
         self.assertTrue((fx.tmp / "flow-log/FX-1.closed.json").exists(), last)
+        self.assertFalse([line for line in last["closeOut"] if line.startswith("waiting for")], last)
+        closed, archive = self.closed_listing(fx)
+        self.assertEqual(closed["tracker"]["unposted"], [closing["id"]])
+        # The stopping supervisor's last render posts it on the live record, after the archive was taken: the marker
+        # on the tracker keeps tracker-retry from posting it again.
+        code, out = fx.flow("tracker-retry", "--archive", str(archive), cwd=fx.main)
+        self.assertEqual(code, 0, out)
         self.assertEqual(len([text for text in epic_comments(backend) if "Delivery closed" in text]), 1)
 
     def test_by_hand_the_close_doesnt_wait_on_the_tracker(self) -> None:
@@ -4941,6 +4992,7 @@ class SupervisorTrackerTests(unittest.TestCase):
         self.closable(fx)
         last = self.once(fx)
         self.assertTrue((fx.tmp / "flow-log/FX-1.closed.json").exists(), last)
+        self.assertNotIn("tracker", self.closed_listing(fx)[0])
         self.assertFalse([i for i in last["needsYou"] if i["holding"] and i["source"].startswith("tracker")], last)
 
     def test_a_running_supervisor_posts_a_command_s_entry_within_one_pass_and_once_across_a_resume(self) -> None:
@@ -5542,6 +5594,9 @@ class CloseStoppedPartwayTests(unittest.TestCase):
                  "the resumed supervisor to finish the close")
         wait_for(lambda: not read_lock_held(fx), "the supervisor to stop once the delivery closed")
         archive = self.assert_finished(fx)
+        # A healthy tracker: nothing listed, and the archive holds the same closed.json.
+        self.assertNotIn("tracker", closed_of(fx))
+        self.assertEqual(json.loads((archive / "closed.json").read_text()), closed_of(fx))
         # The tracker has every close, each once.
         self.assertEqual(len([text for text in epic_comments(self.backend) if "Delivery closed" in text]),
                          len(kinds(fx, "delivery.closed")))
@@ -5582,16 +5637,15 @@ class CloseStoppedPartwayTests(unittest.TestCase):
         fx.env = dict(cls.built[0].env)
         return fx
 
-    def test_a_supervisor_stopped_waiting_on_the_tracker_reads_unfinished_and_a_resume_finishes_it(self) -> None:
+    def test_a_supervisor_whose_tracker_refuses_the_close_finishes_it_in_one_pass(self) -> None:
         fx = self.closable_fixture()
         with self.backend.edit() as store:
-            store["failures"].append({"op": "comment", "ticket": "FX-1", "status": 409, "times": 1})
-        # The pass ends waiting on the tracker, and nothing runs another: the supervisor stopped there.
+            store["failures"].append({"op": "comment", "ticket": "FX-1", "status": 409, "times": 50})
+        # The pass doesn't wait on the tracker: it closes, archives and reads finished.
         last = self.once(fx)
-        self.assertTrue(any(line.startswith("waiting for the tracker publisher") for line in last.get("closeOut", [])), last)
-        self.assertFalse((fx.tmp / "flow-log/FX-1.closed.json").exists())
-        self.assert_partway(fx, "lead-run --resume")
-        self.finish_with_resume(fx)
+        self.assertFalse([line for line in last["closeOut"] if line.startswith("waiting for")], last)
+        self.assert_finished(fx)
+        self.assertIn(self.closing_entry(fx), closed_of(fx)["tracker"]["unposted"])
 
     def test_a_supervisor_stopped_in_the_archive_or_before_its_mark_reads_unfinished_and_a_resume_finishes_it(self) -> None:
         for point in ("archive", "closed.json"):
@@ -5647,16 +5701,6 @@ class CloseStoppedPartwayTests(unittest.TestCase):
         self.assertIn(code, (0, 1), out)
         self.assert_finished(fx)
 
-    def test_a_close_held_only_by_the_publishers_lag_still_names_a_resume(self) -> None:
-        """The publisher posts on a later pass by itself, so its lag alone doesn't make the close name lead-close."""
-        fx = self.closable_fixture()
-        with self.backend.edit() as store:
-            store["failures"].append({"op": "comment", "ticket": "FX-1", "status": 409, "times": 50})
-        self.once(fx)
-        self.assert_partway(fx, "lead-run --resume")
-        with self.backend.edit() as store:
-            store["failures"].clear()
-        self.finish_with_resume(fx)
 
     def test_a_close_held_only_by_a_running_full_health_still_names_a_resume(self) -> None:
         """A running fullHealth clears when it ends, on a pass of its own, so it alone doesn't name lead-close."""
@@ -5693,9 +5737,13 @@ class CloseStoppedPartwayTests(unittest.TestCase):
         self.assertNotIn("finished", self.marks(fx.tmp / "record"))
         code, out = fx.flow("lead-close", cwd=fx.main)
         self.assertIn(code, (0, 1), out)
-        self.assertIn("the tracker hasn't had every update", out)
-        self.assertIn("lead-close doesn't wait for the tracker", out)
-        self.assert_finished(fx)
+        archive = self.assert_finished(fx)
+        closed = closed_of(fx)
+        self.assertIn(self.closing_entry(fx), closed["tracker"]["unposted"])
+        self.assertEqual(json.loads((archive / "closed.json").read_text()), closed)
+        self.assertIn("left: the tracker hasn't had journal entries", out)
+        self.assertIn(f"tracker-retry --archive {archive}", out)
+        self.assertIn(f"tracker-retry --archive {archive}", (archive / "flow-log/FX-1.friction.md").read_text())
 
     def test_an_older_closed_json_without_an_entry_is_still_refused_and_still_returns_its_archive(self) -> None:
         fx = self.closable_fixture()

@@ -13554,6 +13554,31 @@ def archived_record(path: Path) -> Path:
     return found[0]
 
 
+def tracker_retry(args) -> None:
+    """Post what a closed delivery's tracker didn't have when it closed, from its archive: the journal entries its
+    archived ledger doesn't cover and the follow-ups not filed, which closed.json's `tracker` lists. Needs no lead
+    checkout: the archive supplies the record, its ledger, its marks and its delivery, and the checkout it runs in its
+    tracker settings. Exits 1 while an entry is still unposted."""
+    c = Config(repo(), need_delivery=False, pick=False)
+    record = archived_record(args.archive)
+    conf = tracker_conf(c)
+    if conf["mode"] != "publisher":
+        raise Stop(f"the tracker's updates aren't the tracker publisher's here ({conf['mode'] or 'no tracker'}): "
+                   "tracker-retry has nothing to post")
+    if conf["problems"]:
+        raise Stop("the tracker settings are refused: " + "; ".join(conf["problems"]))
+    doc = shown_record(c.release, record)
+    delivery = (doc["state"].get("meta") or {}).get("trackerParent")
+    if not delivery:
+        raise Stop(f"{record} names no delivery (meta.trackerParent): its tracker updates have nowhere to go")
+    print(f"{delivery}: posting from the archived record {record}")
+    code, said = tracker_publisher.retry(doc, record, record.parent / "flow-log", delivery, conf, c.root)
+    for line in said:
+        print(f"  {line}")
+    if code:
+        sys.exit(code)
+
+
 def view(args) -> None:
     """Serve the live view of the delivery's record, or of an archived copy of it, and print its address. Needs no
     checkout of the delivery: the live record is found from the delivery file at the base, and an archive needs
@@ -13721,17 +13746,18 @@ def lead_close(args) -> None:
         else:
             left.append(f"the final render failed: {(rendered.stderr or rendered.stdout).strip()[-300:]}")
     render("rendered the views one last time")
-    owed = tracker_owed(c, load_state(), closed)
-    if owed:
-        left.append(f"the tracker hasn't had every update: it is still waiting for {owed}. lead-close doesn't wait "
-                    "for the tracker; post them, or let the publisher run")
+    # Read before the copy, so it names exactly what the archive's ledger lacks. The renders after the archive may post
+    # some of it: their markers keep tracker-retry from posting those again.
+    tracker = tracker_left(c, load_state())
     archive, archived = archive_delivery(c)
     done += archived
     done += finish_close(c, closed, archive)
+    left += tracker_words(tracker, archive)
+    if tracker:
+        archived_stub(c, archive, [], tracker)
     c.flow_log.mkdir(parents=True, exist_ok=True)
-    lead_file(c, "closed.json").write_text(json.dumps({"archive": str(archive), "said": archived, "by": "lead-close",
-                                                       "at": now(), "entry": closed["id"], **closed_full_health(c)},
-                                                      indent=2) + "\n")
+    write_closed(c, archive, {"archive": str(archive), "said": archived, "by": "lead-close", "at": now(),
+                              "entry": closed["id"], **closed_full_health(c), **({"tracker": tracker} if tracker else {})})
     said = carry_close(c)
     if said:
         done.append(said)
@@ -14167,8 +14193,8 @@ def finishing_command(c, doc: dict) -> str:
     planned story, nothing unmerged, every finish line met, no busy lane, as close_holds reads it); otherwise lead-close,
     since a resumed supervisor would hold on what is unmet and never finish it."""
     # A checkout cleanup hasn't removed yet holds only until the resumed supervisor's own next pass cleans it up, and
-    # so do the needs a later pass clears by itself: the publisher's lag, and a fullHealth run ending. Every other
-    # holding need waits on the lead, so a resumed supervisor would hold on it for good.
+    # so does a need a later pass clears by itself: a fullHealth run ending. Every other holding need waits on the
+    # lead, so a resumed supervisor would hold on it for good.
     with configured(c):  # doctor reads a delivery's close while its own configuration is the global one
         needs = [item for item in needs_you(c, doc, closing=True) if not clears_by_itself(item)]
     unmet = [hold for hold in close_holds(c, doc, needs) if not hold.startswith("not cleaned up:") and hold != DECISION_HOLD]
@@ -14193,7 +14219,7 @@ def configured(c):
 
 def clears_by_itself(item: dict) -> bool:
     """Whether a "Needs you" item clears on the supervisor's own passes, with nothing from the lead."""
-    return item["source"] == "tracker publisher" or item["clears"] == FULL_HEALTH_RUNNING_CLEARS
+    return item["clears"] == FULL_HEALTH_RUNNING_CLEARS
 
 
 def closed_status(c) -> str | None:
@@ -14204,8 +14230,7 @@ def closed_status(c) -> str | None:
     progress = close_progress(doc)
     if progress == "partway":
         command = finishing_command(c, doc)
-        return (f"stopped partway through the close; finish it with {flow_command()} {command}"
-                + ("; lead-close doesn't wait for the tracker" if command.endswith("lead-close") else ""))
+        return f"stopped partway through the close; finish it with {flow_command()} {command}"
     if progress == "finished":
         return "stopped; the delivery is closed. " + (closed_words(closed) if closed else "")
     if closed:
@@ -15275,12 +15300,13 @@ FULL_HEALTH_RUNNING_CLEARS = "the run ending, or lead-close, which stops it"
 
 
 def tracker_item(item: dict) -> dict:
-    """A tracker "Needs you" item with where it comes from and what clears it: the publisher's lag clears when it
-    posts; a ledger line is only shown, and stays."""
-    if not item["holding"]:
+    """A tracker "Needs you" item with where it comes from and what clears it: the publisher's lag, marked `lag`,
+    clears when it posts; a ledger line stays. Neither holds the close: the tracker is a mirror."""
+    if not item.get("lag"):
         return {**item, "source": "tracker ledger", "clears": "nothing: it stays listed for the friction note",
                 "kind": "trackerLedger", "who": "lead", "fields": {"detail": item["text"]}}
-    return {**item, "source": "tracker publisher", "clears": "the publisher posting those entries on a later pass",
+    shown = {key: value for key, value in item.items() if key != "lag"}
+    return {**shown, "source": "tracker publisher", "clears": "the publisher posting those entries on a later pass",
             "kind": "trackerLag", "who": "lead", "fields": {"detail": item["text"]}}
 
 
@@ -16909,9 +16935,9 @@ FOLLOWUP = "Deferred finding {finding} of {story} becomes follow-up {story}-{fin
 def followups_step(c, doc: dict) -> tuple[bool, str]:
     """One follow-up item per deferred finding, and per repo gap (its finding gap-<journal id>), keyed by story and
     finding id, which is also its followups[] id.
-    Each is journalled as a decision marked for the tracker publisher to file; the step holds until the publisher's
-    ledger covers every one: a transient failure is retried by its next run, and a permanent one is shown. By hand,
-    the record's followups are all there is."""
+    Each is journalled as a decision marked for the tracker publisher to file. The step is done once every one is in
+    the record: the tracker mirrors it, and never holds the close. Its line names the ones the publisher hasn't filed
+    yet; the close lists them with the command that files them from the archive."""
     have = {item["id"] for item in doc["state"]["followups"]}
     if c.no_deferrals:
         # A finding still deferred is a blocker, never a follow-up. The close-out journals any the pass step missed,
@@ -16949,9 +16975,10 @@ def followups_step(c, doc: dict) -> tuple[bool, str]:
     journal = sorted(doc["journal"], key=lambda e: e["id"])
     done = tracker_publisher.covered(tracker_publisher.read_ledger(c.state), tracker_publisher.init_id(journal))
     waiting = sorted(marks - done)
+    line = f"follow-ups: {len(doc['state']['followups'])} recorded, {len(marks) - len(waiting)} filed or refused"
     if waiting:
-        return False, f"follow-ups: waiting for the tracker publisher to file journal entries {', '.join(map(str, waiting))}"
-    return True, f"follow-ups: {len(marks)} filed or refused"
+        line += f"; the tracker publisher hasn't filed journal entries {', '.join(map(str, waiting))} yet"
+    return True, line
 
 
 def gap_writer(c) -> tuple[str, str | None]:
@@ -17099,21 +17126,53 @@ def open_work(c, doc: dict) -> list[str]:
     return holds
 
 
-def tracker_owed(c, doc: dict, closed: dict) -> str | None:
-    """What the tracker hasn't had yet through the closing entry, or None when it has every update."""
-    mode = tracker_conf(c)["mode"]
-    if mode == "publisher":
-        journal = sorted(doc["journal"], key=lambda e: e["id"])
-        done = tracker_publisher.covered(tracker_publisher.read_ledger(c.state), tracker_publisher.init_id(journal))
-        owed = [e["id"] for e in journal if e["id"] <= closed["id"] and e["id"] not in done]
-        if owed:
-            return f"the tracker publisher to cover journal entries {', '.join(map(str, owed[:10]))}"
-    return None
+def tracker_left(c, doc: dict) -> dict | None:
+    """What the tracker publisher hadn't done when the close archived the record, as closed.json's `tracker`: the
+    journal ids its ledger doesn't cover (`unposted`), the follow-ups among them not filed (`unfiled`), and its last
+    error. None when it had everything, when the tracker isn't the publisher's, or on a shared record's seat that
+    doesn't post."""
+    if tracker_conf(c)["mode"] != "publisher" or not tracker_publisher.posts_here(doc, c.state):
+        return None
+    lagging, _ = tracker_publisher.waiting(doc, c.state, c.flow_log, c.delivery)
+    if not lagging:
+        return None
+    unposted = [entry["id"] for entry in lagging]
+    marks = {mark["journal"]: mark["followup"] for mark in tracker_publisher.read_flow(c.flow_log, c.delivery,
+                                                                                      tracker_publisher.MARKS)
+             if mark.get("followup") and mark.get("journal") in unposted}
+    return {"unposted": unposted,
+            "unfiled": [f"{marks[number]['story']}-{marks[number]['finding']}" for number in sorted(marks)],
+            "error": (tracker_publisher.read_error(c.state) or {}).get("error")}
+
+
+def tracker_words(tracker: dict | None, archive: Path) -> list[str]:
+    """What the close left the tracker without, in the summary's and the friction note's words, with the command that
+    posts it from the archive."""
+    if not tracker:
+        return []
+    ids = tracker["unposted"]
+    said = [f"the tracker hasn't had journal entries {', '.join(map(str, ids[:10]))}"
+            f"{f' and {len(ids) - 10} more' if len(ids) > 10 else ''}"
+            f"{'; its last error: ' + tracker['error'] if tracker.get('error') else ''}. The close didn't wait for it: "
+            f"post them with {flow_command()} tracker-retry --archive {archive}"]
+    if tracker["unfiled"]:
+        said.append(f"the tracker hasn't filed follow-ups {', '.join(tracker['unfiled'])}: the same tracker-retry "
+                    "files them")
+    return said
+
+
+def write_closed(c, archive: Path, closed: dict) -> None:
+    """closed.json beside the record, and the same object at the archive's top, so the archive says what the close
+    left without the lead's checkout."""
+    text = json.dumps(closed, indent=2) + "\n"
+    lead_file(c, "closed.json").write_text(text)
+    (archive / "closed.json").write_text(text)
 
 
 def closed_step(c) -> tuple[bool, str]:
-    """Journal delivery.closed once for this close, render, then wait until the tracker has every entry through it.
-    A delivery closed, reopened by new work and closed again is closed by a new entry."""
+    """Journal delivery.closed once for this close and render. The tracker is a mirror: the close never waits on it,
+    and lists what it lacked when it archives. A delivery closed, reopened by new work and closed again is closed by a
+    new entry."""
     doc = load_state()
     closed = latest_close(doc["journal"])
     if closed is None:
@@ -17122,9 +17181,6 @@ def closed_step(c) -> tuple[bool, str]:
         render_views(c)
         doc = load_state()
         closed = latest_close(doc["journal"])
-    owed = tracker_owed(c, doc, closed)
-    if owed:
-        return False, f"waiting for {owed}"
     return True, f"delivery.closed is journal entry {closed['id']}"
 
 
@@ -17303,7 +17359,6 @@ def lead_retire(args) -> None:
 def archive_step(c, closed: dict) -> tuple[Path, list[str]]:
     """Release every lease the lead holds, archive the record, and fast-forward the operator's checkout when it is
     clean and on the final base. Done once for each close: a resumed close-out finds its archive."""
-    marker = lead_file(c, "closed.json")
     kept = kept_close(c, closed)
     if kept:
         return Path(kept["archive"]), kept["said"]
@@ -17316,11 +17371,14 @@ def archive_step(c, closed: dict) -> tuple[Path, list[str]]:
     said = []
     if patch_from(release, "the lead's released leases") is not None:
         said.append(f"released the lead's leases: {', '.join(str(lease.get('id')) for lease in held)}")
+    # Read before the copy, so it names exactly what the archive's ledger lacks.
+    tracker = tracker_left(c, load_state())
     archive, archived = archive_delivery(c)
     said += archived
+    said += tracker_words(tracker, archive)
     said.append(align_operator(c)[1])
-    marker.write_text(json.dumps({"archive": str(archive), "said": said, "at": now(), "entry": closed["id"],
-                                  **closed_full_health(c)}, indent=2) + "\n")
+    write_closed(c, archive, {"archive": str(archive), "said": said, "at": now(), "entry": closed["id"],
+                              **closed_full_health(c), **({"tracker": tracker} if tracker else {})})
     return archive, said
 
 
@@ -17378,13 +17436,15 @@ def write_friction_stub(c, shown: list[str], found: list[dict]) -> Path:
     return stub
 
 
-def archived_stub(c, archive: Path, said: list[str]) -> Path:
-    """The friction stub's archived copy, with "What the close-out left to you" written after the archive, once."""
+def archived_stub(c, archive: Path, said: list[str], tracker: dict | None = None) -> Path:
+    """The friction stub's archived copy, with "What the close-out left to you" written after the archive, once: what
+    the tracker lacked among it."""
     note = archive / c.flow_log.name / friction_stub_path(c).name
     text = note.read_text() if note.exists() else ""
     if LEFT not in text.splitlines():
         lines = [LEFT, ""]
         lines += [f"- {line}" for line in said if line.startswith("left ")]
+        lines += [f"- {line[0].upper()}{line[1:]}" for line in tracker_words(tracker, archive)]
         lines += [f"- The lead runs `lead-retire`, which removes its checkout {c.lane_checkout(c.delivery)} once "
                   "nothing of the delivery runs from it and the archive holds its record, and names what keeps it.",
                   "- The lead ends or archives each lane session it started, where its host lets it, and names any it "
@@ -17420,10 +17480,9 @@ def close_out(c, flapping: tuple[str, ...] = (), wait: bool = False) -> tuple[li
     doc = load_state()
     found = gaps.gaps(doc["journal"], REOPENING)
     report = workflow_gaps_step(c, archive, found)
-    note = archived_stub(c, archive, archived)
-    marker = lead_file(c, "closed.json")
-    marker.write_text(json.dumps({**load_json(marker), "friction": str(note),
-                                  **({"workflowGaps": str(report)} if report else {})}, indent=2) + "\n")
+    marker = load_json(lead_file(c, "closed.json"))
+    note = archived_stub(c, archive, archived, marker.get("tracker"))
+    write_closed(c, archive, {**marker, "friction": str(note), **({"workflowGaps": str(report)} if report else {})})
     if report:
         said.append(f"wrote the workflow gaps {report}: sending it on is your call")
     said.append(f"archived the friction note {note}; the lead archives the lane sessions it started and runs "
@@ -21940,6 +21999,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument('--archive',type=Path)
     p.add_argument('--resume',action='store_true',help='explicitly resume this owner after lease expiry')
     p.set_defaults(fn=hosted_retry)
+    p = command(sub, "tracker-retry", help="post what a closed delivery's tracker lacked, from its archive")
+    p.add_argument("--archive", type=Path, required=True, help="the close's archive folder, or the record in it")
+    p.set_defaults(fn=tracker_retry)
     p = command(sub, "ship"); p.add_argument("--no-gates", action="store_true", help="stage only; run the gates yourself")
     p.set_defaults(fn=ship)
     p = command(sub, "adapter-test"); p.set_defaults(fn=adapter_test)

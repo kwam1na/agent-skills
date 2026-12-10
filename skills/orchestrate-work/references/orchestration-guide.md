@@ -713,10 +713,12 @@ the close, the supervisor runs
 `fullHealth` at the final head only when no run at that head has happened, as
 in a delivery that merged nothing, then files a follow-up for each finding
 still deferred at its story's last captured round, journals `delivery.closed`
-and waits until the tracker has every
-update, archives the record with the friction stub, writing the stub first if
+without waiting for the tracker, which mirrors the record and never holds the
+close, archives the record with the friction stub, writing the stub first if
 no pass did, and aligns the operator's checkout when it is clean, in that order.
-`closed.json` names the archived stub. A `delivery.closed` journalled by hand
+`closed.json` names the archived stub, and its `tracker` lists the journal
+entries and follow-ups the tracker didn't have at the close, which run-delivery's
+`tracker-retry --archive PATH` posts afterwards from the archive, once each. A `delivery.closed` journalled by hand
 with no decision holds before the archive. The lead's part is what holds the
 close, which every lead command names from the supervisor's last pass, the
 friction stub and the decision. The steps below are for a delivery without it.
