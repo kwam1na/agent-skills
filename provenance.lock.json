@@ -558,7 +558,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "45e9cb9747d312d9409a5014af9491df6cb32d3c3f45201ee0a28c77a499a00e"
+          "sha256": "8f16879ca86a413f156361c1cfdfb1b7cb1d8ebd23d492d82f02f973f19fe465"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
@@ -1167,7 +1167,7 @@
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "ce727e2dc3712c230746ae901ff605c17bbfc86d72eddba9d824986249c633dd"
+          "sha256": "fef44b335f0014080ec4c4079240e9d0187ffe4c1c740da23328c2fdda3b96c3"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",
@@ -1187,7 +1187,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "379da7b153788f53a26bcb41afd8c51305f7eb073af319eb71ac1ad753678bb3"
+          "sha256": "5b1fe40ebed42e9b5790bd916a5e17f3f10ba04e27f7dba6c7e1a5159faf793e"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

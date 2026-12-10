@@ -2299,5 +2299,134 @@ class TargetQuietTests(unittest.TestCase):
             self.assertIn("--after", argv)
 
 
+class WakeGraceTests(FollowCase):
+    """A one-shot lead-wait that drops its lease because it woke leaves a dated mark; for leadWait.graceSeconds after
+    it, unless a lease is written first, the views count the lead as listening while it starts the next wait. The stop
+    hook ignores the mark."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.record = Record(self.state)
+        self.record.add_lanes("lane-1")
+        self.c = types.SimpleNamespace(state=self.state, release=ROOT, root=self.folder, delivery="FX-1",
+                                       flow_log=self.folder / "flow-log", flow_raw={})
+
+    def mark(self, at: float | str) -> None:
+        stamp = flow.utc_stamp(at) if isinstance(at, (int, float)) else at
+        (self.state / "lead-woke.json").write_text(json.dumps({"pid": os.getpid(), "at": stamp}))
+
+    def test_the_mark_is_the_named_file_and_the_grace_is_two_minutes_unless_configured(self) -> None:
+        self.assertEqual((flow.LEAD_WAIT_WOKE, flow.LEAD_WAIT_GRACE_SECONDS), ("lead-woke.json", 120))
+        self.assertEqual(flow.listener_grace_seconds(self.c), 120.0)
+        for value, seconds in ((30, 30.0), (0, 0.0), (2.5, 2.5), (-1, 120.0), (True, 120.0), ("60", 120.0),
+                               (float("inf"), 120.0), (None, 120.0)):
+            with self.subTest(value=value):
+                self.c.flow_raw = {"leadWait": {"graceSeconds": value}}
+                self.assertEqual(flow.listener_grace_seconds(self.c), seconds)
+        self.c.flow_raw = {"leadWait": "soon"}
+        self.assertEqual(flow.listener_grace_seconds(self.c), 120.0)
+
+    def test_a_one_shot_wake_leaves_the_mark_as_it_drops_its_lease_stamped_by_its_clock(self) -> None:
+        code = self.listen([(0, _result("event", 1, events=[_event(1)]))], follow=False, clock=lambda: 1000.0)
+        self.assertEqual(code, 0)
+        self.assert_no_lease()
+        mark = json.loads((self.state / "lead-woke.json").read_text())
+        self.assertEqual(mark, {"pid": os.getpid(), "at": flow.utc_stamp(1000.0)})
+        # A quiet lane's expiry is a wake too.
+        (self.state / "lead-woke.json").unlink()
+        self.listen([(3, _result("expired", 1, quietLanes=[{"id": "lane-1"}]))], follow=False)
+        self.assertTrue((self.state / "lead-woke.json").exists(), "a quiet lane's wake left no mark")
+
+    def test_a_timeout_a_stop_a_failure_or_a_follow_listener_leaves_no_mark(self) -> None:
+        cases = {"an expiry with nothing to say": ([(3, _result("expired", 0))], False),
+                 "a stop by signal": ([STOP], False),
+                 "a failed wait": ([(1, {"ok": False, "code": "journal_invalid", "error": "bad"})], False),
+                 "a follow listener's wakes, then its stop": ([(0, _result("event", 1, events=[_event(1)])), STOP], True)}
+        for name, (steps, follow) in cases.items():
+            with self.subTest(name):
+                self.listen(steps, follow=follow)
+                self.assert_no_lease()
+                self.assertFalse((self.state / "lead-woke.json").exists(), f"{name} left a wake's mark")
+
+    def test_a_fresh_mark_counts_as_listening_until_the_grace_passes(self) -> None:
+        now = time.time()
+        self.assertIn("the lead isn't listening", flow.listener_words(self.c))
+        self.mark(now - 10)
+        self.assertTrue(flow.woke_recently(self.c))
+        self.assertEqual(flow.listener_words(self.c), "")
+        self.mark(now - 121)
+        self.assertFalse(flow.woke_recently(self.c))
+        self.assertEqual(flow.listener_words(self.c),
+                         "; the lead isn't listening: no lead-wait runs while lane-1 (working)")
+        # On the boundary, to the second, on an injected clock; and a configured grace.
+        self.mark(1000.0)
+        self.assertTrue(flow.woke_recently(self.c, 1119.5))
+        self.assertFalse(flow.woke_recently(self.c, 1120.0))
+        self.c.flow_raw = {"leadWait": {"graceSeconds": 5}}
+        self.assertTrue(flow.woke_recently(self.c, 1004.9))
+        self.assertFalse(flow.woke_recently(self.c, 1005.0))
+
+    def test_the_grace_keeps_the_unread_wakes_on_the_status_line(self) -> None:
+        # The wake that started the grace is usually unread: the grace drops only the "isn't listening" clause.
+        self.c.flow_log.mkdir(exist_ok=True)
+        (self.c.flow_log / "FX-1.wakes.jsonl").write_text(json.dumps({"wake": 1, "ok": True, "woke": "event"}) + "\n")
+        self.mark(time.time() - 10)
+        self.assertEqual(flow.listener_words(self.c), "; 1 unread wake, the latest wake 1 (event): lead-wake reads them")
+
+    def test_a_wake_as_the_record_goes_leaves_no_mark_and_raises_nothing(self) -> None:
+        gone = self.folder / "gone"
+        flow.write_woke(gone, 1000.0)
+        self.assertFalse(gone.exists())
+
+    def test_a_lease_written_inside_the_grace_clears_the_mark_so_a_later_drop_has_none(self) -> None:
+        self.mark(time.time() - 5)
+        flow.write_lease(self.state, {"pid": os.getpid(), "updatedAt": flow.utc_stamp(time.time())})
+        self.assertFalse((self.state / "lead-woke.json").exists())
+        self.assertFalse(flow.woke_recently(self.c))
+        # That lease listens; once it goes without a wake, nothing is left to count as listening.
+        self.assertEqual(flow.listener_words(self.c), "")
+        (self.state / "lead-wait.json").unlink()
+        self.assertIn("the lead isn't listening", flow.listener_words(self.c))
+
+    def test_a_mark_in_the_future_or_malformed_is_ignored(self) -> None:
+        now = time.time()
+        for name, text in {"in the future": json.dumps({"at": flow.utc_stamp(now + 30)}), "not json": "{",
+                           "a list": "[]", "no stamp": json.dumps({"pid": 1}), "a bad stamp": json.dumps({"at": "soon"})}.items():
+            with self.subTest(name):
+                (self.state / "lead-woke.json").write_text(text)
+                self.assertFalse(flow.woke_recently(self.c, now))
+                self.assertIn("the lead isn't listening", flow.listener_words(self.c))
+
+    def test_the_guide_and_the_configuration_reference_say_the_grace(self) -> None:
+        guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+        for phrase in ("A one-shot `lead-wait` that ends on a wake leaves a mark in the record as it drops its lease, "
+                       "`<state>/lead-woke.json`, stamped when it woke.",
+                       "For `leadWait.graceSeconds` after that stamp, 120 seconds by default, the status line and \"Needs "
+                       "you\" count the lead as listening while it reads the wake and starts the next wait",
+                       "a lease written in that time removes the mark, so a later wake starts a fresh grace",
+                       "A wait that ended on its timeout, failed or was stopped leaves no mark, and the item shows at once.",
+                       "The `lead.may-stop` hook ignores the mark"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, guide)
+        config = " ".join((ROOT / "skills/run-delivery/references/config.md").read_text(encoding="utf-8").split())
+        self.assertIn('"leadWait": { "graceSeconds": 120 }, // optional: how long after a one-shot lead-wait wakes the '
+                      "views still // count the lead as listening, until its next lease (default 120)", config)
+
+    def test_the_stop_hook_holds_the_stop_whatever_the_mark_says(self) -> None:
+        self.c.flow_raw = {"hooks": {"lead.may-stop": "enforce"}}
+        seat = types.SimpleNamespace(role="lead", configs=[self.c])
+        doc = flow.shown_record(ROOT, self.c.state)
+        verdicts = []
+        for mark in (None, time.time() - 5):
+            if mark is not None:
+                self.mark(mark)
+            with mock.patch.object(flow, "seat_of", lambda payload: seat), mock.patch.object(flow, "as_lead", lambda c: None), \
+                    mock.patch.object(flow, "record_of", lambda c: doc):
+                verdicts.append(flow.lead_may_stop({"cwd": str(self.c.root), "stop_hook_active": True}))
+        self.assertTrue(flow.woke_recently(self.c))
+        self.assertEqual(verdicts[0]["verdict"], "block")
+        self.assertEqual(verdicts[1], verdicts[0], "the wake's mark changed the stop hook's verdict")
+
+
 if __name__ == "__main__":
     unittest.main()

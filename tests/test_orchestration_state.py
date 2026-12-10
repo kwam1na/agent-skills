@@ -6064,6 +6064,8 @@ ADOPTER_FILES = frozenset({".agents/orchestration.json", ".agents/delivery-postu
                            "published.json", "recovery.json", "changes.jsonl", "plan.json", "closed.json",
                            # run-delivery's lead-wait: its lease in the record and its default output beside the flow logs
                            "<state>/lead-wait.json", "<delivery>.wait.json", "<delivery>.wakes.jsonl",
+                           # and the mark a one-shot lead-wait leaves in the record when it drops its lease on a wake
+                           "<state>/lead-woke.json",
                            # run-delivery's lead-suite: the flow log it appends each run of the lead's suite to
                            "<delivery>.suite.jsonl",
                            # a shared record's sync loop, which the supervisor runs

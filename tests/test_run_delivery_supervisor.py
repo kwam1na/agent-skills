@@ -4526,7 +4526,9 @@ class LeadListenerTests(unittest.TestCase):
         # The supervisor it starts may journal as it goes, so the last entry is read on either side of the print.
         self.assertTrue(before <= after <= self.last_id(fx) < before + 5, (before, after, self.last_id(fx)))
         self.assertEqual(words[words.index("lead-wait") + 1:], ["--after", str(after), "--output", str(output)])
-        self.assertIn("the lead isn't listening", out)
+        # That wait woke moments ago, so while the lead starts the next the status line doesn't call it not listening;
+        # the command to start is still printed.
+        self.assertNotIn("the lead isn't listening", out)
         self.assertIn("lead-wait", self.printed(out))
         # While one listens, the commands say so and print no second one to start. Its lease keeps the --after it was
         # given, below the journal's last entry, not that entry.
@@ -4627,6 +4629,18 @@ class LeadListenerTests(unittest.TestCase):
         wait_for(lambda: unread() == [], "the read wake gone from Needs you", 60)
         code, out = fx.flow("lead-hints", cwd=fx.main)
         self.assertNotIn("unread wake", out)
+        # A wait that just woke left its mark as it dropped its lease: while the lead reads the wake and starts the
+        # next, "Needs you" and the line map count it as listening, until the grace passes. The views first show the
+        # dropped lease, so the mark is what turns them back.
+        lease_path.unlink()
+        self.shown(fx, True)
+        woke = fx.tmp / "record/lead-woke.json"
+        woke.write_text(json.dumps({"pid": os.getpid(), "at": self.flow.utc_stamp(time.time())}))
+        self.shown(fx, False)
+        code, out = fx.flow("lead-hints", cwd=fx.main)
+        self.assertNotIn("isn't listening", out)
+        woke.write_text(json.dumps({"pid": os.getpid(), "at": self.flow.utc_stamp(time.time() - 121)}))
+        self.shown(fx, True)
 
     def test_lead_wait_is_the_wait_and_ends_with_it(self) -> None:
         fx, _ = self.fixture()
@@ -4644,6 +4658,7 @@ class LeadListenerTests(unittest.TestCase):
         code, out = fx.flow("lead-wait", "--timeout", "never", cwd=fx.main)
         self.assertEqual(code, 2, out)
         self.assertFalse((fx.tmp / "record/lead-wait.json").exists())
+        self.assertFalse((fx.tmp / "record/lead-woke.json").exists(), "an expiry or a usage error left a wake's mark")
         # A wake ends it with the wait's own exit, naming the event, and the lease goes with it.
         proc = self.start_lead_wait(fx, "--delivery", "FX-1", "--timeout", "60", "--poll", "0.1")
         wait_for((fx.tmp / "record/lead-wait.json").exists, "the lease")
@@ -4652,6 +4667,8 @@ class LeadListenerTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0)
         self.assertEqual([event["kind"] for event in json.loads(stdout)["events"]], ["blocker.recorded"])
         self.assertFalse((fx.tmp / "record/lead-wait.json").exists())
+        # It woke, so it left its mark as it dropped the lease; the expiries and the usage error above left none.
+        self.assertTrue((fx.tmp / "record/lead-woke.json").exists(), "a wake's drop left no mark")
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
