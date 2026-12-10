@@ -317,7 +317,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(self.held([*lines, "new\n"], [claim("lane-1", self.base, 18, 21)],
                                    [claim("lane-2", self.base, 1, 18)]), [("insertion before line 21", True)])
         # No line lies past the file's edge, so even another lane's claim that no longer maps can't cover it.
-        stale = claim("lane-2", self.repo.commit({"g.txt": ["elsewhere\n"]}, "a later base"), 4, 8)
+        stale = claim("lane-2", self.repo.commit({"f.txt": [*lines, "later\n"]}, "a later base"), 4, 8)
         self.repo.git("checkout", "-q", "--detach", self.base)
         self.assertEqual(self.held(["new\n", *lines], [claim("lane-1", self.base, 1, 4)], [stale]),
                          [("insertion before line 1", True)])
@@ -331,7 +331,7 @@ class ReportTests(unittest.TestCase):
         ours = [claim("lane-1", self.base, 4, 8), claim("lane-1", self.base, 8, 13)]
         self.assertEqual(self.held(between, ours, []), [("insertion before line 8", True)])
         # The far side is the lane's own line, which no other lane's claim can cover, even one that no longer maps.
-        stale = claim("lane-2", self.repo.commit({"g.txt": ["elsewhere\n"]}, "a later base"), 15, 18)
+        stale = claim("lane-2", self.repo.commit({"f.txt": [*self.lines, "later\n"]}, "a later base"), 15, 18)
         self.repo.git("checkout", "-q", "--detach", self.base)
         self.assertEqual(self.held(between, ours, [stale]), [("insertion before line 8", True)])
         self.assertEqual(self.held(between, [claim("lane-1", self.base, 4, 8)], [claim("lane-2", self.base, 8, 13)]),
