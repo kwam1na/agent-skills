@@ -100,7 +100,10 @@ class ToolCommitCorpusTests(unittest.TestCase):
                        "`lead-plan approval`", "and `lead-sync --merge`, which merges the default branch",
                        "whatever the binding's `hooks` says. Every hook is skipped, `pre-commit`, `commit-msg` and a "
                        "secret scanner's included, not only a formatter",
-                       "A commit a lane or the lead makes with plain git still runs every hook"):
+                       "A commit the lead makes with plain git still runs every hook",
+                       "So does a lane's, unless `format.laneHooks` is `bypass`: then `lane-start` turns on git's "
+                       "`extensions.worktreeConfig` and sets `core.hooksPath` to the same empty folder in the lane "
+                       "worktree's own configuration"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, config)
 
