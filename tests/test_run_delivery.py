@@ -5874,6 +5874,13 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(json.loads(path.read_text())["finish"], drafted["finish"])
         self.assertNotIn("drafted 3 finish lines", out)
+        # A lead who removed every line keeps none: the plan's three aren't drafted back.
+        path.write_text(json.dumps({**drafted, "finish": []}, indent=2) + "\n")
+        code, out = fx.flow("lead-setup", "EX-1", "--plan", "docs/format-plan.md", "--base", "feature/FX-1",
+                            "--no-authority", "--force", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(path.read_text())["finish"], [])
+        self.assertNotIn("drafted 3 finish lines", out)
 
     def test_plan_works_example_drafts_every_story_with_no_hand_edit(self) -> None:
         fx = self.fixture()
