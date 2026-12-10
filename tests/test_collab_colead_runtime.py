@@ -1983,6 +1983,30 @@ class TargetSettleAcrossSeatsTests(PublisherFixture, AcrossSeatsFixture):
         self.assertIn("nothing merged into main", self.target(self.b))
         self.assertEqual([entry["data"]["stories"] for entry in self.settled(self.b)], [["P-2"], ["P-3"]])
 
+    def test_a_head_the_taker_reads_twice_marks_its_later_entry(self) -> None:
+        self.peer(self.a, "P", self.FIRST)
+        theirs_b = self.peer(self.b, "P", self.FIRST, self.FIRST)
+        self.assertIn("main settled after P merged", self.target(self.a))
+        self.hand_over()
+        rd.take_delivery(self.config(self.b))
+        latest = max(e["id"] for e in state_tool.read_journal(theirs_b) if e["kind"] == "candidate.merged")
+        self.assertEqual([row["settled"] for row in self.targets(self.b) if "settled" in row], [{"P": latest}])
+        self.clock += 10 ** 6
+        self.assertEqual(self.target(self.b), "nothing merged into main since its last settle")
+
+    def test_a_giver_pass_that_reaches_the_settle_after_the_handover_settles_nothing(self) -> None:
+        self.peer(self.a, "P", self.FIRST)
+        self.peer(self.b, "P", self.FIRST)
+        self.hand_over()  # a's pass began before it, and reaches its target step now
+        self.assertEqual(self.target(self.a), "delivery passed on during this pass, so main isn't settled here")
+        self.assertEqual(self.settled(self.a), [])
+        self.assertEqual([row for row in self.targets(self.a) if "settled" in row], [])
+        # The taker settles it, once.
+        rd.take_delivery(self.config(self.b))
+        self.clock += 600
+        self.assertIn("main settled after P merged", self.target(self.b))
+        self.assertEqual(len(self.settled(self.b)), 1)
+
     def test_a_carried_merge_the_taker_cant_find_is_left_unsettled_and_a_peer_it_has_no_record_of_is_named(self) -> None:
         self.peer(self.a, "P", self.FIRST)
         self.peer(self.a, "Q", self.FIRST)
@@ -2005,23 +2029,26 @@ class TargetSettleAcrossSeatsTests(PublisherFixture, AcrossSeatsFixture):
         def step(machine) -> str:
             with self.on(machine), mock.patch.object(rd, "integration_target", lambda c: None), \
                     mock.patch.object(rd, "tracked_at_base", lambda c: set()), \
-                    mock.patch.object(rd, "story_named_files", lambda c, key, tracked: ["src/a.txt"] if key == "APP-1" else []), \
+                    mock.patch.object(rd, "story_named_files", lambda c, key, tracked: ["src/a.txt"]), \
                     mock.patch.object(rd.Supervisor, "peer_merge_files", lambda self, peer, merged: (merged["data"]["head"], {"src/a.txt"})):
                 return rd.Supervisor(self.config(machine), True).peer_merges({})
 
         merged = lambda machine: [(e["subject"], e["data"]["peer"], e["data"]["head"]) for e in machine.journal()
                                   if e["kind"] == "peer.merged"]
-        self.assertIn("which APP-1 names", step(self.a))
+        # One merge changing a file both open stories name: one entry a story.
+        self.assertIn("which APP-2 names", step(self.a))
+        self.assertEqual(merged(self.a), [("APP-1", "Q", self.FIRST), ("APP-2", "Q", self.FIRST)])
         self.hand_over()
         rd.take_delivery(self.config(self.b))
         self.assertEqual(step(self.b), "nothing new")
-        self.assertEqual(merged(self.b), [("APP-1", "Q", self.FIRST)])
+        self.assertEqual(merged(self.b), [("APP-1", "Q", self.FIRST), ("APP-2", "Q", self.FIRST)])
         for machine in (self.a, self.b):
             state_tool.append_journal(self.peers / f"{machine.repo.name}-Q", kind="candidate.merged", subject="Q-3",
                                       data={"head": self.SECOND})
         self.assertIn("which APP-1 names", step(self.b))
         self.assertEqual(step(self.b), "nothing new")
-        self.assertEqual(merged(self.b), [("APP-1", "Q", self.FIRST), ("APP-1", "Q", self.SECOND)])
+        self.assertEqual(merged(self.b), [("APP-1", "Q", self.FIRST), ("APP-2", "Q", self.FIRST),
+                                          ("APP-1", "Q", self.SECOND), ("APP-2", "Q", self.SECOND)])
 
     def test_only_the_delivery_holder_sets_the_settle_window(self) -> None:
         rd.write_target_quiet(self.a.directory, 300)
@@ -2036,11 +2063,17 @@ class TargetSettleAcrossSeatsTests(PublisherFixture, AcrossSeatsFixture):
                     mock.patch.object(rd, "hold_lease", lambda *a, **k: 0), self.assertRaises(SystemExit):
                 rd.lead_wait(types.SimpleNamespace(wait_args=["--after", "1", "--target-quiet", seconds]))
 
-        before = partitions.files(self.b.directory)
-        with self.assertRaisesRegex(rd.Stop, "scope.not_held: only the holder of delivery"):
-            wait(self.b, "5")
-        self.assertEqual(partitions.files(self.b.directory), before)
-        self.assertEqual(started, [])
-        wait(self.a, "5")
+        every = lambda folder: {path.name: path.read_bytes() for path in sorted(folder.iterdir()) if path.is_file()}
+        rd.write_target_quiet(self.b.directory, 300)
+        before = every(self.b.directory)
+        # A session the host names, so recording it would write sessions.json.
+        with mock.patch.dict(rd.os.environ, {rd.SESSION_VARIABLE: "session-b"}):
+            with self.assertRaisesRegex(rd.Stop, "scope.not_held: only the holder of delivery"):
+                wait(self.b, "5")
+            self.assertEqual(every(self.b.directory), before)
+            self.assertNotIn(rd.SESSIONS_FILE, before)
+            self.assertEqual(rd.target_quiet_seconds(self.b.directory), 300)
+            self.assertEqual(started, [])
+            wait(self.a, "5")
         self.assertEqual(rd.target_quiet_seconds(self.a.directory), 5)
         self.assertEqual(len(started), 1)

@@ -18918,12 +18918,17 @@ class Supervisor:
             said.append(f"{target} settles in {max(0, round(settle['due'] - at))}s if it stays quiet")
         else:
             merged = sorted({merge["peer"] for merge in settle["merges"]})
-            state_tool("journal", "--kind", "target.settled", "--subject", c.delivery, "--data", json.dumps(
-                {"target": target, "peers": merged, "stories": [merge["subject"] for merge in settle["merges"]
-                                                                 if isinstance(merge["subject"], str)],
-                 "seconds": window}))
-            # Kept at once, so a supervisor stopped mid-pass doesn't settle these merges again.
-            append_log("targets", c.delivery, {"settled": settle["settled"]})
+            with target_settle_lock(c.state):
+                # Delivery passed on since the pass began: the seat that took it settles, from what was carried.
+                if not step_runs(seat_roles(c), "target"):
+                    said.append(f"delivery passed on during this pass, so {target} isn't settled here")
+                    return "; ".join(said)
+                state_tool("journal", "--kind", "target.settled", "--subject", c.delivery, "--data", json.dumps(
+                    {"target": target, "peers": merged, "stories": [merge["subject"] for merge in settle["merges"]
+                                                                     if isinstance(merge["subject"], str)],
+                     "seconds": window}))
+                # Kept at once, so a supervisor stopped mid-pass doesn't settle these merges again.
+                append_log("targets", c.delivery, {"settled": settle["settled"]})
             said.append(f"{target} settled after {', '.join(merged)} merged")
         return "; ".join(said)
 
@@ -21665,15 +21670,27 @@ def target_peer_records(c, log: list[dict]) -> dict[str, Path]:
     return {peer["key"]: Path(peer["state"]) for peer in found}
 
 
-def merge_head(peer_state: Path, entry: dict) -> str | None:
-    """The head a peer's `candidate.merged` names, from its facts, else from that story's item in the peer's queue: the
-    same merge on every machine, where its journal id is only this machine's reading. None when neither names one."""
+def merge_head(entry: dict) -> str | None:
+    """The head a peer's `candidate.merged` names, which journal-kinds requires: the same merge on every machine, where
+    its journal id is only this machine's reading."""
     head = (entry.get("data") or {}).get("head")
-    if not isinstance(head, str) or not head:
-        item = next((q for q in json_object(Path(peer_state) / "state.json").get("queue") or []
-                     if isinstance(q, dict) and q.get("subject") == entry.get("subject")), {})
-        head = item.get("syncedHead") or item.get("head")
     return head if isinstance(head, str) and head else None
+
+
+TARGET_SETTLE_LOCK = "target-settle.lock"
+
+
+@contextlib.contextmanager
+def target_settle_lock(state: Path):
+    """Held by a settle from its check that this seat still holds delivery to its `settled` mark, and by a delivery
+    handover from reading what it carries of the settle to journalling the transfer, so the carry never misses a
+    settle and a settle never follows the transfer."""
+    with open(Path(state) / TARGET_SETTLE_LOCK, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
 
 
 def target_settle_carried(c, folder: Path) -> dict:
@@ -21692,7 +21709,7 @@ def target_settle_carried(c, folder: Path) -> dict:
             continue
         with contextlib.suppress(tool.StateError, OSError, ValueError):
             entry = next((e for e in tool.read_journal(records[key]) if e["id"] == through), None)
-            head = merge_head(records[key], entry) if entry and entry["kind"] == "candidate.merged" else None
+            head = merge_head(entry) if entry and entry["kind"] == "candidate.merged" else None
             if head:
                 peers[key] = head
     return {"seconds": target_quiet_seconds(folder), "peers": peers}
@@ -21714,7 +21731,7 @@ def take_target_settle(c, carried: dict | None) -> list[str]:
             continue
         with contextlib.suppress(tool.StateError, OSError, ValueError):
             found = [e["id"] for e in tool.read_journal(records[key])
-                     if e["kind"] == "candidate.merged" and merge_head(records[key], e) == head]
+                     if e["kind"] == "candidate.merged" and merge_head(e) == head]
             if found:
                 marks[key] = max(found)
     write_target_quiet(c.state, carried["seconds"])
@@ -21796,15 +21813,17 @@ def give_delivery(c, key: str, folder: Path, to: str, wait: float) -> dict:
                     hosted_call(c, "stop", folder, key, archive=False)
                     busy = hosted_pending(c, folder)
                     if busy is None:
-                        journal = sorted(tool.read_journal(folder), key=lambda e: e["id"])
-                        friction = friction_stub_path(c)
-                        yield {"hostedIdentity": carried_identity(c, folder),
-                               "trackerThrough": tracker_publisher.through_by_seat(
-                                   journal, tracker_publisher.read_ledger(folder)),
-                               "evidenceNotes": load_json(folder.parent / EVIDENCE_NOTES),
-                               "messaging": messaging.carried_ledger(folder, journal),
-                               "friction": friction.read_text(encoding="utf-8") if friction.is_file() else None,
-                               "targetSettle": target_settle_carried(c, folder)}
+                        # Held through the transfer's journal too, so no settle lands after the carry is read.
+                        with target_settle_lock(folder):
+                            journal = sorted(tool.read_journal(folder), key=lambda e: e["id"])
+                            friction = friction_stub_path(c)
+                            yield {"hostedIdentity": carried_identity(c, folder),
+                                   "trackerThrough": tracker_publisher.through_by_seat(
+                                       journal, tracker_publisher.read_ledger(folder)),
+                                   "evidenceNotes": load_json(folder.parent / EVIDENCE_NOTES),
+                                   "messaging": messaging.carried_ledger(folder, journal),
+                                   "friction": friction.read_text(encoding="utf-8") if friction.is_file() else None,
+                                   "targetSettle": target_settle_carried(c, folder)}
                         return
                     with contextlib.suppress(Stop, OSError, ValueError, subprocess.SubprocessError):
                         hosted_call(c, "start", folder, key, archive=False)  # stopped mid-publication: it finishes it first
