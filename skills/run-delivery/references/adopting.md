@@ -285,7 +285,7 @@ the gate.
 queue records each failure's title, place, message and failed cases, with its id and a rerun command to copy, in the
 record, the views and the Stopped post. Most runners write JUnit XML: pytest with `--junitxml`, Jest through
 `jest-junit`, Vitest with `--reporter=junit --outputFile`, Bun with `--reporter=junit --reporter-outfile`. A runner of
-your own can write `check-failures/1` directly; this repository's `scripts/run-tests.py --failures PATH` does.
+your own can write `check-failures/1`, the record's own shape, directly.
 
 ```text example outline
 {"id": "web-unit", "argv": ["npx", "vitest", "run", "--reporter=junit", "--outputFile=reports/web-unit.xml"],
