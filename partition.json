@@ -1740,7 +1740,7 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 116
+        "seq": 142
       },
       "path": "meta/checkHistory",
       "value": {
@@ -1750,7 +1750,14 @@
             "seconds": [
               5,
               6,
-              7
+              7,
+              6
+            ]
+          },
+          "tests.test_compound_learning_corpus": {
+            "flakes": 0,
+            "seconds": [
+              0
             ]
           },
           "tests.test_declared_mechanics_corpus": {
@@ -1758,6 +1765,7 @@
             "seconds": [
               1,
               1,
+              2,
               2
             ]
           },
@@ -1765,6 +1773,7 @@
             "flakes": 0,
             "seconds": [
               3,
+              4,
               4,
               4
             ]
@@ -1774,12 +1783,20 @@
             "seconds": [
               0,
               0,
+              0,
               0
+            ]
+          },
+          "tests.test_lead_assign_owns": {
+            "flakes": 0,
+            "seconds": [
+              87
             ]
           },
           "tests.test_live_address_corpus": {
             "flakes": 0,
             "seconds": [
+              0,
               0,
               0,
               0
@@ -1796,7 +1813,8 @@
             "seconds": [
               26,
               35,
-              35
+              35,
+              34
             ]
           },
           "tests.test_planning_record": {
@@ -1810,12 +1828,14 @@
             "seconds": [
               0,
               0,
+              0,
               0
             ]
           },
           "tests.test_round_brief_template_corpus": {
             "flakes": 0,
             "seconds": [
+              1,
               1,
               1,
               1
@@ -1826,7 +1846,8 @@
             "seconds": [
               558,
               655,
-              648
+              648,
+              645
             ]
           },
           "tests.test_run_delivery_finish": {
@@ -1839,7 +1860,8 @@
             "flakes": 0,
             "seconds": [
               61,
-              63
+              63,
+              61
             ]
           },
           "tests.test_run_delivery_plan_preview": {
@@ -1859,7 +1881,8 @@
             "seconds": [
               3,
               4,
-              4
+              4,
+              3
             ]
           },
           "tests.test_waits": {
@@ -1871,6 +1894,7 @@
           "validate-registry": {
             "flakes": 0,
             "seconds": [
+              0,
               0,
               0,
               0
@@ -1936,9 +1960,10 @@
               "state": "reused"
             },
             {
+              "finishedAt": "2026-12-10T22:24:58.501474Z",
               "label": "tests.test_compound_learning_corpus",
               "startedAt": "2026-12-10T22:24:55.575418Z",
-              "state": "running"
+              "state": "passed"
             },
             {
               "expectedSeconds": 1,
@@ -5871,8 +5896,40 @@
           "state": "reused"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 24.6.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:ca2aa0df94c15d303d5fc924ec4c5630d56691ed0bad79553ecc108b0cf17cdb",
+              "git": "sha256:7588ceab299393618d6f8861502ac0588d1594025f301d9a61a898215b5571d3",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:f13707ff725eb3675d57e0f04527a4dada0511cebfb7cbd80f5cab72733a2a9d"
+            }
+          },
           "id": "tests.test_compound_learning_corpus",
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
@@ -6680,10 +6737,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 138
+        "seq": 142
       },
       "path": "queue[subject=V26-3612]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
@@ -6875,5 +6932,5 @@
       "removed": true
     }
   ],
-  "through": 142
+  "through": 143
 }
