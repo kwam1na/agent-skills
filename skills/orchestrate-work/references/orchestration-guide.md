@@ -1324,6 +1324,12 @@ a shell `&`: the host does not track a command its shell backgrounded, so its wa
 - The supervisor's "Needs you", and so the live view, says which lanes the lead won't hear, in the table of wait
   sentences' words and with no command, while a lane works or a candidate is queued and no lease is live, and every
   lead command's status line says the lead isn't listening, with that command. A running `lead-wait` clears both.
+- A one-shot `lead-wait` that ends on a wake leaves a mark in the record as it drops its lease,
+  `<state>/lead-woke.json`, stamped when it woke. For `leadWait.graceSeconds` after that stamp, 120 seconds by
+  default, the status line and "Needs you" count the lead as listening while it reads the wake and starts the next
+  wait; a lease written in that time removes the mark, so a later wake starts a fresh grace. A wait that ended on its
+  timeout, failed or was stopped leaves no mark, and the item shows at once. The `lead.may-stop` hook ignores the
+  mark: a lead that ends its turn after a wake without starting the next wait is still held.
 
 Where this generation installs host hooks, run-delivery's `lead.may-stop` hook also holds a lead's stop while a lane
 works or a candidate is queued and no `lead-wait` listens, and journals `hook.held`, which never wakes a `wait`; its

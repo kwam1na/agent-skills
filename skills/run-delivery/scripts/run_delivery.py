@@ -14644,6 +14644,10 @@ def copy_latest(c, attempts: int = 5) -> Path:
 LEAD_WAIT_LEASE = "lead-wait.json"
 LEAD_WAIT_REFRESH_SECONDS = 60
 LEAD_WAIT_LIVE_SECONDS = 180
+# The mark a one-shot lead-wait leaves when it drops its lease because it woke, and how long after it the views still
+# count the lead as listening while it reads the wake and starts the next wait: `leadWait.graceSeconds` overrides it.
+LEAD_WAIT_WOKE = "lead-woke.json"
+LEAD_WAIT_GRACE_SECONDS = 120
 
 
 def utc_stamp(at: float) -> str:
@@ -14682,7 +14686,8 @@ def lead_listener(state: Path, at: float | None = None) -> dict | None:
 
 
 def write_lease(state: Path, lease: dict) -> None:
-    """Rewrite the lease through a temporary file, under the state lock the record's copies take."""
+    """Rewrite the lease through a temporary file, under the state lock the record's copies take. A lease written ends
+    any grace a wake's mark gave: the mark goes with it, so a later wake starts a fresh one."""
     path = state / LEAD_WAIT_LEASE
     staging = path.with_name(f".{LEAD_WAIT_LEASE}.{os.getpid()}")
     with open(state / "state.lock", "a") as lock:
@@ -14690,8 +14695,49 @@ def write_lease(state: Path, lease: dict) -> None:
         try:
             staging.write_text(json.dumps(lease, indent=2) + "\n")
             os.replace(staging, path)
+            (state / LEAD_WAIT_WOKE).unlink(missing_ok=True)
         finally:
             fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def write_woke(state: Path, at: float) -> None:
+    """Leave the mark that this lead-wait woke, stamped `at`, through a temporary file under the state lock."""
+    path = state / LEAD_WAIT_WOKE
+    if not state.is_dir():
+        return
+    staging = path.with_name(f".{LEAD_WAIT_WOKE}.{os.getpid()}")
+    with open(state / "state.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            staging.write_text(json.dumps({"pid": os.getpid(), "at": utc_stamp(at)}, indent=2) + "\n")
+            os.replace(staging, path)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def listener_grace_seconds(c) -> float:
+    """How long after a wake's mark the views count the lead as listening: `leadWait.graceSeconds`, a number of seconds
+    not below zero, else the default. A view never refuses over it."""
+    block = c.flow_raw.get("leadWait")
+    value = block.get("graceSeconds") if isinstance(block, dict) else None
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < float("inf"):
+        return float(value)
+    return float(LEAD_WAIT_GRACE_SECONDS)
+
+
+def woke_recently(c, at: float | None = None) -> bool:
+    """Whether a lead-wait woke under `listener_grace_seconds` ago and no lease has been written since: the lead is
+    reading that wake and starting the next wait. A missing or malformed mark, or one stamped in the future, gives
+    none."""
+    try:
+        mark = json.loads((c.state / LEAD_WAIT_WOKE).read_text())
+    except (OSError, ValueError):
+        return False
+    woke = stamp_seconds(mark.get("at")) if isinstance(mark, dict) else None
+    if woke is None:
+        return False
+    age = (time.time() if at is None else at) - woke
+    return 0 <= age < listener_grace_seconds(c)
 
 
 def drop_lease(state: Path, pid: int) -> None:
@@ -14746,6 +14792,8 @@ def hold_lease(state: Path, proc, *, after: int, checkout: Path, follow: bool = 
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+        if getattr(proc, "woke", False):  # dropped because it woke: the views give the lead a grace to start the next
+            write_woke(state, clock())
         drop_lease(state, pid)
 
 
@@ -14855,6 +14903,7 @@ class Listener:
         self.ended, self.say = ended, say
         self.moved: Callable[[], None] = lambda: None  # hold_lease rewrites the lease through it on each restart
         self.code: int | None = None
+        self.woke = False  # a one-shot wait that ended on a wake, so its lease drops for the lead to start the next
         self.proc = self.begin(passed)
 
     def begin(self, words: list[str]):
@@ -14889,6 +14938,7 @@ class Listener:
                 break
             if failed or is_wake(code, result):
                 number = log_wake(self.log, result)
+                self.woke = not self.follow and not failed
                 if self.follow:
                     self.say(json.dumps({"wake": number, "woke": result.get("woke", "error"), "log": str(self.log)},
                                         sort_keys=True), flush=True)
@@ -15004,8 +15054,9 @@ def open_view_lines(c) -> list[str]:
 
 
 def listener_words(c) -> str:
-    """The status line's word on the listener: empty while one listens or nothing needs one."""
-    if lead_listener(c.state) is not None:
+    """The status line's word on the listener: empty while one listens, while the lead restarts its wait after a wake
+    (woke_recently), or while nothing needs one."""
+    if lead_listener(c.state) is not None or woke_recently(c):
         return ""
     try:  # read as the record holds it, as on_fallback reads it: a status line never refuses over it
         state = load_json(c.state / "state.json") or {}
@@ -15682,7 +15733,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
     # On a shared record each seat's lead hears only its own lanes, and the pieces in the queue on them.
     heard = held_lanes_view(doc["state"], seat_roles(c))
     needed = listener_needed(heard)
-    if needed and lead_listener(c.state) is None:
+    if needed and lead_listener(c.state) is None and not woke_recently(c):
         listening = listening_words(c, heard)
         items.append({"holding": False, "source": f"{LEAD_WAIT_LEASE} in the record", **listening, "kind": "listener",
                       "who": "lead", "fields": {"detail": listening["text"]}})
