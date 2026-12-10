@@ -1775,6 +1775,17 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
+          "s-7f43c28fd54c": 12
+        },
+        "seq": 53
+      },
+      "path": "planned[subject=V26-4031]/changeRequest",
+      "value": "https://github.com/kwam1na/agent-skills/pull/654"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
           "s-7f43c28fd54c": 10
         },
         "seq": 24
@@ -2218,5 +2229,5 @@
       "removed": true
     }
   ],
-  "through": 53
+  "through": 55
 }
