@@ -7963,6 +7963,13 @@ def plan_goal(text: str) -> str | None:
                  else "") if part.strip() and not part.lstrip().startswith("#")), None)
 
 
+def plan_finish_items(sections: list) -> list[str] | None:
+    """The plan's `## Finish line` section as its top-level list items, in order, or None when it has no such section:
+    the one reader the preview and lead-setup's draft both use, so they draw the same lines."""
+    body = next((body for level, name, body in sections if level == 2 and name == "Finish line"), None)
+    return None if body is None else plan_list_all(body)
+
+
 def build_preview(c, plan: Path, text: str, commit: str, at: str, store: Path, adopted: dict | None) -> tuple[dict, dict]:
     """The preview's delivery-plan/1 and the record's seed (headline, planned, finish), from the plan's text."""
     sections = plan_sections(text)
@@ -7991,10 +7998,9 @@ def build_preview(c, plan: Path, text: str, commit: str, at: str, store: Path, a
         planned.append({"subject": key, "title": unit_title, "lane": order.get("lane") or lane_of.get(key),
                         "stage": "planned", **({"after": order["after"]} if order.get("after") else {}),
                         **({"files": files} if files else {})})
-    finish_body = next((body for level, name, body in sections if level == 2 and name == "Finish line"), "")
     approvals_body = next((body for level, name, body in sections if level == 2 and name == "Approval handoffs"), "")
     decisions_body = next((body for level, name, body in sections if level == 2 and name.startswith("Decisions")), "")
-    lists = {"units": units, "finish": plan_list_all(finish_body), "approvals": plan_list_all(approvals_body),
+    lists = {"units": units, "finish": plan_finish_items(sections) or [], "approvals": plan_list_all(approvals_body),
              "outOfScope": preview_out_of_scope(sections), "decisions": plan_decisions(decisions_body)}
     dropped = []
     for member, (cap, one, many) in PREVIEW_CAPS.items():
@@ -10880,6 +10886,28 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
             drafted[field] = ([{"id": f"approval-{i + 1}", "text": text, "state": "waiting"} for i, text in enumerate(items)]
                             if field == "approvals" else items)
             print(f"drafted {len(items)} {noun} from '{name}'")
+    # Each drafted line covers nothing the record proves, so the supervisor never marks it met on its own: a line
+    # with no covers would cover every criterion and be met once the stories' proofs land, claiming what hasn't run.
+    lines = plan_finish_items(sections)
+    finish = [{"id": f"finish-{n}", "text": text, "covers": {"criteria": [], "proofs": []}}
+              for n, text in enumerate(lines or [], 1)]
+    if lines is None:
+        notes.append("the plan has no 'Finish line' section: drafted no finish lines")
+    elif not lines:
+        notes.append("the plan's 'Finish line' section holds no list: drafted no finish lines")
+    video = any(st.get("evidence") == "video" for st in stories.values())
+    if video:
+        finish.append(EVIDENCE_FINISH)
+    if existing and "finish" in existing:
+        finish = existing["finish"]  # the lead's lines, as they may have narrowed or reworded them
+        # A story that has gained video evidence since still owes its evidence page, whatever the lead kept.
+        if video and not any(isinstance(line, dict) and line.get("id") == EVIDENCE_FINISH["id"] for line in finish):
+            finish = [*finish, EVIDENCE_FINISH]
+            print(f"kept the delivery file's finish lines and added {EVIDENCE_FINISH['id']}: a story has video evidence")
+    elif lines:
+        print(f"drafted {len(lines)} finish line{'s' if len(lines) != 1 else ''} from 'Finish line': each is the "
+              "lead's to mark until its covers name what the record proves; narrow covers on any line the record can "
+              "prove")
     if existing:
         drafted.update({name: existing[name] for name in ("approvals", "outOfScope", "planReview") if name in existing})
         if existing.get("integrationTarget") and not integration_target:
@@ -10930,7 +10958,7 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
         "context": {"sections": args.context_section or []},
         "lanes": {lane: {"owns": owns} for lane, owns in lanes.items()},
         "stories": stories,
-        "finish": [EVIDENCE_FINISH] if any(st.get("evidence") == "video" for st in stories.values()) else [],
+        "finish": finish,
         **({"authority": grant} if grant else {}),
         **drafted,
     }
