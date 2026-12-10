@@ -6621,10 +6621,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 142
+        "seq": 143
       },
       "path": "queue[subject=V26-3612]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
