@@ -7908,10 +7908,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 165
+        "seq": 166
       },
       "path": "queue[subject=V26-4180]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
