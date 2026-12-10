@@ -731,7 +731,11 @@ lead. Any other session, and a closed delivery, is neither, and both hooks allow
 - **When a stop is held.** With one open delivery in the lead's checkout, a lane not idle or done, or a candidate not
   merged, and no live `lead-wait` lease, `lead.may-stop` returns `block` under `enforce` and `warn` under `warn`. When
   two or more open deliveries share the checkout, which one the session leads can't be told, so it returns `warn`
-  even under `enforce`, naming each delivery without a listener: lead each from its own checkout. The host holds a
+  even under `enforce`, naming each delivery without a listener: lead each from its own checkout. A session seated as
+  the lead by its folder alone while `sessions.json` records another session as the lead is doubted: it may be a lead
+  restarted under a new id, or a lane working in the lead's checkout. It gets `warn`, not `block`, saying it isn't the
+  recorded lead and naming both roles' commands: the `lead-wait` that makes it the recorded lead, and the
+  `lane-start` a lane runs. A payload with no id, or a record naming no lead, is seated as before. The host holds a
   stop at most once in a row: the next stop, which the host marks as following a hold, is a warn.
 - **What a hold records.** A hold or warn that doesn't follow another appends one `hook.held` entry to each named
   delivery's journal, naming the hook, its verdict and what needed the listener. `hook.held` never wakes a `wait`.
