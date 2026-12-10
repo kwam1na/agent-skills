@@ -2,8 +2,8 @@
   "schemaVersion": "plan-review-evidence/1",
   "writtenBy": "run-delivery plan-review",
   "plan": "docs/plans/2026-12-10-start-from-the-record.md",
-  "planSha256": "2f0879eb3b08b4df134fa09e28ae1eada2e034a435eaa20ce1952adda45e0d5b",
-  "planCommit": "a25ba44217cca73b6032941e80e285b52c15ed46",
+  "planSha256": "f5052caa5afd6bf9ba8f51258a8c1aded2a76e8885ae8726e11215b29987abf1",
+  "planCommit": "cb96f218366b3c865dda7e8c47c7ea3367627fb2",
   "outcome": "unanimous-alignment",
   "requiredLenses": [
     "lens.outcome-correctness",
@@ -47,77 +47,73 @@
       "startedAt": "2026-12-10T15:51:00.800123Z",
       "finishedAt": "2026-12-10T15:52:06.035666Z",
       "open": []
+    },
+    {
+      "round": 4,
+      "candidate": "cb96f218366b3c865dda7e8c47c7ea3367627fb2",
+      "outcome": "aligned",
+      "startedAt": "2026-12-10T15:57:05.956469Z",
+      "finishedAt": "2026-12-10T15:58:11.174956Z",
+      "open": []
     }
   ],
   "reviews": [
     {
       "lens": "lens.outcome-correctness",
-      "round": 3,
+      "round": 4,
       "findings": [],
       "result": {
         "schemaVersion": "review-lens-result/1",
         "lensId": "lens.outcome-correctness",
         "subjectRef": "start-from-the-record.plan",
-        "candidateRef": "a25ba44217cca73b6032941e80e285b52c15ed46",
-        "round": 3,
+        "candidateRef": "cb96f218366b3c865dda7e8c47c7ea3367627fb2",
+        "round": 4,
         "outcome": "aligned",
         "findings": [],
-        "resolvedFindings": [
-          {
-            "id": "outcome-correctness-r2-1",
-            "state": "fixed",
-            "resolution": "Adopted as written. V26-4031 decision 3 drops the recorded-lane-session exemption and keeps only the `prepared`-marker one. It also says outright that a recorded lane session exempts nothing, because V26-4032 records it before the checkout (docs/plans/2026-12-10-start-from-the-record.md:150-155). A new test scenario covers a `lane-start` that fails at a hook after prepare with its session recorded: it raises `startUnrecorded`, and a rerun that records the start clears it (docs/plans/2026-12-10-start-from-the-record.md:192-193). Criterion 4 and Finish line 3 now hold for hosts that export a session id."
-          }
-        ],
+        "resolvedFindings": [],
         "evidence": [
-          "Reviewed tree SHA 7bd0507df44090add121a62a69aa55d60035cb51 at candidate a25ba44217cca73b6032941e80e285b52c15ed46. Start check: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty in the private checkout. End check: both matched again after the review. No probes or mutants were made.",
-          "Delta derived with `git diff 19cf5bbae4c6e039896ec2857e240fc477760038..a25ba44217cca73b6032941e80e285b52c15ed46`. It touches only V26-4031 decision 3 and its test scenarios in `docs/plans/2026-12-10-start-from-the-record.md`. The whole delta was reviewed and raises no new finding. The claim that a rerun skips prepare once the marker exists matches `lane_start` (skills/run-delivery/scripts/run_delivery.py:5898-5904).",
-          "Carried finding re-check: outcome-correctness-r2-1 was adopted as its approval condition asked, so it is fixed.",
+          "Reviewed tree SHA dcb401818d1a37dc52eaef8287cc3fb7dac17248 at candidate cb96f218366b3c865dda7e8c47c7ea3367627fb2. Start check: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty in the private checkout. End check: both matched again after the review. No probes or mutants were made.",
+          "Delta derived with `git diff a25ba44217cca73b6032941e80e285b52c15ed46..cb96f218366b3c865dda7e8c47c7ea3367627fb2`. It renames each story's `Acceptance criteria:` label to `Done when:` in five places in `docs/plans/2026-12-10-start-from-the-record.md`, and adds the generated `docs/plans/2026-12-10-start-from-the-record.review.json` plan-review evidence. No criterion's text changed.",
+          "The rename matches the reader: `build_preview` draws story criteria through `plan_labelled_list(body, \"Done when\")` (skills/run-delivery/scripts/run_delivery.py:7976). The label's paragraph form followed by a list at column 0 is collected item by item, and the list stops at the next paragraph line, `Test scenarios:` (skills/run-delivery/scripts/run_delivery.py:7870-7903). The tracker-facing wording in 'Tracker changes before setup' still refers to the tickets' own Acceptance Criteria sections, which is correct.",
+          "The review evidence file names this lens's round 3 result with its exact content and records unanimous alignment at plan commit a25ba44217cca73b6032941e80e285b52c15ed46. It is a record and changes no plan contract.",
+          "Carried findings: none open. outcome-correctness-r1-1, r1-2, r1-3 and r2-1 were closed in earlier rounds, and the delta does not touch their lines.",
           "Model class: Claude Opus (claude-opus-5-5), running as a native subagent. The host exposes no progress or permission signals to this lens, so none were emitted.",
           "Realization basis: host-convention.",
           "Checks run: none, because a plan review runs no checks.",
           "Approval conditions: this round raises no findings, so there are none to state."
         ]
       },
-      "resultSha256": "0f31673e0f726d1845f88442ff4cc29c33826118a74b82816e37847a77d85c7c"
+      "resultSha256": "bb4fbf117868d879f6ec76042dfb42fc4dfb654025d804d3a059e69dfb9ea544"
     },
     {
       "lens": "lens.adversarial-testing",
-      "round": 3,
+      "round": 4,
       "findings": [],
       "result": {
         "schemaVersion": "review-lens-result/1",
         "lensId": "lens.adversarial-testing",
         "subjectRef": "start-from-the-record.plan",
-        "candidateRef": "a25ba44217cca73b6032941e80e285b52c15ed46",
-        "round": 3,
+        "candidateRef": "cb96f218366b3c865dda7e8c47c7ea3367627fb2",
+        "round": 4,
         "outcome": "aligned",
         "findings": [],
-        "resolvedFindings": [
-          {
-            "id": "adversarial-testing-r2-1",
-            "state": "fixed",
-            "resolution": "Fixed by a route the approval condition allows. Decision 3 drops the recorded-session exemption, says a recorded lane session exempts nothing, and makes the `prepared` marker the only sign that a start is still running (docs/plans/2026-12-10-start-from-the-record.md:150-155). The new scenario pins case (a): a `lane-start` that fails at a hook after prepare, with its session recorded, raises `startUnrecorded`, and a rerun that records the start clears it (docs/plans/2026-12-10-start-from-the-record.md:192-193). The existing row, where a checkout with no `prepared` marker raises no item, pins the in-flight side (docs/plans/2026-12-10-start-from-the-record.md:189-191). Putting the session clause back now fails the new row, and dropping the marker test fails the existing one."
-          }
-        ],
+        "resolvedFindings": [],
         "evidence": [
-          "Reviewed tree SHA 7bd0507df44090add121a62a69aa55d60035cb51. Start identity check passed: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty in the private checkout, detached at a25ba44217cca73b6032941e80e285b52c15ed46. End identity check passed the same way, after review.",
-          "Delta derived with `git diff 19cf5bbae4c6e039896ec2857e240fc477760038..a25ba44217cca73b6032941e80e285b52c15ed46`. It touches only docs/plans/2026-12-10-start-from-the-record.md: V26-4031 decision 3 is reworded and one test scenario is added. Both hunks were reviewed.",
-          "Carried finding re-checked: adversarial-testing-r2-1 is fixed (see `resolvedFindings`). The adopted route removes the session clause, which the approval condition's second branch (keep the clause but make scenario (a) pass) implies anyway, and it pins scenario (a). The in-flight signal is the existing `prepared` marker, which lane-start writes once every prepare step has passed (skills/run-delivery/scripts/run_delivery.py:5897-5902).",
-          "Round 1 findings adversarial-testing-r1-1 through r1-7 were closed in round 2 and are not listed again. The delta does not touch their lines.",
-          "Model class: Claude Opus-class (claude-opus-5-5), as a native subagent. The host exposes no progress or permission signals to this lens, and that limitation is recorded here. Run ID: none. activityId review-start-from-the-record.plan, attemptId 1, roundId start-from-the-record.plan-r3.",
+          "Reviewed tree SHA dcb401818d1a37dc52eaef8287cc3fb7dac17248. Start identity check passed: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty in the private checkout, detached at cb96f218366b3c865dda7e8c47c7ea3367627fb2. End identity check passed the same way, after review.",
+          "Delta derived with `git diff a25ba44217cca73b6032941e80e285b52c15ed46..cb96f218366b3c865dda7e8c47c7ea3367627fb2`. It renames each story's `Acceptance criteria:` label to `Done when:` in docs/plans/2026-12-10-start-from-the-record.md, five hunks with no change to any criterion's text. It also adds docs/plans/2026-12-10-start-from-the-record.review.json, the plan-review evidence record for round 3. Both were reviewed. `build_preview` reads a story's criteria from its `Done when` list (skills/run-delivery/scripts/run_delivery.py:7977), so the relabel makes the plan's criteria visible to the preview without changing what any row asserts.",
+          "Carried findings: none open. adversarial-testing-r1-1 through r1-7 and r2-1 were closed in earlier rounds and are not listed again. The delta leaves every line those resolutions cite unchanged in content.",
+          "Model class: Claude Opus-class (claude-opus-5-5), as a native subagent. The host exposes no progress or permission signals to this lens, and that limitation is recorded here. Run ID: none. activityId review-start-from-the-record.plan, attemptId 1, roundId start-from-the-record.plan-r4.",
           "Realization basis: host-convention.",
-          "Scope: plan review, as the brief names it. No scoped sensors and no test files in scope, so no test or mutation run was started. Mutations are reasoned edits to the Needs you check the plan says it will add, and none was planted. The checkout was only read.",
-          "P3 note (not filed): a lane-start that fails during prepare leaves a checkout with no `prepared` marker, and that checkout raises no item until a rerun. The plan intends this (\"a start still preparing\"), and the existing no-marker row pins it, so it is a design choice rather than an evidence gap.",
-          "P2 notes from round 2 still stand and are not filed: the readiness bypass in V26-4031 decision 5 has no row, and the `delivery-partition/1` schema row pins only the allow side.",
+          "Scope: plan review, as the brief names it. No scoped sensors and no test files in scope, so no test or mutation run was started. No mutant was planted. The checkout was only read.",
+          "P2 notes from earlier rounds still stand and are not filed: the readiness bypass in V26-4031 decision 5 has no row, and the `delivery-partition/1` schema row pins only the allow side.",
           "Late findings: none.",
           "Approval conditions: no finding is raised in this round, so none applies."
         ]
       },
-      "resultSha256": "ac13d30257b4df081fa2802b81567ed2b5177179001dec8ecad6f6eb29bbd7f8"
+      "resultSha256": "c8641594570f417ff6af5c5fbfe0fe0dc941dbc7eff3f534e3833efd3a6df0d9"
     }
   ],
   "residualRisks": [
-    "3 review rounds; findings open after each round: 10, 2, 0."
+    "4 review rounds; findings open after each round: 10, 2, 0, 0."
   ]
 }

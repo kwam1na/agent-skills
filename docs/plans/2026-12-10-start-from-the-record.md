@@ -148,11 +148,13 @@ Decisions:
    `lead-assign KEY --lane L --title T` that fixes it. Why: every precondition is checked before anything is made,
    which is the rule this story's Compounding Opportunity asks for.
 3. **An unrecorded start is a Needs you item.** A checkout at `lane_checkout(key)` whose story is still `planned`
-   adds one item, kind `startUnrecorded`, the lead's call, naming the story and the `lane-start` to run again. The
+   adds one item, kind `startUnrecorded`, naming the story and the `lane-start` to run again. It is scoped
+   `seat:<writer>`, as `listener` and `laneUnreadable` are: only the machine holding the checkout can see it or run
+   that `lane-start`, so on a shared record the item names that seat, never the `delivery` holder. The
    `prepared` marker is the sign a start has passed its long step: a checkout without it is a start still preparing
    and adds nothing. A rerun of `lane-start` after the marker skips prepare, so the item never invites a second
    prepare beside a first. A recorded lane session exempts nothing, since V26-4032 records it before the checkout. It needs a `wait-words.json`
-   template, a `tests/test_waits.py` `given` entry and a `NEED_SCOPES` row.
+   template, a `tests/test_waits.py` `given` entry and a `NEED_SCOPES` row of `seat:<writer>`.
 4. **`lead-brief` and `doctor` list owed assignments.** Doctor gains a `warn` row, `assignments`: each startable
    story (every `after` key settled) whose lane has no row, or whose planned lane differs from its row's or its
    `assignedLane`, with its `lead-assign` command. `lead-brief` prints the same list. `lead-init` prints it only for
@@ -191,6 +193,8 @@ Test scenarios:
   planned story with no checkout.
 - A `lane-start` that fails at a hook after prepare, with its session recorded: the prepared checkout under a
   planned story raises `startUnrecorded`, and a rerun that records the start clears it.
+- On a shared record with two seats, a prepared checkout under a planned story on seat 2's machine: seat 2's Needs
+  you item is stamped `seat:` seat 2 and names seat 2, and seat 1's supervisor lists no such item.
 - A planning takeover by `lead-init` seeds the same rows as a plain init.
 
 ### V26-4032. Don't treat a lane session in the lead's checkout as the lead in the stop hook
@@ -427,7 +431,7 @@ seat updates during the delivery.
 ## Sensors
 
 - **V26-4031:** `tests.test_run_delivery`, `tests.test_orchestration_state`, `tests.test_waits`,
-  `tests.test_run_delivery_tracker`, `tests.test_journal_shape` and `tests.test_planning_record`.
+  `tests.test_run_delivery_tracker`, `tests.test_journal_shape` and `tests.test_planning_record` and `tests.test_collab_colead_runtime`.
 - **V26-4032:** `tests.test_run_delivery_hooks` and `tests.test_run_delivery`.
 - **V26-3635:** `tests.test_run_delivery`, `tests.test_run_delivery_plan_preview` and `tests.test_run_delivery_finish`.
 - **V26-3612:** `tests.test_run_delivery`, `tests.test_own_deliveries` and `tests.test_lead_assign_owns`.
