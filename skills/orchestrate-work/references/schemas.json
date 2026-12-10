@@ -4944,7 +4944,7 @@
         }
       },
       "carried": {
-        "description": "What this seat's machine carries for its peers (D21): from its first delivery handover, what it kept as it passed delivery on, its hosted publisher's identity, so the public link stays, how far its tracker ledger had posted, by each seat's last seq every entry up to which it covered, its evidence notes, its friction stub and its messaging ledger; and its machine-local inputs.",
+        "description": "What this seat's machine carries for its peers (D21): from its first delivery handover, what it kept as it passed delivery on, its hosted publisher's identity, so the public link stays, how far its tracker ledger had posted, by each seat's last seq every entry up to which it covered, its evidence notes, its friction stub, its messaging ledger and the integration target's settle; and its machine-local inputs.",
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -5079,6 +5079,28 @@
                 }
               }
             ]
+          },
+          "targetSettle": {
+            "description": "The integration target's settle as this seat kept it when it last passed delivery on: the record's window in seconds, and for each target peer, by its delivery key, the head of the last merge this seat settled, which the taker finds in its own reading of that peer's journal.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "seconds",
+              "peers"
+            ],
+            "properties": {
+              "seconds": {
+                "type": "number",
+                "minimum": 0
+              },
+              "peers": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
           }
         }
       }

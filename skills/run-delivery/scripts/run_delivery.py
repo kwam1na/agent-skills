@@ -11685,6 +11685,17 @@ def target_quiet_argument(passed: list[str]) -> tuple[float | None, list[str]]:
     return quiet, rest
 
 
+def merge_head(peer_state: Path, entry: dict) -> str | None:
+    """The head a peer's `candidate.merged` names, from its facts, else from that story's item in the peer's queue: the
+    same merge on every machine, where its journal id is only this machine's reading. None when neither names one."""
+    head = (entry.get("data") or {}).get("head")
+    if not isinstance(head, str) or not head:
+        item = next((q for q in json_object(Path(peer_state) / "state.json").get("queue") or []
+                     if isinstance(q, dict) and q.get("subject") == entry.get("subject")), {})
+        head = item.get("syncedHead") or item.get("head")
+    return head if isinstance(head, str) and head else None
+
+
 def kept_target_peers(found: list[dict], log: list[dict]) -> tuple[list[dict], list[dict]]:
     """The target peers the settle reads, and the flow log rows to keep. Each listed peer's record is kept once it is
     listed and again when its path changes, the last row winning. A kept peer that has left the registry, as one that
@@ -15645,8 +15656,10 @@ def lead_wait(args) -> None:
     c = cfg()
     if not (c.state / "state.json").exists():
         raise Stop(f"no record at {c.state}: lead-init starts it")
-    record_session(c, "lead")
     quiet, passed = target_quiet_argument(list(args.wait_args))
+    if quiet is not None:
+        require_scope(c, "delivery", "sets the integration target's settle window")
+    record_session(c, "lead")
     if quiet is not None:
         write_target_quiet(c.state, quiet)
     parsed = _validator().wait_arguments(passed)
@@ -18813,7 +18826,9 @@ class Supervisor:
         hasn't handled and whose merge changed a file one of this delivery's open stories names: one entry a story,
         naming the peer, its story and the files. How far it has read each peer's journal is kept in the flow log's
         `peers` log, written as soon as each entry is journalled, and shown as the pass's `peerReads`, so a supervisor
-        started again journals nothing twice; a merge whose commit isn't on the base here yet is read again later."""
+        started again journals nothing twice; a merge whose commit isn't on the base here yet is read again later. That
+        log is this machine's alone, so a merge the record already holds as `peer.merged`, for the same peer, commit and
+        story, whatever seat journalled it, is never journalled again: a seat given delivery reads its peers afresh."""
         c = self.c
         reads: dict[str, int] = {}
         for read in read_log("peers", c.delivery):
@@ -18834,6 +18849,8 @@ class Supervisor:
                 | {item["subject"] for item in state.get("planned", []) if item.get("stage") == "settled"})
         tracked = tracked_at_base(c)
         named = {key: set(story_named_files(c, key, tracked)) for key in c.stories if key not in done}
+        recorded = {(entry["data"].get("peer"), entry["data"].get("head"), entry.get("subject")) for entry in journal
+                    if entry["kind"] == "peer.merged" and isinstance(entry.get("data"), dict)}
         said = []
         for peer in peers:
             try:
@@ -18855,7 +18872,8 @@ class Supervisor:
                         hit = sorted(files & names)
                         summary = (f"{peer['key']}, a delivery on {c.base_branch}, merged {merged['subject']} at "
                                    f"{commit[:10]}, changing {', '.join(hit)}, which {key} names")
-                        if hit:
+                        if hit and (peer["key"], commit, key) not in recorded:
+                            recorded.add((peer["key"], commit, key))
                             lane = c.lane_of(key, state)
                             state_tool("journal", "--kind", "peer.merged", "--subject", key,
                                        *(["--lane", lane] if lane else []), "--data",
@@ -21612,8 +21630,8 @@ def require_scope(c, scope: str, doing: str) -> None:
 
 def take_delivery(c) -> str | None:
     """Where this seat was just given delivery: write what the seat that gave it carried as this machine's own, its
-    hosted identity, how far its tracker ledger had posted and its messaging ledger, before this machine publishes
-    anything, then resume the
+    hosted identity, how far its tracker ledger had posted, its messaging ledger and the integration target's settle,
+    before this machine publishes anything, then resume the
     hosted session with that identity, so the public link stays. None when there is nothing to take."""
     tool = _validator(c.release)
     link = tool._collab()
@@ -21641,11 +21659,71 @@ def take_delivery(c) -> str | None:
             # The giver's ledger, home post and cursor included, becomes this machine's own, before its loop starts.
             messaging.write_ledger(c.state, channel)
         take_evidence(c, transfer, carried)
+        unread = take_target_settle(c, carried.get("targetSettle"))
         link.take_delivery(c.state, transfer)
     # With an identity, its session resumes; without one, this machine's publisher starts its own.
     start_hosted(c, resume=bool(carried.get("hostedIdentity")))
     return (f"took delivery from seat {giver}: {posted} tracker update(s) it had posted, "
-            + ("its hosted identity" if carried.get("hostedIdentity") else "no hosted identity"))
+            + ("its hosted identity" if carried.get("hostedIdentity") else "no hosted identity")
+            + "".join(f"; target peer {key} has no record on this machine, so nothing of it is settled here"
+                      for key in unread))
+
+
+def target_peer_records(c, log: list[dict]) -> dict[str, Path]:
+    """Each target peer this machine reads, by key: those registered on the integration target and those the `targets`
+    log keeps."""
+    found, _ = kept_target_peers(peer_deliveries(c, target=True), log)
+    return {peer["key"]: Path(peer["state"]) for peer in found}
+
+
+def target_settle_carried(c, folder: Path) -> dict:
+    """What delivery carries of the integration target's settle: the record's window, and for each target peer the head
+    of the last merge this machine settled. Heads, not the `targets` log, cross: its journal ids, `busyAt` clock and
+    peer paths are this machine's own readings."""
+    log = tracker_publisher.read_lines(tracker_publisher.flow_file(c.flow_log, c.delivery, "targets"))
+    marks: dict[str, int] = {}
+    for row in log:
+        for key, through in (row.get("settled") or {}).items() if isinstance(row.get("settled"), dict) else ():
+            if type(through) is int:
+                marks[key] = max(through, marks.get(key, 0))
+    tool, records, peers = _validator(c.release), target_peer_records(c, log), {}
+    for key, through in sorted(marks.items()):
+        if key not in records:
+            continue
+        with contextlib.suppress(tool.StateError, OSError, ValueError):
+            entry = next((e for e in tool.read_journal(records[key]) if e["id"] == through), None)
+            head = merge_head(records[key], entry) if entry and entry["kind"] == "candidate.merged" else None
+            if head:
+                peers[key] = head
+    return {"seconds": target_quiet_seconds(folder), "peers": peers}
+
+
+def take_target_settle(c, carried: dict | None) -> list[str]:
+    """The giver's settle, written as this machine's own: its window, and for each carried head the `candidate.merged`
+    this machine's reading of that peer's journal gives it, marked settled; a head it can't find is left unsettled.
+    The quiet window starts again at the take, since the giver's clock isn't this one's. Returns the carried peers
+    with no record on this machine, which it settles nothing for. Nothing from a giver that carried no settle."""
+    if not isinstance(carried, dict):
+        return []
+    path = tracker_publisher.flow_file(c.flow_log, c.delivery, "targets")
+    records, tool = target_peer_records(c, tracker_publisher.read_lines(path)), _validator(c.release)
+    marks, unread = {}, []
+    for key, head in sorted((carried.get("peers") or {}).items()):
+        if key not in records:
+            unread.append(key)
+            continue
+        with contextlib.suppress(tool.StateError, OSError, ValueError):
+            found = [e["id"] for e in tool.read_journal(records[key])
+                     if e["kind"] == "candidate.merged" and merge_head(records[key], e) == head]
+            if found:
+                marks[key] = max(found)
+    write_target_quiet(c.state, carried["seconds"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a") as log:
+        for row in ({"settled": marks} if marks else None, {"busyAt": settle_clock()}):
+            if row is not None:
+                log.write(json.dumps({**row, "at": now()}) + "\n")
+    return unread
 
 
 def take_evidence(c, transfer: dict, carried: dict) -> None:
@@ -21725,7 +21803,8 @@ def give_delivery(c, key: str, folder: Path, to: str, wait: float) -> dict:
                                    journal, tracker_publisher.read_ledger(folder)),
                                "evidenceNotes": load_json(folder.parent / EVIDENCE_NOTES),
                                "messaging": messaging.carried_ledger(folder, journal),
-                               "friction": friction.read_text(encoding="utf-8") if friction.is_file() else None}
+                               "friction": friction.read_text(encoding="utf-8") if friction.is_file() else None,
+                               "targetSettle": target_settle_carried(c, folder)}
                         return
                     with contextlib.suppress(Stop, OSError, ValueError, subprocess.SubprocessError):
                         hosted_call(c, "start", folder, key, archive=False)  # stopped mid-publication: it finishes it first
