@@ -138,6 +138,15 @@ checks may need no file at all.
   "harness": "ignore",                        // only to skip an unreadable harness.config.ts on purpose
   "gates": "none",                            // only if the repository truly has no gates (otherwise a hand-off needs a gate run)
   "neverTouch": [".agents", "scripts/"],      // shown in the lane brief
+  "planReach": [                              // optional: the files a path a story names must also reach
+    { "when": "src/registry.json", "alsoTouches": ["tests/test_registry.py", "docs/registry.md"] },
+    { "when": "tests/test_*.py", "new": true, "alsoTouches": ["tests/catalogue.py"] }
+  ],                                          // `when` is a path pattern; `new` (default false) matches only a path
+                                              // not tracked at the base; a folder in alsoTouches ends in `/`. For
+                                              // each path a story's plan section (or a table row naming it) names
+                                              // that a rule matches, lead-setup notes, and doctor's story files row
+                                              // warns of, each alsoTouches path the story neither names nor its lane
+                                              // owns. Neither refuses; without the key nothing is reached
   "format": {                                 // optional: formatting through the delivery ("Formatting" below)
     "check": "format",                        // the binding check that is formatting: one of selection.guards
     "fix": ["node_modules/.bin/prettier", "--write", "--ignore-unknown", "{files}"],

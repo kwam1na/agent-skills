@@ -67,7 +67,13 @@ When a story does one of the following, grant these with its files:
   - `CATALOGUE_MODULES` in `tests/test_own_deliveries.py`;
   - an entry in `.agents/orchestration.json`'s `selection.catalogue`.
 
-  The catalogue's ids must come in exactly `CATALOGUE_MODULES`' order, so both edits go at matching positions.
+  `CATALOGUE_IDS` sorts `CATALOGUE_MODULES`, so a module's place in that tuple doesn't matter. The binding's
+  `selection.catalogue` test ids are sorted, so that entry goes at its sorted position.
+
+`.agents/run-delivery.json`'s `planReach` holds these rules as data: for the journal kind registry, a new script under a
+skill and a new test module. `lead-setup` notes, and `doctor --delivery` warns of, each of those files a story neither
+names nor owns, so a plan can name them before its lanes start. The list above is the background; the binding is the
+list to extend.
 
 These registries can't be split between lanes by span. `CATALOGUE_MODULES`, the table in
 `tests/test_journal_kinds.py` and the inventory in `tests/test_journal_shape.py` are each one multi-line Python literal.
