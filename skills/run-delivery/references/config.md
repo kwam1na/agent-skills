@@ -608,8 +608,8 @@ the change, or once the lead grants the file or the lines.
 
 The close-out runs in order, each step succeeding before the next: `fullHealth`, once per base head, in a fresh
 checkout of the base, or skipped under the `focused` posture, which after a merge has already run at that head, so
-it starts a run only for a delivery that merged nothing or a head that moved since; a follow-up for each deferred finding, keyed `<story>-<finding id>`; `delivery.closed`, then
-waiting for the tracker to have it; releasing the lead's leases, archiving the record and fast-forwarding the
+it starts a run only for a delivery that merged nothing or a head that moved since; a follow-up for each deferred finding, keyed `<story>-<finding id>`; `delivery.closed`, never
+waiting for the tracker, which mirrors the record and holds nothing; releasing the lead's leases, archiving the record and fast-forwarding the
 operator's checkout if it is clean and on the base; a friction note stub beside the archive; then the supervisor
 stops. Each pass writes what it did to the flow log's `<delivery>.supervisor.jsonl`.
 
@@ -832,6 +832,18 @@ journal write, the post and the line; when the tracker refuses it, the hand-off 
 later. With `tracker.updates` manual, the commands print each move and post for the lane to make; with the
 publisher, they print none. `lead-setup --review-when` records `reviewWhen`;
 it is never inferred from `review.pr`.
+
+**The close never waits on the tracker.** A publisher whose ledger lags the journal is shown in "Needs you" as the
+`trackerLag` item, naming the unposted entries and its last error, and it holds nothing; the close-out files its
+follow-ups into the record and journals `delivery.closed` without waiting for the publisher. What the ledger didn't
+cover when the close archived the record goes into `closed.json` as `tracker`: `{"unposted": [journal ids],
+"unfiled": [follow-up ids], "error"}`, absent when the tracker had everything. The same `closed.json` is written at the
+archive's top, and the close-out summary and the archived friction note's "What the close-out left to you" list them
+with the command that posts them: `tracker-retry --archive PATH`. It runs the publisher over the archived record, its
+ledger, its marks and its delivery, with the tracker settings of the checkout it runs in, and needs no lead checkout.
+It prints what it posted, what the tracker already had, which it writes to the archive's ledger as found and doesn't
+post again, and what still fails, and exits 1 while an entry is unposted. A second run posts nothing. On a shared
+record it posts only from the archive of the seat that held delivery.
 
 ### A Jira parent shared across repositories
 

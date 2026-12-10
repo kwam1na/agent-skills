@@ -961,6 +961,7 @@ class CloseAcrossSeatsTests(AcrossSeatsFixture):
         state_tool.append_journal(self.a.directory, kind="delivery.closed", data={})
         self.exchange(self.a, self.b)
         extra = {"binding_path": self.a.repo / ".agents/orchestration.json"}
+        (self.a.repo / "archive").mkdir(exist_ok=True)  # closed.json is written at the archive's top too
         # What lead-close does after the views' second render isn't this test's: it stops there.
         with self.on(self.a, **extra), mock.patch.object(rd, "git", return_value=""), \
                 mock.patch.object(rd, "decision_owed", return_value=False), \
@@ -969,7 +970,7 @@ class CloseAcrossSeatsTests(AcrossSeatsFixture):
                 mock.patch.object(rd, "delivery_posture", return_value={"posture": "gate"}), \
                 mock.patch.object(rd, "note_posture"), mock.patch.object(rd, "plan_lock", lambda c: contextlib.nullcontext()), \
                 mock.patch.object(rd, "clean_story", return_value=("nothing", [], [])), \
-                mock.patch.object(rd, "tracker_owed", return_value=None), \
+                mock.patch.object(rd, "tracker_left", return_value=None), \
                 mock.patch.object(rd, "archive_delivery", return_value=(self.a.repo / "archive", [])), \
                 mock.patch.object(rd, "finish_close", return_value=[]), \
                 mock.patch.object(rd, "closed_full_health", return_value={}), \
