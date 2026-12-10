@@ -148,9 +148,10 @@ Decisions:
    `lead-assign KEY --lane L --title T` that fixes it. Why: every precondition is checked before anything is made,
    which is the rule this story's Compounding Opportunity asks for.
 3. **An unrecorded start is a Needs you item.** A checkout at `lane_checkout(key)` whose story is still `planned`
-   adds one item, kind `startUnrecorded`, the lead's call, naming the story and the `lane-start` to run again. A
-   checkout with no `prepared` marker, or whose story already has a lane session recorded, is a start still running
-   and adds nothing, so the item never invites a second prepare beside a first. It needs a `wait-words.json`
+   adds one item, kind `startUnrecorded`, the lead's call, naming the story and the `lane-start` to run again. The
+   `prepared` marker is the sign a start has passed its long step: a checkout without it is a start still preparing
+   and adds nothing. A rerun of `lane-start` after the marker skips prepare, so the item never invites a second
+   prepare beside a first. A recorded lane session exempts nothing, since V26-4032 records it before the checkout. It needs a `wait-words.json`
    template, a `tests/test_waits.py` `given` entry and a `NEED_SCOPES` row.
 4. **`lead-brief` and `doctor` list owed assignments.** Doctor gains a `warn` row, `assignments`: each startable
    story (every `after` key settled) whose lane has no row, or whose planned lane differs from its row's or its
@@ -188,6 +189,8 @@ Test scenarios:
 - V26-4031's SHFT-7807 shape: a record with no rows and an existing, prepared story checkout. Needs you shows the
   unrecorded start, and recording it clears it. A checkout with no `prepared` marker raises no item, and nor does a
   planned story with no checkout.
+- A `lane-start` that fails at a hook after prepare, with its session recorded: the prepared checkout under a
+  planned story raises `startUnrecorded`, and a rerun that records the start clears it.
 - A planning takeover by `lead-init` seeds the same rows as a plain init.
 
 ### V26-4032. Don't treat a lane session in the lead's checkout as the lead in the stop hook
