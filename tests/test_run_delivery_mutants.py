@@ -58,7 +58,7 @@ def build() -> Fixture:
     (m / ".agents/orchestration.json").write_text(json.dumps({
         "base": {"remote": "origin", "ref": "feature/FX-1"}, "checkTimeoutSeconds": 600,
         "state": {"forgeSnapshot": {"argv": ["true"]}},
-        "environment": {"PYTHONDONTWRITEBYTECODE": "1"},
+        "environment": {"PYTHONDONTWRITEBYTECODE": "1", "MUTANTS_FIXTURE_ENV": "from-binding"},
         "regenerable": {"paths": ["lock.json"], "regenerators": [[sys.executable, "-B", "tools/regen.py"]],
                         "listings": [{"path": "lock.json", "argv": [sys.executable, "-c", "print('[\"src/listed.txt\"]')"]}]},
     }, indent=2) + "\n")
@@ -121,8 +121,9 @@ class MutantsTests(unittest.TestCase):
         (wt / "out").mkdir()
         (wt / "out/ignored.txt").write_text("git ignores this folder\n")
         before = snapshot(wt)
-        # The check passes only with the binding's environment, the baseline included.
-        check = [*CHECK[:2], "import os, sys; os.environ.get('PYTHONDONTWRITEBYTECODE') == '1' or sys.exit(9); "
+        # The check passes only with the binding's environment, the baseline included: a name only the fixture's
+        # binding supplies, which no runner's environment carries in.
+        check = [*CHECK[:2], "import os, sys; os.environ.get('MUTANTS_FIXTURE_ENV') == 'from-binding' or sys.exit(9); "
                  + CHECK[2]]
         code, out = self.mutants(wt, [{"id": "add-sub", "file": "src/calc.py", "find": "a + b", "replace": "a - b"},
                                       {"file": "src/calc.py", "find": "a * 2", "replace": "a * 3"}], check=check)
