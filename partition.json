@@ -1593,10 +1593,10 @@
         "seen": {
           "s-7f43c28fd54c": 19
         },
-        "seq": 83
+        "seq": 87
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-10T19:52:10.233967Z"
+      "value": "2026-12-10T19:52:51.640798Z"
     },
     {
       "origin": {
@@ -1604,10 +1604,10 @@
         "seen": {
           "s-7f43c28fd54c": 19
         },
-        "seq": 83
+        "seq": 87
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -1624,12 +1624,12 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 14
+          "s-7f43c28fd54c": 19
         },
-        "seq": 65
+        "seq": 87
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": null
+      "value": "V26-4032"
     },
     {
       "origin": {
@@ -3392,6 +3392,19 @@
         "seen": {
           "s-7f43c28fd54c": 19
         },
+        "seq": 87
+      },
+      "path": "queue[subject=V26-4032]/acceptedRegionPaths",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 19
+        },
         "seq": 83
       },
       "path": "queue[subject=V26-4032]/after",
@@ -3841,17 +3854,6 @@
         },
         "seq": 83
       },
-      "path": "queue[subject=V26-4032]/pending",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-478b5e34829a",
-        "seen": {
-          "s-7f43c28fd54c": 19
-        },
-        "seq": 83
-      },
       "path": "queue[subject=V26-4032]/reportedRounds",
       "value": 2
     },
@@ -4010,7 +4012,18 @@
       },
       "path": "queue[subject=V26-4031]/pending",
       "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 19
+        },
+        "seq": 87
+      },
+      "path": "queue[subject=V26-4032]/pending",
+      "removed": true
     }
   ],
-  "through": 85
+  "through": 88
 }
