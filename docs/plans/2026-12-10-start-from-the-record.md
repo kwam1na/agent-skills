@@ -161,7 +161,7 @@ Decisions:
    seeds rows without that refusal, and doctor's existing `readiness` row still warns of such a story. Why: the plan
    already assigns it, and the refusal belongs to moves.
 
-Acceptance criteria:
+Done when:
 
 1. After `lead-setup` and `lead-init` on a plan in plan-work's format, the record's lanes and assignments match the
    plan, and `lane-start <first-tier story>` succeeds with no `lead-assign`.
@@ -214,7 +214,7 @@ Decisions:
    command); if it is a lane, run `lane-start` from its own checkout. A lead that then runs `lead-wait` records itself,
    and the doubt is gone.
 
-Acceptance criteria:
+Done when:
 
 1. A lane session whose `lane-start` refused, working in the lead's checkout while another session is the recorded
    lead, ends a turn without being blocked, and its message names both roles.
@@ -253,7 +253,7 @@ Decisions:
    `EVIDENCE_FINISH` is still added after the drafted lines when a story has video evidence.
 4. **`--force` keeps the delivery file's `finish`**, as it keeps `approvals` and `outOfScope`.
 
-Acceptance criteria:
+Done when:
 
 1. `lead-setup` drafts one finish line per bullet in the plan's finish-line section.
 2. With no such section, it notes it, as it does for criteria.
@@ -294,7 +294,7 @@ Decisions:
    `tests/test_*.py` reaches `tests/test_own_deliveries.py` and `.agents/orchestration.json`. The solution note is
    corrected to say the catalogue is sorted, and to point at the binding as the list.
 
-Acceptance criteria:
+Done when:
 
 1. A plan story whose tracker item is completed or canceled is noted by `lead-setup`.
 2. A plan story naming `journal-kinds.json` without the registry files it pins, listed or owned by its lane, is
@@ -344,7 +344,7 @@ Decisions:
 6. **A target peer the new holder can't read is named.** `take_delivery` prints each peer in `targetSettle` with no
    record on this machine, and settles nothing for it.
 
-Acceptance criteria:
+Done when:
 
 1. Across a `collab give --scope delivery`, seat B's `target` step journals no second `target.settled` for a merge
    seat A settled, and keeps A's window.
