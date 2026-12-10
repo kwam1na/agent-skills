@@ -374,6 +374,16 @@ test("the running stripe stands still under reduced motion", () => {
   expect(css).toContain(".mg-stripes { animation: mg-crawl 1.2s linear infinite; }");
 });
 
+test("a failed suite's step names the checks that failed, from integration.suite's checks alone", async () => {
+  const named = await shown(delivery([merged(30, M), suite(31, M, "failed", { checks: ["web", "api"] })]));
+  expect(count(named)).toBe(`The full suite failed at ${short(M)}: web and api failed. The lead is fixing it.`);
+  const one = await shown(delivery([merged(30, M), suite(31, M, "failed", { checks: ["web"] })]));
+  expect(count(one)).toBe(`The full suite failed at ${short(M)}: web failed. The lead is fixing it.`);
+  // A failure that names no check reads as it always has.
+  const plain = await shown(delivery([merged(30, M), suite(31, M, "failed")]));
+  expect(count(plain)).toBe(`The full suite failed at ${short(M)}. The lead is fixing it.`);
+});
+
 // Now's marks for the rejoin, each [label, state], and the integration suite drawn under them.
 const nowMarks = (app) => [...app.querySelectorAll("#now .now-mark")].map((mark) => [mark.querySelector(".now-mark-label").textContent, mark.getAttribute("data-state")]);
 const nowRun = (app) => app.querySelector("#now .now-runs .now-run");

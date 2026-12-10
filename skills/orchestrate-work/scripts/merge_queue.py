@@ -603,6 +603,8 @@ def binding_errors(binding: object) -> list[str]:
             continue
         if member == "failurePattern" and not groups:
             errors.append("/fullHealthRerun/failurePattern: needs a group, whose first names a failing test")
+    errors.extend(f"/fullHealthReports: {problem}"
+                  for problem in check_failures.full_health_errors(binding.get("fullHealthReports") or []))
     selection = binding.get("selection") or {}
     if selection.get("refusalStops") and not selection.get("lead"):
         errors.append("/selection/refusalStops: needs selection.lead, since only the lead's selection releases a "

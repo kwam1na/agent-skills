@@ -1449,7 +1449,9 @@
     if (stopped) {
       var happened = el("a", null, "What happened");
       happened.setAttribute("href", "#happened");
-      return { sentence: ["The full suite failed at " + short(stopped.data.head) + ". The lead is fixing it."], marks: rejoinMarks(0, "stop", "lead"),
+      var failedChecks = list(stopped.data.checks).map(text).filter(Boolean);
+      return { sentence: ["The full suite failed at " + short(stopped.data.head) + (failedChecks.length ? ": " + spokenList(failedChecks) + " failed" : "") +
+        ". The lead is fixing it."], marks: rejoinMarks(0, "stop", "lead"),
         fact: { nodes: [happened, " has the run."], stop: true }, suite: { running: null, last: stopped } };
     }
     var later = function (entry) { return entry && request && entry.id > request.id; };
