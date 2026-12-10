@@ -1214,6 +1214,9 @@
     return spent + " min, about " + usual + " usual" + (over >= 1 ? ", so " + over + " over" : "");
   }
   function suitePasses(entry) { return Boolean(entry) && (entry.data.result === "passed" || entry.data.result === "over-budget"); }
+  // The last finished suite when it didn't pass and nothing runs at the current head: it holds the rejoin, whatever head
+  // it ran at, until a later run at the integration's head passes or goes over budget.
+  function suiteStopped(step) { return !suiteRunning(step) && step.latest.suite && !suitePasses(step.latest.suite) ? step.latest.suite : null; }
   function roundApproves(entry) {
     var verdicts = entry && isObject(entry.data.verdicts) ? entry.data.verdicts : {};
     var lenses = Object.keys(verdicts);
@@ -1441,6 +1444,27 @@
       return { sentence: where.concat([" The delivery is closing."]), marks: rejoinMarks(3, "live", null, "closing"),
         fact: filing ? { text: "Filing " + plural(filing, "follow-up") + "." } : null };
     }
+    // The suite before anything after it: a run at the current head is live, and a finished run that failed stops the
+    // rejoin at the suite, whatever a round or a request at the head says, until a later run there passes.
+    var started = suiteRunning(step), last = step.latest.suite;
+    if (started) {
+      var clock = suiteClock(started), runFor = suiteRunWords(started);
+      var spentMin = clock.spent === null ? null : Math.floor(clock.spent / 60);
+      var after = standing(step, "round") && roundApproves(step.latest.round) ? "The lead opens the change request once it passes."
+        : "The integration review runs once it passes.";
+      return { sentence: [allInNow + "The full suite is running at " + short(started.data.head) + (runFor ? ": " + runFor : "") + ". " + after],
+        marks: rejoinMarks(0, "live", "lead", spentMin === null ? null : spentMin + (clock.usual === null ? "" : " of ~" + Math.round(clock.usual / 60)) + " min"),
+        suite: { running: started, last: last } };
+    }
+    var stopped = suiteStopped(step);
+    if (stopped) {
+      var happened = el("a", null, "What happened");
+      happened.setAttribute("href", "#happened");
+      var failedChecks = list(stopped.data.checks).map(text).filter(Boolean);
+      return { sentence: ["The full suite failed at " + short(stopped.data.head) + (failedChecks.length ? ": " + spokenList(failedChecks) + " failed" : "") +
+        ". The lead is fixing it."], marks: rejoinMarks(0, "stop", "lead"),
+        fact: { nodes: [happened, " has the run."], stop: true }, suite: { running: null, last: stopped } };
+    }
     var later = function (entry) { return entry && request && entry.id > request.id; };
     // The target moved under the change request: the lead merged it in, and nothing has run at the new head yet.
     if (request && !standing(step, "requested") && later(step.latest.merged) && !suiteRunning(step)
@@ -1466,27 +1490,16 @@
       return { sentence: ["Round " + number + " asked for " + (fixes ? plural(fixes, "fix", "fixes") : "changes") + ". The lead is making " + (fixes === 1 ? "it." : "them.")],
         marks: rejoinMarks(1, "live", "lead", "fixing") };
     }
-    var started = suiteRunning(step);
-    if (started) {
-      var clock = suiteClock(started);
-      return { sentence: [allInNow + "The full suite is running" + (suiteRunWords(started) ? ": " + suiteRunWords(started) : "") + "."],
-        marks: rejoinMarks(0, "live", "lead", clock.spent === null ? null : Math.floor(clock.spent / 60) + " min") };
-    }
     if (standing(step, "suite")) {
       var suite = step.latest.suite.data;
       if (suite.result === "over-budget") {
         var spent = typeof suite.seconds === "number" ? suite.seconds : null, budget = typeof suite.budgetSeconds === "number" ? suite.budgetSeconds : null;
         var over = spent !== null && budget !== null ? Math.max(1, Math.round((spent - budget) / 60)) + " min over budget" : "over budget";
         return { sentence: ["Every test passed, " + over + ". It's " + rejoinWhose(doc) + " call to accept."], marks: rejoinMarksFor(doc, rejoinMarks(0, "live", "you")),
-          fact: spent !== null && budget !== null ? { text: Math.round(spent / 60) + " min against a budget of " + Math.round(budget / 60) + " min." } : null };
+          fact: spent !== null && budget !== null ? { text: Math.round(spent / 60) + " min against a budget of " + Math.round(budget / 60) + " min." } : null,
+          suite: { running: null, last: last } };
       }
-      if (suitePasses(step.latest.suite)) { return { sentence: ["The full suite passed. The integration review runs next."], marks: rejoinMarks(1, "live", "lead") }; }
-      var happened = el("a", null, "What happened");
-      happened.setAttribute("href", "#happened");
-      var failedChecks = list(suite.checks).map(text).filter(Boolean);
-      return { sentence: ["The full suite failed at " + short(suite.head) + (failedChecks.length ? ": " + spokenList(failedChecks) + " failed" : "") +
-        ". The lead is fixing it."], marks: rejoinMarks(0, "stop", "lead"),
-        fact: { nodes: [happened, " has the run."], stop: true } };
+      return { sentence: ["The full suite passed. The integration review runs next."], marks: rejoinMarks(1, "live", "lead") };
     }
     return { sentence: [allInNow + "The full suite runs next."], marks: rejoinMarks(0, "live", "lead") };
   }
@@ -1519,7 +1532,7 @@
       stage = { sentence: [figures(el("span"), "now", landed + " of " + all.length), all.length === 1 ? " story is in." : " stories are in."].concat(next ? checkedWords(doc, all, next) : []),
         marks: laneMarks(doc, all, step ? "Rejoin" : "Landed") };
     }
-    var now = { sentence: stage.sentence, stop: false, marks: stage.marks, fact: stage.fact || null };
+    var now = { sentence: stage.sentence, stop: false, marks: stage.marks, fact: stage.fact || null, suite: stage.suite || null };
     if (closed) { return now; }
     var meta = isObject(doc.state.meta) ? doc.state.meta : {};
     var liveMark = now.marks.filter(function (made) { return made.state === "live" || made.state === "stop"; })[0]
@@ -1640,6 +1653,7 @@
       box.appendChild(marks);
     }
     if (now.fact) { box.appendChild(add.apply(null, [el("p", "now-fact" + (now.fact.stop ? " is-stop" : ""))].concat(now.fact.nodes || [now.fact.text]))); }
+    if (now.suite) { box.appendChild(suiteRuns(now.suite)); }
     return box;
   }
   function drawNow(doc, all) {
@@ -1848,9 +1862,8 @@
     return fact("", "Last landed", item ? titleOf(doc, item.item) : text(landed.subject), detail);
   }
 
-  /** A check's row in the checking sheet: its mark (a ring whose arc turns while it runs) and what it is doing. */
-  function runRow(step) {
-    var row = el("div", "ck-run");
+  /** A run's mark: a ring whose arc turns while it runs, and closes on a check or a cross once it has finished. */
+  function runMark() {
     var mark = document.createElementNS(SVG, "svg");
     mark.setAttribute("class", "ck-run-mark");
     mark.setAttribute("viewBox", "0 0 16 16");
@@ -1859,10 +1872,102 @@
     shape(mark, "circle", { class: "rm-arc", cx: 8, cy: 8, r: 6.25, pathLength: 100 });
     shape(mark, "path", { class: "rm-check", d: "M5.1 8.4 7.1 10.4 11 6.2", pathLength: 100 });
     shape(mark, "path", { class: "rm-cross", d: "M5.9 5.9 10.1 10.1M10.1 5.9 5.9 10.1", pathLength: 100 });
+    return mark;
+  }
+  /** A check's row in the checking sheet: its mark (a ring whose arc turns while it runs) and what it is doing. */
+  function runRow(step) {
+    var row = el("div", "ck-run");
     // At a handoff only the words turn over; the mark stays and opens from its result back into a turning arc.
-    add(row, mark, el("span", "ck-run-words"));
+    add(row, runMark(), el("span", "ck-run-words"));
     if (step.state === "running") { runWords(row, step); } else { doneWords(row, step); }
     return row;
+  }
+  /**
+   * The integration suite under Now's marks, as the checking sheet draws a running check: a row for the run at the
+   * integration's head, with its head, a clock ticking each second against the usual time and a bar with the budget
+   * marked, turning over budget once the clock passes it; then the last finished run on one line. A screen reader hears
+   * the row as one sentence, which changes only when the run passes its usual time or its budget.
+   */
+  function suiteRuns(suite) {
+    var box = el("div", "now-runs");
+    box.setAttribute("aria-live", "polite");
+    if (suite.running) { box.appendChild(suiteRunRow(suite.running)); }
+    if (suite.last) { box.appendChild(suiteLastRun(suite.last)); }
+    return box;
+  }
+  function suiteRunRow(started) {
+    var data = started.data;
+    var began = seconds(data.startedAt);
+    if (began === null) { began = seconds(started.at); }
+    var usual = typeof data.expectedSeconds === "number" && data.expectedSeconds > 0 ? data.expectedSeconds : null;
+    var budget = typeof data.budgetSeconds === "number" && data.budgetSeconds > 0 ? data.budgetSeconds : null;
+    var row = el("div", "ck-run now-run");
+    var said = el("span", "sr");
+    var name = el("span", "ck-run-name", "Suite at " + short(data.head));
+    var clock = el("b");
+    var time = add(el("span", "ck-run-time"), clock, usual !== null ? el("i", null, " / ~" + clockTime(usual)) : null);
+    name.setAttribute("aria-hidden", "true");
+    time.setAttribute("aria-hidden", "true");
+    // With a usual time or a budget to measure it against, a bar fills with the time so far; the budget is a mark on it.
+    var bar = null, fill = null, edge = null;
+    if (usual !== null || budget !== null) {
+      bar = el("span", "now-run-bar");
+      bar.setAttribute("aria-hidden", "true");
+      fill = el("i", "now-run-fill");
+      bar.appendChild(fill);
+      if (budget !== null) { edge = el("b", "now-run-budget"); bar.appendChild(edge); }
+    }
+    add(row, runMark(), add(el("span", "ck-run-words"), said, name, time, bar));
+    var was = null;
+    function tick() {
+      var spent = began === null ? null : Math.max(0, Date.now() / 1000 - began);
+      var state = spent !== null && budget !== null && spent > budget ? "over-budget" : spent !== null && usual !== null && spent > usual ? "over" : "";
+      row.className = "ck-run now-run" + (state === "over-budget" ? " over over-budget" : state ? " over" : "");
+      clock.textContent = spent !== null ? clockTime(spent) : "";
+      if (bar) {
+        // The bar spans the longest of the usual time, the budget and the time so far, so the budget mark holds still
+        // until the run passes everything it is measured against.
+        var span = Math.max(usual || 0, budget || 0, spent || 0);
+        fill.style.width = (span ? (spent || 0) / span * 100 : 0) + "%";
+        if (edge) { edge.style.left = budget / span * 100 + "%"; }
+      }
+      if (state === was) { return; }
+      was = state;
+      // The sentence names the state alone, never the time so far, so a redraw sets it to the words it already had.
+      said.textContent = "Running the full suite at " + short(data.head) + (usual !== null ? ", which usually takes about " + spokenDuration(usual) : "")
+        + (state === "over-budget" ? ", and it is over its budget of " + spokenDuration(budget) : state ? ", and it is taking longer than usual" : "");
+    }
+    tick();
+    if (began !== null && typeof setInterval === "function") {
+      // Ticks while the row is on the page; a redraw draws a row of its own and this one stops.
+      var ticking = setInterval(function () {
+        if (!row.isConnected) { clearInterval(ticking); return; }
+        tick();
+      }, 1000);
+    }
+    return row;
+  }
+  /** The last finished run: its result, the tests it failed of those it ran, how long it took, any overrun and its log. */
+  function suiteLastRun(entry) {
+    var data = entry.data;
+    var result = data.stopped === true ? "stopped" : { passed: "passed", "over-budget": "passed over budget", failed: "failed", unreadable: "unreadable" }[data.result] || "failed";
+    var parts = [result];
+    var totals = isObject(data.totals) ? data.totals : null;
+    if (totals && typeof totals.ran === "number" && typeof totals.failed === "number") { parts.push(totals.failed + " of " + totals.ran + " tests failed"); }
+    var took = typeof data.seconds === "number" && data.seconds >= 0 ? data.seconds : null;
+    if (took !== null) { parts.push(Math.round(took / 60) + " min"); }
+    if (took !== null && typeof data.budgetSeconds === "number" && took > data.budgetSeconds) {
+      parts.push(Math.max(1, Math.round((took - data.budgetSeconds) / 60)) + " min over budget");
+    }
+    var line = el("p", "now-last", "Last run at " + short(data.head) + ": " + parts.join(" · "));
+    var log = text(data.log);
+    if (log) {
+      // A log the renderer can reach is a link; a path on the lead's machine is named, to open there.
+      var named = /^https?:\/\//.test(log) ? el("a", null, "log") : el("code", null, log);
+      if (named.tagName === "A") { named.setAttribute("href", log); named.setAttribute("target", "_blank"); named.setAttribute("rel", "noopener noreferrer"); }
+      add(line, " · ", named);
+    }
+    return line;
   }
   /** A duration as a running clock with its units: 45s, 4m 08s, 1h 02m 05s; seconds keep two digits past a minute so it holds still as it ticks. */
   function clockTime(spent) {

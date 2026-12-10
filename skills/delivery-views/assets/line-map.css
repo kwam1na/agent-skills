@@ -179,8 +179,25 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .now-thread.is-done { stroke: var(--ink); stroke-width: 2; stroke-dasharray: none; opacity: 1; }
 .now-thread.is-held { stroke: var(--held); opacity: .8; }
 .now-fact { grid-area: fact; margin: 0; font-size: 13px; line-height: 1.45; color: var(--faint); max-width: 60ch; }
+/* The integration suite under the marks, as the checking sheet draws a running check: its row, a bar under its words
+   that fills with the time so far against the budget's mark, the wait colour past the usual time and the stop colour
+   past the budget; then the last finished run, quiet, on one line. */
+.now-state:has(> .now-runs) { grid-template-areas: "marks said" "marks fact" "runs runs"; }
+.now-runs { grid-area: runs; display: grid; row-gap: 4px; margin-top: 10px; max-width: 520px; }
+.now-run .ck-run-words { row-gap: 6px; }
+.now-run-bar { position: relative; flex: 1 0 100%; height: 4px; border-radius: 2px; background: var(--hair); }
+.now-run-fill { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--ink); }
+.now-run-budget { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--soft); }
+.now-run.over .now-run-fill { background: var(--wait); }
+.now-run.over-budget .now-run-fill { background: var(--held); }
+.now-run.over-budget .now-run-budget { background: var(--ink); }
+.now-run.over-budget .ck-run-time b { color: var(--held); }
+.now-last { margin: 0; font-size: 13px; line-height: 1.45; color: var(--faint); overflow-wrap: anywhere; }
+.now-last a { color: inherit; text-underline-offset: 3px; }
+.now-last code { font: 400 12px/1.45 var(--mono); }
 /* On a narrow page the row stacks: the marks, then the sentence and its fact. */
 @media (max-width: 720px) { .now-state { grid-template-columns: minmax(0, 1fr); grid-template-areas: "marks" "said" "fact"; row-gap: 8px; }
+  .now-state:has(> .now-runs) { grid-template-areas: "marks" "said" "fact" "runs"; }
   .now-state > .now-marks { margin-bottom: 10px; } }
 .now-fact a { color: inherit; text-underline-offset: 3px; }
 /* The fact under a stop stays quiet, so the stop is said once; a stop fact under a calm sentence, such as a page that may

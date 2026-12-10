@@ -136,7 +136,7 @@ them"; a close that stopped partway is one "the lead finishes by resuming".
 
 - **The marks.** Each is `done`, `live`, `stop` or `todo`, drawn by its shape:
   filled ink, a ring with a halo, the stop colour, a faint ring. The live one is
-  labelled with any count, such as "Suite · 34 min" or "Review · round 2", and
+  labelled with any count, such as "Suite · 34 of ~31 min" or "Review · round 2", and
   with its holder only when that is you or the forge ("Merge · you"); the lead
   and the lanes go unnamed, since the live ring already says the delivery is
   moving. Its holder stays in the mark's `data-who` either way. While stories
@@ -148,14 +148,28 @@ them"; a close that stopped partway is one "the lead finishes by resuming".
   Review, Merge and Landed, one after another.
 - **The stages.** Stories still landing: "6 of 9 stories are in. A3 is in
   review.", naming the story being checked, in review, queued or built. Then the
-  rejoin: the suite runs next; running ("The full suite is running: 28 min,
-  about 31 usual."); failed, the lead fixing it, its fact pointing to What
-  happened; over budget, "It's your call to accept.", with its time against the
-  budget as the fact, until a review starts at that head; the integration review
+  rejoin: the suite runs next; running at the integration's head ("The full
+  suite is running at <commit>: 28 min, about 31 usual. The integration review
+  runs once it passes.", or "The lead opens the change request once it passes."
+  after an approving round), its mark "Suite · <n> of ~<m> min", or "Suite · <n>
+  min" with no usual time, whatever a round or a request at that head says;
+  failed, the lead fixing it, its fact pointing to What happened, with the Suite
+  mark stopped and no change request said to come next until a later run at the
+  integration's head passes or goes over budget; over budget, "It's your call to
+  accept.", with its time against the budget as the fact, until a review starts
+  at that head; the integration review
   in its round; a round that asked for fixes; the change request waiting for your
   merge, or with its checks still running (the forge holds it); the target moved
   and the lead bringing the change request up to date; merged and closing, with
   the follow-ups still to file as the fact; and delivered.
+- **The suite under the marks.** While the rejoin is at its suite, a row under
+  the marks draws the run as the checking sheet draws a running check: its
+  head, a clock ticking each second against the usual time, and a bar with the
+  budget marked, in the wait colour past the usual time and the stop colour past
+  the budget. A screen reader hears it as one sentence, which changes only when
+  the run passes its usual time or its budget. The last finished run is one
+  line under it: its result, the tests it failed of those it ran and its log
+  where the entry names them, how long it took and any overrun.
 - **The overrides.** A current Needs you item for you takes the sentence, as its
   headline says it, and the live mark becomes yours, with "<mark> waits on you."
   as the fact. A broken base or a held queue becomes the sentence in the stop

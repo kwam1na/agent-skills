@@ -225,7 +225,8 @@
         "Every fold, disclosure and pick on the line map is kept in the page controller's one store through every redraw, the reader's saved layout, story depth and plan folds keep their storage keys and formats, a link into a closed fold opens every fold holding its target, and hovering a stop or a tick names and lights it without picking it.",
         "Every control on the line map carries a key named by what the record calls it, so a redraw returns keyboard focus to the same control in the same region, even when a row was drawn above it, and Escape in the detail panel returns focus to the stop that opened it.",
         "The line map's runs refresh redraws only when a block it reads has changed, What happened eases its height only on the reader's own depth or filter change, and a plan first published to the hosted page mid-visit gets its chapter as every chapter is made, watched and arriving like the others.",
-        "The runs and history pages follow the line map's page rules: a push or runs event keeps the runs page's place, open panels and focus, each row opens through the one fold, a link to a run or a history row opens it, and neither page keeps anything in the browser's storage."
+        "The runs and history pages follow the line map's page rules: a push or runs event keeps the runs page's place, open panels and focus, each row opens through the one fold, a link to a run or a history row opens it, and neither page keeps anything in the browser's storage.",
+        "While the integration suite runs at the integration's head, Now's Suite mark is live with its clock and its sentence names the head and what follows; a finished run that failed stops the mark until a later run there passes, whatever a round says. A row under the marks draws the run with its clock, a bar with the budget marked and its over-budget state, and the last finished run is one line; a start with no usual time or budget draws no bar, and a finished run that names no tests or log says what it has."
       ],
       "dependencies": [
         {
@@ -760,7 +761,8 @@
         "A close leaves an operator's checkout that is on another branch or holds uncommitted changes where it is, naming why, and lead-retire keeps the lead's checkout, naming what holds it, while anything of the delivery runs from it, the archive lacks a journal entry, or it holds a change or an unpushed head.",
         "Claiming commands, claim, check, gate, lead-push's guards, lead-suite and the post-merge fullHealth, run unclaimed and say so when the machine ledger can't be used.",
         "A lane's change to a file outside its claims is refused at review-prepare, review-reduce and handoff, naming the lead-own --grant, or --move for a file another lane holds, that clears it before review; lead-accept --take is for a file the lead narrowed out of the lane's claims after the lane handed off.",
-        "review-prepare, review-reduce, handoff and lead-accept verify a change to an output the base binding declares under regenerable.shared in place of a claim, keeping a passing result by commit and base binding, and the lead reads what is shared from the base branch's head, never its working tree."
+        "review-prepare, review-reduce, handoff and lead-accept verify a change to an output the base binding declares under regenerable.shared in place of a claim, keeping a passing result by commit and base binding, and the lead reads what is shared from the base branch's head, never its working tree.",
+        "A blocker the supervisor recorded for a lead-suite checkout whose run is still alive, by the pid its folder names, is left out of Needs you and holds nothing until that run ends; a folder that names no pid is judged as any blocker."
       ],
       "dependencies": [
         {
