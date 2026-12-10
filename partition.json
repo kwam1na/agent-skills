@@ -1951,148 +1951,12 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 165
+        "seq": 166
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "df85a45fcbd5518619d91005cb47ae46fcee11ab",
-            "ref": "integrate/start-from-the-record"
-          },
-          "startedAt": "2026-12-10T22:49:36.410925Z",
-          "steps": [
-            {
-              "expectedSeconds": 4,
-              "finishedAt": "2026-12-10T23:03:27.460811Z",
-              "label": "tests.test_waits",
-              "startedAt": "2026-12-10T23:03:19.229882Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-10T23:04:52.245305Z",
-              "label": "tests.test_collab_join",
-              "startedAt": "2026-12-10T23:04:22.642830Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 25,
-              "finishedAt": "2026-12-10T23:03:05.798988Z",
-              "label": "tests.test_planning_record",
-              "startedAt": "2026-12-10T23:02:31.919570Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 4,
-              "finishedAt": "2026-12-10T23:03:36.709757Z",
-              "label": "tests.test_journal_shape",
-              "startedAt": "2026-12-10T23:03:29.957607Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-10T23:07:17.542470Z",
-              "label": "tests.test_collab_two_machines",
-              "startedAt": "2026-12-10T23:04:54.751302Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 646,
-              "finishedAt": "2026-12-10T23:00:43.825814Z",
-              "label": "tests.test_run_delivery",
-              "startedAt": "2026-12-10T22:50:02.577455Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 61,
-              "finishedAt": "2026-12-10T23:01:49.760062Z",
-              "label": "tests.test_run_delivery_hooks",
-              "startedAt": "2026-12-10T23:00:46.464991Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-10T23:07:33.824020Z",
-              "label": "tests.test_run_delivery_messaging",
-              "startedAt": "2026-12-10T23:07:20.134177Z",
-              "state": "passed"
-            },
-            {
-              "label": "tests.test_registry",
-              "reusedFrom": "84018687fdf1942f49e822882ecffa5390613dab",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_linear_qualification",
-              "reusedFrom": "84018687fdf1942f49e822882ecffa5390613dab",
-              "state": "reused"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-10T23:03:52.007049Z",
-              "label": "tests.test_declared_mechanics_corpus",
-              "startedAt": "2026-12-10T23:03:48.039971Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-10T23:04:04.064928Z",
-              "label": "tests.test_lane_ruling_corpus",
-              "startedAt": "2026-12-10T23:04:00.973842Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-10T23:04:09.205956Z",
-              "label": "tests.test_live_address_corpus",
-              "startedAt": "2026-12-10T23:04:06.518083Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-10T23:04:14.588041Z",
-              "label": "tests.test_review_bound_corpus",
-              "startedAt": "2026-12-10T23:04:11.772793Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-10T23:03:58.467387Z",
-              "label": "tests.test_round_brief_template_corpus",
-              "startedAt": "2026-12-10T23:03:54.614355Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 3,
-              "finishedAt": "2026-12-10T23:03:45.421758Z",
-              "label": "tests.test_run_event_emission_corpus",
-              "startedAt": "2026-12-10T23:03:39.279559Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 34,
-              "finishedAt": "2026-12-10T23:02:29.262205Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-10T23:01:52.376669Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-10T23:04:20.073665Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-10T23:04:17.227124Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 6,
-              "finishedAt": "2026-12-10T23:03:16.826896Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-10T23:03:08.479567Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4180",
-          "title": "Tell a shared record's seats about open non-blocking feedback and a plan changed since they read it"
-        }
+        "now": null
       }
     },
     {
@@ -8261,5 +8125,5 @@
       "removed": true
     }
   ],
-  "through": 165
+  "through": 166
 }
