@@ -1912,7 +1912,7 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 163
+        "seq": 165
       },
       "path": "meta/checking",
       "value": {
@@ -1925,6 +1925,7 @@
           "startedAt": "2026-12-10T22:49:36.410925Z",
           "steps": [
             {
+              "expectedSeconds": 4,
               "label": "tests.test_waits",
               "state": "pending"
             },
@@ -1933,10 +1934,12 @@
               "state": "pending"
             },
             {
+              "expectedSeconds": 25,
               "label": "tests.test_planning_record",
               "state": "pending"
             },
             {
+              "expectedSeconds": 4,
               "label": "tests.test_journal_shape",
               "state": "pending"
             },
@@ -1945,10 +1948,12 @@
               "state": "pending"
             },
             {
+              "expectedSeconds": 646,
               "label": "tests.test_run_delivery",
               "state": "pending"
             },
             {
+              "expectedSeconds": 61,
               "label": "tests.test_run_delivery_hooks",
               "state": "pending"
             },
@@ -1958,45 +1963,56 @@
             },
             {
               "label": "tests.test_registry",
-              "state": "pending"
+              "reusedFrom": "84018687fdf1942f49e822882ecffa5390613dab",
+              "state": "reused"
             },
             {
               "label": "tests.test_linear_qualification",
-              "state": "pending"
+              "reusedFrom": "84018687fdf1942f49e822882ecffa5390613dab",
+              "state": "reused"
             },
             {
+              "expectedSeconds": 1,
               "label": "tests.test_declared_mechanics_corpus",
               "state": "pending"
             },
             {
+              "expectedSeconds": 0,
               "label": "tests.test_lane_ruling_corpus",
               "state": "pending"
             },
             {
+              "expectedSeconds": 0,
               "label": "tests.test_live_address_corpus",
               "state": "pending"
             },
             {
+              "expectedSeconds": 0,
               "label": "tests.test_review_bound_corpus",
               "state": "pending"
             },
             {
+              "expectedSeconds": 1,
               "label": "tests.test_round_brief_template_corpus",
               "state": "pending"
             },
             {
+              "expectedSeconds": 3,
               "label": "tests.test_run_event_emission_corpus",
               "state": "pending"
             },
             {
+              "expectedSeconds": 34,
               "label": "tests.test_own_deliveries",
               "state": "pending"
             },
             {
+              "expectedSeconds": 0,
               "label": "validate-registry",
               "state": "pending"
             },
             {
+              "expectedSeconds": 6,
               "label": "plan-record-fixtures",
               "state": "pending"
             }
@@ -6748,7 +6764,7 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 163
+        "seq": 165
       },
       "path": "queue[subject=V26-4180]/checks",
       "value": [
@@ -6785,12 +6801,76 @@
           "state": "pending"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 24.6.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:ca2aa0df94c15d303d5fc924ec4c5630d56691ed0bad79553ecc108b0cf17cdb",
+              "git": "sha256:7588ceab299393618d6f8861502ac0588d1594025f301d9a61a898215b5571d3",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:f13707ff725eb3675d57e0f04527a4dada0511cebfb7cbd80f5cab72733a2a9d"
+            }
+          },
           "id": "tests.test_registry",
-          "state": "pending"
+          "reusedFrom": "84018687fdf1942f49e822882ecffa5390613dab",
+          "state": "reused"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 24.6.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:ca2aa0df94c15d303d5fc924ec4c5630d56691ed0bad79553ecc108b0cf17cdb",
+              "git": "sha256:7588ceab299393618d6f8861502ac0588d1594025f301d9a61a898215b5571d3",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:f13707ff725eb3675d57e0f04527a4dada0511cebfb7cbd80f5cab72733a2a9d"
+            }
+          },
           "id": "tests.test_linear_qualification",
-          "state": "pending"
+          "reusedFrom": "84018687fdf1942f49e822882ecffa5390613dab",
+          "state": "reused"
         },
         {
           "id": "tests.test_declared_mechanics_corpus",
@@ -7564,5 +7644,5 @@
       "removed": true
     }
   ],
-  "through": 163
+  "through": 165
 }
