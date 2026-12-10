@@ -10431,19 +10431,23 @@ tool = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tool)
 def stop(*args, **kwargs):
     raise tool.Stop("fixture interruption before the commit")
-tool.tool_commit = stop
-tool.main(sys.argv[2:])
+setattr(tool, sys.argv[2], stop)
+tool.main(sys.argv[3:])
 """
-        for then in ("resume", "abandon"):
-            with self.subTest(then=then):
+        # Stopped where the files are written but not committed, and before they are written at all: there the
+        # delivery file still names the default branch while the checkout is on BRANCH.
+        for stopped, written, then in [(stopped, written, then) for stopped, written in
+                                       (("tool_commit", True), ("switched_files", False)) for then in ("resume", "abandon")]:
+            with self.subTest(stopped_at=stopped, then=then):
                 fx = self.fixture()
                 before = self.unmoved(fx)
-                done = sh(sys.executable, "-B", "-c", probe, fx.tool, "lead-sync", "--to-integration", self.BRANCH,
-                          "--reason", self.REASON, "--no-supervisor", cwd=fx.main, env=fx.env, check=False)
+                done = sh(sys.executable, "-B", "-c", probe, fx.tool, stopped, "lead-sync", "--to-integration",
+                          self.BRANCH, "--reason", self.REASON, "--no-supervisor", cwd=fx.main, env=fx.env, check=False)
                 self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
                 self.assertIn("fixture interruption before the commit", done.stderr)
                 self.assertEqual(sh("git", "rev-parse", "--abbrev-ref", "HEAD", cwd=fx.main).stdout.strip(), self.BRANCH)
-                self.assertTrue(sh("git", "status", "--porcelain", "--untracked-files=no", cwd=fx.main).stdout)
+                self.assertEqual(bool(sh("git", "status", "--porcelain", "--untracked-files=no", cwd=fx.main).stdout),
+                                 written)
                 if then == "resume":
                     code, out = self.switch(fx, "--resume", reason=None)
                     self.assertEqual(code, 0, out)
