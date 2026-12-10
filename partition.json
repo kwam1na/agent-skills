@@ -1826,14 +1826,24 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 23
+          "s-7f43c28fd54c": 28
         },
-        "seq": 92
+        "seq": 113
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-10T20:53:13.964272Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3635",
+          "title": "Draft the delivery's finish lines at setup"
+        }
       }
     },
     {
@@ -4864,10 +4874,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 108
+        "seq": 113
       },
       "path": "queue[subject=V26-3635]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
