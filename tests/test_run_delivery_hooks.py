@@ -583,6 +583,29 @@ class DeliveryOrientTests(HookCase):
         self.assertIn("- next lane command: none while the story is queued in the merge queue; the lead answers",
                       self.orient(fx, lane)["context"])
 
+        def stop(check: str) -> None:
+            version = json.loads(self.state_tool(fx, "show"))["state"]["version"]
+            self.state_tool(fx, "patch", "--writer", "runner", "--version", str(version), "--element",
+                            "queue[subject=FX-2]", "--set", json.dumps({"/stage": "stopped", "/checks": [
+                                {"id": "unit", "state": "passed"}, {"id": check, "state": "failed"}]}))
+
+        # Stopped on a check: the lane gates again. With `format` declared and the format check the one that failed,
+        # the step formats, commits and gates, since the queue keeps the candidate stopped until the lane hands off.
+        stop("format")
+        self.assertIn(f"{start} --delivery FX-1 gate FX-2", self.orient(fx, lane)["context"])
+        conf_path = fx.main / ".agents/run-delivery.json"
+        conf = json.loads(conf_path.read_text())
+        conf["format"] = {"check": "format", "fix": ["prettier", "--write", "{files}"]}
+        conf_path.write_text(json.dumps(conf, indent=2))
+        commit(fx.main, "FX-1: format declared")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+        self.assertIn(f"{start} --delivery FX-1 format FX-2, then commit what it changed and "
+                      f"{start[len('- next lane command: '):]} --delivery FX-1 gate FX-2", self.orient(fx, lane)["context"])
+        stop("lint")
+        context = self.orient(fx, lane)["context"]
+        self.assertIn(f"{start} --delivery FX-1 gate FX-2", context)
+        self.assertNotIn("format FX-2", context)
+
     def test_any_other_session_and_mode_off_get_allow_with_no_context(self) -> None:
         fx = self.fixture()
         self.assign(fx)

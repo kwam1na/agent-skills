@@ -66,7 +66,7 @@ assemble briefs, round files or records by hand, and don't edit what they write.
 {{gates}}
    and records the result against your HEAD. The hand-off needs a passing run at the head you hand off. If a gate
    fails for a reason you can't fix in the story, run `{{flow}} gate <key> --keep-going` so every gate has a result,
-   and hand off blocked on that gate (see Hand-off).
+   and hand off blocked on that gate (see Hand-off).{{format}}
 3. Run the story's in-app checks, if the repository declares them (see In-app checks).
 4. Review (see Review) until every lens approves, within {{bound}} rounds. At the bound, stop and report the blocker
    to the lead.
