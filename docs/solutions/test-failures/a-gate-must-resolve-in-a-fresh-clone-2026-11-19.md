@@ -51,10 +51,15 @@ prepare, which is why their `.venv/bin/python` never fails this way.
 
 ## Prevention
 
-- After any lead edit to gates, the binding or `prepare`, run `tests.test_own_deliveries` and
-  `scripts/validate-registry.py` before `lead-push`. `lead-push` publishes without running a check, and `fullHealth`,
-  the only later check, runs only once a story has merged and never under the `focused` posture this repository
-  declares.
+- `lead-push` runs the guards at the commit it publishes, and with them the check of every setup reader, a reader
+  entry naming the configuration file or the binding, when the push changes a path that entry names. This
+  repository's setup reader names `.agents/run-delivery.json`, `.agents/orchestration.json` and
+  `scripts/bootstrap-test-environment.py`, and brings `tests.test_own_deliveries`, whose `FreshClone` runs the setup
+  check in a fresh clone; a failure publishes nothing. A script a gate or `prepare` runs is covered only when the
+  entry names it, so name a new one there.
+- A binding with no setup reader still publishes its own setup change after the guards alone, and `lead-push` says
+  no check reads it. `fullHealth`, the only later check, runs only once a story has merged and never under the
+  `focused` posture this repository declares.
 
 ## Related Issues
 

@@ -198,7 +198,7 @@
       "outputs": [
         {
           "path": "skills/delivery-views/SKILL.md",
-          "sha256": "3c54d01ea6410a7664829edae7e0e6f9ccb8d934fa0889f524f848ad6b1fe0e0"
+          "sha256": "3824e69d5a745d41475cbf01b983577b36d52210ed62fcf476f94d9a82d1a274"
         },
         {
           "path": "skills/delivery-views/assets/history.css",
@@ -290,7 +290,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/snapshot.py",
-          "sha256": "d7f937a42341e1fd68deceedf86514420fc1a01072ac7329bbf42b3ee78be7b9"
+          "sha256": "8dbb86ab8d5c4aec492cc9917b8dfb36591e8aa83f157a1c78d9b213340f1a4e"
         },
         {
           "path": "skills/delivery-views/scripts/views_common.py",
@@ -550,7 +550,7 @@
       "outputs": [
         {
           "path": "skills/orchestrate-work/SKILL.md",
-          "sha256": "8b4c2972c0a268c99f6d0b0599ff3ec5e3795cc4ea69ea1cf912ed0713e1da9a"
+          "sha256": "5b4c7b99a81b84e404f18185ee9c9117cf27dbffcc74472798d66fc248c805ff"
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
@@ -558,11 +558,11 @@
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "002941b40a1c3232308cf354fa06b81f730e8f1fa8d1022e6f5519cd321bbfe4"
+          "sha256": "09dc582a6e11080b688f3ed66b2856704067236ba0dcef6998224e0c5998eeef"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
-          "sha256": "94fccecfa2567910d418d74064da3c3b9b84b893907fd6ba8e8d997585c3a3dc"
+          "sha256": "d4126a1169ea43a270bf75ae35ab2d25e65f3ee337b6717a0433f05040cf4e61"
         },
         {
           "path": "skills/orchestrate-work/references/story.schema.json",
@@ -1081,7 +1081,7 @@
       "outputs": [
         {
           "path": "skills/plan-work/SKILL.md",
-          "sha256": "e0788d4fd285126fb1a4a3fac33d62330e81a70c61a5c89f51d5421d7a00d660"
+          "sha256": "25899aeb6cd138717236d91c4baea8b483df8c9881e6b4c3e998c121c58d6b4c"
         }
       ],
       "owner": "agent-skills-corpus",
@@ -1131,7 +1131,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "bd8a3b1ac1bd0ffbf9890da3e2c74373e869f75c1f45b1eb8816a927c0f0e10d"
+          "sha256": "97c1969848999f2dd46bba6c8d2acbb329cd540b327fa8c94fc9042bd949563a"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1163,11 +1163,11 @@
         },
         {
           "path": "skills/run-delivery/references/adopting.md",
-          "sha256": "f49dcb1fd9101d04fbcd0b1c07b701d329c8a57a4afea01d24323b3e93f095e2"
+          "sha256": "03e67283cbccf65a58e16deb93a6bc54383610fa46f48dfe8eb9a0b064b0c61e"
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "15bed8ff1bfe32e65baadab42be37f635c6c73a5d34e7cc848fd3970dab20f84"
+          "sha256": "be79b4419923b2d1e8857c7a9c0f30d050449848544a15be7f8af458cfe3d340"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",
@@ -1187,7 +1187,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "c131b8db2c0274d8cde6dc47734f71d6cccc8b8d211999158c26f6ca6dff1b71"
+          "sha256": "0f1f9c545371e57107cf009876195e17ded552d34814be8f1c7ba58095dedcb4"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
@@ -1199,15 +1199,15 @@
         },
         {
           "path": "skills/run-delivery/templates/lane-brief.in-app.md",
-          "sha256": "682fee2df7892a26eabce9511e1653ac9a93d7b865d49d6fe844537d3195cd1f"
+          "sha256": "fbce3d1e602aa7fc3902eda39b1da000d9c24d38ddb78ace7424843edbc9e3b1"
         },
         {
           "path": "skills/run-delivery/templates/lane-brief.md",
-          "sha256": "53e63d2201c9b33e6b1b0efbd9f99f24bc6c2c1a61f9cbec8dcd1df60a70a9e0"
+          "sha256": "1338b6e775ec940e3f38fba12b88a6e1e3dfb4757085481a3e9b718999f66605"
         },
         {
           "path": "skills/run-delivery/templates/round-brief.md",
-          "sha256": "fbf3fe59405664045ff0e285ba57f05cfa1647bfdbdb2d1f9f3df5d5787c3e0e"
+          "sha256": "9c7811323159351cb581b6f3089f705e38cfc58a2ce2c2e39974cb599a310d09"
         }
       ],
       "owner": "delivery-agent/user-delegated",

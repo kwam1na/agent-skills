@@ -60,6 +60,14 @@ places:
 
 Then enforce it in the host wherever the host offers a hook.
 
+The same holds for a step between two workflows. Once a plan settles, its
+stories become tickets through the configured tracker's ticketing skill, and
+`plan-work` hands off without knowing which tracker that is. So the command
+where the plan settles names the step: an aligned `plan-review reduce --plan`
+and the endorsement that completes a shared plan's joint approval each end with
+`next: $create-linear-ticket <plan>`. Where no skill is configured, they say so
+and why. They print the step and refuse nothing.
+
 ## Examples
 
 `lead-assign` with a lane assigned and no listener ends with:
@@ -73,8 +81,16 @@ The status line adds "the lead isn't listening: no lead-wait runs while lane-1
 (assigned)", and the next supervisor pass lists "The lead isn't listening" in
 "Needs you" and in the live view. Starting `lead-wait` clears all three.
 
+Where a plan's review aligns:
+
+```text
+plan docs/plans/x.md plan review round 2: every lens aligned; the plan is ready for the operator's approval
+next: $create-linear-ticket docs/plans/x.md
+```
+
 ## Related
 
 - `skills/orchestrate-work/references/orchestration-guide.md`, "The lead's wake"
 - `tests/test_lead_wait.py` (`LeaseTests`), `tests/test_run_delivery_supervisor.py` (`LeadListenerTests`)
+- `tests/test_run_delivery_plan_review.py` (`PlanReviewWithoutDeliveryTests`), for the ticketing step
 - The Stop hook that holds a lead's stop while nobody listens builds on `lead_listener`.

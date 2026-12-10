@@ -138,6 +138,15 @@ checks may need no file at all.
   "harness": "ignore",                        // only to skip an unreadable harness.config.ts on purpose
   "gates": "none",                            // only if the repository truly has no gates (otherwise a hand-off needs a gate run)
   "neverTouch": [".agents", "scripts/"],      // shown in the lane brief
+  "format": {                                 // optional: formatting through the delivery ("Formatting" below)
+    "check": "format",                        // the binding check that is formatting: one of selection.guards
+    "fix": ["node_modules/.bin/prettier", "--write", "--ignore-unknown", "{files}"],
+                                              // the formatter's write command; {files} is one whole element
+    "exclude": ["vendor/"],                   // optional: patterns left out of {files}, beyond its ignore file
+    "ignoreFile": ".prettierignore",          // optional: the formatter's ignore file, which doctor reads
+    "laneHooks": "run"                        // optional: run (the default) or bypass, the repository's git hooks
+                                              // on lane checkouts' plain-git commits
+  },
   // Fallbacks, used only where the binding and delivery-views.json declare nothing: "remote", "workDirectory",
   // "tracker": {"issueUrl"}, "forge": {"adapter"|"argv", "repository", "tokenEnv"}, "review.prepare",
   // "gates": [{"id", "argv", "timeoutSeconds"}] (argv placeholders {base}, {key}, {delivery}).
@@ -356,7 +365,11 @@ changes: the branch comes down by an explicit refspec into its remote-tracking r
 {
   "schemaVersion": "delivery-flow-delivery/1",
   "delivery": "EPIC-1",                       // the parent tracker item: the record's tracker parent
-  "headline": "EPIC-1: what the delivery does",
+  "headline": "Greet returning visitors",     // what the delivery delivers, never only its key: see below
+  "outcome": {                                // optional, drafted by lead-setup: see below
+    "summary": "Greet returning visitors",
+    "text": "Visitors are greeted on the front page, by name once they return."
+  },
   // "baseBranch" and "stateDirectory" are optional overrides: the binding names the base (baseBranch must be its
   // base.ref or match its bases), and the record lives in the lead's checkout (laneCheckout with the delivery key)
   // under the binding's state.directory. Integration setup writes baseBranch and integrationTarget, the standing
@@ -454,6 +467,23 @@ nothing and says so. `lead-setup --force` keeps `planReview`, `approvals` and `o
 are blocking work" until `run_delivery.py lead-plan approval <id> --state done` marks it done. An approval that isn't
 blocking stays in the chapter's "Approvals ahead" fold. `lead-plan approval` commits the delivery file in the lead's
 clean checkout, as `lead-plan change` does, and never pushes; an approval without an `id` is changed by hand.
+
+### The headline and the outcome
+
+`headline` names what the delivery delivers. The record's `meta.headline` starts as it, and the live view's title, the
+delivery history and the program hub show it. `lead-setup` drafts it from `--headline`, else the plan's front matter
+`title`, else its first `# ` heading, each without a trailing " - Plan". It refuses, with `setup.no_headline` and before
+anything is written, when there is none or it is only the delivery key. `lead-init` refuses a delivery file whose
+`headline` is missing, empty or the key, and `doctor --delivery` reports the same as `wrong`. A delivery already
+started keeps the headline it started with, and `lead-plan headline --text T` changes it in the delivery file and the
+record together.
+
+`outcome`, `{summary, text}`, is what the delivery is for: the live view's plan chapter shows its summary as the outcome
+line and its text beneath it, and shows the headline in its place when there is none. `lead-setup` drafts it with the
+headline as the summary, at most 600 characters, and as the text, at most 2000, the first paragraph of the epic's
+`## Outcome` when the tracker snapshot's `parent` gives one, else the first paragraph of the plan's `## Goal`. With
+neither it drafts none and says so, and `doctor --delivery` warns, without failing. A redraft with `--force` keeps the
+`outcome` the delivery file holds.
 
 ## The forge contract
 
@@ -686,7 +716,9 @@ mode, naming the fix.
 
 A hook seats a session by its id first: `lane-start` records the session it runs in, from `CLAUDE_CODE_SESSION_ID`
 when the host sets it, as its story's lane in the record's `sessions.json`, and `lead-init`, `lead-run --resume` and
-`lead-wait` record the lead's. A payload's `session_id` that file holds seats the session by the recorded role,
+`lead-wait` record the lead's.
+A session the record holds as the lead stays the lead when `lane-start` runs in it, since the lead never works a lane.
+A payload's `session_id` that file holds seats the session by the recorded role,
 whatever folder its last command ran in, so a lane that ran a command from the lead's checkout is still a lane and is
 never told to start `lead-wait`. An unknown id, or a payload with none, is seated by its working folder as below.
 
@@ -718,9 +750,45 @@ and the binding on the new integration base. Each runs git with `core.hooksPath`
 `run-delivery/empty-hooks` under the git common directory, as the merge queue does under `hooks: "bypass"`, and does so
 whatever the binding's `hooks` says. Every hook is skipped, `pre-commit`, `commit-msg` and a secret scanner's included,
 not only a formatter: the tool wrote the files it commits, and a merge brings in commits that already passed their
-authors' hooks. The setting is passed on the command line and never written to the repository's configuration. A
-commit a lane or the lead makes with plain git still runs every hook, and so does the operator checkout's fast-forward
-at close.
+authors' hooks. The setting is passed on the command line and never written to the repository's shared configuration.
+A commit the lead makes with plain git still runs every hook, and so does the operator checkout's fast-forward at
+close. So does a lane's, unless `format.laneHooks` is `bypass`: then `lane-start` turns on git's
+`extensions.worktreeConfig` and sets `core.hooksPath` to the same empty folder in the lane worktree's own
+configuration, and says so, so that worktree's plain-git commits run no hook while the main checkout and every other
+worktree keep theirs. It does this on every run, so a lane checkout made before the setting gets it on its next
+`lane-start`, and run again once the setting goes, `lane-start` removes it. The bypass skips every hook on a lane's
+commits, a secret scanner's included, which `doctor` warns of; a delivery formats through `format` and its guard
+instead ("Formatting" below).
+
+### Formatting
+
+A repository formats through the delivery, so no checkout needs a git hook installed for a candidate to arrive
+formatted. Its formatter's check is an ordinary binding check, listed in `selection.guards`, so it runs wherever guards
+run: first at `gate`, at `lead-push`, and in every queue selection, which is why `format` needs `selection.lead`. The
+check covers the whole tree, scoped by the formatter's own ignore file: a check over changed files would need the base,
+and could neither run at `gate` nor have its record reused. `format` in `.agents/run-delivery.json` says which check is
+formatting and how to fix it:
+
+- `format [<key>]` runs `fix` in the current checkout over its changed files and prints each file it changed. It stages
+  and commits nothing. `{files}` is every file that differs from the merge base with the delivery's base, committed or
+  not, and every untracked file git doesn't ignore. It never passes a deleted file, a symlink, a submodule, the
+  installed release, the work and record folders, the delivery files, the plan with its lane brief, notes and review
+  record (`<plan stem>.review.json`, whose `planSha256` digests the plan), or anything `exclude` matches. With no file
+  left, the fix doesn't run; a long list is passed in several runs. Where the fix program doesn't resolve, as in a
+  checkout no prepare step ran in, it says so, names the binding's prepare step and changes nothing.
+- When the format check is the one that failed, `gate`, `handoff`, `lead-accept` and `lead-push` say the head isn't
+  formatted and name the fix: `format <key>`, then a commit and `gate <key>` again. A stopped candidate's "Needs you"
+  line says the same, and a lane whose story stopped on it gets that as its next command. Another guard's failure never
+  reads as formatting, and a gate run with the guards skipped is shown as a skip, with its reason.
+- The lane brief names `format <key>` in its gate step.
+- `exclude` and `ignoreFile` take gitignore-style patterns: a trailing `/` is a folder, a pattern with a `/` is
+  anchored at the root, and one without matches any part of a path.
+- `doctor` reports the `format` row as wrong when `check` names no binding check or one that isn't a guard, when
+  `selection.lead` is off, when the check uses a placeholder other than `{treeSha}` and `{workRoot}`, which a run at a
+  commit can't fill, or when `fix`'s program doesn't resolve (an untracked relative program counts as one the prepare
+  steps make). It warns for each tracked path the tool writes or digests that `ignoreFile` leaves unexcluded, or names
+  them all when there is no `ignoreFile`, and warns of `laneHooks: "bypass"`. With `--run-gates` it runs the format check
+  on the base too: an unformatted base would stop every candidate, so format it once, or narrow the check, first.
 
 ## The delivery posture
 

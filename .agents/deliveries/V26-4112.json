@@ -1,0 +1,290 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4112",
+  "headline": "Refuse an under-described delivery at setup",
+  "baseBranch": "integrate/setup-content",
+  "integrationTarget": "main",
+  "plan": "docs/plans/delivery-commands/setup-content.md",
+  "laneBrief": "docs/plans/delivery-commands/setup-content.lane-brief.md",
+  "brief": {
+    "notes": "Lane 1 runs V26-3688, V26-3687, V26-3804 and V26-3433 in that order: they share draft_delivery, lead_setup's opening, lead_init, lead_plan and the snapshot schema, and V26-3688's content check runs before integration_checkout cuts anything (decision 12). Lane 2 runs V26-3647, then V26-3579 once V26-3688 has merged. The lead grants lane 2 spans of run_delivery.py (lead_push with push_guards, remote_base_problem, plan_publish_command and the lead-push parser lines; after V26-3688 merges, lead_setup's closing prints), of tests/test_run_delivery.py (LiveLeadChangesTests' guards test, the lead-push tests in RunDeliveryLeadWorktreeTests and the doctor's remote-base assertions) and lead-push's row of skills/run-delivery/SKILL.md, each one line wider than the edit. Lane 1 touches none of those spans; lane 2 never edits lead_setup's opening, integration_checkout, lead_init, replace_record or the held-decision call in main. Epic 4 (V26-4114, integrate/review-rounds) runs beside this delivery and edits plan_review_reduce and plan_check_result; V26-3687 edits only plan_review_summary's aligned branch and lead_plan_endorse. The second epic to merge takes the first's at its integration step. Every story refreshes provenance.lock.json for its own outputs with scripts/update-provenance.py, and no lane owns the lock. If V26-3647 or V26-3579 needs a line in run-delivery's catalog entry, ask the lead for that list item. No story raises a number in tests/suite-budget.json. Module and suite runs go through the delivery's gate and check, which claim machine slots; lanes never run the full suite. The merge-slot tests' holders wait on a file the test controls and are stopped by recorded pid, never by pattern."
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "skills/delivery-views/scripts/snapshot.py",
+        "skills/delivery-views/SKILL.md",
+        "skills/orchestrate-work/references/schemas.json",
+        "skills/plan-work/SKILL.md",
+        "tests/test_run_delivery.py",
+        "tests/test_run_delivery_plan_review.py",
+        "tests/test_lead_plan_changes.py",
+        "tests/test_delivery_views_snapshots.py",
+        "tests/test_journal_shape.py",
+        "catalog.json",
+        "profiles/*",
+        "docs/solutions/design-patterns/*"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        ".agents/orchestration.json",
+        "tests/test_own_deliveries.py",
+        "docs/own-deliveries.md",
+        "docs/solutions/test-failures/a-gate-must-resolve-in-a-fresh-clone-2026-11-19.md",
+        "skills/run-delivery/references/adopting.md",
+        "docs/solutions/best-practices/one-merge-slot-for-each-base-2026-11-15.md"
+      ]
+    }
+  },
+  "stories": {
+    "V26-3688": {
+      "title": "Stop lead-setup on a story whose body lacks the ticket template's sections, unless the lead says why",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-3688-1",
+          "text": "A story whose ticket lacks ## Compounding Opportunity stops lead-setup, which writes nothing, and with --integration cuts no branch and no checkout. The message names the story, the section and the configured tracker's ticketing skill, and says an existing item is fixed in the tracker."
+        },
+        {
+          "id": "v26-3688-2",
+          "text": "lead-setup --why TEXT proceeds. After lead-init, the journal holds one decision.recorded naming the stories, their missing sections and the reason."
+        },
+        {
+          "id": "v26-3688-3",
+          "text": "Stories with every section set up exactly as before, with no new output."
+        },
+        {
+          "id": "v26-3688-4",
+          "text": "A ticket whose heading is ### Scope or ## Scope notes counts as missing ## Scope."
+        },
+        {
+          "id": "v26-3688-5",
+          "text": "--why with nothing missing, or with nothing checked, is a usage error."
+        },
+        {
+          "id": "v26-3688-6",
+          "text": "A snapshot that gives a story no sections, or no snapshot at all, stops nothing: setup notes that the sections weren't checked."
+        },
+        {
+          "id": "v26-3688-7",
+          "text": "The Linear and Jira templates' level-2 headings, without Labels, equal the tool's list, and a test fails when either drifts."
+        },
+        {
+          "id": "v26-3688-8",
+          "text": "The default stops, and a recorded reason steps past it: no rule replaces the lead's judgement."
+        }
+      ]
+    },
+    "V26-3687": {
+      "title": "Name the configured tracker's ticketing skill when a plan's review aligns and when it is approved",
+      "lane": "lane-1",
+      "after": [
+        "V26-3688"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3687-1",
+          "text": "For a repository whose tracker resolves to Linear, an aligned plan-review reduce --plan and an endorsement that completes the joint approval each name $create-linear-ticket with the plan's path. For Jira they name $create-jira-ticket."
+        },
+        {
+          "id": "v26-3687-2",
+          "text": "With an argv adapter, no tracker, or a generation without that tracker's ticketing skill, both say no ticketing skill is configured and name none."
+        },
+        {
+          "id": "v26-3687-3",
+          "text": "tracker.adapter wins over the trackerSnapshot kind when the two differ."
+        },
+        {
+          "id": "v26-3687-4",
+          "text": "A reduce that isn't aligned, a plan-review end, and a delivery's own plan review print no ticketing step."
+        },
+        {
+          "id": "v26-3687-5",
+          "text": "An endorsement that leaves the plan short of joint approval prints no ticketing step."
+        },
+        {
+          "id": "v26-3687-6",
+          "text": "plan-work's Handoff names the step by role, and never names $create-linear-ticket."
+        },
+        {
+          "id": "v26-3687-7",
+          "text": "The step is printed and nothing is refused."
+        }
+      ]
+    },
+    "V26-3804": {
+      "title": "Require a delivery headline at setup, never falling back to the key",
+      "lane": "lane-1",
+      "after": [
+        "V26-3687"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3804-1",
+          "text": "lead-setup on a plan with a front matter title drafts that title, without \" - Plan\", as the headline. --headline wins over the title, and the title over the first heading."
+        },
+        {
+          "id": "v26-3804-2",
+          "text": "lead-setup with no --headline, no title and no heading, or with a title or --headline equal to the key, refuses with setup.no_headline and writes nothing; with --integration it cuts no branch and no checkout."
+        },
+        {
+          "id": "v26-3804-3",
+          "text": "lead-setup drafts outcome from the epic's ## Outcome when the tracker snapshot gives it, else from the plan's ## Goal. With neither it drafts none and says so."
+        },
+        {
+          "id": "v26-3804-4",
+          "text": "lead-init refuses a headline that is missing, empty or equal to the key, naming the fix, and doctor --delivery reports the same as wrong."
+        },
+        {
+          "id": "v26-3804-5",
+          "text": "doctor --delivery warns, without failing, on a delivery file with no outcome."
+        },
+        {
+          "id": "v26-3804-6",
+          "text": "lead-plan headline --text T changes the delivery file and meta.headline in one commit, and the live view's title follows on its next render."
+        },
+        {
+          "id": "v26-3804-7",
+          "text": "references/config.md names headline and outcome, and what the live view shows from each."
+        },
+        {
+          "id": "v26-3804-8",
+          "text": "A delivery already initialized is unchanged: no command rewrites its headline or refuses it."
+        }
+      ]
+    },
+    "V26-3433": {
+      "title": "Let lead-plan change amend a plan decision as well as a criterion",
+      "lane": "lane-1",
+      "after": [
+        "V26-3804"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3433-1",
+          "text": "One lead-plan change --kind changed ... --decision N --amendment T records the criterion change and the amendment in one commit that holds the delivery file and the plan."
+        },
+        {
+          "id": "v26-3433-2",
+          "text": "The plan's decision N shows the amendment marked with that change's id, and plan_decisions still reads the decision."
+        },
+        {
+          "id": "v26-3433-3",
+          "text": "--decision without --amendment, or the reverse, a plan with no decisions section, an unnumbered list and a number the list lacks are each refused by name, with nothing written."
+        },
+        {
+          "id": "v26-3433-4",
+          "text": "A change without --decision behaves as before."
+        }
+      ]
+    },
+    "V26-3647": {
+      "title": "Run the base's cheap guards on a lead's own commits before lead-push publishes them",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-3647-1",
+          "text": "A lead commit that changes a gate so the setup check fails in a fresh clone is refused by lead-push, which publishes nothing and names the failed check and where its output is."
+        },
+        {
+          "id": "v26-3647-2",
+          "text": "A lead commit outside the configuration file, the binding and what their reader entries name publishes after the guards alone."
+        },
+        {
+          "id": "v26-3647-3",
+          "text": "A binding with no setup reader publishes a change to its own setup after the guards, saying no check reads it."
+        },
+        {
+          "id": "v26-3647-4",
+          "text": "--skip-guards --why publishes without the setup checks, and the decision names each check it skipped."
+        },
+        {
+          "id": "v26-3647-5",
+          "text": "This repository's binding names tests.test_own_deliveries as the reader of its configuration file, its binding and its prepare script. The first criterion names the failed check, not the failing test: a test's own name comes with epic 6's failure shape."
+        }
+      ]
+    },
+    "V26-3579": {
+      "title": "Let lead-push publish a delivery's setup commits before lead-init",
+      "lane": "lane-2",
+      "after": [
+        "V26-3647",
+        "V26-3688"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3579-1",
+          "text": "lead-push publishes committed setup changes for a delivery with no record, and waits on another delivery's merge slot on the same base."
+        },
+        {
+          "id": "v26-3579-2",
+          "text": "Before lead-init, lead-push creates the delivery's integration branch on the remote when the remote lacks it, and refuses when the branch appeared while it waited."
+        },
+        {
+          "id": "v26-3579-3",
+          "text": "With no record, the guards and the setup checks run and refuse as they do with one. --skip-guards --why publishes, and after lead-init the journal holds the decision."
+        },
+        {
+          "id": "v26-3579-4",
+          "text": "doctor --delivery's fix line for the remote base, lead-plan's publish line with no record and lead-setup --integration's next step name lead-push."
+        },
+        {
+          "id": "v26-3579-5",
+          "text": "After lead-init, lead-push behaves as before: both locks, base.published journalled."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "stories",
+      "label": "The stories",
+      "text": "V26-3688, V26-3687, V26-3804, V26-3433, V26-3647 and V26-3579 land on integrate/setup-content through its merge queue, each with every criterion met",
+      "covers": {
+        "criteria": "all",
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "local-suite",
+      "label": "Local suite",
+      "text": "Catalog, profiles and provenance are current, and the full local suite passes on macOS with Python 3.11 at the integration head, with --workers 4 --budget tests/suite-budget.json and no number in the budget raised",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "integration-review",
+      "label": "Into main",
+      "text": "The integration base is reviewed for main, as the orchestrate-work guide's integration review says, merged into main, and CI's cut-release passes on the change request",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "kwamina",
+    "grantedOn": "2026-12-09"
+  },
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}

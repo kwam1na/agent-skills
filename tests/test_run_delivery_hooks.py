@@ -410,6 +410,39 @@ class SessionSeatTests(HookCase):
         self.mode(fx, lead_may_stop="enforce")
         self.assertEqual(self.stop(fx, session_id="takeover-session"), {"verdict": "allow"})
 
+    def test_lane_start_under_the_leads_session_id_keeps_it_the_lead(self) -> None:
+        fx = self.fixture()
+        self.assign(fx)
+        code, out = fx.flow("lane-start", "FX-2", "--base", "feature/FX-1", cwd=fx.main)  # the lead's session id
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.sessions(fx), {LEAD_SESSION: {"role": "lead"}})
+        lane = fx.main / "lanes/FX-2"
+        self.mode(fx, lead_may_stop="enforce")
+        for cwd in (fx.main, lane):
+            with self.subTest(cwd=cwd):
+                self.assertEqual(self.stop(fx, cwd, session_id=LEAD_SESSION)["verdict"], "block")
+                context = self.hook(fx, "delivery-orient", self.payload(cwd, "SessionStart", source="resume",
+                                                                        session_id=LEAD_SESSION))["context"]
+                self.assertIn("run-delivery: this session leads delivery FX-1.", context)
+                self.assertNotIn("this session is lane-1", context)
+        # A session of its own is recorded as the story's lane, and moves with it to its next story: only a lead
+        # entry is kept.
+        code, out = fx.flow("lane-start", "FX-2", "--base", "feature/FX-1", cwd=fx.main,
+                            env={**fx.env, "CLAUDE_CODE_SESSION_ID": LANE_SESSION})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.sessions(fx), {LEAD_SESSION: {"role": "lead"},
+                                             LANE_SESSION: {"role": "lane", "story": "FX-2"}})
+        code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-2", "--title", "lane-2", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        code, out = fx.flow("lane-start", "FX-3", "--base", "feature/FX-1", cwd=fx.main,
+                            env={**fx.env, "CLAUDE_CODE_SESSION_ID": LANE_SESSION})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.sessions(fx), {LEAD_SESSION: {"role": "lead"},
+                                             LANE_SESSION: {"role": "lane", "story": "FX-3"}})
+        context = self.hook(fx, "delivery-orient", self.payload(fx.main, "SessionStart", source="resume",
+                                                                session_id=LANE_SESSION))["context"]
+        self.assertIn("run-delivery: this session is lane-2 of delivery FX-1, on story FX-3.", context)
+
     def test_a_recorded_lane_on_a_story_the_delivery_doesnt_hold_is_seated_by_cwd(self) -> None:
         fx = self.fixture()
         lane = self.lane_started(fx)
@@ -582,6 +615,29 @@ class DeliveryOrientTests(HookCase):
                         "--change-request", "https://forge.test/pr/2", "--rounds", "1")
         self.assertIn("- next lane command: none while the story is queued in the merge queue; the lead answers",
                       self.orient(fx, lane)["context"])
+
+        def stop(check: str) -> None:
+            version = json.loads(self.state_tool(fx, "show"))["state"]["version"]
+            self.state_tool(fx, "patch", "--writer", "runner", "--version", str(version), "--element",
+                            "queue[subject=FX-2]", "--set", json.dumps({"/stage": "stopped", "/checks": [
+                                {"id": "unit", "state": "passed"}, {"id": check, "state": "failed"}]}))
+
+        # Stopped on a check: the lane gates again. With `format` declared and the format check the one that failed,
+        # the step formats, commits and gates, since the queue keeps the candidate stopped until the lane hands off.
+        stop("format")
+        self.assertIn(f"{start} --delivery FX-1 gate FX-2", self.orient(fx, lane)["context"])
+        conf_path = fx.main / ".agents/run-delivery.json"
+        conf = json.loads(conf_path.read_text())
+        conf["format"] = {"check": "format", "fix": ["prettier", "--write", "{files}"]}
+        conf_path.write_text(json.dumps(conf, indent=2))
+        commit(fx.main, "FX-1: format declared")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+        self.assertIn(f"{start} --delivery FX-1 format FX-2, then commit what it changed and "
+                      f"{start[len('- next lane command: '):]} --delivery FX-1 gate FX-2", self.orient(fx, lane)["context"])
+        stop("lint")
+        context = self.orient(fx, lane)["context"]
+        self.assertIn(f"{start} --delivery FX-1 gate FX-2", context)
+        self.assertNotIn("format FX-2", context)
 
     def test_any_other_session_and_mode_off_get_allow_with_no_context(self) -> None:
         fx = self.fixture()
@@ -818,6 +874,8 @@ class HookDocumentationTests(unittest.TestCase):
             "A hook seats a session by its id first: `lane-start` records the session it runs in, from "
             "`CLAUDE_CODE_SESSION_ID` when the host sets it, as its story's lane in the record's `sessions.json`, and "
             "`lead-init`, `lead-run --resume` and `lead-wait` record the lead's.",
+            "A session the record holds as the lead stays the lead when `lane-start` runs in it, since the lead never "
+            "works a lane.",
             "A payload's `session_id` that file holds seats the session by the recorded role, whatever folder its last "
             "command ran in, so a lane that ran a command from the lead's checkout is still a lane and is never told to "
             "start `lead-wait`. An unknown id, or a payload with none, is seated by its working folder as below.",

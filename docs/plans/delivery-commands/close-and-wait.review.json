@@ -1,0 +1,129 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/delivery-commands/close-and-wait.md",
+  "planSha256": "9e0aedfb58187458e182d1538513598841e18b83037a08cc96a57d23e50eed0d",
+  "planCommit": "c4b5c30d5a882947d5344069d1924e3ef53dcf39",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "3209516e2debeeb58a59230f768355fa4a9e0f61",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-09T23:45:16.455511Z",
+      "finishedAt": "2026-12-09T23:52:09.240338Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "c2bf684f3395ff353d890dd1753975e036a1e0bf",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-09T23:57:03.289948Z",
+      "finishedAt": "2026-12-10T00:01:11.175130Z",
+      "open": [
+        "outcome-correctness-r2-1"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "6e0304ae995b6b23654fdd65768abb8ba771d309",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-10T00:01:56.247634Z",
+      "finishedAt": "2026-12-10T00:03:32.109277Z",
+      "open": [
+        "outcome-correctness-r3-1",
+        "adversarial-testing-r3-1"
+      ]
+    },
+    {
+      "round": 4,
+      "candidate": "c4b5c30d5a882947d5344069d1924e3ef53dcf39",
+      "outcome": "aligned",
+      "startedAt": "2026-12-10T00:05:02.469482Z",
+      "finishedAt": "2026-12-10T00:06:07.108653Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 4,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "delivery-commands-close-and-wait.plan",
+        "candidateRef": "c4b5c30d5a882947d5344069d1924e3ef53dcf39",
+        "round": 4,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "outcome-correctness-r3-1",
+            "state": "fixed",
+            "resolution": "Adopted as its approval condition asked, and moved under decision 16 into V26-3646, the story where `session` enters the lease. `hold_lease` now records `pidStarted` as `process_started(os.getpid())` reads it (docs/plans/delivery-commands/close-and-wait.md:645-651). The field is in the `LEASE_FIELDS` pin (docs/plans/delivery-commands/close-and-wait.md:689-690) and in the record shape (docs/plans/delivery-commands/close-and-wait.md:893-895). The replace rule compares `pidStarted` with `process_started(pid)` and signals only when they match. On a mismatch, or with no `pidStarted`, it takes the lease as stale without a signal and says why (docs/plans/delivery-commands/close-and-wait.md:653-658). It refuses when the session is the same or either id is unknown. Scenario 14 covers each branch (docs/plans/delivery-commands/close-and-wait.md:717-723), and the tracker criterion c6 matches (docs/plans/delivery-commands/close-and-wait.md:838-840)."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA f83602e739d30f241d0fc99bd70b01013789488a. Start check: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty. End check: both repeated and both clean. Nothing was written in the checkout.",
+          "Delta derived with `git diff 6e0304ae995b6b23654fdd65768abb8ba771d309..c4b5c30d5a882947d5344069d1924e3ef53dcf39`. It touches only docs/plans/delivery-commands/close-and-wait.md.",
+          "Re-check of the carried finding: outcome-correctness-r3-1 is fixed (see `resolvedFindings`). outcome-correctness-r1-1 and outcome-correctness-r2-1 were closed earlier and are not re-listed.",
+          "Delta consistency checked, with no finding. V26-3615 keeps the plain refusal in its 'One listener' bullet, scenario 9 and c5 (docs/plans/delivery-commands/close-and-wait.md:571-573, 818-819). Decision 14's sentence about a listener whose session is gone now points to V26-3646's rule, which survives the dropping of the `parent` rule, because only the `parent` clauses are removed. The scenario counts are right: V26-3615 has fourteen and V26-3646 has fourteen. 'adds three more' matches the three V26-3646 fields. A lease from an older generation, with no `session`, takes the refusal branch (c) rather than the stale branch, which agrees with c5's 'read as today'. Approval handoff 1 now covers decisions 13 to 16.",
+          "Round-1 P3 note on epic moves for a non-work-item blocker: still not addressed. It remains a P3 note, not a finding.",
+          "Checks run: none, because a plan review runs no sensors (the scoped check set is empty). No mutation or fault injection was done. Verification was read-only.",
+          "Model class: Claude Opus (claude-opus-5-5), run as a native subagent. Realization basis: host-convention. The host exposes no progress or permission signals to this lens. There was no run ID, because the repository declares no run-event command.",
+          "Approval conditions: no finding is raised this round, and no open finding remains for this lens."
+        ]
+      },
+      "resultSha256": "a14e4bb85ef4d3f3ff5ff9fc4792eeaf2bff0f754891c698480c5182d715655a"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 4,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "delivery-commands-close-and-wait.plan",
+        "candidateRef": "c4b5c30d5a882947d5344069d1924e3ef53dcf39",
+        "round": 4,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r3-1",
+            "state": "fixed",
+            "resolution": "Adopted as written, in all four parts. (1) The lease gains the listener's own start time as `pidStarted`, read by `process_started(os.getpid())`. It appears in the Record shape and in the `LEASE_FIELDS` pin, and the replace rule compares against it (docs/plans/delivery-commands/close-and-wait.md:645-651, 689-690, 893-895). (2) V26-3646 scenario 14 has the matching-start-time replace row, row (a) where a mismatched or missing `pidStarted` is taken as stale with no signal sent, row (b) where the same known session is refused, and row (c) where an unknown id is refused (docs/plans/delivery-commands/close-and-wait.md:717-723). A mutant that drops the start-time guard fails row (a), and a mutant that treats an unknown id as different fails row (c). (3) Decision 16 moves the replace rule and its rows into V26-3646, where `session` enters the lease. V26-3615 keeps the plain refusal (docs/plans/delivery-commands/close-and-wait.md:247-250, 571-573, 618-621). (4) V26-3615 c5 is reworded, and V26-3646 gains c6 matching the rule (docs/plans/delivery-commands/close-and-wait.md:820-821, 837-840)."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA f83602e739d30f241d0fc99bd70b01013789488a. Start identity check: `git rev-parse HEAD^{tree}` returned f83602e739d30f241d0fc99bd70b01013789488a, and `git status --porcelain` was empty. End identity check: the same tree SHA, and status empty.",
+          "Delta: `git diff 6e0304ae995b6b23654fdd65768abb8ba771d309..c4b5c30d5a882947d5344069d1924e3ef53dcf39`, which touches only docs/plans/delivery-commands/close-and-wait.md. Every hunk was reviewed.",
+          "Re-check of carried findings: adversarial-testing-r3-1 is fixed as its approval condition was written (see `resolvedFindings`). adversarial-testing-r1-1 to adversarial-testing-r1-5, closed earlier, are not listed. Their rows are unchanged, including V26-3615 scenario 9's stale-lease and one-shot-refusal rows, which still pin the plain refusal V26-3615 keeps.",
+          "Delta reviewed for new gaps. The replace rule's four branches (replace, stale without a signal, same-session refuse, unknown-id refuse) each have a row on their own side. The fixed decision 14 cross-reference and the renumbered approval handoff change no behaviour. The tracker scenario counts match the story sections: V26-3615 has fourteen and V26-3646 has fourteen.",
+          "P3 (in evidence because a plan review has no deferral path): the stale-without-signal branch for a lease with no `pidStarted` but both session ids known arises only when `process_started` could not read a start time, since an older-generation lease also lacks `session` and falls to row (c). Its row is in (a), so nothing is unguarded, but the case is marginal.",
+          "No finding is raised late: nothing new is filed in this round.",
+          "Scope: the brief names no scoped sensor commands and no test files. No test, mutant or fault injection was run, and no file in the checkout was modified. Each mutation is reasoned against the plan's scenarios and the functions the plan changes (`lead_wait`, `hold_lease`) and calls (`process_started`).",
+          "Model class: Opus-class (claude-opus-5-5), running as a native subagent. The host exposes no progress or permission signals to this lens, a limitation recorded here.",
+          "Realization basis: host-convention.",
+          "Approval conditions: this round raises no findings, so none are outstanding. adversarial-testing-r3-1 is fixed as its round-3 approval condition was written."
+        ]
+      },
+      "resultSha256": "2901b528adcc3c048db4f3971c2ea23caec816eae233259cb97a76140a2be97f"
+    }
+  ],
+  "residualRisks": [
+    "4 review rounds; findings open after each round: 6, 1, 2, 0."
+  ]
+}
