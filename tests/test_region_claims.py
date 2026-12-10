@@ -248,14 +248,24 @@ class ForkTests(unittest.TestCase):
         elsewhere = self.repo.commit({"g.txt": ["g changed\n"]}, "another file")
         changed = self.repo.commit({"f.txt": [*self.lines[:1], "line 2 changed\n", *self.lines[2:]]}, "change f")
         later = self.repo.commit({"g.txt": ["g again\n"]}, "another file again")
-        for said in self.refusal(claim("lane-1", later, 8, 13)):
-            self.assertIn(f"the file changed since {self.fork[:12]} in {changed[:12]} (change f). Regrant it at "
-                          f"{self.fork[:12]}", said)
+        again = self.repo.commit({"f.txt": [*self.lines[:1], "line 2 changed\n", *self.lines[2:19], "end\n"]},
+                                 "change f again")
+        for said in self.refusal(claim("lane-1", again, 8, 13)):
+            self.assertIn(f"the file changed since {self.fork[:12]} in {again[:12]} (change f again), {changed[:12]} "
+                          f"(change f). Regrant it at {self.fork[:12]}", said)
             self.assertIn("once the story has an aligned round", said)
             self.assertNotIn(elsewhere[:12], said)
             self.assertNotIn(later[:12] + " (", said)
             self.assertNotIn("outside the target base's history", said)
             self.assertNotIn("against the current base", said)
+
+    def test_a_claim_off_the_target_s_history_is_refused_as_before_even_on_an_identical_file(self) -> None:
+        off = self.repo.commit({"g.txt": ["g changed\n"]}, "another file")
+        self.repo.git("checkout", "-q", "--detach", self.fork)
+        target = self.repo.commit({"g.txt": ["g elsewhere\n"]}, "off that history")
+        for read in (regions.mapped, regions.carry_span):
+            with self.assertRaisesRegex(regions.RegionError, "outside the target base's history"):
+                read(self.repo.root, claim("lane-1", off, 8, 13), target)
 
     def test_a_mode_change_since_the_target_is_refused_naming_it(self) -> None:
         elsewhere = self.repo.commit({"g.txt": ["g changed\n"]}, "another file")
