@@ -3,7 +3,26 @@
     "inputs": {
       "checkoutsLeft": [],
       "closedEntry": null,
-      "logs": {},
+      "logs": {
+        "lane-starts": {
+          "V26-4173": [
+            {
+              "assigned": {
+                "seat": "s-478b5e34829a",
+                "seq": 42
+              },
+              "at": "2026-12-10T17:00:31.770096Z",
+              "by": "s-7f43c28fd54c",
+              "lane": "lane-2",
+              "subject": "V26-3930",
+              "tenure": {
+                "seat": "s-478b5e34829a",
+                "seq": 30
+              }
+            }
+          ]
+        }
+      },
       "plan": null
     }
   },
