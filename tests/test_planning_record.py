@@ -481,6 +481,10 @@ class TwoSeatTests(PlanningRecordCase):
         rekey = next(entry for entry in journal(a) if entry["kind"] == "plan.rekeyed")
         landed = sh("git", "rev-parse", "lead/FX-1", cwd=fx.origin).stdout.strip()
         self.assertEqual((rekey["data"]["from"], rekey["data"]["to"]), (remote, landed))
+        # a read the plan as its re-keying left it, so the other seats learn it moved.
+        seat_a = journal(a)[0]["origin"]["seat"]
+        read = [entry for entry in journal(a) if entry["kind"] == "plan.seen" and entry["origin"]["seat"] == seat_a]
+        self.assertEqual(read[-1]["data"]["commit"], landed)
         self.assertIn("it renders, b says.", sh("git", "show", "lead/FX-1:docs/plan.md", cwd=fx.origin).stdout)
         self.assertIn("It comes after FX-2.", sh("git", "show", "lead/FX-1:docs/plan.md", cwd=fx.origin).stdout)
         # An ordinary commit to the section the re-keying touched is still checked: a doesn't hold it.

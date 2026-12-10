@@ -16,6 +16,7 @@ import json
 import os
 import re
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -791,7 +792,7 @@ class SeatStampTests(unittest.TestCase):
     def needs_you(self, document: dict, flapping: tuple[str, ...] = ()) -> list[dict]:
         """needs_you itself, as NeedsYouRowTests runs it, with the merge step refusing drafts."""
         here = SimpleNamespace(release=PRODUCT_ROOT, state=Path("/nonexistent"), flow_log=Path("/nonexistent"),
-                               delivery="APP", forge={"mergeNeedsReady": True})
+                               delivery="APP", forge={"mergeNeedsReady": True}, root=getattr(self, "root", None))
         with mock.patch.multiple(run_delivery, tracker_conf=lambda c: {}, base_head=lambda c: None,
                                  full_health_running=lambda c: None, read_log=lambda *a, **k: [],
                                  lead_listener=lambda *a, **k: {"pid": 1}, only_full_health_breaks=lambda journal: False,
@@ -962,6 +963,35 @@ class SeatStampTests(unittest.TestCase):
             journal(document, kind, None, data)["origin"] = {"seat": cy, "seq": seq, "seen": {}}
         written(document, "plan.seen", SEAT_A, {"commit": "5" * 40})
         self.assertEqual((changed(cy), changed(None)), ([], []))
+
+    def test_a_peer_reading_ingested_late_that_names_a_commit_this_seat_holds_raises_nothing(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        git = lambda *argv: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *argv], cwd=self.root,
+                                           check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "-q")
+        made = []
+        for n in range(4):
+            git("commit", "-q", "--allow-empty", "-m", f"plan {n}")
+            made.append(git("rev-parse", "HEAD"))
+        first, second, third, fourth = made
+        document = shared(record())
+        changed = lambda: [entry for entry in self.needs_you_as(document, SEAT_B) if entry["kind"] == "planChanged"]
+        written(document, "plan.seen", SEAT_B, {"commit": first})
+        written(document, "plan.seen", SEAT_A, {"commit": first})
+        # b syncs on top of a's push before a's reading of it is ingested: b's own reading holds a's commit.
+        written(document, "plan.seen", SEAT_B, {"commit": third})
+        written(document, "plan.seen", SEAT_A, {"commit": second})
+        self.assertEqual(changed(), [])
+        # A commit past b's reading is still new, and so is one this clone has never fetched.
+        written(document, "plan.seen", SEAT_A, {"commit": fourth})
+        [item] = changed()
+        self.assertIn(f"it is at {fourth[:12]} now", item["text"])
+        self.assertEqual(item["said"]["why"], f"It is at {fourth[:7]} now: 1 commit since.")
+        written(document, "plan.seen", SEAT_A, {"commit": "f" * 40})
+        [item] = changed()
+        self.assertEqual(item["said"]["why"], "It is at fffffff now: 2 commits since.")
 
     def test_a_machines_own_item_is_the_writing_seats_and_unresolved_with_no_seat(self) -> None:
         document = shared(record())

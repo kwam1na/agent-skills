@@ -116,6 +116,9 @@ class JoinTests(JoinCase):
         self.assertIn("open feedback: none", out)
         self.assertIn("scopes held: none", out)
         self.assertIn(f"collab admit --seat {seat_b}", out)
+        # A seat not yet admitted reads nothing into the record, even by syncing the plan.
+        self.ok(fx, "plan-sync", "--plan", "docs/plan.md", cwd=b_repo)
+        self.assertFalse([entry for entry in journal(b) if entry["kind"] == "plan.seen"])
         # b's join wakes a's lead-wait with the admission request.
         last = journal(a)[-1]["id"]
         self.exchange(b, a)
@@ -142,6 +145,8 @@ class JoinTests(JoinCase):
         plan = fx.main / "docs/plan.md"
         plan.write_text(plan.read_text().replace("- Scenarios: it loads; it fails.", "- Scenarios: it loads, a says."))
         self.ok(fx, "plan-sync", "--plan", "docs/plan.md", "--message", "a's edit", cwd=fx.main)
+        # A second sync with nothing to push leaves the plan where a read it: no second reading.
+        self.ok(fx, "plan-sync", "--plan", "docs/plan.md", cwd=fx.main)
         pushed = sh("git", "rev-list", "-1", "HEAD", "--", "docs/plan.md", cwd=fx.main).stdout.strip()
         # a read what it pushed: its plan.seen names the commit, so b's Needs you knows the plan moved past b's reading.
         [a_read] = [entry for entry in journal(a) if entry["kind"] == "plan.seen"]

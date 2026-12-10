@@ -16557,7 +16557,10 @@ def plan_read_needs(c, doc: dict) -> list[dict]:
         return []
     seen = mine["data"]["commit"]
     later = [entry for entry in journal if entry["id"] > mine["id"]]
-    read = [entry for entry in later if entry["kind"] == "plan.seen" and entry["data"]["commit"] != seen]
+    # A reading ingested after this seat's own may name a commit its own already holds, a peer's sync the seat
+    # composed on: that is nothing new. A commit this clone can't place counts as new.
+    read = [entry for entry in later if entry["kind"] == "plan.seen" and entry["data"]["commit"] != seen
+            and not plan_commit_within(c, entry["data"]["commit"], seen)]
     commits = list(dict.fromkeys(entry["data"]["commit"] for entry in read))
     if not commits:
         return []
@@ -16568,6 +16571,14 @@ def plan_read_needs(c, doc: dict) -> list[dict]:
              f"it with {command}",
              "clears": command, "kind": "planChanged", "who": "lead", "since": read[-1].get("at"),
              "fields": {"seen": seen, "now": commits[-1], "commits": commits, "settled": settled, "command": command}}]
+
+
+def plan_commit_within(c, commit: str, seen: str) -> bool:
+    """Whether `commit` is `seen` or one of its ancestors in this checkout's history: False where either is unknown."""
+    root = getattr(c, "root", None)
+    if root is None:
+        return False
+    return run(["git", "merge-base", "--is-ancestor", commit, seen], cwd=root, check=False).returncode == 0
 
 
 COMPOUNDING_SOURCE = "compound-learning"
