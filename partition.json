@@ -2094,60 +2094,6 @@
         "seen": {
           "s-7f43c28fd54c": 10
         },
-        "seq": 24
-      },
-      "path": "planned[subject=V26-3930]",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-478b5e34829a",
-        "seen": {
-          "s-7f43c28fd54c": 10
-        },
-        "seq": 24
-      },
-      "path": "planned[subject=V26-3930]/files",
-      "value": [
-        "skills/run-delivery/scripts/run_delivery.py",
-        "skills/run-delivery/scripts/tracker_publisher.py",
-        "skills/orchestrate-work/scripts/collab.py",
-        "skills/orchestrate-work/references/schemas.json",
-        "skills/orchestrate-work/SKILL.md",
-        "skills/orchestrate-work/references/orchestration-guide.md",
-        "tests/test_collab_colead_runtime.py",
-        "tests/test_lead_wait.py",
-        "tests/test_run_delivery_peers.py"
-      ]
-    },
-    {
-      "origin": {
-        "seat": "s-478b5e34829a",
-        "seen": {
-          "s-7f43c28fd54c": 10
-        },
-        "seq": 24
-      },
-      "path": "planned[subject=V26-3930]/lane",
-      "value": "lane-2"
-    },
-    {
-      "origin": {
-        "seat": "s-478b5e34829a",
-        "seen": {
-          "s-7f43c28fd54c": 10
-        },
-        "seq": 24
-      },
-      "path": "planned[subject=V26-3930]/title",
-      "value": "Carry the integration target's settle state when delivery moves between seats"
-    },
-    {
-      "origin": {
-        "seat": "s-478b5e34829a",
-        "seen": {
-          "s-7f43c28fd54c": 10
-        },
         "seq": 30
       },
       "path": "planned[subject=V26-4180]",
