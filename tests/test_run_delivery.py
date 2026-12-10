@@ -9185,6 +9185,8 @@ tool.main(sys.argv[2:])
         self.assertEqual(code, 0, out)
         self.assertIn(f"the prepared commit {intent['preparedHead']} on integrate/fixture", out)
         self.assertIn(f"`git reset --hard {old}`", out)
+        for absent in ("an open merge", "applied generation", "untracked file(s)"):
+            self.assertNotIn(absent, out)
         self.assertIn("supervisor: parked; resume with", out)
         self.assertIn("lead-run --resume", out)
         self.assertFalse(pending.exists())
@@ -9268,6 +9270,17 @@ tool.main(sys.argv[2:])
         self.assertIn(f"published {published}", out)
         self.assertIn("lead-sync --merge --resume", out)
         self.assertTrue(self.pending_path(fx).exists())
+        # An item that can't be placed after publication refuses the resume, which no longer offers the abandon.
+        self.set_item(fx, "FX-0", landedSha=fx.stray)
+        stopped = self.record_bytes(fx)
+        code, out = self.move(fx, "--resume")
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"FX-0's landed commit {fx.stray} is not reachable from the prepared base", out)
+        self.assertIn("lead-sync --merge --resume", out)
+        self.assertNotIn("--abandon", out)
+        self.assertEqual(self.record_bytes(fx), stopped)
+        self.assertEqual(self.published(fx), published)
+        self.set_item(fx, "FX-0", landedSha=old)
         code, out = self.move(fx, "--resume")
         self.assertEqual(code, 0, out)
         self.assertFalse(self.pending_path(fx).exists())
@@ -9297,6 +9310,8 @@ tool.main(sys.argv[2:])
         self.assertEqual(code, 0, out)
         self.assertIn(f"an open merge of main at {checkout[2].strip()}", out)
         self.assertIn(f"`git reset --hard {old}`", out)
+        for absent in ("prepared commit", "applied generation", "untracked file(s)"):
+            self.assertNotIn(absent, out)
         self.assertFalse(pending.exists())
         self.assertEqual(self.checkout_state(fx), checkout)
         self.assertEqual(self.published(fx), old)
@@ -9343,13 +9358,18 @@ tool.main(sys.argv[2:])
         self.assertEqual(code, 2, out)
         prepared = json.loads(self.pending_path(fx).read_text())["preparedHead"]
         before = self.record_bytes(fx)
-        for label, head in (("at the prepared head", prepared), ("elsewhere", fx.stray)):
+        for label, head, said in (
+                ("at the prepared head", prepared, f"is at the move's prepared head {prepared}: it was published"),
+                ("elsewhere", fx.stray, f"is at {fx.stray}, neither the move's old head {old} nor its prepared head")):
             with self.subTest(remote=label):
                 sh("git", "push", "-q", "-f", "origin", f"{head}:refs/heads/integrate/fixture", cwd=fx.main)
                 code, out = self.abandon(fx)
                 self.assertEqual(code, 2, out)
-                self.assertIn(f"origin/integrate/fixture is at {head}, not the move's old head {old}", out)
-                self.assertIn("lead-sync --merge --resume", out)
+                self.assertIn(said, out)
+                # A resume refuses a base moved outside the move, so only a published move is sent to it.
+                self.assertEqual("lead-sync --merge --resume" in out, head == prepared)
+                if head != prepared:
+                    self.assertIn(str(self.pending_path(fx)), out)
                 self.assertTrue(self.pending_path(fx).exists())
                 self.assertEqual(self.record_bytes(fx), before)
 

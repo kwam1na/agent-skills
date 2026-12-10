@@ -11569,9 +11569,14 @@ def abandon_base_move(c, args) -> None:
             if intent["phase"] == "published":
                 raise Stop(f"the pending base move published {intent['preparedHead']}; finish it with {resume}")
             published = remote_head(c.base_branch)
+            if published and published == intent.get("preparedHead"):
+                raise Stop(f"{c.remote}/{c.base_branch} is at the move's prepared head {published}: it was published; "
+                           f"finish the move with {resume}")
             if published != old:
-                raise Stop(f"{c.remote}/{c.base_branch} is at {published or 'nothing'}, not the move's old head {old}: "
-                           f"something was published; finish the move with {resume}")
+                # Neither head: a resume refuses too, so the pending move is left for the lead to inspect.
+                raise Stop(f"{c.remote}/{c.base_branch} is at {published or 'nothing'}, neither the move's old head {old} "
+                           f"nor its prepared head: the base moved outside this move. Inspect the pending move at {path} "
+                           "before removing it")
             left = []
             head = git("rev-parse", "HEAD")
             merging = git("rev-parse", "-q", "--verify", "MERGE_HEAD", check=False)

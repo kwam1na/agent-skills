@@ -2313,8 +2313,9 @@ A move that published nothing can be dropped with `lead-sync --abandon` from the
 same locks, removes the pending move and lists what the move left in the checkout (an open merge, an
 applied generation, a prepared commit, files the apply wrote), each with the git step that undoes it. It
 changes neither the record nor the remote, journals nothing, and leaves the supervisor parked with its
-resume command. Once the remote base has moved off the move's old head, it refuses and names
-`lead-sync --merge --resume`.
+resume command. Once the move has published, it refuses and names `lead-sync --merge --resume`. When the
+remote base moved to a commit that is neither the move's old head nor its prepared head, a resume refuses too,
+so the abandon refuses and names the pending move's file to inspect.
 
 Lanes start newly assigned stories from the moved remote base. Existing branches follow the lead's
 base-merge authorization and review rules. Review and gate the integration candidate on its current head.

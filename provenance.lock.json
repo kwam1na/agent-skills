@@ -558,7 +558,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "0e1052bab5a1e5821f00b7c228bb1a9df94472f3b183a0add708381e4be7ee66"
+          "sha256": "feb1f141c17482700838c0eb9e45761e8996cd3e1b8939f64aa1a3f99dac181d"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
@@ -1187,7 +1187,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "ad5cac061d5f5672ca2a55a0424f15cac8a56fc70dab377ef4d6874a6f26d20f"
+          "sha256": "37493da0f5dc00b0cfde9df48a269ad4b24f2f15d76a23a8b91d7c3824e50ed1"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
