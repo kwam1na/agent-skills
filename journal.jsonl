@@ -5,3 +5,4 @@
 {"at":"2026-12-10T15:47:40.242181Z","data":{"changed":["approved","finish","preview"],"updated":"2026-12-10T15:47:40.066862Z"},"kind":"plan.updated","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{},"seq":5},"subject":null}
 {"at":"2026-12-10T15:50:24.739640Z","data":{"changed":["planReview"],"updated":"2026-12-10T15:50:24.477021Z"},"kind":"plan.updated","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{},"seq":6},"subject":null}
 {"at":"2026-12-10T15:50:43.298803Z","data":{"changed":["approved","finish","preview"],"updated":"2026-12-10T15:50:43.120207Z"},"kind":"plan.updated","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{"s-7f43c28fd54c":1},"seq":7},"subject":null}
+{"answers":[{"seat":"s-7f43c28fd54c","seq":1}],"at":"2026-12-10T15:51:24.665696Z","data":{"approver":true,"label":"Kwamina (second seat)","seat":"s-7f43c28fd54c"},"kind":"seat.admitted","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{"s-7f43c28fd54c":1},"seq":8},"subject":null}
