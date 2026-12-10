@@ -1,0 +1,3 @@
+{"at":"2026-12-10T15:39:28.024183Z","data":{"base":{"head":"226794e7b0e269302292eeb320eaa7ed981b8f04","ref":"origin/main"}},"kind":"record.started","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{},"seq":1},"subject":null}
+{"at":"2026-12-10T15:39:28.035800Z","data":{"approver":true,"label":"kwamina","seat":"s-478b5e34829a"},"kind":"seat.admitted","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{},"seq":2},"subject":null}
+{"at":"2026-12-10T15:39:28.271289Z","data":{"changed":[],"updated":"2026-12-10T15:39:28.090596Z"},"kind":"plan.updated","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{},"seq":3},"subject":null}
