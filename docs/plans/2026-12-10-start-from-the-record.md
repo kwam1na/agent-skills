@@ -15,7 +15,8 @@ A delivery's lanes and seats start from what its record says, never from what a 
 
 - `lead-init` records every lane the plan names, so a lane starts its first story with no `lead-assign`, and
   `lane-start` refuses an unassigned story before it makes or records anything.
-- A session the record can't place is told so, and is not asked to keep the lead's wait.
+- A session the record can't place is told so, warned rather than blocked, and shown both what a lead and what a
+  lane would run.
 - `lead-setup` drafts the delivery's finish lines from the plan, as it drafts lanes, order and criteria.
 - Moving `delivery` between seats journals no settle or peer merge twice, and keeps the settle window.
 - `lead-setup` and `doctor --delivery` name a plan story that is already done, and the registry-pinned files a story
@@ -37,7 +38,8 @@ In scope:
    that can fail after that (V26-4031, V26-4032).
 3. `lead-brief`, `doctor --delivery` and Needs you name unassigned stories that a lane could start, and a story
    checkout whose story is still planned (V26-4031).
-4. The stop hook says a session can't be placed, rather than demanding the lead's wait (V26-4032 criterion 3).
+4. The stop hook warns a session it can't place, naming both roles, rather than blocking it with the lead's demand
+   (V26-4032 criterion 3).
 5. `lead-setup` drafts `finish` from the plan's `## Finish line` section (V26-3635's open half).
 6. `collab give --scope delivery` carries the integration target's settle state and window. `peer_merges` dedupes
    from the record, and `lead-wait --target-quiet` refuses on a seat without `delivery` (V26-3930).
@@ -98,7 +100,8 @@ All of the following hold at the integration base's head when it merges into `ma
    `lead-assign` command that would assign it.
 3. `lead-brief` and `doctor --delivery` each name every unassigned startable story. A story checkout whose story is
    still planned is a Needs you item, and it clears once the start is recorded.
-4. A session the hook can't place gets a message that says so, and no `lead-wait` demand.
+4. A session the hook can't place is warned, not blocked, by a message that says so and names both roles' commands.
+   The recorded lead, and a lead whose id is the only one in the lead's checkout, are still blocked until they wait.
 5. `lead-setup` drafts one finish line per bullet of the plan's `## Finish line` section, and notes a plan without one.
 6. Across a `collab give --scope delivery`, the new holder journals no second `target.settled` or `peer.merged` for
    what the old holder already journalled, and keeps the settle window. `lead-wait --target-quiet` on a seat without
@@ -145,20 +148,26 @@ Decisions:
    `lead-assign KEY --lane L --title T` that fixes it. Why: every precondition is checked before anything is made,
    which is the rule this story's Compounding Opportunity asks for.
 3. **An unrecorded start is a Needs you item.** A checkout at `lane_checkout(key)` whose story is still `planned`
-   adds one item, kind `start-unrecorded`, the lead's call, naming the story and the `lane-start` to run again. It
-   needs a `wait-words.json` template, a `tests/test_waits.py` `given` entry and a `NEED_SCOPES` row.
+   adds one item, kind `startUnrecorded`, the lead's call, naming the story and the `lane-start` to run again. A
+   checkout with no `prepared` marker, or whose story already has a lane session recorded, is a start still running
+   and adds nothing, so the item never invites a second prepare beside a first. It needs a `wait-words.json`
+   template, a `tests/test_waits.py` `given` entry and a `NEED_SCOPES` row.
 4. **`lead-brief` and `doctor` list owed assignments.** Doctor gains a `warn` row, `assignments`: each startable
-   story whose lane has no row, or whose planned lane differs from its row's, with its `lead-assign` command.
-   `lead-brief` prints the same list. `lead-init` prints it only for a record taken over from an older generation,
-   since its own seed leaves nothing owed.
+   story (every `after` key settled) whose lane has no row, or whose planned lane differs from its row's or its
+   `assignedLane`, with its `lead-assign` command. `lead-brief` prints the same list. `lead-init` prints it only for
+   a record taken over from an older generation, since its own seed leaves nothing owed.
+5. **Seeding bypasses no readiness check.** `lead-assign` refuses a story the tracker can't start yet. `lead-init`
+   seeds rows without that refusal, and doctor's existing `readiness` row still warns of such a story. Why: the plan
+   already assigns it, and the refusal belongs to moves.
 
 Acceptance criteria:
 
 1. After `lead-setup` and `lead-init` on a plan in plan-work's format, the record's lanes and assignments match the
    plan, and `lane-start <first-tier story>` succeeds with no `lead-assign`.
-2. `lane-start` of an unassigned story leaves no checkout, branch or prepare marker behind, and prints the
-   `lead-assign` command.
-3. `lead-brief` and `doctor --delivery` each name every unassigned startable story.
+2. `lane-start` of an unassigned story leaves no checkout, branch or prepare marker behind, records no session, leaves
+   the record's state and journal byte-identical, and prints the `lead-assign` command.
+3. `lead-brief` and `doctor --delivery` each name every unassigned startable story, and name nothing after a plain
+   seeded init.
 4. A story checkout whose story is still planned appears in Needs you and on the live view, and clears once the start
    is recorded.
 5. `SKILL.md`'s claim that `lead-init` seeds story lanes is true, and a test holds it.
@@ -166,12 +175,19 @@ Acceptance criteria:
 Test scenarios:
 
 - A one-lane plan with four ordered stories on an integration base: lane-1 has one `assigned` row, and the first
-  story starts with no `lead-assign`.
-- A two-lane plan on the default base: both rows are seeded.
+  story starts with no `lead-assign`. On that record doctor's `assignments` row is not a warning, and `lead-brief`
+  lists nothing owed.
+- A two-lane plan on the default base where lane 2 has no planned work: lane 1's row is `assigned` and lane 2's is
+  `idle`.
 - A story section without its lane sentence: `lead-setup` already notes it. `lane-start` refuses before making a
-  checkout and names `lead-assign`, and doctor lists it.
-- V26-4031's SHFT-7807 shape: a record with no rows and an existing story checkout. Needs you shows the unrecorded
-  start, and recording it clears it.
+  checkout and names `lead-assign`; `sessions.json` holds no entry for the calling session, and the record's state
+  and journal are byte-identical. Doctor lists it.
+- A story whose `assignedLane` differs from its lane's row: `lane-start` refuses with `lane.unassigned`, and doctor
+  lists it.
+- A story with no row whose `after` story hasn't settled: left out of the owed list.
+- V26-4031's SHFT-7807 shape: a record with no rows and an existing, prepared story checkout. Needs you shows the
+  unrecorded start, and recording it clears it. A checkout with no `prepared` marker raises no item, and nor does a
+  planned story with no checkout.
 - A planning takeover by `lead-init` seeds the same rows as a plain init.
 
 ### V26-4032. Don't treat a lane session in the lead's checkout as the lead in the stop hook
@@ -186,24 +202,30 @@ Decisions:
 
 1. **`lane-start` records its session as soon as the assignment check passes**, before the checkout. A start that
    fails later, at prepare or at a hook, still leaves the session seated as that story's lane.
-2. **The cwd fallback asks before it seats a lead.** When `seat_of` would seat a session as the lead by its cwd
-   alone, and `sessions.json` records another session as the lead, the session is unplaced. When the host gives no
-   session id at all, the fallback stands as today.
-3. **An unplaced session is told so.** The hook allows the stop and warns once: this session isn't the recorded lead
-   or any recorded lane, and a lane should run `lane-start` from its own checkout. It names no `lead-wait`.
+2. **The cwd fallback marks a doubt, and still seats.** When `seat_of` seats a session as the lead by its cwd alone,
+   and `sessions.json` records another session as the lead, the session is seated as the lead with a doubt. With no
+   lead recorded, or no session id from the host, the fallback stands as today. Why: nothing prunes `sessions.json`,
+   so a lead restarted under a new session id is exactly this case, and it must still be asked to listen.
+3. **A doubted session is warned, not blocked.** Where the lead's demand would block, a doubted session gets a warning
+   instead, naming both roles: this session isn't the recorded lead; if it leads, start the wait (the `lead-wait`
+   command); if it is a lane, run `lane-start` from its own checkout. A lead that then runs `lead-wait` records itself,
+   and the doubt is gone.
 
 Acceptance criteria:
 
 1. A lane session whose `lane-start` refused, working in the lead's checkout while another session is the recorded
-   lead, ends a turn without being asked for `lead-wait`.
-2. The recorded lead session in that checkout is still asked for `lead-wait` when it has none running.
-3. A session whose role can't be told apart gets a message saying so, not the lead's demand.
+   lead, ends a turn without being blocked, and its message names both roles.
+2. The recorded lead session in that checkout is still blocked with the `lead-wait` demand when it has none running.
+3. A session whose role can't be told apart gets a message saying so and naming both roles, not the lead's block.
 
 Test scenarios, in `SessionSeatTests` and `LeadMayStopTests`, on their fixtures:
 
-- An integration-base delivery: a lane session in the lead checkout with a recorded lead elsewhere gets the unplaced
-  warning.
-- The same checkout, the recorded lead with no wait: the demand stands.
+- An integration-base delivery: a lane session in the lead checkout with a recorded lead elsewhere gets the warning
+  that names both roles, and is not blocked.
+- A new session id in the lead checkout, an older lead session recorded and no wait running: warned with the
+  `lead-wait` command. After it runs `lead-wait`, it is the recorded lead and is blocked as one.
+- A host session id in the lead checkout with no lead recorded: seated as the lead and blocked with the demand.
+- The recorded lead with no wait: the demand stands.
 - No session id from the host: behaviour unchanged.
 - A `lane-start` that fails at prepare: the session is recorded as that story's lane.
 
@@ -219,9 +241,11 @@ Decisions:
 1. **One parser.** `draft_delivery` reads `## Finish line` through the reader `build_preview` uses, so the preview and
    the delivery file draw the same lines. Each top-level list item becomes `{id: "finish-N", text}`, numbered in
    order.
-2. **Drafted lines carry no `covers`**, so each covers every criterion until the lead narrows it, as `plan_covers`
-   reads a line without one. `lead-setup` notes how many lines it drafted and that their `covers` are the lead's to
-   set. Doctor's existing `finish-lines` warning already names a line with no `covers`.
+2. **Drafted lines are the lead's to mark.** Each carries `"covers": {"criteria": [], "proofs": []}`, which
+   `plan_covers` reads as lead-held, so the supervisor never marks a drafted line met on its own. `lead-setup` notes
+   how many lines it drafted, and that the lead narrows `covers` on any line the record can prove. Why: a line with no
+   `covers` covers every criterion and is met once the stories' proofs land, which would claim "the full suite passes"
+   before it has run.
 3. **A plan without the section is noted:** "the plan has no 'Finish line' section: drafted no finish lines".
    `EVIDENCE_FINISH` is still added after the drafted lines when a story has video evidence.
 4. **`--force` keeps the delivery file's `finish`**, as it keeps `approvals` and `outOfScope`.
@@ -234,7 +258,9 @@ Acceptance criteria:
 
 Test scenarios, in `RunDeliveryPlanFormatTests`:
 
-- A plan with a three-bullet `## Finish line`: three lines, in order, with no `covers`.
+- A plan with a three-bullet `## Finish line`: three lines, in order, each with empty `covers`. A numbered section
+  drafts the same.
+- After every story's proofs land, no drafted line is marked met by the supervisor.
 - No section: the note, and `finish` empty.
 - A story with video evidence: the drafted lines, then `EVIDENCE_FINISH`.
 - `--force` after the lead edits a line: the edit stands.
@@ -276,26 +302,32 @@ Acceptance criteria:
 Test scenarios:
 
 - A snapshot with one story completed and one canceled: two notes.
-- A story naming `skills/orchestrate-work/references/journal-kinds.json` whose lane owns none of the pinned tests:
-  one warning naming them, from both readers.
+- A story naming `skills/orchestrate-work/references/journal-kinds.json` whose lane owns one of the pinned files: one
+  warning, from both readers, naming exactly the others.
+- The same story whose lane owns every `alsoTouches` path: no warning. The same story listing them in its `Files:`
+  sentence: no warning.
 - A story naming a `tests/test_new.py` not tracked at the base: the catalogue files are named. An existing test
   module named: no warning.
 - No `planReach` in the binding: no warning.
+- This repository's own `.agents/run-delivery.json`: it holds the three rules of decision 5, every `alsoTouches`
+  path exists in the tree (`profiles/` as a folder), and a story naming `journal-kinds.json` and owning none of them
+  gets back the four files that rule names.
 
 ### V26-3930. Carry the integration target's settle state when delivery moves between seats
 
 Lane 2, tier 1, not blocked. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
 `skills/run-delivery/scripts/tracker_publisher.py`, `skills/orchestrate-work/scripts/collab.py`,
-`skills/orchestrate-work/SKILL.md`, `skills/orchestrate-work/references/orchestration-guide.md`,
-`tests/test_collab_colead_runtime.py`, `tests/test_lead_wait.py` and `tests/test_run_delivery_peers.py`.
+`skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/SKILL.md`,
+`skills/orchestrate-work/references/orchestration-guide.md`, `tests/test_collab_colead_runtime.py`,
+`tests/test_lead_wait.py` and `tests/test_run_delivery_peers.py`.
 
 Decisions:
 
 1. **The `targets` log is not carried as it stands.** Its `busyAt` marks are one machine's clock, and its peer rows
    are one machine's paths. Carried, they would mix two machines' readings, which the skill page forbids.
 2. **Delivery carries a sixth member, `targetSettle`.** It holds the window in seconds, and for each target peer, by
-   delivery key, the commit of the last merge the holder settled. `give_delivery` writes it and `collab.peer_carried`
-   admits it. `take_delivery` writes it into the new holder's `targets` log and `target-quiet.json`, mapping each
+   delivery key, the commit of the last merge the holder settled. `give_delivery` writes it, the
+   `delivery-partition/1` schema's `carried` properties gain it, and `collab.peer_carried` admits it. `take_delivery` writes it into the new holder's `targets` log and `target-quiet.json`, mapping each
    commit to that peer's `candidate.merged` entry on its own machine. Why: a commit means the same merge on every
    machine, and a journal id doesn't.
 3. **The new holder starts its quiet window at the take.** No `busyAt` is carried, so a settle after a move waits at
@@ -320,13 +352,18 @@ Acceptance criteria:
 Test scenarios, on `PublisherFixture.hand_over()` with `AcrossSeatsFixture`'s `on()`, in one new class in
 `tests/test_collab_colead_runtime.py`:
 
-- A settles a target peer's merge, hands delivery to B, and B's `target` step journals nothing for it. A later merge
-  settles once, at least one window after the take.
-- A journals a `peer.merged`, hands delivery to B, and B's `peers` step journals no second one.
+- A settles a target peer's merge, hands delivery to B, and B's `target` step journals nothing for it. B's view of
+  the target peer gives that merge a different `candidate.merged` journal id from A's, with the same commit, and B's
+  `targets` log marks B's own id. A later merge settles once, at least one window after the take.
+- A carried commit with no matching `candidate.merged` entry on B is not marked settled.
+- A journals a `peer.merged`, hands delivery to B, and B's `peers` step journals no second one. A later merge from the
+  same peer, with a new head, is still journalled once.
 - A window of 120s set on A is 120s on B after the take.
 - A peer in `targetSettle` with no record on B is printed and left.
-- In `tests/test_lead_wait.py`'s `TargetQuietTests`: on a shared record, a seat without `delivery` is refused and
-  `target-quiet.json` is unchanged; the holder still writes it.
+- A partition carrying `targetSettle` validates against `delivery-partition/1`.
+- In `tests/test_lead_wait.py`'s `TargetQuietTests`: on a shared record, a seat without `delivery` is refused;
+  `target-quiet.json` and `sessions.json` are byte-identical and the journal gains no entry. The holder still writes
+  the window.
 
 ## Seats
 
@@ -355,6 +392,8 @@ seat updates during the delivery.
   the integration base before lane 2 starts, giving lane 2 anchor spans for `give_delivery` through `take_delivery`,
   `peer_merges` and `target_settles`, the target-quiet helpers and `lead_wait`, and lane 1 the rest. A lane that needs
   a line outside its spans asks the lead for a regrant.
+- **`schemas.json`.** Lane 1 edits it for `planReach`, and lane 2 for the partition's `carried` member. The lead
+  carves it the same way: lane 2 holds the span of `delivery-partition/1`'s `carried` properties, and lane 1 the rest.
 - **`provenance.lock.json`.** A shared output. Each story refreshes its digests with `scripts/update-provenance.py`,
   and a conflict confined to it is settled by taking either side and running the writer.
 - **`catalog.json` and `profiles/`.** Lane 1's. Lane 2 adds no output, so it changes neither. If its text change to
@@ -372,10 +411,12 @@ seat updates during the delivery.
 - **Record fields:** none added. `lanes` rows already exist; `lead-init` now fills them.
 - **Journal kinds:** none added. V26-4031's `lead-init` and V26-3930's `take_delivery` write existing kinds, so each
   names `tests.test_journal_shape` in its checks.
-- **Needs you kinds:** one, `start-unrecorded` (V26-4031), with its template, test entry and scope row.
+- **Needs you kinds:** one, `startUnrecorded` (V26-4031), with its template, test entry and scope row.
 - **Binding keys:** one, `planReach` (V26-3612), optional, documented in `config.md` and its schema.
-- **Partition members:** one, `targetSettle`, carried with delivery (V26-3930). An older generation's
-  `peer_carried` ignores it, and seats on different generations are held anyway.
+- **Partition members:** one, `targetSettle`, carried with delivery (V26-3930), added to `delivery-partition/1`'s
+  `carried` properties. That object allows no other members, so an older generation's `read_partition` refuses a
+  partition carrying it. That is why seats on different generations are held, and why the release goes out as a
+  candidate first.
 - **State tool:** `init` accepts `lanes` (V26-4031).
 - **Release:** additive. Because the partition gains a member that two machines exchange, the release goes out as a
   candidate first, is applied on both seats' machines, and is promoted on the same commit.
@@ -388,7 +429,7 @@ seat updates during the delivery.
 - **V26-3635:** `tests.test_run_delivery`, `tests.test_run_delivery_plan_preview` and `tests.test_run_delivery_finish`.
 - **V26-3612:** `tests.test_run_delivery`, `tests.test_own_deliveries` and `tests.test_lead_assign_owns`.
 - **V26-3930:** `tests.test_collab_colead_runtime`, `tests.test_lead_wait`, `tests.test_run_delivery_peers`,
-  `tests.test_collab_partitions` and `tests.test_journal_shape`.
+  `tests.test_collab_partitions`, `tests.test_orchestration_state` and `tests.test_journal_shape`.
 - **Every story:** `.venv/bin/python scripts/validate-registry.py`, `.venv/bin/python scripts/update-provenance.py
   --check`, `tests.test_registry` and `tests.test_linear_qualification`.
 - **The epic, on the integration candidate:** `.venv/bin/python scripts/run-tests.py --workers 4 --budget
