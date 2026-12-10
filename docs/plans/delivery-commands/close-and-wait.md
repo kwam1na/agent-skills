@@ -238,7 +238,9 @@ The lead's rulings of 2026-12-09, under the operator's standing delegation of ju
     lead records it with `lead-decide`, and the plan and tracker items lose exactly these: the "ending the process
     that started it" clause of finish line 7; the parent clause of V26-3615 c3, and its scenario 6; V26-3646 c1, and
     its scenarios 1 and 13; and the parent row of `messaging.lease_live`. V26-3646 then rests on the session and
-    unread rules, which still catch a wake nobody read, and its remaining criteria are c2 to c5.
+    unread rules, which still catch a wake nobody read, and its remaining criteria are c2 to c5. A `--follow`
+    listener whose session is gone is then ended by the next lead session's `lead-wait`, which replaces a live
+    listener of another known session (V26-3615's "One listener").
 15. **A wake caused only by pressure still holds the stop.** One `lead-wake` reads a run of them. When the wait wakes
     on pressure stays out of scope: it is the state tool's rule, and V26-3952's subject.
 
@@ -562,7 +564,10 @@ across all of them; its `after` moves with each restart.
   finished, or when its record is gone. Each way removes the lease. The tool already turns SIGTERM and SIGHUP into an
   exit that runs the lease's cleanup.
 - **One listener.** A second `lead-wait`, in either form, that finds another process's live lease refuses, naming
-  its pid. Today two waits overwrite each other's lease.
+  its pid, when the lease's `session` matches the starting session or either id is unknown. When both ids are known
+  and differ, the new `lead-wait` instead stops the old listener: SIGTERM to the lease's pid, after checking that its
+  recorded start time still matches as `process_started` reads it. It then takes the lease and says which listener
+  it replaced. Today two waits overwrite each other's lease.
 - **Arguments.** `main` lifts `--follow` out of `lead-wait`'s arguments as it lifts `--delivery`, so the wait never
   sees it. The lease keeps the shape `messaging.lease_live` reads, refreshed every 60 seconds, so the messaging loop
   counts a follow listener as listening.
@@ -610,7 +615,9 @@ Test scenarios:
 9. A second listener while one is live: refused, naming the pid. After the first ends: it starts. A lease whose pid
    has ended, and a lease whose `updatedAt` is past `LEAD_WAIT_LIVE_SECONDS` on the injected clock: in both cases a
    new `lead-wait --follow` starts and writes its own lease. A one-shot `lead-wait` while a follow listener is live:
-   refused, naming its pid.
+   refused, naming its pid. A live follow lease from another known session, then `lead-wait --follow` from this
+   session: the old listener is stopped by its pid after its start time is checked, the new one writes its own lease,
+   and the output names the listener it replaced.
 10. The one-shot form: its arguments, output file and exit code are what they are today, and its result is in the
     wake log when it is a wake. A one-shot expiry with nothing to say writes no wake.
 11. `lead-wake` with two unread wakes prints both in order and marks them; run again it prints none.
@@ -637,7 +644,8 @@ and `tests/test_waits.py`.
 **Who listens.** `hold_lease` writes two more fields into the lease: `parent`, the pid of the process that started
 the wait with its start time as `process_started` reads it, and `session`, the host's session id when the host
 exports one (`SESSION_VARIABLE`). A parent counts as gone when its pid has ended or now names a process that started
-at another time, the test `same_group` makes for the full-health run. Both forms of `lead-wait` write them. A lease
+at another time: the start-time comparison `process_started` gives, not `same_group`'s, which also requires the
+pid to lead its own process group. Both forms of `lead-wait` write them. A lease
 without them, from an older generation, is read as it is today.
 
 **Whether it can reach this session.** One function, beside `lead_listener`, answers for a stop: is there a live
