@@ -1131,7 +1131,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "3836e7f5fe902e63edf720268a689e03c67ff0350eff128b595c4a3b510045b3"
+          "sha256": "4b0703c939079a3166ca1010022e7640fd9c38a30269a123734dd3126fd4f981"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1187,7 +1187,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "258f83858e077ed3afdc946e0b8b78054dc89ec3c8c9776b717bb77fddf6e5bf"
+          "sha256": "450ebaf9a8fc00952596492e6e0d6813c8392b7fc367dfdae22e71a383152452"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
@@ -1203,11 +1203,11 @@
         },
         {
           "path": "skills/run-delivery/templates/lane-brief.md",
-          "sha256": "2f343460363e7e8c01a4c9224e66ce396e450da11ff6e49b1ed951b9a3a44ea0"
+          "sha256": "62d69a8328dec18d31b352aee737a3a86aa4c7a563b61258fd1d9fc72b8c7bac"
         },
         {
           "path": "skills/run-delivery/templates/round-brief.md",
-          "sha256": "fbf3fe59405664045ff0e285ba57f05cfa1647bfdbdb2d1f9f3df5d5787c3e0e"
+          "sha256": "9c7811323159351cb581b6f3089f705e38cfc58a2ce2c2e39974cb599a310d09"
         }
       ],
       "owner": "delivery-agent/user-delegated",

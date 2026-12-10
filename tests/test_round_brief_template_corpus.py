@@ -816,6 +816,19 @@ DIVERGENCES = (
         'Observation binding and selected output',
         (),
         (
+            (
+                '`python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery EX-1 mutants '
+                '<key> <name> --mutants <file> --out <path> -- <argv>`, run in your checkout, proves that a check kills '
+                'named mutants without changing your checkout: it applies each one in a copy of its own, runs the '
+                'check there, and writes a record at `<path>`, beside your result, to cite by its path and sha256.'
+            ),
+        ),
+        "run-delivery's mutant command is its own; the brief names it beside the probe rule for a lens's mutants.",
+    ),
+    (
+        'Observation binding and selected output',
+        (),
+        (
             'Do NOT spawn subagents.',
             'Do not push, commit, or touch any checkout other than yours.',
         ),
