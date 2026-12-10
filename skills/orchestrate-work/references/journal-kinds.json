@@ -565,7 +565,7 @@
       }
     },
     "carry": {
-      "description": "A review carried across base commits: the head it covered, the head it now covers, the captured review's digest, and the base commits between.",
+      "description": "A review carried across base commits: the head it covered, the head it now covers, the captured review's digest, the base commits between, and any paths changed after the merge inside regions the lead granted at a merged-in base.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -586,6 +586,9 @@
         },
         "baseCommits": {
           "$ref": "#/$defs/commits"
+        },
+        "grantedPaths": {
+          "$ref": "#/$defs/paths"
         }
       }
     },
@@ -2160,6 +2163,10 @@
         "by": {
           "type": "name",
           "optional": true
+        },
+        "merge": {
+          "type": "commit",
+          "optional": true
         }
       },
       "because": {
@@ -2177,7 +2184,7 @@
         },
         "line": "{baseCommits:list:commit}, from {reviewed:commit}"
       },
-      "explain": "Exact commits from the main line were allowed into a piece: by the lead, or by its lane before it handed the piece off.",
+      "explain": "Exact commits from the main line were allowed into a piece, or a merge of them already made: by the lead, or by its lane before hand-off.",
       "tracker": null,
       "instruction": "None: the lane runs the merge the lead authorized, and its hand-off posts with `candidate.handed`.",
       "messaging": null

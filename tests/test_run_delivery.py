@@ -2439,6 +2439,237 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         self.assertEqual(hand["data"]["carry"], {"from": reviewed, "to": head, "digest": captured["digest"],
                                                  "baseCommits": [upstream, second]})
 
+    def test_a_merge_authorized_after_it_was_made_and_lines_granted_at_its_base_hand_off(self) -> None:
+        """The lead authorizes a merge the lane already made, by its exact commit and parents, and the lane hands it off
+        with no trailer and no forced push of its own. Lines added after it pass hand-off only inside a region granted
+        at the merged-in base or later, where the file is unchanged since that base; the hand-off names their paths,
+        and acceptance takes them from its own rerun, never from the hand-off."""
+        fx = self.assigned_fixture()
+        m = fx.main
+        lines = [f"line {n}\n" for n in range(20)]
+        grants = [f"grant {n}\n" for n in range(30)]
+        file, granted = "src/shared.txt", "src/granted.txt"
+        delivery = m / ".agents/deliveries/FX-1.json"
+        data = json.loads(delivery.read_text())
+        data["stories"]["FX-2"]["inApp"] = "none"
+        delivery.write_text(json.dumps(data, indent=2))
+        (m / granted).write_text("".join(grants))
+        commit(m, "Add granted text")
+        older = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        (m / file).write_text("".join(lines))
+        commit(m, "Add shared text")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        base = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        record = fx.tmp / "record"
+
+        def flow(*args, cwd=m):
+            code, out = fx.flow(*args, cwd=cwd)
+            self.assertEqual(code, 0, out)
+            return out
+
+        def head_of(cwd):
+            return sh("git", "rev-parse", "HEAD", cwd=cwd).stdout.strip()
+
+        flow("lead-own", "--lane", "lane-1", "--region", file, "--base", base, "--start", 8, "--end", 16)
+        # The lane's checkout sits inside the lead's: leave it out of the lead's status, and commit named paths only.
+        exclude = Path(sh("git", "rev-parse", "--path-format=absolute", "--git-path", "info/exclude", cwd=m).stdout.strip())
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        with exclude.open("a") as excluded:
+            excluded.write("/lanes/\n")
+
+        def on_main(message, *paths):
+            sh("git", "add", *paths, cwd=m)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", message, cwd=m)
+
+        wt = fx.lane("FX-2")
+        (wt / "src/one.txt").write_text("one\n")
+        (wt / file).write_text("".join(lines[:10] + ["lane edit\n"] + lines[11:]))
+        commit(wt, "FX-2: reviewed change")
+        reviewed = head_of(wt)
+        review = wt / ".orchestration/review/FX-2"
+        review.mkdir(parents=True)
+        (review / "context.md").write_text("- fixture evidence\n")
+        flow("gate", "FX-2", cwd=wt)
+        flow("review-prepare", "FX-2", "--round", 1, cwd=wt)
+        write_results(review, 1, "FX-2", fx.lenses(wt))
+        flow("review-reduce", "FX-2", "--round", 1, cwd=wt)
+        (m / "src/mid.txt").write_text("mid\n")
+        on_main("Add a commit between the fork and the merged-in base", "src/mid.txt")
+        mid = head_of(m)
+        (m / file).write_text("upstream\n" + "".join(lines))
+        on_main("Add an upstream line above the region", file)
+        flow("lead-push")
+        upstream = head_of(m)
+        flow("push", "FX-2", cwd=wt)
+        body = fx.tmp / "body.md"
+        body.write_text("Summary\n")
+        url = "https://forge.test/pr/1"
+        flow("open-pr", "FX-2", "--title", "FX-2: one", "--body-file", body, cwd=wt)
+
+        def authorizations():
+            return [e["data"] for e in self.shown(record)["journal"] if e["kind"] == "base.merge.authorized"]
+
+        def authorize(merge, base_commit):
+            return flow("lead-authorize-base-merge", "FX-2", "--reviewed", reviewed, "--base", base_commit, "--merge", merge)
+
+        # Authorizing: exactly (the reviewed head or a head carried from it, the base), on the story's branch.
+        tree = sh("git", "rev-parse", f"{reviewed}^{{tree}}", cwd=m).stdout.strip()
+
+        def crafted(*parents):
+            return sh("git", "commit-tree", tree, *[part for parent in parents for part in ("-p", parent)], "-m", "Crafted",
+                      cwd=m).stdout.strip()
+
+        off_base = sh("git", "commit-tree", f"{base}^{{tree}}", "-p", base, "-m", "Off the delivery base", cwd=m).stdout.strip()
+        for parents, named, reason in (((upstream, reviewed), upstream, "in that order"),
+                                       ((reviewed, upstream, mid), upstream, "in that order"),
+                                       ((reviewed, base), base, "outside the reviewed head's history"),
+                                       ((reviewed, off_base), off_base, "must be on"),
+                                       ((reviewed, upstream), upstream, "is not a commit on feature/FX-2")):
+            with self.subTest(refused=reason):
+                code, out = fx.flow("lead-authorize-base-merge", "FX-2", "--reviewed", reviewed, "--base", named,
+                                    "--merge", crafted(*parents), cwd=m)
+                self.assertEqual(code, 2, out)
+                self.assertIn(reason, out)
+                self.assertEqual(authorizations(), [])
+
+        def handed():
+            sh("git", "push", "-q", "--force", "origin", "HEAD:feature/FX-2", cwd=wt)
+            return fx.flow("handoff", "FX-2", "--pr", url, cwd=wt)
+
+        def refused(reason):
+            code, out = handed()
+            self.assertEqual(code, 2, out)
+            self.assertIn("review the new head", out)
+            self.assertIn(reason, out)
+            self.assertFalse(self.shown(record)["state"]["queue"])
+
+        def at(commit_id):
+            sh("git", "reset", "-q", "--hard", commit_id, cwd=wt)
+
+        def merged_by_hand(base_commit, resolve=None):
+            sh("git", "merge", "-q", "--no-ff", "--no-commit", base_commit, cwd=wt)
+            if resolve:
+                resolve()
+                sh("git", "add", "-A", cwd=wt)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--no-edit", cwd=wt)
+            return head_of(wt)
+
+        merged = merged_by_hand(upstream)
+        refused("did not authorize")
+        out = authorize(merged, upstream)
+        self.assertIn(f"authorized the base merge {merged}", out)
+        self.assertIn("beyond what its parents merge to: none", out)
+        self.assertEqual(authorizations()[-1]["merge"], merged)
+        # The same parents, another resolution outside the story's change: no authorization names it.
+        at(reviewed)
+        merged_by_hand(upstream, lambda: (wt / "src/mid.txt").write_text("another resolution\n"))
+        refused(f"did not authorize the base merge {head_of(wt)}")
+        at(reviewed)
+        reworked = merged_by_hand(upstream, lambda: (wt / "src/one.txt").write_text("manual resolution\n"))
+        self.assertIn("beyond what its parents merge to: src/one.txt", authorize(reworked, upstream))
+        refused("changes the story delta for src/one.txt")
+
+        # Regions granted at the fork's history, between the fork and the merged-in base, at that base, and later.
+        (m / "src/later.txt").write_text("later\n")
+        on_main("Add a later base fix", "src/later.txt")
+        flow("lead-push")
+        later = head_of(m)
+        regions = {"older": (older, 2, 4), "fork": (base, 5, 7), "between": (mid, 8, 10), "merged-in": (upstream, 11, 14),
+                   "later": (later, 16, 19)}
+        for at_base, start, end in regions.values():
+            flow("lead-own", "--lane", "lane-1", "--region", granted, "--base", at_base, "--start", start, "--end", end)
+        at(merged)
+        # A region granted at the merged-in base or later no longer fails the hand-off's check of the merge itself.
+        code, out = handed()
+        self.assertEqual(code, 2, out)
+        self.assertNotIn("review the new head", out)
+        self.assertIn("gates ran at", out)
+
+        def after_merge(*edits, new=None):
+            at(merged)
+            text = list(grants)
+            for line in edits:
+                text[line - 1] = f"granted edit {line}\n"
+            (wt / granted).write_text("".join(text))
+            if new:
+                (wt / new).write_text("new\n")
+            commit(wt, "FX-2: lines after the merge")
+
+        for name, line in (("older", 3), ("fork", 6), ("between", 9), ("outside", 27)):
+            with self.subTest(after_merge=name):
+                after_merge(line)
+                refused(f"{granted} changes after the base merge {merged[:12]} outside the regions granted at "
+                        f"{upstream[:12]} or later")
+        after_merge(12, new="src/new.txt")
+        refused(f"src/new.txt changes after the base merge {merged[:12]} outside any region the lead granted lane-1")
+        # A region granted later on a file changed since the merged-in base reaches the merge only by a regrant there.
+        (m / granted).write_text("".join(grants[:29] + ["changed upstream\n"]))
+        on_main("Change the granted file after the merged-in base", granted)
+        flow("lead-push")
+        changed = ["--lane", "lane-1", "--base", head_of(m), "--start", 22, "--end", 25]
+        flow("lead-own", "--region", granted, *changed)
+        after_merge(12)
+        refused(f"the lead regrants it at {upstream[:12]}")
+        flow("lead-own", "--revoke-region", granted, *changed)
+
+        # A second merge authorized after the fact, from the head the first carried, across a sibling's landing that
+        # inserted a line at the edge of the lane's claim: the claim no longer maps, and nothing recorded changes.
+        (m / file).write_text("".join(["upstream\n", *lines[:7], "sibling line\n", *lines[7:]]))
+        on_main("FX-3: a sibling story's landing", file)
+        flow("lead-push")
+        sibling = head_of(m)
+        after_merge(12)
+        over_granted = merged_by_hand(sibling)
+        code, out = fx.flow("lead-authorize-base-merge", "FX-2", "--reviewed", reviewed, "--base", sibling,
+                            "--merge", over_granted, cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"carries lines added after a base merge, in {granted}", out)
+        at(merged)
+        second = merged_by_hand(sibling)
+        authorize(second, sibling)
+        before = self.shown(record)["state"]
+        refused(f"{file} [8, 16) at {base[:12]} does not map across the base merge {second[:12]}")
+        refused(f"the lead regrants it at {sibling[:12]}")
+        self.assertEqual(self.shown(record)["state"]["laneRegions"], before["laneRegions"])
+        sh("git", "revert", "--no-edit", sibling, cwd=m)
+        flow("lead-push")
+
+        # Lines inside regions granted at the merged-in base and later, on a file unchanged since it, hand off.
+        after_merge(12, 17)
+        head = head_of(wt)
+        code, out = handed()
+        self.assertEqual(code, 2, out)
+        self.assertIn("gates ran at", out)
+        flow("gate", "FX-2", cwd=wt)
+        out = flow("handoff", "FX-2", "--pr", url, cwd=wt)
+        self.assertIn(f"lines granted at a merged-in base, after the merge and not reviewed: {granted} (+2 -2)", out)
+        doc = self.shown(record)
+        captured = next(e["data"] for e in doc["journal"] if e["kind"] == "review.recorded" and e["subject"] == "FX-2")
+        carry = {"from": reviewed, "to": head, "digest": captured["digest"], "baseCommits": [upstream],
+                 "grantedPaths": [granted]}
+        self.assertEqual(next(e for e in reversed(doc["journal"]) if e["kind"] == "candidate.handed")["data"]["carry"], carry)
+        # Acceptance finds the granted paths itself: a hand-off naming one fewer or one more is refused.
+        journal = record / "journal.jsonl"
+        kept = journal.read_bytes()
+        rows = kept.decode().splitlines()
+        index = max(n for n, row in enumerate(rows) if json.loads(row)["kind"] == "candidate.handed")
+        for name, paths in (("missing", None), ("extra", ["src/extra.txt", granted])):
+            with self.subTest(granted_paths=name):
+                entry = json.loads(rows[index])
+                if paths is None:
+                    del entry["data"]["carry"]["grantedPaths"]
+                else:
+                    entry["data"]["carry"]["grantedPaths"] = paths
+                journal.write_text("\n".join([*rows[:index], json.dumps(entry, sort_keys=True, separators=(",", ":")),
+                                              *rows[index + 1:]]) + "\n")
+                code, out = fx.flow("lead-accept", "FX-2", cwd=m)
+                self.assertEqual(code, 1, out)
+                self.assertIn("review carry refused: the hand-off names granted paths", out)
+                self.assertTrue(self.shown(record)["state"]["queue"][0]["pending"])
+        journal.write_bytes(kept)
+        flow("lead-accept", "FX-2")
+        self.assertEqual(self.shown(record)["state"]["queue"][0]["head"], head)
+
     def test_a_conflicted_authorized_base_merge_finished_as_printed_carries_the_review(self) -> None:
         """The authorization prints the command that finishes a conflicted merge. The trailer is read with every `#`
         line dropped, whatever git kept or the comment character is, and a merge that lost it is refused with the

@@ -3455,6 +3455,8 @@ def append_journal(
                 raise StateError("writer_not_owned", "only the lead, or a lane its own, authorizes a base merge")
             if writer is None and "by" in data:
                 raise StateError("entry_invalid", "by: lane is a lane's own authorization; the lead's carries no by")
+            if writer == "lane" and "merge" in data:
+                raise StateError("writer_not_owned", "only the lead authorizes a base merge after it is made")
             if "token" in data:
                 raise StateError("entry_invalid", "a base merge authorization's token is the tool's own")
             item = next((row for row in [*current["queue"], *current.get("planned", [])]
@@ -3824,19 +3826,26 @@ def aligned_capture(directory: Path, journal: list[dict], subject: str, lane: st
 def base_merge_evidence(
     directory: Path, journal: list[dict], subject: str, lane: str, head: str, rounds: int | None, merge: dict,
 ) -> dict:
-    if not isinstance(merge, dict) or set(merge) != {"reviewed", "baseCommits"}:
-        raise StateError("carry_invalid", "base merge evidence names a reviewed head and base commits")
+    if not isinstance(merge, dict) or not {"reviewed", "baseCommits"} <= set(merge) <= {"reviewed", "baseCommits",
+                                                                                     "grantedPaths"}:
+        raise StateError("carry_invalid", "base merge evidence names a reviewed head and base commits, and may name the "
+                         "paths changed after the merge inside regions granted at a merged-in base")
     reviewed, commits = merge["reviewed"], merge["baseCommits"]
     sha = lambda value: isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", value)
     if not sha(reviewed) or reviewed == head or not isinstance(commits, list) or not commits or not all(map(sha, commits)):
         raise StateError("carry_invalid", "base merge evidence needs exact commit ids and a new head")
+    granted = merge.get("grantedPaths")
+    if "grantedPaths" in merge and (not isinstance(granted, list) or not granted or granted != sorted(set(granted))
+                                    or not all(isinstance(path, str) and path for path in granted)):
+        raise StateError("carry_invalid", "granted paths are a sorted list of distinct paths, never empty")
     capture, count = aligned_capture(directory, journal, subject, lane, reviewed)
     allowed = {commit for entry in journal if entry["id"] > capture["id"] and entry["subject"] == subject
                and entry["lane"] == lane and entry["kind"] == AUTHORIZATION_KIND and entry["data"]["reviewed"] == reviewed
                for commit in entry["data"]["baseCommits"]}
     if rounds != count or not set(commits) <= allowed:
         raise StateError("carry_invalid", "the handed base commits and review rounds must match the lead authorization")
-    return {"from": reviewed, "to": head, "digest": capture["data"]["digest"], "baseCommits": commits}
+    carry = {"from": reviewed, "to": head, "digest": capture["data"]["digest"], "baseCommits": commits}
+    return {**carry, "grantedPaths": granted} if granted else carry
 
 
 def carry_of(entry: dict) -> dict | None:

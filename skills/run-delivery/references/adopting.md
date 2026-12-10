@@ -1022,7 +1022,11 @@ Where a host offers less otherwise, the workflow takes the path on the right:
 - **The merge queue normally syncs the base into the lane branch.** To direct a base merge before hand-off,
   the lead first runs `lead-authorize-base-merge KEY --reviewed HEAD --base COMMIT` and sends the printed
   merge commands to the lane. A lane that follows them can retain its aligned review if its owned content and story delta are unchanged. It runs its
-  gates and any required in-app and PR checks at the merged head.
+  gates and any required in-app and PR checks at the merged head. A merge the lane already made is authorized after
+  the fact with `--merge MERGE` and one `--base`, when its parents are the reviewed head (or a head carried from it)
+  and that base; it hands off as it is. Lines added after the last authorized merge need no new round when each hunk
+  lies inside a region the lead granted the lane at a merged-in base or later, on a file unchanged since that base;
+  the hand-off names their paths as `grantedPaths`.
 - **Review evidence is captured at hand-off.** `handoff` captures each round's review evidence; without it the line map
   shows no rounds for the story.
 - **Long-running commands restart after an update.** The supervisor, `lead-run`, and the merge queue's `serve` and the
