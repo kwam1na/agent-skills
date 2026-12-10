@@ -57,6 +57,9 @@
         "profiles/*",
         "provenance.lock.json"
       ]
+    },
+    "lane-2": {
+      "owns": []
     }
   },
   "stories": {
@@ -228,7 +231,7 @@
       "criteria": [
         {
           "id": "v26-4138-1",
-          "text": "While an integration.suite.started at the integration head has no later integration.suite, the Suite mark is live and reads \"Suite · of \\~ min\", or \"Suite · min\" with no usual time. The sentence names the head it runs at and what follows once it passes."
+          "text": "While an integration.suite.started at the integration head has no later integration.suite, the Suite mark is live and reads \"Suite \u00b7 of \\~ min\", or \"Suite \u00b7 min\" with no usual time. The sentence names the head it runs at and what follows once it passes."
         },
         {
           "id": "v26-4138-2",
@@ -286,7 +289,7 @@
         },
         {
           "id": "v26-4139-2",
-          "text": "The live view's suite run row shows \" of units · tests passed · failed\", and lists each failure as it lands with its test id, first line and log link. It reads the progress record only when the record's commit matches the running suite's head."
+          "text": "The live view's suite run row shows \" of units \u00b7 tests passed \u00b7 failed\", and lists each failure as it lands with its test id, first line and log link. It reads the progress record only when the record's commit matches the running suite's head."
         },
         {
           "id": "v26-4139-3",
