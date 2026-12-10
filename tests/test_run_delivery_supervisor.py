@@ -4224,8 +4224,14 @@ class SupervisorPassTests(unittest.TestCase):
         # A broken base holds it until it's repaired; the runner's own blocker clears with base.repaired.
         state_tool(fx, "journal", "--kind", "base.broken", "--data", json.dumps({"source": "lead", "detail": "the base fails its check"}))
         held_by_the_queue(fx, "Serving is held: the base broke.")
-        held = self.holds(fx)
+        broken = self.once(fx)
+        held = broken["closeHeldBy"]
         self.assertTrue(any(h.startswith("The delivery base is broken") for h in held), held)
+        # The break is a Needs you item of its own kind that names both repairs.
+        [item] = [item for item in broken["needsYou"] if item.get("kind") == "baseBroken"]
+        self.assertIn("delivery_state.py repair --subject KEY", item["text"])
+        self.assertIn("journal base.repaired", item["text"])
+        self.assertEqual(item["clears"], "journalling base.repaired")
         state_tool(fx, "journal", "--kind", "base.repaired", "--data", json.dumps({"source": "lead", "head": "a" * 40, "why": "repaired"}))
         held = self.holds(fx)
         self.assertFalse(any("broken" in h or "Serving is held" in h for h in held), held)

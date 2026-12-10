@@ -1316,6 +1316,27 @@
       "line": "After 1h 43m"
     },
     {
+      "kind": "base.rerun.finished",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "base": {
+          "ref": "integrate/delivery-story",
+          "head": "9f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b"
+        },
+        "seconds": 0,
+        "verdict": "not_on_base",
+        "results": [
+          {
+            "check": "unit",
+            "result": "not_on_base"
+          }
+        ]
+      },
+      "head": "The main line doesn't have the check",
+      "line": "After 0s"
+    },
+    {
       "kind": "base.rerun.stopped",
       "lane": "lane-1",
       "subject": "APP-12",

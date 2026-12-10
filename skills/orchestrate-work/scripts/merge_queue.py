@@ -3727,17 +3727,34 @@ class Runner:
             if unchanged:
                 candidates.append(check)
         if candidates:
-            self.rerun_on_base(subject, candidates, selected, base_head, context)
+            self.rerun_on_base(subject, candidates, selected, base_head, context, absent=self.not_on_base(result))
         raise Stop("check_failed", "failing checks: " + "; ".join(self.failure_text(check["id"], result) for check in failed))
 
-    def rerun_on_base(self, subject: str, candidates: list[dict], selected: list[dict], base_head: str, context: Context) -> None:
+    def not_on_base(self, result: Result) -> set[str]:
+        """The ids of the lead's checks the base's binding has no check of, which a base re-run doesn't run.
+
+        Only a lead's selection can carry a check the base lacks, and only a base binding that keeps a catalogue
+        says which lead checks it has: with none, or under a provider, whose checks are known only once it answers,
+        every check is re-run as before.
+        """
+        lead = (result.selection or {}).get("lead")
+        catalogue = (self.binding.get("selection") or {}).get("catalogue") or []
+        if not lead or not catalogue:
+            return set()
+        known = {check["id"] for check in [*catalogue, *self.binding["alwaysRun"], *self.binding["fallback"]]}
+        return {name for member in lead["members"] for name in member["checks"] if name not in known}
+
+    def rerun_on_base(self, subject: str, candidates: list[dict], selected: list[dict], base_head: str, context: Context,
+                      absent: set[str] = frozenset()) -> None:
         """Re-run the failing checks on the base, on the record: the wait is written before it starts, and its verdict journaled.
 
         The candidate already failed, so the checking panel says it waits on the
         re-run, and the journal reads failure, re-run start, verdict, stop.
         Raises base_broken when a check also fails on the base. A re-run that was
         stopped, or that the runner's own interruption ended, has no verdict and
-        raises base_rerun_stopped instead (see rerun_stopped).
+        raises base_rerun_stopped instead (see rerun_stopped). A check in
+        ``absent``, which the base's binding doesn't have, is recorded as
+        not_on_base and not run; with nothing else to run, no base checkout is made.
         """
         began = time.monotonic()
         waiting = {"startedAt": now(), "checks": [check["id"] for check in candidates]}
@@ -3755,14 +3772,18 @@ class Runner:
             data={"checks": [check["id"] for check in candidates], "base": {"ref": self.base, "head": base_head}},
             because=causes or [self.started.get(subject)])
         # Each check's outcome on the base, as base.rerun.finished lists it.
-        results: list[dict] = []
+        results: list[dict] = [{"check": check["id"], "result": "not_on_base"} for check in candidates
+                               if check["id"] in absent]
+        runnable = [check for check in candidates if check["id"] not in absent]
         broken: Stop | None = None
         stopped: str | None = None
         try:
-            base_checkout = self.checkout(base_head, "base-rerun", context=context.with_values(treeSha=self.tree(base_head)))
-            base_context = context.with_values(head=base_head, treeSha=self.tree(base_head))
+            if runnable:
+                base_checkout = self.checkout(base_head, "base-rerun",
+                                              context=context.with_values(treeSha=self.tree(base_head)))
+                base_context = context.with_values(head=base_head, treeSha=self.tree(base_head))
             by_id = {check["id"]: check for check in selected}
-            for check in candidates:
+            for check in runnable:
                 if self.ending(subject) is not None:
                     break
                 if not self.base_prerequisites_pass(check, by_id, base_checkout, base_context):
@@ -3839,8 +3860,13 @@ class Runner:
             self.flush_judged(subject)
             raise self.rerun_stopped(subject, base_head, began, stopped)
         # The verdict is journaled with the stop it leads to, in one write that re-reads the row (see stopped).
+        # Not on the base when no check was judged there and one wasn't the base's to run.
+        judged = any(result["result"] in ("passed", "failed") for result in results)
+        lacking = any(result["result"] == "not_on_base" for result in results)
+        verdict_code = ("base_broken" if broken is not None else "not_on_base" if lacking and not judged
+                        else "candidate_failed")
         self.pending_verdicts[subject] = {"base_head": base_head, "began": began, "results": results,
-                                          "verdict_code": "base_broken" if broken is not None else "candidate_failed"}
+                                          "verdict_code": verdict_code}
         if broken is not None:
             raise broken
 
