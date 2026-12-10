@@ -569,10 +569,10 @@ def stop_group(proc: subprocess.Popen | None) -> None:
 
 
 def run_group(argv: list[str], cwd: Path, timeout: int, capture: bool = True,
-              started: Callable[[int], None] | None = None) -> tuple[int, str]:
+              started: Callable[[int], None] | None = None, env: dict | None = None) -> tuple[int, str]:
     """Run a command in its own process group; on timeout or interruption the whole group is stopped. `started` is
     told the group's pid once it runs."""
-    proc = subprocess.Popen(argv, cwd=cwd, text=True, start_new_session=True,
+    proc = subprocess.Popen(argv, cwd=cwd, text=True, start_new_session=True, env=env,
                             stdout=subprocess.PIPE if capture else None, stderr=subprocess.STDOUT if capture else None)
     try:
         if started:
@@ -17447,6 +17447,40 @@ def close_out(c, flapping: tuple[str, ...] = (), wait: bool = False) -> tuple[li
 
 
 SUITE_OWNER = "owner.json"
+# The progress record a lead-suite run keeps beside the record while it goes, and the variable that tells the binding's
+# fullHealth where to write it.
+SUITE_PROGRESS = "suite-progress.json"
+SUITE_PROGRESS_FORMAT = "suite-progress/1"
+SUITE_PROGRESS_VARIABLE = "RUN_DELIVERY_SUITE_PROGRESS"
+
+
+def suite_progress_start(c, commit: str) -> Path | None:
+    """Start a lead-suite run's progress record beside the record: the commit, nothing done yet and not final, so a
+    record an earlier run left is never read as this one's. The binding's fullHealth fills it in as it goes, through
+    the variable that names it; one that doesn't leaves it at that. None when it can't be written."""
+    path = Path(c.state) / SUITE_PROGRESS
+    try:
+        shutil.rmtree(path.with_name(f"{SUITE_PROGRESS}.logs"), ignore_errors=True)
+        replace_file(path, json.dumps({"version": SUITE_PROGRESS_FORMAT, "commit": commit, "final": False}, indent=2)
+                     + "\n")
+    except OSError:
+        return None
+    return path
+
+
+def suite_progress_end(path: Path | None, commit: str, stopped: bool) -> None:
+    """Mark a run's progress record final, and stopped when the run was, so nothing reads it as a run still going.
+    A record that no longer names this run's commit, or can't be read, is replaced by one that only says so."""
+    if path is None:
+        return
+    written = json_object(path)
+    if written.get("version") != SUITE_PROGRESS_FORMAT or written.get("commit") != commit:
+        written = {"version": SUITE_PROGRESS_FORMAT, "commit": commit}
+    written = {**written, "final": True, **({"stopped": True} if stopped else {})}
+    try:
+        replace_file(path, json.dumps(written, indent=2, ensure_ascii=False) + "\n")
+    except OSError:
+        path.unlink(missing_ok=True)
 
 
 def suite_folder(c) -> Path:
@@ -18401,6 +18435,8 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
     integration = record_integration()
     if integration:
         suite_started(c, commit, argv)
+    progress = suite_progress_start(c, commit)
+    environment = {**os.environ, **({SUITE_PROGRESS_VARIABLE: str(progress)} if progress else {})}
 
     reports = binding.get("fullHealthReports") or []
 
@@ -18410,7 +18446,7 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
             # No run reads a report something else left.
             check_failures.clear(checkout, ".", report)
         try:
-            code, out = run_group(argv, checkout, full_health_timeout(binding))
+            code, out = run_group(argv, checkout, full_health_timeout(binding), env=environment)
         except Stop as error:  # its timeout: a failure, with the version already read
             code, out = 1, str(error)
         # Read before the checkout goes, and only for a run that failed.
@@ -18425,6 +18461,7 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
         code, out, version, unread, budget = 1, str(error), None, "the run ended before its interpreter was asked", None
         found, started = [], False
     except (KeyboardInterrupt, Terminated):
+        suite_progress_end(progress, commit, stopped=True)
         # A run stopped part way ends its start entry as a failure, so the record never shows it running on.
         if integration:
             state_tool("journal", "--kind", "integration.suite", "--subject", c.delivery, "--data", json.dumps(
@@ -18432,6 +18469,7 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
                        check=False)
         raise
     seconds = round(time.monotonic() - began, 1)
+    suite_progress_end(progress, commit, stopped=False)
     # Exit 3 is over its budget only where the run itself was held to a suite-budget/1 file; elsewhere it is a failure.
     result = ("unreadable" if not started else "passed" if code == 0 else
               "over-budget" if code == 3 and budget is not None else "failed")

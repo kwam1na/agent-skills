@@ -7329,7 +7329,8 @@ mode = mode_file.read_text().strip() if mode_file.exists() else "pass"
 one = pathlib.Path("src/one.txt")
 with open(os.environ["FX_SUITE_LOG"], "a") as log:
     log.write(json.dumps({"cwd": os.getcwd(), "args": sys.argv[1:], "pid": os.getpid(),
-                          "prepared": pathlib.Path("prepared.txt").exists()}) + "\n")
+                          "prepared": pathlib.Path("prepared.txt").exists(),
+                          "progress": os.environ.get("RUN_DELIVERY_SUITE_PROGRESS")}) + "\n")
 if mode == "wait":
     # A worker of its own, as a real suite starts: only a stop of the run's whole group reaches it.
     import subprocess
@@ -7475,6 +7476,11 @@ class LeadSuiteTests(unittest.TestCase):
         [owner] = list((m / ".orchestration/work/suite").glob("*/owner.json"))
         self.assertEqual({k: v for k, v in json.loads(owner.read_text()).items() if k != "startedAt"},
                          {"pid": proc.pid, "commit": at})
+        # It names where the suite keeps its progress, beside the record, started for this commit and not final.
+        progress = Path(self.runs(fx)[-1]["progress"])
+        self.assertEqual(progress.name, "suite-progress.json")
+        self.assertTrue((progress.parent / "state.json").exists(), "not beside the record")
+        self.assertEqual(json.loads(progress.read_text()), {"version": "suite-progress/1", "commit": at, "final": False})
         # The lead edits and commits in its own checkout while the run goes on: the run is the commit's.
         (m / "src/one.txt").write_text("edited under the run\n")
         commit(m, "FX-1: an edit under the suite")
@@ -7485,6 +7491,8 @@ class LeadSuiteTests(unittest.TestCase):
         checkout = Path(ran["cwd"])
         self.assertEqual(checkout.parent.parent.resolve(), (m / ".orchestration/work/suite").resolve(), ran)
         self.assertTrue(ran["prepared"], "the prepare steps didn't run in the checkout before the argv")
+        # Its end marks the progress final; a suite that wrote none still has the commit's.
+        self.assertEqual(json.loads(progress.read_text()), {"version": "suite-progress/1", "commit": at, "final": True})
         self.assertFalse(checkout.exists(), "the run's checkout outlived it")
         self.assertEqual(self.suite_checkouts(fx), [])
         [line] = self.lines(fx)
@@ -7602,6 +7610,9 @@ class LeadSuiteTests(unittest.TestCase):
         proc.communicate(timeout=60)
         self.assertNotEqual(proc.returncode, 0)
         wait_for(lambda: not alive(suite_pid) and not alive(worker), "the suite and its worker to stop")
+        # Its progress is left final and stopped, so nothing reads it as a run still going.
+        left = json.loads(Path(self.runs(fx)[-1]["progress"]).read_text())
+        self.assertEqual((left["final"], left["stopped"]), (True, True))
         self.assertEqual(self.suite_checkouts(fx), [])
         self.assertFalse(Path(self.runs(fx)[-1]["cwd"]).exists())
         # Stopped while a prepare step runs: the step's own child stops with it, and no checkout is left.
