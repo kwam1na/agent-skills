@@ -1904,15 +1904,13 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 98
+        "seq": 100
       },
       "path": "meta/sources",
       "value": {
         "forge": {
-          "lastReadAt": "2026-12-10T20:15:46Z",
-          "reason": "the command exited with 1",
-          "since": "2026-12-10T20:19:52.102402Z",
-          "status": "stale"
+          "since": "2026-12-10T20:23:22.448371Z",
+          "status": "observed"
         },
         "tracker": {
           "since": "2026-12-10T16:40:52.517911Z",
@@ -4527,5 +4525,5 @@
       "removed": true
     }
   ],
-  "through": 99
+  "through": 100
 }
