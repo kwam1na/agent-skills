@@ -3,7 +3,10 @@
   "cases": [
     {
       "name": "a live run",
-      "owner": {"pid": "live", "pidStarted": "started"},
+      "owner": {
+        "pid": "live",
+        "pidStarted": "started"
+      },
       "alive": true,
       "serve": "runs",
       "supervisor": "leaves"
@@ -17,28 +20,38 @@
     },
     {
       "name": "no pid",
-      "owner": {"pidStarted": "started"},
+      "owner": {
+        "pidStarted": "started"
+      },
       "alive": false,
       "serve": "refuses",
       "supervisor": "removes"
     },
     {
       "name": "a run whose pid has ended",
-      "owner": {"pid": "ended", "pidStarted": "started"},
+      "owner": {
+        "pid": "ended",
+        "pidStarted": "started"
+      },
       "alive": false,
       "serve": "refuses",
       "supervisor": "removes"
     },
     {
       "name": "a pid another process now holds",
-      "owner": {"pid": "live", "pidStarted": "Thu Jan  1 00:00:00 1970"},
+      "owner": {
+        "pid": "live",
+        "pidStarted": "Thu Jan  1 00:00:00 1970"
+      },
       "alive": false,
       "serve": "refuses",
       "supervisor": "removes"
     },
     {
       "name": "an older run's folder, without pidStarted, whose pid runs",
-      "owner": {"pid": "live"},
+      "owner": {
+        "pid": "live"
+      },
       "alive": false,
       "serve": "refuses",
       "supervisor": "keeps"
