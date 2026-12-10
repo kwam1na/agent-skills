@@ -2067,8 +2067,8 @@ authorized merge of the base, pushes as a fast-forward, with no forced push.
   and then how many more; the journal entry and the views carry the same.
 - **A check's report.** A check in any list, a provider's answer or a lead's
   selection may declare `report: {path, format, rerun?}`: where its runner
-  writes what failed. `format` is `junit`, JUnit XML as pytest, Jest, Vitest,
-  Bun and most runners write it, or `check-failures/1`, the record's `found`
+  writes what failed. `format` is `"junit"`, JUnit XML as pytest, Jest, Vitest,
+  Bun and most runners write it, or `"check-failures/1"`, the record's `found`
   shape written directly as JSON with `"version": "check-failures/1"`.
   `path` is relative to the check's `cwd`, must stay in the checkout, and
   belongs to that check alone: the runner refuses two checks whose reports
