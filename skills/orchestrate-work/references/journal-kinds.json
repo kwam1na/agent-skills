@@ -2128,6 +2128,10 @@
         "stopped": {
           "type": "flag",
           "optional": true
+        },
+        "checks": {
+          "type": "names",
+          "optional": true
         }
       },
       "because": {
@@ -2145,7 +2149,7 @@
           },
           "otherwise": "The integration suite failed"
         },
-        "line": "At {head:commit}, in {seconds:duration}[ against a budget of {budgetSeconds:duration}]"
+        "line": "At {head:commit}, in {seconds:duration}[ against a budget of {budgetSeconds:duration}][; {checks:list} failed]"
       },
       "explain": "The lead ran the full suite on the integration at one head.",
       "tracker": null,

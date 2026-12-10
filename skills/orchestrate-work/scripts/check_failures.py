@@ -162,6 +162,32 @@ def declaration_errors(checks: list[dict]) -> list[str]:
     return problems + report_clashes(checks)
 
 
+def full_health_errors(reports: list[dict]) -> list[str]:
+    """Problems with fullHealth's declared reports, as a check's report is checked, each named by its check: a path
+    leaving the checkout, a rerun that doesn't fit, a check named twice, and a file several checks share in any format
+    but check-failures/1, the one that can hold several checks."""
+    as_checks = [{"id": report["check"], "cwd": ".",
+                  "report": {key: value for key, value in report.items() if key != "check"}} for report in reports]
+    clashes = report_clashes(as_checks)
+    problems = [problem for problem in declaration_errors(as_checks) if problem not in clashes]
+    seen: set[str] = set()
+    twice: list[str] = []
+    for report in reports:
+        if report["check"] in seen and report["check"] not in twice:
+            twice.append(report["check"])
+        seen.add(report["check"])
+    problems += [f"{check} is named twice; give each check one report" for check in twice]
+    sharing: dict[str, list[dict]] = {}
+    for report in reports:
+        sharing.setdefault(report_file({"cwd": ".", "report": report}) or report["path"], []).append(report)
+    for where, owners in sharing.items():
+        ids = list(dict.fromkeys(owner["check"] for owner in owners))
+        if len(ids) > 1 and any(owner["format"] != DIRECT for owner in owners):
+            problems.append(f"{', '.join(ids[:-1])} and {ids[-1]}: their reports are one file, {where}; only a "
+                            f"{DIRECT} file may hold several checks")
+    return problems
+
+
 def report_clashes(checks: list[dict]) -> list[str]:
     """Each set of checks whose reports resolve to one file, named: a report belongs to one check."""
     owners: dict[str, list[str]] = {}
@@ -234,14 +260,39 @@ def _open_bounded(path: str, said: str) -> bytes:
     return b"".join(chunks)
 
 
-def read(checkout: Path, cwd: str, report: dict) -> dict:
-    """The ``found`` of a check's declared report, read from ``checkout`` without trusting it."""
+def read(checkout: Path, cwd: str, report: dict, check: str | None = None) -> dict:
+    """The ``found`` of a check's declared report, read from ``checkout`` without trusting it; with ``check``, that
+    check's part of a check-failures/1 file holding several (see ``read_shared``)."""
     try:
         path, said = _located(checkout, cwd, report)
         data = _open_bounded(path, said)
     except Unread as why:
         return unread(str(why))
-    return parse(data, report)
+    return parse(data, report, check)
+
+
+def read_shared(checkout: Path, reports: list[dict]) -> list[tuple[dict, dict]]:
+    """Each of fullHealth's declared reports, ``{check, path, format, rerun?}``, with its check's ``found``: a file
+    several of them name is read once, and each takes its own check's part."""
+    files: dict[str, tuple[bytes | None, str]] = {}
+    found = []
+    for report in reports:
+        if report["path"] not in files:
+            try:
+                path, said = _located(checkout, ".", report)
+                files[report["path"]] = (_open_bounded(path, said), "")
+            except Unread as why:
+                files[report["path"]] = (None, str(why))
+        data, why = files[report["path"]]
+        found.append((report, unread(why) if data is None else parse(data, report, report["check"])))
+    return found
+
+
+def from_pattern(ids: list[str]) -> dict:
+    """The ``found`` of a run no report described: the ids a failure pattern read in its output, each once, with no
+    title, since only a report gives one."""
+    failures = [{"id": cut(identifier, LIMITS["id"])} for identifier in dict.fromkeys(ids) if identifier]
+    return _bounded(failures, 0, None)
 
 
 def clear(checkout: Path, cwd: str, report: dict) -> None:
@@ -262,8 +313,11 @@ def clear(checkout: Path, cwd: str, report: dict) -> None:
 # Reading
 
 
-def parse(data: bytes, report: dict) -> dict:
-    """A report's bytes, in its declared format, as ``found``; ``unread`` when they aren't that format."""
+def parse(data: bytes, report: dict, check: str | None = None) -> dict:
+    """A report's bytes, in its declared format, as ``found``; ``unread`` when they aren't that format.
+
+    A check-failures/1 file may hold several checks' parts, ``checks: {<id>: {failures, more?, totals?}}``, which only
+    fullHealth's reports read, each for its ``check``; a check the file has no part for failed nothing it says."""
     said = report["path"]
     if not data:
         return unread(f"{said} is empty")
@@ -271,7 +325,7 @@ def parse(data: bytes, report: dict) -> dict:
         return unread(f"{said} is larger than {REPORT_LIMIT // (1024 * 1024)} MiB")
     try:
         if report["format"] == DIRECT:
-            return _direct(data, said)
+            return _direct(data, said, check)
         if report["format"] == "junit":
             return _junit(data, said, report.get("rerun"))
     except Unread as why:
@@ -317,7 +371,7 @@ def _failure(identifier: str, title: str, file: str, number: object, message: st
     return failure
 
 
-def _direct(data: bytes, said: str) -> dict:
+def _direct(data: bytes, said: str, check: str | None = None) -> dict:
     try:
         document = json.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as error:
@@ -343,12 +397,25 @@ def _direct(data: bytes, said: str) -> dict:
             raise wrong(where, "text" if empty else "a non-empty string")
         return value
 
+    prefix = ""
+    if "checks" in document:
+        if check is None:
+            raise Unread(f"{said} holds several checks' parts, which only fullHealthReports reads")
+        if not isinstance(document["checks"], dict):
+            raise wrong("checks", "an object")
+        part = document["checks"].get(check)
+        if part is None:
+            return {"failures": []}
+        prefix = f"checks.{line(check, 200)}."
+        if not isinstance(part, dict):
+            raise wrong(prefix[:-1], "an object")
+        document = part
     entries = document.get("failures")
     if not isinstance(entries, list):
-        raise wrong("failures", "a list")
+        raise wrong(f"{prefix}failures", "a list")
     failures = []
     for index, entry in enumerate(entries):
-        at = f"failures[{index}]"
+        at = f"{prefix}failures[{index}]"
         if not isinstance(entry, dict):
             raise wrong(at, "an object")
         identifier = line(text(entry.get("id"), f"{at}.id", empty=False), LIMITS["id"] + 1)
@@ -374,9 +441,10 @@ def _direct(data: bytes, said: str) -> dict:
     totals = document.get("totals")
     if totals is not None:
         if not isinstance(totals, dict):
-            raise wrong("totals", "an object")
-        totals = {name: count(totals[name], f"totals.{name}") for name in ("ran", "failed", "skipped") if name in totals}
-    return _bounded(failures, count(document.get("more", 0), "more"), totals)
+            raise wrong(f"{prefix}totals", "an object")
+        totals = {name: count(totals[name], f"{prefix}totals.{name}") for name in ("ran", "failed", "skipped")
+                  if name in totals}
+    return _bounded(failures, count(document.get("more", 0), f"{prefix}more"), totals)
 
 
 class _Element:

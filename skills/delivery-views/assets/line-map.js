@@ -1472,7 +1472,9 @@
       if (suitePasses(step.latest.suite)) { return { sentence: ["The full suite passed. The integration review runs next."], marks: rejoinMarks(1, "live", "lead") }; }
       var happened = el("a", null, "What happened");
       happened.setAttribute("href", "#happened");
-      return { sentence: ["The full suite failed at " + short(suite.head) + ". The lead is fixing it."], marks: rejoinMarks(0, "stop", "lead"),
+      var failedChecks = list(suite.checks).map(text).filter(Boolean);
+      return { sentence: ["The full suite failed at " + short(suite.head) + (failedChecks.length ? ": " + spokenList(failedChecks) + " failed" : "") +
+        ". The lead is fixing it."], marks: rejoinMarks(0, "stop", "lead"),
         fact: { nodes: [happened, " has the run."], stop: true } };
     }
     return { sentence: [allInNow + "The full suite runs next."], marks: rejoinMarks(0, "live", "lead") };
