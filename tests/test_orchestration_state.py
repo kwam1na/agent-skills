@@ -6146,7 +6146,9 @@ def bullets_after(text: str, lead_in: str) -> list[str]:
 ADOPTER_FILES = frozenset({".agents/orchestration.json", ".agents/delivery-posture.json", "delivery.md", "delivery.html",
                            "published.json", "recovery.json", "changes.jsonl", "plan.json", "closed.json",
                            # run-delivery's lead-wait: its lease in the record and its default output beside the flow logs
-                           "<state>/lead-wait.json", "<delivery>.wait.json",
+                           "<state>/lead-wait.json", "<delivery>.wait.json", "<delivery>.wakes.jsonl",
+                           # and the mark a one-shot lead-wait leaves in the record when it drops its lease on a wake
+                           "<state>/lead-woke.json",
                            # run-delivery's lead-suite: the flow log it appends each run of the lead's suite to
                            "<delivery>.suite.jsonl",
                            # a shared record's sync loop, which the supervisor runs
@@ -6155,7 +6157,7 @@ ADOPTER_FILES = frozenset({".agents/orchestration.json", ".agents/delivery-postu
                            "state.json", "journal.jsonl", "sessions.json", "needs-you.json", "lane-changes.json",
                            "peer-waits.json", "live.json", "supervisor.json", "evidence-page.json",
                            "evidence-notes.json", "friction.md", "supervisor.blockers.json", "supervisor.jsonl",
-                           "wait.json", "lead-wait.json", "target-quiet.json", "hosted-identity.json", "hosted-status.json",
+                           "wait.json", "lead-wait.json", "lead-woke.json", "wakes.jsonl", "target-quiet.json", "hosted-identity.json", "hosted-status.json",
                            "hosted-owner.json", "hosted-retry.json", "hosted-terminal.json"})
 
 

@@ -252,7 +252,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `check.finished` | None: its outcome posts with `candidate.merged` or `candidate.stopped`. | nowhere | - |
 | `check.failed` | None: its outcome posts with `candidate.stopped` once the failure is classified. | nowhere | - |
 | `check.superseded` | None: the acceptance or the broken main line that ended the run posts on its own. | nowhere | - |
-| `check.retried` | On the flake's tracking reference: one more retry, naming the candidate and the failing tests, as evidence for fixing the flake. | the ticket, or the epic | Check retried |
+| `check.retried` | On the flake's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: one more retry, naming the candidate and the failing tests, as evidence for fixing the flake. | the ticket, or the epic | Check retried |
 | `check.reused` | None: the candidate's work item already says it was handed off and is being checked; the reused check shows in the record and the views. | nowhere | - |
 | `check.carried` | None: the candidate's work item already says it was handed off and is being checked; the carried checks and the base commits they were not run on show in the record and the views. | nowhere | - |
 | `candidate.merged` | On the ticket: the merge commit, the checks run, and any check reported but not awaited; the ticket moves to its review or completed state. | the ticket | Merged |
@@ -296,12 +296,12 @@ the lead and the lanes make them instead, as the commands print them.
 | `posture.changed` | On the epic: the posture it left and the one it took, what set it, and why. | the epic | Posture changed |
 | `serving.held` | On the epic: the queue is held while its setup is fixed, and why. | the epic | Serving is held |
 | `deferral.breached` | On the ticket: the deferred review note still open past its due point, with its follow-up. | the ticket | Deferred note still open |
-| `blocker.recorded` | On the blocked ticket, or the epic when every ticket is blocked: the blocker, and whose answer or work unblocks it. | the ticket, or the epic | Blocked |
+| `blocker.recorded` | On the blocked ticket, or the epic when every ticket is blocked; on the epic, naming a subject that isn't a ticket of this delivery: the blocker, and whose answer or work unblocks it. | the ticket, or the epic | Blocked |
 | `gap.noted` | None: a repo gap is filed as its own follow-up at close-out, and workflow and host gaps stay in the delivery's own reports. | nowhere | - |
-| `blocker.resolved` | On the blocked ticket, or the epic: what unblocked it, and why. | the ticket, or the epic | Blocker resolved |
-| `decision.recorded` | On the ticket the decision concerns, or the epic: what, why, and who decided, the operator or the lead. A deferred finding links its follow-up item. | the ticket, or the epic | Decision |
-| `lease.granted` | On the ticket whose work needs the lease: the lease, its holder and when it will be released. | the ticket, or the epic | Lease granted |
-| `lease.released` | On the same ticket: the lease is released. | the ticket, or the epic | Lease released |
+| `blocker.resolved` | On the blocked ticket, or the epic, naming a subject that isn't a ticket of this delivery: what unblocked it, and why. | the ticket, or the epic | Blocker resolved |
+| `decision.recorded` | On the ticket the decision concerns, or the epic, naming a subject that isn't a ticket of this delivery: what, why, and who decided, the operator or the lead. A deferred finding links its follow-up item. | the ticket, or the epic | Decision |
+| `lease.granted` | On the ticket whose work needs the lease, or the epic, naming a subject that isn't a ticket of this delivery: the lease, its holder and when it will be released. | the ticket, or the epic | Lease granted |
+| `lease.released` | On the same ticket, or the epic, naming a subject that isn't a ticket of this delivery: the lease is released. | the ticket, or the epic | Lease released |
 | `story.held` | On the ticket: the lead's reason, in the lead's words. | the ticket | Waiting |
 | `story.unheld` | On the ticket: the lead has cleared its reason, and the story is free to go on. | the ticket | Waiting |
 | `release.started` | None: the release posts once it finishes. | nowhere | - |
@@ -714,10 +714,18 @@ the close, the supervisor runs
 `fullHealth` at the final head only when no run at that head has happened, as
 in a delivery that merged nothing, then files a follow-up for each finding
 still deferred at its story's last captured round, journals `delivery.closed`
-and waits until the tracker has every
-update, archives the record with the friction stub, writing the stub first if
+without waiting for the tracker, which mirrors the record and never holds the
+close, archives the record with the friction stub, writing the stub first if
 no pass did, and aligns the operator's checkout when it is clean, in that order.
-`closed.json` names the archived stub. A `delivery.closed` journalled by hand
+`closed.json` names the archived stub, and its `tracker` lists the journal
+entries and follow-ups the tracker didn't have at the close, which run-delivery's
+`tracker-retry --archive PATH` posts afterwards from the archive, once each. A deferred finding the lead carried
+into a later story with `lead-decide --carries FINDING --into KEY` is filed only if that story doesn't merge; the
+friction note lists one it carried into a story that merged, under "Carried, not filed". Once the archive is
+written, the close removes the main checkout's review store for the delivery and the plan-review pointer its
+adoption left, when the archive holds every file in them, and run-delivery's `lead-retire`, run last, removes each
+checkout and branch the delivery's resource ledger lists once it is safe, naming what it leaves and the command that
+removes it. A `delivery.closed` journalled by hand
 with no decision holds before the archive. The lead's part is what holds the
 close, which every lead command names from the supervisor's last pass, the
 friction stub and the decision. The steps below are for a delivery without it.
@@ -858,7 +866,9 @@ the epic is their durable trace.
 
 Use the delivery's recorded `integrationTarget`. Fetch the remote target and
 integration base, and create a separate integration-review branch from the
-integration tip. Merge the fetched target into it with normal Git ancestry.
+integration tip. Record that branch, and the checkout made for it, with
+run-delivery's `lead-made` when they are made, so the close removes them once
+they have landed. Merge the fetched target into it with normal Git ancestry.
 Review each substantive conflict and its resolution. Resolve a provenance
 conflict with the repository's digest writer.
 
@@ -1316,11 +1326,41 @@ python3 -B <run-delivery skill>/scripts/run_delivery.py --delivery <key> lead-wa
 
 It passes its arguments to `wait` and keeps the wait's output and exit. Without `--after` it starts after the
 journal's last entry, and without `--output` it writes the result to the flow log's `<delivery>.wait.json`. While it
-runs it keeps a lease in the record, `<state>/lead-wait.json`, holding its `pid`, `startedAt`, `updatedAt`, `after`
-and `checkout`, rewritten through a temporary file every 60 seconds and removed when it ends or is stopped. A lease is
+runs it keeps a lease in the record, `<state>/lead-wait.json`, holding its `pid`, `startedAt`, `updatedAt`, `after`,
+`checkout`, `follow`, `pidStarted`, `parent` and `session`, rewritten through a temporary file every 60 seconds and removed when it ends or is stopped. A lease is
 live while its pid is alive and its `updatedAt` is under 180 seconds old; a lease whose pid has died, or one 180
 seconds old, is no listener. The supervisor, the live view and the lead commands read it through one function, so they
-never disagree:
+never disagree.
+
+The lease also says who listens: `pidStarted` is the listener's own start time, `parent` the pid and start time of
+the process that started it, and `session` the host's session id when the host exports one. A listener whose starting
+process is gone, its pid ended or naming a process that started at another time, has nobody to tell: either form ends
+itself at its next check, and until then its lease counts as no listener, for the supervisor, the views and the
+messaging loop alike. A lease another session started is no listener for this session's stop, when both ids are
+known. A lease from an older generation, without these fields, is read by its pid and age alone.
+
+A second `lead-wait`, in either form, that finds another process's live lease refuses, naming its pid, when the lease
+is this session's own or either session id is unknown. When both are known and differ, it takes the lease: it stops
+the old listener by its pid only while that pid's start time still matches `pidStarted`, and otherwise takes the lease
+as stale without a signal, saying which it did.
+
+Each result that is a wake goes into a wake log beside the flow logs, `<delivery>.wakes.jsonl`, one document a line
+with its wake number: an event, a blocked lane, pressure or a long claim wait, an expiry that carries a newly quiet
+lane, or a failed wait with its error. An expiry with nothing to say is no wake and is not logged. `lead-wake` prints
+each wake not yet read, oldest first, in the lead's words, or as documents with `--json`, and marks the last one shown
+read in `<delivery>.wakes.read`; for a one-shot wait it ends with the exact `lead-wait` to start next. Only `lead-wake`
+reads a wake: until it has, the wake is unread, and every lead command's status line and the supervisor's "Needs you"
+say so, the item holding nothing.
+
+`lead-wait --follow` keeps one process and one lease across wakes and timeouts. Each time its wait ends it starts the
+next one itself, with the arguments the result's `restart` names, so a held signal stays marked seen and the lease's
+`after` moves with each restart. Each wake is logged and printed as one line of JSON naming its number, what woke it
+and the wake log; an expiry with nothing to say restarts silently. A failed wait is logged and ends the listener with
+its exit code. It ends, removing its lease, when it is stopped by a signal, when the process that started it is gone,
+when the delivery's close has finished, or when its record is gone. `--follow` suits a host that passes a running
+background command's lines to its session as they come; a host that tells its session only when a background command
+ends keeps the one-shot form, which the commands print. Start either as the host's own background command, never with
+a shell `&`: the host does not track a command its shell backgrounded, so its wake reaches nobody.
 
 - `lead-init`, `lead-assign`, `lead-accept` and `lead-run --resume` end, while a lane works or a candidate is queued,
   with the exact `lead-wait` to start in the background: the last wait's `restart`, so nothing journalled since that
@@ -1329,10 +1369,17 @@ never disagree:
 - The supervisor's "Needs you", and so the live view, says which lanes the lead won't hear, in the table of wait
   sentences' words and with no command, while a lane works or a candidate is queued and no lease is live, and every
   lead command's status line says the lead isn't listening, with that command. A running `lead-wait` clears both.
+- A one-shot `lead-wait` that ends on a wake leaves a mark in the record as it drops its lease,
+  `<state>/lead-woke.json`, stamped when it woke. For `leadWait.graceSeconds` after that stamp, 120 seconds by
+  default, the status line and "Needs you" count the lead as listening while it reads the wake and starts the next
+  wait; a lease written in that time removes the mark, so a later wake starts a fresh grace. A wait that ended on its
+  timeout, failed or was stopped leaves no mark, and the item shows at once. The `lead.may-stop` hook ignores the
+  mark: a lead that ends its turn after a wake without starting the next wait is still held.
 
 Where this generation installs host hooks, run-delivery's `lead.may-stop` hook also holds a lead's stop while a lane
-works or a candidate is queued and no `lead-wait` listens, and journals `hook.held`, which never wakes a `wait`; its
-settings and when it holds are in run-delivery's configuration reference, "Host hooks". On a host whose own hooks
+works or a candidate is queued and no `lead-wait` this session can hear listens, and while a wake is unread, and
+journals `hook.held`, which never wakes a `wait`; its settings and when it holds are in run-delivery's configuration
+reference, "Host hooks". On a host whose own hooks
 this generation doesn't install, the printed command, the status line and "Needs you" are what keep the rule.
 
 `wait` reads the record and the machine only, writes nothing but its own `--output`
@@ -1382,7 +1429,8 @@ One run prints one JSON document, an error included. A lead that runs the wait i
 `--output <file>` and reads that file, not the host's capture of the command's output, which may add lines of its own,
 such as an exit trailer after the document, that a JSON reader refuses. The file is outside the state directory,
 holds the same one document, and is replaced whole by each run, a failed one too. `restart` carries `--output`, so the
-next wait writes there again.
+next wait writes there again. With run-delivery, the lead reads each wake with `lead-wake`, from the wake log both forms
+of `lead-wait` write.
 
 Whenever a wait names pressure, whatever else woke it, the lead finds what is
 loading the machine before taking more work, and reduces this delivery's own

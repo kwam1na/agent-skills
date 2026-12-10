@@ -1,0 +1,269 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4118",
+  "headline": "Close a delivery cleanly, and keep the lead's wait heard",
+  "baseBranch": "integrate/close-and-wait",
+  "integrationTarget": "main",
+  "plan": "docs/plans/delivery-commands/close-and-wait.md",
+  "laneBrief": "docs/plans/delivery-commands/close-and-wait.lane-brief.md",
+  "brief": {
+    "notes": "Lane 1 runs V26-3806, V26-3437, then V26-3762 (the close never waits on tracker posts; blockers on non-ticket subjects post to the epic; the close leaves no checkout, branch or duplicate follow-up). Lane 2 runs V26-3615, then V26-3646, then V26-4128 (the lead's wait keeps listening across wakes; a wake nobody reads holds the stop; no false 'not listening' between a wake and the next wait). V26-3615 opens with the in-host transcript proof (decision 13), recorded before the parent rule is built or any --follow advice printed; if the proof's parent half fails, decision 14 applies. Shared files are granted by region per story when claims-check asks; the lead gives a file back whole once its story lands. Epic 7 (V26-4117, integrate/lane-checks) runs beside this delivery and also edits run_delivery.py, config.md and tests; the second epic to integrate takes the first's merge at its integration step. Every story refreshes provenance.lock.json with scripts/update-provenance.py. No story raises a number in tests/suite-budget.json. Run modules with run_delivery.py check; lanes never run the full suite."
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/scripts/tracker_publisher.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "skills/run-delivery/references/adopting.md",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "tests/test_run_delivery_tracker.py",
+        "tests/test_run_delivery_supervisor.py",
+        "tests/test_run_delivery.py",
+        "docs/solutions/*"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        "tests/test_lead_wait.py"
+      ]
+    }
+  },
+  "stories": {
+    "V26-3806": {
+      "title": "The close never waits on tracker posts",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-3806-1",
+          "text": "With the tracker publisher failing on every pass, a delivery whose other holds are clear closes, archives and stops its supervisor."
+        },
+        {
+          "id": "v26-3806-2",
+          "text": "While the ledger lags, \"Needs you\" shows it as an item that does not hold the close, naming the unposted entries and the publisher's last error."
+        },
+        {
+          "id": "v26-3806-3",
+          "text": "The close-out summary, closed.json, the archive's copy of closed.json and the archived friction note list the unposted journal entries and the unfiled follow-ups, with the command that posts them."
+        },
+        {
+          "id": "v26-3806-4",
+          "text": "tracker-retry --archive PATH against that archive posts exactly those entries once and files each follow-up once, and a second run posts nothing."
+        },
+        {
+          "id": "v26-3806-5",
+          "text": "An entry the tracker already holds under its marker is recorded as found and not posted again."
+        },
+        {
+          "id": "v26-3806-6",
+          "text": "With the publisher healthy, the close posts as today, and the summary and closed.json list nothing unposted."
+        }
+      ]
+    },
+    "V26-3437": {
+      "title": "Post a blocker whose subject isn't a ticket to the delivery's epic, not nowhere",
+      "lane": "lane-1",
+      "after": [
+        "V26-3806"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3437-1",
+          "text": "A blocker.recorded whose subject is not a work item of the record, a finish line's id included, results in one comment on the delivery's epic that names the subject, and no failed ledger line."
+        },
+        {
+          "id": "v26-3437-2",
+          "text": "Its blocker.resolved, and a decision.recorded on such a subject, post on the epic the same way."
+        },
+        {
+          "id": "v26-3437-3",
+          "text": "An entry whose subject is a story of the record posts on that story's ticket, as today."
+        },
+        {
+          "id": "v26-3437-4",
+          "text": "With no epic to post on, the entry is skipped with its reason; it is never a failed post."
+        },
+        {
+          "id": "v26-3437-5",
+          "text": "lead-block and lead-decide print where the update will go when the subject is not a work item."
+        },
+        {
+          "id": "v26-3437-6",
+          "text": "A second publisher run posts nothing."
+        }
+      ]
+    },
+    "V26-3762": {
+      "title": "Close an integration delivery without leaving its checkouts, branches or already-carried follow-ups behind",
+      "lane": "lane-1",
+      "after": [
+        "V26-3806",
+        "V26-3437"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3762-1",
+          "text": "Each command that makes a checkout or a branch for a delivery, the integration review's lens checkouts included, records it in the delivery's resource ledger when it makes it, and lead-made records one the lead made by hand."
+        },
+        {
+          "id": "v26-3762-2",
+          "text": "Once the change request into the target has landed, lead-retire, which lead-close runs last, removes every checkout the ledger lists, by its recorded path, when it holds no change, has its head pushed or merged, has no checkout inside it and no process working inside it. It removes the other checkouts, then the lead's checkout, then local branches, then remote branches."
+        },
+        {
+          "id": "v26-3762-3",
+          "text": "It deletes each local branch the ledger lists once its tip is merged into the target, or into a branch that was, or its recorded change request is merged with the tip at or below the merged head."
+        },
+        {
+          "id": "v26-3762-4",
+          "text": "It deletes each remote branch the ledger lists under the same test, when cleanup.deleteRemoteBranches is true and no change request is open from it. Otherwise it lists the branch with its delete command."
+        },
+        {
+          "id": "v26-3762-5",
+          "text": "It never removes a checkout or a branch the ledger does not list, and it lists whatever it could not remove with the reason and the command that would."
+        },
+        {
+          "id": "v26-3762-6",
+          "text": "Run again, from the main checkout after the lead's checkout is gone, it finishes from the ledger alone."
+        },
+        {
+          "id": "v26-3762-7",
+          "text": "The close removes the local review store and the plan-review store's folder after confirming the archive holds every file in them; a file the archive lacks keeps its folder."
+        },
+        {
+          "id": "v26-3762-8",
+          "text": "A deferred finding that lead-decide --carries FINDING --into KEY carried into a story that merged is not filed as a follow-up. The friction note lists it as carried, naming the story. Carried into a story that did not merge, it is filed."
+        },
+        {
+          "id": "v26-3762-9",
+          "text": "The words of a skipped close-out full suite name the posture and the source it was declared on, and give the reason as that declaration's."
+        },
+        {
+          "id": "v26-3762-10",
+          "text": "A delivery with no ledger cleans up its stories and its lead's checkout as today, and the close says its other branches are unlisted."
+        }
+      ]
+    },
+    "V26-3615": {
+      "title": "Keep the lead's wait listening across wakes, instead of restarting it after each one",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-3615-1",
+          "text": "c1: One start of lead-wait --follow keeps the lead's lease live through several events and past 30 minutes."
+        },
+        {
+          "id": "v26-3615-2",
+          "text": "c2: Each event reaches the lead as a wake with today's fields: one line on the listener's output, one entry in the wake log, and lead-wake shows it."
+        },
+        {
+          "id": "v26-3615-3",
+          "text": "c3: Stopping the listener, or the end of the process that started it, ends the listener and removes its lease. So does the delivery's close."
+        },
+        {
+          "id": "v26-3615-4",
+          "text": "c4: The one-shot form's arguments, output and exit code are unchanged."
+        },
+        {
+          "id": "v26-3615-5",
+          "text": "c5: A second lead-wait, in either form, is refused while another process's lease is live, naming its pid; a stale lease is taken. Replacing another session's listener is V26-3646's (decision 16)."
+        }
+      ]
+    },
+    "V26-3646": {
+      "title": "Notice a lead's wait that runs with nobody listening",
+      "lane": "lane-2",
+      "after": [
+        "V26-3615"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3646-1",
+          "text": "c1: A lead-wait started detached from its session ends itself and removes its lease once the process that started it is gone, and lead.may-stop holds the stop meanwhile."
+        },
+        {
+          "id": "v26-3646-2",
+          "text": "c2: Where the host names its sessions, a live lease another session started is no listener for this one."
+        },
+        {
+          "id": "v26-3646-3",
+          "text": "c3: A wake nobody read shows as unread in the status line and in \"Needs you\", where it does not hold the close."
+        },
+        {
+          "id": "v26-3646-4",
+          "text": "c4: A woken, unread wait holds the lead's stop like an absent one does, until lead-wake reads it."
+        },
+        {
+          "id": "v26-3646-5",
+          "text": "c5: A lease written by an older generation, with none of the new fields, is read as today."
+        },
+        {
+          "id": "v26-3646-6",
+          "text": "c6: A lead-wait that finds a live lease another known session started replaces it, signalling the old listener only when the lease's pidStarted matches process_started of its pid; on a mismatch or with no pidStarted it takes the lease as stale without a signal. With the same known session, or either id unknown, it refuses."
+        }
+      ]
+    },
+    "V26-4128": {
+      "title": "Don't call the lead not listening while it restarts its wait after a wake",
+      "lane": "lane-2",
+      "why": "Filed under epic V26-4118 as a stopgap beside V26-3615 after the operator saw a false 'lead isn't listening' during V26-4119; it edits the same lease code as V26-3615 and V26-3646, so it joins lane 2 after them",
+      "criteria": [
+        {
+          "id": "v26-4128-1",
+          "text": "Lane 2, after V26-3646. After a wake that drops the lease, the views treat the lead as listening for a grace period until a new lease is written or N seconds pass (default about 120, a run-delivery.json setting); a timeout or an interrupt gets no grace; the lead.may-stop hook stays strict. With V26-3615's --follow listener the lease no longer drops on a wake, so this covers a listener restarting. The ticket holds the criteria and test scenarios."
+        }
+      ],
+      "after": [
+        "V26-3646"
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "stories",
+      "label": "The stories",
+      "text": "V26-3806, V26-3437, V26-3762, V26-3615, V26-3646 and V26-4128 land on integrate/close-and-wait through its merge queue, each with every criterion met",
+      "covers": {
+        "criteria": "all",
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "local-suite",
+      "label": "Local suite",
+      "text": "Catalog, profiles and provenance are current, and the full local suite passes on macOS with Python 3.11 at the integration head, with --workers 4 --budget tests/suite-budget.json and no number in the budget raised",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "integration-review",
+      "label": "Into main",
+      "text": "The integration base is reviewed for main, as the orchestrate-work guide's integration review says, merged into main, and CI's cut-release passes on the change request",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "kwamina",
+    "grantedOn": "2026-12-10"
+  },
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}

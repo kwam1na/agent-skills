@@ -160,12 +160,14 @@ checks may need no file at all.
   // A failed gate stops the run; `gate --keep-going` runs the rest still, recording each, and a hand-off may then
   // block a failed gate with `--blocked gate:<id>=<reason>`, which the lead accepts with `--accept-blocked gate:<id>`.
   "cleanup": {                                // optional
-    "deleteRemoteBranches": false,            // lead-cleanup deletes a merged story's remote branch only if true
+    "deleteRemoteBranches": false,            // lead-cleanup and lead-retire delete a merged remote branch only if true
     "archive": "~/.local/share/run-delivery/archive/{repo}/{delivery}"  // where the record is archived, and where
                                               // the supervisor keeps its current copy, `latest`
   },
   "forge": { "mergeNeedsReady": true },       // optional: the binding's merge step refuses a draft pull request
   "supervisor": { "passSeconds": 60 },        // optional: how long the supervisor waits between passes
+  "leadWait": { "graceSeconds": 120 },        // optional: how long after a one-shot lead-wait wakes the views still
+                                              // count the lead as listening, until its next lease (default 120)
   "collab": {                                 // optional: co-authoring ("Co-authored plans" below)
     "pollSeconds": 5,                         // how often plan-watch fetches the plan's branch; at least 2
     "autoGrant": false                        // true: the delivery holder's supervisor grants a requested
@@ -642,8 +644,8 @@ the change, or once the lead grants the file or the lines.
 
 The close-out runs in order, each step succeeding before the next: `fullHealth`, once per base head, in a fresh
 checkout of the base, or skipped under the `focused` posture, which after a merge has already run at that head, so
-it starts a run only for a delivery that merged nothing or a head that moved since; a follow-up for each deferred finding, keyed `<story>-<finding id>`; `delivery.closed`, then
-waiting for the tracker to have it; releasing the lead's leases, archiving the record and fast-forwarding the
+it starts a run only for a delivery that merged nothing or a head that moved since; a follow-up for each deferred finding, keyed `<story>-<finding id>`; `delivery.closed`, never
+waiting for the tracker, which mirrors the record and holds nothing; releasing the lead's leases, archiving the record and fast-forwarding the
 operator's checkout if it is clean and on the base; a friction note stub beside the archive; then the supervisor
 stops. Each pass writes what it did to the flow log's `<delivery>.supervisor.jsonl`.
 
@@ -711,7 +713,7 @@ mode, naming the fix.
 
 | Id | Event | Default | What it does |
 | --- | --- | --- | --- |
-| `lead.may-stop` | stop | `warn` | Holds a lead's stop while a lane works or a candidate is queued and no `lead-wait` listens, naming the delivery and its exact `lead-wait` command. `enforce` holds it; `warn` says the same without holding; `off` says nothing. |
+| `lead.may-stop` | stop | `warn` | Holds a lead's stop while a lane works or a candidate is queued and no `lead-wait` this session can hear listens, naming the delivery and its exact `lead-wait` command, and while a wake of `lead-wait` is unread, naming `lead-wake`. `enforce` holds it; `warn` says the same without holding; `off` says nothing. |
 | `delivery.orient` | session start | `enforce` | Tells a session in a delivery its role and next command, on every start: a new, resumed, cleared, compacted or forked session. It only ever allows, so `warn` and `enforce` are alike; `off` says nothing. |
 
 A hook seats a session by its id first: `lane-start` records the session it runs in, from `CLAUDE_CODE_SESSION_ID`
@@ -728,7 +730,13 @@ so a lane checkout nested in the lead's is a lane. The checkout holding an open 
 lead. Any other session, and a closed delivery, is neither, and both hooks allow it.
 
 - **When a stop is held.** With one open delivery in the lead's checkout, a lane not idle or done, or a candidate not
-  merged, and no live `lead-wait` lease, `lead.may-stop` returns `block` under `enforce` and `warn` under `warn`. When
+  merged, and no live `lead-wait` lease whose listener can tell this session, `lead.may-stop` returns `block` under
+  `enforce` and `warn` under `warn`. A live lease can't tell the session when the process that started its listener is
+  gone, so the wait runs detached, or when the lease names another session and the payload's `session_id` is known and
+  differs; the reason says which, with the listener's pid. A lease with no `parent` or `session` is judged by its pid
+  and age alone. A wake in the wake log that `lead-wake` hasn't shown holds the stop too, whether or not anything still
+  needs a listener: the reason counts the unread wakes, names the latest and what woke it, and names `lead-wake`, which
+  reads them all at once. When
   two or more open deliveries share the checkout, which one the session leads can't be told, so it returns `warn`
   even under `enforce`, naming each delivery without a listener: lead each from its own checkout. The host holds a
   stop at most once in a row: the next stop, which the host marks as following a hold, is a warn.
@@ -905,6 +913,18 @@ journal write, the post and the line; when the tracker refuses it, the hand-off 
 later. With `tracker.updates` manual, the commands print each move and post for the lane to make; with the
 publisher, they print none. `lead-setup --review-when` records `reviewWhen`;
 it is never inferred from `review.pr`.
+
+**The close never waits on the tracker.** A publisher whose ledger lags the journal is shown in "Needs you" as the
+`trackerLag` item, naming the unposted entries and its last error, and it holds nothing; the close-out files its
+follow-ups into the record and journals `delivery.closed` without waiting for the publisher. What the ledger didn't
+cover when the close archived the record goes into `closed.json` as `tracker`: `{"unposted": [journal ids],
+"unfiled": [follow-up ids], "error"}`, absent when the tracker had everything. The same `closed.json` is written at the
+archive's top, and the close-out summary and the archived friction note's "What the close-out left to you" list them
+with the command that posts them: `tracker-retry --archive PATH`. It runs the publisher over the archived record, its
+ledger, its marks and its delivery, with the tracker settings of the checkout it runs in, and needs no lead checkout.
+It prints what it posted, what the tracker already had, which it writes to the archive's ledger as found and doesn't
+post again, and what still fails, and exits 1 while an entry is unposted. A second run posts nothing. On a shared
+record it posts only from the archive of the seat that held delivery.
 
 ### A Jira parent shared across repositories
 

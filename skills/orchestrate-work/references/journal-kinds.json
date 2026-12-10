@@ -1509,7 +1509,7 @@
         "posts": "ticket-or-epic",
         "heading": "Check retried"
       },
-      "instruction": "On the flake's tracking reference: one more retry, naming the candidate and the failing tests, as evidence for fixing the flake.",
+      "instruction": "On the flake's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: one more retry, naming the candidate and the failing tests, as evidence for fixing the flake.",
       "messaging": null
     },
     "check.reused": {
@@ -2789,8 +2789,8 @@
       "answers": [],
       "opensThread": false,
       "words": {
-        "head": "The full run was skipped",
-        "line": "At {head:commit}. {why}"
+        "head": "The full run was skipped under the {posture} posture declared on {source}",
+        "line": "At {head:commit}. The declaration's reason: {why}"
       },
       "explain": "The main line's full run did not run, under the delivery's posture.",
       "tracker": {
@@ -2949,7 +2949,7 @@
         "posts": "ticket-or-epic",
         "heading": "Blocked"
       },
-      "instruction": "On the blocked ticket, or the epic when every ticket is blocked: the blocker, and whose answer or work unblocks it.",
+      "instruction": "On the blocked ticket, or the epic when every ticket is blocked; on the epic, naming a subject that isn't a ticket of this delivery: the blocker, and whose answer or work unblocks it.",
       "messaging": null
     },
     "gap.noted": {
@@ -3030,7 +3030,7 @@
         "posts": "ticket-or-epic",
         "heading": "Blocker resolved"
       },
-      "instruction": "On the blocked ticket, or the epic: what unblocked it, and why.",
+      "instruction": "On the blocked ticket, or the epic, naming a subject that isn't a ticket of this delivery: what unblocked it, and why.",
       "messaging": null
     },
     "decision.recorded": {
@@ -3043,6 +3043,14 @@
         },
         "why": {
           "type": "prose"
+        },
+        "carries": {
+          "type": "name",
+          "optional": true
+        },
+        "into": {
+          "type": "name",
+          "optional": true
         }
       },
       "because": {
@@ -3052,14 +3060,14 @@
       "opensThread": false,
       "words": {
         "head": "{text}",
-        "line": "{why}"
+        "line": "{why}[ It carries the deferred finding {carries} into {into}.]"
       },
       "explain": "The lead or the operator made a call, and said why.",
       "tracker": {
         "posts": "ticket-or-epic",
         "heading": "Decision"
       },
-      "instruction": "On the ticket the decision concerns, or the epic: what, why, and who decided, the operator or the lead. A deferred finding links its follow-up item.",
+      "instruction": "On the ticket the decision concerns, or the epic, naming a subject that isn't a ticket of this delivery: what, why, and who decided, the operator or the lead. A deferred finding links its follow-up item.",
       "messaging": null
     },
     "lease.granted": {
@@ -3088,7 +3096,7 @@
         "posts": "ticket-or-epic",
         "heading": "Lease granted"
       },
-      "instruction": "On the ticket whose work needs the lease: the lease, its holder and when it will be released.",
+      "instruction": "On the ticket whose work needs the lease, or the epic, naming a subject that isn't a ticket of this delivery: the lease, its holder and when it will be released.",
       "messaging": null
     },
     "lease.released": {
@@ -3119,7 +3127,7 @@
         "posts": "ticket-or-epic",
         "heading": "Lease released"
       },
-      "instruction": "On the same ticket: the lease is released.",
+      "instruction": "On the same ticket, or the epic, naming a subject that isn't a ticket of this delivery: the lease is released.",
       "messaging": null
     },
     "story.held": {

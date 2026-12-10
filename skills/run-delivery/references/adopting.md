@@ -795,8 +795,10 @@ lane is idle or done, the decision is recorded, and nothing in "Needs you" holds
 itself, in order: `fullHealth` once per base head (skipped when the
 base declares the `focused` posture, and already run at that head when the delivery merged anything, since the
 supervisor runs it after each merge or batch), a follow-up for
-each deferred finding, `delivery.closed` and then a wait until the tracker has every update, and the archive, which
-holds the friction stub, and then it stops. `closed.json` names the archived stub. There is nothing else to run for the
+each deferred finding, `delivery.closed` without waiting for the tracker, and the archive, which
+holds the friction stub, and then it stops. `closed.json` names the archived stub, and its `tracker` lists the journal
+entries and follow-ups the tracker didn't have at the close: `tracker-retry --archive PATH` posts them from the archive
+afterwards, once each. There is nothing else to run for the
 close. `lead-close` is for closing early, or with the supervisor down. It refuses while no decision stands, and
 `lead-close --without-compounding "<why>"` records the decision as skipped. With the lead's checkout gone, the archived copy still serves the live
 view:

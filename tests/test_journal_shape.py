@@ -154,7 +154,7 @@ INVENTORY = {
         _key("Supervisor.target_settles", {"target.settled"}): 1,
         _key("Supervisor.blockers", {"blocker.recorded"}): 1,
         _key("Supervisor.blockers", {"blocker.resolved"}): 1,
-        _key("lead_decide", {"decision.recorded"}): 1,
+        _key("lead_decide", {"decision.recorded"}): 2,
         # A decision held before the record existed, journalled by lead-init or by the next lead command after it.
         _key("journal_held_decisions", {"decision.recorded"}): 1,
         _key("lead_grant_round", {"review.granted"}): 1,
