@@ -1749,7 +1749,7 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 142
+        "seq": 165
       },
       "path": "meta/checkHistory",
       "value": {
@@ -1760,7 +1760,20 @@
               5,
               6,
               7,
+              6,
               6
+            ]
+          },
+          "tests.test_collab_join": {
+            "flakes": 0,
+            "seconds": [
+              27
+            ]
+          },
+          "tests.test_collab_two_machines": {
+            "flakes": 0,
+            "seconds": [
+              140
             ]
           },
           "tests.test_compound_learning_corpus": {
@@ -1775,7 +1788,8 @@
               1,
               1,
               2,
-              2
+              2,
+              1
             ]
           },
           "tests.test_journal_shape": {
@@ -1784,12 +1798,14 @@
               3,
               4,
               4,
+              4,
               4
             ]
           },
           "tests.test_lane_ruling_corpus": {
             "flakes": 0,
             "seconds": [
+              0,
               0,
               0,
               0,
@@ -1808,6 +1824,7 @@
               0,
               0,
               0,
+              0,
               0
             ]
           },
@@ -1823,18 +1840,21 @@
               26,
               35,
               35,
+              34,
               34
             ]
           },
           "tests.test_planning_record": {
             "flakes": 0,
             "seconds": [
-              25
+              25,
+              31
             ]
           },
           "tests.test_review_bound_corpus": {
             "flakes": 0,
             "seconds": [
+              0,
               0,
               0,
               0,
@@ -1847,6 +1867,7 @@
               1,
               1,
               1,
+              1,
               1
             ]
           },
@@ -1856,7 +1877,8 @@
               558,
               655,
               648,
-              645
+              645,
+              639
             ]
           },
           "tests.test_run_delivery_finish": {
@@ -1870,7 +1892,14 @@
             "seconds": [
               61,
               63,
+              61,
               61
+            ]
+          },
+          "tests.test_run_delivery_messaging": {
+            "flakes": 0,
+            "seconds": [
+              11
             ]
           },
           "tests.test_run_delivery_plan_preview": {
@@ -1891,18 +1920,21 @@
               3,
               4,
               4,
+              3,
               3
             ]
           },
           "tests.test_waits": {
             "flakes": 0,
             "seconds": [
-              4
+              4,
+              6
             ]
           },
           "validate-registry": {
             "flakes": 0,
             "seconds": [
+              0,
               0,
               0,
               0,
@@ -1979,9 +2011,10 @@
               "state": "passed"
             },
             {
+              "finishedAt": "2026-12-10T23:07:33.824020Z",
               "label": "tests.test_run_delivery_messaging",
               "startedAt": "2026-12-10T23:07:20.134177Z",
-              "state": "running"
+              "state": "passed"
             },
             {
               "label": "tests.test_registry",
@@ -7061,8 +7094,40 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 24.6.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:ca2aa0df94c15d303d5fc924ec4c5630d56691ed0bad79553ecc108b0cf17cdb",
+              "git": "sha256:7588ceab299393618d6f8861502ac0588d1594025f301d9a61a898215b5571d3",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:f13707ff725eb3675d57e0f04527a4dada0511cebfb7cbd80f5cab72733a2a9d"
+            }
+          },
           "id": "tests.test_run_delivery_messaging",
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
@@ -7979,10 +8044,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 162
+        "seq": 165
       },
       "path": "queue[subject=V26-4180]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
