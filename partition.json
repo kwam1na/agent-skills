@@ -1980,7 +1980,8 @@
             },
             {
               "label": "tests.test_run_delivery_messaging",
-              "state": "pending"
+              "startedAt": "2026-12-10T23:07:20.134177Z",
+              "state": "running"
             },
             {
               "label": "tests.test_registry",
@@ -7061,7 +7062,7 @@
         },
         {
           "id": "tests.test_run_delivery_messaging",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
