@@ -57,8 +57,8 @@ file that is malformed or can't be read runs `fullHealth` and holds the close on
 - **Lead.** One session. Only the lead assigns tickets, starts the runner,
   holds or grants leases, approves releases with the operator, and moves
   tracker items to their final state.
-- **Lane.** A session of its own, always: never a subagent, and never the lead
-  working in its own session. A lane delivers one assigned ticket at a time,
+- **Lane.** Each lane is a session of its own by default, and runs as a subagent of the lead only when the host
+  can't start or message sessions; never the lead working in its own session. A lane delivers one assigned ticket at a time,
   and leaves merges into the delivery base and releases to the lead. It holds only granted leases.
   A lane may consult the knowledge library when it is configured, as it consults `docs/solutions/`; an
   item that conflicts with the approved plan goes to the lead as a hand-off finding and the lane never
@@ -112,7 +112,7 @@ The operator is brought in only for:
 - a change to the approved scope or finish line;
 - an irreversible or outward-facing action not already authorized;
 - a permission or access grant the lead does not hold;
-- a host that cannot start or message sessions, so no lane can start;
+- a host that can start neither sessions nor subagents, so no lane can start;
 - owner intent that is genuinely ambiguous, where neither the plan nor
   standing direction settles it.
 
@@ -191,12 +191,18 @@ Follow
 [the coordination protocol](references/orchestration-guide.md#coordination-protocol):
 one consolidated message per lane per milestone, a lane retitled in the same step
 as its assignment, undelivered messages kept in the lead's notes, and every
-lane report treated as a claim to check. Without a session capability, no lane
-starts: the lead records the blocker and brings it to the operator, who may
-choose to deliver the tickets one at a time through `$execute-work`. Subagents
-remain how a lane realizes its review lenses. A host that loses the ability to
-start or message sessions during a delivery is the same blocker. Leases,
-including those held
+lane report treated as a claim to check. A lane is a session of its own by default, and runs as a subagent of the
+lead only when the host can't start or message sessions: the lead starts every lane up front, so a host that starts
+a session only in a turn the operator began still runs session lanes. When it runs subagent lanes, the lead journals
+the host limit once as `decision.recorded`, naming the host, and tells the operator once, as a notice. A subagent
+lane never acts on an approval passed on in an agent's message, the lead's included, and never signs in or enters a
+password;
+[Without a session capability](references/orchestration-guide.md#without-a-session-capability) says what else it
+gives up and what covers each loss. On a host that can start neither sessions nor subagents, no lane starts: the
+lead journals `blocker.recorded` and brings it to the operator, who may choose to deliver the tickets one at a time
+through `$execute-work`. Subagents remain how a lane realizes its review lenses. A host that loses the ability to
+start or message sessions during a delivery starts each lane not yet started as a subagent lane. A lease that
+carries a sign-in is signed in by the lead or the operator, never by a lane. Leases, including those held
 outside the epic, follow the same protocol.
 
 When a lane hands off, the state tool can suggest its next work. It ranks the

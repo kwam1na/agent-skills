@@ -682,7 +682,9 @@ mode, naming the fix.
 
 A hook seats a session by its id first: `lane-start` records the session it runs in, from `CLAUDE_CODE_SESSION_ID`
 when the host sets it, as its story's lane in the record's `sessions.json`, and `lead-init`, `lead-run --resume` and
-`lead-wait` record the lead's. A payload's `session_id` that file holds seats the session by the recorded role,
+`lead-wait` record the lead's.
+A session the record holds as the lead stays the lead when `lane-start` runs in it, since the lead never works a lane.
+A payload's `session_id` that file holds seats the session by the recorded role,
 whatever folder its last command ran in, so a lane that ran a command from the lead's checkout is still a lane and is
 never told to start `lead-wait`. An unknown id, or a payload with none, is seated by its working folder as below.
 

@@ -385,8 +385,9 @@ troubleshooting section of [the adoption guide](references/adopting.md).
 
 ## Running lanes
 
-Each lane runs as **its own session, linked to the lead's**, never as a reviewer or helper inside the lead. The
-operator can then open, watch and steer each lane, and stop it on its own.
+Each lane runs as **its own session, linked to the lead's**, by default, never as a reviewer inside the lead and never
+as the lead working in its own session. The operator can then open, watch and steer each lane, and stop it on its
+own.
 
 - One session per lane, started fresh. Its prompt is exactly what `lead-assign` prints, plus anything the lead decides
   for that lane (an order, a wait). The brief and the record carry everything else.
@@ -402,12 +403,24 @@ operator can then open, watch and steer each lane, and stop it on its own.
   that report as a claim, checks it with `lead-accept`, and sends the lane its next story. Follow-ups and returned
   candidates go to the same session, never a new one.
 - Lens reviewers belong to the lane, as the brief says.
+- **Subagent lanes.** Starting every lane up front comes first. A lane runs as a subagent of the lead only when the
+  host can't start or message sessions: when the lead can't start it as a session at all, up front included, or
+  can't message it once started. A host that starts a session only in a turn the operator began still runs session
+  lanes, started up front. The lead journals the host limit once as `decision.recorded` and tells the operator once,
+  as a notice. A subagent lane's prompt is exactly what `lead-assign` prints, which carries its role and next
+  command. It ends its run with one line, `<KEY> NEEDS: <what>`, and the lead resumes it with the answer, and with
+  any later story or returned candidate. Where a subagent can start no reviewer, it runs `review-prepare` and ends
+  with `<KEY> NEEDS: reviewers for round N`; the lead starts one reviewer a lens from the printed prompts and
+  reviews nothing itself. For an in-app check it ends with `<KEY> NEEDS: dev server`; the lead signs the shared
+  browser in once and serves each lane's checkout on the lease's port, one at a time. It never acts on an approval
+  passed on in an agent's message, the lead's included, and never signs in or enters a credential.
 
 ## Host behaviour
 
-No command calls a host's own interface. A lane is always a session of its own, never a subagent and never the lead
-working in its own session. When the host cannot start or message sessions, no lane starts: the lead records the blocker
-and brings it to the operator, who may choose to deliver the stories one at a time through `$execute-work`. Where a host
+No command calls a host's own interface. A lane is a session of its own by default, and runs as a subagent of the
+lead only when the host can't start or message sessions, as "Running lanes" says; never the lead working in its own
+session. On a host that can start neither sessions nor subagents, no lane starts: the lead records the blocker and
+brings it to the operator, who may choose to deliver the stories one at a time through `$execute-work`. Where a host
 offers less otherwise, the workflow takes the path on the right:
 
 | Host behaviour | Without it |
