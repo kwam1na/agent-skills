@@ -953,7 +953,7 @@ class PeerWaitsTests(unittest.TestCase):
 
     def test_every_caller_of_the_merge_slot_says_what_it_holds_it_for(self) -> None:
         import ast
-        named = {"lead_sync": "sync", "lead_upgrade_writer": "upgrade", "lead_push": "push", "slot": None}
+        named = {"lead_sync": "sync", "abandon_base_move": "sync", "lead_upgrade_writer": "upgrade", "lead_push": "push", "slot": None}
         seen, told = {}, {}
         for relative in ("skills/run-delivery/scripts/run_delivery.py", "skills/orchestrate-work/scripts/merge_queue.py"):
             tree = ast.parse((ROOT / relative).read_text(encoding="utf-8"))

@@ -3971,7 +3971,8 @@ class Runner:
         parent = self.git("rev-parse", "--verify", "-q", f"{merged}^1", check=False).stdout.strip()
         if self.tree(merged) != self.tree(synced) or parent != base_head:
             raise Stop("merged_unverified", f"{self.base} at {merged} is not {synced}'s tree on top of {base_head}")
-        self.finish_item(subject, "merged")
+        # The commit the story landed as, whichever strategy the forge used: a squash leaves the synced head off the base.
+        self.finish_item(subject, "merged", fields={"landedSha": merged})
         self.write(assignments={"/meta/baseHead": merged})
         self.journal("candidate.merged", subject, data={"head": synced})
         ref = self.queue_ref(subject)

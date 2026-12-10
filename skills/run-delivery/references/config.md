@@ -1062,4 +1062,7 @@ The delivery's `integrationTarget` names the default branch. The command takes `
 files whose digests equal that branch's applied receipt. It uses the supported product apply and recovery
 lifecycle. Its pending intent is in the repository's common Git metadata at `run-delivery/base-move-<delivery>.json`.
 It remains discoverable when a merged binding changes configuration. Keep it through an interrupted publication and run `lead-sync --merge --resume` from the same checkout. The supervisor stays parked until
-record reconciliation finishes. `--no-supervisor` also leaves it parked after success.
+record reconciliation finishes. `--no-supervisor` also leaves it parked after success. A move that published
+nothing can be dropped with `lead-sync --abandon`, which removes the intent and changes neither the record nor
+the remote. Before publishing, each merged queue item must be on the prepared base by its `landedSha`, or, for an
+item without one, by its head or by its change request the forge's `get` shows merged into the base at that head.

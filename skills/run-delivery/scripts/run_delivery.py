@@ -11503,11 +11503,125 @@ def finish_base_move(c, intent: dict) -> dict:
         raise Stop(f"base record reconciliation stopped: {error}; resume with lead-sync --merge --resume") from None
 
 
+def unplaced_merged_item(c, item: dict, prepared: str) -> str | None:
+    """Why a merged queue item can't be placed on the prepared base, or None when it can. An item the queue merged names
+    the commit it landed as, and that commit must be an ancestor. An item without one (a record written before the queue
+    recorded it, or a merge the reconcile pass recovered) is placed when its head is an ancestor, as a merge commit
+    leaves it, or when the forge shows its change request merged into the base at exactly the recorded head."""
+    key = item["subject"]
+    landed = item.get("landedSha")
+    if landed:
+        if is_ancestor(landed, prepared):
+            return None
+        return f"{key}'s landed commit {landed} is not reachable from the prepared base"
+    head = item.get("syncedHead") or item["head"]
+    if is_ancestor(head, prepared):
+        return None
+    url = item.get("changeRequest")
+    if not url:
+        return f"{key}'s merged commit {head} is not reachable from the prepared base, and it records no change request"
+    if not forge_answers("get"):
+        return f"{key}'s merged commit {head} is not reachable from the prepared base, and the forge can't read {url}"
+    try:
+        pr = forge("get", "--url", url)
+    except Stop as error:
+        return f"{key}'s merged commit {head} is not reachable from the prepared base, and {url} couldn't be read: {error}"
+    if pr.get("state") != "merged":
+        return f"{key}'s {url} is {pr.get('state') or 'in no state the forge names'}, not merged"
+    if pr.get("destination") != c.base_branch:
+        return f"{key}'s {url} merged into {pr.get('destination') or 'no branch the forge names'}, not {c.base_branch}"
+    if not same_commit(pr.get("head"), head):
+        return f"{key}'s {url} merged at {pr.get('head') or 'no head the forge names'}, not its recorded head {head}"
+    return None
+
+
+def abandon_base_move(c, args) -> None:
+    """Drop a pending base move that published nothing. The checkout is left as the move left it, and what is left is
+    said with the step that undoes it; the record and the remote are not touched, and nothing is journaled."""
+    path = base_move_path(c)
+    resume = f"{flow_command()} lead-sync --merge --resume"
+    intent = read_base_move(path)
+    if not intent:
+        raise Stop(f"no base move is pending for {c.delivery}: there is nothing to abandon or --resume")
+    if intent["checkout"] != str(c.root.resolve()):
+        raise Stop(f"abandon or --resume the pending base move from its lead checkout {intent['checkout']}")
+    if args.wait_seconds < 0:
+        raise Stop("--wait-seconds must be zero or greater")
+    c.state = Path(intent["recordDirectory"])
+    c.flow_log = c.state.parent / "flow-log"
+    c.remote, c.base_branch = intent["remote"], intent["branch"]
+    scripts = str(c.release / "skills/orchestrate-work/scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import delivery_state
+
+    c.flow_log.mkdir(parents=True, exist_ok=True)
+    old = intent["oldHead"]
+    try:
+        with delivery_state.file_lock(supervisor_lock_path(c)), \
+                delivery_state.merge_slot(c.root, c.base_branch, delivery=c.delivery, timeout=args.wait_seconds,
+                                          doing={"what": "sync"}), \
+                delivery_state.file_lock(c.state / delivery_state.QUEUE_LOCK, timeout=args.wait_seconds):
+            intent = read_base_move(path)
+            if not intent:
+                raise Stop(f"no base move is pending for {c.delivery}: there is nothing to abandon or --resume")
+            if intent["phase"] == "published":
+                raise Stop(f"the pending base move published {intent['preparedHead']}; finish it with {resume}")
+            published = remote_head(c.base_branch)
+            if published and published == intent.get("preparedHead"):
+                raise Stop(f"{c.remote}/{c.base_branch} is at the move's prepared head {published}: it was published; "
+                           f"finish the move with {resume}")
+            if published != old:
+                # Neither head: a resume refuses too, so the pending move is left for the lead to inspect.
+                raise Stop(f"{c.remote}/{c.base_branch} is at {published or 'nothing'}, neither the move's old head {old} "
+                           f"nor its prepared head: the base moved outside this move. Inspect the pending move at {path} "
+                           "before removing it")
+            left = []
+            head = git("rev-parse", "HEAD")
+            merging = git("rev-parse", "-q", "--verify", "MERGE_HEAD", check=False)
+            changed = git("status", "--porcelain", "--untracked-files=no")
+            undo = f"undo it with `git reset --hard {old}`"
+            if head != old:
+                left.append(f"the prepared commit {head} on {c.base_branch}, the move's merge: {undo}")
+            elif merging:
+                staged = git("diff", "--cached", "--name-only").splitlines()
+                left.append(f"an open merge of {intent['target']} at {merging}, with {len(staged)} staged path(s) and "
+                            f"any resolutions in them: {undo}")
+            elif changed:
+                left.append(f"uncommitted changes the move made over {old}: {undo}")
+            applied = (load_json_quietly(c.root / RECEIPT) or {}).get("release")
+            based = json.loads(git("show", f"{old}:{RECEIPT}", check=False) or "{}").get("release")
+            if head == old and applied == intent["release"] != based:
+                left.append(f"{intent['target']}'s applied generation {intent['release']['releaseId']}, over the base's: "
+                            f"the reset above puts back the base's tracked installation")
+            untracked = git("ls-files", "--others", "--exclude-standard", "--", *intent["installationPaths"]).splitlines()
+            if untracked:
+                # The move started from a clean checkout, so no untracked file predates it.
+                left.append(f"{len(untracked)} untracked file(s) the move's apply wrote in the installation: "
+                            f"remove them with `git clean -fdq`")
+            path.unlink()
+    except delivery_state.StateError as error:
+        raise Stop(f"{error.code}: {error}") from None
+    print(f"abandoned the pending base move of {c.base_branch} from {old} (phase {intent['phase']}); "
+          f"{c.remote}/{c.base_branch} and the record are unchanged")
+    if left:
+        print("left in the checkout:")
+        for line in left:
+            print(f"  - {line}")
+    else:
+        print("left in the checkout: nothing")
+    resume_supervisor = [sys.executable, "-B", str(c.root / TOOL_PATH), "--delivery", c.delivery, "lead-run", "--resume"]
+    print(f"supervisor: parked; resume with {shlex.join(resume_supervisor)}")
+
+
 def lead_sync(args) -> None:
     """Merge the default branch into an integration base, publishing before reconciling its record."""
     c = cfg()
     require_lead_checkout(c)
     target = c.raw.get("integrationTarget")
+    if args.abandon:
+        abandon_base_move(c, args)
+        return
     if not target or target == c.base_branch:
         raise Stop("lead-sync --merge requires a declared integrationTarget different from the delivery base")
     path = base_move_path(c)
@@ -11646,10 +11760,15 @@ def lead_sync(args) -> None:
             if clean_head() != intent["preparedHead"]:
                 raise Stop("the prepared base move changed; inspect it before resuming")
             check_moved_configuration(c, intent)
-            for head in [intent["oldHead"], intent["defaultHead"],
-                         *[q.get("syncedHead") or q["head"] for q in load_state()["state"]["queue"] if q["stage"] == "merged"]]:
+            for head in (intent["oldHead"], intent["defaultHead"]):
                 if not is_ancestor(head, intent["preparedHead"]):
                     raise Stop(f"merged commit {head} is not reachable from the prepared base")
+            for item in load_state()["state"]["queue"]:
+                if item["stage"] == "merged" and (why := unplaced_merged_item(c, item, intent["preparedHead"])):
+                    if intent["phase"] == "published" or published == intent["preparedHead"]:
+                        raise Stop(f"{why}; resume with {flow_command()} lead-sync --merge --resume once it is placed")
+                    raise Stop(f"{why}; nothing was published. Resume with {flow_command()} lead-sync --merge --resume "
+                               f"once it is placed, or drop the move with {flow_command()} lead-sync --abandon")
             if published != intent["preparedHead"]:
                 pushed = run(["git", "push", c.remote, f"{intent['preparedHead']}:refs/heads/{c.base_branch}"], check=False)
                 if remote_head(c.base_branch) != intent["preparedHead"]:
@@ -21683,7 +21802,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--head", required=True); p.add_argument("--record", required=True); p.set_defaults(fn=full_health_run)
     p = command(sub, "lead-brief"); p.set_defaults(fn=lead_brief)
     p = command(sub, "lead-sync", help="merge the default branch into the integration base and reconcile its applied writer")
-    p.add_argument("--merge", action="store_true", required=True)
+    action = p.add_mutually_exclusive_group(required=True)
+    action.add_argument("--merge", action="store_true")
+    action.add_argument("--abandon", action="store_true", help="drop a pending base move that published nothing")
     p.add_argument("--archive", type=Path); p.add_argument("--metadata", type=Path)
     p.add_argument("--resume", action="store_true")
     p.add_argument("--no-supervisor", action="store_true")
