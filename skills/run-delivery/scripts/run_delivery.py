@@ -1783,7 +1783,7 @@ def seed_context(key: str) -> Path:
         return path
     path.write_text(head + f"{EVIDENCE_HEADING}\n\n"
                     f"{CONTEXT_TODO}: the test-first or characterization runs (red then green), the gate results "
-                    "(run_delivery.py gate), mutants tried, and known limits. The in-app check records are attached to each brief.\n")
+                    "(run_delivery.py gate), mutants tried (run_delivery.py mutants), and known limits. The in-app check records are attached to each brief.\n")
     return path
 
 
@@ -4128,6 +4128,221 @@ def check(args) -> None:
     print(f"kept {len(records)} record(s) in {review_dir(key) / CHECK_RECORDS}")
     if any(record["result"] != "passed" for record in records):
         sys.exit(1)
+
+
+MUTANTS_SCHEMA = "run-delivery-mutants/1"
+MUTANT_RESULTS = ("killed", "survived", "not applied", "not judged")
+MUTANT_MEMBERS = {"id", "file", "find", "replace"}
+
+
+def read_mutants(path: Path) -> list[dict]:
+    """The mutants a FILE lists, each with its id; anything else is a usage error, an empty list among them, since a run
+    of no mutant would exit 0 and cite a record that proves nothing."""
+    try:
+        listed = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise Stop(f"--mutants {path} can't be read: {error}") from None
+    except ValueError as error:
+        raise Stop(f"--mutants {path} isn't JSON: {error}") from None
+    if not isinstance(listed, list) or not listed:
+        raise Stop(f"--mutants {path} must be a JSON list of at least one {{\"file\", \"find\", \"replace\"}}")
+    entries = []
+    for at, entry in enumerate(listed):
+        if not isinstance(entry, dict) or set(entry) - MUTANT_MEMBERS or not {"file", "find", "replace"} <= set(entry) \
+                or not all(isinstance(value, str) for value in entry.values()):
+            raise Stop(f"--mutants {path} entry {at} must be an object of strings: file, find and replace, and an "
+                       f"optional id; it is {json.dumps(entry)[:200]}")
+        entries.append({"id": entry.get("id") or f"m{at + 1}", "file": entry["file"], "find": entry["find"],
+                        "replace": entry["replace"]})
+    ids = [entry["id"] for entry in entries]
+    if len(set(ids)) != len(ids):
+        raise Stop(f"--mutants {path} names an id twice: {sorted({i for i in ids if ids.count(i) > 1})}")
+    return entries
+
+
+def apply_mutant(copy: Path, entry: dict) -> str | None:
+    """Plant one mutant in the copy, or the reason it doesn't apply: `find` is literal and must match exactly once, in
+    a tracked regular file inside the checkout, and `replace` must change it."""
+    rel = posixpath.normpath(entry["file"])
+    if posixpath.isabs(rel) or rel == ".." or rel.startswith("../"):
+        return f"{entry['file']} is outside the checkout"
+    listed = git("ls-tree", "-z", "HEAD", "--", rel, cwd=copy).split("\0")
+    mode = next((line.split()[0] for line in listed if line.split("\t", 1)[-1] == rel), None)
+    if mode is None:
+        return f"{entry['file']} isn't a tracked file"
+    if mode not in ("100644", "100755"):
+        kind = {"120000": "a symlink", "160000": "a submodule", "040000": "a folder"}.get(mode, f"mode {mode}")
+        return f"{entry['file']} is {kind}, not a regular file"
+    target = copy / rel
+    if target.is_symlink() or not target.resolve().is_relative_to(copy.resolve()):
+        return f"{entry['file']} is outside the checkout"
+    if entry["replace"] == entry["find"]:
+        return "replace is the same as find, so nothing would change"
+    text, find = target.read_bytes(), entry["find"].encode("utf-8")
+    # Every position it starts at, overlapping ones too: `==` in `===` matches twice.
+    found = sum(text.startswith(find, at) for at in range(len(text) - len(find) + 1)) if find else 0
+    if found != 1:
+        return f"find matches {found} times in {entry['file']}, not once" if found else \
+            f"find doesn't match in {entry['file']}"
+    target.write_bytes(text.replace(find, entry["replace"].encode("utf-8"), 1))
+    return None
+
+
+def run_bounded(argv: list[str], cwd: Path, env: dict[str, str], timeout: float,
+                started: Callable[[int], None] | None = None) -> tuple[int | None, float]:
+    """Run argv in its own process group, its output discarded, and give (exit, seconds); exit is None when it ran past
+    the timeout, and the whole group is stopped whatever ends the run, an interruption included."""
+    began = time.monotonic()
+    try:
+        proc = subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=True, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as error:
+        raise Stop(f"{shlex.join(argv)[:120]} couldn't start: {error}") from None
+    try:
+        if started:
+            started(proc.pid)
+        try:
+            code = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            code = None
+        return code, round(time.monotonic() - began, 3)
+    finally:
+        stop_group(proc)
+
+
+def restore_copy(copy: Path, head: str, tree: str) -> None:
+    """Put back every tracked file and clean untracked ones, then make the copy afresh unless it is clean at HEAD's
+    tree: a check that committed or moved the copy leaves it elsewhere."""
+    git("reset", "-q", "--hard", cwd=copy, check=False)
+    git("clean", "-q", "-ffd", cwd=copy, check=False)
+    at = run(["git", "rev-parse", "HEAD", "HEAD^{tree}"], cwd=copy, check=False)
+    dirty = git("status", "--porcelain", "--untracked-files=all", cwd=copy, check=False)
+    if at.returncode != 0 or at.stdout.split() != [head, tree] or dirty:
+        remove_lens_checkout(copy)
+        ready_lens_checkout(copy, head)
+
+
+def mutants_counts(mutants: list[dict]) -> dict[str, int]:
+    return {result: sum(entry["result"] == result for entry in mutants) for result in MUTANT_RESULTS}
+
+
+def mutants_cmd(args) -> None:
+    """Prove a story's specs kill named mutants: each applied in a private copy of HEAD, the check run there, and the
+    copy restored before the next. The checkout it runs from is never written."""
+    c = cfg()
+    key = c.require(args.key)
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", args.name):
+        raise Stop("name the run with lowercase letters, digits and dashes")
+    argv = list(args.argv)
+    if not argv:
+        raise Stop("give the check to run after --")
+    if args.timeout <= 0:
+        raise Stop("--timeout must be more than zero seconds")
+    why = now_and_why(args)
+    entries = read_mutants(Path(args.mutants))
+    head = clean_head()
+    tree = git("rev-parse", "HEAD^{tree}")
+    root = repo()
+    out = Path(args.out).resolve() if args.out else review_dir(key) / "mutants" / f"{args.name}.json"
+    binding = c.binding or {}
+    declared = [list(argv_) for argv_ in (binding.get("regenerable") or {}).get("regenerators") or []]
+    regenerators = [] if args.no_regenerate else declared
+    copy = root / c.work / "mutants" / key
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    lock = open(copy.with_name(f"{key}.lock"), "a+")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.seek(0)
+        holder = lock.read().strip() or "unknown"
+        lock.close()
+        raise Stop(f"another mutants run (pid {holder}) is using {copy}; run again once it has ended") from None
+    lock.seek(0)
+    lock.truncate()
+    lock.write(f"{os.getpid()}\n")
+    lock.flush()
+    record = {"schemaVersion": MUTANTS_SCHEMA, "key": key, "name": args.name, "head": head, "tree": tree,
+              "check": argv, "regenerated": {"ran": bool(regenerators), "regenerators": declared,
+                                             "noRegenerate": bool(args.no_regenerate)},
+              "finished": False, "interrupted": False, "baseline": None, "mutants": [],
+              "counts": mutants_counts([])}
+
+    def write_record() -> None:
+        record["counts"] = mutants_counts(record["mutants"])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        part = out.with_name(out.name + ".part")
+        part.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        part.replace(out)
+
+    machine = machine_module()
+    try:
+        held = heavy_claim("run", f"mutants {key} {args.name}", label=f"mutants {key} {args.name}", now_why=why,
+                           repository=machine_repository(), delivery=c.delivery, story=key)
+    except machine.GaveUp as error:
+        lock.close()
+        print(str(error), file=sys.stderr)
+        raise SystemExit(MACHINE_GAVE_UP) from None
+    code = 1
+    try:
+        with held, claimed_environment(held):
+            if why is not None and stepped_off(held):
+                journal_override(c, key, f"ran mutants {args.name} at once, stepping off the machine's wait", why)
+            env = {**os.environ, **{name: str(value) for name, value in (binding.get("environment") or {}).items()}}
+            pending = list(entries)
+            try:
+                # A copy a killed run left half-applied is reset here, before anything is judged.
+                ready_lens_checkout(copy, head)
+                exit_, seconds = run_bounded(argv, copy, env, args.timeout)
+                if exit_ != 0:
+                    said = f"ran past --timeout {args.timeout:g}s" if exit_ is None else f"fails (exit {exit_})"
+                    raise Stop(f"the check {said} with no mutant applied, so it can't judge one; no mutant was tried. "
+                               f"Run it in {copy} to see why")
+                record["baseline"] = {"exit": exit_, "seconds": seconds}
+                while pending:
+                    entry = pending[0]
+                    result = {**entry}
+                    reason = apply_mutant(copy, entry)
+                    if reason:
+                        result.update(result="not applied", reason=reason)
+                    else:
+                        for regenerator in regenerators:
+                            ran, _ = run_bounded(regenerator, copy, env, args.timeout)
+                            if ran != 0:
+                                said = "ran past --timeout" if ran is None else f"exited {ran}"
+                                result.update(result="not judged", reason=f"the regenerator {shlex.join(regenerator)} {said}")
+                                break
+                        else:
+                            exit_, seconds = run_bounded(argv, copy, env, args.timeout)
+                            if exit_ is None:
+                                result.update(result="not judged", seconds=seconds,
+                                              reason=f"the check ran past --timeout {args.timeout:g}s and was stopped")
+                            else:
+                                result.update(result="killed" if exit_ else "survived", exit=exit_, seconds=seconds)
+                        restore_copy(copy, head, tree)
+                    pending.pop(0)
+                    record["mutants"].append(result)
+                    write_record()
+                    detail = f"exit {result['exit']}, {result['seconds']}s" if "exit" in result else result["reason"]
+                    print(f"  {result['id']}: {result['result']} ({detail})")
+                record["finished"] = True
+                code = 0 if all(entry["result"] == "killed" for entry in record["mutants"]) else 1
+            except (KeyboardInterrupt, Terminated):
+                # The check's group is already stopped; nothing more is let interrupt putting the copy back.
+                for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                    signal.signal(number, signal.SIG_IGN)
+                record["interrupted"] = True
+                record["mutants"] += [{**entry, "result": "not judged", "reason": "the run was interrupted"}
+                                      for entry in pending]
+                restore_copy(copy, head, tree)
+                code = 130
+            write_record()
+    finally:
+        lock.close()
+    counts = record["counts"]
+    print(f"mutants {key} {args.name}: {counts['killed']} killed, {counts['survived']} survived, "
+          f"{counts['not applied']} not applied, {counts['not judged']} not judged"
+          f"{'' if record['finished'] else ' (interrupted)'}; record {out} sha256 {digest(out)}")
+    raise SystemExit(code)
 
 
 def handoff_records(key: str, head: str) -> dict[str, dict]:
@@ -21893,6 +22108,19 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--now", action="store_true", help="run at once, whatever the machine holds; needs --why")
     p.add_argument("--why", help="with --now: why the run steps off waiting for the machine, which is recorded")
     p.set_defaults(fn=check)
+    p = command(sub, "mutants", help="apply each listed mutant in a private copy of HEAD, run the check after -- there, "
+                "restore the copy, and keep one record of what each mutant did; the checkout is never written")
+    p.add_argument("key"); p.add_argument("name", help="the run's name, which names its record")
+    p.add_argument("--mutants", required=True, help="a JSON list of {\"file\", \"find\", \"replace\"}, each with an "
+                   "optional id; find is literal and must match exactly once")
+    p.add_argument("--out", help="where to write the record (default: the story's review folder, mutants/<name>.json)")
+    p.add_argument("--timeout", type=float, default=600, help="the most seconds the check or a regenerator may run "
+                   "(default 600); one that runs past it judges nothing")
+    p.add_argument("--no-regenerate", action="store_true", help="don't run the binding's regenerators after each "
+                   "mutant applies; the record says so")
+    p.add_argument("--now", action="store_true", help="run at once, whatever the machine holds; needs --why")
+    p.add_argument("--why", help="with --now: why the run steps off waiting for the machine, which is recorded")
+    p.set_defaults(fn=mutants_cmd, argv=[])  # the check is what follows --, which main splits off
     p = command(sub, "claim", help="claim machine slots, waiting while the machine is full, then run the command "
                 "after -- under the claim")
     p.add_argument("--slots", type=int, default=1, help="the slots to claim before a measured run says (default 1)")
@@ -22339,6 +22567,9 @@ def main(argv: list[str] | None = None) -> None:
     if argv[first:first + 1] in (["app-check"], ["app-video"]):
         args = parser.parse_args(argv[:separator])
         args.passthrough = [*args.passthrough, *argv[separator + 1:]]
+    elif argv[first:first + 1] == ["mutants"]:
+        args = parser.parse_args(argv[:separator])
+        args.argv = argv[separator + 1:]
     elif argv[first:first + 1] == ["lead-wait"]:
         # Everything after the command is the wait's, but --delivery, which the wait doesn't take.
         rest, own = argv[first + 1:], []

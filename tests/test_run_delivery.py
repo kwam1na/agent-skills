@@ -3917,6 +3917,8 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         expect("the operator gave lanes authority" in (m / "docs/lane-brief.md").read_text(),
                "the lead's checkout didn't read its own working tree")
         brief = " ".join((m / "docs/lane-brief.md").read_text().split())
+        # Local load names the mutant command beside a mutation run, as a command that claims its own slot.
+        self.assertIn(" mutants <key> <name> --mutants <file> -- <argv>`, which claims its own slot.", brief)
         steps = ["Hand-off refuses a head that conflicts with the current base, naming the files: merge the base "
                  "yourself, in this order. Run `", "base-merge <key>`, which records your authorization.",
                  "Run the merge command it prints; if it stops on a conflict, resolve it, `git add` the files, and finish "
