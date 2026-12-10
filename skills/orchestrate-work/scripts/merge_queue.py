@@ -134,13 +134,48 @@ GIT_OWN_DIRECTORIES = frozenset({
 CHECKOUT_MARKER = "merge-queue-checkout"
 
 
-def suite_checkout_words(path: Path, work: Path) -> str:
-    """What a checkout under workRoot/suite is: one a lead-suite run made and didn't remove, and how to remove it."""
+# The file a lead-suite run writes beside its checkout, naming its pid and when that pid started.
+SUITE_OWNER = "owner.json"
+
+
+def suite_checkout(path: Path, work: Path) -> bool:
+    """Whether ``path`` is where a lead-suite run makes its checkout: workRoot/suite/<commit>-<random>/checkout."""
     try:
         parts = folded(path).relative_to(folded(work)).parts
     except ValueError:
-        return ""
-    if len(parts) != 3 or parts[0] != "suite" or parts[2] != "checkout":
+        return False
+    return len(parts) == 3 and parts[0] == "suite" and parts[2] == "checkout"
+
+
+def process_started(pid: int) -> str | None:
+    """When the process with ``pid`` started, as ps says it in UTC and the C locale, or None when none has it: the words
+    a lead-suite run records as its folder's pidStarted."""
+    try:
+        done = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, check=False,
+                              env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
+    except OSError:
+        return None
+    return done.stdout.strip() or None
+
+
+def suite_run_alive(checkout: Path) -> bool:
+    """Whether the lead-suite run that made ``checkout`` is alive: its folder's owner file names a pid that runs, held
+    by a process that started when the file's pidStarted says. Any other checkout is left behind, as is one an older
+    run's folder names without pidStarted."""
+    try:
+        owner = json.loads((checkout.parent / SUITE_OWNER).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(owner, dict):
+        return False
+    pid, started = owner.get("pid"), owner.get("pidStarted")
+    return (type(pid) is int and pid > 1 and isinstance(started, str) and bool(started)
+            and delivery_state.pid_alive(pid) and process_started(pid) == started)
+
+
+def suite_checkout_words(path: Path, work: Path) -> str:
+    """What a checkout under workRoot/suite is: one a lead-suite run made and didn't remove, and how to remove it."""
+    if not suite_checkout(path, work):
         return ""
     commit = path.parent.name.split("-", 1)[0]
     return (f"; it is a lead-suite checkout of {commit} that its run didn't remove. The supervisor removes it once no "
@@ -2419,7 +2454,8 @@ class Runner:
         common git directory a linked worktree shares, and every listed
         checkout. Paths are compared without case or Unicode normal form.
         The runner's own leftover checkouts under workRoot/checkouts, which it
-        marks, are the one kind of checkout workRoot may hold.
+        marks, and a lead-suite checkout whose run is alive, which the runner
+        never clears, are the kinds of checkout workRoot may hold.
         """
         work = self.work_root
         git_directories = []
@@ -2430,7 +2466,8 @@ class Runner:
         if not any(folded(path) == folded(self.repository) for path, _, _ in checkouts):
             checkouts.append((self.repository, False, False))
         for path, _, prunable in checkouts:
-            if within(path, work) and not self.own_checkout(path, prunable):
+            if within(path, work) and not self.own_checkout(path, prunable) and not (
+                    suite_checkout(path, work) and suite_run_alive(path)):
                 raise Stop("binding_invalid", f"workRoot must not contain a checkout of the repository: {path}"
                            + suite_checkout_words(path, work))
         for directory in git_directories:

@@ -558,7 +558,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "e7fc9aee98e2e6a16a19847d1f92c1890660be2acbb870d22d42775886c893ad"
+          "sha256": "4615e1e7f3337b01fae02d3210702902cc9c842bff0e3956e66dc9e7db98ebdb"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
@@ -594,7 +594,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/merge_queue.py",
-          "sha256": "dcf7f62c26219a3f7be25292bd2d3179397c6056f5563d1ab81248c423447bf1"
+          "sha256": "a68c28acf8b0c0580542219abfd35893613d6fe07899150b2d3bd34f9d4627de"
         },
         {
           "path": "skills/orchestrate-work/scripts/narrator.py",
@@ -1135,7 +1135,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "c0c50424b1e02d69d8243b2979255f8bde05251c9df1c5eaa50b886ed558550f"
+          "sha256": "fd75bd0d299641b1a48848a7761ce4e4aaaac66b3f67942a53ec6113649ae23f"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1167,11 +1167,11 @@
         },
         {
           "path": "skills/run-delivery/references/adopting.md",
-          "sha256": "741438e005a4ec6778a3ee02c2ec4927181d28e8e48ffe0dad4327e068138d97"
+          "sha256": "62644535249b79693d23e7a46b532825ef436f7e5b30b87f80cb8ed90f8ba180"
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "8ad59e8b7022690e7fa0608e25eade3c168d1cd7a4db0fc03cc816bdbaa8288b"
+          "sha256": "bfd20e7370c634a97a243b61f710c03d7db5c20bdf810330a24ce0ff13d398a7"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",
@@ -1191,7 +1191,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "56a32d057793971de5f9bdf69b3260ea144bb2a8bb83e92fb5a27a2955a56bb4"
+          "sha256": "958394ab8aa786de0802758daf889531572de8936610afe7eaf2d2816c979fba"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

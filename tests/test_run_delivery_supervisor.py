@@ -2827,6 +2827,32 @@ class SupervisorBlockerTests(unittest.TestCase):
             self.assertIn(f"git worktree remove --force {path}", kept[str(path)])
             self.assertIn("the merge queue's serve refuses to run while it is under the work folder", kept[str(path)])
 
+    def test_a_live_run_s_checkout_is_left_with_no_blocker_and_one_its_run_left_is_removed(self) -> None:
+        # The owner files the merge queue's guard reads, each way: a live run's checkout is neither removed nor
+        # recorded, since serve runs beside it; an older run's folder whose pid runs is kept and recorded, as before;
+        # any other is left behind and removed.
+        ended = subprocess.Popen(["true"])
+        ended.wait()
+        values = {"live": os.getpid(), "ended": ended.pid, "started": self.tool.process_started(os.getpid())}
+        cases = json.loads((Path(__file__).resolve().parent / "fixtures/suite-owner/owners.json").read_text())["cases"]
+        made = {}
+        for case in cases:
+            owner = case["owner"] and {key: values.get(value, value) for key, value in case["owner"].items()}
+            made[case["name"]] = self.suite_checkout(owner and {**owner, "commit": self.head})
+            self.assertEqual(self.tool.suite_run_state(made[case["name"]]) == "alive", case["alive"], case["name"])
+        journal: list[dict] = []
+        sup, written, _ = self.supervisor(journal)
+        sup.blockers()
+        recorded = [entry["data"]["text"] for entry in written if entry["kind"] == "blocker.recorded"]
+        for case in cases:
+            checkout = made[case["name"]]
+            with self.subTest(case["name"]):
+                self.assertEqual(checkout.exists(), case["supervisor"] != "removes")
+                self.assertEqual(any(str(checkout) in text for text in recorded), case["supervisor"] == "keeps")
+        [older] = [made[case["name"]] for case in cases if case["supervisor"] == "keeps"]
+        [kept] = [text for text in recorded if str(older) in text]
+        self.assertIn(f"its run (pid {os.getpid()}) is still going", kept)
+
     def supervisor(self, journal: list[dict], flapping=(), children=None, started=0.0):
         """A Supervisor with the record, flow log and state tool stood in for: what it journals is returned."""
         tool = self.tool
@@ -7476,8 +7502,12 @@ class LeadSuiteTests(unittest.TestCase):
         wait_for(lambda: (fx.tmp / "suite-gate.started").exists(), "the suite to start")
         # Its folder names the run, so a checkout the run leaves can be told from one still in use.
         [owner] = list((m / ".orchestration/work/suite").glob("*/owner.json"))
-        self.assertEqual({k: v for k, v in json.loads(owner.read_text()).items() if k != "startedAt"},
+        written = json.loads(owner.read_text())
+        self.assertEqual({k: v for k, v in written.items() if k not in ("startedAt", "pidStarted")},
                          {"pid": proc.pid, "commit": at})
+        # And when that pid started, so a pid another process takes later reads as a run that has ended.
+        lstart = sh("ps", "-o", "lstart=", "-p", str(proc.pid), env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
+        self.assertEqual(written["pidStarted"], lstart.stdout.strip())
         # The lead edits and commits in its own checkout while the run goes on: the run is the commit's.
         (m / "src/one.txt").write_text("edited under the run\n")
         commit(m, "FX-1: an edit under the suite")

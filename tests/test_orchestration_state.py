@@ -6094,6 +6094,8 @@ ADOPTER_FILES = frozenset({".agents/orchestration.json", ".agents/delivery-postu
                            "<state>/lead-wait.json", "<delivery>.wait.json",
                            # run-delivery's lead-suite: the flow log it appends each run of the lead's suite to
                            "<delivery>.suite.jsonl",
+                           # and the owner file beside each of its checkouts, which the merge queue's guard reads
+                           "owner.json",
                            # a shared record's sync loop, which the supervisor runs
                            "scripts/collab.py",
                            # the files beside a record and in its flow log that "Which machine runs what" gives a rule
