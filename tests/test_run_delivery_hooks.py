@@ -547,7 +547,13 @@ class SessionSeatTests(HookCase):
         verdict = self.stop(fx, session_id="new-session")
         self.assertEqual(verdict["verdict"], "block", verdict)
         self.assertNotIn("isn't the lead the record names", verdict["reason"])
-        # With no lead recorded, a host session in the lead's checkout is the lead, undoubted.
+        # With no lead recorded, only lanes, a host session in the lead's checkout is the lead, undoubted.
+        (self.state(fx) / "sessions.json").write_text(json.dumps(
+            {"sessions": {LANE_SESSION: {"role": "lane", "story": "FX-2"}}}, indent=2) + "\n")
+        verdict = self.stop(fx, session_id="another-session")
+        self.assertEqual(verdict["verdict"], "block", verdict)
+        self.assertNotIn("isn't the lead the record names", verdict["reason"])
+        # And with no record at all.
         (self.state(fx) / "sessions.json").unlink()
         self.assertEqual(self.stop(fx, session_id="another-session")["verdict"], "block")
 
