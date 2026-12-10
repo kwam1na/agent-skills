@@ -1912,12 +1912,22 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 143
+        "seq": 161
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-10T22:48:55.508088Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4180",
+          "title": "Tell a shared record's seats about open non-blocking feedback and a plan changed since they read it"
+        }
       }
     },
     {
@@ -7386,5 +7396,5 @@
       "removed": true
     }
   ],
-  "through": 161
+  "through": 162
 }
