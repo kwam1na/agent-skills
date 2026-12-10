@@ -1092,7 +1092,12 @@ The command parks the supervisor, takes the queue lock, merges history and appli
 through its product lifecycle. It regenerates provenance and publishes a normal fast-forward update. The
 writer pin and recorded base reconcile together. A pending move blocks supervisor processing, including
 an interruption after the remote accepts the new head. `lead-sync --merge --resume` recognizes that head
-and finishes the record once. Existing merged SHAs keep their identities and remain reachable.
+and finishes the record once. Recorded identities are kept. Each merged story must be on the prepared base:
+its `landedSha`, the commit the queue recorded it landed as, must be reachable, which a squash merge
+satisfies. An item recorded without one is placed by its reachable head, or by its change request the
+forge shows merged into the base at exactly its recorded head; anything else refuses, naming the item.
+`lead-sync --abandon` drops a pending move that published nothing, says what it left in the checkout
+with the step that undoes each, and changes neither the record nor the remote.
 
 Resolve named substantive conflicts and stage the resolutions while leaving the merge open, then resume.
 If both sides changed the provenance output listing differently, merge that listing deliberately. After success,

@@ -913,7 +913,9 @@ A published integration-base move uses the applied generation's `base-move` tran
 writer and state locks it reconciles `meta.baseHead`, `meta.baseMove` and `meta.writerGeneration` together.
 The `base.moved` journal event is idempotent, including retry after the state write succeeds and the journal
 append is interrupted. Ordinary patches cannot replace `meta.baseMove`. Use `run-delivery lead-sync --merge`
-to coordinate merge, publication, the writer transition and supervisor recovery.
+to coordinate merge, publication, the writer transition and supervisor recovery. The queue records on each item
+it merges the commit the item landed as, `landedSha`, in the write that marks it merged; only the runner writes
+it. A base move checks that commit's ancestry, so a squash-merged story stays placed on the moved base.
 
 ## Shared records
 

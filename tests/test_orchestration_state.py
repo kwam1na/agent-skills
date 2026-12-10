@@ -1736,6 +1736,8 @@ class ReconcileTests(unittest.TestCase):
         item = state_tool.show(self.directory)["state"]["queue"][0]
         self.assertEqual((item["stage"], item["syncedHead"]), ("merged", HEAD_B))
         self.assertNotIn("pending", item)
+        # The forge snapshot names the merged head, not the commit it landed as: a base move asks the forge instead.
+        self.assertNotIn("landedSha", item)
         code, result = run_tool(self.directory, "reconcile", "--snapshot", forge)
         self.assertEqual((code, result["drift"]), (0, False), result)
 
@@ -5924,6 +5926,42 @@ class SchemaAgreementTests(unittest.TestCase):
             for document in documents:
                 with self.subTest(schema=name):
                     self.assertNotEqual(schema_module.validate(document, schema), [])
+
+    def test_a_landed_commit_is_optional_and_only_the_runner_records_it(self) -> None:
+        schema = schema_module.load_schema("delivery-state/1")
+        reference = Draft202012Validator(schema)
+        state = with_change(valid_state(), ("queue", 0, "stage"), "merged")
+        for label, document, valid in (("without", state, True),
+                                       ("with", with_change(state, ("queue", 0, "landedSha"), HEAD_B), True),
+                                       ("abbreviated", with_change(state, ("queue", 0, "landedSha"), "abc123"), False),
+                                       ("null", with_change(state, ("queue", 0, "landedSha"), None), False)):
+            with self.subTest(landed=label):
+                self.assertEqual(not schema_module.validate(document, schema), valid)
+                self.assertEqual(reference.is_valid(document), valid)
+        self.assertEqual(state_tool.FIELD_MAP["queue"]["landedSha"], ("queue",))
+        self.assertIn("landedSha", state_tool.RUNNER_QUEUE)
+        self.assertEqual(state_tool.field_map_gaps(schema), [])
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder) / "state"
+            state_tool.init(directory, "Epic underway")
+            version = state_tool.read_state(directory)["version"]
+            state_tool.patch(directory, writer="lead", version=version,
+                             changes={"lanes": [lane("lane-1")], "queue": [queue_item("work-m")]})
+            version = state_tool.read_state(directory)["version"]
+            state_tool.patch(directory, writer="runner", version=version, selector="queue[subject=work-m]",
+                             changes={"stage": "merged"})
+            before = (directory / state_tool.STATE_FILE).read_bytes()
+            version = state_tool.read_state(directory)["version"]
+            for writer, lane_id, code in (("lead", None, "field_not_owned"), ("lane", "lane-1", "writer_not_owned")):
+                with self.subTest(writer=writer):
+                    with self.assertRaises(state_tool.StateError) as caught:
+                        state_tool.patch(directory, writer=writer, lane=lane_id, version=version,
+                                         selector="queue[subject=work-m]", changes={"landedSha": HEAD_B})
+                    self.assertEqual(caught.exception.code, code)
+                    self.assertEqual((directory / state_tool.STATE_FILE).read_bytes(), before)
+            written = state_tool.patch(directory, writer="runner", version=version, selector="queue[subject=work-m]",
+                                       changes={"landedSha": HEAD_B})
+            self.assertEqual(written["queue"][0]["landedSha"], HEAD_B)
 
     def test_bundled_validator_agrees_with_the_reference_validator(self) -> None:
         for name, cases in self.fixtures().items():

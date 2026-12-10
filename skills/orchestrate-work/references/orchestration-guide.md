@@ -2298,8 +2298,24 @@ merge open, then run `lead-sync --merge --resume`.
 The pending move records the original base, default commit, prepared tree and published head. Publication
 uses a normal fast-forward push. The applied writer and record base head reconcile together, and `base.moved`
 records the result once. A retry recognizes an already published head and finishes reconciliation without
-another commit. The supervisor refuses processing while the pending move remains. Existing merged SHAs
-stay reachable through the merge parents, and their recorded identities are retained.
+another commit. The supervisor refuses processing while the pending move remains. Recorded identities
+are retained.
+
+Before publishing, every merged queue item must be on the prepared base. The queue records the commit each
+story landed as, `landedSha`, whichever strategy the forge merged with, and that commit must be reachable.
+A squash lands a story as a new commit, so its synced head is never reachable; its `landedSha` is. An item
+without `landedSha`, from a record written before the queue recorded it or a merge the reconcile pass
+recovered, is placed when its head is reachable, as a merge commit leaves it, or when the forge's `get`
+shows its change request merged into the delivery base at exactly its `syncedHead` (its `head` when it has
+none). Anything else refuses, naming the item, and publishes nothing.
+
+A move that published nothing can be dropped with `lead-sync --abandon` from the same checkout. It takes the
+same locks, removes the pending move and lists what the move left in the checkout (an open merge, an
+applied generation, a prepared commit, files the apply wrote), each with the git step that undoes it. It
+changes neither the record nor the remote, journals nothing, and leaves the supervisor parked with its
+resume command. Once the move has published, it refuses and names `lead-sync --merge --resume`. When the
+remote base moved to a commit that is neither the move's old head nor its prepared head, a resume refuses too,
+so the abandon refuses and names the pending move's file to inspect.
 
 Lanes start newly assigned stories from the moved remote base. Existing branches follow the lead's
 base-merge authorization and review rules. Review and gate the integration candidate on its current head.

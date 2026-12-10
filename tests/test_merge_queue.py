@@ -898,6 +898,8 @@ class CandidatePinningTests(MergeQueueTestCase):
         self.assertIn(f"forge merge feature {synced}", adopter.log_lines())
         merged = adopter.tip("main")
         self.assertEqual(documents[-1]["mergedHead"], merged)
+        # A merge-commit landing records the commit it landed as, in the write that marked it merged.
+        self.assertEqual(adopter.item("feature")["landedSha"], merged)
         run("fetch", "--quiet", "origin", cwd=adopter.lane)
         self.assertEqual(run("rev-parse", f"{merged}^{{tree}}", cwd=adopter.lane), run("rev-parse", f"{synced}^{{tree}}", cwd=adopter.lane))
         self.assertEqual(run("rev-parse", f"{merged}^1", cwd=adopter.lane), base)
@@ -2425,6 +2427,7 @@ class FailureTests(MergeQueueTestCase):
         self.candidate(adopter)
         document = self.assertStopped(self.run_queue(adopter, "feature"), "merged_unverified")
         self.assertTrue(document["stop"]["queueStopped"])
+        self.assertNotIn("landedSha", adopter.item("feature"))
 
 
 class ReleaseTests(MergeQueueTestCase):
@@ -3949,6 +3952,14 @@ class BatchTests(MergeQueueTestCase):
         self.assertEqual(run("rev-list", "--count", f"{results[0].document()['mergedHead']}..{main}", cwd=adopter.lane), "1")
         self.assertEqual(adopter.show(main, "src/lib.txt"), "lib two")
         self.assertEqual(adopter.show(main, "src/extra.txt"), "extra")
+        # Each member records the commit it landed as; neither synced head is on the base, so only that places them.
+        landed = {name: adopter.item(name)["landedSha"] for name in ("lower", "upper")}
+        lower_merged = next(r.document()["mergedHead"] for r in results if r.document()["candidate"] == "lower")
+        self.assertEqual(landed, {"lower": lower_merged, "upper": main})
+        self.assertNotEqual(landed["lower"], landed["upper"])
+        for name in ("lower", "upper"):
+            synced = adopter.item(name)["syncedHead"]
+            self.assertNotEqual(run("merge-base", synced, main, cwd=adopter.lane), synced)
 
     def test_placeholders_a_sync_or_check_provides_have_values_in_a_batch(self) -> None:
         # The same binding works under run: prepare names the branch, a check names the head it checks.

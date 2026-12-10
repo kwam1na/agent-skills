@@ -1254,6 +1254,10 @@
                 }
               }
             },
+            "landedSha": {
+              "description": "Written only by the runner, in the write that marks the candidate merged: the base commit it landed as, verified as its synced head's tree on the base it was checked against, whichever strategy the forge used. A squash leaves the synced head off the base's history, so a base move checks this commit's ancestry instead. Absent on a merge the reconcile pass recovered and on a record written before the runner recorded it.",
+              "$ref": "#/$defs/commit"
+            },
             "stoppedRun": {
               "description": "Written by the runner when a failed check stops a lone candidate: the checks that run passed, each with its definition and the facts its run had, so a re-queue at the same handed head, on the same base head and at the same synced tree reuses each one applies says still stands. A check the stopped run itself reused from an earlier stopped run keeps that run's row. Any other stop writes none, the next run of the candidate drops it, and so does a hand-off.",
               "type": "object",
