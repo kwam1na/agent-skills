@@ -548,7 +548,9 @@ test("the running suite's row draws its progress: units done of all, tests passe
 test("a progress record is read only while it is the running suite's: another commit, a final record or no run draw nothing", async () => {
   const running = delivery([merged(30, M), started(350, M)]);
   for (const record of [progress(H1), progress(M, { final: true }), progress(M, { final: true, stopped: true }),
-    progress(M, { version: "suite-progress/2" }), { commit: M }, "not a record"]) {
+    progress(M, { version: "suite-progress/2" }), { commit: M }, "not a record",
+    // As lead-suite starts it, before the suite writes any counts, or under a fullHealth that writes none.
+    { version: "suite-progress/1", commit: M, final: false }]) {
     const app = await withProgress(running, record);
     expect(app.querySelector("#now .now-progress")).toBe(null);
     expect(nowRun(app)).not.toBe(null);

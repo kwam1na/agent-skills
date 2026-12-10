@@ -493,7 +493,9 @@ class Progress:
             log = self.kept.get(self.unit_of.get(failure["id"], ""))
             if log:
                 failure["log"] = log
-        failing = {entry.get("base", entry["test"]) for kind in ("failures", "errors") for entry in combined[kind]}
+        # A class or module fixture's error is a failure, but no test of its ran, so it takes none from those that passed.
+        failing = {entry.get("base", entry["test"]) for kind in ("failures", "errors") for entry in combined[kind]
+                   if not FIXTURE_ERROR.match(entry["test"])}
         failing |= set(combined["unexpectedSuccesses"])
         passed = max(0, combined["testsRun"] - combined["skipped"] - len(failing))
         return {"version": PROGRESS_FORMAT, **({"commit": self.commit} if self.commit else {}),

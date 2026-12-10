@@ -1963,6 +1963,8 @@
     var found = isObject(progress.found) ? progress.found : {};
     var failures = Array.isArray(found.failures) ? found.failures.filter(function (failure) { return isObject(failure) && text(failure.id); }) : [];
     var totals = isObject(found.totals) ? found.totals : {};
+    // A record that holds no counts yet, as lead-suite starts it, says nothing: never "0 failed" for a run it can't see.
+    if (!isObject(progress.units) && !isObject(found.totals)) { return null; }
     var failed = count(totals.failed);
     if (failed === null) { failed = failures.length + (count(found.more) || 0); }
     var parts = [];

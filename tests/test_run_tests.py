@@ -206,6 +206,8 @@ class ParallelRunnerTests(unittest.TestCase):
                     seen = os.environ["SEEN"]
                     if os.path.exists(seen):
                         shutil.copyfile(seen, os.environ["TRACE"] + ".{name}")
+                    with open(os.environ["TRACE"] + ".{name}.variable", "w") as variable:
+                        variable.write(repr(os.environ.get("RUN_DELIVERY_SUITE_PROGRESS")))
                     {last}
         """
         self.module("test_a", body.format(name="First", last="pass"))
@@ -221,6 +223,8 @@ class ParallelRunnerTests(unittest.TestCase):
                                   "RUN_DELIVERY_SUITE_PROGRESS": str(progress)})
         self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
         # The units never see the variable, so a runner a test starts writes nothing over this run's record.
+        for name in ("First", "Second", "Third"):
+            self.assertEqual(Path(f"{self.trace}.{name}.variable").read_text(), "None", name)
         read = lambda path: json.loads(Path(path).read_text(encoding="utf-8"))
         one = read(f"{self.trace}.Second")
         self.assertEqual((one["version"], one["commit"], one["units"], one["passed"], one["final"]),
@@ -242,6 +246,18 @@ class ParallelRunnerTests(unittest.TestCase):
         # The record holds ids, counts, messages and paths: nothing of the run's environment.
         self.assertNotIn(str(self.trace), progress.read_text(encoding="utf-8").replace(str(progress.parent), ""))
         self.assertEqual(sorted(last), ["commit", "final", "found", "passed", "units", "version"])
+
+    def test_a_fixture_error_counts_as_a_failure_and_takes_nothing_from_the_tests_that_passed(self) -> None:
+        spec = importlib.util.spec_from_file_location("run_tests_runner", RUNNER)
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        combined = {**runner.empty_result(), "testsRun": 3, "units": {"suite.test_x.Fine": 1.0, "suite.test_x.Broken": 0.1},
+                    "errors": [{"test": "setUpClass (suite.test_x.Broken)", "base": "suite.test_x.Broken",
+                                "message": "setUpClass failed: RuntimeError: boom", "detail": ""}],
+                    "failures": [{"test": "suite.test_x.Fine.test_b", "message": "AssertionError", "detail": ""}]}
+        written = runner.Progress(self.root / "progress.json", 2, str(self.root)).document(combined, False, False)
+        # Three tests ran, one failed; the class whose fixture failed ran none of its own.
+        self.assertEqual((written["passed"], written["found"]["totals"]["failed"]), (2, 2))
 
     def test_a_module_that_cannot_import_fails_the_run(self) -> None:
         self.passing_suite()
