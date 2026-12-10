@@ -5874,6 +5874,11 @@ def lane_start(args) -> None:
     problems += python_problems()
     if problems:
         raise Stop(f"lane-start refuses {key} until each of these is fixed:" + "".join(f"\n  - {p}" for p in problems))
+    # Before anything is made or recorded: a story the record doesn't show on its lane is the lead's to assign.
+    state = c.record_state()
+    if (why := assignment_problem(c, key, state)) is not None:
+        raise Stop(f"lane.unassigned: the record doesn't show {key} assigned to {lane} ({why}), so lane-start made and "
+                   f"recorded nothing. The lead assigns it with: {assign_command(c, key, state)}")
     path, branch = c.lane_checkout(key), c.branch(key)
     did = []
     if path.exists():
@@ -11473,7 +11478,7 @@ def lead_init(args) -> None:
     target = c.raw.get("integrationTarget")
     integration = {"integration": {"base": c.base_branch, "target": target, "remote": c.remote}} if target else {}
     seed = {"meta": {"trackerParent": c.delivery, "handoffsNeedAcceptance": True, **integration}, "planned": planned,
-            "finish": finish, "laneOwnership": ownership, "regionsSettled": 0}
+            "finish": finish, "lanes": seeded_lanes(c, planned), "laneOwnership": ownership, "regionsSettled": 0}
     for line in replace_record(c) if args.replace else []:
         print(line)
     if planning is not None:
@@ -11747,6 +11752,67 @@ def slot_line(c) -> str:
     return f"{c.base_branch}'s merge slot is free"
 
 
+def seeded_lanes(c, planned: list[dict]) -> list[dict]:
+    """The record's lane rows as lead-init seeds them: one per lane of the delivery file, in its order, shaped as
+    lead-assign writes it, `assigned` with its first planned story as focus, else `idle` as lead-add-lane writes it. No
+    readiness check runs here: the plan already assigns each story, and doctor's readiness row still warns of one the
+    tracker can't start yet."""
+    at, rows = now(), []
+    for lane in c.lanes:
+        first = next((entry["subject"] for entry in planned if entry["lane"] == lane and entry["stage"] == "planned"), None)
+        rows.append({"id": lane, "title": lane, "focus": f"assigned {first}" if first else "",
+                     "state": "assigned" if first else "idle", "waitingOn": None, "since": at})
+    return rows
+
+
+def assignment_problem(c, key: str, state: dict) -> str | None:
+    """Why the record doesn't show ``key`` assigned to the lane it is planned on, or None when it does: its lane has a
+    row, and its planned entry's lane is that lane."""
+    lane = c.lane_of(key, state)
+    entry = next((e for e in state.get("planned", []) if e.get("subject") == key), None)
+    if not any(row.get("id") == lane for row in state.get("lanes") or []):
+        return f"{lane} has no row in the record"
+    if entry is not None and entry.get("lane") != lane:
+        return f"it is planned on {entry.get('lane')}, not {lane}"
+    return None
+
+
+def assign_command(c, key: str, state: dict) -> str:
+    """The lead-assign that records ``key`` on its lane, titled as the lane's row is, else by the lane's name. On a
+    record holding no ownership, lead-assign moves no planned entry, so a planned lane that differs is seeded first."""
+    lane = c.lane_of(key, state)
+    title = next((row.get("title") for row in state.get("lanes") or [] if row.get("id") == lane), None) or lane
+    entry = next((e for e in state.get("planned", []) if e.get("subject") == key), None)
+    seed = (f"{flow_command()} lead-own --seed, then "
+            if "laneOwnership" not in state and entry is not None and entry.get("lane") != lane else "")
+    return f"{seed}{flow_command()} lead-assign {key} --lane {lane} --title {shlex.quote(title)}"
+
+
+def owed_assignments(c, state: dict) -> list[tuple[str, str]]:
+    """Each startable story the record doesn't show assigned, as (key, why): still planned, with every key it is after
+    merged or settled. lane-start refuses each of them until the lead assigns it."""
+    pieces = [*state.get("planned", []), *state.get("queue", [])]
+    settled = {item["subject"] for item in pieces if item.get("stage") in ("merged", "settled")}
+    owed = []
+    for entry in state.get("planned", []):
+        key = entry.get("subject")
+        if key not in c.stories or entry.get("stage") != "planned" or not set(entry.get("after") or []) <= settled:
+            continue
+        if (why := assignment_problem(c, key, state)) is not None:
+            owed.append((key, why))
+    return owed
+
+
+def owed_lines(c, state: dict) -> list[str]:
+    """The owed assignments as lead-brief prints them: nothing when none is owed. lead-init prints none, since a fresh
+    record and a planning takeover both take its seeded rows, and it refuses a record that already exists."""
+    owed = owed_assignments(c, state)
+    if not owed:
+        return []
+    return ["Startable stories the record doesn't show assigned, which lane-start refuses until each is:",
+            *(f"  {key} ({why}): {assign_command(c, key, state)}" for key, why in owed)]
+
+
 def planned_entry(c, key: str, sections: list | None = None) -> dict:
     s = c.stories[key]
     return {"subject": key, "title": f"{c.label(key)}: {s['title']}" if s.get("label") else s["title"],
@@ -11930,6 +11996,8 @@ def lead_brief(args) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(fill(template))
     print(f"wrote {out}")
+    for line in owed_lines(c, state):
+        print(line)
 
 
 def brief_format(c) -> str:
@@ -16200,6 +16268,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                           + "journalling base.repaired", "kind": "baseHealth" if found else "baseBroken", "who": "lead",
                           "since": events[-1].get("at"), "fields": {"detail": entry_said(events[-1])[:300]}})
     items += lane_needs(doc["state"])
+    items += unrecorded_starts(c, doc["state"])
     items += regrant_needs(doc["state"])
     for item in doc["state"]["queue"]:
         merge = unaccepted_merge(doc, item)
@@ -16479,6 +16548,7 @@ NEED_SCOPES = {
     "unaccepted": "lane:<lane>", "stopped": "lane:<lane>", "laneBlocked": "lane:<lane>", "laneAsks": "lane:<lane>",
     "feedback": "plan:<anchor>",
     "flapping": "seat:<writer>", "listener": "seat:<writer>", "laneUnreadable": "seat:<writer>",
+    "startUnrecorded": "seat:<writer>",
     "blocker": "lane:<lane>|seat:<origin.seat>",
     "peerHeld": "seat:<writer>", "generationDiffers": "seat:<writer>", "seatSplit": "seat:<writer>",
     "seatRequest": "delivery", "scopeRequest": "<scope>",
@@ -17015,6 +17085,36 @@ def lane_change_needs(c, state: dict) -> list[dict]:
                               "text": f"{named} {said} of `{path}`, outside its span.",
                               "clears": "the branch no longer changing those lines, or the lead granting them",
                               "fields": {"path": path, "lines": lines, "detail": f"It {said}, outside its span."}})
+    return items
+
+
+def unrecorded_starts(c, state: dict) -> list[dict]:
+    """A "Needs you" item for each story still planned whose checkout on this machine is prepared: a lane-start that
+    passed its long step and stopped before the record moved the story. A checkout without the `prepared` marker is a
+    start still preparing, and raises nothing. Only this machine can see the checkout or run that lane-start again,
+    so on a shared record the item is the writing seat's."""
+    checkout = getattr(c, "lane_checkout", None)
+    if checkout is None:  # a reader built without the delivery's settings knows no checkout to look in
+        return []
+    items = []
+    for entry in state.get("planned", []):
+        key = entry.get("subject")
+        if entry.get("stage") != "planned" or not isinstance(key, str):
+            continue
+        path = checkout(key)
+        if not (path / ".git").exists():
+            continue
+        marker = lane_base_file(path)
+        if not marker.with_name("prepared").exists():
+            continue
+        base = (load_json(marker) or {}).get("base") or c.base_branch
+        command = f"{flow_command()} lane-start {key} --base {base}"
+        lane = entry.get("lane")
+        items.append({"holding": False, "source": f"{key}'s checkout {path}", "kind": "startUnrecorded", "who": "lead",
+                      "text": f"{key}'s checkout {path} is prepared, but the record still shows it planned: run "
+                      f"{command} again to record its start", "clears": f"{command} recording the start",
+                      "subject": key, **({"lane": lane} if lane else {}),
+                      "fields": {"path": str(path), "command": command}})
     return items
 
 
@@ -20601,6 +20701,7 @@ class Doctor:
             ("plan-sections", "plan sections", ("delivery",), self.stories_planned),
             ("story-files", "story files", ("plan-sections",), self.story_files),
             ("readiness", "story readiness", ("delivery",), self.story_readiness),
+            ("assignments", "story assignments", ("delivery",), self.story_assignments),
             ("summaries", "story summaries", ("delivery",), self.story_summaries),
             ("headline", "headline and outcome", ("delivery",), self.headline_outcome),
             ("context-sections", "context sections", ("delivery",), self.context_planned),
@@ -21390,6 +21491,18 @@ class Doctor:
             return self.not_applicable("; ".join(unchecked) + said)
         return "ok", (f"each of the {len(found)} stories still planned is ready for its next start move"
                       if found else "no story is still waiting to start") + said
+
+    def story_assignments(self):
+        d = self.delivery
+        if not (d.state / "state.json").exists():
+            return "ok", "no record yet: lead-init records each lane the delivery file names, with its first story"
+        state = d.record_state()
+        owed = owed_assignments(d, state)
+        if owed:
+            # A warning: lane-start refuses each of them, and the lead's assignment is what it waits for.
+            return "warn", ("; ".join(f"{key} is startable and not assigned ({why}): {assign_command(d, key, state)}"
+                                      for key, why in owed) + "; fix: assign each before its lane starts it")
+        return "ok", "the record shows every startable story assigned to its lane"
 
     def story_summaries(self):
         d = self.delivery
