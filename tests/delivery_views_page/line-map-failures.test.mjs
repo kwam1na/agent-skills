@@ -85,3 +85,47 @@ test("the checking panel lists a failed check's found rows in place of its ids, 
   expect(failed[1].querySelector(".cf")).toBeNull();
   expect(failed[1].querySelector(".ck-log")?.textContent).toBe("Log: logs/plain.log");
 });
+
+// A check that failed only on tests the lead declared the main line known to fail: failed on the record, with its repair.
+const KNOWN = { id: "known", state: "failed", failures: ["tests.test_known"], known: "FIX-1", log: "logs/known.log" };
+
+test("a stopped piece words an excused check as a known failure on the main line with its repair, in light and dark", async () => {
+  const document = record({ queue: [item("A", "stopped", { checks: [KNOWN, PLAIN] })],
+    journal: journal([[10, "candidate.handed", "A"], [11, "candidate.stopped", "A"]]) });
+  for (const theme of [[], [{ click: '[data-theme-pick="dark"]' }]]) {
+    const [, shown] = await open(document, [...theme, { click: ':is(.stop-btn, .mg-tick)[data-subject="A"]' }]);
+    const detail = shown.app.querySelector("#detail");
+    expect([...detail.querySelectorAll(".d3")].map((line) => [line.className, line.textContent])).toEqual([
+      ["d3 d-known", "known failed only where the main line is known to fail, tracked at FIX-1: tests.test_known"],
+      ["d3", "plain failed: tests.a.B.test_snake_case"]]);
+    expect(/flak/i.test(detail.textContent)).toBe(false);
+  }
+});
+
+test("the checking panel draws an excused check as a known failure, never as one that holds the piece", async () => {
+  const steps = [{ label: "known", state: "failed", known: "FIX-1", startedAt: minute(1), finishedAt: minute(3) },
+    { label: "plain", state: "passed", startedAt: minute(1), finishedAt: minute(2) }];
+  const document = record({ queue: [item("A", "checking", { checks: [KNOWN, { id: "plain", state: "passed" }] })],
+    journal: journal([[0, "candidate.handed", "A"]]),
+    meta: { checking: { now: { subject: "A", title: "Work A", startedAt: minute(1), steps } } } });
+  for (const theme of [[], [{ click: '[data-theme-pick="dark"]' }]]) {
+    const shown = (await open(document, theme)).at(-1);
+    const panel = shown.app.querySelector(".checking");
+    expect(panel.classList.contains("failed")).toBe(false);
+    expect(panel.querySelectorAll(".ck-fails > li")).toHaveLength(0);
+    expect(panel.querySelector(".ck-h-words")?.textContent).toContain("Passed, apart from failures known on the main line");
+    expect([...panel.querySelectorAll(".ck-step")].map((row) => [row.className, row.textContent])).toEqual([
+      ["ck-step passed", "passed: plain"],
+      ["ck-step known", "failed only where the main line is known to fail: known · failed only where the main line is known to fail, tracked at FIX-1"]]);
+    expect(/flak/i.test(panel.textContent)).toBe(false);
+  }
+});
+
+test("a piece's merge check lists its check.excused, worded as a known failure on the main line", async () => {
+  const document = record({ queue: [item("A", "queued")], journal: journal([[10, "candidate.handed", "A"], [11, "check.started", "A"],
+    [12, "check.excused", "A", { data: { check: "suite", tests: ["tests.test_known"], repair: "FIX-1", onBase: false } }]]) });
+  const [, card] = await open(document, [{ click: ':is(.stop-btn, .mg-tick)[data-subject="A"]' }]);
+  const steps = [...card.app.querySelectorAll("#detail .mh li span")].map((row) => row.textContent);
+  expect(steps.at(-1)).toBe("suite failed only where the main line is known to fail: Known on the main line: tests.test_known; tracked at FIX-1");
+  expect(/flak/i.test(steps.join(" "))).toBe(false);
+});

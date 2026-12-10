@@ -28,6 +28,7 @@ Lead:
   lead-decide --text T --why W [--because N] [--subject KEY] | lead-block --text T [--because N] [--subject KEY]
   lead-hold <key> --text T | lead-hold <key> --clear
   lead-push [--wait-seconds N] | lead-flake --check ID [--test REGEX ...] --ref REF
+  lead-known-failure --check ID --test REGEX [--test REGEX ...] --repair REF --why TEXT
 Merge queue:
   pr-review-current --branch B --head H [--wait]   (a reviewGate: exit 0 only for a current, passing review.pr review)
 Anyone:
@@ -11833,6 +11834,52 @@ def lead_flake(args) -> None:
     print(summary)
 
 
+def lead_known_failure(args) -> None:
+    """Declare that one check fails on the named tests at the current remote base: a known failure on the main line,
+    which the queue lets a candidate through on, never a flake. It writes the record's knownFailures, replacing a
+    declaration for the same check at that head and dropping those at other heads, and journals the lead's choice as
+    decision.recorded, whose id the declaration keeps so each check.excused names it as its cause."""
+    c = cfg()
+    require_lead_checkout(c)
+    why, repair = worded(args.why, "--why"), worded(args.repair, "--repair").strip()
+    if not args.test:
+        raise Stop("name at least one failing test with --test: a whole check is never excused")
+    for pattern in args.test:
+        try:
+            re.compile(pattern)
+        except re.error as error:
+            raise Stop(f"--test {pattern!r} is not a regular expression: {error}") from None
+    base = remote_head(c.base_branch)
+    if not base:
+        raise Stop(f"{c.remote} has no base branch {c.base_branch}")
+    known = {"baseHead": base, "check": args.check, "tests": args.test, "repair": repair, "reason": why}
+
+    def declare(doc: dict) -> dict:
+        if remote_head(c.base_branch) != base:
+            raise Stop(f"{c.base_branch} moved while declaring the known failure; retry on its current head")
+        current = [entry for entry in doc["state"].get("knownFailures", [])
+                   if entry["baseHead"] == base and entry["check"] != args.check]
+        return {"knownFailures": [*current, known]}
+
+    patch_from(declare, f"the known failure of {args.check}")
+    decision = journal_id(state_tool(
+        "journal", "--kind", "decision.recorded", "--text",
+        f"{args.check} is known to fail at {base[:12]} on {', '.join(args.test)}, tracked at {repair}", "--why", why))
+
+    def name(doc: dict) -> dict | None:
+        # A queue landing in between may have moved it to the merged head: everything else of it is the same.
+        same = lambda entry: {**entry, "baseHead": base} == known
+        entries = doc["state"].get("knownFailures", [])
+        if not any(same(entry) for entry in entries):
+            return None  # replaced or lapsed since: nothing to name
+        return {"knownFailures": [{**entry, "decision": decision} if same(entry) else entry for entry in entries]}
+
+    patch_from(name, f"the decision behind the known failure of {args.check}")
+    print(f"Declared {args.check} known to fail at {base} on {', '.join(args.test)}, tracked at {repair} (decision "
+          f"{decision}). The queue lets a candidate through when these are its only failures of {args.check}. It stands "
+          f"until the base moves, other than by the queue's landing of a candidate that didn't pass {args.check}")
+
+
 def seed_ownership(c, state: dict) -> dict:
     ownership = c.effective_ownership(state)
     if "laneOwnership" in state:
@@ -21834,6 +21881,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--test", action="append", help="full regex for a failing test id, repeatable")
     p.add_argument("--ref", required=True, help="reference tracking the flake")
     p.set_defaults(fn=lead_flake)
+    p = command(sub, "lead-known-failure", help="declare a check known to fail on named tests at the current remote base, "
+                "so the queue lets a candidate failing only those through")
+    p.add_argument("--check", required=True)
+    p.add_argument("--test", action="append", help="full regex for a failing test id, repeatable; at least one")
+    p.add_argument("--repair", required=True, help="reference tracking the repair")
+    p.add_argument("--why", required=True, help="why the check is declared, recorded with the lead's decision")
+    p.set_defaults(fn=lead_known_failure)
     p = command(sub, "lead-own", help="grant or move a lane's claim in the record")
     action = p.add_mutually_exclusive_group(required=True)
     action.add_argument("--seed", action="store_true", help="seed a legacy record from the delivery configuration")

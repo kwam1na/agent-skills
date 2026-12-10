@@ -6286,10 +6286,10 @@ class SupervisorPostMergeTests(unittest.TestCase):
         self.assertEqual(self.stage(fx, "FX-3"), "queued")
 
     def test_a_standing_break_is_named_by_every_lead_command_and_lead_accept_names_the_repair(self) -> None:
-        """While a base.broken stands, lead-accept, its --requeue, lead-flake and the status line say the queue runs
-        nothing until a repair is named, with the commands that name one; without one their output is unchanged.
-        lead-accept --repair queues the candidate as the repair, which the queue takes first and alone; its merge
-        journals base.repaired, and the held candidate then goes through."""
+        """While a base.broken stands, lead-accept, its --requeue, lead-flake, lead-known-failure and the status line say
+        the queue runs nothing until a repair is named, with the commands that name one; without one their output is
+        unchanged. lead-accept --repair queues the candidate as the repair, which the queue takes first and alone; its
+        merge journals base.repaired, and the held candidate then goes through."""
         fx = self.fixture()
         hold = "the queue runs no candidate until a repair is named"
         hand_off(fx, "FX-2", "lane-1")
@@ -6307,11 +6307,14 @@ class SupervisorPostMergeTests(unittest.TestCase):
         broken = kinds(fx, "base.broken")[-1]["id"]
         said = f"the base is broken (journal entry {broken}): {hold}"
         repair_commands = ("lead-accept KEY --repair", f"delivery_state.py --dir {fx.tmp / 'record'} repair --subject KEY")
-        code, out = fx.flow("lead-flake", "--check", "lint", "--ref", "https://tracker.test/F-1", cwd=fx.main)
-        self.assertEqual(code, 0, out)
-        self.assertIn(said, out)
-        for command in repair_commands:
-            self.assertIn(command, out)
+        for argv in (["lead-flake", "--check", "lint", "--ref", "https://tracker.test/F-1"],
+                     ["lead-known-failure", "--check", "lint", "--test", "test_known", "--repair", "https://tracker.test/F-2",
+                      "--why", "the base fails it"]):
+            code, out = fx.flow(*argv, cwd=fx.main)
+            self.assertEqual(code, 0, out)
+            self.assertIn(said, out)
+            for command in repair_commands:
+                self.assertIn(command, out)
         state_tool(fx, "patch", "--writer", "runner", "--version", str(record(fx)["state"]["version"]), "--element",
                    "queue[subject=FX-2]", "--set", json.dumps({"/stage": "stopped"}))
         code, out = fx.flow("lead-accept", "--requeue", "FX-2", cwd=fx.main)

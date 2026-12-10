@@ -8949,6 +8949,135 @@ if Path.cwd().name.endswith("-check") and not started.exists():
                     self.assertEqual(checked["stop"]["reason"], "check_failed", checked)
                     self.assertEqual(kinds(fx, "check.retried"), [])
 
+    def test_a_known_failure_declared_during_a_check_lets_only_the_declared_failures_through(self) -> None:
+        from tests.test_run_delivery_supervisor import kinds, record
+
+        for failures in (["test_known"], ["test_known", "test_other"]):
+            with self.subTest(failures=failures):
+                fx, runner, release = self.held_check(failures)
+                m = fx.main
+                remote = sh("git", "ls-remote", "origin", "refs/heads/feature/FX-1", cwd=m).stdout.split()[0]
+                declare = ["lead-known-failure", "--check", "check", "--repair", "FX-18", "--why", "main fails it"]
+                try:
+                    if len(failures) == 1:
+                        for name, argv, cwd, said in (
+                                ("no test pattern", declare, m, "name at least one failing test with --test"),
+                                ("a pattern that is no regular expression", [*declare, "--test", "("], m,
+                                 "'(' is not a regular expression"),
+                                ("a lane's checkout", [*declare, "--test", "test_known"], m / "lanes/FX-2",
+                                 "run this in the lead checkout")):
+                            with self.subTest(name):
+                                code, out = fx.flow(*argv, cwd=cwd)
+                                self.assertEqual(code, 2, out)
+                                self.assertIn(said, out)
+                                self.assertNotIn("knownFailures", record(fx)["state"])
+                    # A second declaration for the same check at the same head replaces the first.
+                    code, out = fx.flow(*declare, "--test", "test_old", cwd=m)
+                    self.assertEqual(code, 0, out)
+                    code, out = fx.flow(*declare, "--test", "test_known", cwd=m)
+                    self.assertEqual(code, 0, out)
+                    self.assertIn("It stands until the base moves, other than by the queue's landing of a candidate "
+                                  "that didn't pass check", out)
+                    decision = kinds(fx, "decision.recorded")[-1]
+                    self.assertEqual(decision["data"], {"text": f"check is known to fail at {remote[:12]} on test_known, "
+                                                                "tracked at FX-18", "why": "main fails it"})
+                    self.assertEqual(record(fx)["state"]["knownFailures"], [
+                        {"baseHead": remote, "check": "check", "tests": ["test_known"], "repair": "FX-18",
+                         "reason": "main fails it", "decision": decision["id"]}])
+                finally:
+                    release.touch()
+                    result, _ = runner.communicate(timeout=30)
+                checked = json.loads(result)
+                # The running check read the declaration as it ended.
+                if len(failures) == 1:
+                    self.assertEqual(checked["outcome"], "checked", checked)
+                    self.assertEqual((checked["checks"][0]["state"], checked["checks"][0]["known"]), ("failed", "FX-18"))
+                    [excused] = kinds(fx, "check.excused")
+                    self.assertEqual(excused["data"], {"check": "check", "tests": ["test_known"], "repair": "FX-18",
+                                                       "onBase": False})
+                    self.assertEqual(excused["because"], [decision["id"]])
+                    self.assertEqual(kinds(fx, "check.failed"), [])
+                else:
+                    self.assertEqual(checked["stop"]["reason"], "check_failed", checked)
+                    self.assertEqual(kinds(fx, "check.excused"), [])
+                self.assertEqual(kinds(fx, "check.retried"), [])
+
+    def test_a_known_failure_is_refused_when_the_base_moves_and_named_when_a_landing_moves_it(self) -> None:
+        from tests.test_run_delivery_supervisor import kinds, record
+
+        fx = Fixture(self.release.generation, self.release.receipt)
+        self.addCleanup(fx.close)
+        setup_delivery(fx)
+        self.assertEqual(fx.flow("lead-init", cwd=fx.main)[0], 0)
+        spec = importlib.util.spec_from_file_location("run_delivery_known", ROOT / "skills/run-delivery/scripts/run_delivery.py")
+        tool = importlib.util.module_from_spec(spec)
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(tool)
+        finally:
+            sys.dont_write_bytecode = previous
+        tool.GENERATION = fx.release
+        # The base is read once to declare at, then again when the write is made: it moved in between.
+        heads = iter(["a" * 40, "b" * 40])
+        out, code = io.StringIO(), 0
+        here = os.getcwd()
+        try:
+            os.chdir(fx.main)
+            with mock.patch.dict(os.environ, fx.env, clear=True), mock.patch.object(tool, "remote_head", lambda *_: next(heads)), \
+                    mock.patch.object(tool.signal, "signal"), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                tool.main(["lead-known-failure", "--check", "check", "--test", "test_known", "--repair", "FX-18",
+                           "--why", "main fails it"])
+        except SystemExit as stopped:
+            code = stopped.code
+        finally:
+            os.chdir(here)
+        self.assertEqual(code, 2, out.getvalue())
+        self.assertIn("moved while declaring the known failure; retry on its current head", out.getvalue())
+        self.assertNotIn("knownFailures", record(fx)["state"])
+        self.assertEqual(kinds(fx, "decision.recorded"), [])
+        # A queue landing between the declaration and the naming of its decision moves it to the merged head: the
+        # decision is still named on it, so each check.excused it causes has its cause.
+        real, merged = tool.state_tool, "c" * 40
+
+        def landing(*args, check=True):
+            done = real(*args, check=check)
+            if args[:1] == ("journal",):
+                state = json.loads(real("show").stdout)["state"]
+                real("patch", "--writer", "runner", "--version", str(state["version"]), "--patch", json.dumps(
+                    {"knownFailures": [{**entry, "baseHead": merged} for entry in state["knownFailures"]]}))
+            return done
+        out = io.StringIO()
+        try:
+            os.chdir(fx.main)
+            with mock.patch.dict(os.environ, fx.env, clear=True), mock.patch.object(tool, "remote_head", lambda *_: "a" * 40), \
+                    mock.patch.object(tool, "state_tool", landing), mock.patch.object(tool.signal, "signal"), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                tool.main(["lead-known-failure", "--check", "check", "--test", "test_known", "--repair", "FX-18",
+                           "--why", "main fails it"])
+        except SystemExit as stopped:
+            self.assertEqual(stopped.code, 0, out.getvalue())
+        finally:
+            os.chdir(here)
+        [decision] = kinds(fx, "decision.recorded")
+        self.assertEqual(record(fx)["state"]["knownFailures"], [
+            {"baseHead": merged, "check": "check", "tests": ["test_known"], "repair": "FX-18", "reason": "main fails it",
+             "decision": decision["id"]}])
+        # A declaration at the current head drops those at any other, for every check.
+        out = io.StringIO()
+        try:
+            os.chdir(fx.main)
+            with mock.patch.dict(os.environ, fx.env, clear=True), mock.patch.object(tool, "remote_head", lambda *_: "a" * 40), \
+                    mock.patch.object(tool.signal, "signal"), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                tool.main(["lead-known-failure", "--check", "other", "--test", "test_other", "--repair", "FX-19",
+                           "--why", "main fails it too"])
+        except SystemExit as stopped:
+            self.assertEqual(stopped.code, 0, out.getvalue())
+        finally:
+            os.chdir(here)
+        self.assertEqual([(entry["baseHead"], entry["check"]) for entry in record(fx)["state"]["knownFailures"]],
+                         [("a" * 40, "other")])
+
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
