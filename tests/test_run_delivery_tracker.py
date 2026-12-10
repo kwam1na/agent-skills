@@ -1333,6 +1333,23 @@ class Scenarios:
                       f"journal entry {entry['id']}.]", text)
         self.assertEqual(d.outcomes(entry["id"]), ["comment"])
 
+    def test_a_stopped_post_carries_what_its_failed_check_s_report_found(self) -> None:
+        d = self.delivery()
+        d.ticket("EP-2")
+        started = d.entry("check.started", "EP-2", {})
+        found = {"failures": [{"id": "suite.test_alpha", "title": "Alpha", "where": {"file": "tests/a.py", "line": 7},
+                               "message": "1 != 2", "cases": ["x=1"], "rerun": "pytest tests/a.py -k test_alpha"}],
+                 "totals": {"ran": 30, "failed": 1}}
+        failed = d.entry("check.failed", "EP-2", {"check": "suite", "timedOut": False, "failing": [], "more": 0,
+                                                  "log": "logs/x-suite.log", "found": found}, because=[started["id"]])
+        d.entry("candidate.stopped", "EP-2", {"reason": "check_failed", "detail": "failing checks: suite"},
+                because=[failed["id"]])
+        self.published(d)
+        stopped = [text for text in d.comments("EP-2") if "check_failed" in text or "failing checks" in text][-1]
+        self.assertIn("suite failed: 1 of 30 failed: Alpha (tests/a.py:7)", stopped)
+        self.assertIn("- Alpha (tests/a.py:7): 1 != 2. Failed cases: x=1. Id `suite.test_alpha`, rerun "
+                      "`pytest tests/a.py -k test_alpha`", stopped)
+
     def test_a_torn_ledger_line_loses_only_itself(self) -> None:
         d = self.delivery()
         d.ticket("EP-2")
@@ -1448,6 +1465,44 @@ class AdapterContractTests(unittest.TestCase):
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class StoppedPostTests(unittest.TestCase):
+    """The Stopped post says what each failed check's report found, and reads as before without one."""
+
+    LOG = "logs/x-suite.log"
+
+    def journal(self, found: dict | None) -> list[dict]:
+        data = {"check": "suite", "timedOut": False, "failing": [] if found else ["suite.test_alpha"], "more": 0,
+                "log": self.LOG, **({"found": found} if found is not None else {})}
+        return [{"id": 1, "kind": "check.started", "lane": None, "subject": "EP-2", "data": {}},
+                {"id": 2, "kind": "check.failed", "lane": None, "subject": "EP-2", "data": data, "because": [1]},
+                {"id": 3, "kind": "candidate.stopped", "lane": None, "subject": "EP-2",
+                 "data": {"reason": "check_failed", "detail": "failing checks: suite"}, "because": [2]}]
+
+    def test_a_cause_without_found_adds_nothing_to_the_post(self) -> None:
+        journal = self.journal(None)
+        self.assertEqual(tp.found_notes(journal[2], journal), [])
+        self.assertEqual(tp.found_notes(journal[1], journal), [])
+
+    def test_a_backtick_in_an_id_or_command_never_closes_its_span(self) -> None:
+        self.assertEqual(tp.code("a.b"), "`a.b`")
+        self.assertEqual(tp.code("run `x` now"), "``run `x` now``")
+        self.assertEqual(tp.code("``y``"), "``` ``y`` ```")
+        journal = self.journal({"failures": [{"id": "t`1", "rerun": "echo ``quoted``"}]})
+        [note] = tp.found_notes(journal[2], journal)
+        self.assertIn("Id ``t`1``, rerun ``` echo ``quoted`` ```", note)
+
+    def test_ten_long_failures_stay_inside_the_tracker_s_limit(self) -> None:
+        failures = [{"id": "x" * 2048, "title": "t" * 200, "where": {"file": "f" * 4096, "line": 9},
+                     "message": "m" * 500, "cases": ["c" * 500] * 10, "moreCases": 4, "rerun": "r" * 2048}
+                    for _ in range(10)]
+        journal = self.journal({"failures": failures, "more": 3, "totals": {"ran": 99, "failed": 13}})
+        notes = tp.found_notes(journal[2], journal)
+        text = tp.body_of(journal[2], "Stopped", notes, "EP-1", 32767)
+        self.assertLessEqual(tp.units(text), 32767)
+        self.assertIn("[Cut to the tracker's 32767-character limit", text)
+        self.assertTrue(text.startswith("Stopped: EP-2 was stopped"), text[:80])
+
+
 class TrackerSettingsTests(unittest.TestCase):
     def test_settings_refuse_bad_targets_and_name_the_moves_without_one(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="tracker-targets-"))

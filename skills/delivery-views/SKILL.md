@@ -225,6 +225,17 @@ were set. A landed or stopped piece shows none of these. The panel leaves a
 unit's proofs to the plan chapter, and the review's count of notes raised to the
 recorded reports.
 
+A failed check is drawn the same way in a stopped piece's panel and in the
+checking panel's list of failures. A check whose declared report was read says
+its totals on its own line, such as "5 of 340 failed, 2 skipped", and lists
+each failure the report found as a row: its title, else its id, its file and
+line, its message's first line and its failed cases, then its id and its rerun
+command, each with a control that copies it, and how many more failures there
+were. A report that could not be read says why. A check without a report is
+drawn as before: its failing ids and its log. The page draws only the record's
+fields: a title is made once, by the queue's reader, and an id is printed as
+recorded, never split into words.
+
 What happened tells the delivery's story at three depths, one row for each beat: its
 time, its mark, its sentence and its tone's word. A row opens to nothing; the ticket,
 the commit, in full or cut short, and the change request its sentence names are

@@ -74,7 +74,7 @@ TABLE = {
     "selection.refused": ("H", "problem", "*detail*", "", "-"),
     "check.started": ("S", "note", "batch?", "", "-"),
     "check.finished": ("S", "note", "batch?", "cause", "-"),
-    "check.failed": ("S", "problem", "check timedOut failing more log", "cause", "-"),
+    "check.failed": ("S", "problem", "check timedOut failing more log found?", "cause", "-"),
     "check.superseded": ("S", "decision", "base head by phase", "cause", "-"),
     "check.retried": ("S", "note", "check failing flake onBase", "", "ticket-or-epic: Check retried"),
     "check.reused": ("S", "note", "check head from", "", "-"),
@@ -200,7 +200,8 @@ def unreached(described: dict, cases: list[dict]) -> list[str]:
     edges = {(item[2], item[3]) for found in reached.values() for item in found if item[1] == "form"}
     for form, edge in [("count", 0), ("count", 1), ("count", 2), ("list", 0), ("list", 1), ("list", 2), ("list", 3),
                        ("duration", "under a minute"), ("duration", "over an hour"),
-                       ("commit", None), ("lane", None), ("ticket", None)]:
+                       ("commit", None), ("lane", None), ("ticket", None),
+                       ("failures", "listed"), ("failures", "more"), ("failures", "unread")]:
         if (form, edge) not in edges:
             missing.append(f"no vector shows {form} at {edge}")
     return missing
@@ -399,7 +400,18 @@ class WordsTests(unittest.TestCase):
         self.assertEqual([show(ticket, "ticket") for ticket in
                           ("APP-12", "https://linear.app/team/issue/APP-40/name-it", "https://example.org/x")],
                          ["APP-12", "APP-40", "https://example.org/x"])
-        for value, form in ((True, None), ({"a": 1}, None), ("2", "count"), (-1, "duration"), ("a", "list"), ("x", "shout")):
+        found = {"failures": [{"id": "src/sum.test.ts.sum > adds", "title": "sum > adds",
+                               "where": {"file": "src/sum.test.ts", "line": 8}},
+                              {"id": "tests.a.B.test_snake_case", "where": {"file": "tests/a.py"}}],
+                 "more": 3, "totals": {"ran": 340, "failed": 5}}
+        self.assertEqual(show(found, "failures"),
+                         "5 of 340 failed: sum > adds (src/sum.test.ts:8), tests.a.B.test_snake_case (tests/a.py) and 3 more")
+        self.assertEqual(show({"failures": found["failures"][1:]}, "failures"), "tests.a.B.test_snake_case (tests/a.py)")
+        self.assertEqual(show({"failures": [], "totals": {"ran": 4, "failed": 0}}, "failures"), "0 of 4 failed")
+        # A report that could not be read says nothing here: the kind's own template says why, from unread.
+        self.assertEqual(show({"failures": [], "unread": "the check wrote no r.xml"}, "failures"), "")
+        for value, form in ((True, None), ({"a": 1}, None), ("2", "count"), (-1, "duration"), ("a", "list"), ("x", "shout"),
+                            (["a"], "failures"), ({"failures": [{"title": "no id"}]}, "failures")):
             with self.subTest(value=value, form=form):
                 with self.assertRaises(words_tool.WordsError):
                     show(value, form, "noun")

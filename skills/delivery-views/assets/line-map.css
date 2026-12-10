@@ -632,6 +632,24 @@ a.issue-link { color: inherit; cursor: pointer; }
 .ck-d { color: var(--soft); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
 .ck-k { font-family: var(--text); color: var(--faint); }
 .ck-tests { font: 400 12px/18px var(--mono); color: var(--ink); overflow-wrap: anywhere; margin-top: 4px; }
+/* What a failed check's report found: one row a failure, its title and place, then its message and failed cases, with its
+   id and rerun command to copy. The totals sit on the check's own line. */
+.ck-totals { margin-left: 8px; font: 400 12px/20px var(--text); color: var(--soft); }
+.cf { margin-top: 6px; }
+.cf-unread { color: var(--soft); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.cf-rows { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 8px; }
+.ck-fails .cf-rows li { display: block; padding: 0; margin: 0; background: none; }
+.cf-head { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
+.cf-title { color: var(--ink); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.cf-where, .cf-id, .cf-rerun { font: 400 12px/18px var(--mono); color: var(--faint); overflow-wrap: anywhere; }
+.cf-msg { color: var(--soft); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.cf-cases { font-size: 13px; line-height: 18px; color: var(--ink); overflow-wrap: anywhere; }
+.cf-ids { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; margin-top: 2px; }
+.cf-copy { font: 500 11px/16px var(--text); color: var(--soft); background: none; border: 1px solid var(--hair); border-radius: 4px;
+  padding: 0 6px; cursor: pointer; }
+.cf-copy:hover, .cf-copy:focus-visible { color: var(--ink); border-color: var(--soft); }
+.cf-more { color: var(--faint); font-size: 13px; }
+.detail .d-found .cf { margin: 2px 0 6px; }
 /* What the lane found about the failure, set on the sheet's own surface so it reads as a finding, not more output. */
 .ck-note { display: flex; gap: 8px; align-items: baseline; color: var(--ink); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
 .ck-note .g { flex: none; position: relative; top: 2px; }

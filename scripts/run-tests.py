@@ -51,6 +51,15 @@ test passed and the run went over its budget, 5 when no test ran, as
 under discover, and 130 when the run was interrupted, after every worker and
 whatever it started is stopped. ``--timings`` writes the total,
 per-unit, per-module and per-test wall times. Standard library only.
+
+Each failure is printed on a ``FAIL: <id>`` or ``ERROR: <id>`` line, a
+crashed unit, a timed-out unit and an unexpected success among them, so a
+binding's ``^(?:FAIL|ERROR): (?P<id>\S+)`` reads every one. ``--failures PATH``
+also writes what failed as ``check-failures/1``, the shape the merge queue
+reads from a check's declared report: each failing test by its dotted id, with
+the first line of its message, where it failed, its failed subtests as cases
+and a command that runs it again, and the run's totals. It writes nothing on a
+pass, and a path it cannot write fails the option, never the run's verdict.
 """
 
 from __future__ import annotations
@@ -60,6 +69,7 @@ import importlib
 import json
 import math
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -86,6 +96,13 @@ UNIT_TIMEOUT_DEFAULT = 1800
 # A budget file's schema, and the limits it sets, in seconds.
 BUDGET_SCHEMA = "suite-budget/1"
 BUDGET_LIMITS = ("wallSeconds", "serialSeconds", "unitSeconds")
+# What --failures writes: the format, and the bounds check_failures.py holds a report to.
+FAILURES_FORMAT = "check-failures/1"
+FAILURES_LISTED = 10
+FAILURES_LIMITS = {"id": 2048, "message": 500, "case": 500, "rerun": 2048, "file": 4096}
+# A traceback's frame, and the setUpClass-style error a fixture leaves: "setUpClass (suite.test_x.Class)".
+FRAME = re.compile(r'^  File "(?P<file>.+)", line (?P<line>\d+)')
+FIXTURE_ERROR = re.compile(r"^(?P<fixture>\w+) \((?P<owner>[^()\s]+)\)$")
 # macOS's git: a launcher that looks the real one up on every call.
 MACOS_GIT_LAUNCHER = "/usr/bin/git"
 
@@ -191,7 +208,7 @@ def run_unit(spec_path: Path, result_path: Path, top: str) -> int:
     result = runner.run(suite)
 
     def described(pairs) -> list[dict]:
-        return [{"test": test.id(), "detail": detail} for test, detail in pairs]
+        return [{"test": test.id(), "detail": detail, **failure_facts(test, detail, top)} for test, detail in pairs]
 
     Path(result_path).write_text(json.dumps({
         "testsRun": result.testsRun,
@@ -203,6 +220,101 @@ def run_unit(spec_path: Path, result_path: Path, top: str) -> int:
         "timings": result.timings,
     }), encoding="utf-8")
     return 0 if result.wasSuccessful() else 1
+
+
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def exception_line(detail: str) -> str:
+    """The first line of what a failure raised: the first unindented line after a traceback's last frame."""
+    lines = detail.splitlines()
+    last = max((index for index, text in enumerate(lines) if FRAME.match(text)), default=-1)
+    for text in lines[last + 1:]:
+        if text.strip() and not text.startswith(" "):
+            return text.strip()
+    return next((text.strip() for text in reversed(lines) if text.strip()), "")
+
+
+def failure_facts(test: unittest.TestCase, detail: str, top: str) -> dict:
+    """What --failures says of one failure: the test it belongs to, its subtest as a case, its message and where.
+
+    A subtest belongs to its test, so a test's failed subtests are one failure. An error a class or module fixture
+    raised belongs to that class or module.
+    """
+    facts: dict = {"message": exception_line(detail)}
+    case = test
+    if isinstance(test, unittest.case._SubTest):
+        case = test.test_case
+        facts["base"] = case.id()
+        described = test._subDescription()
+        facts["case"] = described[1:-1] if described.startswith("(") and described.endswith(")") else described
+    elif FIXTURE_ERROR.match(test.id()):
+        fixture = FIXTURE_ERROR.match(test.id())
+        facts["base"] = fixture["owner"]
+        facts["message"] = f"{fixture['fixture']} failed: {facts['message']}"
+        return facts
+    module = sys.modules.get(type(case).__module__)
+    source = os.path.realpath(getattr(module, "__file__", "") or "")
+    frames = [match for match in map(FRAME.match, detail.splitlines()) if match and source
+              and os.path.realpath(match["file"]) == source]
+    if frames:
+        relative = os.path.relpath(source, os.path.realpath(top))
+        if not relative.startswith(".."):
+            facts["where"] = {"file": Path(relative).as_posix(), "line": int(frames[-1]["line"])}
+    return facts
+
+
+def failures_document(combined: dict, top: str) -> dict:
+    """A failed run as check-failures/1: every failure under its id, bounded as a report is read, with totals.
+
+    A crashed unit and a timed-out unit are failures under the unit's own id, and so is an unexpected success under
+    its test's. ``totals.failed`` counts every failure, listed or not.
+    """
+    python = os.path.relpath(sys.executable, top) if not os.path.relpath(sys.executable, top).startswith("..") \
+        else "python3"
+    failures: dict[str, dict] = {}
+
+    def add(identifier: str, message: str, rerun: bool = True) -> dict:
+        failure = failures.setdefault(identifier, {"id": _cut(identifier, FAILURES_LIMITS["id"])})
+        if message and "message" not in failure:
+            failure["message"] = _cut(message, FAILURES_LIMITS["message"])
+        if rerun and "rerun" not in failure:
+            failure["rerun"] = _cut(f"{Path(python).as_posix()} -B -m unittest {identifier}", FAILURES_LIMITS["rerun"])
+        return failure
+
+    for kind in ("failures", "errors"):
+        for entry in combined[kind]:
+            failure = add(entry.get("base", entry["test"]), entry.get("message", ""))
+            if entry.get("where") and "where" not in failure:
+                failure["where"] = {**entry["where"], "file": _cut(entry["where"]["file"], FAILURES_LIMITS["file"])}
+            if entry.get("case"):
+                failure.setdefault("cases", []).append(_cut(entry["case"], FAILURES_LIMITS["case"]))
+    for test in combined["unexpectedSuccesses"]:
+        add(test, "an unexpected success: it passed, and it is marked as an expected failure")
+    for crash in combined["crashed"]:
+        add(crash["unit"], f"its worker crashed, exit {crash['exit']}", rerun="[" not in crash["unit"])
+    for late in combined["timedOut"]:
+        add(late["unit"], f"it timed out after {late['seconds']:g}s", rerun="[" not in late["unit"])
+    listed = list(failures.values())
+    for failure in listed:
+        cases = failure.get("cases", [])
+        if len(cases) > FAILURES_LISTED:
+            failure["cases"], failure["moreCases"] = cases[:FAILURES_LISTED], len(cases) - FAILURES_LISTED
+    document = {"version": FAILURES_FORMAT, "failures": listed[:FAILURES_LISTED]}
+    if len(listed) > FAILURES_LISTED:
+        document["more"] = len(listed) - FAILURES_LISTED
+    document["totals"] = {"ran": combined["testsRun"], "failed": len(listed), "skipped": combined["skipped"]}
+    return document
+
+
+def write_failures(path: Path, combined: dict, top: str) -> None:
+    """Write a failed run's check-failures/1 to ``path``; a path that can't be written is said, and changes nothing."""
+    try:
+        text = json.dumps(failures_document(combined, top), indent=2, ensure_ascii=False) + "\n"
+        path.write_text(text, encoding="utf-8")
+    except OSError as error:
+        print(f"--failures: could not write {path}: {error.strerror or error}", file=sys.stderr, flush=True)
 
 
 def _exited(process: subprocess.Popen) -> bool:
@@ -416,16 +528,20 @@ def report(combined: dict, seconds: float, out=sys.stdout) -> bool:
             print(f"{'FAIL' if kind == 'failures' else 'ERROR'}: {entry['test']}", file=out)
             print("-" * 70, file=out)
             print(entry["detail"], file=out)
+    # Each on an ERROR line a binding's failure pattern reads, named by the test or the unit.
     for test in combined["unexpectedSuccesses"]:
-        print(f"UNEXPECTED SUCCESS: {test}", file=out)
+        print("=" * 70, file=out)
+        print(f"ERROR: {test}", file=out)
+        print("-" * 70, file=out)
+        print("An unexpected success: it passed, and it is marked as an expected failure.", file=out)
     for crash in combined["crashed"]:
         print("=" * 70, file=out)
-        print(f"CRASHED: {crash['unit']} (exit {crash['exit']})", file=out)
+        print(f"ERROR: {crash['unit']} (crashed, exit {crash['exit']})", file=out)
         print("-" * 70, file=out)
         print(crash["log"], file=out)
     for late in combined["timedOut"]:
         print("=" * 70, file=out)
-        print(f"TIMED OUT: {late['unit']} after {late['seconds']:g}s", file=out)
+        print(f"ERROR: {late['unit']} (timed out after {late['seconds']:g}s)", file=out)
         print("-" * 70, file=out)
         for test in late["tests"]:
             print(f"  {test}", file=out)
@@ -514,6 +630,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--unit-timeout", type=float,
                         help=f"seconds a unit may run; {UNIT_TIMEOUT_FACTOR}x the slowest unit in --timings-from, at "
                              f"least {UNIT_TIMEOUT_FLOOR}, or {UNIT_TIMEOUT_DEFAULT} without it; 0 sets no limit")
+    parser.add_argument("--failures", type=Path,
+                        help="when the run fails, write what failed here as check-failures/1")
     parser.add_argument("--list", action="store_true", help="print the units, serial ones marked, and run nothing")
     parser.add_argument("--unit", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--result", type=Path, help=argparse.SUPPRESS)
@@ -610,6 +728,8 @@ def _discover_and_run(args: argparse.Namespace) -> int:
         return 130
     seconds = time.perf_counter() - started
     passed = report(combined, seconds)
+    if args.failures is not None and not passed:
+        write_failures(args.failures, combined, args.top_level_dir)
     over = False
     if args.limits is not None:
         lines, over = spent(args.limits, units, combined, seconds)

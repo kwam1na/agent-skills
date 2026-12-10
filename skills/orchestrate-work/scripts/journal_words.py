@@ -18,7 +18,11 @@ closed set of forms:
 - ``list`` or ``list:form``: a list joined as "a, b and c", each item in the
   given form, and "none" when empty;
 - ``duration``: seconds as "45s", "4m 10s", "13m", "1h 43m" or "3d";
-- ``ticket``: a ticket by its key, read from a tracker link when it is one.
+- ``ticket``: a ticket by its key, read from a tracker link when it is one;
+- ``failures``: what a failed check's report found, as "2 of 340 failed:
+  Adds two numbers (src/sum.test.ts:8), Rounds", each failure by its title,
+  else its id, with its place, then how many more; nothing for a report that
+  could not be read, whose reason a template says from its own ``unread``.
 
 A part in square brackets is left out when a field it uses is absent, an
 empty list or zero: there is nothing in it to say. A head or
@@ -39,7 +43,7 @@ import re
 from pathlib import Path
 
 REGISTRY_FILE = Path(__file__).resolve().parent.parent / "references" / "journal-kinds.json"
-FORMS = ("commit", "lane", "count", "list", "duration", "ticket")
+FORMS = ("commit", "lane", "count", "list", "duration", "ticket", "failures")
 # A field reference: a name, then an optional form and its argument.
 FIELD = re.compile(r"\{([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)*)(?::([a-z]+)(?::([^{}\[\]]+))?)?\}")
 TICKET = re.compile(r"[A-Z][A-Z0-9]*-[0-9]+")
@@ -211,7 +215,29 @@ def show(value: object, form: str | None, argument: str | None = None) -> str:
             keys = TICKET.findall(text)
             return keys[-1] if keys else text
         return text
+    if form == "failures":
+        return failures(value)
     raise WordsError(f"no form named {form!r}")
+
+
+def failures(found: object) -> str:
+    """A check's ``found`` in words: its totals, then each failure by its title, else its id, with its place."""
+    if not isinstance(found, dict) or not isinstance(found.get("failures"), list):
+        raise WordsError(f"failures are a check's found, with its failures: {found!r}")
+    named = []
+    for failure in found["failures"]:
+        if not isinstance(failure, dict) or not isinstance(failure.get("id"), str):
+            raise WordsError(f"a failure has an id: {failure!r}")
+        where = failure.get("where") or {}
+        place = where.get("file", "") + (f":{where['line']}" if where.get("file") and where.get("line") else "")
+        named.append((failure.get("title") or failure["id"]) + (f" ({place})" if place else ""))
+    listed = ", ".join(named) + (f" and {found['more']} more" if found.get("more") and named else "")
+    totals = found.get("totals") or {}
+    if "failed" in totals:
+        counted = f"{totals['failed']} of {totals['ran']} failed" if "ran" in totals else f"{totals['failed']} failed"
+    else:
+        counted = ""
+    return ": ".join(part for part in (counted, listed) if part)
 
 
 def duration(total: float) -> str:
@@ -238,6 +264,8 @@ def _edge(form: str, value: object) -> object:
         return min(len(value), 3)
     if form == "duration":
         return "under a minute" if value < 60 else "over an hour" if value > 3600 else "minutes"
+    if form == "failures":
+        return "unread" if value.get("unread") else "more" if value.get("more") else "listed"
     return None
 
 

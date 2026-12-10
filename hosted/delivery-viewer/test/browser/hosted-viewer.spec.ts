@@ -660,3 +660,36 @@ test("draws from the cut it was served with, asking for no data first, and first
   await page.waitForTimeout(500);
   expect(data).toEqual([`/d/${id}/current`]);
 });
+
+test("a published record's failed check is drawn from what its report found", async ({ page }) => {
+  const id = randomBytes(32).toString("hex");
+  const body = underway(fixture());
+  body.document.state.queue.push({
+    subject: "APP-3",
+    title: "Stopped on its tests",
+    lane: "one",
+    stage: "stopped",
+    head: "d".repeat(40),
+    checks: [{
+      id: "web-unit", state: "failed", failures: ["src/sum.test.ts.sum > handles negative numbers"], log: "logs/web-unit.log",
+      found: {
+        failures: [{ id: "src/sum.test.ts.sum > handles negative numbers", title: "sum > handles negative numbers",
+          where: { file: "src/sum.test.ts", line: 8 }, message: "expected -2 to be -3", cases: ["minus"],
+          rerun: "npx vitest run src/sum.test.ts -t 'sum > handles negative numbers'" }],
+        totals: { ran: 40, failed: 1, skipped: 0 },
+      },
+    }],
+  });
+  await publish(id, body);
+  await page.goto(`${origin}/d/${id}`);
+  await openChapter(page, "line");
+  await page.locator('.stop-btn[data-subject="APP-3"]').click();
+  const detail = page.locator("#detail");
+  await expect(detail.locator(".d3")).toHaveText("web-unit failed: 1 of 40 failed");
+  const row = detail.locator(".cf-row");
+  await expect(row.locator(".cf-title")).toHaveText("sum > handles negative numbers");
+  await expect(row.locator(".cf-where")).toHaveText("src/sum.test.ts:8");
+  await expect(row.locator(".cf-cases")).toHaveText("Failed cases: minus");
+  await expect(row.locator(".cf-rerun")).toHaveText("npx vitest run src/sum.test.ts -t 'sum > handles negative numbers'");
+  await expect(row.locator(".cf-copy")).toHaveCount(2);
+});
