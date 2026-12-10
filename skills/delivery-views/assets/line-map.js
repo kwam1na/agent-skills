@@ -253,6 +253,10 @@
   var LEFT_OPEN = leftBlock ? readNeeds(leftBlock.textContent) : null;
   // What the forge says of the integration's change request, as the renderer read it beside the record:
   // { checks: { pending, failing: [{ name, onTarget }] } }. Without it Now says nothing of the forge's checks.
+  // The running suite's progress, as lead-suite's fullHealth keeps it beside the record: suite-progress/1, its commit,
+  // units done of all, tests passed and what has failed so far. Without it the suite's row draws its clock alone.
+  var suiteBlock = document.getElementById("delivery-suite");
+  var SUITE = suiteBlock ? readNeeds(suiteBlock.textContent) : null;
   var integrationBlock = document.getElementById("delivery-integration");
   var FORGE = integrationBlock ? readForge(integrationBlock.textContent) : null;
   function readForge(textContent) {
@@ -1880,7 +1884,7 @@
   function suiteRuns(suite) {
     var box = el("div", "now-runs");
     box.setAttribute("aria-live", "polite");
-    if (suite.running) { box.appendChild(suiteRunRow(suite.running)); }
+    if (suite.running) { add(box, suiteRunRow(suite.running), suiteProgress(SUITE, suite.running.data.head)); }
     if (suite.last) { box.appendChild(suiteLastRun(suite.last)); }
     return box;
   }
@@ -1935,6 +1939,45 @@
       }, 1000);
     }
     return row;
+  }
+  /**
+   * How far the running suite has got, from its progress record, read only while the record is this run's: its commit
+   * is the running head and it isn't final. One line of counts, "<done> of <total> units · <passed> tests passed ·
+   * <failed> failed", then each failure as it lands, with its test id, the first line of what it raised and its log.
+   */
+  function suiteProgress(progress, head) {
+    if (!isObject(progress) || progress.version !== "suite-progress/1" || progress.final !== false || text(progress.commit) !== text(head) || !text(head)) { return null; }
+    var count = function (value) { return typeof value === "number" && value >= 0 && Math.floor(value) === value ? value : null; };
+    var units = isObject(progress.units) ? progress.units : {};
+    var found = isObject(progress.found) ? progress.found : {};
+    var failures = Array.isArray(found.failures) ? found.failures.filter(function (failure) { return isObject(failure) && text(failure.id); }) : [];
+    var totals = isObject(found.totals) ? found.totals : {};
+    var failed = count(totals.failed);
+    if (failed === null) { failed = failures.length + (count(found.more) || 0); }
+    var parts = [];
+    if (count(units.done) !== null && count(units.total) !== null) { parts.push(units.done + " of " + units.total + " units"); }
+    if (count(progress.passed) !== null) { parts.push(progress.passed + (progress.passed === 1 ? " test passed" : " tests passed")); }
+    parts.push(failed + " failed");
+    var box = el("div", "now-progress" + (failed ? " failing" : ""));
+    box.appendChild(el("p", "now-progress-counts", parts.join(" · ")));
+    if (failures.length) {
+      var list = el("ul", "now-failures");
+      failures.forEach(function (failure) {
+        var item = add(el("li"), el("code", "now-failure-id", failure.id));
+        if (text(failure.message)) { add(item, " ", el("span", "now-failure-line", failure.message)); }
+        var log = text(failure.log);
+        if (log) {
+          // A log the renderer can reach is a link; a path on the lead's machine is named, to open there.
+          var named = /^https?:\/\//.test(log) ? el("a", null, "log") : el("code", "now-failure-log", log);
+          if (named.tagName === "A") { named.setAttribute("href", log); named.setAttribute("target", "_blank"); named.setAttribute("rel", "noopener noreferrer"); }
+          add(item, " · ", named);
+        }
+        list.appendChild(item);
+      });
+      if (count(found.more)) { list.appendChild(el("li", "now-failures-more", "and " + found.more + " more")); }
+      box.appendChild(list);
+    }
+    return box;
   }
   /** The last finished run: its result, the tests it failed of those it ran, how long it took, any overrun and its log. */
   function suiteLastRun(entry) {
@@ -3788,7 +3831,7 @@
   // moved comes once their views are written, so that re-read waits for nothing.
   var runsAsked = null;
   // The blocks a refresh reads, and each as the page now has it, so a refresh that finds nothing new draws nothing.
-  var REFRESHED = ["runs", "links", "reviews", "needs", "files", "left-open", "integration"];
+  var REFRESHED = ["runs", "links", "reviews", "needs", "files", "left-open", "integration", "suite"];
   var inUse = {};
   REFRESHED.forEach(function (name) {
     var block = document.getElementById("delivery-" + name);
@@ -3799,7 +3842,7 @@
     clearTimeout(runsAsked);
     runsAsked = setTimeout(function () {
       fetch(location.href, { cache: "no-store" }).then(function (answer) { return answer.text(); }).then(function (page) {
-        // The seven blocks the served page carries for the line map, each read as written: only one that differs from the
+        // The eight blocks the served page carries for the line map, each read as written: only one that differs from the
         // block in use is taken, and the page redraws only when one did.
         var read = {};
         REFRESHED.forEach(function (name) {
@@ -3816,6 +3859,7 @@
         FILES = read.files !== null ? readNeeds(read.files) : null;
         LEFT_OPEN = read["left-open"] !== null ? readNeeds(read["left-open"]) : null;
         FORGE = read.integration !== null ? readForge(read.integration) : null;
+        SUITE = read.suite !== null ? readNeeds(read.suite) : null;
         if (isObject(next)) { runs = next; }
         safely(lastGood || shown, "runs");
       }).catch(function () { /* the runs already shown stay */ });
