@@ -811,7 +811,8 @@ class HookDocumentationTests(unittest.TestCase):
             "`hooks` in `.agents/run-delivery.json` switches each, by its id, to `off`, `warn` or `enforce`; `doctor` "
             "refuses any other id or mode, naming the fix.",
             "| `lead.may-stop` | stop | `warn` | Holds a lead's stop while a lane works or a candidate is queued and no "
-            "`lead-wait` listens, naming the delivery and its exact `lead-wait` command.",
+            "`lead-wait` this session can hear listens, naming the delivery and its exact `lead-wait` command, and while a "
+            "wake of `lead-wait` is unread, naming `lead-wake`.",
             "| `delivery.orient` | session start | `enforce` | Tells a session in a delivery its role and next command, on "
             "every start: a new, resumed, cleared, compacted or forked session.",
             "A session's role comes from the payload's working folder, never the hook's own",
@@ -822,8 +823,15 @@ class HookDocumentationTests(unittest.TestCase):
             "command ran in, so a lane that ran a command from the lead's checkout is still a lane and is never told to "
             "start `lead-wait`. An unknown id, or a payload with none, is seated by its working folder as below.",
             "**When a stop is held.** With one open delivery in the lead's checkout, a lane not idle or done, or a "
-            "candidate not merged, and no live `lead-wait` lease, `lead.may-stop` returns `block` under `enforce` and "
-            "`warn` under `warn`.",
+            "candidate not merged, and no live `lead-wait` lease whose listener can tell this session, `lead.may-stop` "
+            "returns `block` under `enforce` and `warn` under `warn`.",
+            "A live lease can't tell the session when the process that started its listener is gone, so the wait runs "
+            "detached, or when the lease names another session and the payload's `session_id` is known and differs; the "
+            "reason says which, with the listener's pid. A lease with no `parent` or `session` is judged by its pid and "
+            "age alone.",
+            "A wake in the wake log that `lead-wake` hasn't shown holds the stop too, whether or not anything still needs "
+            "a listener: the reason counts the unread wakes, names the latest and what woke it, and names `lead-wake`, "
+            "which reads them all at once.",
             "it returns `warn` even under `enforce`, naming each delivery without a listener",
             "appends one `hook.held` entry to each named delivery's journal",
             "`hook.held` never wakes a `wait`.",
@@ -847,8 +855,8 @@ class HookDocumentationTests(unittest.TestCase):
                       skill)
         guide = self.text("skills/orchestrate-work/references/orchestration-guide.md")
         self.assertIn("Where this generation installs host hooks, run-delivery's `lead.may-stop` hook also holds a "
-                      "lead's stop while a lane works or a candidate is queued and no `lead-wait` listens, and journals "
-                      "`hook.held`, which never wakes a `wait`", guide)
+                      "lead's stop while a lane works or a candidate is queued and no `lead-wait` this session can hear "
+                      "listens, and while a wake is unread, and journals `hook.held`, which never wakes a `wait`", guide)
         self.assertIn("| `hook.held` | None: a host hook held, or warned about, a lead's stop while no listener ran", guide)
 
 

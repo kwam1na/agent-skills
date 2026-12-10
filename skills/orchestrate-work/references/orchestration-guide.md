@@ -718,7 +718,13 @@ close, archives the record with the friction stub, writing the stub first if
 no pass did, and aligns the operator's checkout when it is clean, in that order.
 `closed.json` names the archived stub, and its `tracker` lists the journal
 entries and follow-ups the tracker didn't have at the close, which run-delivery's
-`tracker-retry --archive PATH` posts afterwards from the archive, once each. A `delivery.closed` journalled by hand
+`tracker-retry --archive PATH` posts afterwards from the archive, once each. A deferred finding the lead carried
+into a later story with `lead-decide --carries FINDING --into KEY` is filed only if that story doesn't merge; the
+friction note lists one it carried into a story that merged, under "Carried, not filed". Once the archive is
+written, the close removes the main checkout's review store for the delivery and the plan-review pointer its
+adoption left, when the archive holds every file in them, and run-delivery's `lead-retire`, run last, removes each
+checkout and branch the delivery's resource ledger lists once it is safe, naming what it leaves and the command that
+removes it. A `delivery.closed` journalled by hand
 with no decision holds before the archive. The lead's part is what holds the
 close, which every lead command names from the supervisor's last pass, the
 friction stub and the decision. The steps below are for a delivery without it.
@@ -859,7 +865,9 @@ the epic is their durable trace.
 
 Use the delivery's recorded `integrationTarget`. Fetch the remote target and
 integration base, and create a separate integration-review branch from the
-integration tip. Merge the fetched target into it with normal Git ancestry.
+integration tip. Record that branch, and the checkout made for it, with
+run-delivery's `lead-made` when they are made, so the close removes them once
+they have landed. Merge the fetched target into it with normal Git ancestry.
 Review each substantive conflict and its resolution. Resolve a provenance
 conflict with the repository's digest writer.
 
@@ -1296,16 +1304,30 @@ python3 -B <run-delivery skill>/scripts/run_delivery.py --delivery <key> lead-wa
 It passes its arguments to `wait` and keeps the wait's output and exit. Without `--after` it starts after the
 journal's last entry, and without `--output` it writes the result to the flow log's `<delivery>.wait.json`. While it
 runs it keeps a lease in the record, `<state>/lead-wait.json`, holding its `pid`, `startedAt`, `updatedAt`, `after`,
-`checkout` and `follow`, rewritten through a temporary file every 60 seconds and removed when it ends or is stopped. A lease is
+`checkout`, `follow`, `pidStarted`, `parent` and `session`, rewritten through a temporary file every 60 seconds and removed when it ends or is stopped. A lease is
 live while its pid is alive and its `updatedAt` is under 180 seconds old; a lease whose pid has died, or one 180
 seconds old, is no listener. The supervisor, the live view and the lead commands read it through one function, so they
-never disagree. A second `lead-wait`, in either form, that finds another process's live lease refuses, naming its pid.
+never disagree.
+
+The lease also says who listens: `pidStarted` is the listener's own start time, `parent` the pid and start time of
+the process that started it, and `session` the host's session id when the host exports one. A listener whose starting
+process is gone, its pid ended or naming a process that started at another time, has nobody to tell: either form ends
+itself at its next check, and until then its lease counts as no listener, for the supervisor, the views and the
+messaging loop alike. A lease another session started is no listener for this session's stop, when both ids are
+known. A lease from an older generation, without these fields, is read by its pid and age alone.
+
+A second `lead-wait`, in either form, that finds another process's live lease refuses, naming its pid, when the lease
+is this session's own or either session id is unknown. When both are known and differ, it takes the lease: it stops
+the old listener by its pid only while that pid's start time still matches `pidStarted`, and otherwise takes the lease
+as stale without a signal, saying which it did.
 
 Each result that is a wake goes into a wake log beside the flow logs, `<delivery>.wakes.jsonl`, one document a line
 with its wake number: an event, a blocked lane, pressure or a long claim wait, an expiry that carries a newly quiet
 lane, or a failed wait with its error. An expiry with nothing to say is no wake and is not logged. `lead-wake` prints
 each wake not yet read, oldest first, in the lead's words, or as documents with `--json`, and marks the last one shown
-read in `<delivery>.wakes.read`; for a one-shot wait it ends with the exact `lead-wait` to start next.
+read in `<delivery>.wakes.read`; for a one-shot wait it ends with the exact `lead-wait` to start next. Only `lead-wake`
+reads a wake: until it has, the wake is unread, and every lead command's status line and the supervisor's "Needs you"
+say so, the item holding nothing.
 
 `lead-wait --follow` keeps one process and one lease across wakes and timeouts. Each time its wait ends it starts the
 next one itself, with the arguments the result's `restart` names, so a held signal stays marked seen and the lease's
@@ -1332,8 +1354,9 @@ a shell `&`: the host does not track a command its shell backgrounded, so its wa
   mark: a lead that ends its turn after a wake without starting the next wait is still held.
 
 Where this generation installs host hooks, run-delivery's `lead.may-stop` hook also holds a lead's stop while a lane
-works or a candidate is queued and no `lead-wait` listens, and journals `hook.held`, which never wakes a `wait`; its
-settings and when it holds are in run-delivery's configuration reference, "Host hooks". On a host whose own hooks
+works or a candidate is queued and no `lead-wait` this session can hear listens, and while a wake is unread, and
+journals `hook.held`, which never wakes a `wait`; its settings and when it holds are in run-delivery's configuration
+reference, "Host hooks". On a host whose own hooks
 this generation doesn't install, the printed command, the status line and "Needs you" are what keep the rule.
 
 `wait` reads the record and the machine only, writes nothing but its own `--output`
