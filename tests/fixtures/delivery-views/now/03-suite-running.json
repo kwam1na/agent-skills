@@ -562,12 +562,12 @@
   "needs": null,
   "integration": null,
   "expected": {
-    "sentence": "All 9 stories are in. The full suite is running: 28 min, about 31 usual.",
+    "sentence": "All 9 stories are in. The full suite is running at 7057f24: 28 min, about 31 usual. The integration review runs once it passes.",
     "link": null,
     "stop": false,
     "marks": [
       [
-        "Suite · 28 min",
+        "Suite · 28 of ~31 min",
         "live",
         "lead"
       ],

@@ -303,6 +303,20 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
         "it builds no realization runtime, and this workflow launches no"
         " subordinate runtime",
     ),
+    # A running integration suite is a live run on the Now page, and its own
+    # checkout holds nothing while that run is alive.
+    "skills/delivery-views/SKILL.md": (
+        "its mark \"Suite · <n> of ~<m> min\", or \"Suite · <n> min\" with no"
+        " usual time, whatever a round or a request at that head says",
+        "with the Suite mark stopped and no change request said to come next"
+        " until a later run at the integration's head passes or goes over budget",
+        "A screen reader hears it as one sentence, which changes only when the"
+        " run passes its usual time or its budget.",
+    ),
+    "skills/run-delivery/SKILL.md": (
+        "a blocker the supervisor recorded for a checkout whose run is still"
+        " alive stays out of \"Needs you\" and holds nothing until that run ends",
+    ),
 }
 
 # Publishing once required CI's success on the tagged commit, waited for it within a bound, and waited for the

@@ -2977,6 +2977,35 @@ class SupervisorBlockerTests(unittest.TestCase):
             self.assertEqual(blockers(("serve",)), {4: True})
             self.assertEqual(blockers(()), {3: True, 4: True})
 
+    def test_a_suite_checkout_blocker_holds_nothing_while_its_run_is_alive_and_is_listed_once_it_has_ended(self) -> None:
+        # A blocker the supervisor recorded for a lead-suite checkout while its run went on: the run's own checkout is
+        # left out of Needs you and the close while the pid its folder names runs, and listed, holding, once it ends.
+        running = self.suite_checkout({"pid": os.getpid(), "commit": self.head})
+        legacy = self.suite_checkout()  # written before runs marked their folder: judged as any blocker
+        flow = self.tmp / "flow-log"
+        flow.mkdir(exist_ok=True)
+        (flow / "FX-1.supervisor.blockers.json").write_text(json.dumps({f"suite:{running}": 6, f"suite:{legacy}": 7,
+                                                                         "child:serve": 8}))
+        doc = {"journal": [{"id": n, "kind": "blocker.recorded", "data": {"text": f"blocker {n}"}, "at": "t"}
+                           for n in (6, 7, 8)], "state": {"queue": [], "meta": {}}}
+        c = types.SimpleNamespace(**vars(self.c), state=self.tmp, flow_log=flow, forge={})
+        stand_ins = {"tracker_conf": lambda c: {}, "base_head": lambda c: None, "full_health_running": lambda c: None,
+                     "lane_needs": lambda state: [], "listener_needed": lambda state: False,
+                     "record_needs": lambda doc, items: [], "waits_needing": lambda c, doc, items: [],
+                     "say_needs": lambda c, doc, items: items, "read_log": lambda name, delivery: [],
+                     "lead_file": lambda c, name: flow / f"FX-1.{name}"}
+        with mock.patch.multiple(self.tool, **stand_ins), \
+                mock.patch.object(self.tool.tracker_publisher, "needs_you", lambda *a, **k: []):
+            blockers = lambda: {item["fields"]["entry"]: item["holding"] for item in self.tool.needs_you(c, doc)
+                                if item["kind"] == "blocker"}
+            self.assertEqual(self.tool.live_suite_blockers(c), {6})
+            self.assertEqual(blockers(), {7: True, 8: True})
+            gone = subprocess.Popen(["true"])
+            gone.wait()
+            (running.parent / self.tool.SUITE_OWNER).write_text(json.dumps({"pid": gone.pid, "commit": self.head}))
+            self.assertEqual(self.tool.live_suite_blockers(c), set())
+            self.assertEqual(blockers(), {6: True, 7: True, 8: True})
+
     def test_the_supervisor_s_blockers_are_pinned_where_the_lead_reads_them(self) -> None:
         root = Path(__file__).resolve().parents[1]
         normal = lambda path: " ".join((root / path).read_text(encoding="utf-8").split())

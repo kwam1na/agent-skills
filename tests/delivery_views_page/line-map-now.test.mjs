@@ -248,7 +248,7 @@ test("the overrides combine as the canvas says: a broken base stops the rejoin's
 test("the target moving yields to a suite at the new head, and a silent supervisor says when it last reported", async () => {
   const moved = FIXTURES.find((fixture) => fixture.name === "10-target-moved");
   const running = derived("10-target-moved", { entries: [["integration.suite.started", { head: head(moved), startedAt: "2026-10-30T11:50:00Z" }]] });
-  expect(nowOf(await drawn(running)).sentence).toBe("All 9 stories are in. The full suite is running: 10 min.");
+  expect(nowOf(await drawn(running)).sentence).toBe(`All 9 stories are in. The full suite is running at ${head(moved).slice(0, 7)}: 10 min. The integration review runs once it passes.`);
   const silent = derived("08-waits-for-merge", { integration: null, needs: { spec: "delivery-needs-you/1", running: true, at: "2026-10-30T11:40:00Z",
     staleAfter: "2026-10-30T11:45:00Z", items: [] } });
   expect(nowOf(await drawn(silent)).fact).toBe("Last update 20 minutes ago · may be out of date");

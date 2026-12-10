@@ -15299,9 +15299,23 @@ def messaging_needs(c) -> list[dict]:
 
 def flapping_blockers(c, flapping: tuple[str, ...]) -> set[int]:
     """The blockers the supervisor journalled for children that flap now: each one's "won't stay up" item stands for it.
-    Every other blocker, a suite checkout's or a child's that no longer flaps, shows as any unresolved blocker does."""
+    Every other blocker, a child's that no longer flaps or a suite checkout's whose run has ended, shows as any
+    unresolved blocker does."""
     return {number for key, number in json_object(lead_file(c, "supervisor.blockers.json")).items()
             if key.startswith("child:") and key.split(":", 1)[1] in flapping}
+
+
+def live_suite_blockers(c) -> set[int]:
+    """The blockers the supervisor journalled for a lead-suite checkout whose run is still alive, by the pid its folder
+    names: a live run's own checkout holds nothing, so it stays out of "Needs you" and the close until that run ends."""
+    return {number for key, number in json_object(lead_file(c, "supervisor.blockers.json")).items()
+            if key.startswith("suite:") and type(number) is int and suite_run_alive(Path(key.split(":", 1)[1]))}
+
+
+def suite_run_alive(checkout: Path) -> bool:
+    """Whether the lead-suite run that made `checkout` is still going, by the pid its folder's owner file names."""
+    owner = json_object(checkout.parent / SUITE_OWNER)
+    return valid_pid(owner.get("pid")) and pid_runs(owner["pid"])
 
 
 def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = False) -> list[dict]:
@@ -15370,7 +15384,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                           f"--subject {item['subject']} if lead-accept can't take it", "kind": "unaccepted",
                           "who": "lead", "subject": item["subject"], "since": merge.get("at")})
     resolutions = {entry.get("journal") for entry in read_log("resolutions", c.delivery)}
-    shown = flapping_blockers(c, flapping)
+    shown = flapping_blockers(c, flapping) | live_suite_blockers(c)
     for entry in doc["journal"]:
         if entry["kind"] in HOLDING_KINDS and entry["id"] not in shown and not blocker_resolved(c, doc, entry, resolutions):
             runners = runner_held(entry)
@@ -17461,7 +17475,7 @@ def stale_suite_checkout(checkout: Path) -> tuple[str | None, str]:
     no change."""
     owner = json_object(checkout.parent / SUITE_OWNER)
     commit = str(owner.get("commit") or checkout.parent.name.split("-", 1)[0])
-    if valid_pid(owner.get("pid")) and pid_runs(owner["pid"]):
+    if suite_run_alive(checkout):
         return f"its run (pid {owner['pid']}) is still going", commit
     held = cwd_holders(checkout)
     if held:

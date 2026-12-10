@@ -373,3 +373,111 @@ test("the running stripe stands still under reduced motion", () => {
   expect(css).toContain("@media (prefers-reduced-motion: reduce) { .mg-stripes { animation: none; } }");
   expect(css).toContain(".mg-stripes { animation: mg-crawl 1.2s linear infinite; }");
 });
+
+// Now's marks for the rejoin, each [label, state], and the integration suite drawn under them.
+const nowMarks = (app) => [...app.querySelectorAll("#now .now-mark")].map((mark) => [mark.querySelector(".now-mark-label").textContent, mark.getAttribute("data-state")]);
+const nowRun = (app) => app.querySelector("#now .now-runs .now-run");
+const approvedBy = () => Object.fromEntries(LENSES.map((lens) => [lens, "approve"]));
+
+test("a suite running at the integration's head is Now's live Suite mark, with its clock, naming its head and what follows", async () => {
+  const app = await shown(delivery([merged(30, M), started(326, M)]));
+  expect(count(app)).toBe(`All 2 stories are in. The full suite is running at ${short(M)}: 34 min, about 31 usual, so 3 over. The integration review runs once it passes.`);
+  expect(nowMarks(app)).toEqual([["Suite · 34 of ~31 min", "live"], ["Review", "todo"], ["Merge", "todo"], ["Landed", "todo"]]);
+  // With no earlier run to go by, the mark says how long it has run.
+  const first = await shown(delivery([merged(30, M), started(326, M, { expectedSeconds: undefined })]));
+  expect(nowMarks(first)[0]).toEqual(["Suite · 34 min", "live"]);
+  expect(count(first)).toBe(`All 2 stories are in. The full suite is running at ${short(M)}: 34 min. The integration review runs once it passes.`);
+});
+
+test("a suite running after an approving round at the same head is live, and no change request is said to come next", async () => {
+  // The close-out this mends: an approved round at the head, then the lead's suite started there.
+  const app = await shown(delivery([merged(30, M), round(31, M, approvedBy()), started(326, M)]));
+  expect(nowMarks(app)[0]).toEqual(["Suite · 34 of ~31 min", "live"]);
+  expect(count(app)).toBe(`All 2 stories are in. The full suite is running at ${short(M)}: 34 min, about 31 usual, so 3 over. The lead opens the change request once it passes.`);
+  // A failed run at an earlier head, then a start at the current one: live, not done.
+  const again = await shown(delivery([merged(30, M), suite(31, M, "failed"), merged(40, H1), started(326, H1)]));
+  expect(nowMarks(again)[0]).toEqual(["Suite · 34 of ~31 min", "live"]);
+  expect(count(again)).toContain(`The full suite is running at ${short(H1)}`);
+});
+
+test("a failed finish stops the Suite mark until a later run passes, whatever a round says, and no change request comes next", async () => {
+  const stopped = [
+    delivery([merged(30, M), suite(31, M, "failed")]),
+    delivery([merged(30, M), suite(31, M, "failed"), round(32, M, approvedBy())]),
+    delivery([merged(30, M), suite(31, M, "failed"), round(32, H1, approvedBy())]),
+    delivery([merged(30, M), started(326, M), suite(355, M, "failed", { stopped: true })]),
+  ];
+  for (const document of stopped) {
+    const app = await shown(document);
+    expect(nowMarks(app)).toEqual([["Suite", "stop"], ["Review", "todo"], ["Merge", "todo"], ["Landed", "todo"]]);
+    expect(count(app)).toBe(`The full suite failed at ${short(M)}. The lead is fixing it.`);
+    expect(app.querySelector("#now").textContent).not.toMatch(/change request/);
+    expect(nowRun(app)).toBe(null);
+  }
+  // A later run at the head that passes lets the round's word stand again.
+  const passed = await shown(delivery([merged(30, M), suite(31, M, "failed"), suite(33, H1), round(34, H1, approvedBy())]));
+  expect(nowMarks(passed).slice(0, 2)).toEqual([["Suite", "done"], ["Review", "done"]]);
+  expect(count(passed)).toBe("The review approved. The lead opens the change request next.");
+  expect(passed.querySelector("#now .now-runs")).toBe(null);
+});
+
+test("the running suite's row draws its head, a clock against the usual time and a bar with the budget marked", async () => {
+  const app = await shown(delivery([merged(30, M), started(350, M)]));
+  const row = nowRun(app);
+  expect(row.querySelector(".ck-run-name").textContent).toBe(`Suite at ${short(M)}`);
+  expect(row.querySelector(".ck-run-time").textContent).toBe("10m 00s / ~31m 00s");
+  expect(row.querySelector(".sr").textContent).toBe(`Running the full suite at ${short(M)}, which usually takes about 31 minutes`);
+  expect(app.querySelector("#now .now-runs").getAttribute("aria-live")).toBe("polite");
+  expect(row.classList.contains("over-budget")).toBe(false);
+  // The bar spans the usual 31 minutes: 10 filled, the 29-minute budget marked.
+  near(parseFloat(row.querySelector(".now-run-fill").style.width), 10 / 31 * 100);
+  near(parseFloat(row.querySelector(".now-run-budget").style.left), 29 / 31 * 100);
+  expect(row.querySelector(".now-run-bar").getAttribute("aria-hidden")).toBe("true");
+  // Past its usual time but inside its budget, it is taking longer than usual, in the wait colour, not over budget.
+  const long = nowRun(await shown(delivery([merged(30, M), started(350, M, { expectedSeconds: 5 * 60, budgetSeconds: 60 * 60 })])));
+  expect([long.classList.contains("over"), long.classList.contains("over-budget")]).toEqual([true, false]);
+  expect(long.querySelector(".sr").textContent).toBe(`Running the full suite at ${short(M)}, which usually takes about 5 minutes, and it is taking longer than usual`);
+  near(parseFloat(long.querySelector(".now-run-fill").style.width), 10 / 60 * 100);
+  // With neither a usual time nor a budget there is nothing to measure against, and no bar.
+  const bare = nowRun(await shown(delivery([merged(30, M), started(350, M, { expectedSeconds: undefined, budgetSeconds: undefined })])));
+  expect([bare.querySelector(".now-run-bar"), bare.querySelector(".ck-run-time").textContent]).toEqual([null, "10m 00s"]);
+});
+
+test("a run past its budget draws the over-budget state and says so once, as its clock ticks each second", async () => {
+  const over = nowRun(await shown(delivery([merged(30, M), started(326, M)])));
+  expect(over.classList.contains("over-budget")).toBe(true);
+  expect(over.querySelector(".sr").textContent).toBe(`Running the full suite at ${short(M)}, which usually takes about 31 minutes, and it is over its budget of 29 minutes`);
+  near(parseFloat(over.querySelector(".now-run-budget").style.left), 29 / 34 * 100);
+  // Ticking: the clock moves each second, and the sentence changes only when the run passes its usual time or budget, the
+  // page's own redraws included.
+  const page = pageWithRuns(delivery([merged(30, M), started(350, M)]), {}, { config: CONFIG });
+  const heard = [];
+  const at = (when) => [{ run: (window) => { window.Date.now = () => Date.parse(when); } }, { tick: true },
+    { run: (window) => heard.push([window.document.querySelector("#now .now-run .ck-run-time b").textContent,
+      window.document.querySelector("#now .now-run .sr").textContent, window.document.querySelector("#now .now-run").className]) }];
+  await openPage(page, { now: NOW, store: false, steps: [...at("2026-10-30T12:00:01Z"), ...at("2026-10-30T12:19:30Z"), ...at("2026-10-30T12:19:31Z"),
+    ...at("2026-10-30T12:21:30Z")] });
+  const said = heard.map(([, sentence]) => sentence);
+  expect(heard.map(([clock]) => clock)).toEqual(["10m 01s", "29m 30s", "29m 31s", "31m 30s"]);
+  expect(said[0]).toBe(`Running the full suite at ${short(M)}, which usually takes about 31 minutes`);
+  // Past the 29-minute budget at 29m 30s: said once, and later seconds and minutes leave the sentence as it was.
+  expect(said[1]).toBe(`Running the full suite at ${short(M)}, which usually takes about 31 minutes, and it is over its budget of 29 minutes`);
+  expect(said[2]).toBe(said[1]);
+  expect(said[3]).toBe(said[1]);
+  expect(heard.map(([, , className]) => className.includes("over-budget"))).toEqual([false, true, true, true]);
+});
+
+test("the last finished run shows as one line: result, tests failed of tests run, duration, any overrun and its log", async () => {
+  const failed = suite(31, M, "failed", { seconds: 1500, budgetSeconds: 1200, totals: { ran: 1204, failed: 3 }, log: "https://ci.example/runs/1/log" });
+  const running = await shown(delivery([merged(30, M), failed, merged(40, H1), started(326, H1)]));
+  const line = running.querySelector("#now .now-runs .now-last");
+  expect(line.textContent).toBe(`Last run at ${short(M)}: failed · 3 of 1204 tests failed · 25 min · 5 min over budget · log`);
+  expect(line.querySelector("a").getAttribute("href")).toBe("https://ci.example/runs/1/log");
+  // The run row comes first, then the last run.
+  expect([...running.querySelector("#now .now-runs").children].map((node) => node.className)).toEqual(["ck-run now-run over over-budget", "now-last"]);
+  // Stopped on that failure, the row is gone and the line stays; a record that names no tests or log says what it has.
+  const stopped = await shown(delivery([merged(30, M), suite(31, M, "failed")]));
+  expect(stopped.querySelector("#now .now-runs").textContent).toBe(`Last run at ${short(M)}: failed · 20 min`);
+  // The first run of the step has no last run to show.
+  expect((await shown(delivery([merged(30, M), started(326, M)]))).querySelector("#now .now-last")).toBe(null);
+});
