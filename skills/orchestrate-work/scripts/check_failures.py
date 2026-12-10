@@ -131,16 +131,12 @@ def declaration_errors(checks: list[dict]) -> list[str]:
     """Problems with the reports a list of checks declares: a path leaving the checkout, a rerun template that
     doesn't fit, and two checks whose reports are one file, each named."""
     problems = []
-    owners: dict[str, list[str]] = {}
     for check in checks:
         report = check.get("report")
         if report is None:
             continue
-        where = report_file(check)
-        if where is None:
+        if report_file(check) is None:
             problems.append(f"{check['id']}: report path {report['path']} leaves the checkout")
-        elif check["id"] not in owners.setdefault(where, []):
-            owners[where].append(check["id"])
         rerun = report.get("rerun")
         if rerun is None:
             continue
@@ -152,11 +148,18 @@ def declaration_errors(checks: list[dict]) -> list[str]:
         for name in sorted({name for element in rerun for name in PLACEHOLDER.findall(element)} - set(PLACEHOLDERS)):
             problems.append(f"{check['id']}: report rerun uses {{{name}}}, which is not one of {{id}}, {{file}}, "
                             "{name} and {classname}")
-    for where, ids in owners.items():
-        if len(ids) > 1:
-            named = ", ".join(ids[:-1]) + " and " + ids[-1]
-            problems.append(f"{named}: their reports are one file, {where}; give each check a report of its own")
-    return problems
+    return problems + report_clashes(checks)
+
+
+def report_clashes(checks: list[dict]) -> list[str]:
+    """Each set of checks whose reports resolve to one file, named: a report belongs to one check."""
+    owners: dict[str, list[str]] = {}
+    for check in checks:
+        where = report_file(check) if check.get("report") is not None else None
+        if where is not None and check["id"] not in owners.setdefault(where, []):
+            owners[where].append(check["id"])
+    return [f"{', '.join(ids[:-1])} and {ids[-1]}: their reports are one file, {where}; give each check a report of "
+            "its own" for where, ids in owners.items() if len(ids) > 1]
 
 
 # ---------------------------------------------------------------------------
