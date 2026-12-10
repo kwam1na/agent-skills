@@ -250,6 +250,9 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .ck-step.running { color: var(--ink); font-weight: 500; }
 .ck-step.running::before { left: 0; top: 7px; width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--hair); border-top-color: var(--ink); }
 .ck-step.passed, .ck-step.reused { color: var(--ink); }
+/* A known failure on the main line: no tick, as it didn't pass, and no cross, as it doesn't hold the piece. */
+.ck-step.known { color: var(--soft); }
+.ck-step.known::before { left: 3px; top: 12px; width: 9px; height: 0; border-top: 1.75px solid var(--soft); }
 .ck-step.passed::before { left: 4px; top: 8px; width: 5px; height: 9px; border-right: 1.75px solid var(--ink); border-bottom: 1.75px solid var(--ink); transform: rotate(40deg); }
 .ck-step.reused::before { left: 4px; top: 8px; width: 5px; height: 9px; border-right: 1.75px solid var(--soft); border-bottom: 1.75px solid var(--soft); transform: rotate(40deg); }
 .ck-step.skipped::before { left: 1px; top: 8px; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--edge); }
@@ -274,6 +277,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .ck-run-time i { font-style: normal; }
 .ck-run.over .ck-run-time b { color: var(--wait); }
 .ck-run.settled.is-failed { color: var(--held); background: var(--held-wash); }
+.ck-run.settled.is-known { color: var(--soft); }
 .ck-run-mark { flex: none; width: 16px; height: 16px; margin-top: 2px; overflow: visible; }
 .rm-track { fill: none; stroke: var(--hair); stroke-width: 1.6; }
 .rm-arc { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 26 100; transform: rotate(-90deg); transform-origin: 8px 8px;
@@ -562,6 +566,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 svg.d-stage-icon.is-merged { width: 16px; height: 16px; border: 0; border-radius: 0; vertical-align: -3px; color: var(--ink); }
 .d-stage-icon.is-stopped { border: 0; border-radius: 0; background: var(--held); clip-path: polygon(50% 6%, 100% 92%, 0 92%); }
 .detail .d3 { color: var(--held); font-size: 14px; overflow-wrap: anywhere; }
+.detail .d3.d-known { color: var(--soft); }
 .tl { margin-top: 16px; display: grid; gap: 10px; max-width: 560px; }
 .tl-bar { display: flex; height: 10px; gap: 3px; }
 .tl-bar span { display: block; min-width: 4px; border-radius: 999px; }
@@ -615,6 +620,7 @@ a.issue-link { color: inherit; cursor: pointer; }
 .rl-seg.passed:hover, .rl-seg.passed.long:hover { opacity: .6; }
 .rl-seg.running { fill: var(--ink); }
 .rl-seg.failed { fill: var(--held); }
+.rl-seg.known { fill: var(--soft); opacity: .6; }
 .rl-now { stroke: var(--edge); stroke-width: 1; stroke-dasharray: 2 3; }
 .rl-wait { fill: none; stroke: var(--edge); stroke-width: 1.5; }
 .rl-time, .rl-tick, .rl-num { font-size: 11px; font-family: var(--mono); }

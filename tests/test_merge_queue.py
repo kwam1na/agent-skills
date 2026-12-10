@@ -195,6 +195,31 @@ if args[:1] == ["--named"]:
         sys.exit(1)
     write([], {"pass": len(ids), "zero": 0, "one": 1, "exit1": len(ids)}[how])
     sys.exit(1 if how == "exit1" else 0)
+if args[:1] == ["--fails-listed"]:
+    # Fails on each test the tree's notes/<name>.txt lists, one per line, as a test runner prints them, on the base and
+    # on a candidate alike; passes when it lists none or is absent.
+    listing = pathlib.Path("notes/" + name + ".txt")
+    listed = listing.read_text().split() if listing.exists() else []
+    for test in listed:
+        print("FAIL: " + test + " boom")
+    sys.exit(1 if listed else 0)
+if args[:1] == ["--report-says"]:
+    # --report-says PATH REPORT LINE...: fails with the candidate's change, printing each LINE and writing REPORT at
+    # PATH as it is given ("-" writes none); the base passes.
+    if pathlib.Path("src/app.txt").read_text() == "app one\\n":
+        sys.exit(0)
+    for line in args[3:]:
+        print(line)
+    if args[2] != "-":
+        pathlib.Path(args[1]).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(args[1]).write_text(args[2])
+    sys.exit(1)
+if args[:1] == ["--fail-then-hang"]:
+    # With the candidate's change, names a failing test, then runs past any timeout; the base passes.
+    if pathlib.Path("src/app.txt").read_text() == "app one\\n":
+        sys.exit(0)
+    print("FAIL: " + args[1] + " boom", flush=True)
+    time.sleep(60)
 if args[:1] == ["--base-flake"]:
     # Fails for real on a tree carrying the candidate's file; on the base, fails on a flaky test, once or always.
     if pathlib.Path("src/candidate.txt").exists():
@@ -5352,6 +5377,225 @@ class CheckVisibilityTests(MergeQueueTestCase):
                 adopter = self.adopter(changes)
                 self.candidate(adopter)
                 self.assertStopped(self.run_queue(adopter, "feature"), "binding_invalid")
+
+
+class KnownFailureTests(MergeQueueTestCase):
+    """A check the base itself fails, declared by the lead at a base head: a candidate whose only failures of it are the
+    declared tests passes as a known failure on the main line, never as a flake, until the base moves other than by a
+    landing that didn't pass the check."""
+
+    # Each fails on the tests its tree's notes/<id>.txt lists, which no argv element names, so a base re-run judges it.
+    SUITE = check_entry("suite", "--fails-listed")
+    LINT = check_entry("lint", "--fails-listed")
+
+    def known_adopter(self, checks: list[dict], **more: object) -> Adopter:
+        return self.adopter({"alwaysRun": checks, "checkOutput": FAILURE_OUTPUT, **more})
+
+    def journal(self, adopter: Adopter, kind: str) -> list[dict]:
+        return journaled(adopter, kind)
+
+    def declare(self, adopter: Adopter, check: str, tests: list[str], repair: str = "FIX-1") -> dict:
+        """Declare a known failure at the base head as lead-known-failure does: the lead's decision, then the
+        declaration naming it, replacing one for the same check at that head."""
+        head = adopter.tip("main")
+        decision = state_tool.append_journal(adopter.state, kind="decision.recorded",
+                                             data={"text": f"{check} is known to fail on main", "why": "the base fails it"})
+        known = {"baseHead": head, "check": check, "tests": tests, "repair": repair, "reason": "the base fails it",
+                 "decision": decision["id"]}
+        adopter.lead_write(lambda state: state_tool.patch(
+            adopter.state, writer="lead", version=state["version"],
+            changes={"knownFailures": [*[entry for entry in state.get("knownFailures", [])
+                                         if entry["baseHead"] == head and entry["check"] != check], known]}))
+        return decision
+
+    def known(self, adopter: Adopter) -> list[dict]:
+        return state_tool.read_state(adopter.state).get("knownFailures", [])
+
+    def assertMerged(self, results: list) -> dict:
+        document = results[-1].document()
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+        return document
+
+    def checked(self, results: list) -> dict:
+        """The check run's own result document, whose checks say how each one ended."""
+        return {entry["id"]: entry for entry in
+                next(result.document() for result in results if result.document()["subcommand"] == "check")["checks"]}
+
+    def test_a_candidate_failing_only_the_declared_tests_merges_and_the_declaration_follows_its_landing(self) -> None:
+        adopter = self.known_adopter([self.SUITE])
+        adopter.advance_base({"notes/suite.txt": "test_known_one\ntest_known_two\n"})
+        decision = self.declare(adopter, "suite", ["test_known_.*"])
+        # A declaration for a check no run selects moves with every landing too.
+        unrun = self.declare(adopter, "e2e", ["test_e2e"], repair="FIX-3")
+        self.candidate(adopter, {"notes/feature.txt": "feature\n"})
+        results = self.run_queue(adopter, "feature")
+        self.assertMerged(results)
+        [excused] = self.journal(adopter, "check.excused")
+        self.assertFacts(excused, "check.excused", {"check": "suite", "tests": ["test_known_one", "test_known_two"],
+                                                    "repair": "FIX-1", "onBase": False}, because=[decision])
+        self.assertEqual(excused["subject"], "feature")
+        # Not a failure, not a retry, and nothing re-run on the base: no wait wakes on it.
+        for kind in ("check.failed", "check.retried", "base.rerun.started"):
+            self.assertEqual(self.journal(adopter, kind), [], kind)
+        entry = self.checked(results)["suite"]
+        self.assertEqual((entry["state"], entry["known"]), ("failed", "FIX-1"))
+        row = next(check for check in adopter.item("feature")["checks"] if check["id"] == "suite")
+        self.assertEqual((row["state"], row["known"], row["failures"]), ("failed", "FIX-1", ["test_known_one", "test_known_two"]))
+        words = state_tool.journal_words.words(excused)
+        self.assertEqual(words, {"head": "suite failed only where the main line is known to fail",
+                                 "line": "Known on the main line: test_known_one and test_known_two; tracked at FIX-1"})
+        self.assertNotIn("flak", json.dumps(words).lower())
+        # The landing excused the check, so its declaration stands at the merged head, as does the one no run read.
+        merged = adopter.tip("main")
+        self.assertEqual(self.known(adopter), [
+            {"baseHead": merged, "check": "suite", "tests": ["test_known_.*"], "repair": "FIX-1",
+             "reason": "the base fails it", "decision": decision["id"]},
+            {"baseHead": merged, "check": "e2e", "tests": ["test_e2e"], "repair": "FIX-3", "reason": "the base fails it",
+             "decision": unrun["id"]}])
+        self.assertEqual(state_tool.state_errors(state_tool.read_state(adopter.state)), [])
+        # So the next candidate failing only the same tests merges too, with its own check.excused.
+        self.candidate(adopter, {"notes/next.txt": "next\n"}, name="next-feature")
+        self.assertMerged(self.run_queue(adopter, "next-feature"))
+        self.assertEqual([entry["subject"] for entry in self.journal(adopter, "check.excused")], ["feature", "next-feature"])
+        # The base moves any other way: the declarations stand at a head that is no longer the base, and nothing reads
+        # them, so a candidate failing the same tests stops, and the base, failing them too, is broken.
+        adopter.advance_base({"docs/moved.txt": "moved\n"})
+        self.candidate(adopter, {"notes/after.txt": "after\n"}, name="after-move")
+        self.assertStopped(self.run_queue(adopter, "after-move"), "base_broken")
+        self.assertEqual(len(self.journal(adopter, "check.excused")), 2)
+
+    def test_a_landing_that_passes_a_declared_check_lapses_its_declaration_and_keeps_the_others(self) -> None:
+        adopter = self.known_adopter([self.SUITE, self.LINT])
+        adopter.advance_base({"notes/suite.txt": "test_known\n", "notes/lint.txt": "lint_known\n"})
+        suite = self.declare(adopter, "suite", ["test_known"])
+        self.declare(adopter, "lint", ["lint_known"], repair="FIX-2")
+        # lint's repair lands, excused on suite: the repair arriving lapses lint's declaration alone.
+        self.candidate(adopter, {"notes/lint.txt": ""}, name="lint-repair")
+        self.assertMerged(self.run_queue(adopter, "lint-repair"))
+        self.assertEqual(self.known(adopter), [{"baseHead": adopter.tip("main"), "check": "suite", "tests": ["test_known"],
+                                                "repair": "FIX-1", "reason": "the base fails it", "decision": suite["id"]}])
+        # A candidate failing lint_known again finds no declaration: it is re-run on a base that passes it, and stops.
+        self.candidate(adopter, {"notes/lint.txt": "lint_known\n"}, name="lint-again")
+        document = self.assertStopped(self.run_queue(adopter, "lint-again"), "check_failed")
+        self.assertFalse(document["stop"]["queueStopped"])
+        [finished] = self.journal(adopter, "base.rerun.finished")
+        self.assertEqual(finished["data"]["verdict"], "candidate_failed")
+        self.assertEqual([entry["data"]["check"] for entry in self.journal(adopter, "check.excused")], ["suite", "suite"])
+
+    def test_a_new_failure_beside_a_declared_one_stops_the_candidate_and_the_base_rerun_reads_it_known(self) -> None:
+        adopter = self.known_adopter([self.SUITE])
+        adopter.advance_base({"notes/suite.txt": "test_known\n"})
+        decision = self.declare(adopter, "suite", ["test_known"])
+        self.candidate(adopter, {"notes/suite.txt": "test_known\ntest_new\n"})
+        document = self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+        self.assertFalse(document["stop"]["queueStopped"])
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
+        [failed] = self.journal(adopter, "check.failed")
+        self.assertEqual(failed["data"]["failing"], ["test_known", "test_new"])
+        # The base fails only what is declared: a known failure there too, so the base reads as passing.
+        [excused] = self.journal(adopter, "check.excused")
+        self.assertFacts(excused, "check.excused", {"check": "suite", "tests": ["test_known"], "repair": "FIX-1",
+                                                    "onBase": True}, because=[decision])
+        self.assertEqual(state_tool.journal_words.words(excused)["head"], "suite fails on the main line as it is known to")
+        rerun = next(check for check in adopter.item("feature")["checks"] if check["id"] == "suite")["baseRerun"]
+        [finished] = self.journal(adopter, "base.rerun.finished")
+        self.assertEqual({key: finished["data"][key] for key in ("verdict", "results")},
+                         {"verdict": "candidate_failed", "results": [{"check": "suite", "result": "known", "log": rerun["log"]}]})
+        self.assertEqual(rerun["failures"], ["test_known"])
+
+    def test_a_failure_the_base_has_beyond_its_declared_ones_stops_the_queue_as_base_broken(self) -> None:
+        adopter = self.known_adopter([self.SUITE])
+        adopter.advance_base({"notes/suite.txt": "test_known\ntest_other\n"})
+        self.declare(adopter, "suite", ["test_known"])
+        self.candidate(adopter, {"notes/feature.txt": "feature\n"})
+        document = self.assertStopped(self.run_queue(adopter, "feature"), "base_broken")
+        self.assertTrue(document["stop"]["queueStopped"])
+        self.assertEqual(self.journal(adopter, "check.excused"), [])
+
+    def test_only_a_complete_list_of_declared_failures_is_excused_and_its_dependants_run(self) -> None:
+        def report(failures: list[str], more: int, failed: int) -> str:
+            return json.dumps({"version": "check-failures/1", "failures": [{"id": name} for name in failures],
+                               "more": more, "totals": {"ran": 20, "failed": failed, "skipped": 0}})
+
+        def says(cid: str, written: str, *lines: str, declared: bool = True) -> dict:
+            more = {"report": {"path": f"reports/{cid}.json", "format": "check-failures/1"}} if declared else {}
+            return check_entry(cid, "--report-says", f"reports/{cid}.json", written, *lines, **more)
+
+        def junit(cid: str) -> dict:
+            return check_entry(cid, "--junit", f"reports/{cid}.xml", "xml", "test_known",
+                               report={"path": f"reports/{cid}.xml", "format": "junit"})
+
+        ten = [f"test_known_{number}" for number in range(10)]
+        checks = [
+            # 11 failures: the 10 listed are all declared, and 1 is counted in more.
+            says("listed-ten", report(ten, 1, 11)),
+            # One failure listed, declared, with more 0 and totals.failed 2.
+            says("short-total", report(["test_known"], 0, 2)),
+            # A declared failure beside a crashed unit, named on its ERROR line.
+            says("crashed", "-", "FAIL: test_known boom", "ERROR: tests.test_crashed", declared=False),
+            # A failing check whose declared report reads with no failure, or can't be read: the pattern's ids don't count.
+            says("empty", report([], 0, 0), "FAIL: test_known boom"),
+            says("unread", "not a report", "FAIL: test_known boom"),
+            # A failing check whose output names no test at all.
+            says("silent", "-", declared=False),
+            # A timed-out run, though the test it named is declared.
+            check_entry("timed", "--fail-then-hang", "test_known", timeoutSeconds=2),
+            # A known failure beside a flaky one.
+            says("flaky", "-", "FAIL: test_known boom", "FAIL: test_flaky boom", declared=False),
+            # One source of ids: a JUnit report's ids, never the failure pattern's.
+            junit("pattern-ids"),
+            junit("report-ids"),
+            # A check that needs the excused one runs.
+            check_entry("after", prerequisites=["report-ids"]),
+        ]
+        adopter = self.adopter({"alwaysRun": checks, "flakes": [{"check": "flaky", "tests": ["test_flaky"], "ref": "FL-1"}],
+                                "checkOutput": {"failurePattern": r"^(?:FAIL|ERROR): (?P<id>\S+)(?: (?P<message>.*))?$"}})
+        adopter.advance_base({".gitignore": "reports/\n"})
+        for cid in ("listed-ten", "short-total", "empty", "unread", "timed"):
+            self.declare(adopter, cid, ["test_known.*"])
+        self.declare(adopter, "crashed", ["test_known"])
+        self.declare(adopter, "silent", [".*"])
+        self.declare(adopter, "flaky", ["test_known"])
+        self.declare(adopter, "pattern-ids", ["pattern-test_known"])
+        excusing = self.declare(adopter, "report-ids", [r"suite\.test_known"])
+        self.candidate(adopter)
+        results = self.run_queue(adopter, "feature")
+        document = self.assertStopped(results, "check_failed")
+        self.assertFalse(document["stop"]["queueStopped"])
+        [excused] = self.journal(adopter, "check.excused")
+        self.assertFacts(excused, "check.excused", {"check": "report-ids", "tests": ["suite.test_known"], "repair": "FIX-1",
+                                                    "onBase": False}, because=[excusing])
+        ended = {cid: (entry["state"], entry.get("known")) for cid, entry in self.checked(results).items()}
+        # A check that needs the excused one isn't skipped behind it.
+        self.assertEqual(ended, {"listed-ten": ("failed", None), "short-total": ("failed", None), "crashed": ("failed", None),
+                                 "empty": ("failed", None), "unread": ("failed", None), "silent": ("failed", None),
+                                 "timed": ("timed_out", None), "flaky": ("failed", None), "pattern-ids": ("failed", None),
+                                 "report-ids": ("failed", "FIX-1"), "after": ("passed", None), "unit": ("passed", None)})
+        self.assertEqual(self.journal(adopter, "check.retried"), [])
+        self.assertEqual(sorted(entry["data"]["check"] for entry in self.journal(adopter, "check.failed")),
+                         sorted(set(ended) - {"report-ids", "after", "unit"}))
+        Draft202012Validator(schema("merge-queue-result")).validate(document)
+
+    def test_an_excused_guard_lets_the_run_go_on(self) -> None:
+        adopter = self.adopter({"alwaysRun": [check_entry("always")], "checkOutput": FAILURE_OUTPUT, "selection": {
+            "lead": True, "catalogue": [check_entry("guard", "--fails-listed"), check_entry("focused", "src/app.txt")],
+            "guards": ["guard"]}})
+        adopter.advance_base({"notes/guard.txt": "test_known\n"})
+        self.declare(adopter, "guard", ["test_known"])
+        self.candidate(adopter)
+        # The lead's selection, as its select command writes it; the binding's guard joins it.
+        run("fetch", "--quiet", "origin", cwd=adopter.operator)
+        binding = adopter.root / "binding.json"
+        binding.write_text(json.dumps(adopter.binding), encoding="utf-8")
+        selected = subprocess.run(
+            [PY, "-B", str(SCRIPTS / "delivery_state.py"), "--dir", str(adopter.state), "select", "--subject", "feature",
+             "--binding", str(binding), "--head", adopter.item("feature")["head"], "--checks", "focused",
+             "--reason", "the lead's reason", "--repo", str(adopter.operator)], capture_output=True, text=True, check=False)
+        self.assertEqual(selected.returncode, 0, selected.stdout + selected.stderr)
+        results = self.run_queue(adopter, "feature")
+        self.assertMerged(results)
+        self.assertEqual({cid: (entry["state"], entry.get("known")) for cid, entry in self.checked(results).items()},
+                         {"guard": ("failed", "FIX-1"), "focused": ("passed", None), "always": ("passed", None)})
 
 
 class StoppedBaseRerunTests(MergeQueueTestCase):

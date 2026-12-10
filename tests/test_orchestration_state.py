@@ -459,6 +459,34 @@ class StateToolTests(unittest.TestCase):
         self.assertEqual(self.state_bytes(), before)
         self.assertEqual(self.lead(1, {"liveFlakes": [flake]})["liveFlakes"], [flake])
 
+    def test_known_failures_are_the_lead_s_and_the_runner_only_moves_or_drops_them(self) -> None:
+        known = {"baseHead": HEAD_A, "check": "suite", "tests": ["test_known"], "repair": "FX-1", "reason": "main fails it",
+                 "decision": 3}
+        before = self.state_bytes()
+        for name, entries, said in (
+                ("a pattern that is no regular expression", [{**known, "tests": ["("]}], "regular expression"),
+                ("no test, a whole check", [{**known, "tests": []}], "a whole check is never excused"),
+                ("two for one check at one head", [known, {**known, "repair": "FX-2"}], "only once"),
+                ("no repair", [{key: value for key, value in known.items() if key != "repair"}], "repair")):
+            with self.subTest(name), self.assertRaisesRegex(state_tool.StateError, said):
+                self.lead(1, {"knownFailures": entries})
+        with self.assertRaises(state_tool.StateError) as refused:
+            state_tool.patch(self.directory, writer="runner", version=1, changes={"knownFailures": [known]})
+        self.assertEqual(refused.exception.code, "field_not_owned")
+        self.assertEqual(self.state_bytes(), before)
+        lint = {**known, "check": "lint", "tests": ["lint_known"]}
+        self.assertEqual(self.lead(1, {"knownFailures": [known, lint]})["knownFailures"], [known, lint])
+        # A landing moves a declaration to the merged head, or drops it; nothing else of one is the runner's.
+        for name, entries in (("a test widened", [{**known, "baseHead": HEAD_B, "tests": [".*"]}]),
+                              ("one added", [{**known, "baseHead": HEAD_B}, {**known, "check": "e2e", "baseHead": HEAD_B}]),
+                              ("moved to two heads", [{**known, "baseHead": HEAD_B}, lint])):
+            with self.subTest(name), self.assertRaises(state_tool.StateError) as refused:
+                state_tool.patch(self.directory, writer="runner", version=2, changes={"knownFailures": entries})
+            self.assertEqual(refused.exception.code, "field_not_owned")
+        moved = state_tool.patch(self.directory, writer="runner", version=2,
+                                 changes={"knownFailures": [{**known, "baseHead": HEAD_B}]})
+        self.assertEqual(moved["knownFailures"], [{**known, "baseHead": HEAD_B}])
+
     def test_init_refuses_to_replace_existing_state(self) -> None:
         before = self.state_bytes()
         with self.assertRaises(state_tool.StateError) as refused:

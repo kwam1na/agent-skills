@@ -989,6 +989,37 @@
       "line": "Known as flaky: FLAKE-4; only tests.test_guide.Guide.test_names ran again"
     },
     {
+      "kind": "check.excused",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "tests": [
+          "tests.test_guide.test_names_shipped_files"
+        ],
+        "repair": "https://github.com/example/app/issues/9",
+        "onBase": false
+      },
+      "head": "unit failed only where the main line is known to fail",
+      "line": "Known on the main line: tests.test_guide.test_names_shipped_files; tracked at https://github.com/example/app/issues/9"
+    },
+    {
+      "kind": "check.excused",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "tests": [
+          "tests.test_guide.test_names_shipped_files",
+          "tests.test_guide.test_lists"
+        ],
+        "repair": "FIX-9",
+        "onBase": true
+      },
+      "head": "unit fails on the main line as it is known to",
+      "line": "Known on the main line: tests.test_guide.test_names_shipped_files and tests.test_guide.test_lists; tracked at FIX-9"
+    },
+    {
       "kind": "check.reused",
       "lane": "lane-1",
       "subject": "APP-12",
@@ -3120,6 +3151,28 @@
       },
       "head": "The main line failed it too",
       "line": "After 1h"
+    },
+    {
+      "kind": "base.rerun.finished",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "base": {
+          "ref": "integrate/delivery-story",
+          "head": "9f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b"
+        },
+        "seconds": 6180,
+        "verdict": "candidate_failed",
+        "results": [
+          {
+            "check": "unit",
+            "result": "known",
+            "log": "logs/20261116T102000Z-004-b2c3d4e5-unit.log"
+          }
+        ]
+      },
+      "head": "The main line passed it",
+      "line": "After 1h 43m"
     },
     {
       "kind": "lane.assigned",

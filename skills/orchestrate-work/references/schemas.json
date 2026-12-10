@@ -127,6 +127,10 @@
                               "description": "For a reused check: the head of the lane's run it was reused from.",
                               "$ref": "#/$defs/commit"
                             },
+                            "known": {
+                              "description": "For a check that failed only on tests the base is known to fail, declared at the base head: the reference tracking the repair. The check's state stays failed.",
+                              "$ref": "#/$defs/name"
+                            },
                             "title": {
                               "description": "The check's readable name, copied by the runner from the provider's or the binding's check and cut to 200 characters. Absent when the check has none; a view then names the check by its id.",
                               "type": "string",
@@ -1022,6 +1026,10 @@
                     "description": "For a reused check: the head of the lane's run it was reused from.",
                     "$ref": "#/$defs/commit"
                   },
+                  "known": {
+                    "description": "For a check that failed only on tests the base is known to fail, declared at the base head: the reference tracking the repair. The check's state stays failed.",
+                    "$ref": "#/$defs/name"
+                  },
                   "title": {
                     "description": "The check's readable name, copied by the runner from the provider's or the binding's check and cut to 200 characters. Absent when the check has none; a view then names the check by its id.",
                     "type": "string",
@@ -1377,6 +1385,50 @@
               "items": {
                 "$ref": "#/$defs/name"
               }
+            }
+          }
+        }
+      },
+      "knownFailures": {
+        "description": "Lead-owned declarations that a check fails at a base commit on the named tests: the queue lets a candidate whose only failures of that check are those tests through, as a known failure on the main line, never as a flake. The queue's own landing moves each one at the base head to the merged head, unless the landed candidate ran its check and passed it; a base move the queue didn't make leaves it read by nothing.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "baseHead",
+            "check",
+            "tests",
+            "repair",
+            "reason"
+          ],
+          "properties": {
+            "baseHead": {
+              "$ref": "#/$defs/commit"
+            },
+            "check": {
+              "$ref": "#/$defs/name"
+            },
+            "tests": {
+              "description": "Full regular expressions for the failing test ids, at least one: a whole check is never excused.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/name"
+              }
+            },
+            "repair": {
+              "description": "The reference that tracks the repair.",
+              "$ref": "#/$defs/name"
+            },
+            "reason": {
+              "description": "Why the lead declared it, in the lead's words.",
+              "type": "string",
+              "minLength": 1
+            },
+            "decision": {
+              "description": "The decision.recorded entry that declared it, which each check.excused names as its cause.",
+              "type": "integer",
+              "minimum": 1
             }
           }
         }
@@ -3004,6 +3056,10 @@
                   "$ref": "#/$defs/commit"
                 }
               }
+            },
+            "known": {
+              "description": "For a check that failed only on tests the base is known to fail, declared at the base head: the reference tracking the repair. The check's state stays failed.",
+              "$ref": "#/$defs/name"
             },
             "node": {
               "description": "The version of the first node on the PATH the check ran with, after the binding's and its profile's environment, as node --version prints it less its v; null when that PATH held no node. Absent on a check that didn't run, and on a record written before the runner recorded it.",

@@ -253,6 +253,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `check.failed` | None: its outcome posts with `candidate.stopped` once the failure is classified. | nowhere | - |
 | `check.superseded` | None: the acceptance or the broken main line that ended the run posts on its own. | nowhere | - |
 | `check.retried` | On the flake's tracking reference: one more retry, naming the candidate and the failing tests, as evidence for fixing the flake. | the ticket, or the epic | Check retried |
+| `check.excused` | On the repair's tracking reference: a known failure on the main line let work through, naming the candidate, the check and the tests, as evidence for the repair. | the ticket, or the epic | Check excused |
 | `check.reused` | None: the candidate's work item already says it was handed off and is being checked; the reused check shows in the record and the views. | nowhere | - |
 | `check.carried` | None: the candidate's work item already says it was handed off and is being checked; the carried checks and the base commits they were not run on show in the record and the views. | nowhere | - |
 | `candidate.merged` | On the ticket: the merge commit, the checks run, and any check reported but not awaited; the ticket moves to its review or completed state. | the ticket | Merged |
@@ -2211,6 +2212,48 @@ and a flake's retry on the base, always run `argv`, so a test a candidate adds
 to an existing module is never asked of a base that lacks it. `namedTests` is
 not part of how the check runs, so it changes no reuse evidence.
 
+### Known failures on the main line
+
+A check the base itself fails, deterministically, is no flake: a retry fails
+again. When a candidate's diff doesn't touch that failure, the lead declares it
+known at the base head with `lead-known-failure --check ID --test REGEX...
+--repair REF --why TEXT`, from the lead checkout. At least one `--test` is
+required: a whole check is never excused. The declaration goes in the record's
+`knownFailures` with the repair and the reason, replacing one for the same
+check at that head, and the lead's choice is journaled as `decision.recorded`.
+`lead-flake` keeps its meaning: a failure that passes on its retry.
+
+A failed run of that check whose every failing id matches one of the declared
+patterns in full is excused. Its row keeps `state: failed` and gains `known`,
+naming the repair, and the runner journals `check.excused` with the check, the
+failing ids and the repair, the declaring decision as its cause. An excused
+check is not retried, journals no `check.failed` and wakes no wait. It satisfies
+the checks that need it and doesn't end a guard's run, so the candidate merges
+when nothing else failed, and a stopped run never keeps it as passed. Never
+excused: a run that timed out; a run whose failures the queue can't name; a mix
+of known failures and anything else, a declared flake included. Failures are
+named only by a complete list: from a declared report, one that was read, lists
+at least one failure, has no `more`, and a `totals.failed`, when given, equal to
+the failures listed; with no report read, the failure pattern's ids, of which a
+run that names none has none. A report that is `unread`, or that lists no
+failure, names nothing, whatever the pattern reads. The ids matched are the
+report's when it was read, so a declaration names those.
+
+The base re-run honours the same declaration. When a candidate fails a declared
+test and a new one, the check is re-run on the base, and a base run whose every
+failure is declared records `known` in `base.rerun.finished`'s results and
+journals `check.excused` with `onBase`. It reads as the base passing: the
+candidate stops as `check_failed` and the queue stays free. A failure on the
+base beyond the declared ones still stops the queue as `base_broken`.
+
+A declaration stands at one base head. On the queue's own landing, in the write
+that moves `/meta/baseHead`, each declaration at the base head moves to the
+merged head, unless the landed candidate ran its check and passed it, which is
+the repair arriving: then it lapses. A landing that excused the check, or didn't
+run it, carries the declaration on. Any base move the queue didn't make leaves
+every declaration at a head the base has left, read by nothing, so declare it
+again at the new head if it still holds.
+
 ### Reused checks
 
 A check the lane already ran need not run again. A lane runs it with
@@ -2369,4 +2412,4 @@ which wakes the lead's wait. Merge the target in then, and start the round or th
 When a flake affects both the integration base and the default branch, land the shared fix on the default
 branch too. Record a `decision.recorded` entry on the delivery naming the fix, the upstream change request
 and its pending-upstream status. A temporary `lead-flake` declaration still names the exact current base,
-check and failing test. Record the upstream landing when it occurs, and bring it in through the base move.
+check and failing test. A failure the base has every time is no flake: declare it with `lead-known-failure`. Record the upstream landing when it occurs, and bring it in through the base move.

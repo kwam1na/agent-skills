@@ -236,6 +236,14 @@ drawn as before: its failing ids and its log. The page draws only the record's
 fields: a title is made once, by the queue's reader, and an id is printed as
 recorded, never split into words.
 
+A check excused as a known failure on the main line, a failed row carrying
+`known`, says "failed only where the main line is known to fail" with the repair
+that tracks it, in a stopped piece's panel and in the checking panel, and is
+never worded as a flake or as a failure that holds the piece. The checking panel
+keeps it out of the failures, draws it in the list with neither a tick nor a
+cross, and its header reads "Passed, apart from failures known on the main line"
+once nothing else failed. A piece's merge check lists its `check.excused`.
+
 What happened tells the delivery's story at three depths, one row for each beat: its
 time, its mark, its sentence and its tone's word. A row opens to nothing; the ticket,
 the commit, in full or cut short, and the change request its sentence names are

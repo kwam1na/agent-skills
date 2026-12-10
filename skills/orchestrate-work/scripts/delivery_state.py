@@ -180,6 +180,14 @@ EVIDENCE_OPTIONAL = ("where", "environment", "host", "seconds", "at")
 EVIDENCE_COMMIT = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 EVIDENCE_DEFINITION = re.compile(r"^sha256:[0-9a-f]{64}$")
 TOOL_OWNED = ("schemaVersion", "version")
+
+
+def landed_known(before: list[dict], after: list[dict]) -> bool:
+    """Whether a change to the known failures is only what the runner's landing makes: each one kept moved to the one
+    merged head, the rest dropped; none added, and nothing else in one changed. All else of them is the lead's."""
+    rest = [{key: value for key, value in entry.items() if key != "baseHead"} for entry in before]
+    return (len({entry["baseHead"] for entry in after}) <= 1
+            and all({key: value for key, value in entry.items() if key != "baseHead"} in rest for entry in after))
 # A queue element the lead adds starts with the runner's fields empty.
 QUEUE_START = {"stage": "queued", "checks": [], "syncedHead": None}
 
@@ -708,6 +716,17 @@ def state_errors(state: object) -> list[str]:
                     re.compile(pattern)
                 except re.error as error:
                     errors.append(f"/liveFlakes/{index}/tests: {pattern!r} is not a regular expression: {error}")
+    known = state.get("knownFailures", [])
+    if len({(entry["baseHead"], entry["check"]) for entry in known}) != len(known):
+        errors.append("/knownFailures: declare each base head and check only once")
+    for index, entry in enumerate(known):
+        if not entry["tests"]:
+            errors.append(f"/knownFailures/{index}/tests: name at least one failing test; a whole check is never excused")
+        for pattern in entry["tests"]:
+            try:
+                re.compile(pattern)
+            except re.error as error:
+                errors.append(f"/knownFailures/{index}/tests: {pattern!r} is not a regular expression: {error}")
     return errors
 
 
@@ -1177,8 +1196,9 @@ LANE, ANY_LANE = "lane", "lane:*"
 # against every row; the sync filter checks a peer's writes the same way.
 FIELD_MAP = {
     "": {"schemaVersion": "tool", "version": "local", "meta": "meta", "siblings": ("delivery",), "lanes": "lanes",
-         "queue": "queue", "liveFlakes": ("queue",), "laneOwnership": ("delivery",), "laneRegions": ("delivery",),
-         "regionsSettled": ("delivery",), "planned": "planned", "tickets": ("delivery",), "outside": ("delivery",),
+         "queue": "queue", "liveFlakes": ("queue",), "knownFailures": ("queue",), "laneOwnership": ("delivery",),
+         "laneRegions": ("delivery",), "regionsSettled": ("delivery",), "planned": "planned", "tickets": ("delivery",),
+         "outside": ("delivery",),
          "finish": ("delivery",), "followups": ("delivery", ANY_LANE), "leases": ("delivery",),
          "extensions": ("delivery",)},
     "meta": {"updatedAt": "local", "writerGeneration": "local", "closing": "local", "collab": "local",
@@ -1777,6 +1797,8 @@ def ownership_violations(before: dict, after: dict, writer: str) -> list[str]:
     if writer == "runner":
         for field in set(before) | set(after):
             if field in TOOL_OWNED or field in ("meta", "queue", "lanes"):
+                continue
+            if field == "knownFailures" and landed_known(before.get(field) or [], after.get(field) or []):
                 continue
             if before.get(field) != after.get(field):
                 violations.append(f"/{field} belongs to the lead")

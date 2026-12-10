@@ -1007,8 +1007,11 @@ refused, naming Bitbucket as the forge that has them.
   it with that delivery's own delivery file and plan commits only, a clean merge of the base among them: they read the
   worktree's own delivery file, commit it there, and print the `lead-push` command. It waits for the merge queue lock
   and checks the base again before publishing. If the queue or another writer moved the base, update your checkout and
-  run it again. Use `lead-flake --check ID --ref REF --test REGEX` to cover a known failing test during a check.
-  The declaration applies to the exact remote base commit and check id, and the binding takes precedence for that check. A
+  run it again. Use `lead-flake --check ID --ref REF --test REGEX` to cover a flaky test during a check.
+  The declaration applies to the exact remote base commit and check id, and the binding takes precedence for that check.
+  A test the base itself fails every time is no flake: `lead-known-failure --check ID --test REGEX --repair REF --why
+  TEXT` declares it known at the exact remote base commit, and the queue's own landings carry it on until one passes
+  the check. A
   worktree behind the base, diverged from it, ahead with any other commit (another lead's, or a merge that adds a file
   of its own), on any delivery's story branch, or with uncommitted changes is refused, naming the reason.
   `doctor --delivery` reads a lead worktree as it reads the base's checkout.

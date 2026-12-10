@@ -371,9 +371,17 @@
   });
   var LANE_WORDS = table({ idle: "Standing by", assigned: "Assigned", working: "Building", reviewing: "In review", handed: "Handed over", blocked: "Blocked", waiting: "Waiting", done: "Done" });
   // The states of a check that ran in this run, and so carries a start time.
-  var RAN = table({ running: true, passed: true, failed: true, timed_out: true });
-  var STEP_WORDS = table({ pending: "waiting", running: "running", passed: "passed", failed: "failed", skipped: "skipped", timed_out: "timed out", reused: "reused" });
-  var DONE = table({ passed: true, failed: true, skipped: true, timed_out: true, reused: true });
+  var RAN = table({ running: true, passed: true, failed: true, timed_out: true, known: true });
+  var STEP_WORDS = table({ pending: "waiting", running: "running", passed: "passed", failed: "failed", skipped: "skipped", timed_out: "timed out", reused: "reused",
+    known: "failed only where the main line is known to fail" });
+  var DONE = table({ passed: true, failed: true, skipped: true, timed_out: true, reused: true, known: true });
+  /**
+   * A check that failed only on tests the lead declared the main line known to fail: still failed on the record, with the
+   * repair in known, it is drawn and worded as a known failure on the main line, never as a plain failure or a flake. The
+   * checking panel reads every step through this, so nothing counts it as a failure that holds the piece.
+   */
+  function shownStep(step) { return isObject(step) && step.state === "failed" && text(step.known) ? Object.assign({}, step, { state: "known" }) : step; }
+  function knownWords(check) { return STEP_WORDS.known + ", tracked at " + text(check.known); }
   // One drawn set, each mark centred in the same box, so none depends on how a font sizes a symbol.
   var MARKS = table({
     merge: '<circle cx="7" cy="7" r="4.5" fill="currentColor"/>',
@@ -969,6 +977,7 @@
   function stepName(step) { return checkTitle(step.title) || text(step.label); }
   // A stopped piece's failed checks, each on its line. A check whose declared report was read says its totals there and
   // lists the report's failures below it as rows; one without a report reads as it always has: its failing ids.
+  // An excused check, failed only where the main line is known to fail, says so with its repair, never as a failure.
   function failures(item) {
     return list(item.checks).filter(function (check) { return isObject(check) && (check.state === "failed" || check.state === "timed_out"); })
       .map(function (check) {
@@ -976,7 +985,9 @@
         var read = found && !text(found.unread);
         var tests = read ? [] : list(check.failures).map(text).filter(Boolean);
         var counted = read ? foundTotals(found) : "";
-        var line = el("div", "d3", (checkTitle(check.title) || text(check.id)) + " " + (check.state === "timed_out" ? "timed out" : "failed")
+        var known = shownStep(check).state === "known";
+        var line = el("div", known ? "d3 d-known" : "d3", (checkTitle(check.title) || text(check.id)) + " "
+          + (known ? knownWords(check) : check.state === "timed_out" ? "timed out" : "failed")
           + (tests.length ? ": " + tests.join(", ") : counted ? ": " + counted : ""));
         return found ? add(el("div", "d-found"), line, failureRows(found, text(check.id))) : line;
       });
@@ -1298,7 +1309,7 @@
     if (next.where !== "is being checked") { return [" ", issue(subject), " " + next.where + "."]; }
     var current = checkingNow(doc);
     var batch = current ? batchNow(doc, all) : null;
-    var steps = current ? list(current.steps).filter(isObject) : [];
+    var steps = current ? list(current.steps).filter(isObject).map(shownStep) : [];
     var failed = steps.some(function (step) { return step.state === "failed" || step.state === "timed_out"; });
     if (batch && batch.some(function (member) { return subjectOf(member) === subject; })) {
       var names = batch.length === 2 ? [issue(subjectOf(batch[0])), " and ", issue(subjectOf(batch[1]))] : [batch.length + " pieces"];
@@ -1904,13 +1915,14 @@
     var from = seconds(step.startedAt), to = seconds(step.finishedAt);
     var took = from !== null && to !== null && to >= from ? to - from : null;
     var failedIt = step.state === "failed" || step.state === "timed_out";
-    row.className = "ck-run settled " + (failedIt ? "is-failed" : "is-passed");
+    var known = step.state === "known";
+    row.className = "ck-run settled " + (failedIt ? "is-failed" : known ? "is-known" : "is-passed");
     // A pass needs no word beside its tick (it stays for a screen reader); a failure or a timeout says which it was. The
     // time it took sits where its clock ran, at the right.
-    var word = STEP_WORDS[step.state] || "finished";
+    var word = known ? knownWords(step) : STEP_WORDS[step.state] || "finished";
     var words = row.querySelector(".ck-run-words");
     // A check with no readable start or finish shows no time at all, rather than a gap or a placeholder.
-    var parts = [add(el("span", "ck-run-name"), stepName(step), failedIt ? " " + word : el("span", "sr", " " + word))];
+    var parts = [add(el("span", "ck-run-name"), stepName(step), failedIt || known ? " " + word : el("span", "sr", " " + word))];
     if (took !== null) { parts.push(add(el("span", "ck-run-time"), el("span", "sr", " · " + duration(took)), add(el("b"), clockTime(took)))); }
     words.replaceChildren.apply(words, parts);
     var shown = words.querySelector(".ck-run-time b");
@@ -2097,7 +2109,7 @@
     // the sheet draws the run line instead. Nothing when no check waits or is done.
     function checkListNodes(steps) {
       // What waits its turn, then what passed, was reused or was skipped.
-      var STATE_ORDER = { pending: 0, passed: 1, reused: 2, skipped: 3 };
+      var STATE_ORDER = { pending: 0, passed: 1, known: 2, reused: 3, skipped: 4 };
       var rank = function (step) { var state = STEP_WORDS[step.state] ? step.state : "pending"; return state in STATE_ORDER ? STATE_ORDER[state] : 0; };
       var listed = steps.filter(function (step) { return step.state !== "running"; }).sort(function (a, b) {
         return rank(a) - rank(b) || steps.indexOf(a) - steps.indexOf(b);
@@ -2108,7 +2120,8 @@
         // before the name. Only a reused result says so after its name: its tick alone would read as a fresh pass.
         var state = STEP_WORDS[step.state] ? step.state : "pending";
         var row = add(el("li", "ck-step " + state), el("span", "sr", STEP_WORDS[state] + ": "), stepName(step),
-          state === "reused" ? el("span", "ck-item-note", " · reused") : null);
+          state === "reused" ? el("span", "ck-item-note", " · reused") : null,
+          state === "known" ? el("span", "ck-item-note", " · " + knownWords(step)) : null);
         // The note repeats what a screen reader already heard before the name.
         var note = row.querySelector(".ck-item-note");
         if (note) { note.setAttribute("aria-hidden", "true"); }
@@ -2145,7 +2158,7 @@
       showChecks();
       return listed.length ? [checkList].concat(pager ? [pager] : []) : [];
     }
-    var steps = list(current.steps).filter(function (step) { return isObject(step) && step.label !== "selecting checks"; });
+    var steps = list(current.steps).filter(function (step) { return isObject(step) && step.label !== "selecting checks"; }).map(shownStep);
     if (steps.length) {
       var done = steps.filter(function (step) { return DONE[step.state]; }).length;
       // The count at a glance; the sentence below says it in words, so this one is not read out twice.
@@ -2162,8 +2175,10 @@
         head.querySelector(".ck-dot").className = "ck-dot is-done";
         // One piece keeps its ticket beside the words; a batch names how many.
         var said = head.querySelector(".ck-h-words");
-        if (batch || !said.firstChild || said.firstChild.nodeType !== 3) { said.textContent = batch ? "All checks passed · " + batch.length + " pieces" : "All checks passed"; }
-        else { said.firstChild.data = "All checks passed"; }
+        // A check excused as a known failure on the main line didn't pass, and the header doesn't say it did.
+        var passedWords = steps.some(function (step) { return step.state === "known"; }) ? "Passed, apart from failures known on the main line" : "All checks passed";
+        if (batch || !said.firstChild || said.firstChild.nodeType !== 3) { said.textContent = batch ? passedWords + " · " + batch.length + " pieces" : passedWords; }
+        else { said.firstChild.data = passedWords; }
       }
       var failedSteps = steps.filter(function (step) { return step.state === "failed" || step.state === "timed_out"; });
       var failed = failedSteps.length;
@@ -2284,7 +2299,7 @@
     var width = Math.round(Math.max(300, Math.min(560, typeof innerWidth === "number" && innerWidth > 0 ? innerWidth - 80 : 560)));
     var left = 6, right = width - (waiting ? Math.min(92, Math.round(width * 0.22)) : 6);
     var x = function (t) { return left + Math.max(0, Math.min(1, (t - start) / (now - start))) * (right - left); };
-    var kind = function (step) { return step.state === "failed" || step.state === "timed_out" ? "failed" : step.state === "running" ? "running" : "passed"; };
+    var kind = function (step) { return step.state === "failed" || step.state === "timed_out" ? "failed" : step.state === "running" ? "running" : step.state === "known" ? "known" : "passed"; };
     var spans = timed.map(function (step) {
       var from = seconds(step.startedAt), to = step.state === "running" ? now : seconds(step.finishedAt);
       // A clock behind the runner's can put an end before its start, or a start after now: such a check is a point.
@@ -3746,7 +3761,7 @@
   }
 
   // The steps of a piece's merge check: which kinds belong to it. What each says, and its label, come from the story.
-  var HISTORY = table({ "candidate.handed": true, "check.started": true, "check.finished": true, "check.failed": true, "check.retried": true,
+  var HISTORY = table({ "candidate.handed": true, "check.started": true, "check.finished": true, "check.failed": true, "check.retried": true, "check.excused": true,
     "check.reused": true, "check.carried": true, "base.rerun.started": true, "base.rerun.finished": true, "base.rerun.stopped": true,
     "candidate.stopped": true, "candidate.merged": true });
   /** One step as the story tells it: its head and line. */
