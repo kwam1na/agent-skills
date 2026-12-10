@@ -627,6 +627,7 @@ class Delivery:
                     if not key.startswith(("RUN_DELIVERY", "DELIVERY_FLOW", "FX_TRACKER", "FAKE_TRACKER"))}
         self.env.update(self.backend.env())
         self.clock = 0
+        self.epic: str | None = EPIC
         self.journal: list[dict] = []
         self.planned: list[dict] = []
         self.queue: list[dict] = []
@@ -699,14 +700,15 @@ class Delivery:
         tp.mark(self.flow_log, EPIC, entry["id"], followup)
 
     def doc(self) -> dict:
-        return {"state": {"meta": {"trackerParent": EPIC}, "planned": self.planned, "queue": self.queue},
+        return {"state": {"meta": {"trackerParent": self.epic}, "planned": self.planned, "queue": self.queue},
                 "journal": self.journal}
 
     # The publisher.
 
     def publish(self, env: dict | None = None, wait: bool = True):
         process = subprocess.Popen([sys.executable, "-B", str(PUBLISHER), "--state-dir", str(self.state_dir),
-                                    "--repo", str(self.root)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    "--repo", str(self.root), *(["--delivery", EPIC] if self.epic is None else [])],
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, text=True, env={**self.env, **(env or {})}, cwd=self.root)
         if not wait:
             process.stdin.write(json.dumps(self.doc()))
@@ -805,6 +807,49 @@ class Scenarios:
         self.assertEqual(d.journal[0]["kind"], "record.started")
         self.assertEqual(sum("journal entry 1 " in text for text in d.comments(EPIC)), 1, "the record's start posts to the epic once")
         self.assertFalse(any(f"journal entry {lane_posted['id']} " in text for text in comments))
+
+    def test_an_entry_whose_subject_isnt_a_ticket_posts_on_the_epic_naming_it_and_never_fails(self) -> None:
+        d = self.delivery()
+        d.ticket("EP-2")
+        # A finish line's id, its resolution, and a decision on something that isn't a work item: each on the epic.
+        blocked = d.entry("blocker.recorded", "acs", {"text": "the finish line's check is down"})
+        resolved = d.entry("blocker.resolved", "acs", {"why": "it answers again"}, answers=[blocked["id"]])
+        decided = d.entry("decision.recorded", "main-pr", {"text": "Merge it as it stands", "why": "its review covers it"})
+        # A story of the record, no subject, and the epic itself: where they post today, with no line added.
+        story = d.entry("blocker.recorded", "EP-2", {"text": "the API is down"})
+        bare = d.entry("blocker.recorded", None, {"text": "every lane waits on the operator"})
+        epic = d.entry("blocker.recorded", EPIC, {"text": "the epic's scope is open"})
+        self.published(d)
+        on_epic, on_story = d.comments(EPIC), d.comments("EP-2")
+
+        def posted(entry: dict, comments: list[str]) -> list[str]:
+            return [text for text in comments if f"journal entry {entry['id']} " in text]
+
+        for entry, subject in ((blocked, "acs"), (resolved, "acs"), (decided, "main-pr")):
+            with self.subTest(entry=entry["kind"], subject=subject):
+                self.assertEqual(d.outcomes(entry["id"]), ["comment"])
+                [text] = posted(entry, on_epic)
+                self.assertIn(f"About {subject}, which isn't a ticket of this delivery.", text)
+                self.assertEqual([line["ticket"] for line in d.lines(entry["id"])], [EPIC])
+        [text] = posted(story, on_story)
+        self.assertEqual(posted(story, on_epic), [])
+        for entry, comments in ((story, on_story), (bare, on_epic), (epic, on_epic)):
+            with self.subTest(entry=entry["id"], subject=entry["subject"]):
+                self.assertEqual(d.outcomes(entry["id"]), ["comment"])
+                [text] = posted(entry, comments)
+                self.assertNotIn("which isn't a ticket of this delivery", text)
+        self.assertEqual([item for item in d.needs_you() if "was refused" in item["text"]], [])
+        # Replayed: the same markers, so a second run posts nothing.
+        self.published(d)
+        self.assertEqual((d.comments(EPIC), d.comments("EP-2")), (on_epic, on_story))
+        # With no epic to post on, such an entry is skipped with its reason, never failed.
+        d.epic = None
+        orphan = d.entry("decision.recorded", "main-pr", {"text": "Ship it", "why": "nothing is left"})
+        self.published(d)
+        [line] = d.lines(orphan["id"])
+        self.assertEqual(line["outcome"], "skip", line)
+        self.assertEqual(line["reason"], "main-pr isn't a ticket of this delivery, and the record names no epic to post on")
+        self.assertEqual(d.comments(EPIC), on_epic)
 
     def test_a_hold_and_its_clearing_post_under_waiting_and_a_derived_wait_posts_nothing(self) -> None:
         d = self.delivery()

@@ -344,6 +344,10 @@ class RegistryTests(unittest.TestCase):
                 self.assertEqual(instruction.startswith("None: "), kind["tracker"] is None)
                 if kind["tracker"] is not None:
                     self.assertTrue(instruction.startswith("On the "), instruction)
+                # A kind that posts on the ticket or the epic says the epic also takes a subject that isn't a ticket,
+                # as the publisher posts it; no other kind says so.
+                self.assertEqual("the epic, naming a subject that isn't a ticket of this delivery" in instruction,
+                                 (kind["tracker"] or {}).get("posts") == "ticket-or-epic", instruction)
                 self.assertTrue(instruction.endswith("."), instruction)
                 # An update is never a gate: no instruction waits on, blocks or orders anything after itself.
                 self.assertIsNone(re.search(r"\b(?:wait(?:s|ing|ed)?|block(?:s|ing)?|until|till|before|after|gate[sd]?|hold(?:s|ing)?)\b",

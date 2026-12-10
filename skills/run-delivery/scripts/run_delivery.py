@@ -19231,11 +19231,27 @@ def causes(value: str | None) -> list[str]:
     return ["--because", value] if value else []
 
 
+def where_it_posts(kind: str, subject: str | None) -> str | None:
+    """Where the tracker update of an entry about a subject that isn't a ticket of the record goes, or None when the
+    subject is one: it posts on the epic, naming the subject, and nothing is refused."""
+    if not subject:
+        return None
+    ticket, outside = tracker_publisher.posts_on(load_state()["state"], kind, subject)
+    if not outside:
+        return None
+    if ticket:
+        return f"{outside} isn't a ticket of this delivery: its tracker update posts on the epic {ticket}, naming it"
+    return f"{outside} isn't a ticket of this delivery, and the record names no epic: no tracker update posts for it"
+
+
 def lead_decide(args) -> None:
     """Record what the lead decided and why, as decision.recorded, naming the entries it was decided because of."""
     text, why = worded(args.text, "--text"), worded(args.why, "--why")
     done = state_tool("journal", "--kind", "decision.recorded", "--text", text, "--why", why, *causes(args.because), *(["--subject", args.subject] if args.subject else []))
     print(f"recorded decision {journal_id(done)}")
+    where = where_it_posts("decision.recorded", args.subject)
+    if where:
+        print(where)
 
 
 def lead_compound(args) -> None:
@@ -19264,6 +19280,9 @@ def lead_block(args) -> None:
                       *(["--subject", args.subject] if args.subject else []))
     number = journal_id(done)
     print(f"recorded blocker {number}; resolve it with {flow_command()} lead-resolve {number} --why TEXT")
+    where = where_it_posts("blocker.recorded", args.subject)
+    if where:
+        print(where)
 
 
 QUESTION_KIND, ANSWER_KIND, MESSAGE_KIND, REPLY_KIND = "question.asked", "question.answered", "message.received", "message.sent"

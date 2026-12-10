@@ -252,7 +252,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `check.finished` | None: its outcome posts with `candidate.merged` or `candidate.stopped`. | nowhere | - |
 | `check.failed` | None: its outcome posts with `candidate.stopped` once the failure is classified. | nowhere | - |
 | `check.superseded` | None: the acceptance or the broken main line that ended the run posts on its own. | nowhere | - |
-| `check.retried` | On the flake's tracking reference: one more retry, naming the candidate and the failing tests, as evidence for fixing the flake. | the ticket, or the epic | Check retried |
+| `check.retried` | On the flake's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: one more retry, naming the candidate and the failing tests, as evidence for fixing the flake. | the ticket, or the epic | Check retried |
 | `check.reused` | None: the candidate's work item already says it was handed off and is being checked; the reused check shows in the record and the views. | nowhere | - |
 | `check.carried` | None: the candidate's work item already says it was handed off and is being checked; the carried checks and the base commits they were not run on show in the record and the views. | nowhere | - |
 | `candidate.merged` | On the ticket: the merge commit, the checks run, and any check reported but not awaited; the ticket moves to its review or completed state. | the ticket | Merged |
@@ -295,12 +295,12 @@ the lead and the lanes make them instead, as the commands print them.
 | `posture.changed` | On the epic: the posture it left and the one it took, what set it, and why. | the epic | Posture changed |
 | `serving.held` | On the epic: the queue is held while its setup is fixed, and why. | the epic | Serving is held |
 | `deferral.breached` | On the ticket: the deferred review note still open past its due point, with its follow-up. | the ticket | Deferred note still open |
-| `blocker.recorded` | On the blocked ticket, or the epic when every ticket is blocked: the blocker, and whose answer or work unblocks it. | the ticket, or the epic | Blocked |
+| `blocker.recorded` | On the blocked ticket, or the epic when every ticket is blocked; on the epic, naming a subject that isn't a ticket of this delivery: the blocker, and whose answer or work unblocks it. | the ticket, or the epic | Blocked |
 | `gap.noted` | None: a repo gap is filed as its own follow-up at close-out, and workflow and host gaps stay in the delivery's own reports. | nowhere | - |
-| `blocker.resolved` | On the blocked ticket, or the epic: what unblocked it, and why. | the ticket, or the epic | Blocker resolved |
-| `decision.recorded` | On the ticket the decision concerns, or the epic: what, why, and who decided, the operator or the lead. A deferred finding links its follow-up item. | the ticket, or the epic | Decision |
-| `lease.granted` | On the ticket whose work needs the lease: the lease, its holder and when it will be released. | the ticket, or the epic | Lease granted |
-| `lease.released` | On the same ticket: the lease is released. | the ticket, or the epic | Lease released |
+| `blocker.resolved` | On the blocked ticket, or the epic, naming a subject that isn't a ticket of this delivery: what unblocked it, and why. | the ticket, or the epic | Blocker resolved |
+| `decision.recorded` | On the ticket the decision concerns, or the epic, naming a subject that isn't a ticket of this delivery: what, why, and who decided, the operator or the lead. A deferred finding links its follow-up item. | the ticket, or the epic | Decision |
+| `lease.granted` | On the ticket whose work needs the lease, or the epic, naming a subject that isn't a ticket of this delivery: the lease, its holder and when it will be released. | the ticket, or the epic | Lease granted |
+| `lease.released` | On the same ticket, or the epic, naming a subject that isn't a ticket of this delivery: the lease is released. | the ticket, or the epic | Lease released |
 | `story.held` | On the ticket: the lead's reason, in the lead's words. | the ticket | Waiting |
 | `story.unheld` | On the ticket: the lead has cleared its reason, and the story is free to go on. | the ticket | Waiting |
 | `release.started` | None: the release posts once it finishes. | nowhere | - |

@@ -68,6 +68,27 @@ def kind_updates(registry: dict | None = None) -> dict[str, tuple[str, str] | No
             for kind, described in kinds.items()}
 
 
+def posts_on(state: dict, kind: str, subject: str | None, updates: dict | None = None) -> tuple[str | None, str | None]:
+    """Where an update of ``kind`` about ``subject`` posts: (ticket, outside). A kind that posts on the ticket or the
+    epic takes its subject as the ticket when the subject is the epic or a story the record holds, and otherwise posts
+    on the epic, naming the subject as ``outside``. ticket is None where there is nowhere to post."""
+    update = (kind_updates() if updates is None else updates).get(kind)
+    if update is None:
+        return None, None
+    epic = (state.get("meta") or {}).get("trackerParent") or None
+    if update[0] == "epic":
+        return epic, None
+    if update[0] == "ticket" or not subject or subject == epic:
+        return subject or (epic if update[0] != "ticket" else None), None
+    held = {item["subject"] for item in [*state.get("queue", []), *state.get("planned", [])]}
+    return (subject, None) if subject in held else (epic, subject)
+
+
+def outside_words(subject: str) -> str:
+    """The line an update posted on the epic carries about a subject that isn't a ticket."""
+    return f"About {subject}, which isn't a ticket of this delivery."
+
+
 # Kinds the guide gives a move to; with no `lead` moves for one, its update says the move belongs to people.
 MOVING = ("candidate.merged", "delivery.closed")
 # The kinds whose mark may carry a follow-up to file: the follow-up's own entry.
@@ -674,10 +695,10 @@ class Publisher:
             reason = self.start_decision(entry)
             if reason is not None:
                 return None, reason
-        where = update[0]
-        ticket = entry.get("subject") if where in ("ticket", "ticket-or-epic") else None
-        ticket = ticket or (self.epic if where != "ticket" else None)
+        ticket, outside = posts_on(self.state, entry["kind"], entry.get("subject"), self.updates)
         if ticket is None:
+            if outside:
+                return None, f"{outside} isn't a ticket of this delivery, and the record names no epic to post on"
             return None, "no ticket or epic to post on"
         return ticket, None
 
@@ -793,6 +814,9 @@ class Publisher:
             return
         if wanted:
             self.followup(entry, wanted, notes)
+        outside = posts_on(self.state, entry["kind"], entry.get("subject"), self.updates)[1]
+        if outside:
+            notes.append(outside_words(outside))
         move, names = self.moves(entry)
         markers = self.adapter.markers(ticket)
         if entry["kind"] == "lane.assigned" and names and self.started_before(entry, names, markers):
