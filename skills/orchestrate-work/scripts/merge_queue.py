@@ -61,6 +61,7 @@ PLACEHOLDERS = frozenset({
     "candidate", "branch", "head", "expectedHead", "base", "baseHead", "treeSha", "ref", "workRoot", "checkMode",
 })
 PLACEHOLDER = re.compile(r"^\{([A-Za-z]+)\}$")
+NAMED_IDS = check_failures.NAMED_IDS
 # The longest wait, in seconds, a process wait takes on every platform the runner supports.
 FULL_HEALTH_TIMEOUT_MOST = 2147483
 # Reasons that stop the whole queue rather than one candidate.
@@ -1555,11 +1556,15 @@ class Runner:
                            track=self._track, untrack=self._untrack)
 
     def run_declared(self, argv: list[str], cwd: Path, context: Context, timeout: float,
-                     profile: dict[str, str] | None = None) -> Completed:
+                     profile: dict[str, str] | None = None, ids: list[str] | None = None) -> Completed:
         """Run a check's or a prepare step's argv in its declared environment. A run that fails says, first in its
         output, which inherited names it was not given, so a check that needs one can have it listed; the tail a stop
-        quotes stays the run's own."""
+        quotes stays the run's own. With ``ids``, the argv is a named-tests template whose ``{ids}`` element becomes
+        the ids, each an element of its own, after the placeholders are filled, so no id is ever read as one."""
         resolved = context.argv(argv)
+        if ids is not None:
+            at = argv.index(NAMED_IDS)
+            resolved[at:at + 1] = ids
         env, _, dropped = self.check_environment(profile, context)
         completed = run_process(resolved, cwd=cwd, env=env, timeout=timeout, track=self._track, untrack=self._untrack,
                                 measure=True)
@@ -1810,6 +1815,27 @@ class Runner:
         if found is None or "unread" in found:
             return pattern
         return [{"id": failure["id"], "message": failure.get("message", "")} for failure in found["failures"]]
+
+    @staticmethod
+    def narrowed_ids(check: dict, entry: dict) -> list[str] | None:
+        """The failing test ids a declared flake's retry on the candidate runs alone, or None to run it whole.
+
+        Only a check that declares namedTests and a report narrows, and only from a failed run whose report was read
+        and lists every failure: none beyond those listed, and a failed total, when given, that equals them.
+        """
+        found = entry.get("found")
+        if (not check.get("namedTests") or not check.get("report") or entry.get("state") != "failed"
+                or found is None or "unread" in found or not found["failures"] or found.get("more")):
+            return None
+        if found.get("totals", {}).get("failed", len(found["failures"])) != len(found["failures"]):
+            return None
+        return list(dict.fromkeys(failure["id"] for failure in found["failures"]))
+
+    @staticmethod
+    def shown(found: dict | None, ids: list[str]) -> bool:
+        """Whether a narrowed run's own report shows every id ran and passed: read, no failure, and as many ran."""
+        return (found is not None and "unread" not in found and not found["failures"] and not found.get("more")
+                and found.get("totals", {}).get("ran", 0) >= len(ids))
 
     def flake_refs(self, check_id: str, failures: list[dict], base_head: str | None) -> list[str] | None:
         """The references of the declared flakes that cover every failure of this check, or None.
@@ -3380,12 +3406,15 @@ class Runner:
         self.write(build=build)
         raise Stop("provider_refused", f"{detail}; selection.refusalStops holds it until the lead selects its checks")
 
-    def run_one(self, check: dict, checkout: Path, context: Context) -> Completed | None:
+    def run_one(self, check: dict, checkout: Path, context: Context, ids: list[str] | None = None) -> Completed | None:
+        """Run a check whole, or with ``ids`` only those tests, through its namedTests template, in the same
+        environment and with the same timeout."""
         cwd = inside(checkout, check["cwd"])
         if cwd is None:
             return None
         timeout = check.get("timeoutSeconds", self.binding["checkTimeoutSeconds"])
-        return self.run_declared(check["argv"], cwd, context, timeout, profile=self.profile_environment(check))
+        argv = check["argv"] if ids is None else check["namedTests"]
+        return self.run_declared(argv, cwd, context, timeout, profile=self.profile_environment(check), ids=ids)
 
     def run_claimed(self, check: dict, checkout: Path, context: Context) -> Completed | None:
         """run-checks' run of one check, inside a machine claim of its own, waiting while the machine is full unless
@@ -3498,11 +3527,27 @@ class Runner:
                 # No run reads a report another run left.
                 check_failures.clear(checkout, check["cwd"], check["report"])
 
-        def finish(check: dict, completed: Completed) -> dict:
-            """Record one finished run of a check; a failed or timed-out run keeps its output and failing tests."""
+        def finish(check: dict, completed: Completed, ids: list[str] | None = None) -> dict:
+            """Record one finished run of a check; a failed or timed-out run keeps its output and failing tests.
+
+            A run of only ``ids`` reads its report whatever its exit, and passes only when that report shows each id
+            ran and passed."""
             state = "timed_out" if completed.timed_out else "passed" if completed.returncode == 0 else "failed"
             # The turn claimed for every check: each one's cost is still kept under its own id.
             self.record_cost(check, completed)
+            found = None
+            if check.get("report") and (state != "passed" or ids is not None):
+                self.seam("before_report_read", subjects[0])
+                ended = next((subject for subject in subjects if self.ending(subject) is not None), None)
+                if ended is not None:
+                    # A run the supersede ended reads no report and journals nothing more.
+                    self.stop_live()
+                    concurrent.futures.wait(running)
+                    raise self.superseded_stop(ended)
+                found = check_failures.read(checkout, check["cwd"], check["report"])
+                check_failures.clear(checkout, check["cwd"], check["report"])
+            if ids is not None and state == "passed" and not self.shown(found, ids):
+                state = "failed"
             record = records[check["id"]]
             record.update(state=state, finishedAt=now())
             node = node_fields(self.check_node(check, checkout, context), minimum)
@@ -3517,21 +3562,15 @@ class Runner:
             if state == "passed":
                 passed[check["id"]] = int(round(completed.seconds))
             else:
-                found = None
-                if check.get("report"):
-                    self.seam("before_report_read", subjects[0])
-                    ended = next((subject for subject in subjects if self.ending(subject) is not None), None)
-                    if ended is not None:
-                        # A run the supersede ended reads no report and journals nothing more.
-                        self.stop_live()
-                        concurrent.futures.wait(running)
-                        raise self.superseded_stop(ended)
-                    found = check_failures.read(checkout, check["cwd"], check["report"])
-                    check_failures.clear(checkout, check["cwd"], check["report"])
+                if found is not None:
                     entry["found"] = record["found"] = found
                 entry["failures"] = self.reported(found, self.failures(completed))
+                if ids is not None and not entry["failures"]:
+                    # Nothing failed by name, yet the run didn't show each id ran and passed.
+                    entry["unshown"] = ids
                 entry["log"] = self.save_log(check["id"], completed)
-                record["failures"], record["log"] = entry["failures"], entry["log"]
+                record["failures"] = entry["failures"] or [{"id": name} for name in entry.get("unshown", [])]
+                record["log"] = entry["log"]
             return entry
 
         limit = self.binding.get("parallelChecks", 1)
@@ -3614,19 +3653,21 @@ class Runner:
                             if entry["state"] == "failed" else None)
                     flake = None if refs is None else ", ".join(refs)
                     if flake is not None:
-                        # Every failure is a declared flake: one retry, on the record.
+                        # Every failure is a declared flake: one retry, on the record, of only the failing tests
+                        # where the check says how to run them and its report named every failure.
+                        only = self.narrowed_ids(check, entry)
                         for subject in subjects:
                             # The failure retried is never journaled, so the retry names the run it belongs to.
                             self.journal("check.retried",
                                          subject, data={"check": check["id"], "failing": [failure["id"] for failure in entry["failures"]],
-                                                        "flake": refs, "onBase": False},
+                                                        "flake": refs, "onBase": False, **({"only": only} if only else {})},
                                          because=[self.started.get(subject)])
                         flaked[check["id"]] = flaked.get(check["id"], 0) + 1
                         first = {"flake": flake, "failures": entry["failures"], "log": entry["log"],
-                                 "exitCode": entry["exitCode"]}
+                                 "exitCode": entry["exitCode"], **({"only": only} if only else {})}
                         begin(check)
                         show()
-                        again = self.run_one(check, checkout, context)
+                        again = self.run_one(check, checkout, context, ids=only)
                         assert again is not None
                         ended = next((subject for subject in subjects if self.ending(subject) is not None), None)
                         if ended is not None:
@@ -3634,7 +3675,7 @@ class Runner:
                             self.stop_live()
                             concurrent.futures.wait(running)
                             raise self.superseded_stop(ended)
-                        entry = {**finish(check, again), "retried": first}
+                        entry = {**finish(check, again, only), "retried": first}
                     outcomes[check["id"]] = entry["state"]
                     result.checks.append(entry)
                     if entry["state"] != "passed":
@@ -3654,7 +3695,8 @@ class Runner:
                             "check.failed", subject,
                             data={"check": entry["id"], "timedOut": entry["state"] == "timed_out",
                                   "failing": failures[:STOP_FAILURES], "more": max(0, len(failures) - STOP_FAILURES),
-                                  "log": entry["log"], **({"found": found} if found is not None else {})},
+                                  "log": entry["log"], **({"found": found} if found is not None else {}),
+                                  **({"unshown": entry["unshown"]} if entry.get("unshown") else {})},
                             because=[self.started.get(subject)])
         # A run that reused a check is not a whole run, so it does not shorten the run estimates.
         whole = checks and whole_run and not reused and not carried
@@ -3922,6 +3964,9 @@ class Runner:
     def failure_text(check_id: str, result: Result) -> str:
         """A failed check as a stop names it: its failing tests and its log."""
         entry = next((item for item in reversed(result.checks) if item["id"] == check_id), {})
+        if entry.get("unshown"):
+            shown = ", ".join(entry["unshown"][:STOP_FAILURES])
+            return f"{check_id} (its retry of only {shown} didn't show they ran and passed; log {entry.get('log')})"
         return failure_words(check_id, [failure["id"] for failure in entry.get("failures") or []], entry.get("log"))
 
     def base_prerequisites_pass(self, check: dict, by_id: dict[str, dict], checkout: Path, context: Context) -> bool:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the corpus test suite across worker processes, with the same verdict as ``unittest discover``.
+r"""Run the corpus test suite across worker processes, with the same verdict as ``unittest discover``.
 
 Tests are discovered as ``unittest discover`` finds them, then split into
 units of at most ``--chunk`` tests of one class. A class with its own
@@ -60,6 +60,17 @@ reads from a check's declared report: each failing test by its dotted id, with
 the first line of its message, where it failed, its failed subtests as cases
 and a command that runs it again, and the run's totals. It writes nothing on a
 pass, and a path it cannot write fails the option, never the run's verdict.
+
+Test ids after the options run only those tests, each a test, class or module
+id as unittest names it, with the same verdict and exit codes as a whole run:
+
+    .venv/bin/python scripts/run-tests.py --failures failures.json tests.test_x.Case.test_one
+
+An id that names no discovered test fails the run on an ``ERROR: <id> (no such
+test)`` line, so a run of named ids never passes without running them. With
+named ids, ``--failures`` writes the run's totals on a pass too, so a caller can
+tell that every id ran. A budget is for the whole suite, so it is refused with
+named ids.
 """
 
 from __future__ import annotations
@@ -119,17 +130,35 @@ def _own(cls: type, name: str) -> bool:
     return any(name in vars(klass) for klass in cls.__mro__ if klass not in (unittest.TestCase, object))
 
 
-def discover_units(start: str, top: str, pattern: str, chunk: int = CHUNK) -> list[dict]:
-    """The units to run, in discovery order: ``{name, names, serial, quiet, split, tests}``."""
+def _named(test_id: str, named: list[str]) -> bool:
+    return any(test_id == name or test_id.startswith(name + ".") for name in named)
+
+
+def discover_units(start: str, top: str, pattern: str, chunk: int = CHUNK,
+                   named: list[str] | None = None) -> tuple[list[dict], list[str]]:
+    """The units to run, in discovery order: ``{name, names, serial, quiet, split, tests}``, and the named ids that
+    name no discovered test.
+
+    With ``named``, only the tests those ids name run, each loaded by its own id, in the units they would run in.
+    """
     sys.path.insert(0, os.path.abspath(top))
     suite = unittest.defaultTestLoader.discover(start, pattern=pattern, top_level_dir=top)
     groups: dict[str, dict] = {}
+    discovered: list[str] = []
+    # Modules that failed to import or skipped themselves: an id inside one is theirs to say.
+    unloaded: list[str] = []
     for test in _flatten(suite):
         if type(test).__name__ in ("_FailedTest", "ModuleSkipped"):
             # A module that failed to import, or skipped itself as it was: its worker imports it again.
             name = test.id().rsplit(f"{type(test).__name__}.", 1)[-1]
+            unloaded.append(name)
+            if named is not None and not any(name == wanted or wanted.startswith(name + ".") for wanted in named):
+                continue
             groups.setdefault(name, {"name": name, "whole": True, "serial": False, "quiet": False,
                                      "ids": []})["ids"].append(name)
+            continue
+        discovered.append(test.id())
+        if named is not None and not _named(test.id(), named):
             continue
         cls = type(test)
         module = sys.modules.get(cls.__module__)
@@ -151,7 +180,8 @@ def discover_units(start: str, top: str, pattern: str, chunk: int = CHUNK) -> li
         group["quiet"] = group["quiet"] and not group["serial"]
     for group in groups.values():
         if group["whole"] or len(group["ids"]) <= chunk:
-            names = [group["name"]] if group["whole"] else group["ids"]
+            # A named run loads only the named tests, whole groups included.
+            names = [group["name"]] if group["whole"] and named is None else group["ids"]
             units.append({"name": group["name"], "names": names, "serial": group["serial"],
                           "quiet": group["quiet"], "split": False, "tests": len(group["ids"]), "ids": group["ids"],
                           "pattern": pattern})
@@ -161,7 +191,11 @@ def discover_units(start: str, top: str, pattern: str, chunk: int = CHUNK) -> li
             units.append({"name": f"{group['name']}[{number}/{len(parts)}]", "names": part,
                           "serial": group["serial"], "quiet": group["quiet"], "split": True, "tests": len(part),
                           "ids": part, "pattern": pattern})
-    return units
+    unknown = [] if named is None else [
+        name for name in named
+        if not any(_named(found, [name]) for found in discovered)
+        and not any(name == found or name.startswith(found + ".") or found.startswith(name + ".") for found in unloaded)]
+    return units, unknown
 
 
 class _TimedResult(unittest.TextTestResult):
@@ -296,6 +330,8 @@ def failures_document(combined: dict, top: str) -> dict:
         add(crash["unit"], f"its worker crashed, exit {crash['exit']}", rerun="[" not in crash["unit"])
     for late in combined["timedOut"]:
         add(late["unit"], f"it timed out after {late['seconds']:g}s", rerun="[" not in late["unit"])
+    for name in combined.get("unknown", []):
+        add(name, "no test has this id", rerun=False)
     listed = list(failures.values())
     for failure in listed:
         cases = failure.get("cases", [])
@@ -309,7 +345,7 @@ def failures_document(combined: dict, top: str) -> dict:
 
 
 def write_failures(path: Path, combined: dict, top: str) -> None:
-    """Write a failed run's check-failures/1 to ``path``; a path that can't be written is said, and changes nothing."""
+    """Write a run's check-failures/1 to ``path``; a path that can't be written is said, and changes nothing."""
     try:
         text = json.dumps(failures_document(combined, top), indent=2, ensure_ascii=False) + "\n"
         path.write_text(text, encoding="utf-8")
@@ -539,6 +575,11 @@ def report(combined: dict, seconds: float, out=sys.stdout) -> bool:
         print(f"ERROR: {crash['unit']} (crashed, exit {crash['exit']})", file=out)
         print("-" * 70, file=out)
         print(crash["log"], file=out)
+    for name in combined.get("unknown", []):
+        print("=" * 70, file=out)
+        print(f"ERROR: {name} (no such test)", file=out)
+        print("-" * 70, file=out)
+        print("No test discovered has this id, so it did not run.", file=out)
     for late in combined["timedOut"]:
         print("=" * 70, file=out)
         print(f"ERROR: {late['unit']} (timed out after {late['seconds']:g}s)", file=out)
@@ -548,18 +589,23 @@ def report(combined: dict, seconds: float, out=sys.stdout) -> bool:
         print(late["log"], file=out)
     print("-" * 70, file=out)
     print(f"Ran {combined['testsRun']} tests in {seconds:.3f}s", file=out)
-    if not combined["testsRun"] and not combined["crashed"] and not combined["timedOut"]:
+    if not ran_anything(combined):
         print("NO TESTS RAN", file=out)
         return False
-    counts = [f"{name}={len(combined[key])}" for name, key in
+    counts = [f"{name}={len(combined.get(key, []))}" for name, key in
               (("failures", "failures"), ("errors", "errors"), ("crashed", "crashed"), ("timed out", "timedOut"),
-               ("unexpected successes", "unexpectedSuccesses")) if combined[key]]
+               ("unexpected successes", "unexpectedSuccesses"), ("no such test", "unknown")) if combined.get(key)]
     passed = not counts
     extras = [f"skipped={combined['skipped']}"] if combined["skipped"] else []
     if combined["expectedFailures"]:
         extras.append(f"expected failures={combined['expectedFailures']}")
     print(("OK" if passed else "FAILED") + (f" ({', '.join(counts + extras)})" if counts + extras else ""), file=out)
     return passed
+
+
+def ran_anything(combined: dict) -> bool:
+    """Whether the run has anything to say: a test ran, a unit crashed or timed out, or a named id named nothing."""
+    return bool(combined["testsRun"] or combined["crashed"] or combined["timedOut"] or combined.get("unknown"))
 
 
 def read_budget(path: Path) -> dict:
@@ -633,6 +679,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--failures", type=Path,
                         help="when the run fails, write what failed here as check-failures/1")
     parser.add_argument("--list", action="store_true", help="print the units, serial ones marked, and run nothing")
+    parser.add_argument("tests", nargs="*", help="test, class or module ids to run instead of the whole suite")
     parser.add_argument("--unit", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--result", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
@@ -652,6 +699,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.unit_timeout is not None and not (math.isfinite(args.unit_timeout) and args.unit_timeout >= 0):
         parser.error("--unit-timeout must be a finite number of seconds, 0 for none")
     args.limits = None
+    if args.budget is not None and args.tests:
+        parser.error("--budget is for the whole suite: it cannot be checked with named tests")
     if args.budget is not None:
         try:
             args.limits = read_budget(args.budget)
@@ -670,7 +719,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _discover_and_run(args: argparse.Namespace) -> int:
-    units = discover_units(os.path.abspath(args.start_directory), args.top_level_dir, args.pattern, args.chunk)
+    units, unknown = discover_units(os.path.abspath(args.start_directory), args.top_level_dir, args.pattern,
+                                    args.chunk, args.tests or None)
     # The test loader takes an interrupt raised while it imports a module for that module's import failure,
     # and carries on, so the handler's flag is what says one arrived.
     if _interrupted.is_set():
@@ -727,8 +777,10 @@ def _discover_and_run(args: argparse.Namespace) -> int:
         print("interrupted: every worker was stopped", file=sys.stderr)
         return 130
     seconds = time.perf_counter() - started
+    combined["unknown"] = unknown
     passed = report(combined, seconds)
-    if args.failures is not None and not passed:
+    # A named run says its totals on a pass too, so its caller can tell that every id ran.
+    if args.failures is not None and (not passed or (args.tests and ran_anything(combined))):
         write_failures(args.failures, combined, args.top_level_dir)
     over = False
     if args.limits is not None:
@@ -736,7 +788,7 @@ def _discover_and_run(args: argparse.Namespace) -> int:
         print("\n".join(lines), flush=True)
     if args.timings is not None:
         write_timings(args.timings, combined, seconds, args.workers)
-    if not combined["testsRun"] and not combined["crashed"] and not combined["timedOut"]:
+    if not ran_anything(combined):
         return 5
     if not passed:
         return 1
