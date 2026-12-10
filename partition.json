@@ -1427,12 +1427,12 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 10
+          "s-7f43c28fd54c": 28
         },
-        "seq": 38
+        "seq": 170
       },
       "path": "finish[id=feedback-seen]/met",
-      "value": false
+      "value": true
     },
     {
       "origin": {
@@ -8152,5 +8152,5 @@
       "removed": true
     }
   ],
-  "through": 169
+  "through": 171
 }
