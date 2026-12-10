@@ -1,0 +1,87 @@
+// What a failed check found, as the line map draws it: from the record's fields alone, never worded from an id.
+import { test } from "node:test";
+
+import { REPLAYED_RUNS, expect, openPage, pageWithRuns } from "./support.mjs";
+import { item, journal, minute, record } from "./plan-fixtures.mjs";
+
+const NOW = "2026-10-30T12:00:00Z";
+const CONFIG = { spec: "delivery-views-config/1", runs: REPLAYED_RUNS };
+
+// A check whose JUnit report was read, and one with no report, which keeps its failure pattern's ids.
+const FOUND = {
+  failures: [
+    { id: "src/sum.test.ts.sum > handles negative numbers", title: "sum > handles negative numbers",
+      where: { file: "src/sum.test.ts", line: 8 }, message: "expected -2 to be -3", cases: ["minus", "both"], moreCases: 2,
+      rerun: "npx vitest run src/sum.test.ts -t 'sum > handles negative numbers'" },
+    { id: "tests.test_sum.test_rounds" },
+  ],
+  more: 3,
+  totals: { ran: 340, failed: 5, skipped: 2 },
+};
+const REPORTED = { id: "suite", state: "failed", failures: FOUND.failures.map((failure) => failure.id), found: FOUND, log: "logs/suite.log" };
+const PLAIN = { id: "plain", state: "failed", failures: ["tests.a.B.test_snake_case"], log: "logs/plain.log" };
+const UNREAD = { id: "lint", state: "timed_out", failures: ["pattern-one"], found: { failures: [], unread: "the check wrote no reports/lint.xml" },
+  log: "logs/lint.log" };
+
+function open(document, steps = []) {
+  return openPage(pageWithRuns(document, {}, { config: CONFIG }), { now: NOW, store: false, steps });
+}
+
+function rows(scope) {
+  return [...scope.querySelectorAll(".cf-row")].map((row) => ({
+    title: row.querySelector(".cf-title")?.textContent, where: row.querySelector(".cf-where")?.textContent ?? null,
+    message: row.querySelector(".cf-msg")?.textContent ?? null, cases: row.querySelector(".cf-cases")?.textContent ?? null,
+    id: row.querySelector(".cf-id")?.textContent, rerun: row.querySelector(".cf-rerun")?.textContent ?? null,
+  }));
+}
+
+test("a stopped piece shows each failure its check's report found, with its totals and its id and rerun to copy", async () => {
+  const document = record({ queue: [item("A", "stopped", { checks: [REPORTED, PLAIN, UNREAD] })],
+    journal: journal([[10, "candidate.handed", "A"], [11, "candidate.stopped", "A"]]) });
+  const copied = [];
+  const [, shown] = await open(document, [
+    { click: ':is(.stop-btn, .mg-tick)[data-subject="A"]' },
+    { run: (window) => Object.defineProperty(window.navigator, "clipboard", { configurable: true,
+      value: { writeText: (value) => { copied.push(value); return Promise.resolve(); } } }) },
+    { click: "#detail .cf-row .cf-copy", index: 1 },
+  ]);
+  const detail = shown.app.querySelector("#detail");
+  // The totals sit on the check's own line; a check without a report reads exactly as it always has.
+  expect([...detail.querySelectorAll(".d3")].map((line) => line.textContent)).toEqual([
+    "suite failed: 5 of 340 failed, 2 skipped", "plain failed: tests.a.B.test_snake_case", "lint timed out: pattern-one"]);
+  expect(rows(detail)).toEqual([
+    { title: "sum > handles negative numbers", where: "src/sum.test.ts:8", message: "expected -2 to be -3",
+      cases: "Failed cases: minus, both and 2 more", id: "src/sum.test.ts.sum > handles negative numbers",
+      rerun: "npx vitest run src/sum.test.ts -t 'sum > handles negative numbers'" },
+    // A failure the reader gave no title is shown by its id, verbatim: nothing on the page splits it into words.
+    { title: "tests.test_sum.test_rounds", where: null, message: null, cases: null, id: "tests.test_sum.test_rounds", rerun: null },
+  ]);
+  expect(detail.querySelector(".cf-more")?.textContent).toBe("and 3 more");
+  expect(detail.querySelector(".cf-unread")?.textContent).toBe("Its report could not be read: the check wrote no reports/lint.xml");
+  // The plain check's id is printed as recorded and nowhere split.
+  expect(detail.textContent).toContain("tests.a.B.test_snake_case");
+  expect(detail.textContent.includes("Snake case")).toBe(false);
+  expect([...detail.querySelectorAll(".cf-copy")].map((button) => [button.textContent, button.getAttribute("title")])).toEqual([
+    ["Copy id", "src/sum.test.ts.sum > handles negative numbers"],
+    ["Copy rerun", "npx vitest run src/sum.test.ts -t 'sum > handles negative numbers'"],
+    ["Copy id", "tests.test_sum.test_rounds"]]);
+  // The control copies its own value.
+  expect(copied).toEqual(["npx vitest run src/sum.test.ts -t 'sum > handles negative numbers'"]);
+});
+
+test("the checking panel lists a failed check's found rows in place of its ids, and keeps the ids of a check without", async () => {
+  const steps = [{ label: "suite", state: "failed", startedAt: minute(1), finishedAt: minute(3) },
+    { label: "plain", state: "failed", startedAt: minute(1), finishedAt: minute(2) }];
+  const document = record({ queue: [item("A", "checking", { checks: [REPORTED, PLAIN] })],
+    journal: journal([[0, "candidate.handed", "A"]]),
+    meta: { checking: { now: { subject: "A", title: "Work A", startedAt: minute(1), steps } } } });
+  const [first] = await open(document);
+  const failed = [...first.app.querySelectorAll(".checking .ck-fails > li")];
+  expect(failed.map((entry) => entry.getAttribute("data-check"))).toEqual(["suite", "plain"]);
+  expect(failed[0].querySelector(".ck-totals")?.textContent).toBe("5 of 340 failed, 2 skipped");
+  expect(failed[0].querySelector(".ck-tests")).toBeNull();
+  expect(rows(failed[0]).map((row) => row.title)).toEqual(["sum > handles negative numbers", "tests.test_sum.test_rounds"]);
+  expect(failed[1].querySelector(".ck-tests")?.textContent).toBe("Failing: tests.a.B.test_snake_case");
+  expect(failed[1].querySelector(".cf")).toBeNull();
+  expect(failed[1].querySelector(".ck-log")?.textContent).toBe("Log: logs/plain.log");
+});

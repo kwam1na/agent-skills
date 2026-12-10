@@ -1769,7 +1769,7 @@
         "posts": "ticket",
         "heading": "Stopped"
       },
-      "instruction": "On the ticket: the stop code and what happens next, whether returned to the lane, re-queued or pending a decision.",
+      "instruction": "On the ticket: the stop code and what happens next, whether returned to the lane, re-queued or pending a decision, and what each failed check's report found, with each failure's id and rerun command to copy.",
       "messaging": null
     },
     "base.rerun.started": {

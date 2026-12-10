@@ -967,12 +967,71 @@
   var TITLE_SHOWN = 80;
   function checkTitle(title) { var words = text(title); return words.length > TITLE_SHOWN ? words.slice(0, TITLE_SHOWN - 1) + "…" : words; }
   function stepName(step) { return checkTitle(step.title) || text(step.label); }
+  // A stopped piece's failed checks, each on its line. A check whose declared report was read says its totals there and
+  // lists the report's failures below it as rows; one without a report reads as it always has: its failing ids.
   function failures(item) {
     return list(item.checks).filter(function (check) { return isObject(check) && (check.state === "failed" || check.state === "timed_out"); })
       .map(function (check) {
-        var tests = list(check.failures).map(text).filter(Boolean);
-        return (checkTitle(check.title) || text(check.id)) + " " + (check.state === "timed_out" ? "timed out" : "failed") + (tests.length ? ": " + tests.join(", ") : "");
+        var found = foundOf(check);
+        var read = found && !text(found.unread);
+        var tests = read ? [] : list(check.failures).map(text).filter(Boolean);
+        var counted = read ? foundTotals(found) : "";
+        var line = el("div", "d3", (checkTitle(check.title) || text(check.id)) + " " + (check.state === "timed_out" ? "timed out" : "failed")
+          + (tests.length ? ": " + tests.join(", ") : counted ? ": " + counted : ""));
+        return found ? add(el("div", "d-found"), line, failureRows(found, text(check.id))) : line;
       });
+  }
+  /**
+   * What a failed check's report found, as the record holds it: fields only, never worded from an id. The reader made
+   * every title once; a failure without one is shown by its id, verbatim.
+   */
+  function foundOf(check) { return isObject(check) && isObject(check.found) && Array.isArray(check.found.failures) ? check.found : null; }
+  function foundTotals(found) {
+    var totals = isObject(found.totals) ? found.totals : {};
+    if (typeof totals.failed !== "number") { return ""; }
+    return totals.failed + (typeof totals.ran === "number" ? " of " + totals.ran : "") + " failed"
+      + (typeof totals.skipped === "number" && totals.skipped > 0 ? ", " + totals.skipped + " skipped" : "");
+  }
+  // A control that copies a failure's id or rerun command; keyed by its check and failure, so a redraw keeps its focus.
+  function copyControl(kind, key, value, label) {
+    var button = withKey(el("button", "cf-copy", label), "copy-" + kind, key);
+    button.type = "button";
+    button.title = value;
+    button.addEventListener("click", function (event) {
+      event.stopPropagation();
+      var clipboard = typeof navigator !== "undefined" && navigator.clipboard;
+      if (clipboard && typeof clipboard.writeText === "function") {
+        clipboard.writeText(value).catch(function () {});
+      }
+    });
+    return button;
+  }
+  function failureRows(found, check) {
+    var box = el("div", "cf");
+    if (text(found.unread)) { box.appendChild(el("div", "cf-unread", "Its report could not be read: " + text(found.unread))); }
+    var rows = el("ul", "cf-rows");
+    list(found.failures).filter(isObject).forEach(function (failure) {
+      var id = text(failure.id);
+      var key = check + "\u0000" + id;
+      var where = isObject(failure.where) ? failure.where : {};
+      var place = text(where.file) + (text(where.file) && typeof where.line === "number" ? ":" + where.line : "");
+      var row = add(el("li", "cf-row"), add(el("div", "cf-head"), el("span", "cf-title", text(failure.title) || id),
+        place ? el("span", "cf-where", place) : null));
+      if (text(failure.message)) { row.appendChild(el("div", "cf-msg", text(failure.message))); }
+      var cases = list(failure.cases).map(text).filter(Boolean);
+      if (cases.length) {
+        row.appendChild(add(el("div", "cf-cases"), el("span", "ck-k", "Failed cases: "),
+          cases.join(", ") + (typeof failure.moreCases === "number" && failure.moreCases > 0 ? " and " + failure.moreCases + " more" : "")));
+      }
+      var copy = add(el("div", "cf-ids"), el("code", "cf-id", id), copyControl("id", key, id, "Copy id"));
+      if (text(failure.rerun)) { add(copy, el("code", "cf-rerun", text(failure.rerun)), copyControl("rerun", key, text(failure.rerun), "Copy rerun")); }
+      row.appendChild(copy);
+      row.setAttribute("data-failure", id);
+      rows.appendChild(row);
+    });
+    if (typeof found.more === "number" && found.more > 0) { rows.appendChild(el("li", "cf-more", "and " + found.more + " more")); }
+    if (rows.childNodes.length) { box.appendChild(rows); }
+    return box;
   }
   function stageKey(item) {
     if (item.pending === true && item.stage === "queued") { return "pending"; }
@@ -2344,11 +2403,17 @@
       mark.setAttribute("aria-hidden", "true");
       // What failed and how much, on one line; then which tests; then what the lane found; the log last, quietest.
       var shownName = checkTitle(step.title) || checkTitle(record.title) || label;
-      var head = add(el("div", "ck-fh"), add(el("div", "ck-f"), el("span", "sr", step.state === "timed_out" ? "Timed out: " : "Failed: "), shownName));
+      var found = foundOf(record);
+      var read = found && !text(found.unread);
+      var counted = read ? foundTotals(found) : "";
+      var head = add(el("div", "ck-fh"), add(el("div", "ck-f"), el("span", "sr", step.state === "timed_out" ? "Timed out: " : "Failed: "), shownName,
+        counted ? el("span", "ck-totals", counted) : null));
       if (text(record.detail)) { head.appendChild(el("div", "ck-d", text(record.detail))); }
       var body = add(el("div", "ck-fb"), head);
-      var tests = list(record.failures).map(text).filter(Boolean);
+      // A read report's failures are its rows; otherwise the failure pattern's ids, as always.
+      var tests = read ? [] : list(record.failures).map(text).filter(Boolean);
       if (tests.length) { body.appendChild(add(el("div", "ck-tests"), el("span", "ck-k", "Failing: "), tests.join(", "))); }
+      if (found) { body.appendChild(failureRows(found, label)); }
       notes.filter(function (entry) { return about(entry, label); }).forEach(function (entry) { body.appendChild(note(entry, label)); });
       if (text(record.log)) { body.appendChild(add(el("div", "ck-log"), el("span", "ck-k", "Log: "), text(record.log))); }
       var entry = add(el("li", step.state === "timed_out" ? "timed_out" : "failed"), mark, body);
@@ -3376,7 +3441,7 @@
     }
     var tickets = isObject(doc.state.tickets) ? doc.state.tickets : {};
     if (isObject(tickets[item.subject]) && text(tickets[item.subject].summary)) { nodes.push(el("div", "d2", text(tickets[item.subject].summary))); }
-    if (item.stage === "stopped") { failures(item).forEach(function (why) { nodes.push(el("div", "d3", why)); }); }
+    if (item.stage === "stopped") { failures(item).forEach(function (node) { nodes.push(node); }); }
     if (piece.planned && isObject(item.noChange) && text(item.noChange.evidence)) {
       nodes.push(el("div", "d2", "No change needed. Evidence, run at the main line's " + text(item.noChange.baseHead).slice(0, 10)
         + ": " + text(item.noChange.evidence)));

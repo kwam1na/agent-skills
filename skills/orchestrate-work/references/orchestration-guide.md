@@ -256,7 +256,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `check.reused` | None: the candidate's work item already says it was handed off and is being checked; the reused check shows in the record and the views. | nowhere | - |
 | `check.carried` | None: the candidate's work item already says it was handed off and is being checked; the carried checks and the base commits they were not run on show in the record and the views. | nowhere | - |
 | `candidate.merged` | On the ticket: the merge commit, the checks run, and any check reported but not awaited; the ticket moves to its review or completed state. | the ticket | Merged |
-| `candidate.stopped` | On the ticket: the stop code and what happens next, whether returned to the lane, re-queued or pending a decision. | the ticket | Stopped |
+| `candidate.stopped` | On the ticket: the stop code and what happens next, whether returned to the lane, re-queued or pending a decision, and what each failed check's report found, with each failure's id and rerun command to copy. | the ticket | Stopped |
 | `base.rerun.started` | None: the candidate's failure already reached the lead as `check.failed`, and the record and the views show the re-run in progress. | nowhere | - |
 | `base.rerun.finished` | None: its verdict posts with `candidate.stopped`, or with `base.broken` when the base fails the check too. | nowhere | - |
 | `base.rerun.stopped` | None: a stopped re-run has no verdict, the candidate is queued again and checked once more, and a second stop at the same heads posts with `candidate.stopped`. | nowhere | - |
@@ -1561,7 +1561,7 @@ it is not a freshness proof or permission to skip any admission check.
 | `fallback` | Checks in the affected-check entry shape, added when impact is unknown. |
 | `checkTimeoutSeconds` | The default check timeout. |
 | `checkTimeoutCeiling` | The maximum any check may ask for. |
-| `checkOutput` | Optional. `{failurePattern}`: a regular expression with a named group `id` and an optional named group `message`, matched line by line against a failed check's output. Each match is a failing test or step, shown in the record, the journal and the views. |
+| `checkOutput` | Optional. `{failurePattern}`: a regular expression with a named group `id` and an optional named group `message`, matched line by line against a failed check's output. Each match is a failing test or step, shown in the record, the journal and the views. A check whose declared `report` was read takes its failing tests from the report instead; see "A check's report". |
 | `flakes` | Optional. Known flakes, each `{check, tests?, ref}`: the check's id, the regular expressions its flaky failure ids match in full (leave `tests` out when the whole check is flaky), and the reference that tracks the flake. See "Flakes and retries". |
 | `parallelChecks` | Optional. How many checks marked `parallelSafe` may run at once; 1 when absent. A check without `parallelSafe` always runs alone. |
 | `selection` | Optional. `{lead, refusalStops?, catalogue?, guards?, readers?, unread?}`: `lead: true` lets the lead choose a candidate's checks with the state tool's `select` command, in place of the provider's answer and `fallback`. `refusalStops: true`, which needs `lead: true`, makes a provider that exits non-zero stop the candidate with `provider_refused` instead of widening to `fallback`. `catalogue` names checks the lead selects by id, `guards` lists catalogue ids added to every lead selection, `readers` maps paths to the catalogue checks that read them, and `unread` names paths no check reads. Each is off when absent, so every candidate is checked as before. See "Lead-selected checks" and "The check catalogue". |
@@ -2065,6 +2065,41 @@ authorized merge of the base, pushes as a fast-forward, with no forced push.
   message, and the log. The queue row names the same tests and log, and so
   does the `check_failed` stop, a batch culprit's included, up to ten tests
   and then how many more; the journal entry and the views carry the same.
+- **A check's report.** A check in any list, a provider's answer or a lead's
+  selection may declare `report: {path, format, rerun?}`: where its runner
+  writes what failed. `format` is `junit`, JUnit XML as pytest, Jest, Vitest,
+  Bun and most runners write it, or `check-failures/1`, the record's `found`
+  shape written directly as JSON with `"version": "check-failures/1"`.
+  `path` is relative to the check's `cwd`, must stay in the checkout, and
+  belongs to that check alone: the runner refuses two checks whose reports
+  resolve to one file, in a binding, a provider's answer or a lead's selection
+  with `alwaysRun`. The file must be ignored by git, or a passing run that
+  leaves it stops as `dirty_checkout`. `rerun`, for a `junit` report only, is
+  an argv template filled per failure from `{id}`, `{file}`, `{name}` and
+  `{classname}` into the command the views offer to copy; without it a JUnit
+  failure is offered by its id alone. The runner removes the file before every
+  run of the check, its retry and its base re-run among them, so no run reads
+  a file another left, and reads it only after a failed or timed-out run, then
+  removes it. It opens it without trusting it: a path whose real folder leaves
+  the checkout, a link at the path, anything but a regular file, or more than
+  4 MiB reads as `unread`, and so does a file that is not its format or
+  declares an XML document type. What it reads is `found`: at most 10
+  `failures`, each with an `id` and, when the report gives them, a `title`,
+  `where` (`file` and `line`), a one-line `message`, the failed sub-cases as
+  `cases` (at most 10, with `moreCases`) and `rerun`; `more` past the list;
+  `totals` (`ran`, `failed`, `skipped`); or `unread`, one sentence saying why
+  the report gave nothing. A JUnit test case's name is its title when it holds
+  a space; otherwise the reader splits the identifier's last part into words,
+  once, so no view holds a rule about any language's test naming. A test's
+  parameters, pytest's `test_x[1-2]`, are its cases. The queue row's check,
+  the result's check and `check.failed` carry `found` beside their other facts.
+  A report never passes or fails a check. With a report read, the run's failing
+  tests, the row's `failures` and what a flake is matched against are the
+  report's ids, and `check.failed` leaves `failing` empty, since `found` says
+  them; with a report `unread`, they are the failure pattern's, as without one.
+  Declaring a report changes those ids, so check the binding's `flakes`
+  patterns against the report's ids when you add one. `report` is not part of
+  a check's definition digest: adding one leaves reuse evidence standing.
 - **Hearing of a failure.** The runner journals `check.failed` as soon as a check
   fails or times out, naming the same tests and log, once for each candidate
   being checked. A declared flake journals it only if its retry fails too, and a

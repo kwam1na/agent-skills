@@ -281,6 +281,23 @@ gate that fails there fails every candidate, and the queue reads it as a broken 
 narrow the gate as above to what candidates change, and say in the plan which old failure is out of scope. Never drop
 the gate.
 
+**Say what a failed check found.** Give a check a `report` naming the file its runner writes what failed to, and the
+queue records each failure's title, place, message and failed cases, with its id and a rerun command to copy, in the
+record, the views and the Stopped post. Most runners write JUnit XML: pytest with `--junitxml`, Jest through
+`jest-junit`, Vitest with `--reporter=junit --outputFile`, Bun with `--reporter=junit --reporter-outfile`. A runner of
+your own can write `check-failures/1` directly; this repository's `scripts/run-tests.py --failures PATH` does.
+
+```text example outline
+{"id": "web-unit", "argv": ["npx", "vitest", "run", "--reporter=junit", "--outputFile=reports/web-unit.xml"],
+ "cwd": "web", "reasons": ["web unit tests"], "prerequisites": [],
+ "report": {"path": "reports/web-unit.xml", "format": "junit", "rerun": ["npx", "vitest", "run", "{file}", "-t", "{name}"]}}
+```
+
+The path is relative to the check's `cwd`, stays in the checkout and belongs to that check alone. Ignore it in git,
+or a passing run that leaves it behind stops as `dirty_checkout`. Once a report is read its ids are the ones a
+declared flake is matched against, so check your `flakes` patterns against them. A report that is missing, malformed
+or over 4 MiB changes nothing about the verdict: the failure says the report could not be read.
+
 ### A knowledge library (optional)
 
 A team that keeps reviewed lessons in a shared hive-mined library can have deliveries consult it: `plan-work`,
