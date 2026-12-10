@@ -1610,10 +1610,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 108
+        "seq": 112
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-10T20:52:08.031008Z"
+      "value": "2026-12-10T20:52:41.874364Z"
     },
     {
       "origin": {
@@ -1621,10 +1621,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 108
+        "seq": 112
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -1641,12 +1641,12 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 19
+          "s-7f43c28fd54c": 28
         },
-        "seq": 88
+        "seq": 112
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": null
+      "value": "V26-3635"
     },
     {
       "origin": {
@@ -4345,6 +4345,19 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
+        "seq": 112
+      },
+      "path": "queue[subject=V26-3635]/acceptedRegionPaths",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
         "seq": 108
       },
       "path": "queue[subject=V26-3635]/after",
@@ -4831,17 +4844,6 @@
         },
         "seq": 108
       },
-      "path": "queue[subject=V26-3635]/pending",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-478b5e34829a",
-        "seen": {
-          "s-7f43c28fd54c": 28
-        },
-        "seq": 108
-      },
       "path": "queue[subject=V26-3635]/reportedRounds",
       "value": 2
     },
@@ -5005,6 +5007,17 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 112
+      },
+      "path": "queue[subject=V26-3635]/pending",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
           "s-7f43c28fd54c": 12
         },
         "seq": 61
@@ -5024,5 +5037,5 @@
       "removed": true
     }
   ],
-  "through": 110
+  "through": 112
 }
