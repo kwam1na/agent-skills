@@ -301,7 +301,10 @@ The command parks the supervisor, merges `main`, applies its generation through 
 refreshes provenance and publishes under the queue lock. Resolve named conflicts and stage the resolutions, then run
 `lead-sync --merge --resume` while keeping the merge open. Its pending intent also recovers a publication whose record
 update was interrupted. Keep the intent until reconciliation succeeds. Newly assigned lanes start from the
-moved remote base, and recorded merged SHAs remain reachable. Record shared flake fixes as pending upstream
+moved remote base. This repository squash-merges, so a merged story's head is not on the base: the move places
+it by the `landedSha` the queue recorded, or, for an item recorded without one, by its change request merged into
+the base at its recorded head. `lead-sync --abandon` drops a move that published nothing and prints what it left
+in the checkout with the step that undoes each. Record shared flake fixes as pending upstream
 in a delivery decision and land the fix on `main` too.
 
 For final integration, follow the orchestration guide's **Reviewing an

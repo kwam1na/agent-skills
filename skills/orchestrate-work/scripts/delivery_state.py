@@ -167,7 +167,7 @@ SELECTOR = re.compile(r"^(?P<array>[a-z]+)\[(?P<key>[A-Za-z]+)=(?P<value>[^\]]+)
 # tool itself maintains, belongs to the lead.
 CLOSED_KIND = "delivery.closed"
 RUNNER_META = ("checking", "baseHead", "releasedHead", "checkHistory", "baseReruns", "sources", "sourceReports")
-RUNNER_QUEUE = ("stage", "checks", "syncedHead", "checkSelection", "stoppedRun")
+RUNNER_QUEUE = ("stage", "checks", "syncedHead", "checkSelection", "stoppedRun", "landedSha")
 # Written only by a lane's hand-off, through the tool: no patch, the lead's or the runner's, changes it.
 HANDOFF_QUEUE = ("evidence", "acceptedRegionPaths")
 # Written only by the lead's select command, through the tool, so every selection is validated and journaled.
@@ -1190,7 +1190,7 @@ FIELD_MAP = {
               **{name: (LANE, "queue") for name in ("focus", "state", "waitingOn", "since", "focusAt", "focusBy",
                                                      "waitingBy", "restedFrom", "waitingFrom", "freed")}},
     "queue": {**{name: ("queue",) for name in ("stage", "checks", "syncedHead", "checkSelection", "stoppedRun", "repair",
-                                               "order")},
+                                               "order", "landedSha")},
               **{name: (LANE,) for name in ("subject", "title", "lane", "assignedLane", "after", "files", "head",
                                              "supersededAt", "leadInputs", "reportedRounds", "runId", "changeRequest",
                                              "trackerStarted", "pending", "evidence", "leadSelection",

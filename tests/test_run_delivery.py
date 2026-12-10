@@ -8965,7 +8965,7 @@ class BaseMoveTests(unittest.TestCase):
         return kept_fixture(self, self.build_fixture, *args, **settings)
 
     def build_fixture(self, *, conflict: bool = False, derived_record: bool = False, config_change: str = "",
-                list_conflict: bool = False):
+                list_conflict: bool = False, squash: bool = False):
         fx = Fixture(self.release.generation, self.release.receipt)
         self.addCleanup(fx.close)
         fx.env.update(AGENT_SKILLS_EXECUTION_CONTEXT="", GITHUB_EVENT_NAME="")
@@ -9054,6 +9054,17 @@ class BaseMoveTests(unittest.TestCase):
         # Seed historical merged work, whose commit is already on the published integration base.
         prior = sh("git", "rev-parse", f"{old}^", cwd=m).stdout.strip()
         state["queue"] = [merged, {**merged, "order": 2, "subject": "FX-8", "head": prior, "syncedHead": prior}]
+        if squash:
+            # FX-0 landed as `old` by a squash: its handed and synced heads hold the same tree but are not on the base.
+            tree = f"{old}^{{tree}}"
+            fx.lane_head = sh("git", "commit-tree", tree, "-p", prior, "-m", "FX-0 lane work", cwd=m).stdout.strip()
+            fx.synced = sh("git", "commit-tree", tree, "-p", fx.lane_head, "-m", "FX-0 synced", cwd=m).stdout.strip()
+            fx.stray = sh("git", "commit-tree", tree, "-p", prior, "-m", "Landed elsewhere", cwd=m).stdout.strip()
+            for name in ("synced", "stray"):
+                sh("git", "update-ref", f"refs/fixture/{name}", getattr(fx, name), cwd=m)
+            fx.pr = "https://forge.test/pr/fx-0"
+            state["queue"][0].update(head=fx.lane_head, syncedHead=fx.synced, landedSha=old, changeRequest=fx.pr)
+            self.forge_reports(fx, head=fx.synced)
         state["meta"]["baseHead"] = old
         (fx.record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
         sh(sys.executable, "-B", state_script, "--dir", fx.record, "journal", "--kind", "candidate.merged",
@@ -9078,6 +9089,38 @@ class BaseMoveTests(unittest.TestCase):
         commit(default, "Default branch source and new applied archive")
         sh("git", "push", "-q", "origin", "main", cwd=default)
         return fx, old
+
+    def forge_reports(self, fx, *, head: str, state: str = "merged", destination: str = "integrate/fixture") -> None:
+        """What the fixture's forge says of FX-0's change request."""
+        Path(fx.env["FAKE_FORGE_STATE"]).write_text(json.dumps({fx.pr: {
+            "source": "claude/FX-0", "destination": destination, "state": state, "head": head}}) + "\n")
+
+    def set_item(self, fx, subject: str, **fields) -> None:
+        """Rewrite one seeded queue item as a record of another generation left it; None removes a field."""
+        path = fx.record / "state.json"
+        state = json.loads(path.read_text())
+        item = next(entry for entry in state["queue"] if entry["subject"] == subject)
+        for name, value in fields.items():
+            if value is None and name != "syncedHead":
+                item.pop(name, None)
+            else:
+                item[name] = value
+        path.write_text(json.dumps(state, indent=2) + "\n")
+
+    def published(self, fx) -> str:
+        return sh("git", "ls-remote", "origin", "refs/heads/integrate/fixture", cwd=fx.main).stdout.split()[0]
+
+    def record_bytes(self, fx) -> list[bytes]:
+        return [(fx.record / name).read_bytes() for name in ("state.json", "journal.jsonl", "changes.jsonl")]
+
+    def checkout_state(self, fx) -> list[str]:
+        """The lead checkout's HEAD, index and MERGE_HEAD."""
+        return [sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout,
+                sh("git", "ls-files", "--stage", cwd=fx.main).stdout,
+                sh("git", "rev-parse", "-q", "--verify", "MERGE_HEAD", cwd=fx.main, check=False).stdout]
+
+    def abandon(self, fx, cwd=None):
+        return fx.flow("lead-sync", "--abandon", cwd=cwd or fx.main)
 
     def add_output(self, root, name):
         (root / name).write_text(name + "\n")
@@ -9108,6 +9151,207 @@ tool.main(sys.argv[2:])
     def move(self, fx, *extra):
         return fx.flow("lead-sync", "--merge", "--archive", self.new_archive, "--metadata", self.new_metadata,
                        "--no-supervisor", *extra, cwd=fx.main)
+
+    def test_a_squash_merged_item_moves_by_its_landed_commit_without_asking_the_forge(self) -> None:
+        fx, old = self.fixture(squash=True)
+        self.assertNotEqual(sh("git", "merge-base", fx.synced, old, cwd=fx.main).stdout.strip(), fx.synced)
+        calls = fx.tmp / "forge-calls"
+        fx.env["FAKE_FORGE_CALLS"] = str(calls)
+        code, out = self.move(fx)
+        self.assertEqual(code, 0, out)
+        head = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
+        self.assertEqual(self.published(fx), head)
+        state = json.loads((fx.record / "state.json").read_text())
+        self.assertEqual(state["meta"]["baseHead"], head)
+        self.assertEqual((state["queue"][0]["landedSha"], state["queue"][0]["syncedHead"]), (old, fx.synced))
+        self.assertFalse(calls.exists() and "get" in calls.read_text().split())
+
+    def test_a_landed_commit_off_the_prepared_base_is_refused_naming_the_item_then_abandoned(self) -> None:
+        fx, old = self.fixture(squash=True)
+        # The forge would place FX-0 by its change request, so the refusal can only come from its landed commit.
+        self.set_item(fx, "FX-0", landedSha=fx.stray)
+        before = self.record_bytes(fx)
+        code, out = self.move(fx)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"FX-0's landed commit {fx.stray} is not reachable from the prepared base", out)
+        self.assertIn("lead-sync --abandon", out)
+        self.assertEqual(self.published(fx), old)
+        self.assertEqual(self.record_bytes(fx), before)
+        pending = self.pending_path(fx)
+        intent = json.loads(pending.read_text())
+        self.assertEqual(intent["phase"], "prepared")
+        checkout = self.checkout_state(fx)
+        code, out = self.abandon(fx)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"the prepared commit {intent['preparedHead']} on integrate/fixture", out)
+        self.assertIn(f"`git reset --hard {old}`", out)
+        self.assertIn("supervisor: parked; resume with", out)
+        self.assertIn("lead-run --resume", out)
+        self.assertFalse(pending.exists())
+        self.assertEqual(self.checkout_state(fx), checkout)
+        self.assertEqual(self.published(fx), old)
+        self.assertEqual(self.record_bytes(fx), before)
+        code, again = self.abandon(fx)
+        self.assertEqual(code, 2, again)
+        self.assertIn("no base move is pending", again)
+        code, out = fx.flow("lead-run", "--once", cwd=fx.main)
+        self.assertNotIn("base move pending", out)
+
+    def test_a_legacy_item_is_placed_only_by_its_change_request_merged_into_the_base_at_its_recorded_head(self) -> None:
+        fx, old = self.fixture(squash=True)
+        # Written before the queue recorded landed commits: FX-0's synced head differs from its handed head.
+        self.set_item(fx, "FX-0", landedSha=None)
+        before = self.record_bytes(fx)
+        no_forge = fx.tmp / "no-forge.json"
+        flow = json.loads((fx.main / ".agents/run-delivery.json").read_text())
+        flow.pop("forge", None)
+        no_forge.write_text(json.dumps(flow, indent=2) + "\n")
+        refusals = [
+            ("merged at the pre-sync head", lambda: self.forge_reports(fx, head=fx.lane_head),
+             f"merged at {fx.lane_head}, not its recorded head {fx.synced}"),
+            ("still open", lambda: self.forge_reports(fx, head=fx.synced, state="open"), "is open, not merged"),
+            ("merged into another base", lambda: self.forge_reports(fx, head=fx.synced, destination="main"),
+             "merged into main, not integrate/fixture"),
+            ("merged at another head", lambda: self.forge_reports(fx, head=fx.stray), f"merged at {fx.stray}"),
+            ("the forge read fails", lambda: Path(fx.env["FAKE_FORGE_STATE"]).unlink(), "couldn't be read"),
+            ("no forge get", lambda: (self.forge_reports(fx, head=fx.synced),
+                                      fx.env.update(RUN_DELIVERY_CONFIG=str(no_forge))), "the forge can't read"),
+            ("no change request", lambda: (fx.env.pop("RUN_DELIVERY_CONFIG"),
+                                           self.set_item(fx, "FX-0", changeRequest=None)), "records no change request"),
+        ]
+        for number, (label, arrange, said) in enumerate(refusals):
+            with self.subTest(refused=label):
+                arrange()
+                code, out = self.move(fx, *(["--resume"] if number else []))
+                self.assertEqual(code, 2, out)
+                self.assertIn("FX-0's", out)
+                self.assertIn(said, out)
+                self.assertEqual(self.published(fx), old)
+                self.assertEqual(json.loads(self.pending_path(fx).read_text())["phase"], "prepared")
+        self.set_item(fx, "FX-0", changeRequest=fx.pr)
+        self.forge_reports(fx, head=fx.synced)
+        # FX-0 now passes: the move goes on to the next item, which this case makes unplaceable.
+        self.set_item(fx, "FX-8", head=fx.stray, syncedHead=fx.stray)
+        code, out = self.move(fx, "--resume")
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"FX-8's merged commit {fx.stray} is not reachable from the prepared base", out)
+        self.assertNotIn("FX-0's", out)
+        prior = sh("git", "rev-parse", f"{old}^", cwd=fx.main).stdout.strip()
+        self.set_item(fx, "FX-8", head=prior, syncedHead=prior)
+        # With no synced head, the handed head is the one the request must have merged at.
+        self.set_item(fx, "FX-0", syncedHead=None)
+        self.assertEqual(self.record_bytes(fx)[1:], before[1:])
+        code, out = self.move(fx, "--resume")
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"merged at {fx.synced}, not its recorded head {fx.lane_head}", out)
+        self.assertEqual(self.published(fx), old)
+        self.forge_reports(fx, head=fx.lane_head)
+        code, out = self.move(fx, "--resume")
+        self.assertEqual(code, 0, out)
+        head = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
+        self.assertEqual(self.published(fx), head)
+        state = json.loads((fx.record / "state.json").read_text())
+        self.assertEqual(state["meta"]["baseHead"], head)
+        self.assertNotIn("landedSha", state["queue"][0])
+        entries = [json.loads(line) for line in (fx.record / "journal.jsonl").read_text().splitlines()]
+        self.assertEqual(len([entry for entry in entries if entry["kind"] == "base.moved"]), 1)
+
+    def test_a_squash_merged_move_stopped_after_publication_reconciles_once(self) -> None:
+        fx, old = self.fixture(squash=True)
+        before = self.record_bytes(fx)
+        self.interrupt_after_publication(fx)
+        published = self.published(fx)
+        self.assertNotEqual(published, old)
+        self.assertEqual(self.record_bytes(fx), before)
+        code, out = self.abandon(fx)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"published {published}", out)
+        self.assertIn("lead-sync --merge --resume", out)
+        self.assertTrue(self.pending_path(fx).exists())
+        code, out = self.move(fx, "--resume")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(self.pending_path(fx).exists())
+        self.assertEqual(json.loads((fx.record / "state.json").read_text())["meta"]["baseHead"], published)
+        complete = self.record_bytes(fx)
+        self.assertEqual(self.move(fx, "--resume")[0], 0)
+        self.assertEqual(self.record_bytes(fx), complete)
+        entries = [json.loads(line) for line in (fx.record / "journal.jsonl").read_text().splitlines()]
+        self.assertEqual(len([entry for entry in entries if entry["kind"] == "base.moved"]), 1)
+
+    def test_abandon_drops_an_open_merge_and_refuses_from_another_checkout(self) -> None:
+        fx, old = self.fixture(conflict=True)
+        code, out = self.move(fx)
+        self.assertEqual(code, 2, out)
+        pending = self.pending_path(fx)
+        self.assertEqual(json.loads(pending.read_text())["phase"], "merging")
+        before, checkout = self.record_bytes(fx), self.checkout_state(fx)
+        self.assertTrue(checkout[2].strip())
+        saved = pending.read_text()
+        pending.write_text(json.dumps({**json.loads(saved), "checkout": str(fx.tmp / "default")}) + "\n")
+        code, out = self.abandon(fx)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"from its lead checkout {fx.tmp / 'default'}", out)
+        self.assertIn("--resume", out)
+        pending.write_text(saved)
+        code, out = self.abandon(fx)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"an open merge of main at {checkout[2].strip()}", out)
+        self.assertIn(f"`git reset --hard {old}`", out)
+        self.assertFalse(pending.exists())
+        self.assertEqual(self.checkout_state(fx), checkout)
+        self.assertEqual(self.published(fx), old)
+        self.assertEqual(self.record_bytes(fx), before)
+
+    def test_abandon_drops_an_applied_generation_and_says_what_it_left(self) -> None:
+        fx, old = self.fixture()
+        probe = """import importlib.util, sys
+spec = importlib.util.spec_from_file_location("applied_probe", sys.argv[1])
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+def stop(config, intent):
+    raise tool.Stop("fixture after apply interruption")
+tool.check_moved_configuration = stop
+tool.main(sys.argv[2:])
+"""
+        interrupted = sh(sys.executable, "-B", "-c", probe, fx.tool, "lead-sync", "--merge", "--archive", self.new_archive,
+                         "--metadata", self.new_metadata, "--no-supervisor", cwd=fx.main, env=fx.env, check=False)
+        self.assertEqual(interrupted.returncode, 2, interrupted.stdout + interrupted.stderr)
+        self.assertEqual(json.loads(self.pending_path(fx).read_text())["phase"], "applied")
+        before, checkout = self.record_bytes(fx), self.checkout_state(fx)
+        code, out = self.abandon(fx)
+        self.assertEqual(code, 0, out)
+        self.assertIn("an open merge of main", out)
+        self.assertIn("main's applied generation base-move-new, over the base's", out)
+        self.assertIn(f"`git reset --hard {old}`", out)
+        self.assertIn("`git clean -fdq -- ", out)
+        self.assertFalse(self.pending_path(fx).exists())
+        self.assertEqual(self.checkout_state(fx), checkout)
+        self.assertEqual(self.published(fx), old)
+        self.assertEqual(self.record_bytes(fx), before)
+        # The printed steps put the checkout back, and the base moves from there as if nothing had been tried.
+        undo = re.findall(r"`(git [^`]+)`", out)
+        for step in dict.fromkeys(undo):
+            sh(*shlex.split(step), cwd=fx.main)
+        self.assertEqual(sh("git", "status", "--porcelain", "--untracked-files=all", cwd=fx.main).stdout, "")
+        code, out = self.move(fx)
+        self.assertEqual(code, 0, out)
+
+    def test_abandon_refuses_once_the_remote_base_moved(self) -> None:
+        fx, old = self.fixture(squash=True)
+        self.set_item(fx, "FX-0", landedSha=fx.stray)
+        code, out = self.move(fx)
+        self.assertEqual(code, 2, out)
+        prepared = json.loads(self.pending_path(fx).read_text())["preparedHead"]
+        before = self.record_bytes(fx)
+        for label, head in (("at the prepared head", prepared), ("elsewhere", fx.stray)):
+            with self.subTest(remote=label):
+                sh("git", "push", "-q", "-f", "origin", f"{head}:refs/heads/integrate/fixture", cwd=fx.main)
+                code, out = self.abandon(fx)
+                self.assertEqual(code, 2, out)
+                self.assertIn(f"origin/integrate/fixture is at {head}, not the move's old head {old}", out)
+                self.assertIn("lead-sync --merge --resume", out)
+                self.assertTrue(self.pending_path(fx).exists())
+                self.assertEqual(self.record_bytes(fx), before)
 
     def test_receipt_paths_cannot_restore_unmanaged_source(self) -> None:
         with self.assertRaises(Stopped) as refused:
