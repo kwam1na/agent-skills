@@ -4554,6 +4554,8 @@ class LeadListenerTests(unittest.TestCase):
         self.assertEqual(found[0]["text"], "Lane 1 can't reach the lead. A hand-off or question from it will wait unseen "
                                            "until the lead is watching again.")
         self.assertEqual(found[0]["clears"], "the lead is watching again")
+        self.assertEqual((found[0]["said"]["headline"], found[0]["said"]["clears"]),
+                         ("The lead isn't listening", "Clears when the lead is watching again."))
         self.assertEqual((found[0]["source"], found[0]["holding"]), ("lead-wait.json in the record", False))
         code, out = fx.flow("lead-hints", cwd=fx.main)
         self.assertIn("the lead isn't listening: no lead-wait runs while lane-1 (working)", out)
@@ -4615,6 +4617,9 @@ class LeadListenerTests(unittest.TestCase):
         self.assertEqual(item["text"], "The lead hasn't read wake 1 of its wait (event). What woke it may need the lead.")
         self.assertEqual((item["kind"], item["holding"], item["source"], item["clears"]),
                          ("listener", False, "FX-1.wakes.jsonl beside the flow logs", "the lead has read its wakes"))
+        # Its row is headed and cleared by its own words, never as a listener that isn't there.
+        self.assertEqual((item["said"]["headline"], item["said"]["clears"]),
+                         ("The lead hasn't read its wakes", "Clears when the lead has read its wakes."))
         code, out = fx.flow("lead-hints", cwd=fx.main)
         self.assertIn("1 unread wake, the latest wake 1 (event): lead-wake reads them", out)
         code, out = fx.flow("lead-wake", cwd=fx.main)

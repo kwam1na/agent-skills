@@ -1884,8 +1884,11 @@ class OneListenerTests(unittest.TestCase):
 
     def test_a_lease_whose_starting_process_is_gone_is_taken_as_the_detached_hold_says(self) -> None:
         # The stop hold over a detached wait names the lead-wait to start: that start takes the lease, refusing nothing.
+        # From the lease's own session, so only a lease read as no listener lets it start: one still read as live
+        # would be refused as one listener at a time.
         self.lease(parent={"pid": _dead_pid(), "started": None}, session="session-1")
-        self.assertEqual([held["follow"] for held in self.lead_wait(follow=True)], [True])
+        with mock.patch.dict(os.environ, {flow.SESSION_VARIABLE: "session-1"}):
+            self.assertEqual([held["follow"] for held in self.lead_wait(follow=True)], [True])
 
     def test_a_listener_whose_starter_was_gone_before_it_read_its_parent_ends(self) -> None:
         # A starter that ended at once, as a shell's `&` does, leaves the listener re-parented to pid 1 before it reads
