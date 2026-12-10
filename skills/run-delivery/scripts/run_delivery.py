@@ -11560,8 +11560,7 @@ def abandon_base_move(c, args) -> None:
     try:
         with delivery_state.file_lock(supervisor_lock_path(c)), \
                 delivery_state.merge_slot(c.root, c.base_branch, delivery=c.delivery, timeout=args.wait_seconds,
-                                          doing={"what": "sync"},
-                                          on_wait=lambda taken: say_peer_waits(c, 0 if taken else args.wait_seconds)), \
+                                          doing={"what": "sync"}), \
                 delivery_state.file_lock(c.state / delivery_state.QUEUE_LOCK, timeout=args.wait_seconds):
             intent = read_base_move(path)
             if not intent:
