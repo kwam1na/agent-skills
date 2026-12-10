@@ -109,12 +109,26 @@ out/
 
 **Formatter and hook ignores.** A formatter or a commit hook that rewrites files must leave the delivery's generated
 files alone, or each lane's checkout shows changes no lane made: the record's folder, and the lane brief `lead-brief`
-writes beside the plan. List them in each tool's ignore file:
+writes beside the plan. It must also leave alone what the tool digests or keeps byte for byte: the plan, whose review
+record `<plan stem>.review.json` holds its digest, that review record, the delivery files and the installed release.
+List them in each tool's ignore file:
 
 ```text example file .prettierignore
 .orchestration/
 docs/plans/*.lane-brief.md
+docs/plans/<delivery-key>.md
+docs/plans/*.review.json
+.agents/deliveries/
+.agent-skills/
 ```
+
+**Formatting through the delivery** (optional). A repository with a formatter lets the delivery check it, so no
+checkout needs a git hook for a candidate to arrive formatted. Its check over the whole tree is a binding check listed
+in `selection.guards`, which needs `selection.lead`; `format` in the run-delivery configuration names that check and
+the formatter's write command, and `run_delivery.py format <story-key>` then runs that command over a lane's changed
+files. A failed format check reads as formatting at `gate`, hand-off, acceptance, `lead-push` and in "Needs you", each
+naming the command. Format the base once before declaring it: `doctor --run-gates` runs the check there. The
+configuration reference's "Formatting" has every rule, and the worked adopter below declares one.
 
 **The orchestrate-work binding** says what the merge queue runs: the base, the checks every candidate must pass, and
 how a candidate is found, made ready and merged. This one checks every candidate for whitespace errors against the
@@ -824,6 +838,7 @@ one this repository changes from the walk-through above; everything else stays a
 | The binding's `reviewGate`, `checkTimeoutCeiling` | none, `1200` | run-delivery's `pr-review-current`, `1920` |
 | `reviewWhen` | none: lanes make the review move by hand | `pipeline-green` |
 | `authority` | `push`, `draftPullRequests` | adds `readyPullRequests` |
+| `format`, `selection.guards` | none | Prettier's check as a guard, and its write command as the fix |
 
 The binding finds each story's `feature/<key>` branch and merges it through the forge adapter, by branch and checked
 head, so neither a candidate script nor a merge script of its own is needed and nothing pushes to `main`. Because it serves several bases, it passes `--destination {base}` too, so a pull request
@@ -898,6 +913,23 @@ run_delivery.py lead-setup <delivery-key> --base integration-2 --plan docs/plans
   --pattern '^### (?P<key>[A-Z]+-[0-9]+)\. (?P<title>.+)$' --review-when pipeline-green \
   --authority push,draftPullRequests,readyPullRequests --granted-by 'the operator'
 ```
+
+The repository formats with Prettier, installed by its prepare step. Its binding adds the check to
+`selection.catalogue` and `selection.guards`, with `selection.lead` on, and the run-delivery configuration says which
+check is formatting and how to fix it; the ignore file is the one under "Formatter and hook ignores":
+
+```json example outline
+{
+  "selection": {"lead": true, "guards": ["format"], "catalogue": [
+    {"id": "format", "title": "formatting", "argv": ["node_modules/.bin/prettier", "--check", "."], "cwd": ".",
+     "reasons": ["every candidate arrives formatted"], "prerequisites": []}]},
+  "format": {"check": "format", "fix": ["node_modules/.bin/prettier", "--write", "--ignore-unknown", "{files}"],
+             "ignoreFile": ".prettierignore"}
+}
+```
+
+The first two keys are the binding's and `format` is the run-delivery configuration's; each goes in its own file. A
+lane runs `format <story-key>` before it commits, and a gate that fails on `format` names that command.
 
 The grant includes `readyPullRequests`, since the merge step refuses drafts. Every settings
 change and the delivery file reach `main`, and each integration base, through a reviewed pull request (section 8).
@@ -1230,6 +1262,14 @@ do. A line marked `skipped` names the check it waits on: fix that one first.
   the delivery gives the lead no grant to mark one ready. Add `"readyPullRequests": true` to the delivery file's
   `authority`, or draft it again with `lead-setup --force --authority push,draftPullRequests,readyPullRequests`;
   `lead-accept` then marks each draft ready before the queue takes it.
+- **`format.check`**: the `format` row's check isn't usable as formatting. Name a check the binding defines, list it
+  in `selection.guards`, so every candidate runs it, and set `selection.lead`, so the queue adds it to each selection.
+- **`the format check`**: it uses a placeholder a run at a commit can't fill (only `{treeSha}` and `{workRoot}` have a
+  value there), or, with `--run-gates`, it fails on the base. Check the whole tree with the formatter's own ignore file
+  rather than a changed-files list; format the base once, or narrow the check, before declaring `format`.
+- **`format.fix's program`**: install the formatter, or correct `format.fix`; an untracked relative program counts as
+  one the prepare steps make.
+- **`the binding's selection.lead is off`**: with `format` declared, set `selection.lead`, or remove `format`.
 - **`the supervisor is down`**: the supervisor stopped, was killed, or was never started. `lead-run --resume` stops
   whatever it left running and starts it again, and it skips what is already done. Meanwhile every lead command still
   works by hand.
