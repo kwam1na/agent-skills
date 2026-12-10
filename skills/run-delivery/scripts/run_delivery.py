@@ -22288,10 +22288,9 @@ def main(argv: list[str] | None = None) -> None:
             at = next(i for i, word in enumerate(rest) if word == "--delivery" or word.startswith("--delivery="))
             width = 1 if rest[at].startswith("--delivery=") else 2
             own, rest = [*own, *rest[at:at + width]], [*rest[:at], *rest[at + width:]]
-        follow = "--follow" in rest
-        rest = [word for word in rest if word != "--follow"]
         args = parser.parse_args([*argv[:first + 1], *own, *(["--help"] if {"-h", "--help"} & set(rest) else [])])
-        args.wait_args, args.follow = rest, follow
+        # --follow is lead-wait's own, as --delivery is: the wait never sees it.
+        args.wait_args, args.follow = [word for word in rest if word != "--follow"], "--follow" in rest
     else:
         args = parser.parse_args(argv)
     later = getattr(args, "delivery_after", None)
