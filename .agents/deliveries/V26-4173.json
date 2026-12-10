@@ -171,6 +171,10 @@
         {
           "id": "v26-4180-2",
           "text": "On a two-seat record, after seat 1 pushes a plan commit, seat 2's Needs you names the plan as changed since it last read it, and collab join clears it."
+        },
+        {
+          "id": "v26-4180-3",
+          "text": "Blocking feedback behaves as today."
         }
       ],
       "after": [
