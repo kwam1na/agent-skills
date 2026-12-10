@@ -13557,6 +13557,16 @@ def squash_merged(key: str, tips: dict[str, str]) -> tuple[str | None, list[str]
     return f"{url} merged at {head[:10]}, and every tip of {key} is at or below it", []
 
 
+def started_before_ledger(key: str, lines: list[dict]) -> bool:
+    """Whether a story the ledger has no line for was assigned its lane before the ledger's first line was written."""
+    if any(line.get("story") == key for line in lines):
+        return False
+    moment = lambda at: datetime.datetime.fromisoformat(at.replace("Z", "+00:00"))
+    first = [moment(line["at"]) for line in lines if isinstance(line.get("at"), str)]
+    assigned = [moment(e["at"]) for e in load_state()["journal"] if e["kind"] == "lane.assigned" and e.get("subject") == key]
+    return bool(first and assigned) and min(assigned) < min(first)
+
+
 def clean_story(key: str) -> tuple[str, list[str], list[str]]:
     """Remove one merged story's checkout and branches. Returns (status, done, left); status is cleaned, nothing,
     unmerged or refused. Nothing is removed unless every tip of the story is already on the delivery base, or its change
@@ -13591,7 +13601,10 @@ def clean_story(key: str) -> tuple[str, list[str], list[str]]:
     # With a resource ledger, only what it lists goes: a checkout or branch of the story's pattern that no command of
     # this delivery recorded making is named with its command and left. Without one, the patterns decide, as before.
     lines = read_resources(c.main, c.delivery)
-    standing = {(i["resource"], i["name"]) for i in standing_resources(lines)} if lines is not None else None
+    # A story whose lane was assigned before the ledger's first line, and that the ledger has no line for, started
+    # before the delivery kept one: its patterns decide, as before.
+    standing = {(i["resource"], i["name"]) for i in standing_resources(lines)} \
+        if lines is not None and not started_before_ledger(key, lines) else None
 
     def unlisted(resource: str, name: str, command: str) -> bool:
         if standing is None or (resource, resource_name(resource, name)) in standing:
@@ -13603,14 +13616,17 @@ def clean_story(key: str) -> tuple[str, list[str], list[str]]:
     def gone(resource: str, name: str) -> None:
         if standing is not None and (resource, resource_name(resource, name)) in standing:
             resource_removed(c.main, c.delivery, resource, name, "lead-cleanup")
-    if checkout.exists() and unlisted("checkout", str(checkout), f"git worktree remove {shlex.quote(str(checkout))}"):
-        pass
-    elif checkout.exists():
+    if checkout.exists():
+        # Kept first, whatever happens to the checkout: a checkout left unlisted still has its evidence beside the record.
         review = checkout / c.work / "review" / key
         if review.exists():
             keep = evidence_dir(key)
             shutil.copytree(review, keep, dirs_exist_ok=True, ignore=shutil.ignore_patterns("checkout", "dist"))
-            done.append(f"kept the lane's review and in-app evidence in {keep}")
+    if checkout.exists() and unlisted("checkout", str(checkout), f"git worktree remove {shlex.quote(str(checkout))}"):
+        pass
+    elif checkout.exists():
+        if review.exists():
+            done.append(f"kept the lane's review and in-app evidence in {evidence_dir(key)}")
         for nested in worktrees_under(checkout):
             if nested.resolve() != checkout.resolve():
                 remove_checkout(nested)
@@ -17386,7 +17402,8 @@ def check_carry(c, subject: str | None, finding: str | None, into: str | None) -
         raise Stop("--carries needs --subject, the story whose review deferred it")
     if into not in c.stories:
         raise Stop(f"{into} is not a story of this delivery: a finding is carried into one of its stories")
-    if not any(f["story"] == subject and f["finding"] == finding for f in deferred_findings(c)):
+    deferred = held_deferrals(load_state()["journal"]) if shared_seat(c) is not None else deferred_findings(c)
+    if not any(f["story"] == subject and f["finding"] == finding for f in deferred):
         raise Stop(f"{subject}'s review holds no deferred finding {finding}: name one its review still defers")
 
 
@@ -17679,7 +17696,7 @@ def archive_delivery(c) -> tuple[Path, list[str]]:
     integration = archive_integration_review(c, archive)
     adopted = archive_adopted_pointers(c, archive)
     if read_resources(c.main, c.delivery) is not None:
-        append_resource(c.main, c.delivery, {"archive": str(archive), "at": now()})
+        append_resource(c.main, c.delivery, {"archive": str(archive), "work": c.work, "at": now()})
         shutil.copyfile(resources_path(c.main, c.delivery), archive / "resources.jsonl")
     held = [what for what, there in (("the plan review", reviewed), ("the integration review", integration),
                                      ("the plan review's pointer", adopted)) if there]
@@ -17909,7 +17926,8 @@ def registered_worktrees(main: Path) -> list[Path]:
             if line.startswith("worktree ")]
 
 
-def retire_checkout(main: Path, key: str, item: dict, target_ref: str, target: str) -> tuple[str | None, str | None]:
+def retire_checkout(main: Path, key: str, item: dict, target_ref: str, target: str,
+                    facts: dict | None = None) -> tuple[str | None, str | None]:
     """Remove one ledger checkout by its recorded path, when that is safe: (what it did, why it kept it). A lens checkout
     is a detached copy of a reviewed head, so it needs only to hold no change and have no process in it."""
     path = Path(item["name"])
@@ -17932,6 +17950,16 @@ def retire_checkout(main: Path, key: str, item: dict, target_ref: str, target: s
     holders = cwd_holders(path)
     if holders:
         return None, f"{path} kept: a process works inside it (pid {', '.join(map(str, holders))}); once it ends: {remove}"
+    if item.get("role") == "lane" and item.get("story"):
+        # Its review and in-app evidence are ignored files, which the removal takes with it: kept in the archive first,
+        # as lead-cleanup keeps them beside the record.
+        evidence = path / (facts or {}).get("work", ".orchestration") / "review" / item["story"]
+        archive = (facts or {}).get("archive")
+        if evidence.is_dir():
+            if not archive or not Path(archive).is_dir():
+                return None, f"{path} kept: its lane evidence {evidence} has no archive to go to; once it is kept: {remove}"
+            shutil.copytree(evidence, Path(archive) / "evidence" / item["story"], dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("checkout", "dist"))
     if item.get("role") != "lens":
         head = git("rev-parse", "HEAD", cwd=path)
         if not git("branch", "-r", "--contains", head, cwd=path, check=False) and not is_ancestor_in(main, head, target_ref):
@@ -17992,7 +18020,7 @@ def retire_resources(main: Path, key: str, *, delete_remote: bool, requests: dic
     others = sorted((i for i in checkouts if i.get("role") != "lead"),
                     key=lambda i: (i.get("role") != "lens", -len(Path(i["name"]).parts)))
     for item in others:
-        did, kept = retire_checkout(main, key, item, target_ref, target)
+        did, kept = retire_checkout(main, key, item, target_ref, target, facts)
         done += [did] if did else []
         left += [kept] if kept else []
     if lead is not None and not leads:
@@ -18009,7 +18037,7 @@ def retire_resources(main: Path, key: str, *, delete_remote: bool, requests: dic
             if not path.exists():
                 resource_removed(main, key, "checkout", item["name"], "lead-retire")
         else:
-            did, kept = retire_checkout(main, key, item, target_ref, target)
+            did, kept = retire_checkout(main, key, item, target_ref, target, facts)
             done += [did] if did else []
             left += [kept] if kept else []
     # The branches: their tips now, and which are merged, through the target or a branch that merged into it.
@@ -18171,6 +18199,13 @@ def retire_all(c) -> tuple[list[str], list[str], list[str]]:
     Returns (done, left, notes)."""
     record = (c.state / "state.json").is_file()
     requests: dict[str, str] = {}
+    lines = read_resources(c.main, c.delivery)
+    # Nothing goes before the close has archived the record: a lane or lens may still be working from what it lists.
+    if record and kept_close(c, latest_close(load_state()["journal"])) is None:
+        done, left = retire_lead(c)
+        return done, left or ["nothing removed: the delivery's close hasn't archived the record yet"], []
+    if not record and lines is not None and not ledger_facts(lines).get("archive"):
+        return [], [f"nothing removed: {c.delivery}'s close hasn't archived the record yet, by its resource ledger"], []
     if record:
         doc = load_state()
         requests = {c.branch(q["subject"]): q["changeRequest"] for q in doc["state"].get("queue", [])

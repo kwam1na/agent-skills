@@ -9735,6 +9735,63 @@ class ResourceLedgerTests(unittest.TestCase):
         self.assertFalse(remote_has(self.main, "claude/S-1"))
 
 
+    def test_a_branch_merged_into_a_branch_that_landed_by_squash_counts_as_merged(self) -> None:
+        hand = self.tmp / "hand"
+        sh("git", "clone", "-q", self.origin, hand)
+        sh("git", "checkout", "-q", "-b", "work", "origin/integrate/X-1", cwd=hand)
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "merge", "-q", "--no-ff", "-m", "merge S-1",
+           "origin/claude/S-1", cwd=hand)
+        sh("git", "push", "-q", "origin", "HEAD:integrate/X-1", cwd=hand)
+        tip = sh("git", "rev-parse", "HEAD", cwd=hand).stdout.strip()
+        squash = sh("git", "commit-tree", "-p", "origin/main", "-m", "X-1 squashed", f"{tip}^{{tree}}", cwd=hand).stdout.strip()
+        sh("git", "push", "-q", "origin", f"{squash}:refs/heads/main", cwd=hand)
+        sh("git", "fetch", "-q", "origin", cwd=self.main)
+        sh("git", "merge", "-q", "--ff-only", tip, cwd=self.lead)
+        url = "https://forge.example/pr/9"
+        self.rd.note_resource(self.main, self.KEY, "branch", "integrate/X-1", "lead-integrate requested", changeRequest=url)
+        done, left = self.retire(forge_get=lambda asked: {"state": "merged", "head": tip} if asked == url else {},
+                                 forge_find=lambda name: {})
+        self.assertIn(f"deleted the local branch integrate/X-1 ({tip[:10]}, {url} merged at {tip[:10]})", done)
+        story = next(line for line in done if line.startswith("deleted the local branch claude/S-1"))
+        self.assertIn("merged into a branch that merged into the target", story)
+
+    def test_a_lens_checkout_goes_with_an_unpushed_head_and_a_corrupt_middle_line_is_refused_naming_it(self) -> None:
+        (self.lens / "probe.txt").write_text("a lens's probe\n")
+        commit(self.lens, "a probe the lens committed")
+        done, left = self.retire()
+        self.assertFalse(self.lens.exists(), left)
+        path = self.rd.resources_path(self.main, self.KEY)
+        lines = path.read_text().splitlines()
+        path.write_text("\n".join([*lines[:2], "{not json", *lines[2:]]) + "\n")
+        with self.assertRaisesRegex(self.rd.Stop, rf"{re.escape(str(path))} line 3 can't be read"):
+            self.retire()
+
+    def test_a_lane_checkouts_evidence_goes_into_the_archive_before_it_does_and_keeps_it_without_one(self) -> None:
+        self.land()
+        evidence = self.lane / ".orchestration/review/S-1"
+        evidence.mkdir(parents=True)
+        (evidence / "round-1.json").write_text('{"round": 1}\n')
+        (self.lane / ".gitignore").write_text(".orchestration/\n")
+        sh("git", "add", ".gitignore", cwd=self.lane)
+        commit(self.lane, "ignore the work folder")
+        sh("git", "push", "-q", "origin", "claude/S-1", cwd=self.lane)
+        done, left = self.retire()
+        self.assertIn(f"{self.lane} kept: its lane evidence {evidence} has no archive to go to", "\n".join(left))
+        self.assertTrue(self.lane.exists())
+        archive = self.tmp / "archive"
+        archive.mkdir()
+        self.rd.append_resource(self.main, self.KEY, {"archive": str(archive), "work": ".orchestration"})
+        done, left = self.retire()
+        self.assertFalse(self.lane.exists(), left)
+        self.assertEqual((archive / "evidence/S-1/round-1.json").read_text(), '{"round": 1}\n')
+
+    def test_lead_retire_from_the_main_checkout_removes_nothing_before_the_ledger_names_an_archive(self) -> None:
+        c = types.SimpleNamespace(state=self.tmp / "no-record", main=self.main, delivery=self.KEY)
+        done, left, notes = self.rd.retire_all(c)
+        self.assertEqual((done, notes), ([], []))
+        self.assertEqual(left, [f"nothing removed: {self.KEY}'s close hasn't archived the record yet, by its resource ledger"])
+        self.assertTrue(self.lane.exists() and self.lens.exists())
+
     def test_the_close_removes_the_review_stores_the_archive_holds_and_keeps_one_changed_since(self) -> None:
         c = types.SimpleNamespace(main=self.main, work=".orchestration", delivery=self.KEY)
         archive = self.tmp / "archive"
@@ -9818,12 +9875,27 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
         state_tool = fx.release / "skills/orchestrate-work/scripts/delivery_state.py"
         sh(sys.executable, "-B", state_tool, "--dir", fx.tmp / "record", "journal", "--kind", "delivery.closed",
            "--data", "{}", cwd=m)
+        # The integration review's store and a plan-review pointer the adoption left, in the main checkout.
+        store = m / ".orchestration/review/FX-1/integration"
+        store.mkdir(parents=True)
+        (store / "round-1.json").write_text('{"round": 1}\n')
+        pointer = m / ".orchestration/plan-review/the-plan"
+        pointer.mkdir(parents=True)
+        (pointer / "adopted.json").write_text(json.dumps({"delivery": "FX-1"}) + "\n")
         # A file only the lead's checkout holds keeps it; the close says so, and leaves the sessions to the lead.
         (lead / "stray.txt").write_text("kept\n")
         code, out = fx.flow("lead-close", "--without-compounding", "an early close in the fixture", cwd=m)
         self.assertEqual(code, 1, out)
         self.assertIn(f"{lead.name} kept: it has uncommitted or untracked files", out)
         self.assertIn("stray.txt", out)
+        # The archive holds both stores, so the close removes them; what lead-retire kept is in the archived note.
+        first = Path(re.search(r"and the lanes' evidence in (\S+)", out).group(1))
+        self.assertEqual((first / "integration-review/round-1.json").read_text(), '{"round": 1}\n')
+        self.assertTrue((first / "plan-review-adopted/the-plan/adopted.json").is_file())
+        self.assertFalse(store.parent.exists() or pointer.exists(), out)
+        note = (first / "flow-log/FX-1.friction.md").read_text()
+        self.assertIn("## What the close-out left to you", note)
+        self.assertIn(f"{lead.name} kept: it has uncommitted or untracked files", note)
         self.assertIn("lead: end or archive each lane session you started", out)
         self.assertTrue(lead.exists())
         (lead / "stray.txt").unlink()
@@ -9857,6 +9929,10 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
     def test_lead_made_records_a_hand_made_branch_and_checkout_for_lead_retire_and_refuses_what_isnt_the_deliverys(self) -> None:
         fx, _, _ = self.fixture()
         m = fx.main
+        # FX-3's lane is assigned before the delivery keeps a ledger: its branch is cleaned up by its pattern, as before.
+        code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-1", "--title", "Lane 1", cwd=m)
+        self.assertEqual(code, 0, out)
+        sh("git", "branch", "feature/FX-3", "origin/feature/FX-1", cwd=m)
         ledger = Path(sh("git", "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=m).stdout.strip()) / "agent-skills/resources"
         # Another delivery's ledger lists a branch of its own.
         ledger.mkdir(parents=True, exist_ok=True)
@@ -9892,19 +9968,48 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
         self.assertIn("feature/FX-2 kept: no command of this delivery recorded making it", out)
         self.assertIn("git branch -D feature/FX-2", out)
         self.assertIn("feature/FX-2", sh("git", "branch", "--list", "feature/FX-2", cwd=m).stdout)
-        # Not merged yet: both stay, listed. Once the base holds the review, the checkout and the local branch go; the
-        # remote one is listed, as cleanup.deleteRemoteBranches isn't true.
+        code, out = fx.flow("lead-cleanup", "FX-3", cwd=m)
+        self.assertIn("deleted the local branch feature/FX-3", out)
+        # Before the close has archived the record, nothing goes: a lane or a lens may still work from it.
         code, out = fx.flow("lead-retire", cwd=m)
         self.assertEqual(code, 1, out)
+        self.assertIn("nothing removed: the delivery's close hasn't archived the record yet", out)
+        self.assertTrue(review.exists())
+        # The close: the checkout, its head pushed, goes; its branch isn't merged yet, so it stays, listed.
+        state_tool = fx.release / "skills/orchestrate-work/scripts/delivery_state.py"
+        sh(sys.executable, "-B", state_tool, "--dir", fx.tmp / "record", "journal", "--kind", "delivery.closed",
+           "--data", "{}", cwd=m)
+        code, out = fx.flow("lead-close", "--without-compounding", "an early close in the fixture", cwd=m)
+        self.assertFalse(review.exists(), out)
         self.assertIn("local review/FX-1 kept: its tip", out)
+        # Once the base holds the review, the local branch goes; the remote one is listed, as
+        # cleanup.deleteRemoteBranches isn't true.
         sh("git", "push", "-q", "origin", "review/FX-1:feature/FX-1", cwd=m)
         code, out = fx.flow("lead-retire", cwd=m)
-        self.assertFalse(review.exists(), out)
         self.assertIn("deleted the local branch review/FX-1", out)
         self.assertIn("origin/review/FX-1 kept: cleanup.deleteRemoteBranches is not true; delete it with: ", out)
         self.assertTrue(remote_has(m, "review/FX-1"))
         self.assertIn("feature/FX-2", sh("git", "branch", "--list", "feature/FX-2", cwd=m).stdout,
                       "lead-retire removed a branch the ledger doesn't list")
+        # The integration target and the branch the delivery is stacked on, as its delivery file names them, and a
+        # checkout another delivery's ledger lists: each refused.
+        theirs = fx.tmp / "theirs"
+        sh("git", "worktree", "add", "-q", "--detach", theirs, "origin/feature/FX-1", cwd=m)
+        with (ledger / "OTHER-1.jsonl").open("a") as other:
+            other.write(json.dumps({"resource": "checkout", "name": str(theirs.resolve()), "madeBy": "lane-start",
+                                    "at": "2026-01-01T00:00:00Z"}) + "\n")
+        path = m / ".agents/deliveries/FX-1.json"
+        original = path.read_text()
+        self.addCleanup(path.write_text, original)
+        path.write_text(json.dumps({**json.loads(original), "integrationTarget": "release/next",
+                                    "stackedOn": {"branch": "epic/under", "head": "b" * 40}}, indent=2))
+        for argv, said in ((["--branch", "release/next"], "release/next is the integration target"),
+                           (["--branch", "epic/under"], "epic/under is the branch the delivery is stacked on"),
+                           (["--checkout", str(theirs)], "is listed by delivery OTHER-1's ledger")):
+            with self.subTest(argv=argv):
+                code, out = fx.flow("lead-made", *argv, "--why", "the integration review", cwd=m)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn(said, out)
 
     def test_the_close_fast_forwards_an_operator_checkout_on_the_integration_target(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="run-delivery-align-"))
@@ -13570,7 +13675,11 @@ class LaneStartAndReadinessTests(unittest.TestCase):
     def test_in_manual_mode_a_new_start_prints_the_move_and_post_and_moves_the_story_to_building(self) -> None:
         fx = self.delivery("manual")
         self.assertEqual(self.stage(fx), "planned")
+        # The story's branch already exists: lane-start records the checkout it makes, and never a branch it didn't.
+        sh("git", "branch", "feature/FX-3", "origin/feature/FX-1", cwd=fx.main)
         out = self.started(fx)
+        self.assertIn("on the existing branch feature/FX-3", out)
+        self.assertEqual(list(ledger_of(fx.main, "FX-1")), [("checkout", str((fx.main / "lanes/FX-3").resolve()))])
         self.assertIn('Tracker move (your story FX-3): "Start work", with your tracker tools.', out)
         self.assertIn("Tracker post (your story FX-3): Started (lane-2): S2: Thing two", out)
         self.assertIn("lane-2 started it: now building", out)
@@ -15536,7 +15645,9 @@ class FactReaderTests(unittest.TestCase):
     def test_the_skill_names_lead_decide_and_lead_block_as_the_way_to_record_a_decision_or_a_blocker(self) -> None:
         normal = lambda path: " ".join((ROOT / path).read_text(encoding="utf-8").split())
         skill = normal("skills/run-delivery/SKILL.md")
-        for phrase in ("| Lead | `lead-decide --text T --why W [--because N] [--subject KEY]` |",
+        for phrase in ("| Lead | `lead-decide --text T --why W [--because N] [--subject KEY] [--carries FINDING --into KEY]` |",
+                       "once `KEY` merges, the close files no follow-up for it, and the friction note lists it under "
+                       "\"Carried, not filed\"",
                        "It is the way to record a decision. It refuses a reason that is absent, empty or only spaces",
                        "| Lead | `lead-block --text T [--because N] [--subject KEY]` |",
                        "It is the way to record a blocker"):

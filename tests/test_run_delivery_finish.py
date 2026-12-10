@@ -110,6 +110,38 @@ class LeadFinishTests(unittest.TestCase):
         [entry] = kinds(fx, "finish.met")
         self.assertEqual(entry["data"]["evidence"], "Applied in production.\nhttps://example.test/release/3.4.0")
 
+    def test_lead_decide_carries_a_deferred_finding_into_a_story_and_refuses_one_it_cant_journalling_nothing(self) -> None:
+        fx = self.fixture()
+        folder = fx.tmp / "evidence/FX-2"
+        folder.mkdir(parents=True)
+        result = {"lensId": "lens.a", "round": 1, "findings": [
+            {"id": "a-r1-1", "severity": "P3", "summary": "later", "state": "deferred", "deferredIssue": "Follow a-r1-1"}]}
+        (folder / "round-1.json").write_text(json.dumps({"round": 1, "entries": [
+            {"lens": "lens.a", "state": "obtained", "result": result}]}))
+        before = len(record(fx)["journal"])
+        for argv, said in ((("--carries", "a-r1-9", "--into", "FX-3"), "FX-2's review holds no deferred finding a-r1-9"),
+                           (("--carries", "a-r1-1", "--into", "OTHER-7"), "OTHER-7 is not a story of this delivery"),
+                           (("--carries", "a-r1-1"), "--carries and --into go together")):
+            with self.subTest(argv=argv):
+                code, out = fx.flow("lead-decide", "--subject", "FX-2", "--text", "Carry it", "--why", "FX-3 takes it",
+                                    *argv, cwd=fx.main)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn(said, out)
+                self.assertEqual(len(record(fx)["journal"]), before, "a refused carry journalled")
+        code, out = fx.flow("lead-decide", "--subject", "FX-2", "--text", "Carry it", "--why", "FX-3 takes it",
+                            "--carries", "a-r1-1", "--into", "FX-3", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        doc = record(fx)
+        [carried] = [e for e in doc["journal"] if e["kind"] == "decision.recorded" and (e.get("data") or {}).get("carries")]
+        self.assertEqual((carried["subject"], carried["data"]["carries"], carried["data"]["into"]), ("FX-2", "a-r1-1", "FX-3"))
+        self.assertIn(f"recorded decision {carried['id']}: a-r1-1 is carried into FX-3", out)
+        # What the close reads from that entry: nothing until FX-3 merges, then the carried finding.
+        tool = loaded_run_delivery(self, "run_delivery_for_carry_cli")
+        c = types.SimpleNamespace(stories={"FX-2": {}, "FX-3": {}})
+        self.assertEqual(tool.carried_into_merged(c, doc), [])
+        doc["state"]["queue"] = [{"subject": "FX-3", "stage": "merged"}]
+        self.assertEqual(tool.carried_into_merged(c, doc), [{"story": "FX-2", "finding": "a-r1-1", "into": "FX-3"}])
+
     def test_each_refusal_journals_nothing_and_changes_nothing(self) -> None:
         fx = self.fixture()
         empty = fx.tmp / "empty.md"
@@ -237,6 +269,9 @@ class FixedDeferralTests(unittest.TestCase):
                             ("friction_stub_path", lambda c: tmp / "flow-log" / "D-1.friction.md")):
             self.enterContext(mock.patch.object(tool, name, value))
         self.assertEqual(tool.carried_into_merged(c, doc), [{"story": "S-1", "finding": "a-r1-1", "into": "S-2"}])
+        # The latest decision on a finding stands: carried on into a story still unmerged, it is filed again.
+        later = {**doc, "journal": [*doc["journal"], carry(4, "a-r1-1", "S-3")]}
+        self.assertEqual(tool.carried_into_merged(c, later), [])
         tool.followups_step(c, doc)
         # Carried into a story that merged: not filed. Into one still unmerged, or one removed: filed as before.
         self.assertEqual([f["finding"] for f in filed], ["a-r1-2", "a-r1-3"])
@@ -255,7 +290,16 @@ class FixedDeferralTests(unittest.TestCase):
         c = types.SimpleNamespace(stories={"S-1": {}, "S-2": {}})
         self.enterContext(mock.patch.object(tool, "deferred_findings", lambda c: [
             {"story": "S-1", "finding": "a-r1-1", "title": "Follow a-r1-1"}]))
+        self.enterContext(mock.patch.object(tool, "shared_seat", lambda c: None))
         self.assertIsNone(tool.check_carry(c, "S-1", "a-r1-1", "S-2"))
+        # On a shared record the deferrals come from the journal, as followups_step reads them: a lane another seat
+        # holds deferred it there.
+        with mock.patch.object(tool, "shared_seat", lambda c: ("seat",)), \
+                mock.patch.object(tool, "load_state", lambda: {"journal": []}), \
+                mock.patch.object(tool, "held_deferrals", lambda journal: [{"story": "S-2", "finding": "b-r1-1", "title": "x"}]):
+            self.assertIsNone(tool.check_carry(c, "S-2", "b-r1-1", "S-1"))
+            with self.assertRaisesRegex(tool.Stop, "S-1's review holds no deferred finding a-r1-1"):
+                tool.check_carry(c, "S-1", "a-r1-1", "S-2")
         for subject, finding, into, said in (
                 ("S-1", "a-r1-9", "S-2", "S-1's review holds no deferred finding a-r1-9"),
                 ("S-2", "a-r1-1", "S-1", "S-2's review holds no deferred finding a-r1-1"),
