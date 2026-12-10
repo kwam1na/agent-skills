@@ -1902,15 +1902,17 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 10
+          "s-7f43c28fd54c": 28
         },
-        "seq": 25
+        "seq": 98
       },
       "path": "meta/sources",
       "value": {
         "forge": {
-          "since": "2026-12-10T16:40:52.517946Z",
-          "status": "observed"
+          "lastReadAt": "2026-12-10T20:15:46Z",
+          "reason": "the command exited with 1",
+          "since": "2026-12-10T20:19:52.102402Z",
+          "status": "stale"
         },
         "tracker": {
           "since": "2026-12-10T16:40:52.517911Z",
@@ -4525,5 +4527,5 @@
       "removed": true
     }
   ],
-  "through": 97
+  "through": 98
 }
