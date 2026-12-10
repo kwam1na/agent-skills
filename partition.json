@@ -278,6 +278,104 @@
           "summary": "Plan preview (agent review only): Start lanes and seats only from what the record shows - Plan",
           "text": "Start lanes and seats only from what the record shows - Plan"
         },
+        "planReview": {
+          "lenses": [
+            "lens.outcome-correctness",
+            "lens.adversarial-testing"
+          ],
+          "rounds": [
+            {
+              "at": "2026-12-10T15:45:56.597462Z",
+              "candidateRef": "3b6c9d9a389541c5e17bcb84005cdc14ab5e0809",
+              "findings": {
+                "P0": 0,
+                "P1": 10,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "changes",
+              "raised": [
+                {
+                  "id": "outcome-correctness-r1-1",
+                  "lens": "lens.outcome-correctness",
+                  "severity": "P1",
+                  "state": "unresolved",
+                  "summary": "V26-4032 decision 2 leaves any new lead session unplaced, so a replacement lead stops without the `lead-wait` demand."
+                },
+                {
+                  "id": "outcome-correctness-r1-2",
+                  "lens": "lens.outcome-correctness",
+                  "severity": "P1",
+                  "state": "unresolved",
+                  "summary": "V26-3635's drafted finish lines carry no `covers`, so the supervisor marks every one met by itself, including lines the record cannot prove."
+                },
+                {
+                  "id": "outcome-correctness-r1-3",
+                  "lens": "lens.outcome-correctness",
+                  "severity": "P1",
+                  "state": "unresolved",
+                  "summary": "V26-3930's new partition member `targetSettle` needs `schemas.json`, which neither its file list nor lane 2 owns, and the plan wrongly says older generations ignore it."
+                },
+                {
+                  "id": "adversarial-testing-r1-1",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "unresolved",
+                  "summary": "The Outcome says `lane-start` refuses an unassigned story \"before it makes or records anything\", but no criterion or scenario asserts that a refusal records nothing, so moving `record_session` ahead of the assignment check survives."
+                },
+                {
+                  "id": "adversarial-testing-r1-2",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "unresolved",
+                  "summary": "No scenario covers the allow side of V26-4032's new cwd-fallback condition: a host-supplied session id, cwd in the lead checkout, and no other session recorded as lead. A fallback that unplaces every unrecorded session survives."
+                },
+                {
+                  "id": "adversarial-testing-r1-3",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "unresolved",
+                  "summary": "Coverage of the `planReach` warning only checks that it fires. No scenario has a story that lists, or whose lane owns, the pinned files and so gets no warning, so a check that ignores listing and ownership survives."
+                },
+                {
+                  "id": "adversarial-testing-r1-4",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "unresolved",
+                  "summary": "Finish line 7 and decision 5 make a claim about this repository's own `.agents/run-delivery.json` rules, but the scenarios use a composed binding. Nothing observes the real binding, so a dropped rule or a misspelled path in it survives."
+                },
+                {
+                  "id": "adversarial-testing-r1-5",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "unresolved",
+                  "summary": "V26-3930 rests on mapping each carried commit to the new holder's own `candidate.merged` entry (decision 2). No scenario requires the two seats to read different journal ids for the same merge, so carrying journal ids verbatim survives."
+                },
+                {
+                  "id": "adversarial-testing-r1-6",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "unresolved",
+                  "summary": "Decision 5 says `lead-wait --target-quiet` refuses \"before it records its session or writes the window\", and finish line 6 says it \"writes nothing\". The only scenario checks that `target-quiet.json` is unchanged, so placing `require_scope` after `record_session` survives."
+                },
+                {
+                  "id": "adversarial-testing-r1-7",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "unresolved",
+                  "summary": "Rows for the new doctor `assignments` warning and its `lead-brief` list only check that it names stories. Nothing pins that it stays quiet after a plain seeded init, that it leaves out a story that is not yet startable, or that it catches the \"planned lane differs from its row's…"
+                }
+              ],
+              "round": 1,
+              "settled": [],
+              "verdicts": {
+                "lens.adversarial-testing": "changes",
+                "lens.outcome-correctness": "changes"
+              }
+            }
+          ],
+          "state": "open"
+        },
         "preview": {
           "approval": "agents-only",
           "commit": "3b6c9d9a389541c5e17bcb84005cdc14ab5e0809",
@@ -357,7 +455,7 @@
             "title": "Carry the integration target's settle state when delivery moves between seats"
           }
         ],
-        "updated": "2026-12-10T15:39:28.090596Z"
+        "updated": "2026-12-10T15:46:00.817150Z"
       }
     }
   },
