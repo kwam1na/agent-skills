@@ -310,6 +310,12 @@ and passed. Without a complete failure list the retry runs the whole check, and 
  "namedTests": ["./run-unit-tests", "--report", "reports/unit.json", "{ids}"]}
 ```
 
+**Say what failed in the lead's full suite.** `fullHealth` is one command, so name the reports its checks write in
+`fullHealthReports`, each `{check, path, format, rerun?}`, and a failed `lead-suite` line names each failing check and
+its failures, with the path of a log of the whole output. A runner of your own can write one `check-failures/1` file
+for several checks, `{"version": "check-failures/1", "checks": {"web": {"failures": [...]}, "api": {"failures": []}}}`,
+named by each check's entry. Without reports, the line names the failures the binding's failure pattern reads.
+
 ### A knowledge library (optional)
 
 A team that keeps reviewed lessons in a shared hive-mined library can have deliveries consult it: `plan-work`,

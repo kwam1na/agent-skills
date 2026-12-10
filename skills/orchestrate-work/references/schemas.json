@@ -3760,6 +3760,45 @@
           }
         }
       },
+      "fullHealthReports": {
+        "description": "Optional. The reports fullHealth's run writes, each for one of its checks: read after a failed lead-suite run, in its checkout, a failed line names each check whose report lists a failure, with what it found, or that its report could not be read. A check-failures/1 file may hold several checks' parts, checks: {<id>: {failures, more?, totals?}}, and only that format may be named by several checks. Without them, a failed line names the failures fullHealthRerun's failurePattern reads in the whole output, else checkOutput's, and no check. They change what is recorded, never the run's result or exit.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "check",
+            "path",
+            "format"
+          ],
+          "properties": {
+            "check": {
+              "description": "The check of fullHealth's run the report says the failures of, as a failed lead-suite line names it.",
+              "type": "string",
+              "minLength": 1
+            },
+            "path": {
+              "description": "Relative to the run's checkout, inside it.",
+              "type": "string",
+              "minLength": 1
+            },
+            "format": {
+              "description": "junit: JUnit XML. check-failures/1: the found shape written directly as JSON, with version check-failures/1.",
+              "enum": [
+                "junit",
+                "check-failures/1"
+              ]
+            },
+            "rerun": {
+              "description": "For a junit report: an argv template filled per failure from {id}, {file}, {name} and {classname}, as that failure's rerun command. Without it a failure is offered by its id alone.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
       "leases": {
         "type": "array",
         "items": {

@@ -80,6 +80,7 @@ import pr_review_gates  # noqa: E402
 import gaps  # noqa: E402
 import plan_sync  # noqa: E402
 import tracker_publisher  # noqa: E402
+import check_failures  # noqa: E402  (beside journal_words, which tracker_publisher put on the path)
 import messaging  # noqa: E402
 
 TOOL = Path(__file__).resolve().parent.parent
@@ -18387,21 +18388,28 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
     if integration:
         suite_started(c, commit, argv)
 
-    def suite(checkout: Path) -> tuple[int, str, tuple[str | None, str | None], float | None]:
+    reports = binding.get("fullHealthReports") or []
+
+    def suite(checkout: Path) -> tuple[int, str, tuple[str | None, str | None], float | None, list]:
         asked = program_version(argv[0], checkout)
+        for report in reports:
+            # No run reads a report something else left.
+            check_failures.clear(checkout, ".", report)
         try:
             code, out = run_group(argv, checkout, full_health_timeout(binding))
         except Stop as error:  # its timeout: a failure, with the version already read
             code, out = 1, str(error)
-        return code, out, asked, suite_budget(argv, checkout)
+        # Read before the checkout goes, and only for a run that failed.
+        found = check_failures.read_shared(checkout, reports) if code else []
+        return code, out, asked, suite_budget(argv, checkout), found
     print(f"lead-suite: running {shlex.join(argv)} at {commit[:10]} in {checkout}", flush=True)
     started = True
     try:
-        code, out, (version, unread), budget = in_detached_checkout(c, commit, checkout, suite,
-                                                                    full_health_timeout(binding))
+        code, out, (version, unread), budget, found = in_detached_checkout(c, commit, checkout, suite,
+                                                                           full_health_timeout(binding))
     except Stop as error:  # the checkout or a prepare step failed, before the interpreter was asked
         code, out, version, unread, budget = 1, str(error), None, "the run ended before its interpreter was asked", None
-        started = False
+        found, started = [], False
     except (KeyboardInterrupt, Terminated):
         # A run stopped part way ends its start entry as a failure, so the record never shows it running on.
         if integration:
@@ -18413,17 +18421,66 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
     # Exit 3 is over its budget only where the run itself was held to a suite-budget/1 file; elsewhere it is a failure.
     result = ("unreadable" if not started else "passed" if code == 0 else
               "over-budget" if code == 3 and budget is not None else "failed")
+    # A failed run names what failed and keeps its whole output; any other line is as it always was.
+    failed = suite_failures(binding, out, found) if result == "failed" else None
+    log = suite_log(c, commit, out) if result == "failed" else None
+    checks = [entry["check"] for entry in failed or [] if entry.get("check") and entry["found"]["failures"]]
     append_log("suite", c.delivery, {"commit": commit, "result": result, "exit": code, "argv": argv, "seconds": seconds,
                                      "output": out[-2000:], "platform": platform.platform(), "interpreter": version,
-                                     **({"interpreterUnread": unread} if unread else {})})
+                                     **({"interpreterUnread": unread} if unread else {}),
+                                     **({"failed": failed, "log": str(log)} if failed is not None else {})})
     if integration:
         state_tool("journal", "--kind", "integration.suite", "--subject", c.delivery, "--data", json.dumps(
             {"head": commit, "result": result, "seconds": seconds,
-             **({"budgetSeconds": budget} if budget is not None else {})}))
-    print(out[-2000:].rstrip())
+             **({"budgetSeconds": budget} if budget is not None else {}), **({"checks": checks} if checks else {})}))
+    # The failures named in place of the tail, where something names one; the log holds the rest.
+    if not any(entry["found"]["failures"] for entry in failed or []):
+        print(out[-2000:].rstrip())
+    for entry in failed or []:
+        print(suite_failure_words(entry))
+    if log is not None:
+        print(f"lead-suite: the whole output is in {log}")
     print(f"lead-suite: {result} at {commit[:10]} (exit {code}, {seconds}s); "
           f"recorded in {flow_log('suite', c.delivery)}" + ("" if not integration else " and the journal"))
     return code
+def suite_failures(binding: dict, out: str, found: list[tuple[dict, dict]]) -> list[dict]:
+    """What a failed fullHealth run names, each ``{check?, found}``: with declared reports, each check whose report
+    lists a failure or could not be read; without, the failures fullHealthRerun's failurePattern reads in the whole
+    output, else checkOutput's, under no check. Nothing parses a runner's console output beyond the binding's own
+    pattern."""
+    if found:
+        return [{"check": report["check"], "found": read} for report, read in found if read["failures"] or "unread" in read]
+    rerun, output = binding.get("fullHealthRerun"), binding.get("checkOutput")
+    if rerun:
+        ids = [match.group(1) for match in re.finditer(rerun["failurePattern"], out, re.MULTILINE) if match.group(1)]
+    elif output:
+        pattern = re.compile(output["failurePattern"])
+        ids = [match["id"] for match in map(pattern.search, out.splitlines()) if match and match["id"]]
+    else:
+        ids = []
+    named = check_failures.from_pattern(ids)
+    return [{"found": named}] if named["failures"] else []
+
+
+def suite_failure_words(entry: dict) -> str:
+    """One failed check of a lead-suite run, as its printout says it."""
+    found = entry["found"]
+    words = (f"its report could not be read: {found['unread']}" if "unread" in found
+             else tracker_publisher.journal_words.failures(found))
+    return f"{entry.get('check', 'failing')}: {words}"
+
+
+def suite_log(c, commit: str, out: str) -> Path:
+    """Keep a failed run's whole output beside the flow log, as <delivery>.suite-logs/<stamp>-<commit>.log; never
+    removed by lead-suite."""
+    folder = flow_log("suite", c.delivery).parent / f"{c.delivery}.suite-logs"
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    path = folder / f"{stamp}-{commit[:12]}.log"
+    path.write_text(out, encoding="utf-8", errors="replace")
+    return path
+
+
 # The run's budget: the file a --budget argument names, read in the run's own checkout at the head it ran, as its
 # wall seconds when it reads as suite-budget/1, and None otherwise.
 def suite_budget(argv: list[str], checkout: Path) -> float | None:

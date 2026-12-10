@@ -5275,6 +5275,39 @@ class CheckVisibilityTests(MergeQueueTestCase):
         for kind in ("check.failed", "base.rerun.started", "candidate.stopped"):
             self.assertEqual(self.journal(adopter, kind), [], kind)
 
+    def test_full_health_reports_are_checked_as_a_check_s_report_is_and_share_a_file_only_as_check_failures(self) -> None:
+        binding = copy.deepcopy(self.visible_adopter([check_entry("suite")]).binding)
+        direct = [{"check": "web", "path": "reports/all.json", "format": "check-failures/1"},
+                  {"check": "api", "path": "reports/all.json", "format": "check-failures/1"}]
+        binding["fullHealthReports"] = direct
+        self.assertEqual(queue.binding_errors(binding), [])
+        for reports, problem in (
+            ([{"check": "web", "path": "../web.xml", "format": "junit"}],
+             "/fullHealthReports: web: report path ../web.xml leaves the checkout"),
+            ([{"check": "web", "path": "web.json", "format": "check-failures/1", "rerun": ["x", "{id}"]}],
+             "/fullHealthReports: web: report rerun is for a junit report"),
+            ([{"check": "web", "path": "web.xml", "format": "junit"}, {"check": "api", "path": "web.xml", "format": "junit"}],
+             "/fullHealthReports: web and api: their reports are one file, web.xml; only a check-failures/1 file may "
+             "hold several checks"),
+            ([*direct, {"check": "lint", "path": "reports/all.json", "format": "junit"}],
+             "/fullHealthReports: web, api and lint: their reports are one file, reports/all.json; only a "
+             "check-failures/1 file may hold several checks"),
+            ([{"check": "web", "path": "a.json", "format": "check-failures/1"},
+              {"check": "web", "path": "b.json", "format": "check-failures/1"}],
+             "/fullHealthReports: web is named twice; give each check one report"),
+            ([{"check": "web", "path": "web.xml", "format": "tap"}], "/fullHealthReports/0/format"),
+        ):
+            with self.subTest(problem=problem):
+                binding["fullHealthReports"] = reports
+                self.assertTrue(any(error.startswith(problem) for error in queue.binding_errors(binding)),
+                                queue.binding_errors(binding))
+        # A check's own report keeps a file of its own, whatever its format.
+        del binding["fullHealthReports"]
+        binding["alwaysRun"] = [check_entry("one", report={"path": "out.json", "format": "check-failures/1"}),
+                                check_entry("two", report={"path": "out.json", "format": "check-failures/1"})]
+        self.assertIn("/alwaysRun: one and two: their reports are one file, out.json; give each check a report of its "
+                      "own", queue.binding_errors(binding))
+
     def test_a_report_declaration_is_checked_by_name_and_is_not_how_the_check_runs(self) -> None:
         adopter = self.visible_adopter([check_entry("suite")])
         binding = copy.deepcopy(adopter.binding)

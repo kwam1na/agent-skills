@@ -165,6 +165,26 @@ class DirectReaderTests(unittest.TestCase):
         self.assertEqual(second["title"], "Rounds floats to the nearest cent")
         self.assertNotIn("unread", found)
 
+    def test_a_file_holding_several_checks_gives_each_its_own_part_and_only_a_named_check_reads_one(self) -> None:
+        document = {"version": "check-failures/1", "checks": {
+            "web": {"failures": [{"id": "web.test_one"}], "more": 2, "totals": {"ran": 5, "failed": 3}},
+            "api": {"failures": []}}}
+        data = json.dumps(document).encode()
+        self.assertEqual(check_failures.parse(data, DIRECT, check="web"),
+                         {"failures": [{"id": "web.test_one", "title": "One"}], "more": 2,
+                          "totals": {"ran": 5, "failed": 3}})
+        self.assertEqual(check_failures.parse(data, DIRECT, check="api"), {"failures": []})
+        # A check the file has no part for failed nothing it says.
+        self.assertEqual(check_failures.parse(data, DIRECT, check="lint"), {"failures": []})
+        # A check's own report is one check's file: one holding several reads as unread.
+        self.assertEqual(check_failures.parse(data, DIRECT), check_failures.unread(
+            "failures.json holds several checks' parts, which only fullHealthReports reads"))
+        bad = json.dumps({"version": "check-failures/1", "checks": {"web": {"failures": "none"}}}).encode()
+        self.assertEqual(check_failures.parse(bad, DIRECT, check="web"), check_failures.unread(
+            "failures.json is not check-failures/1: checks.web.failures is not a list"))
+        self.assertIn("checks is not an object", check_failures.parse(
+            json.dumps({"version": "check-failures/1", "checks": []}).encode(), DIRECT, check="web")["unread"])
+
     def test_a_long_list_is_bounded_and_counted_on_top_of_what_the_file_counts(self) -> None:
         document = {"version": "check-failures/1", "more": 4,
                     "failures": [{"id": f"t.test_{n}", "cases": [str(c) for c in range(12)], "moreCases": 1}

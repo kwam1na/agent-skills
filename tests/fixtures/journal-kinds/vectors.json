@@ -1612,6 +1612,22 @@
       "line": "At 7a1b2c3, in 12s"
     },
     {
+      "kind": "integration.suite",
+      "lane": null,
+      "subject": "APP-10",
+      "data": {
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "result": "failed",
+        "seconds": 1800,
+        "checks": [
+          "web",
+          "api"
+        ]
+      },
+      "head": "The integration suite failed",
+      "line": "At aaaaaaa, in 30m; web and api failed"
+    },
+    {
       "kind": "integration.suite.started",
       "lane": "lead",
       "subject": "APP-10",

@@ -7308,6 +7308,28 @@ if mode == "wait":
 if mode == "slow":
     # A run that takes measurable time, so its recorded seconds can be told from a constant.
     time.sleep(0.3)
+if mode in ("vitest", "bun", "direct", "pattern", "missing"):
+    # Three checks, the third failing, writing the reports the mode names into reports/: a recorded Vitest or Bun
+    # report for web and a clean one for api, one check-failures/1 file for both, or none; pattern prints failing ids.
+    reports, source = pathlib.Path("reports"), pathlib.Path(os.environ.get("FX_REPORTS", "."))
+    reports.mkdir(exist_ok=True)
+    print("check one: ok")
+    print("x" * 3000)
+    print("check two: ok")
+    print("check three: FAIL")
+    if mode in ("vitest", "bun"):
+        (reports / "web.xml").write_bytes((source / (mode + ".xml")).read_bytes())
+        (reports / "api.xml").write_text('<testsuite name="api"><testcase classname="api" name="test_fine"/></testsuite>')
+    if mode == "direct":
+        (reports / "all.json").write_text(json.dumps({"version": "check-failures/1", "checks": {
+            "web": {"failures": [{"id": "web.sum.test_negative", "message": "expected -2"}],
+                    "totals": {"ran": 4, "failed": 1, "skipped": 0}},
+            "api": {"failures": []}}}))
+    if mode == "pattern":
+        print("FAIL: tests.test_web.Sum.test_negative boom")
+        print("RERUN tests.test_api.Api.test_slow")
+    print("Error: the last error line")
+    sys.exit(1)
 print("x" * 3000)
 print("src/one.txt reads:", one.read_text().strip() if one.exists() else "(absent)")
 sys.exit({"pass": 0, "fail": 1, "budget": 3, "wait": 0, "slow": 0}[mode])
