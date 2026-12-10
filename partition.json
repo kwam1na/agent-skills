@@ -4536,6 +4536,271 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
+        "seq": 109
+      },
+      "path": "queue[subject=V26-3635]/leadSelection",
+      "value": {
+        "checks": [
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_run_delivery.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery.py."
+            ],
+            "timeoutSeconds": 5400
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_run_delivery_plan_preview.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_plan_preview",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_plan_preview.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_run_delivery_finish.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_finish",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_finish.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_run_delivery_hooks.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_hooks",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_hooks.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "tests/test_registry.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_registry",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_linear_qualification.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_qualification",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_declared_mechanics_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_declared_mechanics_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_declared_mechanics_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_lane_ruling_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_lane_ruling_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_lane_ruling_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_live_address_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_live_address_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_live_address_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_review_bound_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_review_bound_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_review_bound_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_round_brief_template_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_round_brief_template_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_round_brief_template_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_run_event_emission_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_event_emission_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_event_emission_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_journal_shape.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_journal_shape",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_journal_shape.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_own_deliveries.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_own_deliveries",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_own_deliveries.py."
+            ],
+            "timeoutSeconds": 3600
+          }
+        ],
+        "head": "c458d1b1355fee6c7e1f8989fbadde084701f5a9",
+        "reason": "V26-3635's handed checks for lead-setup's finish-line drafting, plus the hook module, which reads run_delivery.py's setup state and missed V26-4031.",
+        "recordedAt": "2026-12-10T20:52:39.787969Z"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
         "seq": 108
       },
       "path": "queue[subject=V26-3635]/namedChecks",
@@ -4759,5 +5024,5 @@
       "removed": true
     }
   ],
-  "through": 109
+  "through": 110
 }
