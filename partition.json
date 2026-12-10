@@ -1435,15 +1435,15 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 10
+          "s-7f43c28fd54c": 14
         },
-        "seq": 28
+        "seq": 66
       },
       "path": "laneRegions",
       "value": [
         {
-          "baseHead": "6ad1ebc0aa3839148694d8a11e044e7e39f6b35a",
-          "end": 11649,
+          "baseHead": "de84dde61d4f83ae8a5aac6d57b0f33137b6687f",
+          "end": 11654,
           "lane": "lane-1",
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 1
@@ -1457,11 +1457,11 @@
           "story": "V26-3930"
         },
         {
-          "baseHead": "6ad1ebc0aa3839148694d8a11e044e7e39f6b35a",
-          "end": 15642,
+          "baseHead": "de84dde61d4f83ae8a5aac6d57b0f33137b6687f",
+          "end": 15710,
           "lane": "lane-1",
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 11686
+          "start": 11691
         },
         {
           "baseHead": "6ad1ebc0aa3839148694d8a11e044e7e39f6b35a",
@@ -1472,11 +1472,11 @@
           "story": "V26-3930"
         },
         {
-          "baseHead": "6ad1ebc0aa3839148694d8a11e044e7e39f6b35a",
-          "end": 18811,
+          "baseHead": "de84dde61d4f83ae8a5aac6d57b0f33137b6687f",
+          "end": 18911,
           "lane": "lane-1",
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 15664
+          "start": 15732
         },
         {
           "baseHead": "6ad1ebc0aa3839148694d8a11e044e7e39f6b35a",
@@ -1487,11 +1487,11 @@
           "story": "V26-3930"
         },
         {
-          "baseHead": "6ad1ebc0aa3839148694d8a11e044e7e39f6b35a",
-          "end": 21613,
+          "baseHead": "de84dde61d4f83ae8a5aac6d57b0f33137b6687f",
+          "end": 21726,
           "lane": "lane-1",
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 18922
+          "start": 19022
         },
         {
           "baseHead": "6ad1ebc0aa3839148694d8a11e044e7e39f6b35a",
@@ -3452,12 +3452,15 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 10
+          "s-7f43c28fd54c": 14
         },
-        "seq": 24
+        "seq": 66
       },
       "path": "regionsSettled",
-      "value": 0
+      "value": {
+        "seat": "s-478b5e34829a",
+        "seq": 66
+      }
     },
     {
       "origin": {
@@ -3547,5 +3550,5 @@
       "removed": true
     }
   ],
-  "through": 66
+  "through": 70
 }
