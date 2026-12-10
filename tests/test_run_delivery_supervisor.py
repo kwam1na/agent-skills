@@ -5830,36 +5830,25 @@ class CloseStoppedPartwayTests(unittest.TestCase):
                 self.assertNotIn("closing", json.loads((fx.tmp / "record/state.json").read_text())["meta"])
                 self.assertTrue(self.status(fx).startswith("supervisor: stopped; the delivery is closed."))
 
-    def test_a_close_waiting_on_the_tracker_publisher_under_a_live_supervisor_is_its_needs_not_a_stop(self) -> None:
+    def test_a_live_supervisor_whose_tracker_refuses_the_close_finishes_it_and_stops(self) -> None:
         fx = self.closable_fixture()
-        # The tracker refuses the close's own update, transiently, until it is cleared: the close is journaled, and
-        # then waits for the publisher to cover its entry.
+        # The tracker refuses the close's own update, transiently, for good: the close is journaled, archived and
+        # finished all the same, and the supervisor stops.
         with self.backend.edit() as store:
             store["failures"].append({"op": "comment", "ticket": None, "status": 503, "times": -1,
                                       "contains": "(delivery.closed)"})
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
-        listed = lambda: json.loads((fx.tmp / "record/needs-you.json").read_text()) if (fx.tmp / "record/needs-you.json").exists() else {}
-        held = lambda: any("tracker publisher hasn't posted" in item["text"] and item["holding"]
-                           for item in listed().get("items", []))
-        wait_for(lambda: bool(kinds(fx, "delivery.closed")), "the supervisor to journal the close")
-        wait_for(lambda: held() and listed().get("at", "") > kinds(fx, "delivery.closed")[-1]["at"],
-                 "the supervisor's list to hold the close on the publisher after it was journaled")
-        needs = json.loads((fx.tmp / "record/needs-you.json").read_text())
-        # What the page reads as a close still running: the list current, its supervisor running, the publisher holding it.
-        self.assertTrue(needs["running"], needs)
-        # The list carries its own words and each row's, said from the table: the page words none of them.
-        self.assertEqual(needs["words"], {"heading": "Waiting on someone", "holding": "Holding up the finish", "age": "for {age}"})
-        [lag] = [item for item in needs["items"] if item.get("kind") == "trackerLag"]
-        self.assertEqual((lag["who"], lag["said"]["headline"], lag["said"]["who"]), ("lead", "The tracker is behind the record", "The lead"))
-        words = run_delivery_module("run_delivery_for_the_lists_words")
-        self.assertEqual(needs["summary"], words.needs_summary(types.SimpleNamespace(release=Path(__file__).resolve().parents[1]), needs["items"]))
-        self.assertTrue(needs["summary"].endswith("holding up the finish."), needs["summary"])
-        self.assertGreater(datetime.datetime.fromisoformat(needs["staleAfter"].replace("Z", "+00:00")),
-                           datetime.datetime.now(datetime.timezone.utc))
-        self.assertEqual(self.marks(fx.tmp / "record").get("finished"), None)
-        self.assertTrue(self.status(fx).startswith("supervisor: running"))
+        wait_for(lambda: (self.marks(fx.tmp / "record").get("finished") or {}).get("entry") is not None,
+                 "the supervisor to finish the close")
+        wait_for(lambda: not read_lock_held(fx), "the supervisor to stop once the delivery closed")
+        self.assert_finished(fx)
         self.assertNotIn("stopped partway", self.status(fx))
+        self.assertIn(self.closing_entry(fx), closed_of(fx)["tracker"]["unposted"])
+        self.assertIn("503", closed_of(fx)["tracker"]["error"])
+        # Each pass showed the publisher's lag, if it saw one, as holding nothing.
+        lag = [item for each in passes(fx) for item in each.get("needsYou", []) if item["source"] == "tracker publisher"]
+        self.assertEqual({item["holding"] for item in lag} - {False}, set(), lag)
         # Only the close's own update was refused: every other entry's reached the tracker.
         texts = [c["text"] for issue in self.backend.read()["issues"].values() for c in issue["comments"]]
         self.assertTrue(texts)
