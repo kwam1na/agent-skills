@@ -1295,11 +1295,27 @@ python3 -B <run-delivery skill>/scripts/run_delivery.py --delivery <key> lead-wa
 
 It passes its arguments to `wait` and keeps the wait's output and exit. Without `--after` it starts after the
 journal's last entry, and without `--output` it writes the result to the flow log's `<delivery>.wait.json`. While it
-runs it keeps a lease in the record, `<state>/lead-wait.json`, holding its `pid`, `startedAt`, `updatedAt`, `after`
-and `checkout`, rewritten through a temporary file every 60 seconds and removed when it ends or is stopped. A lease is
+runs it keeps a lease in the record, `<state>/lead-wait.json`, holding its `pid`, `startedAt`, `updatedAt`, `after`,
+`checkout` and `follow`, rewritten through a temporary file every 60 seconds and removed when it ends or is stopped. A lease is
 live while its pid is alive and its `updatedAt` is under 180 seconds old; a lease whose pid has died, or one 180
 seconds old, is no listener. The supervisor, the live view and the lead commands read it through one function, so they
-never disagree:
+never disagree. A second `lead-wait`, in either form, that finds another process's live lease refuses, naming its pid.
+
+Each result that is a wake goes into a wake log beside the flow logs, `<delivery>.wakes.jsonl`, one document a line
+with its wake number: an event, a blocked lane, pressure or a long claim wait, an expiry that carries a newly quiet
+lane, or a failed wait with its error. An expiry with nothing to say is no wake and is not logged. `lead-wake` prints
+each wake not yet read, oldest first, in the lead's words, or as documents with `--json`, and marks the last one shown
+read in `<delivery>.wakes.read`; for a one-shot wait it ends with the exact `lead-wait` to start next.
+
+`lead-wait --follow` keeps one process and one lease across wakes and timeouts. Each time its wait ends it starts the
+next one itself, with the arguments the result's `restart` names, so a held signal stays marked seen and the lease's
+`after` moves with each restart. Each wake is logged and printed as one line of JSON naming its number, what woke it
+and the wake log; an expiry with nothing to say restarts silently. A failed wait is logged and ends the listener with
+its exit code. It ends, removing its lease, when it is stopped by a signal, when the process that started it is gone,
+when the delivery's close has finished, or when its record is gone. `--follow` suits a host that passes a running
+background command's lines to its session as they come; a host that tells its session only when a background command
+ends keeps the one-shot form, which the commands print. Start either as the host's own background command, never with
+a shell `&`: the host does not track a command its shell backgrounded, so its wake reaches nobody.
 
 - `lead-init`, `lead-assign`, `lead-accept` and `lead-run --resume` end, while a lane works or a candidate is queued,
   with the exact `lead-wait` to start in the background: the last wait's `restart`, so nothing journalled since that
@@ -1361,7 +1377,8 @@ One run prints one JSON document, an error included. A lead that runs the wait i
 `--output <file>` and reads that file, not the host's capture of the command's output, which may add lines of its own,
 such as an exit trailer after the document, that a JSON reader refuses. The file is outside the state directory,
 holds the same one document, and is replaced whole by each run, a failed one too. `restart` carries `--output`, so the
-next wait writes there again.
+next wait writes there again. With run-delivery, the lead reads each wake with `lead-wake`, from the wake log both forms
+of `lead-wait` write.
 
 Whenever a wait names pressure, whatever else woke it, the lead finds what is
 loading the machine before taking more work, and reduces this delivery's own

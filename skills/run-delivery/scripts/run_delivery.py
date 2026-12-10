@@ -14695,8 +14695,11 @@ def write_lease(state: Path, lease: dict) -> None:
 
 
 def drop_lease(state: Path, pid: int) -> None:
-    """Remove the lease if it is still this pid's: a later lead-wait's lease is its own."""
+    """Remove the lease if it is still this pid's: a later lead-wait's lease is its own. A record removed meanwhile
+    took the lease with it."""
     path = state / LEAD_WAIT_LEASE
+    if not state.is_dir():
+        return
     with open(state / "state.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
@@ -14710,22 +14713,31 @@ def drop_lease(state: Path, pid: int) -> None:
             fcntl.flock(lock, fcntl.LOCK_UN)
 
 
-def hold_lease(state: Path, proc, *, after: int, checkout: Path, every: float | None = None,
+def hold_lease(state: Path, proc, *, after: int, checkout: Path, follow: bool = False, every: float | None = None,
                clock: Callable[[], float] = time.time) -> int:
     """Keep this process's lease while `proc` runs, rewriting it every `every` seconds, and remove it when `proc` ends
-    or this process is stopped; returns `proc`'s exit code."""
+    or this process is stopped; returns `proc`'s exit code. A `proc` that restarts its wait names its `after`, which
+    each refresh carries."""
     every = LEAD_WAIT_REFRESH_SECONDS if every is None else every
     pid = os.getpid()
     started = utc_stamp(clock())
-    lease = {"pid": pid, "startedAt": started, "updatedAt": started, "after": after, "checkout": str(checkout)}
+    lease = {"pid": pid, "startedAt": started, "updatedAt": started, "after": after, "checkout": str(checkout),
+             "follow": follow}
+
+    def refresh() -> None:
+        lease["updatedAt"] = utc_stamp(clock())
+        lease["after"] = getattr(proc, "after", lease["after"])
+        write_lease(state, lease)
+
+    if hasattr(proc, "moved"):
+        proc.moved = refresh
     try:
         write_lease(state, lease)
         while True:
             try:
                 return proc.wait(timeout=every)
             except subprocess.TimeoutExpired:
-                lease["updatedAt"] = utc_stamp(clock())
-                write_lease(state, lease)
+                refresh()
     finally:
         if proc.poll() is None:
             proc.terminate()
@@ -14766,6 +14778,149 @@ def wait_output(c) -> Path:
     return lead_file(c, "wait.json")
 
 
+def wake_log(c) -> Path:
+    """Where each wake goes, one result document a line with its number: beside the flow logs, outside the record."""
+    return lead_file(c, "wakes.jsonl")
+
+
+def read_wakes(path: Path) -> list[dict]:
+    """The wake log's documents, oldest first. A line a crash cut short, or any line that isn't a numbered document,
+    is left out."""
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return []
+    wakes = []
+    for line in lines:
+        try:
+            wake = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(wake, dict) and isinstance(wake.get("wake"), int) and not isinstance(wake["wake"], bool):
+            wakes.append(wake)
+    return wakes
+
+
+def is_wake(code: int, result: dict) -> bool:
+    """Whether a wait's result is a wake: an event, a blocked lane, pressure or a long claim wait, an expiry that
+    carries a newly quiet lane, or a failure. An expiry with nothing to say is none."""
+    if code == WAIT_EXPIRED:
+        return bool(result.get("quietLanes"))
+    return True
+
+
+def log_wake(path: Path, result: dict) -> int:
+    """Append `result` to the wake log under the next number, in one write; returns the number. After a line a crash
+    cut short, the wake starts a line of its own."""
+    number = max((wake["wake"] for wake in read_wakes(path)), default=0) + 1
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cut = False
+    with contextlib.suppress(OSError):
+        with open(path, "rb") as log:
+            log.seek(0, os.SEEK_END)
+            if log.tell():
+                log.seek(-1, os.SEEK_END)
+                cut = log.read(1) != b"\n"
+    text = ("\n" if cut else "") + json.dumps({"wake": number, **result}, sort_keys=True) + "\n"
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        os.write(fd, text.encode())
+    finally:
+        os.close(fd)
+    return number
+
+
+WAIT_EXPIRED = 3  # the state tool's WAIT_EXPIRED_EXIT
+
+
+def output_mark(path: Path) -> tuple | None:
+    """What tells a rewritten output from the one before it: its inode, size and modification time."""
+    try:
+        found = path.stat()
+    except OSError:
+        return None
+    return found.st_ino, found.st_size, found.st_mtime_ns
+
+
+class Listener:
+    """The state tool's wait, as `hold_lease` holds a process: one wait, or with `follow` one after another, each
+    started with the last result's `restart`. Each result that is a wake goes into the wake log; under `follow` it is
+    also one line on standard output, and an expiry with nothing to say starts the next wait silently. A failed wait
+    is logged and ends it with its code. `ended` says when the delivery no longer needs it (its close finished, its
+    record gone)."""
+
+    def __init__(self, start: Callable[[list[str]], object], passed: list[str], *, output: Path, log: Path,
+                 follow: bool, after: int, ended: Callable[[], bool] = lambda: False, say=print) -> None:
+        self.start, self.output, self.log, self.follow, self.after = start, output, log, follow, after
+        self.ended, self.say = ended, say
+        self.moved: Callable[[], None] = lambda: None  # hold_lease rewrites the lease through it on each restart
+        self.code: int | None = None
+        self.proc = self.begin(passed)
+
+    def begin(self, words: list[str]):
+        """Start one wait, noting its output as it stood, so an output the wait never rewrote is not read as its."""
+        self.before = output_mark(self.output)
+        return self.start(words)
+
+    def result(self, code: int) -> dict:
+        result = None
+        if output_mark(self.output) != self.before:
+            with contextlib.suppress(OSError, ValueError):
+                result = json.loads(self.output.read_text())
+        if not isinstance(result, dict):
+            return {"ok": False, "code": "wait_unreadable", "error": f"the wait ended {code} with no result written to "
+                    f"{self.output}"}
+        return result
+
+    def wait(self, timeout: float | None = None) -> int:
+        while self.code is None:
+            try:
+                code = self.proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                if self.follow and self.ended():
+                    self.terminate()
+                    self.code = 0
+                    break
+                raise
+            result = self.result(code)
+            failed = code not in (0, WAIT_EXPIRED) or not result.get("ok", False)
+            if failed and self.follow and self.ended():  # the record went with the close: nothing failed
+                self.code = 0
+                break
+            if failed or is_wake(code, result):
+                number = log_wake(self.log, result)
+                if self.follow:
+                    self.say(json.dumps({"wake": number, "woke": result.get("woke", "error"), "log": str(self.log)},
+                                        sort_keys=True), flush=True)
+            restart = result.get("restart")
+            if not self.follow or failed or not isinstance(restart, list) or self.ended():
+                self.code = code if not self.follow or failed else 0
+                break
+            with contextlib.suppress(ValueError, IndexError):
+                self.after = int(restart[restart.index("--after") + 1])
+            self.proc = self.begin(restart)
+            self.moved()
+        return self.code
+
+    def poll(self) -> int | None:
+        return self.code
+
+    def terminate(self) -> None:
+        """Stop the running wait. A stopped listener reads and logs nothing more: the wait it stopped woke nobody."""
+        if self.code is None:
+            self.code = -signal.SIGTERM
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+
+    def kill(self) -> None:
+        self.proc.kill()
+
+
 def last_restart(c, journal: list[dict]) -> list[str] | None:
     """The `restart` arguments the last wait into the default output printed, while they still fit this journal."""
     try:
@@ -14794,6 +14949,16 @@ def lead_wait_command(c, doc: dict) -> str:
     return f"{start} --after {through} --output {shlex.quote(str(wait_output(c)))}"
 
 
+def follow_advice() -> list[str]:
+    """The one line that offers --follow, printed only where the host whose in-host proof is recorded runs the
+    command, as its session variable shows: a host that passes a running background command's lines to its session."""
+    if not os.environ.get(SESSION_VARIABLE):
+        return []
+    return ["This host passes a running background command's lines to the session: add --follow and start it once, as "
+            "a background command whose every output line reaches you; it keeps listening across wakes, and lead-wake "
+            "reads each one."]
+
+
 def listener_lines(c) -> list[str]:
     """What a lead command ends with while a lane works or a candidate is queued: the lead-wait to start in the
     background, or that one listens. Nothing otherwise."""
@@ -14804,12 +14969,17 @@ def listener_lines(c) -> list[str]:
     if not needed:
         return []
     lease = lead_listener(c.state)
+    if lease is not None and lease.get("follow"):
+        return [f"The lead's wake: {', '.join(needed)}; lead-wait --follow is listening (pid {lease['pid']}, after "
+                f"journal entry {lease.get('after')}). It keeps listening across wakes: read each one with lead-wake."]
     if lease is not None:
         return [f"The lead's wake: {', '.join(needed)}; lead-wait is listening (pid {lease['pid']}, after journal entry "
-                f"{lease.get('after')}). When it ends, start it again with the arguments its result's `restart` names."]
+                f"{lease.get('after')}). When it ends, read the wake with lead-wake, which names the lead-wait to start "
+                "next."]
     return [f"The lead's wake: {', '.join(needed)}, and no lead-wait is listening. Start this in the background before "
-            "you end your turn, and after each wake start it again with the arguments its result's `restart` names:",
-            f"  {lead_wait_command(c, doc)}"]
+            "you end your turn, as the host's own background command, not with a shell `&`, which the host does not "
+            "track; after each wake, lead-wake reads it and names the lead-wait to start next:",
+            f"  {lead_wait_command(c, doc)}", *follow_advice()]
 
 
 def live_view_to_open(c) -> str | None:
@@ -14851,6 +15021,10 @@ def lead_wait(args) -> None:
     c = cfg()
     if not (c.state / "state.json").exists():
         raise Stop(f"no record at {c.state}: lead-init starts it")
+    # A refused lead-wait changes nothing: it is refused before it records its session or a settle window.
+    held = lead_listener(c.state)
+    if held is not None and held.get("pid") != os.getpid():
+        raise Stop(f"another lead-wait is listening (pid {held['pid']}): one listener at a time")
     record_session(c, "lead")
     quiet, passed = target_quiet_argument(list(args.wait_args))
     if quiet is not None:
@@ -14864,9 +15038,87 @@ def lead_wait(args) -> None:
     if parsed.output is None:
         wait_output(c).parent.mkdir(parents=True, exist_ok=True)
         passed.append(f"--output={wait_output(c)}")
+    output = Path(parsed.output).resolve() if parsed.output is not None else wait_output(c)
     script = c.release / "skills/orchestrate-work/scripts/delivery_state.py"
-    proc = subprocess.Popen([sys.executable, "-B", str(script), "--dir", str(c.state), "wait", *passed])
-    sys.exit(hold_lease(c.state, proc, after=after, checkout=c.root))
+    follow = bool(getattr(args, "follow", False))
+    # Under --follow the listener prints one line a wake; the wait's own document goes to its output and the log.
+    quiet = {"stdout": subprocess.DEVNULL} if follow else {}
+    start = lambda words: subprocess.Popen([sys.executable, "-B", str(script), "--dir", str(c.state), "wait", *words],
+                                           **quiet)
+    parent = os.getppid()
+    # A follow listener whose starting process is gone has nobody to tell: its parent changes when that process ends.
+    # One whose starter ended before it read its parent was re-parented already, to pid 1: it started detached.
+    listener = Listener(start, passed, output=output, log=wake_log(c), follow=follow, after=after,
+                        ended=lambda: parent == 1 or os.getppid() != parent or listener_ended(c))
+    sys.exit(hold_lease(c.state, listener, after=after, checkout=c.root, follow=follow))
+
+
+def wake_mark(c) -> Path:
+    """The read mark beside the wake log: the number of the last wake lead-wake showed."""
+    return lead_file(c, "wakes.read")
+
+
+def wakes_read(c) -> int:
+    with contextlib.suppress(OSError, ValueError):
+        number = json.loads(wake_mark(c).read_text()).get("read")
+        if isinstance(number, int) and not isinstance(number, bool):
+            return number
+    return 0
+
+
+def wake_words(wake: dict) -> list[str]:
+    """One wake in the lead's words: what woke it, then each event, lane, signal and claim it carries."""
+    if not wake.get("ok", True):
+        return [f"Wake {wake['wake']}: the wait failed: {wake.get('error') or wake.get('code')}"]
+    lines = [f"Wake {wake['wake']} ({wake.get('woke')}), through journal entry {wake.get('through')}:"]
+    for event in wake.get("events") or []:
+        lines.append(f"- entry {event.get('id')}, {event.get('kind')}: {event.get('line') or event.get('head')}")
+    for lane in wake.get("blockedLanes") or []:
+        lines.append(f"- {lane.get('id')} is blocked, waiting on {lane.get('waitingOn')}: {lane.get('focus')}")
+    for lane in wake.get("quietLanes") or []:
+        lines.append(f"- {lane.get('id')} has gone quiet ({lane.get('state')}): {lane.get('focus')}")
+    for signal_ in wake.get("pressure") or []:
+        lines.append(f"- machine pressure: {signal_.get('signal')} at {signal_.get('value')}, limit {signal_.get('limit')}")
+    for claim in wake.get("claimWaits") or []:
+        lines.append(f"- claim {claim.get('label')} has waited {claim.get('waitedSeconds')} seconds")
+    return lines
+
+
+def lead_wake(args) -> None:
+    """Print each wake not yet read, oldest first, and mark the last one shown read. For a one-shot wait it ends with
+    the lead-wait to start next; while a follow listener runs it says that one keeps listening."""
+    c = cfg()
+    if not (c.state / "state.json").exists():
+        raise Stop(f"no record at {c.state}: lead-init starts it")
+    unread = [wake for wake in read_wakes(wake_log(c)) if wake["wake"] > wakes_read(c)]
+    if args.json:
+        print(json.dumps(unread, indent=2, sort_keys=True))
+    elif not unread:
+        print("No wake is unread.")
+    else:
+        for wake in unread:
+            print("\n".join(wake_words(wake)))
+    if unread:
+        mark = wake_mark(c)
+        staging = mark.with_name(f".{mark.name}.{os.getpid()}")
+        staging.write_text(json.dumps({"read": unread[-1]["wake"]}, indent=2) + "\n")
+        os.replace(staging, mark)
+    if args.json:
+        return
+    lease = lead_listener(c.state)
+    if lease is not None and lease.get("follow"):
+        print(f"lead-wait --follow keeps listening (pid {lease['pid']}): run lead-wake again at its next line.")
+    elif lease is None and listener_needed((doc := shown_record(c.release, c.state))["state"]):
+        print(f"Start the next lead-wait: {lead_wait_command(c, doc)}")
+
+
+def listener_ended(c) -> bool:
+    """Whether a follow listener's delivery no longer needs it: its record is gone, or its close has finished."""
+    if not (c.state / "state.json").exists():
+        return True
+    with contextlib.suppress(Stop, OSError, ValueError):
+        return close_finished(c, shown_record(c.release, c.state))
+    return False
 
 
 # Host hooks: the decisions behind the hooks this skill declares in hooks.json. Each reads the host's payload on stdin
@@ -15111,9 +15363,11 @@ def lead_may_stop(payload: dict) -> dict:
     reasons = []
     for c, doc, needed in missing:
         as_lead(c)
-        reasons.append(f"Delivery {c.delivery}: the lead isn't listening: no lead-wait runs while {', '.join(needed)}. "
-                       "Start this in the background before you stop, and after each wake start it again with the "
-                       f"arguments its result's `restart` names: {lead_wait_command(c, doc)}")
+        reasons.append(" ".join([f"Delivery {c.delivery}: the lead isn't listening: no lead-wait runs while "
+                                 f"{', '.join(needed)}. Start this in the background before you stop, as the host's own "
+                                 "background command, not with a shell `&`, and after each wake read it with lead-wake, "
+                                 f"which names the lead-wait to start next: {lead_wait_command(c, doc)}",
+                                 *follow_advice()]))
     if shared:
         reasons.insert(0, f"{len(seat.configs)} open deliveries share this checkout "
                           f"({', '.join(c.delivery for c in seat.configs)}), so which one this session leads can't be "
@@ -15194,8 +15448,10 @@ def orientation(seat: Seat) -> str:
         if needed and lease is None:
             lines.append(f"- lead-wait: none listens while {', '.join(needed)}; start this in the background before "
                          f"you end your turn: {lead_wait_command(c, doc)}")
+            lines += [f"- {line}" for line in follow_advice()]
         elif needed:
-            lines.append(f"- lead-wait: listening (pid {lease['pid']})")
+            lines.append(f"- lead-wait: listening (pid {lease['pid']})"
+                         + ("; it keeps listening across wakes, and lead-wake reads each one" if lease.get("follow") else ""))
         if (url := live_view_to_open(c)):
             lines.append(f"- live view: open {url} in the host's browser pane, unasked")
     return "\n".join(lines)[:ORIENT_LIMIT]
@@ -21737,8 +21993,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--once", action="store_true", help="run one pass in the foreground, then stop")
     p.set_defaults(fn=lead_run)
     p = command(sub, "lead-wait", help="the state tool's wait, with a lease in the record while it runs; takes the "
-                "wait's own arguments")
-    p.set_defaults(fn=lead_wait, wait_args=[])
+                "wait's own arguments, and --follow to keep listening across wakes")
+    p.set_defaults(fn=lead_wait, wait_args=[], follow=False)
+    p = command(sub, "lead-wake", help="each wake of lead-wait not yet read, oldest first, then marks them read")
+    p.add_argument("--json", action="store_true", help="print the wakes as their documents")
+    p.set_defaults(fn=lead_wake)
     p = command(sub, "hook", help="a host hook's neutral verdict for the payload on stdin: lead-may-stop holds a lead's "
                 "stop while nobody listens, delivery-orient tells a session its role and next command")
     p.add_argument("name", choices=sorted(HOOKS)); p.set_defaults(fn=hook)
@@ -22098,7 +22357,8 @@ def main(argv: list[str] | None = None) -> None:
             width = 1 if rest[at].startswith("--delivery=") else 2
             own, rest = [*own, *rest[at:at + width]], [*rest[:at], *rest[at + width:]]
         args = parser.parse_args([*argv[:first + 1], *own, *(["--help"] if {"-h", "--help"} & set(rest) else [])])
-        args.wait_args = rest
+        # --follow is lead-wait's own, as --delivery is: the wait never sees it.
+        args.wait_args, args.follow = [word for word in rest if word != "--follow"], "--follow" in rest
     else:
         args = parser.parse_args(argv)
     later = getattr(args, "delivery_after", None)
@@ -22144,7 +22404,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.command in HUB_TRIGGER_COMMANDS:
         hub_after(args)
     # A lead command run for a plan before any delivery names it, as lead-plan endorse --plan, has no supervisor.
-    if args.command.startswith("lead-") and args.command not in ("lead-setup", "lead-init", "lead-run", "lead-wait") \
+    if args.command.startswith("lead-") and args.command not in ("lead-setup", "lead-init", "lead-run", "lead-wait", "lead-wake") \
             and (CFG is None or hasattr(CFG, "state")):
         with contextlib.suppress(Stop, ValueError, OSError):
             line = supervisor_line(cfg())
