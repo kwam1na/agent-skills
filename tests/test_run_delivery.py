@@ -2411,9 +2411,14 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         self.assertIn("gates ran at", out)
         flow("gate", "FX-2", cwd=wt)
         flow("handoff", "FX-2", "--pr", url, cwd=wt)
-        # lead-accept checks the carry again: a region claim granted after hand-off, at the current base, can't map
-        # across the merges from the reviewed head's base, so the carry is refused there.
-        claim = ["src/app.txt", "--lane", "lane-1", "--base", second, "--start", 1, "--end", 2]
+        # lead-accept checks the carry again: a region claim granted after hand-off, at a base past the last merged-in
+        # one on a file changed since it, can't map across the last merge, so the carry is refused there.
+        (m / "src/app.txt").write_text("a later base fix\n")
+        sh("git", "add", "src/app.txt", cwd=m)
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "Change the fixed file again", cwd=m)
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        later = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        claim = ["src/app.txt", "--lane", "lane-1", "--base", later, "--start", 1, "--end", 2]
         flow("lead-own", "--region", *claim)
         code, out = fx.flow("lead-accept", "FX-2", cwd=m)
         self.assertEqual(code, 1, out)
@@ -2647,6 +2652,11 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         regranted = ["--lane", "lane-1", "--base", sibling, "--start", 10, "--end", 18]
         flow("lead-own", "--revoke-region", file, *story_claim)
         flow("lead-own", "--region", file, *regranted)
+        # Granted lines after a single merge are no later merge: the claim at the sibling base, on a file the lines
+        # leave alone, is still checked against that merge.
+        after_merge(12)
+        refused(f"{file} [10, 18) at {sibling[:12]} does not map across the base merge {merged[:12]}")
+        at(second)
         code, out = handed()
         self.assertEqual(code, 2, out)
         self.assertNotIn("review the new head", out)
