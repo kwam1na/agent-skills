@@ -2007,6 +2007,40 @@ class TargetSettleAcrossSeatsTests(PublisherFixture, AcrossSeatsFixture):
         self.assertIn("main settled after P merged", self.target(self.b))
         self.assertEqual(len(self.settled(self.b)), 1)
 
+    def test_a_settle_waits_for_the_lock_and_a_handover_holds_it_through_the_transfer(self) -> None:
+        self.peer(self.a, "P", self.FIRST)
+        self.peer(self.b, "P", self.FIRST)
+        # A settle that reaches the lock while another holds it journals nothing until it is free.
+        said: list[str] = []
+        with rd.target_settle_lock(self.a.directory):
+            step = threading.Thread(target=lambda: said.append(self.target(self.a)))
+            step.start()
+            step.join(0.5)
+            self.assertTrue(step.is_alive())
+            self.assertEqual(self.settled(self.a), [])
+        step.join(30)
+        self.assertIn("main settled after P merged", said[0])
+        # The handover takes the lock before it reads the carry, and keeps it until the transfer is journalled.
+        transferred: list[bool] = []
+        carried = rd.target_settle_carried
+
+        def waiter() -> None:
+            with rd.target_settle_lock(self.a.directory):
+                transferred.append(any(e["kind"] == "scope.transferred" for e in self.a.journal()))
+
+        def carry(c, folder):
+            locked = threading.Thread(target=waiter)
+            locked.start()
+            locked.join(0.5)
+            self.assertTrue(locked.is_alive())
+            self.waiting = locked
+            return carried(c, folder)
+
+        with mock.patch.object(rd, "target_settle_carried", carry):
+            self.hand_over()
+        self.waiting.join(30)
+        self.assertEqual(transferred, [True])
+
     def test_a_carried_merge_the_taker_cant_find_is_left_unsettled_and_a_peer_it_has_no_record_of_is_named(self) -> None:
         self.peer(self.a, "P", self.FIRST)
         self.peer(self.a, "Q", self.FIRST)
