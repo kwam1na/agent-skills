@@ -2937,6 +2937,47 @@ class WorkRootSafetyTests(MergeQueueTestCase):
         self.assertRefused(results, f"remove it: git worktree remove --force {left}")
         self.assertTrue((left / "src" / "app.txt").exists())
 
+    def test_the_queue_runs_beside_a_live_lead_suite_checkout_and_refuses_one_its_run_left(self) -> None:
+        # Each owner file the vector holds, on one folder: every one but a live run's is refused before the candidate
+        # is touched, and the live one's candidate merges with the run's checkout still there.
+        live = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(lambda: (live.kill(), live.wait()))
+        ended = subprocess.Popen(["true"])
+        ended.wait()
+        # Read as lead-suite writes it, not through the queue's own reader, so the two can't drift apart unseen.
+        started = subprocess.run(["ps", "-o", "lstart=", "-p", str(live.pid)], capture_output=True, text=True,
+                                 check=True, env={**os.environ, "LC_ALL": "C", "TZ": "UTC"}).stdout.strip()
+        self.assertTrue(started)
+        self.assertEqual(queue.process_started(live.pid), started)
+        values = {"live": live.pid, "ended": ended.pid, "started": started}
+        cases = json.loads((ROOT / "tests/fixtures/suite-owner/owners.json").read_text())["cases"]
+        adopter = self.adopter({"workRoot": ".worktrees"})
+        self.exclude(adopter, ".worktrees/")
+        checkout = self.linked(adopter, adopter.operator / ".worktrees" / "suite" / "e2974aa81ef1-8ru58fsb" / "checkout")
+        owner = checkout.parent / "owner.json"
+        self.candidate(adopter)
+        for case in sorted(cases, key=lambda case: case["serve"] == "runs"):
+            with self.subTest(case["name"]):
+                owner.unlink(missing_ok=True)
+                if case["owner"] is not None:
+                    owner.write_text(json.dumps({key: values.get(value, value) for key, value in case["owner"].items()}))
+                self.assertEqual(queue.suite_run_alive(checkout), case["alive"])
+                results = self.run_from(adopter, adopter.operator, "feature")
+                if case["serve"] == "refuses":
+                    self.assertRefused(results, f"workRoot must not contain a checkout of the repository: {checkout}; it "
+                                       "is a lead-suite checkout of e2974aa81ef1 that its run didn't remove")
+                    self.assertEqual(adopter.item("feature")["stage"], "queued")
+                else:
+                    self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document().get("stop"))
+                self.assertTrue((checkout / "src" / "app.txt").exists())
+        # A live owner file passes only a checkout where lead-suite makes one: elsewhere under workRoot it is refused.
+        other = self.linked(adopter, adopter.operator / ".worktrees" / "other" / "e2974aa81ef1-8ru58fsb" / "checkout")
+        (other.parent / "owner.json").write_text(owner.read_text())
+        self.assertTrue(queue.suite_run_alive(other))
+        results = self.run_from(adopter, adopter.operator, "feature")
+        self.assertRefused(results, f"workRoot must not contain a checkout of the repository: {other}")
+        self.assertNotIn("lead-suite", self.assertStopped(results, "binding_invalid")["stop"]["detail"])
+
     def test_from_a_linked_worktree_an_ignored_work_root_is_accepted(self) -> None:
         adopter = self.adopter({"workRoot": ".merge-queue"})
         self.exclude(adopter, ".worktrees/", ".merge-queue/")
