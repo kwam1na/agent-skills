@@ -1082,7 +1082,7 @@ branch's merge slot and the queue lock, it creates BRANCH at that tip, commits t
 `integrationTarget` and the binding with `base.ref` set to BRANCH, puts the lead checkout on BRANCH and publishes it.
 The record then reconciles once: `meta.baseHead`, `meta.integration` and one `base.switched` entry with the reason; the
 plan log gets a `changed` entry. Last, each open story follows: its PR is retargeted, its lane checkout here records the
-new base, and a candidate a turn left synced to the old base goes back to queued. BRANCH starts at the stories' own
+new base, and a queued candidate stays queued, for the queue's next sync to bring the new base in. BRANCH starts at the stories' own
 base plus that one commit, so their merge bases and deltas are unchanged and their aligned reviews carry. Landed stories
 stay on the default branch, which a later `lead-sync --merge` brings in, and the close-out integrates BRANCH as for a
 delivery set up on one. Its pending intent shares the base move's path; an interrupted switch resumes with

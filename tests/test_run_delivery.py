@@ -10354,8 +10354,12 @@ tool.main(sys.argv[3:])
     def test_a_forge_command_without_retarget_gets_the_manual_step_and_the_move_completes(self) -> None:
         fx = self.fixture()
         fx.env["FAKE_FORGE_NO_RETARGET"] = "1"
+        # An untracked file the start rule leaves alone stays alone through the whole move.
+        (fx.main / "notes.txt").write_text("the lead's own notes\n")
         code, out = self.switch(fx)
         self.assertEqual(code, 0, out)
+        self.assertIn("left alone: untracked files setup doesn't read:\n  notes.txt", out)
+        self.assertEqual((fx.main / "notes.txt").read_text(), "the lead's own notes\n")
         self.assertIn(f"FX-3: its checkout {(fx.main / 'lanes/FX-3').resolve()} records {self.BRANCH}; stays queued", out)
         self.assertIn(f"the lane does retarget {fx.pr} to {self.BRANCH} by hand", out)
         self.assertEqual(json.loads((fx.tmp / "forge.json").read_text())[fx.pr]["destination"], "feature/FX-1")

@@ -11887,17 +11887,14 @@ def switch_refusals(c, branch: str) -> None:
 
 
 def open_story_steps(c, intent: dict) -> list[str]:
-    """The move's last phase, each step idempotent: every open story's change request is retargeted to the new base,
-    its lane checkout here records that base, and a candidate a turn left synced to the old base is put back to queued.
-    Returns, per story, what was done and what its lane still does."""
+    """The move's last phase, each step idempotent: every open story's change request is retargeted to the new base and
+    its lane checkout here records that base. A queued candidate stays queued: no turn holds one while the move holds
+    the queue lock, and the queue's next sync brings the new base in. Returns, per story, what was done and what its
+    lane still does."""
     branch, said = intent["branch"], []
     state = load_state()["state"]
     queue = {item["subject"]: item for item in state["queue"]}
     planned = {item["subject"]: item for item in state.get("planned", [])}
-    stale = [key for key, item in queue.items() if item["stage"] in IN_FLIGHT]
-    if stale:
-        patch_from(lambda doc: {"queue": [{**q, "stage": "queued", "checks": []} if q["stage"] in IN_FLIGHT else q
-                                          for q in doc["state"]["queue"]]}, "the moved candidates", writer="runner")
     for key in c.stories:
         item = queue.get(key) or planned.get(key) or {}
         if item.get("stage") == "merged":
@@ -11925,9 +11922,7 @@ def open_story_steps(c, intent: dict) -> list[str]:
             if (load_json(lane_base_file(root)) or {}).get("base") != branch:
                 record_lane_base(root, branch)
             done.append(f"its checkout {root} records {branch}")
-        if key in stale:
-            done.append("put back to queued, to be synced with and checked on " + branch)
-        elif item.get("stage") == "queued":
+        if item.get("stage") == "queued":
             done.append(f"stays queued, to be checked on {branch}")
         if not done and not lane:
             continue
@@ -11992,7 +11987,9 @@ def switch_base(c, args) -> None:
             if not path.exists():
                 # Checked again under the locks: nothing may have started, moved or landed while they were awaited.
                 switch_refusals(c, branch)
-                if remote_head(intent["from"]) != start or clean_head() != start:
+                # The start rule let untracked files elsewhere stand, so only HEAD and tracked changes are read here.
+                if (remote_head(intent["from"]) != start or git("rev-parse", "HEAD") != start
+                        or git("status", "--porcelain", "--untracked-files=no")):
                     raise Stop(f"{c.remote}/{intent['from']} or the lead checkout moved while waiting for the queue "
                                "lock; run the move again")
                 save_base_move(path, intent)
@@ -12018,8 +12015,8 @@ def switch_base(c, args) -> None:
                     git("add", "--", *[str(file) for file in switched_files(c, intent)])
                     tool_commit("commit", "-q", "-m", f"{c.delivery}: move onto the integration base {branch}\n\n"
                                 f"{intent['reason']}")
-                head = clean_head()
-                if git("rev-parse", f"{head}^") != start:
+                head = git("rev-parse", "HEAD")
+                if git("rev-parse", f"{head}^") != start or git("status", "--porcelain", "--untracked-files=no"):
                     raise Stop(f"{branch}'s commit {head} is not the move's one commit on {start}; inspect it before "
                                "resuming")
                 intent.update(head=head, phase="publishing")
