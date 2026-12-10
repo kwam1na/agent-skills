@@ -1225,6 +1225,39 @@
         "seen": {
           "s-7f43c28fd54c": 10
         },
+        "seq": 30
+      },
+      "path": "followups[id=V26-4180]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 30
+      },
+      "path": "followups[id=V26-4180]/reference",
+      "value": "V26-4180"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 30
+      },
+      "path": "followups[id=V26-4180]/title",
+      "value": "Tell a shared record's seats about open non-blocking feedback and a plan changed since they read it"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
         "seq": 26
       },
       "path": "laneOwnership",
@@ -1868,7 +1901,7 @@
         "seen": {
           "s-7f43c28fd54c": 10
         },
-        "seq": 25
+        "seq": 30
       },
       "path": "tickets",
       "value": {
@@ -1887,6 +1920,10 @@
         "V26-4032": {
           "summary": "On an integration-base delivery, lanes run from the lead's checkout (.orchestration/lanes/). In V26-4004 the Claude Code stop hook (.agent-skills/current/_main_.py hook claude-code stop, wired in .claude/settings.json) decided which role a session plays from its working directory, so the lane session working there was taken for the lead and told to keep a lead-wait running. The lane has no business holding the lead's wait. Noted as a workflow gap in the V26-4004 record (archived 2026-11-27).",
           "title": "Don't treat a lane session in the lead's checkout as the lead in the stop hook"
+        },
+        "V26-4180": {
+          "summary": "On a shared record, only blocking feedback reaches Needs you (needs_you reads plan_sync.blocking_feedback, skills/run-delivery/scripts/run_delivery.py:16212). A non-blocking feedback.raised gets no item, so the holder of its section learns of it only by watching the journal. Nothing tells a seat that the plan changed since its last plan.seen either: it finds out only by re-running collab join or reading the stream.",
+          "title": "Tell a shared record's seats about open non-blocking feedback and a plan changed since they read it"
         }
       }
     }
