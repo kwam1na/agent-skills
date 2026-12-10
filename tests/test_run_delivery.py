@@ -12429,7 +12429,7 @@ class SupervisorLineFallbackTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             state = Path(folder)
             (state / "state.json").write_text(json.dumps({"queue": queue}))
-            c = types.SimpleNamespace(state=state)
+            c = types.SimpleNamespace(state=state, flow_log=state / "flow-log", delivery="FX-1")  # no wake to read
             with mock.patch.object(self.tool, "read_lock", lambda _: (True, {"pid": 42, "address": "http://127.0.0.1:1"})), \
                     mock.patch.object(self.tool, "supervisor_lock_path", lambda _: state / "lock"), \
                     mock.patch.object(self.tool, "waits_on", lambda _: ""), \
@@ -12533,7 +12533,7 @@ class SupervisorLineListenerTests(unittest.TestCase):
             sys.dont_write_bytecode = previous
         with tempfile.TemporaryDirectory() as folder:
             state = Path(folder)
-            c = types.SimpleNamespace(state=state)
+            c = types.SimpleNamespace(state=state, flow_log=state / "flow-log", delivery="FX-1")  # no wake to read
             (state / "state.json").write_text(json.dumps({"lanes": [{"id": "lane-9", "state": "working"}], "queue": []}))
             with mock.patch.object(tool, "load_state", side_effect=AssertionError("read another record")):
                 self.assertEqual(tool.listener_words(c), "; the lead isn't listening: no lead-wait runs while lane-9 (working)")
