@@ -2747,8 +2747,8 @@
       "answers": [],
       "opensThread": false,
       "words": {
-        "head": "The full run was skipped",
-        "line": "At {head:commit}. {why}"
+        "head": "The full run was skipped under the {posture} posture declared on {source}",
+        "line": "At {head:commit}. The declaration's reason: {why}"
       },
       "explain": "The main line's full run did not run, under the delivery's posture.",
       "tracker": {
@@ -3001,6 +3001,14 @@
         },
         "why": {
           "type": "prose"
+        },
+        "carries": {
+          "type": "name",
+          "optional": true
+        },
+        "into": {
+          "type": "name",
+          "optional": true
         }
       },
       "because": {
@@ -3010,7 +3018,7 @@
       "opensThread": false,
       "words": {
         "head": "{text}",
-        "line": "{why}"
+        "line": "{why}[ It carries the deferred finding {carries} into {into}.]"
       },
       "explain": "The lead or the operator made a call, and said why.",
       "tracker": {
