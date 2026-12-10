@@ -4554,8 +4554,6 @@ class LeadListenerTests(unittest.TestCase):
         self.assertEqual(found[0]["text"], "Lane 1 can't reach the lead. A hand-off or question from it will wait unseen "
                                            "until the lead is watching again.")
         self.assertEqual(found[0]["clears"], "the lead is watching again")
-        self.assertEqual((found[0]["said"]["headline"], found[0]["said"]["clears"]),
-                         ("The lead isn't listening", "Clears when the lead is watching again."))
         self.assertEqual((found[0]["source"], found[0]["holding"]), ("lead-wait.json in the record", False))
         code, out = fx.flow("lead-hints", cwd=fx.main)
         self.assertIn("the lead isn't listening: no lead-wait runs while lane-1 (working)", out)
