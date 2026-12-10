@@ -2,3 +2,4 @@
 {"at":"2026-12-10T15:39:28.035800Z","data":{"approver":true,"label":"kwamina","seat":"s-478b5e34829a"},"kind":"seat.admitted","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{},"seq":2},"subject":null}
 {"at":"2026-12-10T15:39:28.271289Z","data":{"changed":[],"updated":"2026-12-10T15:39:28.090596Z"},"kind":"plan.updated","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{},"seq":3},"subject":null}
 {"at":"2026-12-10T15:46:01.131903Z","data":{"changed":["planReview"],"updated":"2026-12-10T15:46:00.817150Z"},"kind":"plan.updated","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{},"seq":4},"subject":null}
+{"at":"2026-12-10T15:47:40.242181Z","data":{"changed":["approved","finish","preview"],"updated":"2026-12-10T15:47:40.066862Z"},"kind":"plan.updated","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{},"seq":5},"subject":null}
