@@ -1506,6 +1506,83 @@
     {
       "origin": {
         "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 40
+      },
+      "path": "lanes[id=lane-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 40
+      },
+      "path": "lanes[id=lane-1]/focus",
+      "value": "assigned V26-4031"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 40
+      },
+      "path": "lanes[id=lane-1]/focusAt",
+      "value": "2026-12-10T16:59:59.167824Z"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 40
+      },
+      "path": "lanes[id=lane-1]/since",
+      "value": "2026-12-10T16:59:56.154897Z"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 40
+      },
+      "path": "lanes[id=lane-1]/state",
+      "value": "assigned"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 40
+      },
+      "path": "lanes[id=lane-1]/title",
+      "value": "Never let a lane work on a story the record doesn't show as started"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 40
+      },
+      "path": "lanes[id=lane-1]/waitingOn",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
         "seq": 1
       },
       "path": "leases[]",
