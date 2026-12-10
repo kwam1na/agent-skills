@@ -14996,6 +14996,10 @@ def lead_wait(args) -> None:
     c = cfg()
     if not (c.state / "state.json").exists():
         raise Stop(f"no record at {c.state}: lead-init starts it")
+    # A refused lead-wait changes nothing: it is refused before it records its session or a settle window.
+    held = lead_listener(c.state)
+    if held is not None and held.get("pid") != os.getpid():
+        raise Stop(f"another lead-wait is listening (pid {held['pid']}): one listener at a time")
     record_session(c, "lead")
     quiet, passed = target_quiet_argument(list(args.wait_args))
     if quiet is not None:
@@ -15016,9 +15020,6 @@ def lead_wait(args) -> None:
     quiet = {"stdout": subprocess.DEVNULL} if follow else {}
     start = lambda words: subprocess.Popen([sys.executable, "-B", str(script), "--dir", str(c.state), "wait", *words],
                                            **quiet)
-    held = lead_listener(c.state)
-    if held is not None and held.get("pid") != os.getpid():
-        raise Stop(f"another lead-wait is listening (pid {held['pid']}): one listener at a time")
     parent = os.getppid()
     # A follow listener whose starting process is gone has nobody to tell: its parent changes when that process ends.
     listener = Listener(start, passed, output=output, log=wake_log(c), follow=follow, after=after,
@@ -15081,8 +15082,8 @@ def lead_wake(args) -> None:
     lease = lead_listener(c.state)
     if lease is not None and lease.get("follow"):
         print(f"lead-wait --follow keeps listening (pid {lease['pid']}): run lead-wake again at its next line.")
-    elif lease is None and listener_needed(shown_record(c.release, c.state)["state"]):
-        print(f"Start the next lead-wait: {lead_wait_command(c, shown_record(c.release, c.state))}")
+    elif lease is None and listener_needed((doc := shown_record(c.release, c.state))["state"]):
+        print(f"Start the next lead-wait: {lead_wait_command(c, doc)}")
 
 
 def listener_ended(c) -> bool:

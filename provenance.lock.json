@@ -550,7 +550,7 @@
       "outputs": [
         {
           "path": "skills/orchestrate-work/SKILL.md",
-          "sha256": "aa463af17c6423f5a4bb85aab1ec194c4390354fd718dcfa04803c85a0be632e"
+          "sha256": "c7bd42f42bb7c046b1140d41d719cd0ffc79444eb7e037f566d5103c50aa4383"
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
@@ -1187,7 +1187,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "1fd107c5c04207cc1a3b6a86fbe21f60f7a8054399efbbb9b5c2541df9aeae62"
+          "sha256": "35e1b5042a894f5c88ff8886ad73b3b152c051822985681156ad206beb93ae4a"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
