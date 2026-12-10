@@ -139,8 +139,8 @@ if args[:1] == ["--fail-with"]:
     sys.exit(1)
 if args[:1] == ["--junit"]:
     # --junit PATH HOW TEST...: fails with the candidate's change, printing each test as the failure pattern reads it
-    # under another name, and writing a JUnit report at PATH as HOW says: xml, none, garbage, or pass (writes the
-    # report, then passes anyway). {run} in a test's name is this run's number, and each run notes whether a report
+    # under another name, and writing a JUnit report at PATH as HOW says: xml, none, garbage, pass (writes the
+    # report, then passes anyway), or always (xml, failing on the base too). {run} in a test's name is this run's number, and each run notes whether a report
     # was already there as it started.
     report, how = pathlib.Path(args[1]), args[2]
     runs = pathlib.Path(os.environ["MQ_LOG"] + ".junit-runs-" + name)
@@ -148,13 +148,13 @@ if args[:1] == ["--junit"]:
     runs.write_text(str(count))
     with open(os.environ["MQ_LOG"] + ".report-seen", "a") as seen:
         seen.write(name + " " + str(count) + " " + str(report.exists()) + "\\n")
-    if pathlib.Path("src/app.txt").read_text() == "app one\\n" and how != "pass":
+    if pathlib.Path("src/app.txt").read_text() == "app one\\n" and how not in ("pass", "always"):
         sys.exit(0)
     tests = [test.replace("{run}", str(count)) for test in args[3:]]
     cases = "".join('<testcase classname="suite" name="' + test + '" file="tests/test_suite.py" line="7">'
                     '<failure message="' + test + ' broke"/></testcase>' for test in tests)
     report.parent.mkdir(parents=True, exist_ok=True)
-    if how in ("xml", "pass"):
+    if how in ("xml", "pass", "always"):
         report.write_text('<testsuite name="suite"><testcase classname="suite" name="test_fine"/>' + cases + "</testsuite>")
     if how == "garbage":
         report.write_text("not xml at all")
@@ -5070,6 +5070,19 @@ class CheckVisibilityTests(MergeQueueTestCase):
         self.assertEqual(entry["retried"]["failures"], [{"id": "suite.test_run1", "message": "test_run1 broke"}])
         # The first run's report was gone before the retry started.
         self.assertEqual(self.seen(adopter)[:2], ["suite 1 False", "suite 2 False"])
+
+    def test_a_base_rerun_takes_its_failing_tests_from_the_report_too(self) -> None:
+        adopter = self.reporting_adopter("always", "test_alpha")
+        self.candidate(adopter)
+        results = self.run_queue(adopter, "feature")
+        document = self.assertStopped(results, "base_broken")
+        # The same source of ids on the base as on the candidate: the report's, which the row's re-run facts carry.
+        self.assertIn("suite (failing suite.test_alpha; log ", document["stop"]["detail"])
+        row = next(check for check in adopter.item("feature")["checks"] if check["id"] == "suite")
+        self.assertEqual(row["baseRerun"]["failures"], ["suite.test_alpha"])
+        self.assertNotIn("found", row["baseRerun"])
+        # The base re-run's checkout started without the candidate run's report, and its own was read and removed.
+        self.assertEqual(self.seen(adopter), ["suite 1 False", "suite 2 False"])
 
     def test_a_passing_check_reads_no_report_and_one_not_ignored_leaves_the_checkout_dirty(self) -> None:
         adopter = self.reporting_adopter("pass", "test_alpha")
