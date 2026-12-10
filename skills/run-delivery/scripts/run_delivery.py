@@ -5879,6 +5879,9 @@ def lane_start(args) -> None:
     if (why := assignment_problem(c, key, state)) is not None:
         raise Stop(f"lane.unassigned: the record doesn't show {key} assigned to {lane} ({why}), so lane-start made and "
                    f"recorded nothing. The lead assigns it with: {assign_command(c, key, state)}")
+    # On every run, as soon as the assignment holds and before anything can fail after it: a start that stops at
+    # prepare or a hook still leaves the session seated as the story's lane, and one taking the story over is seated.
+    record_session(c, "lane", key)
     path, branch = c.lane_checkout(key), c.branch(key)
     did = []
     if path.exists():
@@ -5914,8 +5917,6 @@ def lane_start(args) -> None:
     # it is. It comes first, so the stage is moved before the start is recorded.
     if mark_building(c, key, lane):
         did.append(f"{lane} started it: now building")
-    # On every run, so a session that takes the story over is seated as its lane too.
-    record_session(c, "lane", key)
     if not starts:
         # The focus is set only with the start, so running it again never resets what the lane has said since.
         state_tool("focus", "--lane", lane, "--text", f"{key}: started", "--state", "working", "--waiting-on", "")

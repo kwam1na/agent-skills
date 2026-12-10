@@ -545,6 +545,24 @@ class SessionSeatTests(HookCase):
         (self.state(fx) / "sessions.json").unlink()
         self.assertEqual(self.stop(fx, session_id="another-session")["verdict"], "block")
 
+    def test_a_lane_start_that_fails_at_prepare_still_seats_its_session_as_the_storys_lane(self) -> None:
+        fx = self.fixture()
+        self.assign(fx)
+        path = fx.main / ".agents/run-delivery.json"
+        conf = json.loads(path.read_text())
+        conf["review"] = {**conf.get("review", {}), "prepare": [["sh", "-c", "exit 3"]]}
+        path.write_text(json.dumps(conf, indent=2))
+        commit(fx.main, "FX-1: a prepare step that fails")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+        code, out = fx.flow("lane-start", "FX-2", "--base", "feature/FX-1", cwd=fx.main,
+                            env={**fx.env, "CLAUDE_CODE_SESSION_ID": LANE_SESSION})
+        self.assertNotEqual(code, 0, out)
+        self.assertTrue((fx.main / "lanes/FX-2").is_dir(), out)
+        self.assertEqual(self.sessions(fx)[LANE_SESSION], {"role": "lane", "story": "FX-2"})
+        # Seated by its id, it is that story's lane wherever it stops, and never told to start lead-wait.
+        self.mode(fx, lead_may_stop="enforce")
+        self.assertEqual(self.stop(fx, session_id=LANE_SESSION), {"verdict": "allow"})
+
     def test_lead_init_lead_run_resume_and_lead_wait_each_record_the_leads_session(self) -> None:
         fx = self.fixture()
         self.assertEqual(self.sessions(fx), {LEAD_SESSION: {"role": "lead"}})  # lead-init, in the fixture
