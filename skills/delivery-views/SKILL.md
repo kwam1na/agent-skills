@@ -170,6 +170,14 @@ them"; a close that stopped partway is one "the lead finishes by resuming".
   the run passes its usual time or its budget. The last finished run is one
   line under it: its result, the tests it failed of those it ran and its log
   where the entry names them, how long it took and any overrun.
+- **The suite's progress.** While the run goes, the local page reads the
+  `suite-progress.json` that `lead-suite`'s fullHealth keeps beside the record,
+  and only while it is that run's: its commit is the running head and it isn't
+  final. Under the run row it draws "<done> of <total> units · <passed> tests
+  passed · <failed> failed", then each failure as it lands, with its test id,
+  the first line of what it raised and its log. Each finished unit redraws the
+  page. The hosted page never carries it: its logs are paths on the lead's
+  machine.
 - **The overrides.** A current Needs you item for you takes the sentence, as its
   headline says it, and the live mark becomes yours, with "<mark> waits on you."
   as the fact. A broken base or a held queue becomes the sentence in the stop

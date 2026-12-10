@@ -195,6 +195,17 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .now-last { margin: 0; font-size: 13px; line-height: 1.45; color: var(--faint); overflow-wrap: anywhere; }
 .now-last a { color: inherit; text-underline-offset: 3px; }
 .now-last code { font: 400 12px/1.45 var(--mono); }
+/* How far the running suite has got: a line of counts, then each failure as it lands, its id and first line in the
+   stop colour, its log quiet beside it. */
+.now-progress { display: grid; row-gap: 4px; font-size: 13px; line-height: 1.45; }
+.now-progress-counts { margin: 0; color: var(--soft); font-variant-numeric: tabular-nums; }
+.now-progress.failing .now-progress-counts { color: var(--held); }
+.now-failures { margin: 0; padding: 0; list-style: none; display: grid; row-gap: 2px; overflow-wrap: anywhere; }
+.now-failures li { color: var(--faint); }
+.now-failure-id { font: 500 12px/1.45 var(--mono); color: var(--held); }
+.now-failure-line { color: var(--ink); }
+.now-failure-log, .now-failures-more { font: 400 12px/1.45 var(--mono); }
+.now-failures a { color: inherit; text-underline-offset: 3px; }
 /* On a narrow page the row stacks: the marks, then the sentence and its fact. */
 @media (max-width: 720px) { .now-state { grid-template-columns: minmax(0, 1fr); grid-template-areas: "marks" "said" "fact"; row-gap: 8px; }
   .now-state:has(> .now-runs) { grid-template-areas: "marks" "said" "fact" "runs"; }

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { REPLAYED_RUNS, ROOT, expect, openPage, pageWithRuns, withAcross } from "./support.mjs";
+import { REPLAYED_RUNS, ROOT, expect, openPage, pageWithRuns, served, withAcross } from "./support.mjs";
 import { LENSES, headOf, item, journal, minute, record } from "./plan-fixtures.mjs";
 
 const NOW = "2026-10-30T12:00:00Z";
@@ -505,4 +505,71 @@ test("the last finished run shows as one line: result, tests failed of tests run
   const over = await shown(delivery([merged(30, M), suite(31, M, "over-budget", { seconds: 1800, budgetSeconds: 1740 })]));
   expect([over.querySelector("#now .now-runs .now-last").textContent, over.querySelector("#now .now-run")])
     .toEqual([`Last run at ${short(M)}: passed over budget · 30 min · 1 min over budget`, null]);
+});
+
+// A running suite's progress record, as lead-suite's fullHealth keeps it beside the record and render.py embeds it.
+const progress = (head, extra = {}) => ({ version: "suite-progress/1", commit: head, units: { done: 2, total: 3 }, passed: 41, final: false,
+  found: { failures: [{ id: "tests.test_web.Sum.test_negative", message: "AssertionError: -2 != 2", log: "/state/suite-progress.json.logs/0002-tests.test_web.Sum.log" }],
+    totals: { ran: 42, failed: 1, skipped: 0 } }, ...extra });
+async function withProgress(document, record) {
+  const page = pageWithRuns(document, {}, { config: CONFIG })
+    .replace("<script>\n", `<script type="application/json" id="delivery-suite">${JSON.stringify(record)}</script>\n<script>\n`);
+  const [first] = await openPage(page, { now: NOW, store: false });
+  return first.app;
+}
+
+test("the running suite's row draws its progress: units done of all, tests passed and failed, and each failure as it lands", async () => {
+  const app = await withProgress(delivery([merged(30, M), started(350, M)]), progress(M));
+  const box = app.querySelector("#now .now-runs .now-progress");
+  expect(box.querySelector(".now-progress-counts").textContent).toBe("2 of 3 units · 41 tests passed · 1 failed");
+  expect(box.classList.contains("failing")).toBe(true);
+  const [row] = box.querySelectorAll(".now-failures li");
+  expect(row.textContent).toBe("tests.test_web.Sum.test_negative AssertionError: -2 != 2 · /state/suite-progress.json.logs/0002-tests.test_web.Sum.log");
+  expect(row.querySelector(".now-failure-id").textContent).toBe("tests.test_web.Sum.test_negative");
+  // A log on the lead's machine is named, to open there; one the renderer can reach is a link.
+  expect(row.querySelector("a")).toBe(null);
+  const linked = await withProgress(delivery([merged(30, M), started(350, M)]),
+    progress(M, { found: { failures: [{ id: "a.b", message: "boom", log: "https://ci.example/units/2" }], totals: { ran: 3, failed: 1 }, more: 0 } }));
+  expect(linked.querySelector("#now .now-failures a").getAttribute("href")).toBe("https://ci.example/units/2");
+  // It sits under the run row, inside the live region, before the last run.
+  expect([...app.querySelector("#now .now-runs").children].map((node) => node.className)).toEqual(["ck-run now-run", "now-progress failing"]);
+  // Before any unit has finished, the counts say so, and nothing is listed.
+  const early = await withProgress(delivery([merged(30, M), started(350, M)]),
+    progress(M, { units: { done: 0, total: 3 }, passed: 0, found: { failures: [], totals: { ran: 0, failed: 0, skipped: 0 } } }));
+  expect(early.querySelector("#now .now-progress").textContent).toBe("0 of 3 units · 0 tests passed · 0 failed");
+  expect(early.querySelector("#now .now-progress").classList.contains("failing")).toBe(false);
+  // Failures past the listed ones are counted.
+  const many = await withProgress(delivery([merged(30, M), started(350, M)]),
+    progress(M, { found: { failures: [{ id: "a.b", message: "boom" }], more: 4, totals: { ran: 9, failed: 5 } } }));
+  expect([...many.querySelectorAll("#now .now-failures li")].map((li) => li.textContent)).toEqual(["a.b boom", "and 4 more"]);
+  expect(many.querySelector("#now .now-progress-counts").textContent).toBe("2 of 3 units · 41 tests passed · 5 failed");
+});
+
+test("a progress record is read only while it is the running suite's: another commit, a final record or no run draw nothing", async () => {
+  const running = delivery([merged(30, M), started(350, M)]);
+  for (const record of [progress(H1), progress(M, { final: true }), progress(M, { final: true, stopped: true }),
+    progress(M, { version: "suite-progress/2" }), { commit: M }, "not a record",
+    // As lead-suite starts it, before the suite writes any counts, or under a fullHealth that writes none.
+    { version: "suite-progress/1", commit: M, final: false }]) {
+    const app = await withProgress(running, record);
+    expect(app.querySelector("#now .now-progress")).toBe(null);
+    expect(nowRun(app)).not.toBe(null);
+  }
+  // A run that has ended, stopped part way, leaves its record unread: no run row, no progress.
+  const halted = await withProgress(delivery([merged(30, M), started(326, M), suite(355, M, "failed", { stopped: true })]), progress(M));
+  expect([halted.querySelector("#now .now-progress"), nowRun(halted)]).toEqual([null, null]);
+});
+
+test("an open page takes each new progress record from the refresh that follows a push, so each failure shows as it lands", async () => {
+  const running = delivery([merged(30, M), started(350, M)]);
+  const withSuite = (record) => served(pageWithRuns(running, {}, { config: CONFIG }))
+    .replace("<script>\n", `<script type="application/json" id="delivery-suite">${JSON.stringify(record)}</script>\n<script>\n`);
+  const before = progress(M, { units: { done: 1, total: 3 }, passed: 20, found: { failures: [], totals: { ran: 20, failed: 0, skipped: 0 } } });
+  const shown = await openPage(withSuite(before), { now: NOW, store: undefined, server: { document: running }, rendered: withSuite(progress(M)),
+    quicker: 1, steps: [{ wait: 20 }, { event: running }, { runs: '{"generation": 1}' }, { asked: 1 }, { wait: 30 }] });
+  // As the page opened: one unit done, nothing failed yet.
+  expect(shown[0].app.querySelector("#now .now-progress-counts").textContent).toBe("1 of 3 units · 20 tests passed · 0 failed");
+  const opened = shown.at(-1);
+  expect(opened.app.querySelector("#now .now-progress-counts").textContent).toBe("2 of 3 units · 41 tests passed · 1 failed");
+  expect([...opened.app.querySelectorAll("#now .now-failures .now-failure-id")].map((node) => node.textContent)).toEqual(["tests.test_web.Sum.test_negative"]);
 });

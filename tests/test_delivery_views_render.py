@@ -1236,6 +1236,90 @@ def shared_record(key: str = "SHOP-90") -> dict:
         SEAT_B: {"label": "Ben", "admitted": True, "approver": True}}}}, "planned": [], "queue": []}, "journal": []}
 
 
+class SuiteProgressBlockTests(unittest.TestCase):
+    """The renderer's read of a running lead-suite's suite-progress.json: only while it is the running suite's own, cut
+    to what the page draws."""
+
+    HEAD = "0123456789abcdef0123456789abcdef01234567"
+
+    def setUp(self) -> None:
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.state = Path(holder.name)
+
+    def running(self, *kinds: str, head: str = HEAD) -> dict:
+        return {"journal": [{"id": n, "kind": kind, "data": {"head": head, "result": "failed"}}
+                            for n, kind in enumerate(kinds, 1)]}
+
+    def write(self, **changes) -> dict:
+        written = {"version": "suite-progress/1", "commit": self.HEAD, "units": {"done": 2, "total": 3}, "passed": 41,
+                   "final": False, "found": {"failures": [{"id": "tests.a.B.test_c", "message": "m" * 700,
+                                                           "log": "/state/suite-progress.json.logs/2.log",
+                                                           "where": {"file": "tests/a.py", "line": 3}}],
+                                             "totals": {"ran": 42, "failed": 1, "skipped": 0}}, **changes}
+        (self.state / render.SUITE_PROGRESS_FILE).write_text(json.dumps(written))
+        return written
+
+    def test_the_running_suite_s_progress_is_read_cut_to_what_the_page_draws(self) -> None:
+        self.write()
+        read = render.read_suite_block(self.state, self.running("integration.suite.started"))
+        self.assertEqual({key: read[key] for key in ("version", "commit", "units", "passed", "final")},
+                         {"version": "suite-progress/1", "commit": self.HEAD, "units": {"done": 2, "total": 3},
+                          "passed": 41, "final": False})
+        [failure] = read["found"]["failures"]
+        self.assertEqual(sorted(failure), ["id", "log", "message"])
+        self.assertEqual(len(failure["message"]), render.SUITE_TEXT)
+        self.assertEqual(read["found"]["totals"], {"ran": 42, "failed": 1, "skipped": 0})
+        # Failures past the listed ones are counted.
+        many = [{"id": f"t.{n}", "message": "x"} for n in range(render.SUITE_FAILURES + 2)]
+        self.write(found={"failures": many, "more": 3})
+        found = render.read_suite_block(self.state, self.running("integration.suite.started"))["found"]
+        self.assertEqual((len(found["failures"]), found["more"]), (render.SUITE_FAILURES, 5))
+        # The local page embeds it as its own block, and leaves the block out when there is none.
+        document = {"state": {}, **self.running("integration.suite.started")}
+        page = render.render_line_map(document, {}, config(), theme_key="k", history=None, suite={"commit": self.HEAD})
+        self.assertEqual(block(page, "delivery-suite"), {"commit": self.HEAD})
+        self.assertNotIn('id="delivery-suite"', render.render_line_map(document, {}, config(), theme_key="k", history=None))
+
+    def test_a_record_that_isn_t_the_running_suite_s_is_not_read(self) -> None:
+        started = self.running("integration.suite.started")
+        self.assertIsNone(render.read_suite_block(self.state, started), "no file")
+        for changes in ({"commit": "f" * 40}, {"final": True}, {"final": True, "stopped": True},
+                        {"version": "suite-progress/2"}):
+            with self.subTest(changes=changes):
+                self.write(**changes)
+                self.assertIsNone(render.read_suite_block(self.state, started))
+        self.write()
+        # No run going: none started, one that has ended (stopped part way or not), or the last start at another head.
+        for document in ({"journal": []}, self.running("integration.suite.started", "integration.suite"),
+                         self.running("integration.suite.started", head="e" * 40)):
+            with self.subTest(document=document):
+                self.assertIsNone(render.read_suite_block(self.state, document))
+        (self.state / render.SUITE_PROGRESS_FILE).write_text("{not json")
+        self.assertIsNone(render.read_suite_block(self.state, started))
+
+    def test_a_run_started_after_an_earlier_one_ended_is_read(self) -> None:
+        self.write()
+        document = {"journal": [{"id": 1, "kind": "integration.suite.started", "data": {"head": "e" * 40}},
+                                {"id": 2, "kind": "integration.suite", "data": {"head": "e" * 40, "result": "failed"}},
+                                {"id": 3, "kind": "integration.suite.started", "data": {"head": self.HEAD}}]}
+        self.assertEqual(render.read_suite_block(self.state, document)["commit"], self.HEAD)
+
+    def test_the_line_map_page_carries_the_running_suite_s_progress_and_drops_it_once_final(self) -> None:
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        repository = Repository(Path(holder.name), {"spec": views_common.CONFIG_SPEC})
+        self.state = repository.root / "state"
+        self.state.mkdir()
+        document = {"state": {}, **self.running("integration.suite.started")}
+        self.write()
+        page = repository.render(document).stdout.decode()
+        self.assertEqual((block(page, "delivery-suite")["commit"], block(page, "delivery-suite")["units"]),
+                         (self.HEAD, {"done": 2, "total": 3}))
+        self.write(final=True)
+        self.assertIsNone(block(repository.render(document).stdout.decode(), "delivery-suite"))
+
+
 class ViewerSeatTests(unittest.TestCase):
     """The local page is drawn for this checkout's seat on a shared record, and for nobody on any other record: the
     seat is embedded on its own, never in the cut the hosted page shares."""

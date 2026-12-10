@@ -314,8 +314,12 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
         " until a later run at the integration's head passes or goes over budget",
         "A screen reader hears it as one sentence, which changes only when the"
         " run passes its usual time or its budget.",
+        "and only while it is that run's: its commit is the running head and it isn't final.",
+        "The hosted page never carries it: its logs are paths on the lead's machine.",
     ),
     "skills/run-delivery/SKILL.md": (
+        "names its path to the fullHealth run in `RUN_DELIVERY_SUITE_PROGRESS`, and marks it `final` when the run ends,"
+        " and `stopped` too when the run is stopped part way.",
         "a blocker the supervisor recorded for a checkout whose run is still"
         " alive stays out of \"Needs you\" and holds nothing until that run ends",
         "and when that pid started, as `pidStarted`: while the process that started then runs, the merge queue's"
