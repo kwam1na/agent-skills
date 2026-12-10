@@ -6912,6 +6912,14 @@ class SkillTextTests(unittest.TestCase):
         listed = re.search(r"a journal entry after `--after` of kind ((?:`[a-z.]+`(?:, | or )?)+);", guide)
         self.assertIsNotNone(listed)
         self.assertEqual(sorted(re.findall(r"`([a-z.]+)`", listed.group(1))), sorted(state_tool.WAIT_KINDS))
+        # A standing break ends a wait too, once, as a held condition.
+        for phrase in ("- a standing break: a `base.broken` with no `base.repaired` after it, which this wait hasn't "
+                       "seen, however long before `--after` it was journaled. It wakes the wait once: `baseBroken` "
+                       "names the break's entry, its facts and the state tool's two repairs",
+                       "`restart` marks it seen with `--seen-break`, so it stays quiet while the same break stands, "
+                       "and a break after a repair wakes it again;",
+                       "`claimWaits`, `baseBroken` (null unless a break woke it), `machine`"):
+            self.assertIn(phrase, guide)
 
     def test_the_guides_tracker_table_is_the_registrys(self) -> None:
         registry = json.loads((SKILL / "references/journal-kinds.json").read_text(encoding="utf-8"))["kinds"]
