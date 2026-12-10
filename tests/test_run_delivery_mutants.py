@@ -87,7 +87,7 @@ class MutantsTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.fx = kept_fixture(self, build)
-        case_machine(self.fx, 8)
+        self.ledger = case_machine(self.fx, 8)
 
     def checkout(self, name: str) -> Path:
         """A story checkout of the case's own, on a branch from the base."""
@@ -121,8 +121,11 @@ class MutantsTests(unittest.TestCase):
         (wt / "out").mkdir()
         (wt / "out/ignored.txt").write_text("git ignores this folder\n")
         before = snapshot(wt)
+        # The check passes only with the binding's environment, the baseline included.
+        check = [*CHECK[:2], "import os, sys; os.environ.get('PYTHONDONTWRITEBYTECODE') == '1' or sys.exit(9); "
+                 + CHECK[2]]
         code, out = self.mutants(wt, [{"id": "add-sub", "file": "src/calc.py", "find": "a + b", "replace": "a - b"},
-                                      {"file": "src/calc.py", "find": "a * 2", "replace": "a * 3"}])
+                                      {"file": "src/calc.py", "find": "a * 2", "replace": "a * 3"}], check=check)
         self.assertEqual(code, 1, out)
         self.assertEqual(snapshot(wt), before)
         self.assertEqual((wt / "out/ignored.txt").read_text(), "git ignores this folder\n")
@@ -139,6 +142,9 @@ class MutantsTests(unittest.TestCase):
         self.assertIn("1 killed, 1 survived, 0 not applied, 0 not judged", last)
         self.assertEqual([word for word in EVIDENCE_NOTE_WORDS if word in out.lower()], [])
         self.assert_copy_clean(wt)
+        # The run claimed its own slot, under its label.
+        self.assertIn(("run", "mutants FX-2 run"), [(e.get("kind"), e.get("subject")) for e in self.ledger.read_history()
+                                                    if e.get("event") == "admitted"])
         # Every mutant killed exits 0, and a commit since the last run brings the copy to the new HEAD, with --out
         # writing the record where it says and not under the review folder.
         (wt / "src/calc.py").write_text(CALC.replace("return a * 2", "return a * 2  # doubled"))
@@ -158,6 +164,17 @@ class MutantsTests(unittest.TestCase):
         self.assertIn("at least one", out)
         code, out = self.mutants(wt, [{"file": "src/calc.py", "find": "a"}])
         self.assertEqual(code, 2, out)
+        one = {"file": "src/calc.py", "find": "a + b", "replace": "a - b"}
+        for said, (entries, flags, check, name) in {
+            "names an id twice": ([{**one, "id": "x"}, {**one, "id": "x"}], (), CHECK, "run"),
+            "--timeout must be more than zero": ([one], ("--timeout", "0"), CHECK, "run"),
+            "lowercase letters, digits and dashes": ([one], (), CHECK, "Run_1"),
+            "give the check to run after --": ([one], (), [], "run"),
+        }.items():
+            with self.subTest(said):
+                code, out = self.mutants(wt, entries, *flags, check=check, name=name)
+                self.assertEqual(code, 2, out)
+                self.assertIn(said, out)
         self.assertFalse((wt / ".orchestration/mutants").exists())
         self.assertFalse((wt / ".orchestration/review/FX-2/mutants").exists())
         # Uncommitted changes are refused before anything is made.
@@ -182,6 +199,7 @@ class MutantsTests(unittest.TestCase):
         code, out = self.mutants(wt, [
             {"id": "missing", "file": "src/calc.py", "find": "a / b", "replace": "a"},
             {"id": "twice", "file": "src/calc.py", "find": "return", "replace": "yield"},
+            {"id": "overlapping", "file": "src/calc.py", "find": "\n\n", "replace": "\n"},
             {"id": "same", "file": "src/calc.py", "find": "a + b", "replace": "a + b"},
             {"id": "outside", "file": "../outside.py", "find": "x", "replace": "y"},
             {"id": "link", "file": "src/link.py", "find": "a + b", "replace": "a - b"},
@@ -192,6 +210,7 @@ class MutantsTests(unittest.TestCase):
         self.assertEqual({result for result, _ in reasons.values()}, {"not applied"})
         self.assertIn("doesn't match", reasons["missing"][1])
         self.assertIn("matches 2 times", reasons["twice"][1])
+        self.assertIn("matches 2 times", reasons["overlapping"][1])  # the blank lines between two functions
         self.assertIn("same as find", reasons["same"][1])
         self.assertIn("outside the checkout", reasons["outside"][1])
         self.assertIn("a symlink", reasons["link"][1])
@@ -329,7 +348,9 @@ class MutantsTests(unittest.TestCase):
         before = snapshot(wt)
         marker = self.fx.tmp / "killed.pgid"
         entries = [{"file": "src/calc.py", "find": "a + b", "replace": "a - b"}]
-        proc = self.started(wt, entries, self.slow_check(marker), "FX-2")
+        # The first mutant leaves `a + b`, so the slow check judges it at once; the second keeps it running.
+        quick = {"id": "quick", "file": "src/calc.py", "find": "a * 2", "replace": "a * 3"}
+        proc = self.started(wt, [quick, *entries], self.slow_check(marker), "FX-2")
         group = self.wait_for(marker, proc)
         # While it holds the copy, a second run is refused, naming the holder.
         code, out = self.mutants(wt, entries)
@@ -339,6 +360,10 @@ class MutantsTests(unittest.TestCase):
         proc.communicate(timeout=30)
         os.killpg(group, signal.SIGKILL)
         self.assertIn("a - b", (self.copy(wt) / "src/calc.py").read_text())  # left half-applied
+        # The record, written after each mutant, holds what the killed run judged and claims nothing more.
+        record = self.record(wt)
+        self.assertEqual((record["finished"], record["interrupted"]), (False, False))
+        self.assertEqual([(m["id"], m["result"]) for m in record["mutants"]], [("quick", "survived")])
         code, out = self.mutants(wt, entries)
         self.assertEqual(code, 0, out)
         self.assertEqual(self.record(wt)["mutants"][0]["result"], "killed")

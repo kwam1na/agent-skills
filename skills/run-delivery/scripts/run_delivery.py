@@ -4179,11 +4179,12 @@ def apply_mutant(copy: Path, entry: dict) -> str | None:
     if entry["replace"] == entry["find"]:
         return "replace is the same as find, so nothing would change"
     text, find = target.read_bytes(), entry["find"].encode("utf-8")
-    found = text.count(find) if find else 0
+    # Every position it starts at, overlapping ones too: `==` in `===` matches twice.
+    found = sum(text.startswith(find, at) for at in range(len(text) - len(find) + 1)) if find else 0
     if found != 1:
         return f"find matches {found} times in {entry['file']}, not once" if found else \
             f"find doesn't match in {entry['file']}"
-    target.write_bytes(text.replace(find, entry["replace"].encode("utf-8")))
+    target.write_bytes(text.replace(find, entry["replace"].encode("utf-8"), 1))
     return None
 
 
@@ -4287,8 +4288,6 @@ def mutants_cmd(args) -> None:
             if why is not None and stepped_off(held):
                 journal_override(c, key, f"ran mutants {args.name} at once, stepping off the machine's wait", why)
             env = {**os.environ, **{name: str(value) for name, value in (binding.get("environment") or {}).items()}}
-            for name, _, _ in HOSTED_TOKENS:
-                env.pop(name, None)
             pending = list(entries)
             try:
                 # A copy a killed run left half-applied is reset here, before anything is judged.
