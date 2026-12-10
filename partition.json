@@ -4396,6 +4396,21 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
+        "seq": 114
+      },
+      "path": "queue[subject=V26-3635]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "c458d1b1355fee6c7e1f8989fbadde084701f5a9",
+        "reason": "V26-3635's handed checks for lead-setup's finish-line drafting, plus the hook module, which reads run_delivery.py's setup state and missed V26-4031."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
         "seq": 108
       },
       "path": "queue[subject=V26-3635]/checks",
@@ -5051,5 +5066,5 @@
       "removed": true
     }
   ],
-  "through": 113
+  "through": 114
 }
