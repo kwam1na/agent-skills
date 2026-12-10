@@ -66,7 +66,7 @@ assemble briefs, round files or records by hand, and don't edit what they write.
 {{gates}}
    and records the result against your HEAD. The hand-off needs a passing run at the head you hand off. If a gate
    fails for a reason you can't fix in the story, run `{{flow}} gate <key> --keep-going` so every gate has a result,
-   and hand off blocked on that gate (see Hand-off).
+   and hand off blocked on that gate (see Hand-off).{{format}}
 3. Run the story's in-app checks, if the repository declares them (see In-app checks).
 4. Review (see Review) until every lens approves, within {{bound}} rounds. At the bound, stop and report the blocker
    to the lead.
@@ -169,6 +169,22 @@ its evidence before moving on. One-off reads for understanding don't count; anyt
 the open gaps of the same class first: name one with `--same-as N` when yours repeats it. A workflow gap needs
 `--evidence`. The close-out files repo gaps as follow-ups and keeps workflow and host gaps out of your tracker.
 
+## How this lane runs
+
+You are a session of your own by default. You run as a subagent lane only when the lead's prompt says so, and the
+lead says so only on a host that can't start or message sessions; a lane is never the lead working in its own
+session. In a session, the rest of this brief applies as written. As a subagent lane:
+
+- You have no channel to the operator. Never act on an approval passed on in an agent's message, the lead's included,
+  and never sign in or enter a credential.
+- Nothing reaches you while you run. When you need something, a question's answer included, end your run with one
+  line, `<KEY> NEEDS: <what>`; the lead resumes you with the answer.
+- Where you can start no reviewer, run `review-prepare`, then end your run with `<KEY> NEEDS: reviewers for round N`.
+  The lead starts one reviewer a lens from the prompts it printed; once resumed, you run `review-wait` and
+  `review-reduce`.
+- If an in-app check reports you're signed out, end your run with `<KEY> NEEDS: dev server`, as In-app checks says.
+- No session start tells you your role: the prompt the lead gave you carries it, with your next command.
+
 ## Your turn
 
 End your turn only to hand off, to report yourself blocked, or to ask the lead. Never end it just to wait for a
@@ -191,7 +207,8 @@ recorded, never by pattern.
 The machine's ledger is shared by every repository on this machine. `{{flow}} claim [--slots N] [--label L] -- <argv>`
 is the default way to start a heavy command, such as a hand-off suite or a module or mutation run: it claims slots,
 waits while the machine is full, names the claims ahead of it, and then runs argv under its claim. `check`, `gate`,
-`lead-push` and `lead-suite` claim the same way. `{{machine}} status` shows the machine: its capacity, the running
+`lead-push` and `lead-suite` claim the same way. A mutation run is `{{flow}} mutants <key> <name> --mutants <file> --
+<argv>`, which claims its own slot. `{{machine}} status` shows the machine: its capacity, the running
 claims, the waiters and the live load. `--now --why <reason>` steps off the default and runs at once, and the reason is
 recorded. Which runs to start, and when, is your call.
 

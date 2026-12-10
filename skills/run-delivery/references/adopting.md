@@ -109,12 +109,26 @@ out/
 
 **Formatter and hook ignores.** A formatter or a commit hook that rewrites files must leave the delivery's generated
 files alone, or each lane's checkout shows changes no lane made: the record's folder, and the lane brief `lead-brief`
-writes beside the plan. List them in each tool's ignore file:
+writes beside the plan. It must also leave alone what the tool digests or keeps byte for byte: the plan, whose review
+record `<plan stem>.review.json` holds its digest, that review record, the delivery files and the installed release.
+List them in each tool's ignore file:
 
 ```text example file .prettierignore
 .orchestration/
 docs/plans/*.lane-brief.md
+docs/plans/<delivery-key>.md
+docs/plans/*.review.json
+.agents/deliveries/
+.agent-skills/
 ```
+
+**Formatting through the delivery** (optional). A repository with a formatter lets the delivery check it, so no
+checkout needs a git hook for a candidate to arrive formatted. Its check over the whole tree is a binding check listed
+in `selection.guards`, which needs `selection.lead`; `format` in the run-delivery configuration names that check and
+the formatter's write command, and `run_delivery.py format <story-key>` then runs that command over a lane's changed
+files. A failed format check reads as formatting at `gate`, hand-off, acceptance, `lead-push` and in "Needs you", each
+naming the command. Format the base once before declaring it: `doctor --run-gates` runs the check there. The
+configuration reference's "Formatting" has every rule, and the worked adopter below declares one.
 
 **The orchestrate-work binding** says what the merge queue runs: the base, the checks every candidate must pass, and
 how a candidate is found, made ready and merged. This one checks every candidate for whitespace errors against the
@@ -829,6 +843,7 @@ one this repository changes from the walk-through above; everything else stays a
 | The binding's `reviewGate`, `checkTimeoutCeiling` | none, `1200` | run-delivery's `pr-review-current`, `1920` |
 | `reviewWhen` | none: lanes make the review move by hand | `pipeline-green` |
 | `authority` | `push`, `draftPullRequests` | adds `readyPullRequests` |
+| `format`, `selection.guards` | none | Prettier's check as a guard, and its write command as the fix |
 
 The binding finds each story's `feature/<key>` branch and merges it through the forge adapter, by branch and checked
 head, so neither a candidate script nor a merge script of its own is needed and nothing pushes to `main`. Because it serves several bases, it passes `--destination {base}` too, so a pull request
@@ -903,6 +918,23 @@ run_delivery.py lead-setup <delivery-key> --base integration-2 --plan docs/plans
   --pattern '^### (?P<key>[A-Z]+-[0-9]+)\. (?P<title>.+)$' --review-when pipeline-green \
   --authority push,draftPullRequests,readyPullRequests --granted-by 'the operator'
 ```
+
+The repository formats with Prettier, installed by its prepare step. Its binding adds the check to
+`selection.catalogue` and `selection.guards`, with `selection.lead` on, and the run-delivery configuration says which
+check is formatting and how to fix it; the ignore file is the one under "Formatter and hook ignores":
+
+```json example outline
+{
+  "selection": {"lead": true, "guards": ["format"], "catalogue": [
+    {"id": "format", "title": "formatting", "argv": ["node_modules/.bin/prettier", "--check", "."], "cwd": ".",
+     "reasons": ["every candidate arrives formatted"], "prerequisites": []}]},
+  "format": {"check": "format", "fix": ["node_modules/.bin/prettier", "--write", "--ignore-unknown", "{files}"],
+             "ignoreFile": ".prettierignore"}
+}
+```
+
+The first two keys are the binding's and `format` is the run-delivery configuration's; each goes in its own file. A
+lane runs `format <story-key>` before it commits, and a gate that fails on `format` names that command.
 
 The grant includes `readyPullRequests`, since the merge step refuses drafts. Every settings
 change and the delivery file reach `main`, and each integration base, through a reviewed pull request (section 8).
@@ -989,10 +1021,14 @@ refused, naming Bitbucket as the forge that has them.
 
 No command calls a host's own interface. What the workflow can't do for you:
 
-- **Starting lane sessions.** A lane is always a session of its own, never a subagent and never the lead working in its
-  own session. The lead starts each with what `lead-assign` prints. When the host can't start or message sessions, no
-  lane starts: the lead records the blocker and brings it to the operator, who may choose to deliver the stories one at a time
-  through `$execute-work`.
+- **Starting lane sessions.** A lane is a session of its own by default, and runs as a subagent of the lead only when
+  the host can't start or message sessions; never the lead working in its own session. The lead starts every lane up
+  front with what `lead-assign` prints, so a host that starts sessions only in a turn the operator began still runs
+  session lanes. A subagent lane ends its run with `<KEY> NEEDS: <what>` and the lead resumes it; the lead starts its
+  reviewers where it can start none, and signs the shared browser in and serves its checkout for an in-app check. It
+  never acts on an approval passed on in an agent's message, the lead's included, and never signs in. On a host that
+  can start neither sessions nor subagents, no lane starts: the lead records the blocker and brings it to the
+  operator, who may choose to deliver the stories one at a time through `$execute-work`.
 - **Archiving lane sessions.** The close-out archives the record, never a session. The lead ends or archives each lane
   session it started, where its host lets it, and names any it can't to the operator; `lead-close` and the friction note
   say so.
@@ -1021,9 +1057,10 @@ Where a host offers less otherwise, the workflow takes the path on the right:
 
 ## 10. Operating rules
 
-- **Lanes are sessions of their own.** Each lane runs as its own session the operator can open, watch and steer, never
-  as a subagent and never as the lead working in its own session. A host that can't start or message sessions stops, as
-  the host notes say. Lens reviewers stay subagents of the lane.
+- **Lanes are sessions of their own.** A lane is a session of its own by default, and runs as a subagent of the lead
+  only when the host can't start or message sessions; never the lead working in its own session. A session lane is
+  one the operator can open, watch and steer. A host that can start neither sessions nor subagents stops, as the host
+  notes say. Lens reviewers stay subagents of the lane.
 - **The merge queue normally syncs the base into the lane branch.** To direct a base merge before hand-off,
   the lead first runs `lead-authorize-base-merge KEY --reviewed HEAD --base COMMIT` and sends the printed
   merge commands to the lane. A lane that follows them can retain its aligned review if its owned content and story delta are unchanged. It runs its
@@ -1230,6 +1267,14 @@ do. A line marked `skipped` names the check it waits on: fix that one first.
   the delivery gives the lead no grant to mark one ready. Add `"readyPullRequests": true` to the delivery file's
   `authority`, or draft it again with `lead-setup --force --authority push,draftPullRequests,readyPullRequests`;
   `lead-accept` then marks each draft ready before the queue takes it.
+- **`format.check`**: the `format` row's check isn't usable as formatting. Name a check the binding defines, list it
+  in `selection.guards`, so every candidate runs it, and set `selection.lead`, so the queue adds it to each selection.
+- **`the format check`**: it uses a placeholder a run at a commit can't fill (only `{treeSha}` and `{workRoot}` have a
+  value there), or, with `--run-gates`, it fails on the base. Check the whole tree with the formatter's own ignore file
+  rather than a changed-files list; format the base once, or narrow the check, before declaring `format`.
+- **`format.fix's program`**: install the formatter, or correct `format.fix`; an untracked relative program counts as
+  one the prepare steps make.
+- **`the binding's selection.lead is off`**: with `format` declared, set `selection.lead`, or remove `format`.
 - **`the supervisor is down`**: the supervisor stopped, was killed, or was never started. `lead-run --resume` stops
   whatever it left running and starts it again, and it skips what is already done. Meanwhile every lead command still
   works by hand.

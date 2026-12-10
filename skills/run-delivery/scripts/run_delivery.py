@@ -480,6 +480,11 @@ def tool_commit(*args: str, cwd: Path | None = None, check: bool = True) -> subp
     """A git command that makes a commit of the tool's own, run with no repository hook: `core.hooksPath` names an empty
     folder under the git common directory's run-delivery folder, as the merge queue's bypass does, whatever the
     binding's `hooks` says. The tool wrote what it commits, and a merge brings in commits that passed their own hooks."""
+    return run(["git", "-c", f"core.hooksPath={empty_hooks(cwd)}", *args], cwd=cwd, check=check)
+
+
+def empty_hooks(cwd: Path | None = None) -> Path:
+    """The empty hooks folder under the git common directory's run-delivery folder, emptied of anything put there."""
     common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=cwd))
     empty = common / "run-delivery" / "empty-hooks"
     empty.mkdir(parents=True, exist_ok=True)
@@ -488,7 +493,7 @@ def tool_commit(*args: str, cwd: Path | None = None, check: bool = True) -> subp
             shutil.rmtree(leftover)
         else:
             leftover.unlink()
-    return run(["git", "-c", f"core.hooksPath={empty}", *args], cwd=cwd, check=check)
+    return empty
 
 
 def repo() -> Path:
@@ -877,6 +882,38 @@ def load_harness(root: Path, release: Path) -> tuple[dict | None, str]:
     return json.loads(done.stdout.strip().splitlines()[-1]), "harness.config.ts"
 
 
+FORMAT_MEMBERS = ("check", "fix", "exclude", "ignoreFile", "laneHooks")
+LANE_HOOKS = ("run", "bypass")
+
+
+def read_format(value, own: str) -> tuple[dict | None, list[str]]:
+    """The own config's `format`, which check is formatting and how to fix it, with what is wrong with it: an unknown
+    member, a `fix` without exactly one whole `{files}` element, or a `laneHooks` other than run or bypass."""
+    if value is None:
+        return None, []
+    if not isinstance(value, dict):
+        return None, [f"{own} format must be an object, not {value!r}"]
+    problems = [f"{own} format.{name} isn't a format member (they are {', '.join(FORMAT_MEMBERS)})"
+                for name in value if name not in FORMAT_MEMBERS]
+    if not isinstance(value.get("check"), str) or not value["check"]:
+        problems.append(f"{own} format.check must name the binding check that is formatting")
+    fix = value.get("fix")
+    if not isinstance(fix, list) or not fix or not all(isinstance(a, str) and a for a in fix):
+        problems.append(f"{own} format.fix must be an argv, a list of strings")
+    elif fix.count("{files}") != 1 or any("{files}" in a for a in fix if a != "{files}"):
+        problems.append(f"{own} format.fix must hold exactly one whole {{files}} element, not {fix!r}")
+    exclude = value.get("exclude", [])
+    if not isinstance(exclude, list) or not all(isinstance(p, str) and p for p in exclude):
+        problems.append(f"{own} format.exclude must be a list of patterns")
+    if "ignoreFile" in value and (not isinstance(value["ignoreFile"], str) or not value["ignoreFile"]):
+        problems.append(f"{own} format.ignoreFile must be a repository path")
+    if value.get("laneHooks", "run") not in LANE_HOOKS:
+        problems.append(f"{own} format.laneHooks must be run or bypass, not {value['laneHooks']!r}")
+    if problems:
+        return None, problems
+    return {"exclude": [], "laneHooks": "run", **value}, []
+
+
 class Config:
     """Settings resolved from what the repository already declares, in this order of precedence:
     the orchestrate-work binding (.agents/orchestration.json: what the merge queue runs), the delivery-views config
@@ -1092,6 +1129,9 @@ class Config:
         if self.in_app and leases and self.in_app.get("lease") not in leases:
             self.conflicts.append(f"inApp.lease {self.in_app.get('lease')!r} isn't one of the binding's leases {sorted(leases)}")
         self.test_files = (self.in_app or {}).get("testFilePattern", DEFAULT_TEST_FILES)
+        self.format, problems = read_format(f.get("format"), own)
+        self.conflicts += problems
+        self.sources["format"] = own if self.format else "none declared"
         if self.conflicts:
             raise Stop("the repository's configs disagree:\n  " + "\n  ".join(self.conflicts))
         self.delivery, self.planning = None, False
@@ -1743,7 +1783,7 @@ def seed_context(key: str) -> Path:
         return path
     path.write_text(head + f"{EVIDENCE_HEADING}\n\n"
                     f"{CONTEXT_TODO}: the test-first or characterization runs (red then green), the gate results "
-                    "(run_delivery.py gate), mutants tried, and known limits. The in-app check records are attached to each brief.\n")
+                    "(run_delivery.py gate), mutants tried (run_delivery.py mutants), and known limits. The in-app check records are attached to each brief.\n")
     return path
 
 
@@ -4099,6 +4139,221 @@ def check(args) -> None:
         sys.exit(1)
 
 
+MUTANTS_SCHEMA = "run-delivery-mutants/1"
+MUTANT_RESULTS = ("killed", "survived", "not applied", "not judged")
+MUTANT_MEMBERS = {"id", "file", "find", "replace"}
+
+
+def read_mutants(path: Path) -> list[dict]:
+    """The mutants a FILE lists, each with its id; anything else is a usage error, an empty list among them, since a run
+    of no mutant would exit 0 and cite a record that proves nothing."""
+    try:
+        listed = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise Stop(f"--mutants {path} can't be read: {error}") from None
+    except ValueError as error:
+        raise Stop(f"--mutants {path} isn't JSON: {error}") from None
+    if not isinstance(listed, list) or not listed:
+        raise Stop(f"--mutants {path} must be a JSON list of at least one {{\"file\", \"find\", \"replace\"}}")
+    entries = []
+    for at, entry in enumerate(listed):
+        if not isinstance(entry, dict) or set(entry) - MUTANT_MEMBERS or not {"file", "find", "replace"} <= set(entry) \
+                or not all(isinstance(value, str) for value in entry.values()):
+            raise Stop(f"--mutants {path} entry {at} must be an object of strings: file, find and replace, and an "
+                       f"optional id; it is {json.dumps(entry)[:200]}")
+        entries.append({"id": entry.get("id") or f"m{at + 1}", "file": entry["file"], "find": entry["find"],
+                        "replace": entry["replace"]})
+    ids = [entry["id"] for entry in entries]
+    if len(set(ids)) != len(ids):
+        raise Stop(f"--mutants {path} names an id twice: {sorted({i for i in ids if ids.count(i) > 1})}")
+    return entries
+
+
+def apply_mutant(copy: Path, entry: dict) -> str | None:
+    """Plant one mutant in the copy, or the reason it doesn't apply: `find` is literal and must match exactly once, in
+    a tracked regular file inside the checkout, and `replace` must change it."""
+    rel = posixpath.normpath(entry["file"])
+    if posixpath.isabs(rel) or rel == ".." or rel.startswith("../"):
+        return f"{entry['file']} is outside the checkout"
+    listed = git("ls-tree", "-z", "HEAD", "--", rel, cwd=copy).split("\0")
+    mode = next((line.split()[0] for line in listed if line.split("\t", 1)[-1] == rel), None)
+    if mode is None:
+        return f"{entry['file']} isn't a tracked file"
+    if mode not in ("100644", "100755"):
+        kind = {"120000": "a symlink", "160000": "a submodule", "040000": "a folder"}.get(mode, f"mode {mode}")
+        return f"{entry['file']} is {kind}, not a regular file"
+    target = copy / rel
+    if target.is_symlink() or not target.resolve().is_relative_to(copy.resolve()):
+        return f"{entry['file']} is outside the checkout"
+    if entry["replace"] == entry["find"]:
+        return "replace is the same as find, so nothing would change"
+    text, find = target.read_bytes(), entry["find"].encode("utf-8")
+    # Every position it starts at, overlapping ones too: `==` in `===` matches twice.
+    found = sum(text.startswith(find, at) for at in range(len(text) - len(find) + 1)) if find else 0
+    if found != 1:
+        return f"find matches {found} times in {entry['file']}, not once" if found else \
+            f"find doesn't match in {entry['file']}"
+    target.write_bytes(text.replace(find, entry["replace"].encode("utf-8"), 1))
+    return None
+
+
+def run_bounded(argv: list[str], cwd: Path, env: dict[str, str], timeout: float,
+                started: Callable[[int], None] | None = None) -> tuple[int | None, float]:
+    """Run argv in its own process group, its output discarded, and give (exit, seconds); exit is None when it ran past
+    the timeout, and the whole group is stopped whatever ends the run, an interruption included."""
+    began = time.monotonic()
+    try:
+        proc = subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=True, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as error:
+        raise Stop(f"{shlex.join(argv)[:120]} couldn't start: {error}") from None
+    try:
+        if started:
+            started(proc.pid)
+        try:
+            code = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            code = None
+        return code, round(time.monotonic() - began, 3)
+    finally:
+        stop_group(proc)
+
+
+def restore_copy(copy: Path, head: str, tree: str) -> None:
+    """Put back every tracked file and clean untracked ones, then make the copy afresh unless it is clean at HEAD's
+    tree: a check that committed or moved the copy leaves it elsewhere."""
+    git("reset", "-q", "--hard", cwd=copy, check=False)
+    git("clean", "-q", "-ffd", cwd=copy, check=False)
+    at = run(["git", "rev-parse", "HEAD", "HEAD^{tree}"], cwd=copy, check=False)
+    dirty = git("status", "--porcelain", "--untracked-files=all", cwd=copy, check=False)
+    if at.returncode != 0 or at.stdout.split() != [head, tree] or dirty:
+        remove_lens_checkout(copy)
+        ready_lens_checkout(copy, head)
+
+
+def mutants_counts(mutants: list[dict]) -> dict[str, int]:
+    return {result: sum(entry["result"] == result for entry in mutants) for result in MUTANT_RESULTS}
+
+
+def mutants_cmd(args) -> None:
+    """Prove a story's specs kill named mutants: each applied in a private copy of HEAD, the check run there, and the
+    copy restored before the next. The checkout it runs from is never written."""
+    c = cfg()
+    key = c.require(args.key)
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", args.name):
+        raise Stop("name the run with lowercase letters, digits and dashes")
+    argv = list(args.argv)
+    if not argv:
+        raise Stop("give the check to run after --")
+    if args.timeout <= 0:
+        raise Stop("--timeout must be more than zero seconds")
+    why = now_and_why(args)
+    entries = read_mutants(Path(args.mutants))
+    head = clean_head()
+    tree = git("rev-parse", "HEAD^{tree}")
+    root = repo()
+    out = Path(args.out).resolve() if args.out else review_dir(key) / "mutants" / f"{args.name}.json"
+    binding = c.binding or {}
+    declared = [list(argv_) for argv_ in (binding.get("regenerable") or {}).get("regenerators") or []]
+    regenerators = [] if args.no_regenerate else declared
+    copy = root / c.work / "mutants" / key
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    lock = open(copy.with_name(f"{key}.lock"), "a+")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.seek(0)
+        holder = lock.read().strip() or "unknown"
+        lock.close()
+        raise Stop(f"another mutants run (pid {holder}) is using {copy}; run again once it has ended") from None
+    lock.seek(0)
+    lock.truncate()
+    lock.write(f"{os.getpid()}\n")
+    lock.flush()
+    record = {"schemaVersion": MUTANTS_SCHEMA, "key": key, "name": args.name, "head": head, "tree": tree,
+              "check": argv, "regenerated": {"ran": bool(regenerators), "regenerators": declared,
+                                             "noRegenerate": bool(args.no_regenerate)},
+              "finished": False, "interrupted": False, "baseline": None, "mutants": [],
+              "counts": mutants_counts([])}
+
+    def write_record() -> None:
+        record["counts"] = mutants_counts(record["mutants"])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        part = out.with_name(out.name + ".part")
+        part.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        part.replace(out)
+
+    machine = machine_module()
+    try:
+        held = heavy_claim("run", f"mutants {key} {args.name}", label=f"mutants {key} {args.name}", now_why=why,
+                           repository=machine_repository(), delivery=c.delivery, story=key)
+    except machine.GaveUp as error:
+        lock.close()
+        print(str(error), file=sys.stderr)
+        raise SystemExit(MACHINE_GAVE_UP) from None
+    code = 1
+    try:
+        with held, claimed_environment(held):
+            if why is not None and stepped_off(held):
+                journal_override(c, key, f"ran mutants {args.name} at once, stepping off the machine's wait", why)
+            env = {**os.environ, **{name: str(value) for name, value in (binding.get("environment") or {}).items()}}
+            pending = list(entries)
+            try:
+                # A copy a killed run left half-applied is reset here, before anything is judged.
+                ready_lens_checkout(copy, head)
+                exit_, seconds = run_bounded(argv, copy, env, args.timeout)
+                if exit_ != 0:
+                    said = f"ran past --timeout {args.timeout:g}s" if exit_ is None else f"fails (exit {exit_})"
+                    raise Stop(f"the check {said} with no mutant applied, so it can't judge one; no mutant was tried. "
+                               f"Run it in {copy} to see why")
+                record["baseline"] = {"exit": exit_, "seconds": seconds}
+                while pending:
+                    entry = pending[0]
+                    result = {**entry}
+                    reason = apply_mutant(copy, entry)
+                    if reason:
+                        result.update(result="not applied", reason=reason)
+                    else:
+                        for regenerator in regenerators:
+                            ran, _ = run_bounded(regenerator, copy, env, args.timeout)
+                            if ran != 0:
+                                said = "ran past --timeout" if ran is None else f"exited {ran}"
+                                result.update(result="not judged", reason=f"the regenerator {shlex.join(regenerator)} {said}")
+                                break
+                        else:
+                            exit_, seconds = run_bounded(argv, copy, env, args.timeout)
+                            if exit_ is None:
+                                result.update(result="not judged", seconds=seconds,
+                                              reason=f"the check ran past --timeout {args.timeout:g}s and was stopped")
+                            else:
+                                result.update(result="killed" if exit_ else "survived", exit=exit_, seconds=seconds)
+                        restore_copy(copy, head, tree)
+                    pending.pop(0)
+                    record["mutants"].append(result)
+                    write_record()
+                    detail = f"exit {result['exit']}, {result['seconds']}s" if "exit" in result else result["reason"]
+                    print(f"  {result['id']}: {result['result']} ({detail})")
+                record["finished"] = True
+                code = 0 if all(entry["result"] == "killed" for entry in record["mutants"]) else 1
+            except (KeyboardInterrupt, Terminated):
+                # The check's group is already stopped; nothing more is let interrupt putting the copy back.
+                for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                    signal.signal(number, signal.SIG_IGN)
+                record["interrupted"] = True
+                record["mutants"] += [{**entry, "result": "not judged", "reason": "the run was interrupted"}
+                                      for entry in pending]
+                restore_copy(copy, head, tree)
+                code = 130
+            write_record()
+    finally:
+        lock.close()
+    counts = record["counts"]
+    print(f"mutants {key} {args.name}: {counts['killed']} killed, {counts['survived']} survived, "
+          f"{counts['not applied']} not applied, {counts['not judged']} not judged"
+          f"{'' if record['finished'] else ' (interrupted)'}; record {out} sha256 {digest(out)}")
+    raise SystemExit(code)
+
+
 def handoff_records(key: str, head: str) -> dict[str, dict]:
     """For each check the binding defines and doesn't exclude from reuse, the latest record the lane keeps at `head` or
     its nearest ancestor, whatever its result, so a later failure replaces an earlier pass. A record from `check` or
@@ -4266,6 +4521,8 @@ def gate(args) -> None:
         if not passed:
             failed = [r["check"] for r in guards["records"] if r["check"] in guards["ids"] and r["result"] != "passed"]
             print(f"the guard(s) {', '.join(failed)} didn't pass: the repository's gates don't run")
+            if format_failed(c, [r["check"] for r in guards["records"] if r["result"] == "failed"]):
+                print(format_line(c, key))
     gates = list(c.gates) if passed else []  # a failed guard ends the run before any gate, --keep-going or not
     while gates and (passed or args.keep_going):
         if gates[0].get("check"):
@@ -4359,7 +4616,9 @@ def gates_summary(key: str, root: Path, head: str, blocked: dict[str, str] | Non
                      and r.get("result") != "passed"]
     if failed_guards:
         return "", [f"the guard(s) {', '.join(failed_guards)} didn't pass at {head[:10]}, so no gate ran: fix them and "
-                    "run the gates again", *label_problems]
+                    "run the gates again", *([format_line(c, key)] if format_failed(c, [
+                        r["check"] for r in recorded.get("records", []) if r.get("result") == "failed"]) else []),
+                    *label_problems]
     for gid in named:
         if gid not in declared:
             continue
@@ -4390,6 +4649,142 @@ def gates_summary(key: str, root: Path, head: str, blocked: dict[str, str] | Non
     return "gates at " + head[:10] + ": " + ", ".join(
         f"{gid} BLOCKED ({named[gid]})" if results[gid]["exit"] != 0 else f"{gid} ok ({results[gid]['seconds']}s)"
         for gid in declared), []
+
+
+def format_failed(c, failed: list[str]) -> bool:
+    """Whether the check the own config's `format` names is among the failed checks."""
+    fmt = getattr(c, "format", None)
+    return bool(fmt) and fmt["check"] in failed
+
+
+def format_fix(c, key: str | None = None, start: str | None = None) -> str:
+    """The fix for an unformatted head, as one next step: the format command, then a commit and the gates again (or,
+    with no story, the publish again). The queue keeps a stopped candidate stopped until the lane hands off anew, so
+    the step never ends at the format command alone."""
+    start = start or flow_command()
+    if key is None:
+        return f"{start} format, then commit what it changed and {start} lead-push again"
+    return f"{start} format {key}, then commit what it changed and {start} gate {key}"
+
+
+def format_line(c, key: str | None = None) -> str:
+    """The formatting line every command says when the format check failed: `gate`, `gates_summary` (and through it
+    `handoff` and `lead-accept`), `lead-push` and the stopped candidate's "Needs you" line."""
+    return f"{c.format['check']} checks formatting: the head isn't formatted; run {format_fix(c, key)}"
+
+
+FORMAT_BATCH_FILES, FORMAT_BATCH_BYTES = 200, 60_000  # one fix run's share of a long file list
+
+
+def pattern_matches(pattern: str, path: str) -> bool:
+    """A gitignore-style pattern against a repository path: a trailing `/` matches a folder and what it holds, a
+    pattern with a `/` is anchored at the root, and one without matches any part of the path."""
+    folder = pattern.endswith("/")
+    pattern = pattern.rstrip("/")
+    if not pattern:
+        return False
+    parts = path.split("/")
+    if "/" in pattern:
+        pattern = pattern.lstrip("/")
+        prefixes = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
+        return any(fnmatch.fnmatchcase(p, pattern) for p in (prefixes[:-1] if folder else prefixes))
+    candidates = parts[:-1] if folder else parts
+    return any(fnmatch.fnmatchcase(part, pattern) for part in candidates)
+
+
+def ignore_patterns(text: str) -> list[str]:
+    """The patterns of a formatter's ignore file, read as gitignore-style lines; a negation is left out."""
+    return [line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith(("#", "!"))]
+
+
+def format_never(c) -> list[str]:
+    """The repository paths `format` never passes, a folder ending in `/`: the installed release, the work and record
+    folders, the delivery files, and the delivery's plan with its lane brief, notes and review record."""
+    paths = [Path(RECEIPT).parent.as_posix() + "/"]  # the installed release: its receipt, `current` and generations
+    for folder in (c.release, c.root / c.work, c.root / c.state_rel, c.deliveries):
+        try:
+            rel = Path(os.path.abspath(folder)).relative_to(os.path.abspath(c.root)).as_posix() + "/"
+        except ValueError:
+            continue  # outside the repository: no changed file is in it
+        if rel != "./" and not any(rel.startswith(p) for p in paths):
+            paths.append(rel)
+    if c.delivery:
+        paths += [c.plan.as_posix(), c.lane_brief.as_posix(), c.plan.with_name(c.plan.stem + ".review.json").as_posix()]
+        if c.brief_notes:
+            paths.append(Path(c.brief_notes).as_posix())
+    return paths
+
+
+def format_files(c, root: Path) -> list[str]:
+    """The files `format` passes: every file that differs from the merge base with the delivery's base, committed or
+    not, and every untracked file git doesn't ignore, less deleted files, symlinks, submodules, what the tool writes or
+    digests (format_never) and what `exclude` matches."""
+    fork = git("merge-base", "HEAD", c.base_ref, cwd=root)
+    changed = run(["git", "diff", "-z", "--name-only", "--diff-filter=d", fork, "--"], cwd=root).stdout.split("\0")
+    untracked = run(["git", "ls-files", "-z", "--others", "--exclude-standard"], cwd=root).stdout.split("\0")
+    never = format_never(c)
+    passed = []
+    for path in dict.fromkeys(p for p in [*changed, *untracked] if p):
+        full = root / path
+        if full.is_symlink() or not full.is_file():  # deleted, a symlink, or a submodule's folder
+            continue
+        if any(path == n or (n.endswith("/") and path.startswith(n)) for n in never):
+            continue
+        if any(pattern_matches(p, path) for p in c.format["exclude"]):
+            continue
+        passed.append(path)
+    return passed
+
+
+def format_batches(files: list[str]) -> list[list[str]]:
+    """The file list in runs short enough for one command line, each file once, in order."""
+    batches, size = [[]], 0
+    for path in files:
+        if batches[-1] and (len(batches[-1]) >= FORMAT_BATCH_FILES or size + len(path) + 1 > FORMAT_BATCH_BYTES):
+            batches.append([])
+            size = 0
+        batches[-1].append(path)
+        size += len(path) + 1
+    return [batch for batch in batches if batch]
+
+
+def format_cmd(args) -> None:
+    """`format [<key>]`: run the own config's fix command over this checkout's changed files and print each file it
+    changed. It stages and commits nothing."""
+    c = cfg()
+    if args.key is not None:
+        c.require(args.key)
+    if not c.format:
+        raise Stop(f"{c.name} declares no format: see `format` in references/config.md")
+    root = repo()
+    format_run(c, root, prepare_commands(), fetch=True)
+
+
+def format_run(c, root: Path, prepare: list[list[str]], fetch: bool = False) -> None:
+    """The fix over `root`'s changed files, in runs, printing each file whose bytes changed."""
+    fix = c.format["fix"]
+    if not resolves(fix[0], root):
+        step = (f"run the binding's prepare step ({'; '.join(' '.join(map(shlex.quote, argv)) for argv in prepare)}) "
+                "here first" if prepare else "the binding declares no prepare step that makes it; install it")
+        raise Stop(f"the fix program {fix[0]} doesn't resolve in {root}: {step}. Nothing was changed")
+    if fetch:
+        git("fetch", "-q", c.remote, c.base_branch, cwd=root)
+    files = format_files(c, root)
+    if not files:
+        print("format: no changed file to pass, so the fix didn't run")
+        return
+    digest = lambda path: hashlib.sha256((root / path).read_bytes()).hexdigest() if (root / path).is_file() else None
+    before = {path: digest(path) for path in files}
+    at = fix.index("{files}")
+    for batch in format_batches(files):
+        done = run([*fix[:at], *batch, *fix[at + 1:]], cwd=root, check=False)
+        if done.returncode != 0:
+            print((done.stdout + done.stderr).rstrip())
+            raise Stop(f"the fix command {fix[0]} exited {done.returncode}; what it changed so far is left as it is")
+    changed = [path for path in files if digest(path) != before[path]]
+    for path in changed:
+        print(f"formatted {path}")
+    print(f"format: {len(changed)} of {len(files)} file(s) changed; nothing staged")
 
 
 def need_in_app() -> dict:
@@ -5506,6 +5901,9 @@ def lane_start(args) -> None:
             run(argv, cwd=path)
         prepared.write_text(now() + "\n")
         did.append("prepared it")
+    hooks = lane_hooks(c, path)
+    if hooks:
+        did.append(hooks)
     starts = recorded_starts(c, key, load_state()["journal"])
     # On every run, so a start recorded without its stage move gets it on the next one; a story past planned is left as
     # it is. It comes first, so the stage is moved before the start is recorded.
@@ -5528,6 +5926,27 @@ def lane_start(args) -> None:
                 print(f"Tracker move (your story {key}): {said_moves(moves)}, with your tracker tools.")
             print(f"Tracker post (your story {key}): {update}")
     print(f"{key}: " + ("; ".join(did) if did else "already started; nothing to do") + f". Work in {path}.")
+
+
+def lane_hooks(c, path: Path) -> str | None:
+    """Under `format.laneHooks: "bypass"`, point the lane worktree's own `core.hooksPath` at the tool's empty folder, so
+    a lane's plain-git commits run no repository hook; without it, remove a setting of the tool's from an earlier run.
+    The main checkout and every other worktree keep their hooks. Returns what it set or removed, or None."""
+    empty = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=path)) / "run-delivery/empty-hooks"
+    worktree_config = git("config", "--get", "extensions.worktreeConfig", cwd=path, check=False) == "true"
+    current = git("config", "--worktree", "--get", "core.hooksPath", cwd=path, check=False) if worktree_config else ""
+    if (c.format or {}).get("laneHooks") == "bypass":
+        if current == str(empty):
+            return None
+        if not worktree_config:
+            git("config", "extensions.worktreeConfig", "true", cwd=path)
+        git("config", "--worktree", "core.hooksPath", str(empty_hooks(path)), cwd=path)
+        return f"set core.hooksPath in its own git configuration to an empty folder, so its commits run no hook " \
+               f"(format.laneHooks is bypass)"
+    if current == str(empty):
+        git("config", "--worktree", "--unset", "core.hooksPath", cwd=path)
+        return "removed its core.hooksPath setting, so its commits run the repository's hooks again"
+    return None
 
 
 def mark_building(c, key: str, lane: str) -> bool:
@@ -11502,6 +11921,7 @@ def lead_brief(args) -> None:
         "tracker": c.issue_url.replace("{key}", "<key>"), "authority": authority_text(),
         "transitions": transitions_text(),
         "pr_review": pr_review_text(),
+        "format": brief_format(c),
         **brief_checks(c),
     }
     fill = lambda t: re.sub(r"\{\{(\w+)\}\}", lambda m: values.get(m.group(1), m.group(0)), t)
@@ -11510,6 +11930,15 @@ def lead_brief(args) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(fill(template))
     print(f"wrote {out}")
+
+
+def brief_format(c) -> str:
+    """Step 2's format sentence, with `format` declared; empty without it, so the brief reads as it did."""
+    if not c.format:
+        return ""
+    return (f"\n   Format before you commit: `{flow_command()} format <key>` runs the repository's formatter over your "
+            f"changed files. A gate that fails on\n   `{c.format['check']}` says the head isn't formatted, and names "
+            "the same command.")
 
 
 BRIEF_CHECKS_LISTED = 20  # decision 2: a brief names up to this many catalogue ids, and counts more
@@ -12169,8 +12598,11 @@ def push_guards(c, head: str, args, since: str) -> str | None:
               f"{check_median(c, record['check'])}")
     failed = [record for record in records if record["check"] in ids and record["result"] != "passed"]
     if failed:
-        raise Stop(f"the guard(s) {', '.join(r['check'] for r in failed)} didn't pass at {head[:12]}, so nothing was "
-                   f"published; fix the base, or publish with --skip-guards --why <reason>")
+        names = [r["check"] for r in failed]
+        raise Stop(f"the guard(s) {', '.join(names)} didn't pass at {head[:12]}, so nothing was "
+                   f"published; fix the base, or publish with --skip-guards --why <reason>"
+                   + (f"\n{format_line(c)}" if format_failed(c, [r["check"] for r in failed if r["result"] == "failed"])
+                      else ""))
     failed = [record for record in records if record["check"] in setup and record["result"] != "passed"]
     if failed:
         raise Stop(f"the setup check(s) {', '.join(r['check'] for r in failed)} didn't pass at {head[:12]}, so nothing "
@@ -15408,7 +15840,8 @@ def recorded_session(state: Path, session: object) -> dict | None:
 def record_session(c, role: str, story: str | None = None) -> None:
     """Record the session this command runs in, when the host names it, as `role` (on `story`, for a lane) in the
     record's sessions.json. It reads, changes and replaces the file under the record's state lock, so two sessions
-    recording at once both keep their entry, and leaves it untouched when it already says so."""
+    recording at once both keep their entry, and leaves it untouched when it already says so. A session the file
+    holds as the lead stays the lead: the lead never works a lane, so a lane entry never replaces its own."""
     session = os.environ.get(SESSION_VARIABLE, "").strip()
     if not session or not c.state.is_dir():
         return
@@ -15418,7 +15851,8 @@ def record_session(c, role: str, story: str | None = None) -> None:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
             sessions = read_sessions(path)
-            if sessions.get(session) == entry:
+            held = sessions.get(session)
+            if held == entry or (role == "lane" and isinstance(held, dict) and held.get("role") == "lead"):
                 return
             sessions[session] = entry
             staging = path.with_name(f".{path.name}.{os.getpid()}")
@@ -15525,6 +15959,8 @@ def lane_next(c, state: dict, story: str) -> str:
         return "none: the story has merged"
     if item is not None and item.get("stage") != "stopped":
         return f"none while the story is {item.get('stage')} in the merge queue; the lead answers"
+    if item is not None and format_failed(c, stopped_checks(item)):
+        return format_fix(c, story, start)
     planned = next((entry for entry in state.get("planned", []) if entry.get("subject") == story), None)
     stage = planned.get("stage") if planned else None
     if stage == "settled":
@@ -15813,7 +16249,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                       "clears": f"{flow_command()} lead-compound --required --ref REF, or --not-required --why TEXT",
                       "kind": "compounding", "who": "lead", "fields": {"stub": str(stub)}})
     items += lane_change_needs(c, doc["state"])
-    items += record_needs(doc, items)
+    items += format_needs(c, doc, record_needs(doc, items))
     return say_needs(c, doc, items + waits_needing(c, doc, items))
 
 
@@ -15948,6 +16384,25 @@ def lane_needs(state: dict) -> list[dict]:
         elif lane.get("waitingOn") == "lead":
             items.append({"holding": True, "source": f"{lane['id']}'s state", "clears": "the lane no longer waiting on you",
                           "text": f"{lane['id']} waits on you: {lane.get('focus', '')}", "kind": "laneAsks", **facts})
+    return items
+
+
+def stopped_checks(item: dict) -> list[str]:
+    """The ids of the checks that failed on a queue item: a check that timed out or was skipped gave no verdict on
+    formatting, so it never reads as an unformatted head."""
+    return [check.get("id") for check in item.get("checks") or [] if isinstance(check, dict)
+            and check.get("state") == "failed"]
+
+
+def format_needs(c, doc: dict, items: list[dict]) -> list[dict]:
+    """The "Needs you" items, with the formatting line and its fix added to the detail of a piece stopped on the check
+    the own config's `format` names; `wait-words.json` takes the detail as it is."""
+    stopped = {item["subject"]: item for item in doc["state"].get("queue", []) if item.get("stage") == "stopped"}
+    for need in items:
+        item = stopped.get(need.get("subject")) if need.get("kind") == "stopped" else None
+        if item is not None and format_failed(c, stopped_checks(item)):
+            detail = f"{need['fields']['detail']}; {format_line(c, item['subject'])}"
+            need.update(text=f"{item['subject']} stopped: {detail}", fields={**need["fields"], "detail": detail})
     return items
 
 
@@ -20122,6 +20577,7 @@ class Doctor:
             ("harness", "harness configuration", ("config", "generation", "node"), self.harness),
             ("knowledge", "knowledge library properties", ("platform",), self.knowledge),
             ("delivery", "delivery file", ("config", "binding"), self.check_delivery),
+            ("format", "formatting", ("config", "binding"), self.format_row),
             ("record", "delivery record folder", ("delivery",), self.record_folder),
             ("plan", "plan chapter", ("delivery",), self.check_plan),
             ("plan-reasons", "added stories' reasons", ("delivery",), self.plan_reasons),
@@ -20765,6 +21221,61 @@ class Doctor:
         self.delivery = d
         return "ok", f"{key}: {len(d.stories)} stories across {len(d.lanes)} lanes, each owning its own files"
 
+    # What a run of a check at a commit gives it, the only placeholders a guard may use (run_records).
+    COMMIT_PLACEHOLDERS = ("{treeSha}", "{workRoot}")
+
+    def format_row(self):
+        c = self.c
+        if not c.format:
+            return self.not_applicable(f"no format declared in {c.name}")
+        name, binding = c.format["check"], self.binding or {}
+        check = binding_checks(binding).get(name)
+        if check is None:
+            return "wrong", (f"format.check {name} names no check of the binding; fix: name a selection.catalogue, "
+                             "alwaysRun or fallback id")
+        if name not in guard_ids(binding):
+            return "wrong", (f"format.check {name} isn't in the binding's selection.guards, so no candidate is sure to "
+                             f"run it; fix: add {name} to selection.guards")
+        if not (binding.get("selection") or {}).get("lead"):
+            return "wrong", ("the binding's selection.lead is off, so the queue adds no guard to a selection and the "
+                             "format check would run at gate only; fix: set selection.lead, or remove format")
+        placeholders = sorted({p for a in check.get("argv") or [] for p in re.findall(r"\{\w+\}", a)}
+                              - set(self.COMMIT_PLACEHOLDERS))
+        if placeholders:
+            only = " and ".join(self.COMMIT_PLACEHOLDERS)
+            return "wrong", (f"the format check {name} uses {', '.join(placeholders)}, which a run at a commit has no "
+                             f"value for, so it can't run at gate; fix: use only {only}")
+        program = c.format["fix"][0]
+        # A relative program no commit tracks, such as node_modules/.bin/prettier, is one the prepare steps make.
+        made = (prepare_commands() and "/" in program and not Path(os.path.expanduser(program)).is_absolute()
+                and not git("ls-files", "--", program, cwd=self.root, check=False))
+        if not made and not resolves(program, self.root):
+            return "wrong", f"format.fix's program {program} doesn't resolve; fix: install it, or correct format.fix"
+        warnings_ = []
+        never = format_never(self.delivery or c)
+        tracked = [p for p in never if git("ls-files", "--", p.rstrip("/") or ".", cwd=self.root, check=False)]
+        ignore = c.format.get("ignoreFile")
+        if ignore and not (self.root / ignore).is_file():
+            warnings_.append(f"format.ignoreFile {ignore} doesn't exist, so nothing checked that the formatter leaves "
+                             f"{', '.join(tracked) or 'the paths the tool writes'} alone; fix: create it, listing them")
+        elif ignore:
+            patterns = ignore_patterns((self.root / ignore).read_text(encoding="utf-8", errors="replace"))
+            probe = lambda p: (p + "doctor-probe") if p.endswith("/") else p
+            unexcluded = [p for p in tracked if not any(pattern_matches(x, probe(p)) for x in patterns)]
+            if unexcluded:
+                warnings_.append(f"{ignore} leaves {', '.join(unexcluded)} unexcluded: format never passes them, but a "
+                                 "whole-tree format check reads them, so a formatter that rewrites the plan or its "
+                                 "review record fails every candidate, which format can't repair; fix: list each in "
+                                 f"{ignore}")
+        elif tracked:
+            warnings_.append(f"no format.ignoreFile, so nothing checked that the formatter leaves {', '.join(tracked)} "
+                             "alone; fix: name the formatter's ignore file in format.ignoreFile, listing them")
+        if c.format["laneHooks"] == "bypass":
+            warnings_.append("format.laneHooks is bypass: every repository hook is skipped on lane checkouts' commits, "
+                             "a secret scanner's and commit-msg included")
+        said = f"{name} is a guard; format.fix runs {program}"
+        return ("warn", f"{said}; {'; '.join(warnings_)}") if warnings_ else ("ok", said)
+
     def record_folder(self):
         d = self.delivery
         note, kept = d.record_apart_note(), f"{d.state} ({d.sources.get('state')})"
@@ -21003,10 +21514,25 @@ class Doctor:
                 code, out = run_group(argv, checkout / g.get("cwd", "."), int(g.get("timeoutSeconds", 1800)))
                 if code != 0:
                     return "wrong", f"gate {g['id']} fails on {ref}: {out.strip()[-300:]}; fix: repair the base first"
+            check = binding_checks(self.binding).get(self.c.format["check"]) if self.c.format else None
+            if check is not None:
+                tree = git("rev-parse", f"{ref}^{{tree}}", cwd=self.root)
+                argv = [a.replace("{treeSha}", tree).replace("{workRoot}", str(checkout.parent)) for a in check["argv"]]
+                code, out = run_group(argv, checkout / check.get("cwd", "."), int(check.get("timeoutSeconds", 1800)))
+                if code != 0 and check.get("prerequisites"):
+                    # Its prerequisites are checks run-checks runs first, which doctor doesn't: say what failed, not why.
+                    return "wrong", (f"the format check {check['id']} fails on {ref}, run without its prerequisites "
+                                     f"{', '.join(check['prerequisites'])}: {out.strip()[-300:]}; fix: run the check "
+                                     "and its prerequisites on the base, and format the base if that is what fails")
+                if code != 0:
+                    return "wrong", (f"the format check {check['id']} fails on {ref}: the base isn't formatted, so "
+                                     f"every candidate would stop: {out.strip()[-300:]}; fix: format the base once, or "
+                                     "narrow the check, before declaring format")
         finally:
             run(["git", "worktree", "remove", "--force", str(checkout)], cwd=self.root, check=False)
             shutil.rmtree(checkout.parent, ignore_errors=True)
-        return "ok", f"every gate passes on {ref}, in a fresh prepared checkout (removed)"
+        return "ok", (f"every gate{' and the format check' if self.c.format else ''} passes on {ref}, in a fresh "
+                      "prepared checkout (removed)")
 
 
 # -- co-authored plan text -------------------------------------------------------------------------------------
@@ -22033,6 +22559,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--why", help="with --skip-guards: why, which gates.json keeps and the hand-off shows; with --now: "
                    "why the run steps off waiting for the machine")
     p.set_defaults(fn=gate)
+    p = command(sub, "format", help="run the own config's format.fix over this checkout's changed files and print each "
+                "file it changed; it stages and commits nothing")
+    p.add_argument("key", nargs="?")
+    p.set_defaults(fn=format_cmd)
     p = command(sub, "check", help="run checks by id at HEAD the way the merge queue does, and keep each run's record")
     p.add_argument("key"); p.add_argument("ids", nargs="*", help="the check ids, comma-separated or one an argument")
     p.add_argument("--proposed", action="store_true", help="print the checks the story's diff brings, as the lead's "
@@ -22041,6 +22571,19 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--now", action="store_true", help="run at once, whatever the machine holds; needs --why")
     p.add_argument("--why", help="with --now: why the run steps off waiting for the machine, which is recorded")
     p.set_defaults(fn=check)
+    p = command(sub, "mutants", help="apply each listed mutant in a private copy of HEAD, run the check after -- there, "
+                "restore the copy, and keep one record of what each mutant did; the checkout is never written")
+    p.add_argument("key"); p.add_argument("name", help="the run's name, which names its record")
+    p.add_argument("--mutants", required=True, help="a JSON list of {\"file\", \"find\", \"replace\"}, each with an "
+                   "optional id; find is literal and must match exactly once")
+    p.add_argument("--out", help="where to write the record (default: the story's review folder, mutants/<name>.json)")
+    p.add_argument("--timeout", type=float, default=600, help="the most seconds the check or a regenerator may run "
+                   "(default 600); one that runs past it judges nothing")
+    p.add_argument("--no-regenerate", action="store_true", help="don't run the binding's regenerators after each "
+                   "mutant applies; the record says so")
+    p.add_argument("--now", action="store_true", help="run at once, whatever the machine holds; needs --why")
+    p.add_argument("--why", help="with --now: why the run steps off waiting for the machine, which is recorded")
+    p.set_defaults(fn=mutants_cmd, argv=[])  # the check is what follows --, which main splits off
     p = command(sub, "claim", help="claim machine slots, waiting while the machine is full, then run the command "
                 "after -- under the claim")
     p.add_argument("--slots", type=int, default=1, help="the slots to claim before a measured run says (default 1)")
@@ -22495,6 +23038,9 @@ def main(argv: list[str] | None = None) -> None:
     if argv[first:first + 1] in (["app-check"], ["app-video"]):
         args = parser.parse_args(argv[:separator])
         args.passthrough = [*args.passthrough, *argv[separator + 1:]]
+    elif argv[first:first + 1] == ["mutants"]:
+        args = parser.parse_args(argv[:separator])
+        args.argv = argv[separator + 1:]
     elif argv[first:first + 1] == ["lead-wait"]:
         # Everything after the command is the wait's, but --delivery, which the wait doesn't take.
         rest, own = argv[first + 1:], []

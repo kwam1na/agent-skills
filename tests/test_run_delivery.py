@@ -3096,6 +3096,15 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         brief_text = (m / "docs/lane-brief.md").read_text()
         expect("In-app checks" in brief_text and "{{" not in brief_text and "src/one*" in brief_text
                and "needs-hold" in brief_text, "the lane brief is incomplete")
+        # Both lane patterns, the rule for which applies, and each pattern's in-app steps, on the delivery's port.
+        flat = " ".join(brief_text.split())
+        patterns = flat[flat.index("## How this lane runs"):flat.index("## Your turn")]
+        self.assertIn("You are a session of your own by default. You run as a subagent lane only when the lead's prompt "
+                      "says so, and the lead says so only on a host that can't start or message sessions", patterns)
+        self.assertIn("end your run with one line, `<KEY> NEEDS: <what>`", patterns)
+        self.assertIn("- In a session: ask the lead.", flat)
+        self.assertIn(f"- As a subagent lane: end your run with `<KEY> NEEDS: dev server`. The lead serves your checkout "
+                      f"on port {fx.port} under the lease", flat)
         code, out = flow_run("lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1", cwd=m); expect(code == 0, out)
         wt = fx.lane("FX-2")
         (wt / "src/one.txt").write_text("one\n")
@@ -3767,6 +3776,30 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
         self.assertFalse("--checks" in brief_path.read_text(), "the brief kept --checks once the catalogue went")
 
+    def brief_names_format_only_when_declared(self, fx: Fixture) -> None:
+        """With `format` declared, step 2 of the focused lane profile names `format <key>`; without it, the brief is
+        the same bytes as before it was declared, its gate step ending where it always has."""
+        m = fx.main
+        conf_path, brief_path = m / ".agents/run-delivery.json", m / "docs/lane-brief.md"
+        before = brief_path.read_bytes()
+        self.assertIn("and hand off blocked on that gate (see Hand-off).\n3. Run the story's in-app checks",
+                      before.decode())
+        self.assertNotIn("{{format}}", before.decode())
+        conf = conf_path.read_text()
+        conf_path.write_text(json.dumps({**json.loads(conf), "format": {"check": "lint", "fix": ["fmt", "{files}"]}},
+                                        indent=2))
+        try:
+            code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
+            brief = brief_path.read_text()
+            step = brief[brief.index("2. Commit, then run the gates"):brief.index("3. Run the story's in-app checks")]
+            self.assertIn("Format before you commit: `python3 -B .agent-skills/current/skills/run-delivery/scripts/"
+                          "run_delivery.py format <key>` runs the repository's formatter over your changed files.", step)
+            self.assertIn("`lint` says the head isn't formatted, and names the same command.", step)
+        finally:
+            conf_path.write_text(conf)
+        code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
+        self.assertEqual(brief_path.read_bytes(), before, "the brief changed once format went")
+
     def test_lanes_push_and_open_prs_only_as_granted(self) -> None:
         fx = self.fixture()
         flow_run = fx.flow
@@ -3778,6 +3811,7 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         expect("the operator gave lanes authority on 2026-01-01" in brief_text and "never force-push" in brief_text,
                "the brief doesn't state the authority")
         self.brief_names_checks_only_with_a_catalogue(fx)
+        self.brief_names_format_only_when_declared(fx)
         wt = fx.lane("FX-2")
         (wt / "src/one.txt").write_text("one\n")
         commit(wt, "FX-2: one")
@@ -3884,6 +3918,8 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         expect("the operator gave lanes authority" in (m / "docs/lane-brief.md").read_text(),
                "the lead's checkout didn't read its own working tree")
         brief = " ".join((m / "docs/lane-brief.md").read_text().split())
+        # Local load names the mutant command beside a mutation run, as a command that claims its own slot.
+        self.assertIn(" mutants <key> <name> --mutants <file> -- <argv>`, which claims its own slot.", brief)
         steps = ["Hand-off refuses a head that conflicts with the current base, naming the files: merge the base "
                  "yourself, in this order. Run `", "base-merge <key>`, which records your authorization.",
                  "Run the merge command it prints; if it stops on a conflict, resolve it, `git add` the files, and finish "
@@ -8268,7 +8304,7 @@ DOCTOR_LABELS = ["host and tools", "orchestration binding", "merge queue candida
                  "pipeline PR review", "gh", "forge find", "forge write access", "tracker snapshot scope", "tracker snapshot token",
                  "snapshots and publishers", "messaging channel",
                  "hosted delivery", "in-app adapters", "in-app adapter contract", "video evidence tools",
-                 "Node", "keep awake", "harness configuration", "knowledge library properties", "delivery file", "delivery record folder", "plan chapter", "added stories' reasons",
+                 "Node", "keep awake", "harness configuration", "knowledge library properties", "delivery file", "formatting", "delivery record folder", "plan chapter", "added stories' reasons",
                  "plan sections", "story files", "story readiness", "story summaries", "headline and outcome", "context sections", "finish lines",
                  "configuration on the remote base", "pull requests marked ready", "delivery supervisor", "deliveries on this base", "merge slot",
                  "gates on the base"]
@@ -8807,7 +8843,9 @@ class LiveLeadChangesTests(unittest.TestCase):
             self.assertEqual(remote(), head())
         for name, path in (("the plan", "docs/plan.md"), ("a source file", "src/a.py")):
             with self.subTest(f"a push changing only {name} runs the guards alone"):
-                (m / path).write_text(f"{name}, changed\n")
+                # Appended, so the plan keeps its story headings for the flows that run after this one.
+                kept = (m / path).read_text() if (m / path).exists() else ""
+                (m / path).write_text(f"{kept}{name}, changed\n")
                 commit(m, f"lead: {name}")
                 code, out = push()
                 self.assertEqual(code, 0, out)
@@ -9143,6 +9181,151 @@ class LiveLeadChangesTests(unittest.TestCase):
                             said)
         self.setup_checks_at_push(fx, binding_path, entry)
         self.machine_claims(fx, wt)
+        self.formatting(fx, wt, entry)
+
+    def formatting(self, fx: Fixture, wt: Path, entry) -> None:
+        """The same fixture with a format check among its guards and `format` declared: an unformatted head fails
+        `gate` and is refused by `handoff` and `lead-push`, each naming formatting and the format command; after
+        `format` and a commit, the story gates and hands off; another guard's failure never reads as formatting."""
+        from tests.test_run_delivery_supervisor import record
+
+        m = fx.main
+        # Each script spells the marker in two halves, so that `format`, which passes the lead's unpublished change
+        # (these scripts among it), leaves them as they are.
+        (m / "tools/fmt_check.py").write_text(
+            "import pathlib, sys\n"
+            "bad = [str(p) for p in pathlib.Path('src').rglob('*.txt') if 'UN' 'FORMATTED' in p.read_text()]\n"
+            "sys.exit(1 if bad else 0)\n")
+        (m / "tools/fmt_fix.py").write_text(
+            "import pathlib, sys\n"
+            "for name in sys.argv[1:]:\n"
+            "    path = pathlib.Path(name)\n"
+            "    path.write_text(path.read_text().replace('UN' 'FORMATTED', 'formatted'))\n")
+        binding_path = m / ".agents/orchestration.json"
+        binding = json.loads(binding_path.read_text())
+        binding["selection"]["catalogue"].append(entry("format", "fmt_check.py"))
+        binding["selection"]["guards"] = ["guard", "format"]
+        binding_path.write_text(json.dumps(binding, indent=2) + "\n")
+        conf_path = m / ".agents/run-delivery.json"
+        conf = json.loads(conf_path.read_text())
+        conf["format"] = {"check": "format", "fix": [sys.executable, "-B", "tools/fmt_fix.py", "{files}"]}
+        conf_path.write_text(json.dumps(conf, indent=2) + "\n")
+        commit(m, "FX-1: a format check among the guards, and format declared")
+        lead_line = ("format checks formatting: the head isn't formatted; run python3 -B "
+                     ".agent-skills/current/skills/run-delivery/scripts/run_delivery.py format, then commit what it "
+                     "changed and python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py lead-push "
+                     "again")
+        named = "python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py"
+        lane_line = lambda key: (f"format checks formatting: the head isn't formatted; run {named} format {key}, "
+                                 f"then commit what it changed and {named} gate {key}")
+        remote = lambda: sh("git", "ls-remote", "origin", "refs/heads/feature/FX-1", cwd=m).stdout.split()[0]
+        with self.subTest("lead-push refuses a commit the format check fails, naming formatting after today's words"):
+            (m / "src/lead.txt").write_text("UNFORMATTED\n")
+            commit(m, "lead: an unformatted file")
+            before, head = remote(), sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+            code, out = fx.flow("lead-push", cwd=m)
+            self.assertEqual(code, 2, out)
+            self.assertIn(f"the guard(s) format didn't pass at {head[:12]}, so nothing was published; fix the base, or "
+                          "publish with --skip-guards --why <reason>", out)
+            self.assertIn(lead_line, out)
+            self.assertEqual(remote(), before)
+        with self.subTest("format in the lead's checkout fixes the unpublished change, which then publishes"):
+            code, out = fx.flow("format", cwd=m)
+            self.assertEqual(code, 0, out)
+            self.assertIn("formatted src/lead.txt\n", out)
+            self.assertEqual((m / "src/lead.txt").read_text(), "formatted\n")
+            self.assertEqual(sh("git", "diff", "--cached", "--name-only", cwd=m).stdout, "", "format staged a file")
+            self.assertEqual(sh("git", "status", "--porcelain", cwd=m).stdout, " M src/lead.txt\n",
+                             "format changed the one unformatted file")
+            commit(m, "lead: formatted")
+            code, out = fx.flow("lead-push", cwd=m)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(remote(), sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip())
+        with self.subTest("lead-push refuses another guard's failure with no formatting line"):
+            (m / "docs/b.txt").write_text("b\n")
+            commit(m, "lead: b again")
+            code, out = fx.flow("lead-push", cwd=m)
+            self.assertEqual(code, 2, out)
+            self.assertIn("the guard(s) guard didn't pass", out)
+            for words in ("formatting", " format,", "format FX"):
+                self.assertNotIn(words, out)
+            (m / "docs/b.txt").unlink()
+            commit(m, "lead: drop b again")
+            self.assertEqual(fx.flow("lead-push", cwd=m)[0], 0)
+        review = wt / ".orchestration/review/FX-3"
+        sh("git", "fetch", "-q", "origin", cwd=wt)
+        sh("git", "-c", "user.name=Lane", "-c", "user.email=lane@example.test", "merge", "-q", "--no-ff", "-m",
+           "FX-3: merge the base", "origin/feature/FX-1", cwd=wt)
+        with self.subTest("another guard failing while the format check passes reads as that guard alone"):
+            (wt / "src/two.txt").write_text("bad\n")
+            commit(wt, "FX-3: a diff the first guard rejects")
+            code, out = fx.flow("gate", "FX-3", cwd=wt)
+            self.assertEqual(code, 1, out)
+            self.assertIn("the guard(s) guard didn't pass: the repository's gates don't run", out)
+            self.assertNotIn("formatting", out)
+            self.assertNotIn("format FX-3", out)
+            (wt / "src/two.txt").write_text("two\n")
+            commit(wt, "FX-3: two again")
+        # A file of lane-2's, with the claims check's view of the story kept to them: machine_claims' file goes.
+        sh("git", "rm", "-q", "src/three.txt", cwd=wt)
+        (wt / "src/two-fmt.txt").write_text("UNFORMATTED\n")
+        commit(wt, "FX-3: an unformatted file")
+        unformatted = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+        with self.subTest("an unformatted head fails gate, naming formatting and the format command"):
+            code, out = fx.flow("gate", "FX-3", cwd=wt)
+            self.assertEqual(code, 1, out)
+            self.assertIn("the guard(s) format didn't pass: the repository's gates don't run", out)
+            self.assertIn(lane_line("FX-3"), out)
+        with self.subTest("gate --skip-guards --why passes the same head, and nothing reads as formatting"):
+            code, out = fx.flow("gate", "FX-3", "--skip-guards", "--why", "the formatter is being upgraded", cwd=wt)
+            self.assertEqual(code, 0, out)
+            self.assertNotIn("formatting", out)
+            validation, problems = fx.call("gates_summary", "FX-3", wt, unformatted, cwd=wt, delivery="FX-1")
+            self.assertEqual(problems, [])
+            self.assertTrue(validation.startswith(f"gates at {unformatted[:10]}"), validation)
+            self.assertEqual(fx.call("guard_lines", "FX-3", wt, unformatted, cwd=wt, delivery="FX-1"),
+                             [f"guards skipped at {unformatted[:10]}: the formatter is being upgraded"])
+        self.assertEqual(fx.flow("gate", "FX-3", cwd=wt)[0], 1)
+        lenses = fx.lenses(wt)
+        with self.subTest("the hand-off of an approved unformatted head is refused with the same words"):
+            code, out = fx.flow("review-prepare", "FX-3", "--round", "1", "--restart", cwd=wt)
+            self.assertEqual(code, 0, out)
+            write_results(review, 1, "FX-3", lenses)
+            code, out = fx.flow("review-reduce", "FX-3", "--round", "1", cwd=wt)
+            self.assertEqual(code, 0, out)
+            sh("git", "push", "-q", "-u", "origin", "HEAD:feature/FX-3", cwd=wt)
+            body = fx.tmp / "FX-3.md"
+            body.write_text("FX-3\n")
+            code, out = fx.flow("open-pr", "FX-3", "--title", "FX-3: three", "--body-file", body, cwd=wt)
+            self.assertEqual(code, 0, out)
+            url = next(u for u, pr in json.loads((fx.tmp / "forge.json").read_text()).items()
+                       if pr["source"] == "feature/FX-3")
+            code, out = fx.flow("handoff", "FX-3", "--pr", url, cwd=wt)
+            self.assertEqual(code, 2, out)
+            self.assertIn(f"the guard(s) format didn't pass at {unformatted[:10]}, so no gate ran", out)
+            self.assertIn(lane_line("FX-3"), out)
+        with self.subTest("after format and a commit, the story gates and hands off as today"):
+            code, out = fx.flow("format", "FX-3", cwd=wt)
+            self.assertEqual(code, 0, out)
+            self.assertIn("formatted src/two-fmt.txt\n", out)
+            self.assertNotIn("src/two.txt", out, "a file the fix left as it was is not printed")
+            commit(wt, "FX-3: formatted")
+            formatted = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+            code, out = fx.flow("gate", "FX-3", cwd=wt)
+            self.assertEqual(code, 0, out)
+            self.assertNotIn("formatting", out)
+            code, out = fx.flow("review-prepare", "FX-3", "--round", "2", cwd=wt)
+            self.assertEqual(code, 0, out)
+            write_results(review, 2, "FX-3", lenses)
+            code, out = fx.flow("review-reduce", "FX-3", "--round", "2", cwd=wt)
+            self.assertEqual(code, 0, out)
+            sh("git", "push", "-q", "origin", "HEAD:feature/FX-3", cwd=wt)
+            code, out = fx.flow("handoff", "FX-3", "--pr", url, cwd=wt)
+            self.assertEqual(code, 0, out)
+            self.assertIn(f"- validation: gates at {formatted[:10]}: check ok", out)
+            self.assertIn(f"guards: guard passed at {formatted[:10]}", out)
+            self.assertNotIn("formatting", out)
+            self.assertIn("FX-3", [i["subject"] for i in record(fx)["state"]["queue"]])
 
     def machine_claims(self, fx: Fixture, wt: Path) -> None:
         """The same fixture's commands claim machine slots: `check`, `gate` and `lead-push` through run-checks, and
@@ -11455,6 +11638,53 @@ class RunDeliveryDoctorTests(unittest.TestCase):
         self.assertEqual([(r["id"], r["record"]["where"], r["record"]["result"]) for r in results],
                          [("lint", "runner", "passed"), ("test", "runner", "passed")])
 
+    def test_the_format_row_and_the_format_check_on_the_base(self) -> None:
+        """With `format` declared, doctor reports its row, and `--run-gates` runs the format check on the base beside
+        the gates: an unformatted base is wrong, since every candidate would stop. The row's every answer is
+        `FormatDoctorRowTests`'."""
+        fx = self.fixture()
+        m = fx.main
+        binding = doctor_binding()
+        binding["selection"] = {"lead": True, "guards": ["format"], "catalogue": [
+            {"id": "format", "argv": ["sh", "-c", "! grep -rq UNFORMATTED src"], "cwd": ".",
+             "reasons": ["every candidate arrives formatted"], "prerequisites": []}]}
+        (m / ".agents/orchestration.json").write_text(json.dumps(binding, indent=2))
+        conf_path = m / ".agents/run-delivery.json"
+        conf_path.write_text(json.dumps({**json.loads(conf_path.read_text()),
+                                         "format": {"check": "format", "fix": ["sh", "-c", "true", "{files}"]}}, indent=2))
+        (m / "src/unformatted.txt").write_text("UNFORMATTED\n")
+        commit(m, "FX-1: a format check, and an unformatted base")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        out = self.doctor(fx, "--offline", "--run-gates")
+        lines = doctor_lines(out)
+        status, detail = lines["formatting"]
+        self.assertEqual(status, "warn", out)
+        self.assertIn("format is a guard; format.fix runs sh; no format.ignoreFile, so nothing checked that the "
+                      "formatter leaves .agent-skills/", detail)
+        status, detail = lines["gates on the base"]
+        self.assertEqual(status, "wrong", out)
+        self.assertIn("the format check format fails on origin/feature/FX-1: the base isn't formatted, so every "
+                      "candidate would stop", detail)
+        # A format check with prerequisites, which run-checks runs first and doctor doesn't, isn't blamed on the base.
+        binding["selection"]["catalogue"].insert(0, {"id": "deps", "argv": ["true"], "cwd": ".",
+                                                     "reasons": ["the formatter's install"], "prerequisites": []})
+        binding["selection"]["catalogue"][1]["prerequisites"] = ["deps"]
+        (m / ".agents/orchestration.json").write_text(json.dumps(binding, indent=2))
+        commit(m, "FX-1: the format check needs its install first")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        out = self.doctor(fx, "--offline", "--run-gates")
+        status, detail = doctor_lines(out)["gates on the base"]
+        self.assertEqual(status, "wrong", out)
+        self.assertIn("the format check format fails on origin/feature/FX-1, run without its prerequisites deps", detail)
+        self.assertNotIn("the base isn't formatted", detail)
+        (m / "src/unformatted.txt").unlink()
+        commit(m, "FX-1: the base formatted")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        out = self.doctor(fx, "--offline", "--run-gates")
+        self.assertEqual(doctor_lines(out)["gates on the base"],
+                         ("ok", "every gate and the format check passes on origin/feature/FX-1, in a fresh prepared "
+                                "checkout (removed)"), out)
+
     def test_doctor_names_a_reasonless_added_change_until_lead_plan_why_records_one(self) -> None:
         fx = self.fixture()
         m = fx.main
@@ -11744,7 +11974,8 @@ class RunDeliveryDoctorTests(unittest.TestCase):
         lines = doctor_lines(out)
         self.assertEqual(list(lines), DOCTOR_LABELS, out)
         expected_skips = {"pipeline PR review", "gh", "forge write access", "tracker snapshot scope", "plan chapter", "added stories' reasons",
-                          "story summaries", "pull requests marked ready", "delivery supervisor", "hosted delivery"}
+                          "story summaries", "pull requests marked ready", "delivery supervisor", "hosted delivery",
+                          "formatting"}
         expected_skips |= set() if self.ffmpeg else {"video evidence tools"}
         expected_skips |= set() if self.node22 else {"harness configuration"}
         expected_skips |= set() if sys.platform == "darwin" else {"keep awake"}
@@ -14225,6 +14456,68 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertEqual(self.stage(fx), "building")
         self.assertFalse((fx.tmp / "flow-log/FX-1.lane-prints.jsonl").exists(), "no log of prints is kept")
 
+    def test_lane_hooks_bypass_reaches_a_lanes_plain_commits_and_no_other_checkout(self) -> None:
+        """With `format.laneHooks: "bypass"`, lane-start sets the lane worktree's own core.hooksPath to the tool's empty
+        folder, so a plain `git commit` there runs no hook while the main checkout's still runs every hook; without the
+        setting, lane-start writes no configuration, and run again after it goes, it removes its own."""
+        fx = self.delivery("manual")
+        m = fx.main
+        # Configuration passed through the environment, as the merge queue passes its bypass, would decide every
+        # commit below: each git here runs with none.
+        env = {k: v for k, v in fx.env.items() if not k.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))
+               and k not in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS")}
+        fx.env = env
+        hooks = Path(sh("git", "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=m, env=env).stdout.strip())
+        (hooks / "hooks").mkdir(exist_ok=True)
+        hook = hooks / "hooks/pre-commit"
+        hook.write_text("#!/bin/sh\necho 'the repository hook ran' >&2\nexit 1\n")
+        hook.chmod(0o755)
+
+        def plain_commit(cwd: Path, name: str) -> subprocess.CompletedProcess:
+            (cwd / f"{name}.txt").write_text(f"{name}\n")
+            sh("git", "add", f"{name}.txt", cwd=cwd, env=env)
+            return sh("git", "-c", "user.name=Lane", "-c", "user.email=lane@example.test", "commit", "-q", "-m", name,
+                      cwd=cwd, env=env, check=False)
+
+        def lane_hooks(value: str | None) -> str:
+            own = Path(fx.env["RUN_DELIVERY_CONFIG"])
+            conf = json.loads(own.read_text())
+            conf.pop("format", None)
+            if value is not None:
+                conf["format"] = {"check": "format", "fix": ["fmt", "{files}"], "laneHooks": value}
+            own.write_text(json.dumps(conf, indent=2))
+            return self.started(fx)
+
+        out = lane_hooks(None)
+        lane = Path(out.rsplit("Work in ", 1)[1].strip().rstrip("."))
+        with self.subTest("no format: lane-start writes no configuration, and a lane's commit runs the hook"):
+            self.assertNotIn("core.hooksPath", out)
+            self.assertEqual(sh("git", "config", "--get", "extensions.worktreeConfig", cwd=lane, env=env,
+                                check=False).stdout, "")
+            done = plain_commit(lane, "no-format")
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("the repository hook ran", done.stderr)
+        with self.subTest("laneHooks run: the lane's commit still runs the hook"):
+            out = lane_hooks("run")
+            self.assertNotIn("core.hooksPath", out)
+            self.assertIn("the repository hook ran", plain_commit(lane, "run").stderr)
+        with self.subTest("laneHooks bypass: the lane's plain commit runs no hook; the main checkout's does"):
+            out = lane_hooks("bypass")
+            self.assertIn("set core.hooksPath in its own git configuration to an empty folder", out)
+            done = plain_commit(lane, "bypass")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertNotIn("the repository hook ran", done.stderr)
+            done = plain_commit(m, "main")
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("the repository hook ran", done.stderr)
+            self.assertEqual(sh("git", "config", "--local", "--get", "core.hooksPath", cwd=m, env=env,
+                                check=False).stdout, "", "the shared configuration holds no hooksPath")
+            self.assertNotIn("core.hooksPath", lane_hooks("bypass"), "a second run changes nothing")
+        with self.subTest("the setting removed, lane-start removes its own, and the lane's commit runs the hook again"):
+            out = lane_hooks(None)
+            self.assertIn("removed its core.hooksPath setting", out)
+            self.assertIn("the repository hook ran", plain_commit(lane, "removed").stderr)
+
     def test_in_manual_mode_a_re_run_prints_and_changes_nothing(self) -> None:
         fx = self.delivery("manual")
         self.started(fx)
@@ -15716,7 +16009,7 @@ class BlockedGateTests(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             for patch in patches:
                 stack.enter_context(patch)
-            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            self.out = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             try:
                 self.tool.gate(args)
                 code = 0
@@ -15842,6 +16135,47 @@ class BlockedGateTests(unittest.TestCase):
         for blocked in (None, {"needs-loaded": "no data", "pr-review": "silent"}):
             self.assertEqual(self.summary(blocked),
                              ("gates at aaaaaaaaaa: lint ok (2s), test ok (2s), build ok (2s)", []))
+
+    def test_a_failed_format_check_reads_as_formatting_and_another_guard_does_not(self) -> None:
+        """The own config's `format` names a guard: when it is the one that failed, `gate` and `gates_summary` (so
+        `handoff` and `lead-accept`, which call it) say the head isn't formatted and name the format command."""
+        self.c.format = {"check": "format", "fix": ["fmt", "{files}"], "exclude": [], "laneHooks": "run"}
+        self.c.binding = {"selection": {"guards": ["guard", "format"]}}
+        line = ("format checks formatting: the head isn't formatted; run run_delivery.py format FX-2, then commit what "
+                "it changed and run_delivery.py gate FX-2")
+        for failing, formatting in ((("format",), True), (("guard",), False), (("guard", "format"), True)):
+            with self.subTest(failing=failing):
+                guards = {"ids": ["guard", "format"], "records": [
+                    {"check": name, "result": "failed" if name in failing else "passed"} for name in ("guard", "format")]}
+                code, _ = self.gate({"lint": 0, "test": 0, "build": 0}, keep_going=False, guards=(guards, False))
+                self.assertEqual(code, 1)
+                said = self.out.getvalue()
+                self.assertIn(f"the guard(s) {', '.join(n for n in ('guard', 'format') if n in failing)} didn't pass",
+                              said)
+                self.write({"results": [], "passed": False, "guards": guards})
+                refused, problems = self.summary()
+                self.assertEqual(refused, "")
+                self.assertIn("so no gate ran: fix them and run the gates again", problems[0])
+                if formatting:
+                    self.assertIn(line, said)
+                    self.assertEqual(problems[1:], [line], "the formatting line follows the guard refusal")
+                else:
+                    for words in ("formatting", "format FX-2"):
+                        self.assertNotIn(words, said)
+                        self.assertNotIn(words, "\n".join(problems))
+        line, problems = self.summary({"gate:format": "the formatter is down"})
+        self.assertIn("--blocked 'gate:format' names the guard format: a guard can't be blocked; it must pass",
+                      "\n".join(problems))
+        for result in ("timed_out", "skipped"):
+            with self.subTest(f"a format guard that {result} gave no verdict on formatting"):
+                guards = {"ids": ["guard", "format"], "records": [{"check": "guard", "result": "passed"},
+                                                                   {"check": "format", "result": result}]}
+                code, _ = self.gate({"lint": 0, "test": 0, "build": 0}, keep_going=False, guards=(guards, False))
+                self.assertEqual(code, 1)
+                self.assertIn("the guard(s) format didn't pass", self.out.getvalue())
+                self.assertNotIn("formatting", self.out.getvalue())
+                self.write({"results": [], "passed": False, "guards": guards})
+                self.assertNotIn("formatting", "\n".join(self.summary()[1]))
 
     def test_gate_labels_are_left_out_of_the_in_app_lines(self) -> None:
         with mock.patch.object(self.tool, "check_history", lambda key, records: []):
