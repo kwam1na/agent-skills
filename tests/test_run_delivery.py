@@ -5809,7 +5809,7 @@ class RunDeliveryReleaseAndNamesTests(unittest.TestCase):
                       {"argv": ["true"]}):
             with self.subTest(forge=forge):
                 (m / ".agents/run-delivery.json").write_text(json.dumps({**conf, "forge": forge}))
-                for command in ("reviews", "ready", "merge"):
+                for command in ("reviews", "ready", "retarget", "merge"):
                     self.assertTrue(call(self.tool, "forge_answers", command, cwd=m, env=fx.env, delivery="FX-1"))
 
     # -- shipped text ---------------------------------------------------------------------------------------
@@ -6170,8 +6170,8 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
 
         def setup(key: str, branch: str, plan: str = "docs/plan.md", cwd: Path = m) -> tuple[int, str]:
-            return fx.flow("lead-setup", key, "--plan", plan, "--integration", branch, "--pattern", PATTERN,
-                           "--no-authority", cwd=cwd)
+            return fx.flow("lead-setup", key, "--plan", plan, "--integration", branch, "--base-chosen-by", "the operator",
+                           "--pattern", PATTERN, "--no-authority", cwd=cwd)
 
         def nothing_written(key: str, branch: str) -> None:
             self.assertFalse((m / "lanes" / key).exists())
@@ -6560,8 +6560,8 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         def setup(key: str, branch: str, *refs: str, plan: str = "docs/merged-plan.md", cwd: Path = m,
                   extra: tuple = ()) -> tuple[int, str]:
             merges = [arg for ref in refs for arg in ("--merge", ref)]
-            return fx.flow("lead-setup", key, "--plan", plan, "--integration", branch, *merges, "--pattern", PATTERN,
-                           "--no-authority", *extra, cwd=cwd)
+            return fx.flow("lead-setup", key, "--plan", plan, "--integration", branch, *merges, "--base-chosen-by",
+                           "the operator", "--pattern", PATTERN, "--no-authority", *extra, cwd=cwd)
 
         def observed() -> list[str]:
             return [sh("git", "rev-parse", "HEAD", cwd=m).stdout,
@@ -9529,6 +9529,28 @@ tool.main(sys.argv[2:])
         entries = [json.loads(line) for line in (fx.record / "journal.jsonl").read_text().splitlines()]
         self.assertEqual(len([entry for entry in entries if entry["kind"] == "base.moved"]), 1)
 
+    def test_a_story_landed_before_a_switch_is_placed_by_its_request_merged_into_the_branch_the_move_left(self) -> None:
+        """After lead-sync --to-integration, a story the queue squash-merged into the default branch before the move,
+        recorded without landedSha, is placed by its change request merged there; another branch is still refused."""
+        fx, old = self.fixture(squash=True)
+        self.set_item(fx, "FX-0", landedSha=None)
+        self.forge_reports(fx, head=fx.synced, destination="main")
+        code, out = self.move(fx)
+        self.assertEqual(code, 2, out)
+        self.assertIn("FX-0's https://forge.test/pr/fx-0 merged into main, not integrate/fixture", out)
+        state_script = fx.release / "skills/orchestrate-work/scripts/delivery_state.py"
+        sh(sys.executable, "-B", state_script, "--dir", fx.record, "journal", "--kind", "base.switched", "--data",
+           json.dumps({"from": "main", "to": "integrate/fixture", "head": old, "why": "Moved onto its own base"}),
+           cwd=fx.main)
+        self.forge_reports(fx, head=fx.synced, destination="release/1")
+        code, out = self.move(fx, "--resume")
+        self.assertEqual(code, 2, out)
+        self.assertIn("merged into release/1, not integrate/fixture or main", out)
+        self.forge_reports(fx, head=fx.synced, destination="main")
+        code, out = self.move(fx, "--resume")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.published(fx), sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip())
+
     def test_a_squash_merged_move_stopped_after_publication_reconciles_once(self) -> None:
         fx, old = self.fixture(squash=True)
         before = self.record_bytes(fx)
@@ -10170,6 +10192,9 @@ tool.main(sys.argv[3:])
         _, out = fx.flow("doctor", "--delivery", "FX-1", "--offline", cwd=m)
         self.assertIn("origin/feature/FX-1", out)
         self.assertNotIn(self.BRANCH, out)
+        code, out = fx.flow("lead-integrate", "merged", "--head", "HEAD", cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn("the record has no integration step", out)
 
     def test_a_delivery_moves_onto_its_own_integration_base_with_one_command(self) -> None:
         fx = self.fixture()
@@ -10195,6 +10220,15 @@ tool.main(sys.argv[3:])
         # The moved delivery is an integration delivery: its base and target are what the close-out reads.
         c = fx.call("Config", fx.main, "FX-1", cwd=fx.main, attrs=["base_branch"])
         self.assertEqual(c["base_branch"], self.BRANCH)
+        _, out = fx.flow("doctor", "--delivery", "FX-1", "--offline", cwd=fx.main)
+        self.assertIn(f"origin/{self.BRANCH}", out)
+        # The close-out's integration step takes its first fact, as for a delivery set up on its base.
+        merge = sh("git", "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-p", "origin/feature/FX-1", "-m",
+                   "Merge feature/FX-1", cwd=fx.main).stdout.strip()
+        code, out = fx.flow("lead-integrate", "merged", "--head", merge, cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        [merged] = self.journal(fx, "integration.merged")
+        self.assertEqual((merged["data"]["target"], merged["data"]["head"]), ("feature/FX-1", merge))
         # A second move refuses: the delivery already lands on its integration base.
         code, again = self.switch(fx, branch="integrate/two")
         self.assertEqual(code, 2, again)
@@ -10934,6 +10968,71 @@ class RunDeliverySetupTests(unittest.TestCase):
         threading.Thread(target=proc.wait, daemon=True).start()
         return proc
 
+    def test_setup_asks_which_served_base_and_records_who_chose_it(self) -> None:
+        """On a binding that serves several bases, lead-setup puts the choice to the operator, naming each served base
+        once, and drafts the answer and who gave it as the approval `base`; a binding with one base asks for nothing."""
+        fx = self.fixture()
+        m = fx.main
+        path = m / ".agents/deliveries/FX-1.json"
+
+        def bind(bases: list[str]) -> None:
+            binding = doctor_binding()
+            binding["bases"] = bases
+            del binding["state"]["trackerSnapshot"]
+            (m / ".agents/orchestration.json").write_text(json.dumps(binding, indent=2) + "\n")
+
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        del conf["gates"]  # the binding's fallback checks are the gates
+        (m / ".agents/run-delivery.json").write_text(json.dumps(conf, indent=2) + "\n")
+
+        def setup(*extra: str) -> tuple[int, str]:
+            return fx.flow("lead-setup", "FX-1", "--plan", "docs/plan.md", "--pattern", PATTERN, "--no-authority",
+                           *extra, cwd=m)
+
+        bind(["feature/FX-1", "integrate/*"])
+        code, out = setup()
+        self.assertEqual(code, 2, out)
+        self.assertIn("which base does this delivery land on? Ask the operator, offering only what the binding serves:",
+                      out)
+        offers = [line for line in out.splitlines() if line.startswith("  - ")]
+        self.assertEqual(len(offers), 2, out)
+        self.assertTrue(offers[0].startswith("  - feature/FX-1, the default branch (--base feature/FX-1): stories land "
+                                             "on it one at a time"), offers)
+        self.assertTrue(offers[1].startswith("  - a new branch matching integrate/*, the delivery's own integration base "
+                                             "(--integration BRANCH)"), offers)
+        self.assertIn("reviewed into feature/FX-1 at close-out", offers[1])
+        self.assertIn("never pass a base the operator did not name", out)
+        self.assertFalse(path.exists())
+        code, out = setup("--base", "feature/FX-1")
+        self.assertEqual(code, 2, out)
+        self.assertIn("the binding serves several bases (feature/FX-1, integrate/*): say who chose feature/FX-1 with "
+                      "--base-chosen-by WHO", out)
+        self.assertFalse(path.exists())
+        code, out = setup("--integration", "release/one", "--base-chosen-by", "the operator")
+        self.assertEqual(code, 2, out)
+        self.assertIn("integration branch release/one must differ from feature/FX-1 and match a served base", out)
+        code, out = setup("--base", "feature/FX-1", "--base-chosen-by", "the operator")
+        self.assertEqual(code, 0, out)
+        chosen = {"id": "base", "text": "Base: lands on feature/FX-1", "state": "done", "who": "the operator"}
+        self.assertEqual(json.loads(path.read_text())["approvals"], [chosen])
+        # Drafted again, the file keeps the approval it has.
+        code, out = setup("--base", "feature/FX-1", "--base-chosen-by", "someone else", "--force")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(path.read_text())["approvals"], [chosen])
+        path.unlink()
+        # A delivery file naming a base the binding doesn't serve lists the served bases once each.
+        path.write_text(json.dumps({"schemaVersion": "delivery-flow-delivery/1", "delivery": "FX-1", "plan": "docs/plan.md",
+                                    "baseBranch": "release/1", "lanes": {}, "stories": {}}, indent=2) + "\n")
+        code, out = fx.flow("config", cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn("names base release/1, but the binding here serves feature/FX-1, integrate/*;", out)
+        path.unlink()
+        # base.ref and an equal entry in bases are one base: nothing to ask.
+        bind(["feature/FX-1"])
+        code, out = setup()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("approvals", json.loads(path.read_text()))
+
     def test_lead_init_over_a_record_refuses_and_names_it(self) -> None:
         fx = self.fixture()
         setup_delivery(fx)
@@ -11556,10 +11655,10 @@ class RunDeliveryDoctorTests(unittest.TestCase):
             self.assertIn("adopting.md#base-mismatch", out)
         code, out = fx.flow("lead-setup", "FX-9", "--plan", "docs/plan.md", "--pattern", PATTERN, "--no-authority", cwd=m)
         self.assertEqual(code, 2, out)
-        self.assertIn("pass --base", out)
+        self.assertIn("which base does this delivery land on?", out)
         self.assertFalse((m / ".agents/deliveries/FX-9.json").exists())
         code, out = fx.flow("lead-setup", "FX-9", "--plan", "docs/plan.md", "--base", "integration-2",
-                            "--pattern", PATTERN, "--no-authority", cwd=m)
+                            "--base-chosen-by", "the operator", "--pattern", PATTERN, "--no-authority", cwd=m)
         self.assertEqual(code, 0, out)
         self.assertEqual(json.loads((m / ".agents/deliveries/FX-9.json").read_text())["baseBranch"], "integration-2")
         (m / ".agents/deliveries/FX-9.json").unlink()

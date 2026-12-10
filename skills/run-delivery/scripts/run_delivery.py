@@ -10296,7 +10296,8 @@ def lead_setup(args) -> None:
     """Draft a delivery from its plan and optional tracker snapshot."""
     c = Config(repo(), need_delivery=False, pick=False)
     named = args.integration or args.base
-    if named and len(served_bases(c.binding)) > 1 and not (args.base_chosen_by or "").strip():
+    # A base the binding doesn't serve is refused as such, below; asking who chose it would only delay that.
+    if named and len(served_bases(c.binding)) > 1 and serves(c.binding, named) and not (args.base_chosen_by or "").strip():
         raise Stop(f"the binding serves several bases ({', '.join(served_bases(c.binding))}): say who chose {named} with "
                    "--base-chosen-by WHO, naming the operator who answered which base this delivery lands on")
     if args.merge and not args.integration:
@@ -19167,7 +19168,8 @@ def lead_integrate(args) -> None:
 
 
 NO_INTEGRATION_STEP = ("the record has no integration step: lead-init writes one only for a delivery with an "
-                       "integrationTarget")
+                       "integrationTarget, and lead-sync --to-integration for a running delivery it moves onto its own "
+                       "integration base")
 
 
 # -- the integration review ------------------------------------------------------------------------
