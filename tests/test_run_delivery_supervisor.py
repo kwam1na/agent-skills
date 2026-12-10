@@ -5375,8 +5375,9 @@ class SupervisorPostureTests(unittest.TestCase):
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class SupervisorPostureRestoredTests(unittest.TestCase):
-    """A skip, then `gate`, with the tracker holding the close open between the two passes: a real run starts, and once
-    it passes nothing says skipped."""
+    """A skip, then `gate`, with the close held open between the two passes: a real run starts, and once it passes
+    nothing says skipped. The tracker never holds a close, so the first pass is stopped right after its skip, where a
+    kill would stop it, and the later passes go on from there."""
 
     run_quietly = True
     setUpClass = classmethod(SupervisorTrackerTests.setUpClass.__func__)
@@ -5410,11 +5411,8 @@ class SupervisorPostureRestoredTests(unittest.TestCase):
             with open(fx.tmp / "flow-log/FX-1.full-health.jsonl", "a") as log:
                 log.write(json.dumps({"head": tip, "result": "failed", "output": "boom",
                                       "at": "2026-01-01T00:00:00.000000Z"}) + "\n")
-        with backend.edit() as store:
-            store["failures"].append({"op": "create", "ticket": None, "status": 409, "times": 1})
-        last = self.once(fx)
-        self.assertTrue(last["closeOut"][0].startswith("fullHealth skipped"), last)
-        self.assertTrue(any(line.startswith("follow-ups: waiting") for line in last["closeOut"]), last)
+        CloseStoppedPartwayTests.stopped_at(self, fx, "after the skip")
+        self.assertEqual(len(skips(fx)), 1)
         self.assertEqual(kinds(fx, "delivery.closed"), [])
         self.assertEqual(plan_of(fx)["closeOut"]["fullHealth"], "skipped")
         self.assertEqual(health_runs(fx), 0)
@@ -5894,6 +5892,7 @@ class CloseStoppedPartwayTests(unittest.TestCase):
 
 # Where a row stops a close: (event, run_delivery.py function, the function that called it or None, which time).
 CLOSE_STOPS = {
+    "after the skip": ("call", "followups_step", None, 1),
     "archive": ("return", "archive_delivery", "archive_step", 1),
     "closed.json": ("return", "archive_step", None, 1),
     "friction": ("call", "archived_stub", None, 1),

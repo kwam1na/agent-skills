@@ -17371,8 +17371,12 @@ def archive_step(c, closed: dict) -> tuple[Path, list[str]]:
     said = []
     if patch_from(release, "the lead's released leases") is not None:
         said.append(f"released the lead's leases: {', '.join(str(lease.get('id')) for lease in held)}")
-    # Read before the copy, so it names exactly what the archive's ledger lacks.
+    # Read before the copy, so it names exactly what the archive's ledger lacks. An entry journalled since the pass's
+    # last render, by a close-out step, gets one more publisher run first: only what the tracker refuses is listed.
     tracker = tracker_left(c, load_state())
+    if tracker:
+        render_views(c)
+        tracker = tracker_left(c, load_state())
     archive, archived = archive_delivery(c)
     said += archived
     said += tracker_words(tracker, archive)
