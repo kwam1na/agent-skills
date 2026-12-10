@@ -1708,12 +1708,12 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 23
+          "s-7f43c28fd54c": 28
         },
-        "seq": 93
+        "seq": 117
       },
       "path": "meta/baseHead",
-      "value": "b7f560441123f2128f1dbff902b0597c696c6b12"
+      "value": "4a3cd2f303bceff68656409fa07a871f6d6abdec"
     },
     {
       "origin": {
@@ -5498,7 +5498,7 @@
         "seq": 117
       },
       "path": "queue[subject=V26-3635]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
@@ -5668,5 +5668,5 @@
       "removed": true
     }
   ],
-  "through": 117
+  "through": 118
 }
