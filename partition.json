@@ -24,11 +24,11 @@
           }
         ],
         "approved": {
-          "at": "2026-12-10T15:47:25Z",
+          "at": "2026-12-10T15:50:28Z",
           "snapshot": {
             "finish": [
               {
-                "at": "2026-12-10T15:47:25Z",
+                "at": "2026-12-10T15:50:28Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -38,7 +38,7 @@
                 "text": "After `lead-setup` and `lead-init` on a plan in plan-work's format, the record holds one row for each lane the delivery file names, and `lane-start` of a first-tier story succeeds with no `lead-assign`."
               },
               {
-                "at": "2026-12-10T15:47:25Z",
+                "at": "2026-12-10T15:50:28Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -48,7 +48,7 @@
                 "text": "`lane-start` of an unassigned story refuses, leaves no checkout, branch or prepare marker, and prints the `lead-assign` command that would assign it."
               },
               {
-                "at": "2026-12-10T15:47:25Z",
+                "at": "2026-12-10T15:50:28Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -58,7 +58,7 @@
                 "text": "`lead-brief` and `doctor --delivery` each name every unassigned startable story. A story checkout whose story is still planned is a Needs you item, and it clears once the start is recorded."
               },
               {
-                "at": "2026-12-10T15:47:25Z",
+                "at": "2026-12-10T15:50:28Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -68,7 +68,7 @@
                 "text": "A session the hook can't place is warned, not blocked, by a message that says so and names both roles' commands. The recorded lead, and a lead whose id is the only one in the lead's checkout, are still blocked until they wait."
               },
               {
-                "at": "2026-12-10T15:47:25Z",
+                "at": "2026-12-10T15:50:28Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -78,7 +78,7 @@
                 "text": "`lead-setup` drafts one finish line per bullet of the plan's `## Finish line` section, and notes a plan without one."
               },
               {
-                "at": "2026-12-10T15:47:25Z",
+                "at": "2026-12-10T15:50:28Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -88,7 +88,7 @@
                 "text": "Across a `collab give --scope delivery`, the new holder journals no second `target.settled` or `peer.merged` for what the old holder already journalled, and keeps the settle window. `lead-wait --target-quiet` on a seat without `delivery` refuses with `scope.not_held` and writes nothing."
               },
               {
-                "at": "2026-12-10T15:47:25Z",
+                "at": "2026-12-10T15:50:28Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -98,7 +98,7 @@
                 "text": "`lead-setup` notes a plan story whose tracker item is completed or canceled. With this repository's binding, `lead-setup` and `doctor --delivery` warn of a story that names `journal-kinds.json`, or a new script or test module, without listing or owning the files that registry pins."
               },
               {
-                "at": "2026-12-10T15:47:25Z",
+                "at": "2026-12-10T15:50:28Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -108,7 +108,7 @@
                 "text": "This delivery ran as a shared record with two seats on two machines. Seat 2 held lane 2 and merged V26-3930 through the queue that seat 1 held."
               },
               {
-                "at": "2026-12-10T15:47:25Z",
+                "at": "2026-12-10T15:50:28Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -176,7 +176,7 @@
         "evidence": {},
         "finish": [
           {
-            "at": "2026-12-10T15:47:25Z",
+            "at": "2026-12-10T15:50:28Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -186,7 +186,7 @@
             "text": "After `lead-setup` and `lead-init` on a plan in plan-work's format, the record holds one row for each lane the delivery file names, and `lane-start` of a first-tier story succeeds with no `lead-assign`."
           },
           {
-            "at": "2026-12-10T15:47:25Z",
+            "at": "2026-12-10T15:50:28Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -196,7 +196,7 @@
             "text": "`lane-start` of an unassigned story refuses, leaves no checkout, branch or prepare marker, and prints the `lead-assign` command that would assign it."
           },
           {
-            "at": "2026-12-10T15:47:25Z",
+            "at": "2026-12-10T15:50:28Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -206,7 +206,7 @@
             "text": "`lead-brief` and `doctor --delivery` each name every unassigned startable story. A story checkout whose story is still planned is a Needs you item, and it clears once the start is recorded."
           },
           {
-            "at": "2026-12-10T15:47:25Z",
+            "at": "2026-12-10T15:50:28Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -216,7 +216,7 @@
             "text": "A session the hook can't place is warned, not blocked, by a message that says so and names both roles' commands. The recorded lead, and a lead whose id is the only one in the lead's checkout, are still blocked until they wait."
           },
           {
-            "at": "2026-12-10T15:47:25Z",
+            "at": "2026-12-10T15:50:28Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -226,7 +226,7 @@
             "text": "`lead-setup` drafts one finish line per bullet of the plan's `## Finish line` section, and notes a plan without one."
           },
           {
-            "at": "2026-12-10T15:47:25Z",
+            "at": "2026-12-10T15:50:28Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -236,7 +236,7 @@
             "text": "Across a `collab give --scope delivery`, the new holder journals no second `target.settled` or `peer.merged` for what the old holder already journalled, and keeps the settle window. `lead-wait --target-quiet` on a seat without `delivery` refuses with `scope.not_held` and writes nothing."
           },
           {
-            "at": "2026-12-10T15:47:25Z",
+            "at": "2026-12-10T15:50:28Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -246,7 +246,7 @@
             "text": "`lead-setup` notes a plan story whose tracker item is completed or canceled. With this repository's binding, `lead-setup` and `doctor --delivery` warn of a story that names `journal-kinds.json`, or a new script or test module, without listing or owning the files that registry pins."
           },
           {
-            "at": "2026-12-10T15:47:25Z",
+            "at": "2026-12-10T15:50:28Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -256,7 +256,7 @@
             "text": "This delivery ran as a shared record with two seats on two machines. Seat 2 held lane 2 and merged V26-3930 through the queue that seat 1 held."
           },
           {
-            "at": "2026-12-10T15:47:25Z",
+            "at": "2026-12-10T15:50:28Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -299,75 +299,179 @@
                   "id": "outcome-correctness-r1-1",
                   "lens": "lens.outcome-correctness",
                   "severity": "P1",
-                  "state": "unresolved",
+                  "state": "resolved",
                   "summary": "V26-4032 decision 2 leaves any new lead session unplaced, so a replacement lead stops without the `lead-wait` demand."
                 },
                 {
                   "id": "outcome-correctness-r1-2",
                   "lens": "lens.outcome-correctness",
                   "severity": "P1",
-                  "state": "unresolved",
+                  "state": "resolved",
                   "summary": "V26-3635's drafted finish lines carry no `covers`, so the supervisor marks every one met by itself, including lines the record cannot prove."
                 },
                 {
                   "id": "outcome-correctness-r1-3",
                   "lens": "lens.outcome-correctness",
                   "severity": "P1",
-                  "state": "unresolved",
+                  "state": "resolved",
                   "summary": "V26-3930's new partition member `targetSettle` needs `schemas.json`, which neither its file list nor lane 2 owns, and the plan wrongly says older generations ignore it."
                 },
                 {
                   "id": "adversarial-testing-r1-1",
                   "lens": "lens.adversarial-testing",
                   "severity": "P1",
-                  "state": "unresolved",
+                  "state": "resolved",
                   "summary": "The Outcome says `lane-start` refuses an unassigned story \"before it makes or records anything\", but no criterion or scenario asserts that a refusal records nothing, so moving `record_session` ahead of the assignment check survives."
                 },
                 {
                   "id": "adversarial-testing-r1-2",
                   "lens": "lens.adversarial-testing",
                   "severity": "P1",
-                  "state": "unresolved",
+                  "state": "resolved",
                   "summary": "No scenario covers the allow side of V26-4032's new cwd-fallback condition: a host-supplied session id, cwd in the lead checkout, and no other session recorded as lead. A fallback that unplaces every unrecorded session survives."
                 },
                 {
                   "id": "adversarial-testing-r1-3",
                   "lens": "lens.adversarial-testing",
                   "severity": "P1",
-                  "state": "unresolved",
+                  "state": "resolved",
                   "summary": "Coverage of the `planReach` warning only checks that it fires. No scenario has a story that lists, or whose lane owns, the pinned files and so gets no warning, so a check that ignores listing and ownership survives."
                 },
                 {
                   "id": "adversarial-testing-r1-4",
                   "lens": "lens.adversarial-testing",
                   "severity": "P1",
-                  "state": "unresolved",
+                  "state": "resolved",
                   "summary": "Finish line 7 and decision 5 make a claim about this repository's own `.agents/run-delivery.json` rules, but the scenarios use a composed binding. Nothing observes the real binding, so a dropped rule or a misspelled path in it survives."
                 },
                 {
                   "id": "adversarial-testing-r1-5",
                   "lens": "lens.adversarial-testing",
                   "severity": "P1",
-                  "state": "unresolved",
+                  "state": "resolved",
                   "summary": "V26-3930 rests on mapping each carried commit to the new holder's own `candidate.merged` entry (decision 2). No scenario requires the two seats to read different journal ids for the same merge, so carrying journal ids verbatim survives."
                 },
                 {
                   "id": "adversarial-testing-r1-6",
                   "lens": "lens.adversarial-testing",
                   "severity": "P1",
-                  "state": "unresolved",
+                  "state": "resolved",
                   "summary": "Decision 5 says `lead-wait --target-quiet` refuses \"before it records its session or writes the window\", and finish line 6 says it \"writes nothing\". The only scenario checks that `target-quiet.json` is unchanged, so placing `require_scope` after `record_session` survives."
                 },
                 {
                   "id": "adversarial-testing-r1-7",
                   "lens": "lens.adversarial-testing",
                   "severity": "P1",
-                  "state": "unresolved",
+                  "state": "resolved",
                   "summary": "Rows for the new doctor `assignments` warning and its `lead-brief` list only check that it names stories. Nothing pins that it stays quiet after a plain seeded init, that it leaves out a story that is not yet startable, or that it catches the \"planned lane differs from its row's…"
                 }
               ],
               "round": 1,
               "settled": [],
+              "verdicts": {
+                "lens.adversarial-testing": "changes",
+                "lens.outcome-correctness": "changes"
+              }
+            },
+            {
+              "at": "2026-12-10T15:50:20.561555Z",
+              "candidateRef": "19cf5bbae4c6e039896ec2857e240fc477760038",
+              "findings": {
+                "P0": 0,
+                "P1": 2,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "changes",
+              "raised": [
+                {
+                  "id": "outcome-correctness-r2-1",
+                  "lens": "lens.outcome-correctness",
+                  "severity": "P1",
+                  "state": "unresolved",
+                  "summary": "V26-4031 decision 3 skips any story that has a recorded lane session, but V26-4032 decision 1 records that session before the checkout, so a failed start that has a session id never raises `startUnrecorded`."
+                },
+                {
+                  "id": "adversarial-testing-r2-1",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "unresolved",
+                  "summary": "The revised `startUnrecorded` rule says a prepared checkout whose story already has a lane session recorded is a start still running and adds nothing. V26-4032 decision 1 now records that session before the checkout, so a start that fails at a hook or at `mark_building` after pr…"
+                }
+              ],
+              "round": 2,
+              "settled": [
+                {
+                  "fixCommit": "19cf5bbae4c6e039896ec2857e240fc477760038",
+                  "id": "outcome-correctness-r1-1",
+                  "lens": "lens.outcome-correctness",
+                  "resolution": "Adopted as its approval condition asked. V26-4032 decision 2 now seats a cwd-only session as the lead 'with a doubt' rather than unplacing it, and decision 3 warns instead of blocking, naming both the `lead-wait` command and `lane-start` (docs/plans/2026-12-10-start-from-the-record.md:205-212). Criteria 1 and 3 and Finish line 4 are reworded to match (docs/plans/2026-12-10-start-from-the-record.md:103-104, 216-219). The test list adds the new-session-id case, which is warned with the `lead-wait` command and blocked once it is recorded, and the case of a host id with no lead recorded, which is…",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "19cf5bbae4c6e039896ec2857e240fc477760038",
+                  "id": "outcome-correctness-r1-2",
+                  "lens": "lens.outcome-correctness",
+                  "resolution": "Adopted as written. V26-3635 decision 2 drafts each line with `\"covers\": {\"criteria\": [], \"proofs\": []}`, which `leads_line` reads as lead-held. The `lead-setup` note says the lead narrows `covers`, and the sentence relying on doctor's `finish-lines` warning is gone (docs/plans/2026-12-10-start-from-the-record.md:244-248). The scenarios now check that the drafted `covers` are empty and that no drafted line is marked met after every proof lands (docs/plans/2026-12-10-start-from-the-record.md:261-263).",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "19cf5bbae4c6e039896ec2857e240fc477760038",
+                  "id": "outcome-correctness-r1-3",
+                  "lens": "lens.outcome-correctness",
+                  "resolution": "Adopted as written. `skills/orchestrate-work/references/schemas.json` is in V26-3930's Files (docs/plans/2026-12-10-start-from-the-record.md:319-322), and decision 2 adds the member to `delivery-partition/1`'s `carried` properties. Shared resources has the lead carve `schemas.json` so that lane 2 holds that span (docs/plans/2026-12-10-start-from-the-record.md:395-396). `tests.test_orchestration_state` is in V26-3930's sensors, a scenario checks that a partition carrying `targetSettle` validates, and the Record shape bullet now says an older generation's `read_partition` refuses such a partiti…",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "19cf5bbae4c6e039896ec2857e240fc477760038",
+                  "id": "adversarial-testing-r1-1",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. V26-4031 AC2 and the no-lane-sentence scenario now assert that no session is recorded and that the record's state and journal are byte-identical after the `lane.unassigned` refusal (docs/plans/2026-12-10-start-from-the-record.md:167-168), (docs/plans/2026-12-10-start-from-the-record.md:182-184). Recording the session before the assignment check now turns that row red.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "19cf5bbae4c6e039896ec2857e240fc477760038",
+                  "id": "adversarial-testing-r1-2",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted in a revised design, which meets the approval condition. Decision 2 now seats a session with a doubt rather than unplacing it, and says a lead restarted under a new id is that case (docs/plans/2026-12-10-start-from-the-record.md:205-208). The new scenarios pin the allow side: a host id with no lead recorded is seated and blocked, and a new id beside an older recorded lead is warned with `lead-wait`, then blocked once it records itself (docs/plans/2026-12-10-start-from-the-record.md:225-227). Dropping the \"another session recorded\" clause now fails the no-lead-recorded row.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "19cf5bbae4c6e039896ec2857e240fc477760038",
+                  "id": "adversarial-testing-r1-3",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. The scenarios now cover a lane that owns one pinned file (warned of exactly the others), a lane that owns every path (no warning), and a story that lists them in its `Files:` sentence (no warning) (docs/plans/2026-12-10-start-from-the-record.md:305-308). A check that ignores listing or ownership now fails.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "19cf5bbae4c6e039896ec2857e240fc477760038",
+                  "id": "adversarial-testing-r1-4",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. A scenario now loads this repository's own `.agents/run-delivery.json`, asserts its three rules, asserts that every `alsoTouches` path exists (`profiles/` as a folder), and checks that the journal-kinds rule returns its four files (docs/plans/2026-12-10-start-from-the-record.md:312-314). Dropping a rule or misspelling a path now fails it.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "19cf5bbae4c6e039896ec2857e240fc477760038",
+                  "id": "adversarial-testing-r1-5",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. B's view of the target peer gives the merge a different `candidate.merged` journal id with the same commit, B's `targets` log must mark B's own id, and a carried commit with no match on B is not settled (docs/plans/2026-12-10-start-from-the-record.md:355-358). Carrying journal ids verbatim now fails.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "19cf5bbae4c6e039896ec2857e240fc477760038",
+                  "id": "adversarial-testing-r1-6",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. The `TargetQuietTests` row now asserts that `target-quiet.json` and `sessions.json` are byte-identical and that the journal gains no entry on the non-holder's refusal (docs/plans/2026-12-10-start-from-the-record.md:364-366). Placing `require_scope` after `record_session` now fails.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "19cf5bbae4c6e039896ec2857e240fc477760038",
+                  "id": "adversarial-testing-r1-7",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted with (a), (b) and (c). Doctor `assignments` stays quiet and `lead-brief` lists nothing after a seeded init (docs/plans/2026-12-10-start-from-the-record.md:178-179). A story with no row whose `after` story is unsettled is left out (docs/plans/2026-12-10-start-from-the-record.md:187). An `assignedLane` that differs from its lane's row makes `lane-start` refuse and doctor list it (docs/plans/2026-12-10-start-from-the-record.md:185-186). Decision 4 and AC3 were amended to match.",
+                  "state": "fixed"
+                }
+              ],
               "verdicts": {
                 "lens.adversarial-testing": "changes",
                 "lens.outcome-correctness": "changes"
@@ -378,7 +482,7 @@
         },
         "preview": {
           "approval": "agents-only",
-          "commit": "19cf5bbae4c6e039896ec2857e240fc477760038",
+          "commit": "a25ba44217cca73b6032941e80e285b52c15ed46",
           "decisions": [],
           "endorsements": [],
           "layout": "delivery",
@@ -455,7 +559,7 @@
             "title": "Carry the integration target's settle state when delivery moves between seats"
           }
         ],
-        "updated": "2026-12-10T15:47:40.066862Z"
+        "updated": "2026-12-10T15:50:43.120207Z"
       }
     }
   },
