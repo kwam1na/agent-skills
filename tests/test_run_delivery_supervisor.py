@@ -4630,8 +4630,10 @@ class LeadListenerTests(unittest.TestCase):
         code, out = fx.flow("lead-hints", cwd=fx.main)
         self.assertNotIn("unread wake", out)
         # A wait that just woke left its mark as it dropped its lease: while the lead reads the wake and starts the
-        # next, "Needs you" and the line map count it as listening, until the grace passes.
+        # next, "Needs you" and the line map count it as listening, until the grace passes. The views first show the
+        # dropped lease, so the mark is what turns them back.
         lease_path.unlink()
+        self.shown(fx, True)
         woke = fx.tmp / "record/lead-woke.json"
         woke.write_text(json.dumps({"pid": os.getpid(), "at": self.flow.utc_stamp(time.time())}))
         self.shown(fx, False)

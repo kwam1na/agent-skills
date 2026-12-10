@@ -2366,6 +2366,18 @@ class WakeGraceTests(FollowCase):
         self.assertTrue(flow.woke_recently(self.c, 1004.9))
         self.assertFalse(flow.woke_recently(self.c, 1005.0))
 
+    def test_the_grace_keeps_the_unread_wakes_on_the_status_line(self) -> None:
+        # The wake that started the grace is usually unread: the grace drops only the "isn't listening" clause.
+        self.c.flow_log.mkdir(exist_ok=True)
+        (self.c.flow_log / "FX-1.wakes.jsonl").write_text(json.dumps({"wake": 1, "ok": True, "woke": "event"}) + "\n")
+        self.mark(time.time() - 10)
+        self.assertEqual(flow.listener_words(self.c), "; 1 unread wake, the latest wake 1 (event): lead-wake reads them")
+
+    def test_a_wake_as_the_record_goes_leaves_no_mark_and_raises_nothing(self) -> None:
+        gone = self.folder / "gone"
+        flow.write_woke(gone, 1000.0)
+        self.assertFalse(gone.exists())
+
     def test_a_lease_written_inside_the_grace_clears_the_mark_so_a_later_drop_has_none(self) -> None:
         self.mark(time.time() - 5)
         flow.write_lease(self.state, {"pid": os.getpid(), "updatedAt": flow.utc_stamp(time.time())})
