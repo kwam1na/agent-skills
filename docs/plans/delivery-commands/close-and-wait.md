@@ -223,7 +223,8 @@ Each is proposed, the operator's to rule on at approval, unless it says the oper
     a close never waits on tracker posts, and the other two build on that close. V26-3437 follows it, since both edit
     `tracker_publisher.py`. V26-3762 is last: it rewrites the close-out's `followups_step` again and its removal step.
 
-The lead's rulings of 2026-12-09, under the operator's standing delegation of judgement calls for this program:
+The lead's rulings of 2026-12-09 and 2026-12-10, under the operator's standing delegation of judgement calls for this
+program:
 
 13. **`--follow` is used only on a host whose transcript proves it, and the proof comes first.** The lead's ruling of
     2026-12-09. Lane 2 records the in-host proof before it builds the `parent` rule or prints any `--follow` advice:
@@ -240,9 +241,13 @@ The lead's rulings of 2026-12-09, under the operator's standing delegation of ju
     its scenarios 1 and 13; and the parent row of `messaging.lease_live`. V26-3646 then rests on the session and
     unread rules, which still catch a wake nobody read, and its remaining criteria are c2 to c5. A `--follow`
     listener whose session is gone is then ended by the next lead session's `lead-wait`, which replaces a live
-    listener of another known session (V26-3615's "One listener").
+    listener of another known session (V26-3646's "Replacing another session's listener").
 15. **A wake caused only by pressure still holds the stop.** One `lead-wake` reads a run of them. When the wait wakes
     on pressure stays out of scope: it is the state tool's rule, and V26-3952's subject.
+16. **Replacing another session's listener belongs to V26-3646, where `session` enters the lease.** The lead's ruling
+    of 2026-12-10, under the operator's standing delegation. V26-3615 keeps the plain one-listener refusal: a second
+    `lead-wait` that finds another process's live lease refuses, naming its pid. V26-3646 adds the replace rule and
+    its rows, with the listener's own start time, `pidStarted`, that the rule checks before it signals.
 
 ## Out of scope
 
@@ -564,10 +569,8 @@ across all of them; its `after` moves with each restart.
   finished, or when its record is gone. Each way removes the lease. The tool already turns SIGTERM and SIGHUP into an
   exit that runs the lease's cleanup.
 - **One listener.** A second `lead-wait`, in either form, that finds another process's live lease refuses, naming
-  its pid, when the lease's `session` matches the starting session or either id is unknown. When both ids are known
-  and differ, the new `lead-wait` instead stops the old listener: SIGTERM to the lease's pid, after checking that its
-  recorded start time still matches as `process_started` reads it. It then takes the lease and says which listener
-  it replaced. Today two waits overwrite each other's lease.
+  its pid. Today two waits overwrite each other's lease. V26-3646 adds the replacement of another session's listener
+  (decision 16).
 - **Arguments.** `main` lifts `--follow` out of `lead-wait`'s arguments as it lifts `--delivery`, so the wait never
   sees it. The lease keeps the shape `messaging.lease_live` reads, refreshed every 60 seconds, so the messaging loop
   counts a follow listener as listening.
@@ -593,7 +596,7 @@ skill's text stay host-neutral here too.
 
 Pins to re-derive in this change:
 - `LEASE_FIELDS` in `tests/test_lead_wait.py`, and the guide sentence that module pins ("holding its `pid`,
-  `startedAt`, `updatedAt`, `after` and `checkout`"). The lease gains `follow`; V26-3646 adds two more.
+  `startedAt`, `updatedAt`, `after` and `checkout`"). The lease gains `follow`; V26-3646 adds three more.
 - `OutputTests.test_the_guide_tells_the_lead_to_read_the_output_file`: the guide now sends the lead to `lead-wake`.
 - `test_every_command_the_guide_names_exists`: the `lead-wake` row and command land together.
 - `SupervisorLineListenerTests` in `tests/test_run_delivery.py`, and the hook tests' `wait_command`, read the printed
@@ -615,9 +618,7 @@ Test scenarios:
 9. A second listener while one is live: refused, naming the pid. After the first ends: it starts. A lease whose pid
    has ended, and a lease whose `updatedAt` is past `LEAD_WAIT_LIVE_SECONDS` on the injected clock: in both cases a
    new `lead-wait --follow` starts and writes its own lease. A one-shot `lead-wait` while a follow listener is live:
-   refused, naming its pid. A live follow lease from another known session, then `lead-wait --follow` from this
-   session: the old listener is stopped by its pid after its start time is checked, the new one writes its own lease,
-   and the output names the listener it replaced.
+   refused, naming its pid.
 10. The one-shot form: its arguments, output file and exit code are what they are today, and its result is in the
     wake log when it is a wake. A one-shot expiry with nothing to say writes no wake.
 11. `lead-wake` with two unread wakes prints both in order and marks them; run again it prints none.
@@ -641,12 +642,20 @@ Lane 2, tier 2, after V26-3615. Test-first. Files: `skills/run-delivery/scripts/
 `tests/test_run_delivery_hooks.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery_messaging.py`
 and `tests/test_waits.py`.
 
-**Who listens.** `hold_lease` writes two more fields into the lease: `parent`, the pid of the process that started
-the wait with its start time as `process_started` reads it, and `session`, the host's session id when the host
-exports one (`SESSION_VARIABLE`). A parent counts as gone when its pid has ended or now names a process that started
-at another time: the start-time comparison `process_started` gives, not `same_group`'s, which also requires the
-pid to lead its own process group. Both forms of `lead-wait` write them. A lease
-without them, from an older generation, is read as it is today.
+**Who listens.** `hold_lease` writes three more fields into the lease: `pidStarted`, the listener's own start time
+as `process_started(os.getpid())` reads it, the field epic 6's V26-4156 uses for `lead-suite`; `parent`, the pid of
+the process that started the wait with its start time as `process_started` reads it; and `session`, the host's
+session id when the host exports one (`SESSION_VARIABLE`). A parent counts as gone when its pid has ended or now
+names a process that started at another time: the start-time comparison `process_started` gives, not `same_group`'s,
+which also requires the pid to lead its own process group. Both forms of `lead-wait` write them. A lease without
+them, from an older generation, is read as it is today.
+
+**Replacing another session's listener (decision 16).** V26-3615's one-listener refusal stands when the lease's
+`session` matches the starting session or either id is unknown. When both ids are known and differ, the new
+`lead-wait` compares the lease's `pidStarted` with `process_started(pid)`. If they match, it stops the old listener
+with SIGTERM to the lease's pid, takes the lease and says which listener it replaced. On a mismatch, or with no
+`pidStarted` (a lease from an older generation), the lease is treated as stale and taken without a signal, and the
+output says why.
 
 **Whether it can reach this session.** One function, beside `lead_listener`, answers for a stop: is there a live
 lease, and can its listener still tell this session? It is no listener for the session when:
@@ -677,7 +686,8 @@ each. A wake an operator's message caused is read by `lead-wake` like any other;
 the guide.
 
 Pins to re-derive in this change:
-- `LEASE_FIELDS` and the pinned guide sentence in `tests/test_lead_wait.py`, again.
+- `LEASE_FIELDS` and the pinned guide sentence in `tests/test_lead_wait.py`, again, with `pidStarted`, `parent` and
+  `session`.
 - `tests/test_waits.py` holds the `listening` table's sentences, and `wait-words.json` is canonical JSON.
 - `LeadMayStopTests` and `HookDocumentationTests` in `tests/test_run_delivery_hooks.py` pin the hook's reason and
   `config.md`'s wording.
@@ -704,6 +714,13 @@ Test scenarios:
 12. Mode `off`: nothing is said. Two open deliveries in one checkout: a warn naming each, as today.
 13. A lease whose `parent` pid now names a process that started at another time: no listener, for the hook, for
     `lead_listener` and for `messaging.lease_live` alike.
+14. Replacing another session's listener, in `LeaseTests` with the injected session ids and the start-time check
+    injected: a live follow lease from another known session whose `pidStarted` matches, then `lead-wait --follow`
+    from this session: the old listener is stopped by its pid, the new one writes its own lease, and the output names
+    the listener it replaced. (a) The same, but the pid's current start time differs from `pidStarted`: no signal is
+    sent, and the lease is taken as stale, saying why; a lease with no `pidStarted` likewise. (b) A live lease from
+    the same known session: refused, naming its pid. (c) A live lease with no `session`, or a starter with none:
+    refused, naming its pid.
 
 Every row is a case in `LeadMayStopTests`, `LeaseTests` or `LeadListenerTests`, on the fixtures those classes build,
 and row 13's messaging case joins the `lease_live` tests in `tests/test_run_delivery_messaging.py`.
@@ -800,7 +817,8 @@ each item as follows before setup.
   - c3: Stopping the listener, or the end of the process that started it, ends the listener and removes its lease.
     So does the delivery's close.
   - c4: The one-shot form's arguments, output and exit code are unchanged.
-  - c5: A second listener is refused while one is live.
+  - c5: A second `lead-wait`, in either form, is refused while another process's lease is live, naming its pid; a
+    stale lease is taken. Replacing another session's listener is V26-3646's (decision 16).
 - Add Test Scenarios: the fourteen in this plan's story section.
 - Add Dependencies: "None. V26-3646 follows it in one lane."
 
@@ -816,8 +834,11 @@ each item as follows before setup.
   - c2: Where the host names its sessions, a live lease another session started is no listener for this one.
   - c3: A wake nobody read shows as unread in the status line and in "Needs you", where it does not hold the close.
   - c4: A woken, unread wait holds the lead's stop like an absent one does, until `lead-wake` reads it.
-  - c5: A lease written by an older generation, with neither new field, is read as today.
-- Add Test Scenarios: the thirteen in this plan's story section.
+  - c5: A lease written by an older generation, with none of the new fields, is read as today.
+  - c6: A `lead-wait` that finds a live lease another known session started replaces it, signalling the old listener
+    only when the lease's `pidStarted` matches `process_started` of its pid; on a mismatch or with no `pidStarted`
+    it takes the lease as stale without a signal. With the same known session, or either id unknown, it refuses.
+- Add Test Scenarios: the fourteen in this plan's story section.
 - Add Execution Posture: `test-first`.
 - Add Expected Sensors: `.venv/bin/python -m unittest tests.test_lead_wait tests.test_run_delivery_hooks
   tests.test_waits tests.test_run_delivery_messaging`, and `LeadListenerTests` in
@@ -869,7 +890,8 @@ each item as follows before setup.
 - **The binding and `.agents/run-delivery.json`:** no key. `cleanup.deleteRemoteBranches` covers more branches.
 - **`closed.json`:** gains the member `tracker`, and is written into the archive at the close (V26-3806).
 - **The archive:** gains `closed.json` at its top, a copy of the resource ledger, and the integration review's store.
-- **The lease `lead-wait.json`:** gains `follow`, `parent` (the starting process's pid and start time) and
+- **The lease `lead-wait.json`:** gains `follow`, `pidStarted` (the listener's own start time), `parent` (the
+  starting process's pid and start time) and
   `session`. An older lease is still read, by `run_delivery.py` and by `messaging.py`.
 - **New local files, not part of the record:** the resource ledger beside the repository; the wake log and its read
   mark beside the flow logs.
@@ -908,8 +930,8 @@ the publisher over a copied record, against the fake trackers `tests/test_run_de
 
 ## Approval handoffs
 
-1. The operator rules on decisions 1 to 12 when approving this plan. Decisions 13 to 15, the questions the Risks
-   raised, are recorded as the lead's rulings of 2026-12-09 under the operator's delegation.
+1. The operator rules on decisions 1 to 12 when approving this plan. Decisions 13 to 16, the questions the Risks
+   raised, are recorded as the lead's rulings of 2026-12-09 and 2026-12-10 under the operator's delegation.
 2. The plan's review runs to alignment before approval.
 3. The tracker items are edited as "Tracker changes before setup" says, before `lead-setup`.
 4. The operator grants lanes their authority at setup, as for every delivery.
