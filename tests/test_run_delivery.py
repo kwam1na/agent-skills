@@ -6807,7 +6807,8 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
 
         def setup(key: str, branch: str, taken: Path, *extra: str, cwd: Path = m) -> tuple[int, str]:
             return fx.flow("lead-setup", key, "--plan", "docs/plan.md", "--integration", branch, "--pattern", PATTERN,
-                           "--no-authority", "--tracker-snapshot", str(taken), *extra, cwd=cwd)
+                           "--base-chosen-by", "operator", "--no-authority", "--tracker-snapshot", str(taken), *extra,
+                           cwd=cwd)
 
         def cut_nothing(key: str, branch: str, lead_added: bool = False) -> None:
             self.assertEqual((m / "lanes" / key).exists(), lead_added)
