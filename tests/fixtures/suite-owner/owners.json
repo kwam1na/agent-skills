@@ -1,0 +1,47 @@
+{
+  "about": "A lead-suite folder's owner.json each way, read by the merge queue's work-folder guard and by the supervisor's cleanup. In an owner, \"live\" is a running process's pid, \"ended\" one that has ended, and \"started\" the running process's start time as ps -o lstart= says it in UTC and the C locale. serve: whether the queue runs beside the checkout. supervisor: whether its pass leaves it (no blocker), keeps it (a blocker) or removes it.",
+  "cases": [
+    {
+      "name": "a live run",
+      "owner": {"pid": "live", "pidStarted": "started"},
+      "alive": true,
+      "serve": "runs",
+      "supervisor": "leaves"
+    },
+    {
+      "name": "no owner file",
+      "owner": null,
+      "alive": false,
+      "serve": "refuses",
+      "supervisor": "removes"
+    },
+    {
+      "name": "no pid",
+      "owner": {"pidStarted": "started"},
+      "alive": false,
+      "serve": "refuses",
+      "supervisor": "removes"
+    },
+    {
+      "name": "a run whose pid has ended",
+      "owner": {"pid": "ended", "pidStarted": "started"},
+      "alive": false,
+      "serve": "refuses",
+      "supervisor": "removes"
+    },
+    {
+      "name": "a pid another process now holds",
+      "owner": {"pid": "live", "pidStarted": "Thu Jan  1 00:00:00 1970"},
+      "alive": false,
+      "serve": "refuses",
+      "supervisor": "removes"
+    },
+    {
+      "name": "an older run's folder, without pidStarted, whose pid runs",
+      "owner": {"pid": "live"},
+      "alive": false,
+      "serve": "refuses",
+      "supervisor": "keeps"
+    }
+  ]
+}

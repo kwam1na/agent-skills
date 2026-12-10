@@ -15307,16 +15307,27 @@ def flapping_blockers(c, flapping: tuple[str, ...]) -> set[int]:
 
 
 def live_suite_blockers(c) -> set[int]:
-    """The blockers the supervisor journalled for a lead-suite checkout whose run is still alive, by the pid its folder
-    names: a live run's own checkout holds nothing, so it stays out of "Needs you" and the close until that run ends."""
+    """The blockers the supervisor journalled for a lead-suite checkout whose run is still going, by its folder's owner
+    file: a live run's own checkout holds nothing, so it stays out of "Needs you" and the close until that run ends. The
+    supervisor records none for a run whose folder names when its pid started; these are ones it recorded before."""
     return {number for key, number in json_object(lead_file(c, "supervisor.blockers.json")).items()
-            if key.startswith("suite:") and type(number) is int and suite_run_alive(Path(key.split(":", 1)[1]))}
+            if key.startswith("suite:") and type(number) is int
+            and suite_run_state(Path(key.split(":", 1)[1])) != "ended"}
 
 
-def suite_run_alive(checkout: Path) -> bool:
-    """Whether the lead-suite run that made `checkout` is still going, by the pid its folder's owner file names."""
+def suite_run_state(checkout: Path) -> str:
+    """Whether the lead-suite run that made `checkout` is alive or has left it behind, by its folder's owner file:
+    `alive` when it names a pid that runs, held by a process that started when its `pidStarted` says, which the merge
+    queue's serve runs beside; `unmarked` when an older run's file names a pid that runs and no `pidStarted`, which
+    serve refuses and the supervisor keeps while that pid runs; `ended` otherwise (no file, no pid, a pid that has
+    ended, or one another process now holds). The merge queue reads the same file the same way."""
     owner = json_object(checkout.parent / SUITE_OWNER)
-    return valid_pid(owner.get("pid")) and pid_runs(owner["pid"])
+    pid, started = owner.get("pid"), owner.get("pidStarted")
+    if not valid_pid(pid) or not pid_runs(pid):
+        return "ended"
+    if not isinstance(started, str) or not started:
+        return "unmarked"
+    return "alive" if process_started(pid) == started else "ended"
 
 
 def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = False) -> list[dict]:
@@ -17472,11 +17483,10 @@ def cwd_holders(path: Path) -> list[int]:
 
 def stale_suite_checkout(checkout: Path) -> tuple[str | None, str]:
     """What keeps a lead-suite checkout from being removed safely, or None, and the commit it holds. It is removed only
-    when its run has ended (the pid its folder names is gone), no process works inside it, it is detached and it holds
-    no change."""
+    when its run has ended (`suite_run_state`), no process works inside it, it is detached and it holds no change."""
     owner = json_object(checkout.parent / SUITE_OWNER)
     commit = str(owner.get("commit") or checkout.parent.name.split("-", 1)[0])
-    if suite_run_alive(checkout):
+    if suite_run_state(checkout) != "ended":
         return f"its run (pid {owner['pid']}) is still going", commit
     held = cwd_holders(checkout)
     if held:
@@ -17493,10 +17503,13 @@ def stale_suite_checkout(checkout: Path) -> tuple[str | None, str]:
 
 def clear_suite_checkouts(c) -> tuple[list[str], dict[str, str]]:
     """Remove each checkout an interrupted lead-suite left under the work folder, which the merge queue's serve refuses
-    to run beside, when that is safe: what was removed, and each one kept with why and how to remove it."""
+    to run beside, when that is safe: what was removed, and each one kept with why and how to remove it. A live run's
+    checkout, which serve runs beside, is neither."""
     folder = suite_folder(c)
     removed, kept = [], {}
     for checkout in sorted(folder.glob("*/checkout")) if folder.is_dir() else []:
+        if suite_run_state(checkout) == "alive":
+            continue
         why, commit = stale_suite_checkout(checkout)
         if why is None:
             run(["git", "worktree", "remove", "--force", str(checkout)], cwd=c.root, check=False)
@@ -18393,8 +18406,11 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
     folder = c.root / (binding.get("workRoot") or f"{c.work}/work") / "suite"
     folder.mkdir(parents=True, exist_ok=True)
     checkout = Path(tempfile.mkdtemp(prefix=f"{commit[:12]}-", dir=folder)) / "checkout"
-    # Whose run the folder is: a checkout an interrupted run leaves is the supervisor's to remove once this pid is gone.
-    (checkout.parent / SUITE_OWNER).write_text(json.dumps({"pid": os.getpid(), "commit": commit, "startedAt": now()}))
+    # Whose run the folder is, and when its pid started: the merge queue runs beside the checkout while that process
+    # runs, and one an interrupted run leaves is the supervisor's to remove once it is gone.
+    pid_started = process_started(os.getpid())
+    (checkout.parent / SUITE_OWNER).write_text(json.dumps({"pid": os.getpid(), **(
+        {"pidStarted": pid_started} if pid_started else {}), "commit": commit, "startedAt": now()}))
     # A stop ends the run through main's handler, as an interruption does: its command's group is stopped, by
     # run_group, and its checkout removed, by in_detached_checkout.
     began = time.monotonic()
