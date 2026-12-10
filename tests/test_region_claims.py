@@ -205,7 +205,7 @@ class CarveTests(unittest.TestCase):
 
     def test_a_carve_is_refused_whole_when_a_claim_on_the_path_does_not_map_or_gives_overlap(self) -> None:
         stale = claim("lane-1", self.base, 1, 3)  # the header line is not in the old blob
-        with self.assertRaisesRegex(regions.RegionError, "outside the target base's history"):
+        with self.assertRaisesRegex(regions.RegionError, f"the file changed since {self.old[:12]} in {self.base[:12]} "):
             regions.carve(self.repo.root, [stale], "f.txt", self.old, [{"lane": "lane-2", "start": 5, "end": 9}])
         with self.assertRaisesRegex(regions.RegionError, "overlap"):
             regions.carve(self.repo.root, [], "f.txt", self.base,
@@ -219,6 +219,61 @@ class CarveTests(unittest.TestCase):
         joined, runs = regions.coalesce(self.repo.root, claims, self.base)
         self.assertEqual(joined, [claim("lane-1", self.base, 3, 9), claims[2], claims[3], claims[4], claims[5]])
         self.assertEqual(runs, [claims[:2]])
+
+
+class ForkTests(unittest.TestCase):
+    """A claim granted after the lane's fork holds there while its file is unchanged since, and is refused naming what
+    changed it."""
+
+    def setUp(self) -> None:
+        self.repo = Repo(self)
+        self.lines = numbered(20)
+        self.fork = self.repo.commit({"f.txt": self.lines, "g.txt": ["g\n"]}, "the lane forks")
+
+    def refusal(self, claimed: dict) -> list[str]:
+        said = []
+        for read in (regions.mapped, regions.carry_span):
+            with self.assertRaises(regions.RegionError) as caught:
+                read(self.repo.root, claimed, self.fork)
+            said.append(str(caught.exception))
+        return said
+
+    def test_a_claim_ahead_of_the_target_on_an_unchanged_file_holds_as_recorded(self) -> None:
+        later = self.repo.commit({"g.txt": ["g changed\n"]}, "another file")
+        ahead = claim("lane-1", later, 8, 13)
+        self.assertEqual(regions.mapped(self.repo.root, ahead, self.fork), (8, 13))
+        self.assertEqual(regions.carry_span(self.repo.root, ahead, self.fork), (8, 13))
+
+    def test_a_claim_ahead_of_the_target_on_a_changed_file_is_refused_naming_the_change(self) -> None:
+        elsewhere = self.repo.commit({"g.txt": ["g changed\n"]}, "another file")
+        changed = self.repo.commit({"f.txt": [*self.lines[:1], "line 2 changed\n", *self.lines[2:]]}, "change f")
+        later = self.repo.commit({"g.txt": ["g again\n"]}, "another file again")
+        again = self.repo.commit({"f.txt": [*self.lines[:1], "line 2 changed\n", *self.lines[2:19], "end\n"]},
+                                 "change f again")
+        for said in self.refusal(claim("lane-1", again, 8, 13)):
+            self.assertIn(f"the file changed since {self.fork[:12]} in {again[:12]} (change f again), {changed[:12]} "
+                          f"(change f). Regrant it at {self.fork[:12]}", said)
+            self.assertIn("once the story has an aligned round", said)
+            self.assertNotIn(elsewhere[:12], said)
+            self.assertNotIn(later[:12] + " (", said)
+            self.assertNotIn("outside the target base's history", said)
+            self.assertNotIn("against the current base", said)
+
+    def test_a_claim_off_the_target_s_history_is_refused_as_before_even_on_an_identical_file(self) -> None:
+        off = self.repo.commit({"g.txt": ["g changed\n"]}, "another file")
+        self.repo.git("checkout", "-q", "--detach", self.fork)
+        target = self.repo.commit({"g.txt": ["g elsewhere\n"]}, "off that history")
+        for read in (regions.mapped, regions.carry_span):
+            with self.assertRaisesRegex(regions.RegionError, "outside the target base's history"):
+                read(self.repo.root, claim("lane-1", off, 8, 13), target)
+
+    def test_a_mode_change_since_the_target_is_refused_naming_it(self) -> None:
+        elsewhere = self.repo.commit({"g.txt": ["g changed\n"]}, "another file")
+        (self.repo.root / "f.txt").chmod(0o755)
+        moded = self.repo.commit({}, "make it executable")
+        for said in self.refusal(claim("lane-1", moded, 8, 13)):
+            self.assertIn(f"the file changed since {self.fork[:12]} in {moded[:12]} (make it executable)", said)
+            self.assertNotIn(elsewhere[:12], said)
 
 
 class ReportTests(unittest.TestCase):
@@ -272,7 +327,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(self.held([*lines, "new\n"], [claim("lane-1", self.base, 18, 21)],
                                    [claim("lane-2", self.base, 1, 18)]), [("insertion before line 21", True)])
         # No line lies past the file's edge, so even another lane's claim that no longer maps can't cover it.
-        stale = claim("lane-2", self.repo.commit({"g.txt": ["elsewhere\n"]}, "a later base"), 4, 8)
+        stale = claim("lane-2", self.repo.commit({"f.txt": [*lines, "later\n"]}, "a later base"), 4, 8)
         self.repo.git("checkout", "-q", "--detach", self.base)
         self.assertEqual(self.held(["new\n", *lines], [claim("lane-1", self.base, 1, 4)], [stale]),
                          [("insertion before line 1", True)])
@@ -286,7 +341,7 @@ class ReportTests(unittest.TestCase):
         ours = [claim("lane-1", self.base, 4, 8), claim("lane-1", self.base, 8, 13)]
         self.assertEqual(self.held(between, ours, []), [("insertion before line 8", True)])
         # The far side is the lane's own line, which no other lane's claim can cover, even one that no longer maps.
-        stale = claim("lane-2", self.repo.commit({"g.txt": ["elsewhere\n"]}, "a later base"), 15, 18)
+        stale = claim("lane-2", self.repo.commit({"f.txt": [*self.lines, "later\n"]}, "a later base"), 15, 18)
         self.repo.git("checkout", "-q", "--detach", self.base)
         self.assertEqual(self.held(between, ours, [stale]), [("insertion before line 8", True)])
         self.assertEqual(self.held(between, [claim("lane-1", self.base, 4, 8)], [claim("lane-2", self.base, 8, 13)]),
