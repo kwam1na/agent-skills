@@ -1943,7 +1943,8 @@
             {
               "expectedSeconds": 25,
               "label": "tests.test_planning_record",
-              "state": "pending"
+              "startedAt": "2026-12-10T23:02:31.919570Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 4,
@@ -6791,7 +6792,7 @@
         },
         {
           "id": "tests.test_planning_record",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_journal_shape",
