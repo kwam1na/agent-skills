@@ -22,3 +22,4 @@
 {"at":"2026-12-10T16:15:09.290903Z","data":{"changed":["preview"],"updated":"2026-12-10T16:15:09.126216Z"},"kind":"plan.updated","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{"s-7f43c28fd54c":10},"seq":22},"subject":null}
 {"at":"2026-12-10T16:17:55.033004Z","data":{"commit":"66a4d9f4fadad6b2262debcc4dc7a55e4781cabc"},"kind":"plan.endorsed","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{"s-7f43c28fd54c":10},"seq":23},"subject":null}
 {"at":"2026-12-10T16:17:55.253007Z","data":{"changed":["preview"],"updated":"2026-12-10T16:17:55.084264Z"},"kind":"plan.updated","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{"s-7f43c28fd54c":10},"seq":24},"subject":null}
+{"at":"2026-12-10T16:40:30.731381Z","data":{"changed":["approvals","approved","finish","outOfScope","outcome","preview","units"],"updated":"2026-12-10T16:39:54.454929Z"},"kind":"plan.updated","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{"s-7f43c28fd54c":10},"seq":25},"subject":null}
