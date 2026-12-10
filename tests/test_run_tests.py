@@ -868,7 +868,8 @@ class ParallelRunnerTests(unittest.TestCase):
                     time.sleep(120)
         """)
         started = time.monotonic()
-        run = self.run_runner("--workers", "2", "--unit-timeout", "3", "--failures", "failures.json")
+        run = self.run_runner("--workers", "2", "--unit-timeout", "3", "--failures", "failures.json",
+                              "--progress", "progress.json")
         elapsed = time.monotonic() - started
         self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
         self.assertIn("ERROR: suite.test_hang.Hang (timed out after 3s)", run.stdout)
@@ -879,6 +880,13 @@ class ParallelRunnerTests(unittest.TestCase):
         self.assertIn("timed out=1", run.stdout)
         self.assertIn("Ran 7 tests", run.stdout, "every other unit completed")
         self.assertLess(elapsed, 30)
+        # The timed-out unit counts as done in the progress record, and its failure keeps the unit's log.
+        progress = json.loads((self.root / "progress.json").read_text(encoding="utf-8"))
+        self.assertEqual(progress["units"]["done"], progress["units"]["total"])
+        [late] = [failure for failure in progress["found"]["failures"] if failure["id"] == "suite.test_hang.Hang"]
+        self.assertTrue(Path(late["log"]).is_absolute())
+        self.assertEqual(Path(late["log"]).parent.resolve(), (self.root / "progress.json.logs").resolve())
+        self.assertTrue(Path(late["log"]).exists())
         self.assert_gone([int(word) for word in self.trace.read_text().split()])
 
     @unittest.skipIf(os.name == "nt", "process groups are POSIX here")

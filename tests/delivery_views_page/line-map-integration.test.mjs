@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { REPLAYED_RUNS, ROOT, expect, openPage, pageWithRuns, withAcross } from "./support.mjs";
+import { REPLAYED_RUNS, ROOT, expect, openPage, pageWithRuns, served, withAcross } from "./support.mjs";
 import { LENSES, headOf, item, journal, minute, record } from "./plan-fixtures.mjs";
 
 const NOW = "2026-10-30T12:00:00Z";
@@ -558,4 +558,18 @@ test("a progress record is read only while it is the running suite's: another co
   // A run that has ended, stopped part way, leaves its record unread: no run row, no progress.
   const halted = await withProgress(delivery([merged(30, M), started(326, M), suite(355, M, "failed", { stopped: true })]), progress(M));
   expect([halted.querySelector("#now .now-progress"), nowRun(halted)]).toEqual([null, null]);
+});
+
+test("an open page takes each new progress record from the refresh that follows a push, so each failure shows as it lands", async () => {
+  const running = delivery([merged(30, M), started(350, M)]);
+  const withSuite = (record) => served(pageWithRuns(running, {}, { config: CONFIG }))
+    .replace("<script>\n", `<script type="application/json" id="delivery-suite">${JSON.stringify(record)}</script>\n<script>\n`);
+  const before = progress(M, { units: { done: 1, total: 3 }, passed: 20, found: { failures: [], totals: { ran: 20, failed: 0, skipped: 0 } } });
+  const shown = await openPage(withSuite(before), { now: NOW, store: undefined, server: { document: running }, rendered: withSuite(progress(M)),
+    quicker: 1, steps: [{ wait: 20 }, { event: running }, { runs: '{"generation": 1}' }, { asked: 1 }, { wait: 30 }] });
+  // As the page opened: one unit done, nothing failed yet.
+  expect(shown[0].app.querySelector("#now .now-progress-counts").textContent).toBe("1 of 3 units · 20 tests passed · 0 failed");
+  const opened = shown.at(-1);
+  expect(opened.app.querySelector("#now .now-progress-counts").textContent).toBe("2 of 3 units · 41 tests passed · 1 failed");
+  expect([...opened.app.querySelectorAll("#now .now-failures .now-failure-id")].map((node) => node.textContent)).toEqual(["tests.test_web.Sum.test_negative"]);
 });

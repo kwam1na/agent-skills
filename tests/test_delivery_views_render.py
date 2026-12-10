@@ -1298,6 +1298,27 @@ class SuiteProgressBlockTests(unittest.TestCase):
         (self.state / render.SUITE_PROGRESS_FILE).write_text("{not json")
         self.assertIsNone(render.read_suite_block(self.state, started))
 
+    def test_a_run_started_after_an_earlier_one_ended_is_read(self) -> None:
+        self.write()
+        document = {"journal": [{"id": 1, "kind": "integration.suite.started", "data": {"head": "e" * 40}},
+                                {"id": 2, "kind": "integration.suite", "data": {"head": "e" * 40, "result": "failed"}},
+                                {"id": 3, "kind": "integration.suite.started", "data": {"head": self.HEAD}}]}
+        self.assertEqual(render.read_suite_block(self.state, document)["commit"], self.HEAD)
+
+    def test_the_line_map_page_carries_the_running_suite_s_progress_and_drops_it_once_final(self) -> None:
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        repository = Repository(Path(holder.name), {"spec": views_common.CONFIG_SPEC})
+        self.state = repository.root / "state"
+        self.state.mkdir()
+        document = {"state": {}, **self.running("integration.suite.started")}
+        self.write()
+        page = repository.render(document).stdout.decode()
+        self.assertEqual((block(page, "delivery-suite")["commit"], block(page, "delivery-suite")["units"]),
+                         (self.HEAD, {"done": 2, "total": 3}))
+        self.write(final=True)
+        self.assertIsNone(block(repository.render(document).stdout.decode(), "delivery-suite"))
+
 
 class ViewerSeatTests(unittest.TestCase):
     """The local page is drawn for this checkout's seat on a shared record, and for nobody on any other record: the

@@ -458,15 +458,16 @@ class Progress:
     """A run's suite-progress/1 record at ``path``, replaced whole as each unit finishes."""
 
     def __init__(self, path: Path, total: int, top: str):
-        self.path, self.total, self.top = path, total, top
-        self.logs = path.parent / f"{path.name}.logs"
+        # Absolute, so each log a failure names can be opened from wherever the record is read.
+        self.path, self.total, self.top = Path(os.path.abspath(path)), total, top
+        self.logs = self.path.parent / f"{self.path.name}.logs"
         # Which unit each failure came from, so its row names that unit's log.
         self.unit_of: dict[str, str] = {}
         self.kept: dict[str, str] = {}
         self.last = empty_result()
         self.said = False
         try:
-            written = json.loads(path.read_text(encoding="utf-8"))
+            written = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             written = None
         commit = written.get("commit") if isinstance(written, dict) else None
