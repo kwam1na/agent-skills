@@ -7303,17 +7303,28 @@ def preview_store(c, slug: str) -> tuple[Path, dict | None]:
     return (Path(adopted["store"]) if adopted and adopted.get("store") else own), adopted
 
 
+def plan_title(text: str) -> str | None:
+    """A plan's title, as the preview and the delivery both read it: its front matter `title`, else its first `# `
+    heading, whitespace collapsed; None with neither."""
+    heading = re.search(r"^# (.+)$", text, re.M)
+    return " ".join((front_matter(text).get("title") or (heading.group(1) if heading else "")).split()) or None
+
+
+def plan_goal(text: str) -> str | None:
+    """The first paragraph of a plan's `## Goal`, on one line; None without one."""
+    goal = next((body for level, name, body in plan_sections(text) if level == 2 and name == "Goal"), None)
+    return next((" ".join(part.split()) for part in re.split(r"\n\s*\n", goal.split("\n", 1)[1] if goal and "\n" in goal
+                 else "") if part.strip() and not part.lstrip().startswith("#")), None)
+
+
 def build_preview(c, plan: Path, text: str, commit: str, at: str, store: Path, adopted: dict | None) -> tuple[dict, dict]:
     """The preview's delivery-plan/1 and the record's seed (headline, planned, finish), from the plan's text."""
     sections = plan_sections(text)
-    meta = front_matter(text)
-    heading = re.search(r"^# (.+)$", text, re.M)
-    title = " ".join((meta.get("title") or (heading.group(1) if heading else "") or plan.stem).split())
+    # Only the preview falls back to the file's name: a delivery with no title refuses at setup.
+    title = plan_title(text) or " ".join(plan.stem.split())
     room = 600 - len(PREVIEW_PREFIX)
     summary = PREVIEW_PREFIX + (title if len(title) <= room else title[:room - 1] + "…")
-    goal = next((body for level, name, body in sections if level == 2 and name == "Goal"), None)
-    paragraph = next((" ".join(part.split()) for part in re.split(r"\n\s*\n", goal.split("\n", 1)[1] if goal and "\n" in goal
-                      else "") if part.strip() and not part.lstrip().startswith("#")), None)
+    paragraph = plan_goal(text)
     stories = next((body for level, name, body in sections if level == 2 and name == "Stories"), None)
     table, _ = units_table(text)
     lane_of = {key: row["lane"] for row in table or [] for key in row["items"]}
@@ -9567,6 +9578,9 @@ def setup_problems(c) -> list[str]:
     """Every duty the workflow can't do for this delivery here, each with its fix: what doctor --delivery reports and
     lead-init refuses on."""
     problems = plan_problems(c, list(c.stories)) + context_problems(c)
+    headline = headline_problem(c)
+    if headline:
+        problems.append(headline)
     ready = ready_problem(c)
     if ready:
         problems.append(ready)
@@ -9582,6 +9596,24 @@ def setup_problems(c) -> list[str]:
     if remote:
         problems.append(remote)
     return list(dict.fromkeys(problems))
+
+
+def headline_problem(c) -> str | None:
+    """A delivery not started yet whose headline is missing, empty or only its key: what lead-init refuses and
+    doctor --delivery reports. A started record keeps the headline it started with; a planning record lead-init
+    will take over has not started a delivery."""
+    if getattr(c, "state", None) is None:
+        return None  # no delivery here to judge
+    record = c.state / "state.json"
+    if record.exists() and (json_object(record).get("meta") or {}).get("phase") != "planning":
+        return None
+    headline = c.raw.get("headline")
+    if isinstance(headline, str) and headline.strip() and headline.strip() != c.delivery:
+        return None
+    said = "has no headline" if not isinstance(headline, str) or not headline.strip() else \
+        f"has the headline {headline.strip()!r}, only its key"
+    return (f"{c.delivery_where} {said}; fix: run lead-setup {c.delivery} --force --headline TEXT, or write the "
+            "delivery file's `headline`, saying what the delivery delivers")
 
 
 # -- lead ----------------------------------------------------------------------------------
@@ -9971,7 +10003,7 @@ def lead_setup(args) -> None:
     # The tracker is read once, and only when setup drafts: before a cut, for the content check, and for the draft.
     taken = []
 
-    def snapshot_once() -> tuple[list[dict] | None, str | None]:
+    def snapshot_once() -> tuple[list[dict] | None, str | None, dict | None]:
         if not taken:
             taken.append(setup_tracker_snapshot(c, args, args.key))
         return taken[0]
@@ -10000,7 +10032,7 @@ def lead_setup(args) -> None:
 
 
 def draft_delivery(c, args, integration_target: str | None = None, recorded: dict | None = None,
-                   taken: tuple[list[dict] | None, str | None] | None = None) -> None:
+                   taken: tuple[list[dict] | None, str | None, dict | None] | None = None) -> None:
     if c.bases and not args.base:
         raise Stop(f"the binding serves several bases ({', '.join([c.binding_base, *c.bases])}): pass --base to name "
                    "the one this delivery lands on, or --integration to set up a separate base")
@@ -10083,12 +10115,19 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
     for lane in sorted({story["lane"] for story in stories.values() if story["lane"] != "unassigned"} - set(lanes)):
         notes.append(f"{lane} has stories but no row in the plan's '{UNITS_SECTION}' table: drafted it owning nothing")
         lanes[lane] = []
-    snapshot, said = taken if taken is not None else setup_tracker_snapshot(c, args, key)
+    snapshot, said, parent = taken if taken is not None else setup_tracker_snapshot(c, args, key)
     held, unchecked = section_check(c, args, text, (snapshot, said))
     if said:
         notes.append(said)
     if unchecked:
         notes.append(unchecked)
+    headline = setup_headline(args, text)
+    # A redraft keeps the outcome the delivery file already holds, as the lead may have written it.
+    outcome = (existing or {}).get("outcome") or setup_outcome(headline, parent, text)
+    if not outcome:
+        notes.append("no outcome: neither the tracker's epic gives an `## Outcome` paragraph nor the plan a "
+                     "`## Goal` one; write the delivery file's `outcome` (references/config.md), or the live view "
+                     "shows the headline in its place")
     if snapshot is not None:
         tracked = {i["subject"]: i for i in snapshot if i["subject"] != key and i.get("state") != "canceled"}
         for subject, item in tracked.items():
@@ -10147,7 +10186,8 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
     delivery = {
         "schemaVersion": "delivery-flow-delivery/1",
         "delivery": key,
-        "headline": args.headline or key,
+        "headline": headline,
+        **({"outcome": outcome} if outcome else {}),
         **({"baseBranch": args.base} if args.base and (integration_target or args.base != c.binding_base) else {}),
         **({"integrationTarget": integration_target} if integration_target else {}),
         **({"stackedOn": (recorded or {})["stackedOn"]} if (recorded or {}).get("stackedOn") else {}),
@@ -10212,31 +10252,33 @@ def lead_hints(args) -> None:
     print(json.dumps({"items": items}, indent=2))
 
 
-def setup_tracker_snapshot(c, args, key: str) -> tuple[list[dict] | None, str | None]:
-    """The tracker snapshot lead-setup drafts criteria from, as its items: the --tracker-snapshot file, else the
-    binding's trackerSnapshot command run for the delivery's own key. None, with why, when there is neither or the
-    command fails."""
+def setup_tracker_snapshot(c, args, key: str) -> tuple[list[dict] | None, str | None, dict | None]:
+    """The tracker snapshot lead-setup drafts criteria from, as its items, and its epic's own item, `parent`: the
+    --tracker-snapshot file, else the binding's trackerSnapshot command run for the delivery's own key. None, with
+    why, when there is neither or the command fails."""
     if args.tracker_snapshot:
-        return json.loads(Path(args.tracker_snapshot).read_text()).get("items", []), None
+        given = json.loads(Path(args.tracker_snapshot).read_text())
+        return given.get("items", []), None, given.get("parent") if isinstance(given.get("parent"), dict) else None
     spec = (c.binding.get("state") or {}).get("trackerSnapshot")
     if not spec:
         return None, ("no tracker snapshot (pass --tracker-snapshot, or declare the binding's state.trackerSnapshot): "
-                      "drafted no story's criteria")
+                      "drafted no story's criteria"), None
     argv = expand_argv(spec["argv"], stateDirectory=str(c.main / c.state_rel), parent=key)
     try:
-        # The shipped snapshot gives each item its sections only when asked, which only setup does.
+        # The shipped snapshot gives each item its sections, and the epic its outcome, only when asked: only setup asks.
         taken = run(argv, cwd=c.root, check=False, timeout=int(spec.get("timeoutSeconds", 60)),
                     env={**os.environ, SNAPSHOT_SECTIONS_ENV: "1"})
     except subprocess.TimeoutExpired:
-        return None, "the binding's tracker snapshot timed out: drafted no story's criteria"
+        return None, "the binding's tracker snapshot timed out: drafted no story's criteria", None
     if taken.returncode != 0:
         return None, (f"the binding's tracker snapshot failed ({taken.returncode}: "
-                      f"{(taken.stderr or taken.stdout).strip()[-200:]}): drafted no story's criteria")
+                      f"{(taken.stderr or taken.stdout).strip()[-200:]}): drafted no story's criteria"), None
     try:
-        items = json.loads(taken.stdout).get("items", [])
+        printed = json.loads(taken.stdout)
+        items = printed.get("items", [])
     except (ValueError, AttributeError):
-        return None, "the binding's tracker snapshot printed no snapshot: drafted no story's criteria"
-    return items, None
+        return None, "the binding's tracker snapshot printed no snapshot: drafted no story's criteria", None
+    return items, None, printed.get("parent") if isinstance(printed.get("parent"), dict) else None
 
 
 # The level-2 headings every story's ticket holds: both atomic-ticket templates' own, without Labels. A test keeps
@@ -10244,7 +10286,7 @@ def setup_tracker_snapshot(c, args, key: str) -> tuple[list[dict] | None, str | 
 TICKET_SECTIONS = ("Summary", "Scope", "Acceptance Criteria", "Test Scenarios", "Execution Posture",
                    "Expected Sensors", "Compounding Opportunity", "Dependencies")
 TICKETING_SKILLS = {"linear": "create-linear-ticket", "jira": "create-jira-ticket"}
-# What asks the shipped tracker snapshot for each item's sections, as its --sections does.
+# What asks the shipped tracker snapshot for each item's sections and the epic's outcome, as --sections and --outcome do.
 SNAPSHOT_SECTIONS_ENV = "AGENT_SKILLS_SNAPSHOT_SECTIONS"
 # Decisions made before the delivery's record exists, one JSON object a line in its flow log folder: lead-init, or
 # the next lead command after it, journals each as decision.recorded and then removes the file.
@@ -10281,11 +10323,44 @@ def plan_story_keys(text: str, own: str | None) -> list[str]:
     return list(dict.fromkeys(m.group("key") for m in pattern.finditer(scope if scope is not None else text)))
 
 
-def section_check(c, args, text: str, taken: tuple[list[dict] | None, str | None]) -> tuple[dict | None, str | None]:
-    """lead-setup's content check, from the plan text and the tracker snapshot alone: each story the plan names and
-    the snapshot lists whose ticket lacks a template section stops setup, unless --why says why. Returns the decision
-    to hold for lead-init, and the note when nothing, or not every story, could be checked."""
-    snapshot, said = taken
+def setup_headline(args, text: str) -> str:
+    """The headline lead-setup drafts: --headline, else the plan's title without a trailing " - Plan". Refused, as
+    setup.no_headline, when there is none or it is only the delivery's key: a delivery says what it is."""
+    if args.headline is not None:
+        headline, source = " ".join(args.headline.split()), "--headline"
+    else:
+        headline, source = re.sub(r"\s+-\s+Plan$", "", plan_title(text) or ""), "the plan's title"
+    if not headline or headline == args.key:
+        said = (f"{source} is only the key {args.key}" if headline else
+                "--headline is empty" if args.headline is not None else
+                f"{args.plan} has no front matter `title` and no `# ` heading")
+        raise Stop(f"setup.no_headline: {said}; fix: pass --headline TEXT saying what the delivery delivers, or give "
+                   f"{args.plan} a title")
+    return headline
+
+
+# What the drafted outcome holds, within the plan record's bounds.
+OUTCOME_SUMMARY, OUTCOME_TEXT = 600, 2000
+
+
+def setup_outcome(headline: str, parent: dict | None, text: str) -> dict | None:
+    """The outcome lead-setup drafts: the headline as its summary, and as its text the epic's `## Outcome` paragraph
+    when the tracker snapshot's parent gives it, else the first paragraph of the plan's `## Goal`; None with neither.
+    The epic's wins: it is the operator's own statement."""
+    body = (parent or {}).get("outcome") or plan_goal(text)
+    if not isinstance(body, str) or not body.strip():
+        return None
+    bound = lambda words, room: words if len(words) <= room else words[:room - 1] + "…"
+    return {"summary": bound(headline, OUTCOME_SUMMARY), "text": bound(" ".join(body.split()), OUTCOME_TEXT)}
+
+
+def section_check(c, args, text: str, taken: tuple) -> tuple[dict | None, str | None]:
+    """lead-setup's content check, from the plan text and the tracker snapshot alone: a delivery with no headline
+    stops setup, and so does each story the plan names and the snapshot lists whose ticket lacks a template section,
+    unless --why says why. Returns the decision to hold for lead-init, and the note when nothing, or not every story,
+    could be checked."""
+    setup_headline(args, text)
+    snapshot, said = taken[:2]
     why = (getattr(args, "why", None) or "").strip() or None
     if getattr(args, "why", None) is not None and why is None:
         raise Stop("--why needs words: say why setup proceeds past the stop")
@@ -10769,7 +10844,8 @@ def lead_init(args) -> None:
         if (said := ask_supervisor_to_stop(c, why="held")):
             print(said)
         state_tool("patch", "--writer", "lead", "--version", str(json_object(c.state / "state.json")["version"]),
-                   "--patch", json.dumps({**seed, "meta": {**seed["meta"], "phase": "delivery"}}))
+                   "--patch", json.dumps({**seed, "meta": {**seed["meta"], "phase": "delivery",
+                                                           "headline": c.raw.get("headline", c.delivery)}}))
     else:
         state_tool("init", "--headline", c.raw.get("headline", c.delivery), "--seed", json.dumps(seed))
         state_tool("journal", "--kind", "record.started",
@@ -19448,6 +19524,7 @@ class Doctor:
             ("story-files", "story files", ("plan-sections",), self.story_files),
             ("readiness", "story readiness", ("delivery",), self.story_readiness),
             ("summaries", "story summaries", ("delivery",), self.story_summaries),
+            ("headline", "headline and outcome", ("delivery",), self.headline_outcome),
             ("context-sections", "context sections", ("delivery",), self.context_planned),
             ("finish-lines", "finish lines", ("delivery",), self.finish_lines),
             ("remote-base", "configuration on the remote base", ("delivery",), self.remote_base),
@@ -20194,6 +20271,18 @@ class Doctor:
         listed = sum(1 for key in d.stories if key in items)
         return "ok", f"each of the {listed} stories the tracker snapshot lists has a summary"
 
+    def headline_outcome(self):
+        d = self.delivery
+        problem = headline_problem(d)
+        if problem:
+            return "wrong", problem
+        headline = d.raw.get("headline", d.delivery)
+        if not d.raw.get("outcome"):
+            # A warning, not a failure: the live view shows the headline where the outcome would be.
+            return "warn", (f"{d.delivery_where} has no `outcome`, so the live view shows the headline {headline!r} in "
+                            "its place; fix: write `outcome` as {summary, text} (references/config.md)")
+        return "ok", f"headline {headline!r}, with an outcome"
+
     def context_planned(self):
         d = self.delivery
         if not d.context_sections:
@@ -20735,6 +20824,42 @@ def plan_open(args) -> None:
     else:
         require_node(c.release, "plan-open")
         print(f"supervisor: running; live view {start_supervisor(c)}{live_fallback(c.state)}")
+
+
+def lead_plan_headline(args) -> None:
+    """Change the delivery's headline: the delivery file in one tool commit in the lead's plan checkout, never a push,
+    and the record's `meta.headline`, which the live view's title reads. Run again after a record patch that failed,
+    it finds the file already saying it, commits nothing, and patches the record. A headline is not a criterion: no
+    plan change is recorded."""
+    c = cfg()
+    headline = " ".join(worded(args.text, "--text").split())
+    if headline == c.delivery:
+        raise Stop(f"setup.no_headline: --text is only the key {c.delivery}; say what the delivery delivers")
+    root = lead_plan_checkout(c)
+    raw = json.loads(c.delivery_path.read_text())
+    committed = raw.get("headline") != headline
+    if committed:
+        with plan_lock(c):
+            # An outcome whose summary is the old headline, as lead-setup drafts it, follows the headline.
+            if isinstance(raw.get("outcome"), dict) and raw["outcome"].get("summary") == raw.get("headline"):
+                raw["outcome"]["summary"] = headline
+            raw["headline"] = headline
+            c.delivery_path.write_text(json.dumps(raw, indent=2) + "\n")
+            git("add", str(c.delivery_path), cwd=root)
+            tool_commit("commit", "-q", "-m", f"{c.delivery}: headline {headline}", cwd=root)
+            c.load_delivery(c.delivery)
+        print(f"committed the headline {headline!r} to {c.delivery_where}")
+    else:
+        print(f"{c.delivery_where} already has the headline {headline!r}")
+    if (c.state / "state.json").exists():
+        patched = patch_from(lambda doc: None if doc["state"]["meta"].get("headline") == headline
+                             else {"meta": {"headline": headline}}, "the headline")
+        print("the record's headline " + ("now reads it" if patched else "already read it"))
+        if (c.state / PLAN_FILE).exists():
+            with plan_lock(c):
+                rebuild_plan(c)
+    if committed:
+        print(f"push it so lanes see it: {plan_publish_command(c)}")
 
 
 def lead_plan_endorse(args) -> None:
@@ -21625,6 +21750,9 @@ def main(argv: list[str] | None = None) -> None:
     q.set_defaults(fn=lead_plan)
     q = command(plan_commands, "why", help="give a recorded change its reason")
     q.add_argument("change"); q.add_argument("--why", required=True); q.set_defaults(fn=lead_plan)
+    q = command(plan_commands, "headline", help="change the delivery's headline, in the delivery file and the record")
+    q.add_argument("--text", required=True, help="what the delivery delivers, never only its key")
+    q.set_defaults(fn=lead_plan_headline)
     q = command(plan_commands, "endorse", help="on a shared record: this seat endorses the plan at its current commit")
     q.add_argument("--plan", help="the shared plan, before a delivery file names it (default: the delivery's)")
     q.set_defaults(fn=lead_plan_endorse)

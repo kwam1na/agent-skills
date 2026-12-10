@@ -152,6 +152,10 @@ A plan that an `orchestrate-work` delivery runs through `run-delivery` keeps its
 stories, their order and the lanes' files in one format. `lead-setup` drafts the
 delivery file from it, so no lane, file list or order is typed twice:
 
+- The plan opens with its title, in front matter `title` or a `# ` heading.
+  `lead-setup` drafts the delivery's headline from it, without a trailing
+  " - Plan", and refuses a plan with neither. The first paragraph of its
+  `## Goal` is the delivery's outcome when the tracker's epic gives none.
 - Each story is a `### KEY. Title` heading under `## Stories`, where `KEY` is its
   tracker key.
 - Its section opens with one sentence: `Lane N, tier T, not blocked.`, or
@@ -171,6 +175,12 @@ delivery file from it, so no lane, file list or order is typed twice:
   and says so.
 
 ```markdown example plan-format
+# Greet visitors - Plan
+
+## Goal
+
+Visitors are greeted on the front page, by name once they return.
+
 ## Units and order
 
 | Tier | Lane | Items, in order | Owns |
