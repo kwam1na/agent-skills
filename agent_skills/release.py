@@ -16,7 +16,7 @@ from .validate import canonical_json, safe_relative_path, sentence_text, validat
 
 MAX_ENTRIES = 512
 MAX_FILE_BYTES = 2 * 1024 * 1024
-MAX_TOTAL_BYTES = 8 * 1024 * 1024
+MAX_TOTAL_BYTES = 16 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
 MAX_METADATA_BYTES = 64 * 1024
 MAX_PATH_DEPTH = 8
