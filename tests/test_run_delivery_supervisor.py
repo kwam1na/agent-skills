@@ -4691,6 +4691,11 @@ class SupervisorTrackerTests(unittest.TestCase):
         self.assertEqual(closed["tracker"]["unfiled"], [])
         self.assertTrue(any(line.startswith("the tracker hasn't had journal entries") for line in last["closeOut"]), last)
         self.assertFalse([text for text in epic_comments(backend) if "Delivery closed" in text])
+        # From the archive while the tracker still refuses: nothing posted, and it exits 1.
+        code, out = self.retried(fx, archive)
+        self.assertEqual(code, 1, out)
+        self.assertIn("still unposted: journal entries", out)
+        self.assertFalse([text for text in epic_comments(backend) if "Delivery closed" in text])
         # From the archive afterwards, with the tracker answering: each once, and a second run posts nothing.
         with backend.edit() as store:
             store["token"] = "good"
@@ -4992,7 +4997,13 @@ class SupervisorTrackerTests(unittest.TestCase):
         self.closable(fx)
         last = self.once(fx)
         self.assertTrue((fx.tmp / "flow-log/FX-1.closed.json").exists(), last)
-        self.assertNotIn("tracker", self.closed_listing(fx)[0])
+        closed, archive = self.closed_listing(fx)
+        self.assertNotIn("tracker", closed)
+        calls = len(backend.read()["calls"])
+        code, out = self.retried(fx, archive)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("tracker-retry has nothing to post", out)
+        self.assertEqual(len(backend.read()["calls"]), calls)
         self.assertFalse([i for i in last["needsYou"] if i["holding"] and i["source"].startswith("tracker")], last)
 
     def test_a_running_supervisor_posts_a_command_s_entry_within_one_pass_and_once_across_a_resume(self) -> None:

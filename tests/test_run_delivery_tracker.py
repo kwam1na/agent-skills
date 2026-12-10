@@ -25,6 +25,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -1513,6 +1514,41 @@ class ContractOnlyPublisherTests(Scenarios, unittest.TestCase):
         self.assertEqual(sum(f"journal entry {handed['id']} " in text for text in d.comments("EP-2")), 1)
         self.assertEqual(self.archived_outcomes(d, archive, handed), [("comment", True)])
         self.assertEqual(len(self.created(d)), 1)
+
+    def test_what_the_close_lists_is_what_the_ledger_lacks_on_the_seat_that_posts_and_nothing_elsewhere(self) -> None:
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec = importlib.util.spec_from_file_location("run_delivery_tracker_left", SCRIPTS / "run_delivery.py")
+            rd = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(rd)
+        finally:
+            sys.dont_write_bytecode = previous
+        d = self.delivery()
+        d.ticket("EP-2")
+        d.start_posted()
+        filed = d.followup("EP-2", "F1", "Filed before the close")
+        self.published(d)
+        unfiled = d.followup("EP-2", "F2", "Refused at the close")
+        merged = d.entry("candidate.merged", "EP-2")
+        with d.backend.edit() as store:
+            store["token"] = "rotated"
+        self.assertEqual(d.publish()[0], 1)
+        c = types.SimpleNamespace(state=d.state_dir, flow_log=d.flow_log, delivery=EPIC)
+        shown = {**d.doc(), "state": {**d.doc()["state"], "meta": {"trackerParent": EPIC, "collab": True}}}
+        with mock.patch.object(rd, "tracker_conf", return_value={"mode": "publisher"}), \
+                mock.patch.object(rd, "load_state", return_value=shown):
+            with mock.patch.object(rd.tracker_publisher, "posts_here", return_value=True):
+                left = rd.tracker_left(c, shown)
+            # A filed follow-up is not listed; the one refused at the close is, beside every entry the ledger lacks.
+            self.assertEqual((left["unposted"], left["unfiled"]), ([unfiled["id"], merged["id"]], ["EP-2-F2"]), left)
+            self.assertNotIn(filed["id"], left["unposted"])
+            self.assertIn("unauthorized", left["error"])
+            # A seat that doesn't post never wrote this ledger: it lists nothing.
+            with mock.patch.object(rd.tracker_publisher, "posts_here", return_value=False):
+                self.assertIsNone(rd.tracker_left(c, shown))
+        with mock.patch.object(rd, "tracker_conf", return_value={"mode": "manual"}):
+            self.assertIsNone(rd.tracker_left(c, shown))
 
     def test_tracker_retry_on_a_seat_that_did_not_hold_delivery_posts_nothing_and_says_so(self) -> None:
         d, archive, _ = self.closed_unposted()
