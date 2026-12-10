@@ -388,14 +388,14 @@
                   "id": "outcome-correctness-r2-1",
                   "lens": "lens.outcome-correctness",
                   "severity": "P1",
-                  "state": "unresolved",
+                  "state": "resolved",
                   "summary": "V26-4031 decision 3 skips any story that has a recorded lane session, but V26-4032 decision 1 records that session before the checkout, so a failed start that has a session id never raises `startUnrecorded`."
                 },
                 {
                   "id": "adversarial-testing-r2-1",
                   "lens": "lens.adversarial-testing",
                   "severity": "P1",
-                  "state": "unresolved",
+                  "state": "resolved",
                   "summary": "The revised `startUnrecorded` rule says a prepared checkout whose story already has a lane session recorded is a start still running and adds nothing. V26-4032 decision 1 now records that session before the checkout, so a start that fails at a hook or at `mark_building` after pr…"
                 }
               ],
@@ -476,9 +476,42 @@
                 "lens.adversarial-testing": "changes",
                 "lens.outcome-correctness": "changes"
               }
+            },
+            {
+              "at": "2026-12-10T15:52:06.035666Z",
+              "candidateRef": "a25ba44217cca73b6032941e80e285b52c15ed46",
+              "findings": {
+                "P0": 0,
+                "P1": 0,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "approve",
+              "raised": [],
+              "round": 3,
+              "settled": [
+                {
+                  "fixCommit": "a25ba44217cca73b6032941e80e285b52c15ed46",
+                  "id": "outcome-correctness-r2-1",
+                  "lens": "lens.outcome-correctness",
+                  "resolution": "Adopted as written. V26-4031 decision 3 drops the recorded-lane-session exemption and keeps only the `prepared`-marker one. It also says outright that a recorded lane session exempts nothing, because V26-4032 records it before the checkout (docs/plans/2026-12-10-start-from-the-record.md:150-155). A new test scenario covers a `lane-start` that fails at a hook after prepare with its session recorded: it raises `startUnrecorded`, and a rerun that records the start clears it (docs/plans/2026-12-10-start-from-the-record.md:192-193). Criterion 4 and Finish line 3 now hold for hosts that export a se…",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "a25ba44217cca73b6032941e80e285b52c15ed46",
+                  "id": "adversarial-testing-r2-1",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Fixed by a route the approval condition allows. Decision 3 drops the recorded-session exemption, says a recorded lane session exempts nothing, and makes the `prepared` marker the only sign that a start is still running (docs/plans/2026-12-10-start-from-the-record.md:150-155). The new scenario pins case (a): a `lane-start` that fails at a hook after prepare, with its session recorded, raises `startUnrecorded`, and a rerun that records the start clears it (docs/plans/2026-12-10-start-from-the-record.md:192-193). The existing row, where a checkout with no `prepared` marker raises no item, pins t…",
+                  "state": "fixed"
+                }
+              ],
+              "verdicts": {
+                "lens.adversarial-testing": "approve",
+                "lens.outcome-correctness": "approve"
+              }
             }
           ],
-          "state": "open"
+          "state": "aligned"
         },
         "preview": {
           "approval": "agents-only",
@@ -559,7 +592,7 @@
             "title": "Carry the integration target's settle state when delivery moves between seats"
           }
         ],
-        "updated": "2026-12-10T15:50:43.120207Z"
+        "updated": "2026-12-10T15:52:10.367341Z"
       }
     }
   },
