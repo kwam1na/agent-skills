@@ -158,6 +158,20 @@
           "text": "The skill page's input rows for targets, target-quiet.json and peers say what the code does."
         }
       ]
+    },
+    "V26-4180": {
+      "title": "Tell a shared record's seats about open non-blocking feedback and a plan changed since they read it",
+      "lane": "lane-1",
+      "why": "Found planning this delivery: seat 2's non-blocking feedback #14 and #15 sat unseen, so the operator added it to the epic.",
+      "criteria": [
+        {
+          "id": "v26-4180-1",
+          "text": "A non-blocking feedback.raised adds a Needs you item scoped plan:<anchor> that doesn't hold, and it clears when settled."
+        }
+      ],
+      "after": [
+        "V26-3612"
+      ]
     }
   },
   "finish": [
