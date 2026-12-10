@@ -816,7 +816,7 @@
             "head": "The lead let One lane merge the main line into A",
             "line": "bbbbbbb, from aaaaaaa"
           },
-          "explain": "Exact commits from the main line were allowed into a piece: by the lead, or by its lane before it handed the piece off.",
+          "explain": "Exact commits from the main line were allowed into a piece, or a merge of them already made: by the lead, or by its lane before hand-off.",
           "items": []
         }
       ],

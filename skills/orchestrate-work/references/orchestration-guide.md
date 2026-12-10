@@ -2347,7 +2347,7 @@ branch that exists, a candidate the queue is checking or merging, and a pending 
 branch's published tip and commits there the delivery file with `baseBranch` and `integrationTarget` and the binding
 with `base.ref` set to BRANCH, as an integration setup writes them, then publishes it. The record reconciles once:
 `meta.baseHead`, `meta.integration` and one `base.switched` entry; the plan log gets a `changed` entry with the
-reason. Each open story then follows: its PR is retargeted, its lane checkout records the new base, and its aligned
+reason. Each open story then follows: its change request is retargeted, its lane checkout records the new base, and its aligned
 review carries, since the new base is its own base plus one commit no lane owns. Landed stories stay on the default
 branch until a later `lead-sync --merge`, and the close-out integrates BRANCH as for a delivery set up on one. A
 switch interrupted at any step resumes with `lead-sync --to-integration BRANCH --resume`; one that published nothing
