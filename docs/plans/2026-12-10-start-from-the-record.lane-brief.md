@@ -47,7 +47,7 @@ assemble briefs, round files or records by hand, and don't edit what they write.
 
 | Lane | Stories | Owns |
 | --- | --- | --- |
-| lane-1 | V26-4031, V26-4032, V26-3635, V26-3612 | `skills/orchestrate-work/scripts/delivery_state.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/orchestrate-work/references/wait-words.json`, `docs/solutions/best-practices/granting-line-spans-in-shared-files-2026-11-19.md`, `.agents/run-delivery.json`, `tests/test_run_delivery.py`, `tests/test_run_delivery_hooks.py`, `tests/test_waits.py`, `tests/test_orchestration_state.py`, `catalog.json`, `profiles/*` |
+| lane-1 | V26-4031, V26-4032, V26-3635, V26-3612, V26-4180 | `skills/orchestrate-work/scripts/delivery_state.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/orchestrate-work/references/wait-words.json`, `docs/solutions/best-practices/granting-line-spans-in-shared-files-2026-11-19.md`, `.agents/run-delivery.json`, `tests/test_run_delivery.py`, `tests/test_run_delivery_hooks.py`, `tests/test_waits.py`, `tests/test_orchestration_state.py`, `catalog.json`, `profiles/*`, `skills/run-delivery/scripts/plan_sync.py`, `tests/test_collab_join.py`, `tests/test_collab_two_machines.py`, `tests/test_planning_record.py` |
 | lane-2 | V26-3930 | `skills/run-delivery/scripts/tracker_publisher.py`, `skills/orchestrate-work/scripts/collab.py`, `skills/orchestrate-work/SKILL.md`, `skills/orchestrate-work/references/orchestration-guide.md`, `tests/test_collab_colead_runtime.py`, `tests/test_lead_wait.py`, `tests/test_run_delivery_peers.py` |
 
 | Story | Label | Pinned request patterns | In-app checks its hand-off needs |
@@ -57,6 +57,7 @@ assemble briefs, round files or records by hand, and don't edit what they write.
 | V26-3635 | V26-3635 | - | none |
 | V26-3612 | V26-3612 | - | none |
 | V26-3930 | V26-3930 | - | none |
+| V26-4180 | V26-4180 | - | none |
 
 ## The focused lane profile
 
