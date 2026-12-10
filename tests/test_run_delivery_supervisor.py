@@ -836,8 +836,10 @@ class ArchiveNameTests(unittest.TestCase):
         (self.root / "flow-log").mkdir()
         self.c = types.SimpleNamespace(state=self.root / "record", flow_log=self.root / "flow-log",
                                        raw={"lanes": {}, "stories": {}}, delivery_path=Path("FX-1.json"),
-                                       effective_ownership=lambda state: {}, stories={})
-        for name, value in (("archive_root", lambda c: self.root / "archive"), ("archive_plan_review", lambda archive: None)):
+                                       effective_ownership=lambda state: {}, stories={}, main=self.root, delivery="FX-1")
+        for name, value in (("archive_root", lambda c: self.root / "archive"), ("archive_plan_review", lambda archive: None),
+                            ("archive_integration_review", lambda c, archive: None),
+                            ("archive_adopted_pointers", lambda c, archive: None), ("read_resources", lambda root, key: None)):
             patcher = mock.patch.object(self.module, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)

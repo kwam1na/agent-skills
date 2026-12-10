@@ -718,7 +718,13 @@ close, archives the record with the friction stub, writing the stub first if
 no pass did, and aligns the operator's checkout when it is clean, in that order.
 `closed.json` names the archived stub, and its `tracker` lists the journal
 entries and follow-ups the tracker didn't have at the close, which run-delivery's
-`tracker-retry --archive PATH` posts afterwards from the archive, once each. A `delivery.closed` journalled by hand
+`tracker-retry --archive PATH` posts afterwards from the archive, once each. A deferred finding the lead carried
+into a later story with `lead-decide --carries FINDING --into KEY` is filed only if that story doesn't merge; the
+friction note lists one it carried into a story that merged, under "Carried, not filed". Once the archive is
+written, the close removes the main checkout's review store for the delivery and the plan-review pointer its
+adoption left, when the archive holds every file in them, and run-delivery's `lead-retire`, run last, removes each
+checkout and branch the delivery's resource ledger lists once it is safe, naming what it leaves and the command that
+removes it. A `delivery.closed` journalled by hand
 with no decision holds before the archive. The lead's part is what holds the
 close, which every lead command names from the supervisor's last pass, the
 friction stub and the decision. The steps below are for a delivery without it.
@@ -859,7 +865,9 @@ the epic is their durable trace.
 
 Use the delivery's recorded `integrationTarget`. Fetch the remote target and
 integration base, and create a separate integration-review branch from the
-integration tip. Merge the fetched target into it with normal Git ancestry.
+integration tip. Record that branch, and the checkout made for it, with
+run-delivery's `lead-made` when they are made, so the close removes them once
+they have landed. Merge the fetched target into it with normal Git ancestry.
 Review each substantive conflict and its resolution. Resolve a provenance
 conflict with the repository's digest writer.
 
