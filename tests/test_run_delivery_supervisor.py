@@ -7344,6 +7344,10 @@ mode = mode_file.read_text().strip() if mode_file.exists() else ""
 if mode == "fail":
     print("the prepare step fails")
     sys.exit(1)
+if mode == "stale":
+    # A report left at a declared path before the run, which the run must never read as its own.
+    pathlib.Path("reports").mkdir(exist_ok=True)
+    pathlib.Path("reports/web.xml").write_text('<testsuite><testcase classname="stale" name="test_old"><failure/></testcase></testsuite>')
 if mode == "hang":
     # A prepare step that starts a child of its own and is stopped while it waits.
     import subprocess

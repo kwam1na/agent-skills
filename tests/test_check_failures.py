@@ -184,6 +184,10 @@ class DirectReaderTests(unittest.TestCase):
             "failures.json is not check-failures/1: checks.web.failures is not a list"))
         self.assertIn("checks is not an object", check_failures.parse(
             json.dumps({"version": "check-failures/1", "checks": []}).encode(), DIRECT, check="web")["unread"])
+        self.assertIn("checks.web is not an object", check_failures.parse(
+            json.dumps({"version": "check-failures/1", "checks": {"web": []}}).encode(), DIRECT, check="web")["unread"])
+        # Ids a failure pattern reads are listed once each, with no title.
+        self.assertEqual(check_failures.from_pattern(["a", "a", "b"]), {"failures": [{"id": "a"}, {"id": "b"}]})
 
     def test_a_long_list_is_bounded_and_counted_on_top_of_what_the_file_counts(self) -> None:
         document = {"version": "check-failures/1", "more": 4,

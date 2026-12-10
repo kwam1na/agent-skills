@@ -5289,6 +5289,9 @@ class CheckVisibilityTests(MergeQueueTestCase):
             ([{"check": "web", "path": "web.xml", "format": "junit"}, {"check": "api", "path": "web.xml", "format": "junit"}],
              "/fullHealthReports: web and api: their reports are one file, web.xml; only a check-failures/1 file may "
              "hold several checks"),
+            # Shared once its path is normalised.
+            ([{"check": "web", "path": "web.xml", "format": "junit"}, {"check": "api", "path": "./web.xml", "format": "junit"}],
+             "/fullHealthReports: web and api: their reports are one file, web.xml"),
             ([*direct, {"check": "lint", "path": "reports/all.json", "format": "junit"}],
              "/fullHealthReports: web, api and lint: their reports are one file, reports/all.json; only a "
              "check-failures/1 file may hold several checks"),

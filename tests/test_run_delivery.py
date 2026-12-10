@@ -16253,7 +16253,9 @@ class IntegrationStepTests(unittest.TestCase):
                 line, entry, out = failed_run(mode)
                 self.assertEqual(line["failed"], [{"check": "web", "found": read(f"{mode}.xml")}])
                 self.assertEqual(entry["data"]["checks"], ["web"])
+                # The failures are printed in place of the tail.
                 self.assertIn("web: 1 of 3 failed", out)
+                self.assertNotIn("Error: the last error line", out)
                 self.assertIn(read(f"{mode}.xml")["failures"][0]["title"], out)
         # One check-failures/1 file holding two checks, read once: only the check whose part lists a failure is named.
         bind(fullHealthReports=[{"check": "web", "path": "reports/all.json", "format": "check-failures/1"},
@@ -16263,26 +16265,34 @@ class IntegrationStepTests(unittest.TestCase):
             "failures": [{"id": "web.sum.test_negative", "title": "Negative", "message": "expected -2"}],
             "totals": {"ran": 4, "failed": 1, "skipped": 0}}}])
         self.assertEqual(entry["data"]["checks"], ["web"])
-        # A declared report that is missing says so, and names no failing check.
+        # A declared report that is missing says so, and names no failing check; one a prepare step left before the
+        # run is removed first, never read as the run's own.
         bind(fullHealthReports=[{"check": "web", "path": "reports/web.xml", "format": "junit"}])
+        (fx.tmp / "prep-mode").write_text("stale")
         line, entry, out = failed_run("missing")
+        (fx.tmp / "prep-mode").unlink()
         self.assertEqual(line["failed"], [{"check": "web", "found": {"failures": [],
                                                                      "unread": "the check wrote no reports/web.xml"}}])
         self.assertNotIn("checks", entry["data"])
-        self.assertIn("the check wrote no reports/web.xml", out)
+        self.assertIn("web: its report could not be read: the check wrote no reports/web.xml", out)
+        self.assertIn("Error: the last error line", out)
         # No report: the binding's failure pattern over the whole output names the failures, and no check; the rerun's
         # pattern comes first. Either way the tail is kept as the last error lines.
         checks = {"failurePattern": r"^FAIL: (?P<id>\S+)"}
-        rerun = {"argv": ["gen/python", "{tests}"], "failurePattern": r"^RERUN (\S+)", "ranPattern": "OK"}
+        rerun = {"argv": ["gen/python", "{tests}"], "failurePattern": r"RERUN (\S+)", "ranPattern": "OK"}
         for changes, ids in (({"checkOutput": checks}, ["tests.test_web.Sum.test_negative"]),
                              ({"checkOutput": checks, "fullHealthRerun": rerun}, ["tests.test_api.Api.test_slow"]),
                              ({}, None)):
             with self.subTest(changes=sorted(changes)):
                 bind(**changes)
-                line, entry, _ = failed_run("pattern")
+                line, entry, out = failed_run("pattern")
                 self.assertEqual(line["failed"], [] if ids is None else [{"found": {"failures": [{"id": i} for i in ids]}}])
                 self.assertNotIn("checks", entry["data"])
                 self.assertIn("Error: the last error line", line["output"])
+                # Named under no check, the failures are printed beside the tail, which names their check.
+                self.assertIn("Error: the last error line", out)
+                if ids is not None:
+                    self.assertIn(f"failing: {ids[0]}", out)
         # A passing run's line is as it was, and keeps no log.
         logs = sorted((fx.tmp / "flow-log/FX-1.suite-logs").iterdir())
         code, out = self.suite(fx, "pass")
@@ -16290,6 +16300,12 @@ class IntegrationStepTests(unittest.TestCase):
         self.assertEqual(sorted(self.lines(fx)[-1]), sorted(["commit", "result", "exit", "argv", "seconds", "output",
                                                               "platform", "interpreter", "at"]))
         self.assertNotIn("checks", self.journal(fx, "integration.suite")[-1]["data"])
+        self.assertEqual(sorted((fx.tmp / "flow-log/FX-1.suite-logs").iterdir()), logs)
+        # Nor does a run over its budget.
+        code, out = self.suite(fx, "budget", "--", "--budget", "budget.json")
+        self.assertEqual((code, self.lines(fx)[-1]["result"]), (3, "over-budget"), out)
+        self.assertNotIn("failed", self.lines(fx)[-1])
+        self.assertNotIn("whole output is in", out)
         self.assertEqual(sorted((fx.tmp / "flow-log/FX-1.suite-logs").iterdir()), logs)
 
     def stops(self, document: dict) -> list[list[str]]:

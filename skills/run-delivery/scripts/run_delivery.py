@@ -18433,8 +18433,9 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
         state_tool("journal", "--kind", "integration.suite", "--subject", c.delivery, "--data", json.dumps(
             {"head": commit, "result": result, "seconds": seconds,
              **({"budgetSeconds": budget} if budget is not None else {}), **({"checks": checks} if checks else {})}))
-    # The failures named in place of the tail, where something names one; the log holds the rest.
-    if not any(entry["found"]["failures"] for entry in failed or []):
+    # A check's report's failures are printed in place of the tail; ids a pattern read name no check, so the tail
+    # stays beside them. The log holds the rest.
+    if not checks:
         print(out[-2000:].rstrip())
     for entry in failed or []:
         print(suite_failure_words(entry))
@@ -18452,7 +18453,8 @@ def suite_failures(binding: dict, out: str, found: list[tuple[dict, dict]]) -> l
         return [{"check": report["check"], "found": read} for report, read in found if read["failures"] or "unread" in read]
     rerun, output = binding.get("fullHealthRerun"), binding.get("checkOutput")
     if rerun:
-        ids = [match.group(1) for match in re.finditer(rerun["failurePattern"], out, re.MULTILINE) if match.group(1)]
+        # Read as the fullHealth rerun reads it, so the two name the same tests.
+        ids = [match.group(1) for match in re.finditer(rerun["failurePattern"], out) if match.group(1)]
     elif output:
         pattern = re.compile(output["failurePattern"])
         ids = [match["id"] for match in map(pattern.search, out.splitlines()) if match and match["id"]]
