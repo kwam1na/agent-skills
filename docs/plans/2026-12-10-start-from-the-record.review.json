@@ -2,8 +2,8 @@
   "schemaVersion": "plan-review-evidence/1",
   "writtenBy": "run-delivery plan-review",
   "plan": "docs/plans/2026-12-10-start-from-the-record.md",
-  "planSha256": "ee9052c6b850affae0081a9e43f620129cebc71a967ad7efb40972ef03930c25",
-  "planCommit": "46f119aa75582564c38f266121933c6b0236229b",
+  "planSha256": "5379acc8610ef9dca9b3cc45d1a4f7589aed0c2f6e5aa15e67b4396678958176",
+  "planCommit": "66a4d9f4fadad6b2262debcc4dc7a55e4781cabc",
   "outcome": "unanimous-alignment",
   "requiredLenses": [
     "lens.outcome-correctness",
@@ -71,27 +71,35 @@
       "startedAt": "2026-12-10T16:04:12.957887Z",
       "finishedAt": "2026-12-10T16:05:01.586253Z",
       "open": []
+    },
+    {
+      "round": 7,
+      "candidate": "66a4d9f4fadad6b2262debcc4dc7a55e4781cabc",
+      "outcome": "aligned",
+      "startedAt": "2026-12-10T16:08:36.896581Z",
+      "finishedAt": "2026-12-10T16:09:36.191891Z",
+      "open": []
     }
   ],
   "reviews": [
     {
       "lens": "lens.outcome-correctness",
-      "round": 6,
+      "round": 7,
       "findings": [],
       "result": {
         "schemaVersion": "review-lens-result/1",
         "lensId": "lens.outcome-correctness",
         "subjectRef": "start-from-the-record.plan",
-        "candidateRef": "46f119aa75582564c38f266121933c6b0236229b",
-        "round": 6,
+        "candidateRef": "66a4d9f4fadad6b2262debcc4dc7a55e4781cabc",
+        "round": 7,
         "outcome": "aligned",
         "findings": [],
         "resolvedFindings": [],
         "evidence": [
-          "Reviewed tree SHA bd94e14462f319200d96a983e24564deb44f46cc at candidate 46f119aa75582564c38f266121933c6b0236229b. Start check: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty in the private checkout. End check: both matched again after the review. No probes or mutants were made.",
-          "Delta derived with `git diff 802e5095dd97ae913ec1dd8715b8d8c239d7fb22..46f119aa75582564c38f266121933c6b0236229b`. It changes two passages of `docs/plans/2026-12-10-start-from-the-record.md` and regenerates the plan-review evidence file.",
-          "Finish line 8 now says seat 2 handed off V26-3930 and seat 1 accepted and merged it through the queue it held. This matches Seats step 5, where seat 1 keeps `delivery` and `queue` and accepts and merges both lanes' stories. The old wording, 'seat 2 merged', contradicted that step. The new wording describes a run the delivery can actually produce.",
-          "Seats step 6 now says a `delivery` move proves V26-3930 only once the candidate carrying it is applied on both machines, and that a move under `linear-v4.9.0` exercises the code from before the story. That is correct: the installed generation does not carry `targetSettle` or the `peer_merges` dedupe. It agrees with Record shape and release, which call for a candidate applied on both seats before promotion, and with the line saying neither seat updates during the delivery. The move remains the operator's optional call and is not a finish line, so no claimed outcome depends on it.",
+          "Reviewed tree SHA b174cd7e139df82455e97caa9f3c97c2bf2abf4b at candidate 66a4d9f4fadad6b2262debcc4dc7a55e4781cabc. Start check: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty in the private checkout. End check: both matched again after the review. No probes or mutants were made.",
+          "Delta derived with `git diff 46f119aa75582564c38f266121933c6b0236229b..66a4d9f4fadad6b2262debcc4dc7a55e4781cabc`. V26-4031's two-seat scenario moves into `tests/test_waits.py`'s stamping cases, `tests.test_collab_colead_runtime` is dropped from V26-4031's sensors, and the plan-review evidence file is regenerated.",
+          "The new home exists and fits. `SeatStampTests` (tests/test_waits.py:764) already holds two-seat stamping cases. Among them, `test_a_machines_own_item_is_the_writing_seats_and_unresolved_with_no_seat` stamps a `seat:<writer>` item to the writing seat (tests/test_waits.py:879-889), and `NEED_SCOPES` is pinned there (tests/test_waits.py:823-847). A `startUnrecorded` case beside them checks exactly the stamping that decision 3 decides. `tests/test_waits.py` is lane 1's (Units table, V26-4031's Files), whereas `tests/test_collab_colead_runtime.py` is lane 2's. The move therefore keeps V26-4031 inside its lane's ownership, and the sensor list still names `tests.test_waits`.",
+          "The dropped half of the old scenario, 'seat 1's supervisor lists no such item', follows from `needs_you` reading `lane_checkout(key)` on the local filesystem (skills/run-delivery/scripts/run_delivery.py:16130). It is not a done-when criterion, so no claimed outcome loses its evidence.",
           "Carried findings: none open. outcome-correctness-r1-1, r1-2, r1-3 and r2-1 were closed in earlier rounds, and the delta does not touch their lines.",
           "Model class: Claude Opus (claude-opus-5-5), running as a native subagent. The host exposes no progress or permission signals to this lens, so none were emitted.",
           "Realization basis: host-convention.",
@@ -99,38 +107,39 @@
           "Approval conditions: this round raises no findings, so there are none to state."
         ]
       },
-      "resultSha256": "563222a481b4cbbb24d6456f01a6810fec48f7fee6aa543a99b086c133c9a10e"
+      "resultSha256": "536484ba590c4ddd8d0c3bd39d0d5af0903f406ed684b3dbbeb4e01d15e904cf"
     },
     {
       "lens": "lens.adversarial-testing",
-      "round": 6,
+      "round": 7,
       "findings": [],
       "result": {
         "schemaVersion": "review-lens-result/1",
         "lensId": "lens.adversarial-testing",
         "subjectRef": "start-from-the-record.plan",
-        "candidateRef": "46f119aa75582564c38f266121933c6b0236229b",
-        "round": 6,
+        "candidateRef": "66a4d9f4fadad6b2262debcc4dc7a55e4781cabc",
+        "round": 7,
         "outcome": "aligned",
         "findings": [],
         "resolvedFindings": [],
         "evidence": [
-          "Reviewed tree SHA bd94e14462f319200d96a983e24564deb44f46cc. Start identity check passed: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty in the private checkout, detached at 46f119aa75582564c38f266121933c6b0236229b. End identity check passed the same way, after review.",
-          "Delta derived with `git diff 802e5095dd97ae913ec1dd8715b8d8c239d7fb22..46f119aa75582564c38f266121933c6b0236229b`. In docs/plans/2026-12-10-start-from-the-record.md it rewords two things: Finish line 8 now says seat 2 handed off V26-3930 and seat 1 accepted and merged it, and Seats step 6 now says a `delivery` move proves V26-3930 only once the candidate is applied on both machines. It also updates the plan-review evidence record docs/plans/2026-12-10-start-from-the-record.review.json. Both were reviewed.",
-          "Both plan hunks describe the delivery process and the operator's optional move. They change no decision, criterion, test scenario or sensor, so they offer no surface a mutation could falsify. Seats step 6 now correctly says that a move made under `linear-v4.9.0` exercises the code from before the story, so it is not evidence for V26-3930. That claim rests on the V26-3930 rows in `tests/test_collab_colead_runtime.py` and `tests/test_lead_wait.py`, which the plan already names.",
+          "Reviewed tree SHA b174cd7e139df82455e97caa9f3c97c2bf2abf4b. Start identity check passed: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty in the private checkout, detached at 66a4d9f4fadad6b2262debcc4dc7a55e4781cabc. End identity check passed the same way, after review.",
+          "Delta derived with `git diff 46f119aa75582564c38f266121933c6b0236229b..66a4d9f4fadad6b2262debcc4dc7a55e4781cabc`. In docs/plans/2026-12-10-start-from-the-record.md it moves V26-4031's two-seat `startUnrecorded` scenario into `tests/test_waits.py`'s two-seat stamping cases, and drops `tests.test_collab_colead_runtime` from V26-4031's sensors. It also updates the plan-review evidence record docs/plans/2026-12-10-start-from-the-record.review.json. All of it was reviewed.",
+          "The relocated row still guards the scope decision. `tests/test_waits.py` already holds two-seat stamping cases that assert exact `(kind, scope, seat)` stamps (tests/test_waits.py:782-885), and a pin on the `NEED_SCOPES` map itself (tests/test_waits.py:832). Seat 1 holds `delivery`, so leaving out the `startUnrecorded` row (which falls back to `delivery`, skills/run-delivery/scripts/run_delivery.py:16499) or scoping it `delivery` would stamp seat 1. The row requires seat 2, so it fails under either mutation. The delta also drops round 5's P3 note: the vacuous absence half (\"seat 1's supervisor lists no such item\") is gone, and nothing that guarded anything was lost.",
+          "Removing `tests.test_collab_colead_runtime` from V26-4031's sensors matches the scenario's move. That module stays in V26-3930's sensors, and no V26-4031 row now lives there.",
           "Carried findings: none open. adversarial-testing-r1-1 through r1-7 and r2-1 were closed in earlier rounds and are not listed again. The delta touches none of the lines their resolutions cite.",
-          "Model class: Claude Opus-class (claude-opus-5-5), as a native subagent. The host exposes no progress or permission signals to this lens, and that limitation is recorded here. Run ID: none. activityId review-start-from-the-record.plan, attemptId 1, roundId start-from-the-record.plan-r6.",
+          "Model class: Claude Opus-class (claude-opus-5-5), as a native subagent. The host exposes no progress or permission signals to this lens, and that limitation is recorded here. Run ID: none. activityId review-start-from-the-record.plan, attemptId 1, roundId start-from-the-record.plan-r7.",
           "Realization basis: host-convention.",
-          "Scope: plan review, as the brief names it. No scoped sensors and no test files in scope, so no test or mutation run was started. No mutant was planted. The checkout was only read.",
+          "Scope: plan review, as the brief names it. No scoped sensors and no test files in scope, so no test or mutation run was started. No mutant was planted. The checkout was only read; tests/test_waits.py was read only to confirm that the cases the plan points at exist.",
           "P2 notes from earlier rounds still stand and are not filed: the readiness bypass in V26-4031 decision 5 has no row, and the `delivery-partition/1` schema row pins only the allow side.",
           "Late findings: none.",
           "Approval conditions: no finding is raised in this round, so none applies."
         ]
       },
-      "resultSha256": "da1c23ee2b9a740d51c546b14a582fba9185aaea2eabd4d3c2c78e36abe96061"
+      "resultSha256": "32a5e53185413012518dd6b366bfcf34fea4ea4823ee51c7e8c82d8517aa1302"
     }
   ],
   "residualRisks": [
-    "6 review rounds; findings open after each round: 10, 2, 0, 0, 0, 0."
+    "7 review rounds; findings open after each round: 10, 2, 0, 0, 0, 0, 0."
   ]
 }
