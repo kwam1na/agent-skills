@@ -1359,6 +1359,26 @@
         "seen": {
           "s-7f43c28fd54c": 10
         },
+        "seq": 25
+      },
+      "path": "meta/sources",
+      "value": {
+        "forge": {
+          "since": "2026-12-10T16:40:52.517946Z",
+          "status": "observed"
+        },
+        "tracker": {
+          "since": "2026-12-10T16:40:52.517911Z",
+          "status": "observed"
+        }
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
         "seq": 24
       },
       "path": "meta/trackerParent",
@@ -1742,6 +1762,34 @@
       },
       "path": "regionsSettled",
       "value": 0
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 25
+      },
+      "path": "tickets",
+      "value": {
+        "V26-3612": {
+          "summary": "Two plan errors in V26-3585 surfaced only mid-delivery.",
+          "title": "Have lead-setup and doctor check the tracker items a plan names and the files a new kind must reach"
+        },
+        "V26-3635": {
+          "summary": "This was one of two workflow gaps from V26-3602's friction log. The other, the stop hook speaking to lanes as if they were the lead, shipped with V26-3676 and is removed from this item.",
+          "title": "Draft the delivery's finish lines at setup"
+        },
+        "V26-4031": {
+          "summary": "A lane can start a story that the delivery record doesn't know it started:",
+          "title": "Never let a lane work on a story the record doesn't show as started"
+        },
+        "V26-4032": {
+          "summary": "On an integration-base delivery, lanes run from the lead's checkout (.orchestration/lanes/). In V26-4004 the Claude Code stop hook (.agent-skills/current/_main_.py hook claude-code stop, wired in .claude/settings.json) decided which role a session plays from its working directory, so the lane session working there was taken for the lead and told to keep a lead-wait running. The lane has no business holding the lead's wait. Noted as a workflow gap in the V26-4004 record (archived 2026-11-27).",
+          "title": "Don't treat a lane session in the lead's checkout as the lead in the stop hook"
+        }
+      }
     }
   ],
   "through": 25
