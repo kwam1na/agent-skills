@@ -1942,9 +1942,10 @@
             },
             {
               "expectedSeconds": 25,
+              "finishedAt": "2026-12-10T23:03:05.798988Z",
               "label": "tests.test_planning_record",
               "startedAt": "2026-12-10T23:02:31.919570Z",
-              "state": "running"
+              "state": "passed"
             },
             {
               "expectedSeconds": 4,
@@ -2028,7 +2029,8 @@
             {
               "expectedSeconds": 6,
               "label": "plan-record-fixtures",
-              "state": "pending"
+              "startedAt": "2026-12-10T23:03:08.479567Z",
+              "state": "running"
             }
           ],
           "subject": "V26-4180",
@@ -6791,8 +6793,40 @@
           "state": "pending"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 24.6.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:ca2aa0df94c15d303d5fc924ec4c5630d56691ed0bad79553ecc108b0cf17cdb",
+              "git": "sha256:7588ceab299393618d6f8861502ac0588d1594025f301d9a61a898215b5571d3",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:f13707ff725eb3675d57e0f04527a4dada0511cebfb7cbd80f5cab72733a2a9d"
+            }
+          },
           "id": "tests.test_planning_record",
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "id": "tests.test_journal_shape",
@@ -7016,7 +7050,7 @@
         },
         {
           "id": "plan-record-fixtures",
-          "state": "pending"
+          "state": "running"
         }
       ]
     },
