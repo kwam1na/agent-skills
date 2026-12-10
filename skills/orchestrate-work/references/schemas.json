@@ -4233,6 +4233,12 @@
               "completed",
               "canceled"
             ]
+          },
+          "outcome": {
+            "description": "Tracker snapshots only, optional: the first paragraph under the epic's own `## Outcome`, as plain text, read and bounded as an item's summary is. Given only when asked (the shipped snapshot's --outcome), so a record written by a generation from before the field never reads one. lead-setup drafts the delivery's outcome from it.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
           }
         }
       },

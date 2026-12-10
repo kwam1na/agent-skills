@@ -198,7 +198,7 @@
       "outputs": [
         {
           "path": "skills/delivery-views/SKILL.md",
-          "sha256": "5cbcff72feab451af26501dc17b7d6073ddef03cdfab27ce78af8a91f5a03861"
+          "sha256": "3824e69d5a745d41475cbf01b983577b36d52210ed62fcf476f94d9a82d1a274"
         },
         {
           "path": "skills/delivery-views/assets/history.css",
@@ -290,7 +290,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/snapshot.py",
-          "sha256": "c0d1fb0f71f867b62ccffa928b749c6ee9edc132b50d3ab9c819e509da1969d0"
+          "sha256": "8dbb86ab8d5c4aec492cc9917b8dfb36591e8aa83f157a1c78d9b213340f1a4e"
         },
         {
           "path": "skills/delivery-views/scripts/views_common.py",
@@ -562,7 +562,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
-          "sha256": "5d641c365f940bc3d4e51ab85af183425952c68b125350c6d630ca6b52b4581f"
+          "sha256": "caceb3b8263e44dee9834680d0a5e67cb7cc407a4c38a6e5137fc396d1ccf4d8"
         },
         {
           "path": "skills/orchestrate-work/references/story.schema.json",
@@ -1081,7 +1081,7 @@
       "outputs": [
         {
           "path": "skills/plan-work/SKILL.md",
-          "sha256": "2c5321612731d2f6777bdfa24b9646a0a47ed2657690ffbcb805ab5c03934969"
+          "sha256": "25899aeb6cd138717236d91c4baea8b483df8c9881e6b4c3e998c121c58d6b4c"
         }
       ],
       "owner": "agent-skills-corpus",
@@ -1131,7 +1131,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "bcc8287da0abd217058b2dba5d4bb8854137b4ae30d979db0467dfde556539f7"
+          "sha256": "ddc90f8a1d24807455a78d2b93ef9cd64ee5d828edf6215547ba42ad496fa57c"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1167,7 +1167,7 @@
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "8ad59e8b7022690e7fa0608e25eade3c168d1cd7a4db0fc03cc816bdbaa8288b"
+          "sha256": "63d2a262573f31e3b3883a247a7fcb8c8cabb57f07bd70e2ac2b89167a74a241"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",
@@ -1187,7 +1187,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "f93ab7e4558c368f300a67586501e9bb476140f14d382508d25e072bac4eb95c"
+          "sha256": "1abec5f47d23d920cb73ac0105b82deb7a206ad9b21397a000b0b663ab770f0f"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

@@ -262,6 +262,7 @@ class AdoptionTests(PlanningRecordCase):
         self.refused(fx, folder, "collab.record_elsewhere", "lead-init")
         d = json.loads(path.read_text())
         del d["stateDirectory"]
+        d["headline"] = "The adopted delivery"  # lead-init gives the record the delivery file's headline
         path.write_text(json.dumps(d, indent=2))
         commit(fx.main, "FX-1: the record stays the planning record")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
@@ -285,6 +286,13 @@ class AdoptionTests(PlanningRecordCase):
         code, out = self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md")
         self.assertEqual(code, 0, out)
         self.assertNotIn("next:", out)  # lead-setup adopted the review: the delivery owns the plan, so no ticketing step
+        # A planning record hasn't started a delivery: a headline that is only the key is refused at the takeover.
+        d = json.loads(path.read_text())
+        path.write_text(json.dumps({**d, "headline": KEY}, indent=2))
+        commit(fx.main, "FX-1: a headline that is only the key")
+        self.refused(fx, folder, "has the headline 'FX-1', only its key", "lead-init")
+        path.write_text(json.dumps(d, indent=2))
+        commit(fx.main, "FX-1: its headline again")
         before, planning = journal(folder), (folder / "journal.jsonl").read_bytes()
         code, out = self.flow(fx, "lead-init")
         self.assertEqual(code, 0, out)
@@ -297,6 +305,7 @@ class AdoptionTests(PlanningRecordCase):
         self.assertEqual([entry["kind"] for entry in entries].count("record.started"), 1)
         self.assertEqual(state["meta"]["phase"], "delivery")
         self.assertEqual(state["meta"]["collab"]["key"], KEY)
+        self.assertEqual(state["meta"]["headline"], "The adopted delivery")
         self.assertEqual([item["subject"] for item in state["planned"]], ["FX-2", "FX-3"])
         self.assertEqual((folder / "hosted-identity.json").read_text(), '{"publicId": "a fixture\'s"}\n')
         self.assertEqual(sh("git", "rev-parse", ref, cwd=fx.origin).stdout.strip(), partition)

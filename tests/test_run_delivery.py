@@ -5669,10 +5669,16 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         # A plan story the snapshot doesn't list is named as untracked, not as a ticket without a summary.
         listed = json.loads(snapshot.read_text())
         listed["items"] = [item for item in listed["items"] if item["subject"] != "EX-3"]
+        # The epic's own outcome, from the command as from a file, wins over the plan's Goal.
+        listed["parent"] = {"subject": "EX-1", "state": "started", "outcome": "The epic says what it is for."}
         snapshot.write_text(json.dumps(listed))
+        delivery = fx.main / ".agents/deliveries/EX-1.json"
+        delivery.write_text(json.dumps({key: value for key, value in json.loads(delivery.read_text()).items()
+                                        if key != "outcome"}, indent=2) + "\n")
         code, out = rerun()
         self.assertEqual(code, 0, out)
         drafted = json.loads((fx.main / ".agents/deliveries/EX-1.json").read_text())
+        self.assertEqual(drafted["outcome"], {"summary": "Greet visitors", "text": "The epic says what it is for."})
         self.assertEqual([c["id"] for c in drafted["stories"]["EX-2"]["criteria"]], ["ex-2-1", "ex-2-2"])
         self.assertNotIn("no tracker snapshot", out)
         self.assertIn("note: plan story EX-3 has no tracker item", out)
@@ -5842,6 +5848,94 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         self.assertEqual(code, 2, out)
         self.assertIn("no ticketing skill is configured: the installed generation holds no create-jira-ticket", out)
         self.assertNotIn("$create-", out)
+
+    def test_the_headline_and_outcome_come_from_the_plan_or_the_epic_and_setup_refuses_none(self) -> None:
+        fx = self.fixture()
+        delivery = fx.main / ".agents/deliveries/EX-1.json"
+        example = plan_format_example()
+        rerun = lambda *extra: fx.flow("lead-setup", "EX-1", "--plan", "docs/format-plan.md", "--base", "feature/FX-1",
+                                       "--no-authority", "--force", *extra, cwd=fx.main)
+        # The plan's `# ` heading, without " - Plan", and the first paragraph of its Goal as the outcome.
+        code, out, drafted = self.setup(fx, example)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(drafted["headline"], "Greet visitors")
+        self.assertEqual(drafted["outcome"], {"summary": "Greet visitors", "text": "Visitors are greeted on the front "
+                                                                              "page, by name once they return."})
+        self.assertEqual(list(drafted)[:4], ["schemaVersion", "delivery", "headline", "outcome"])
+        # The front matter title wins over the heading, and --headline over both; the preview's reading keeps " - Plan".
+        titled = "---\ntitle: Say hello - Plan\n---\n\n" + example
+        (fx.main / "docs/format-plan.md").write_text(titled)
+        commit(fx.main, "EX-1: a titled plan")
+        self.assertEqual(rerun()[0], 0)
+        self.assertEqual(json.loads(delivery.read_text())["headline"], "Say hello")
+        self.assertEqual(fx.call("plan_title", titled, cwd=fx.main), "Say hello - Plan")
+        code, out = rerun("--headline", "  Greet   everyone ")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(delivery.read_text())["headline"], "Greet everyone")
+        # " - Plan" goes only from the end of a title; a long headline and Goal are cut to the outcome's bounds.
+        delivery.unlink()
+        long = "---\ntitle: Fix the cache - Planning tool\n---\n\n" + example.replace(
+            "Visitors are greeted on the front page, by name once they return.", "word " * 500)
+        (fx.main / "docs/format-plan.md").write_text(long)
+        commit(fx.main, "EX-1: a long Goal")
+        self.assertEqual(rerun()[0], 0)
+        drafted = json.loads(delivery.read_text())
+        self.assertEqual(drafted["headline"], "Fix the cache - Planning tool")
+        self.assertEqual((len(drafted["outcome"]["text"]), drafted["outcome"]["text"][-1]), (2000, "…"))
+        code, out = rerun("--headline", "h" * 700)
+        self.assertEqual(code, 0, out)
+        drafted = json.loads(delivery.read_text())
+        self.assertEqual(drafted["outcome"]["text"][-1], "…")  # kept from the draft before
+        delivery.unlink()
+        self.assertEqual(rerun("--headline", "h" * 700)[0], 0)
+        self.assertEqual(len(json.loads(delivery.read_text())["outcome"]["summary"]), 600)
+        (fx.main / "docs/format-plan.md").write_text(titled)
+        commit(fx.main, "EX-1: the titled plan again")
+        # The epic's `## Outcome` wins over the plan's Goal; a redraft keeps the outcome the file holds.
+        snapshot = fx.tmp / "tracker.json"
+        snapshot.write_text(json.dumps({"takenAt": "2026-11-09T00:00:00Z", "source": "tracker", "items": [],
+                                        "parent": {"subject": "EX-1", "state": "started",
+                                                   "outcome": "Every visitor is greeted."}}))
+        delivery.unlink()
+        code, out = fx.flow("lead-setup", "EX-1", "--plan", "docs/format-plan.md", "--base", "feature/FX-1",
+                            "--no-authority", "--tracker-snapshot", str(snapshot), cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(delivery.read_text())["outcome"],
+                         {"summary": "Say hello", "text": "Every visitor is greeted."})
+        written = json.loads(delivery.read_text())
+        written["outcome"] = {"summary": "Hand", "text": "Written by the lead."}
+        delivery.write_text(json.dumps(written, indent=2) + "\n")
+        self.assertEqual(rerun("--tracker-snapshot", str(snapshot))[0], 0)
+        self.assertEqual(json.loads(delivery.read_text())["outcome"], {"summary": "Hand", "text": "Written by the lead."})
+        # With neither, no outcome is drafted, and setup says so.
+        delivery.unlink()
+        (fx.main / "docs/format-plan.md").write_text(example.replace(
+            "## Goal\n\nVisitors are greeted on the front page, by name once they return.\n\n", ""))
+        commit(fx.main, "EX-1: a plan with no Goal")
+        code, out = fx.flow("lead-setup", "EX-1", "--plan", "docs/format-plan.md", "--base", "feature/FX-1",
+                            "--no-authority", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("outcome", json.loads(delivery.read_text()))
+        self.assertIn("note: no outcome: neither the tracker's epic gives an `## Outcome` paragraph nor the plan a "
+                      "`## Goal` one", out)
+        # Refused, writing nothing: no title and no heading; a title that is the key; an empty --headline; --headline
+        # that is the key.
+        delivery.unlink()
+        for plan, extra, said in (
+                (example.replace("# Greet visitors - Plan\n\n", ""), (),
+                 "docs/format-plan.md has no front matter `title` and no `# ` heading"),
+                (example.replace("# Greet visitors - Plan", "# EX-1 - Plan"), (), "the plan's title is only the key EX-1"),
+                (example, ("--headline", " "), "--headline is empty"),
+                (example, ("--headline", "EX-1"), "--headline is only the key EX-1")):
+            with self.subTest(said=said):
+                (fx.main / "docs/format-plan.md").write_text(plan)
+                if sh("git", "status", "--porcelain", cwd=fx.main).stdout:
+                    commit(fx.main, f"EX-1: {said}")
+                code, out = fx.flow("lead-setup", "EX-1", "--plan", "docs/format-plan.md", "--base", "feature/FX-1",
+                                    "--no-authority", *extra, cwd=fx.main)
+                self.assertEqual(code, 2, out)
+                self.assertIn(f"setup.no_headline: {said}; fix: pass --headline TEXT", out)
+                self.assertFalse(delivery.exists())
 
     def test_lead_hints_passes_each_storys_after_keys_and_plan_files_as_work_hints(self) -> None:
         fx = self.fixture()
@@ -6244,6 +6338,13 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
                              2 if lead_added else 1)
             self.assertFalse((m / f".agents/deliveries/{key}.json").exists())
 
+        with self.subTest("a new cut with no headline"):
+            code, out = setup("FX-9", "integrate/nine", every, "--headline", "FX-9")
+            self.assertEqual(code, 2, out)
+            self.assertIn("setup.no_headline: --headline is only the key FX-9", out)
+            cut_nothing("FX-9", "integrate/nine")
+            self.assertEqual(sh("git", "branch", "--list", "integrate/nine", cwd=m).stdout.strip(), "")
+            self.assertEqual(sh("git", "ls-remote", "origin", "refs/heads/integrate/nine", cwd=m).stdout, "")
         with self.subTest("a new cut"):
             code, out = setup("FX-7", "integrate/seven", missing)
             self.assertEqual(code, 2, out)
@@ -7998,7 +8099,7 @@ DOCTOR_LABELS = ["host and tools", "orchestration binding", "merge queue candida
                  "snapshots and publishers", "messaging channel",
                  "hosted delivery", "in-app adapters", "in-app adapter contract", "video evidence tools",
                  "Node", "keep awake", "harness configuration", "knowledge library properties", "delivery file", "delivery record folder", "plan chapter", "added stories' reasons",
-                 "plan sections", "story files", "story readiness", "story summaries", "context sections", "finish lines",
+                 "plan sections", "story files", "story readiness", "story summaries", "headline and outcome", "context sections", "finish lines",
                  "configuration on the remote base", "pull requests marked ready", "delivery supervisor", "deliveries on this base", "merge slot",
                  "gates on the base"]
 
@@ -10657,6 +10758,133 @@ class RunDeliverySetupTests(unittest.TestCase):
         code, out = fx.flow("lead-init", "--replace", cwd=fx.main)
         self.assertEqual(code, 0, out)
         self.assertEqual(self.record(fx)["journal"][0]["id"], 1)
+
+    def test_lead_init_and_the_doctor_refuse_a_headline_that_is_missing_empty_or_the_key(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        # A binding, so the doctor reads the delivery file.
+        (m / ".agents/orchestration.json").write_text(json.dumps(doctor_binding(), indent=2))
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        del conf["gates"]  # the binding's fallback checks are the gates
+        (m / ".agents/run-delivery.json").write_text(json.dumps(conf, indent=2))
+        commit(m, "FX-1: bind the repository")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        path = setup_delivery(fx)
+        d = json.loads(path.read_text())
+        self.assertEqual(d["headline"], "Fixture delivery")
+        for headline, said in ((None, "has no headline"), ("  ", "has no headline"),
+                               ("FX-1", "has the headline 'FX-1', only its key")):
+            with self.subTest(headline=headline):
+                written = {key: value for key, value in d.items() if key != "headline"}
+                if headline is not None:
+                    written["headline"] = headline
+                path.write_text(json.dumps(written, indent=2))
+                commit(m, f"FX-1: headline {headline}")
+                code, out = fx.flow("lead-init", cwd=m)
+                self.assertEqual(code, 2, out)
+                self.assertIn(f"{said}; fix: run lead-setup FX-1 --force --headline TEXT, or write the delivery "
+                              "file's `headline`", out)
+                self.assertFalse((fx.tmp / "record/state.json").exists())
+                _, out = fx.flow("doctor", "--delivery", "FX-1", cwd=m)
+                status, detail = doctor_lines(out)["headline and outcome"]
+                self.assertEqual(status, "wrong", detail)
+                self.assertIn(said, detail)
+        # A headline and no outcome: a warning that doesn't fail the check; with an outcome, ok.
+        path.write_text(json.dumps(d, indent=2))
+        commit(m, "FX-1: its headline again")
+        _, out = fx.flow("doctor", "--delivery", "FX-1", cwd=m)
+        self.assertEqual(doctor_lines(out)["headline and outcome"][0], "warn")
+        self.assertNotIn("headline and outcome", failing(out))
+        self.assertIn("has no `outcome`, so the live view shows the headline 'Fixture delivery' in its place",
+                      doctor_lines(out)["headline and outcome"][1])
+        path.write_text(json.dumps({**d, "outcome": {"summary": "S", "text": "T"}}, indent=2))
+        commit(m, "FX-1: an outcome")
+        _, out = fx.flow("doctor", "--delivery", "FX-1", cwd=m)
+        self.assertEqual(doctor_lines(out)["headline and outcome"], ("ok", "headline 'Fixture delivery', with an outcome"))
+
+    def test_lead_plan_headline_changes_the_delivery_file_and_the_record_in_one_commit(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        # A binding, so the doctor reads the delivery file.
+        (m / ".agents/orchestration.json").write_text(json.dumps(doctor_binding(), indent=2))
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        del conf["gates"]  # the binding's fallback checks are the gates
+        (m / ".agents/run-delivery.json").write_text(json.dumps(conf, indent=2))
+        commit(m, "FX-1: bind the repository")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        path = plan_delivery(fx)
+        d = json.loads(path.read_text())
+        d["outcome"]["summary"] = d["headline"]  # as lead-setup drafts it: the summary follows the headline
+        path.write_text(json.dumps(d, indent=2))
+        commit(m, "FX-1: a drafted outcome")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        head = lambda: sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        # With no record, the file alone, and no refusal; never a push.
+        remote = sh("git", "ls-remote", "origin", "refs/heads/feature/FX-1", cwd=m).stdout
+        before = head()
+        code, out = fx.flow("lead-plan", "headline", "--text", "Things one and two", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(path.read_text())["headline"], "Things one and two")
+        self.assertEqual(json.loads(path.read_text())["outcome"]["summary"], "Things one and two")
+        self.assertEqual(sh("git", "rev-list", "--count", f"{before}..HEAD", cwd=m).stdout.strip(), "1")
+        self.assertIn("lead-push", out)
+        self.assertEqual(sh("git", "ls-remote", "origin", "refs/heads/feature/FX-1", cwd=m).stdout, remote)
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        code, out = fx.flow("lead-init", "--no-supervisor", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.record(fx)["state"]["meta"]["headline"], "Things one and two")
+        # After lead-init: the file, the record and the plan chapter, in one commit.
+        before = head()
+        code, out = fx.flow("lead-plan", "headline", "--text", "Both things work", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sh("git", "rev-list", "--count", f"{before}..HEAD", cwd=m).stdout.strip(), "1")
+        self.assertEqual(json.loads(path.read_text())["headline"], "Both things work")
+        self.assertEqual(self.record(fx)["state"]["meta"]["headline"], "Both things work")
+        self.assertEqual(json.loads((fx.tmp / "record/plan.json").read_text())["outcome"]["summary"], "Both things work")
+        changes = fx.tmp / "flow-log/plan-changes.jsonl"
+        self.assertFalse([line for line in changes.read_text().splitlines() if '"type": "change"' in line],
+                         "a headline is no plan change")
+        # A record patch that fails: run again, it commits nothing and patches the record.
+        record = fx.tmp / "record"
+        os.chmod(record, 0o555)
+        try:
+            code, out = fx.flow("lead-plan", "headline", "--text", "Things work", cwd=m)
+        finally:
+            os.chmod(record, 0o755)
+        self.assertEqual(code, 2, out)
+        self.assertEqual(json.loads(path.read_text())["headline"], "Things work")
+        self.assertEqual(self.record(fx)["state"]["meta"]["headline"], "Both things work")
+        before = head()
+        code, out = fx.flow("lead-plan", "headline", "--text", "Things work", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(head(), before)
+        self.assertIn("already has the headline 'Things work'", out)
+        self.assertEqual(self.record(fx)["state"]["meta"]["headline"], "Things work")
+        # The key is refused as a headline here too, changing nothing.
+        code, out = fx.flow("lead-plan", "headline", "--text", "FX-1", cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn("setup.no_headline", out)
+        self.assertEqual(head(), before)
+        # An outcome summary the lead wrote, unlike the headline, stays as it is.
+        written = json.loads(path.read_text())
+        written["outcome"]["summary"] = "The lead's own summary."
+        path.write_text(json.dumps(written, indent=2))
+        commit(m, "FX-1: the lead's own outcome summary")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        code, out = fx.flow("lead-plan", "headline", "--text", "Things work well", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(path.read_text())["outcome"]["summary"], "The lead's own summary.")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        # A running delivery whose headline is its key is never refused: its commands carry on.
+        path.write_text(json.dumps({**json.loads(path.read_text()), "headline": "FX-1"}, indent=2))
+        commit(m, "FX-1: an older delivery's headline")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        code, out = fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1", cwd=m)
+        self.assertEqual(code, 0, out)
+        code, out = fx.flow("lead-plan", "approval", "approval-1", "--state", "done", cwd=m)
+        self.assertNotIn("headline", out)
+        _, out = fx.flow("doctor", "--delivery", "FX-1", cwd=m)
+        self.assertEqual(doctor_lines(out)["headline and outcome"], ("ok", "headline 'FX-1', with an outcome"))
 
     def test_a_decision_held_at_setup_is_journalled_once_by_lead_init_or_the_next_lead_command(self) -> None:
         fx = self.fixture()
