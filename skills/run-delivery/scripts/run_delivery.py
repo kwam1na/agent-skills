@@ -20,7 +20,7 @@ Lane:
   handoff        <key> --pr URL [--findings TEXT] [--blocked LABEL=REASON ...]   (gate:<id>=REASON blocks a failed gate)
   base-merge     <key>   (before hand-off, when HEAD conflicts with the moved base)
 Lead:
-  lead-setup <key> --plan P --base B --pattern RE ... | lead-init | lead-brief | lead-assign <key...> --lane L --title T
+  lead-setup <key> --plan P --base B --base-chosen-by WHO --pattern RE ... | lead-init | lead-brief | lead-assign <key...> --lane L --title T
   lead-accept <key> [--accept-blocked LABEL ...] [--accept-restarts] | ship | adapter-test   (LABEL may be gate:<id>)
   lead-authorize-base-merge <key> --reviewed HEAD --base COMMIT... [--merge MERGE]
   lead-carry-review <key> --from HEAD --to HEAD --reason TEXT
@@ -28,6 +28,7 @@ Lead:
   lead-decide --text T --why W [--because N] [--subject KEY] | lead-block --text T [--because N] [--subject KEY]
   lead-hold <key> --text T | lead-hold <key> --clear
   lead-push [--wait-seconds N] | lead-flake --check ID [--test REGEX ...] --ref REF
+  lead-sync --merge | --abandon | --to-integration BRANCH --reason TEXT   [--resume]
 Merge queue:
   pr-review-current --branch B --head H [--wait]   (a reviewGate: exit 0 only for a current, passing review.pr review)
 Anyone:
@@ -104,7 +105,7 @@ OFFLINE = False
 # Process names lead-close recognizes as this tool, the earlier name included.
 TOOL_NAMES = ("run_delivery.py", "flow.py")
 # The commands each shipped forge adapter answers; an adopter's own argv adapter is taken to answer all four.
-ADAPTER_COMMANDS = {name: ("find", "open", "get", "reviews", "ready", "merge") for name in ("bitbucket", "github")}
+ADAPTER_COMMANDS = {name: ("find", "open", "get", "reviews", "ready", "retarget", "merge") for name in ("bitbucket", "github")}
 DEFAULT_ARCHIVE = "~/.local/share/run-delivery/archive/{repo}/{delivery}"
 # Adapter arguments that would carry a sign-in value into records, logs and evidence (flag name or assignment key).
 SECRET_ARGUMENT = re.compile(r"password|passwd|token|secret|api[-_]?key|credential", re.IGNORECASE)
@@ -603,9 +604,39 @@ def serves(binding: dict, base: str) -> bool:
     return any(name and re.fullmatch("[^/]*".join(map(re.escape, name.split("*"))), base) for name in names)
 
 
+def served_bases(binding: dict) -> list[str]:
+    """The bases the binding serves, each named once: base.ref, then each entry of bases that differs from it."""
+    names: list[str] = []
+    for name in [binding.get("base", {}).get("ref"), *binding.get("bases", [])]:
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def base_question(binding: dict) -> str:
+    """lead-setup's question for the operator when the binding serves several bases: which one the delivery lands on,
+    offering exactly the served bases, each once, with what each means."""
+    standing = binding.get("base", {}).get("ref")
+    offers = []
+    for name in served_bases(binding):
+        if name == standing:
+            offers.append(f"{name}, the default branch (--base {name}): stories land on it one at a time through the "
+                          "merge queue, each reviewed and checked on its own; each meets other deliveries' landings as "
+                          "it lands; there is no integration step at close-out")
+        elif "*" in name:
+            offers.append(f"a new branch matching {name}, the delivery's own integration base (--integration BRANCH): "
+                          "stories land there, reviewed and checked as on any base, apart from other deliveries, which "
+                          f"it meets once, when the whole base is reviewed into {standing or 'its target'} at close-out")
+        else:
+            offers.append(f"{name} (--base {name}): stories land on it as on any base")
+    return ("which base does this delivery land on? Ask the operator, offering only what the binding serves:\n  - "
+            + "\n  - ".join(offers) + "\nThen pass the base they named, with --base-chosen-by WHO naming who chose it; "
+            "never pass a base the operator did not name")
+
+
 def unserved(binding: dict, base: str) -> Stop:
     """The refusal of a base the binding doesn't serve."""
-    names = ", ".join(filter(None, [binding.get("base", {}).get("ref"), *binding.get("bases", [])]))
+    names = ", ".join(served_bases(binding))
     return Stop(f"the binding doesn't serve the base {base}: it serves {names}; add {base} to the binding's bases, "
                 f"or deliver to a base it serves (see {BASE_MISMATCH})")
 
@@ -1295,7 +1326,7 @@ class Config:
         base = d.get("baseBranch")
         if base and self.binding_base and not serves(self.binding, base):
             raise Stop(f"{path} names base {base}, but the binding here serves "
-                       f"{', '.join([self.binding_base, *self.bases])}; add {base} to the binding's bases, or deliver "
+                       f"{', '.join(served_bases(self.binding))}; add {base} to the binding's bases, or deliver "
                        f"to a base it serves (see {BASE_MISMATCH})")
         self.base_branch = base or self.binding_base
         if not self.base_branch:
@@ -10232,7 +10263,9 @@ def integration_checkout(c, key: str, base: str, plan: str, refs: list[str] | No
         cut = " with its merges" if merges else ""
         where = f"{stacked}{cut}" if stacked else f"{target}{cut}"
         if Shelf(c.root, head).json(f"{c.deliveries_rel}/{key}.json") is not None:
-            raise Stop(f"{key} already has a delivery file on {where}; use a new delivery key")
+            raise Stop(f"{key} already has a delivery file on {where}; use a new delivery key, or, to move that "
+                       f"running delivery onto its own integration base, run {flow_command()} --delivery {key} lead-sync "
+                       "--to-integration BRANCH --reason TEXT from its lead checkout")
         # The lead checkout drafts with the binding its tree holds, which a stacked candidate brings.
         carried = Shelf(c.root, head).json(".agents/orchestration.json") or {}
         if not serves(carried, base):
@@ -10262,6 +10295,10 @@ def stacked_start(c, stacked: str, base: str, target: str, start: str) -> str:
 def lead_setup(args) -> None:
     """Draft a delivery from its plan and optional tracker snapshot."""
     c = Config(repo(), need_delivery=False, pick=False)
+    named = args.integration or args.base
+    if named and len(served_bases(c.binding)) > 1 and not (args.base_chosen_by or "").strip():
+        raise Stop(f"the binding serves several bases ({', '.join(served_bases(c.binding))}): say who chose {named} with "
+                   "--base-chosen-by WHO, naming the operator who answered which base this delivery lands on")
     if args.merge and not args.integration:
         raise Stop("--merge needs --integration: only an integration setup cuts a base to merge into")
     if args.stacked_on and not args.integration:
@@ -10297,9 +10334,8 @@ def lead_setup(args) -> None:
 
 
 def draft_delivery(c, args, integration_target: str | None = None, recorded: dict | None = None) -> None:
-    if c.bases and not args.base:
-        raise Stop(f"the binding serves several bases ({', '.join([c.binding_base, *c.bases])}): pass --base to name "
-                   "the one this delivery lands on, or --integration to set up a separate base")
+    if len(served_bases(c.binding)) > 1 and not args.base:
+        raise Stop(base_question(c.binding))
     if args.base and c.binding_base and not serves(c.binding, args.base):
         raise unserved(c.binding, args.base)
     if tracker_conf(c)["unrunnable"]:
@@ -10419,6 +10455,13 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
             raise Stop("redraft a delivery with an integration target using --integration on its lead checkout")
         if recorded is None:
             recorded = {name: existing[name] for name in ("stackedOn", "mergedAtSetup") if existing.get(name)}
+    chosen = (getattr(args, "base_chosen_by", None) or "").strip()
+    if chosen and args.base and not any(item.get("id") == "base" for item in drafted.get("approvals", [])):
+        # Who chose the base, beside the authority grant; a file drafted again keeps the approval it already has.
+        lands = (f"Base: lands on {args.base}, its own integration base, reviewed into {integration_target} at close-out"
+                 if integration_target else f"Base: lands on {args.base}")
+        drafted["approvals"] = [*drafted.get("approvals", []), {"id": "base", "text": lands, "state": "done",
+                                                               "who": chosen}]
     adoptable = adoptable_plan_review(c, Path(args.plan))
     if adoptable:
         drafted.setdefault("planReview", {"lenses": json.loads(round_files(adoptable)[0].read_text())["lenses"]})
@@ -11459,9 +11502,11 @@ def save_base_move(path: Path, intent: dict) -> None:
 
 
 def require_no_base_move(c) -> None:
-    if base_move_path(c).exists():
-        raise Stop(f"base move pending at {base_move_path(c)}; keep the supervisor parked and resume with "
-                   f"{flow_command()} lead-sync --merge --resume")
+    path = base_move_path(c)
+    if path.exists():
+        switch = read_base_switch(path) if pending_switch(path) else None
+        raise Stop(f"base {'switch' if switch else 'move'} pending at {path}; keep the supervisor parked and resume with "
+                   + (switch_command(switch["branch"]) if switch else f"{flow_command()} lead-sync --merge --resume"))
 
 
 def restore_move_installation(c, intent: dict) -> None:
@@ -11635,7 +11680,8 @@ def unplaced_merged_item(c, item: dict, prepared: str) -> str | None:
     """Why a merged queue item can't be placed on the prepared base, or None when it can. An item the queue merged names
     the commit it landed as, and that commit must be an ancestor. An item without one (a record written before the queue
     recorded it, or a merge the reconcile pass recovered) is placed when its head is an ancestor, as a merge commit
-    leaves it, or when the forge shows its change request merged into the base at exactly the recorded head."""
+    leaves it, or when the forge shows its change request merged into the base, or into the branch a recorded switch
+    left, at exactly the recorded head."""
     key = item["subject"]
     landed = item.get("landedSha")
     if landed:
@@ -11656,8 +11702,11 @@ def unplaced_merged_item(c, item: dict, prepared: str) -> str | None:
         return f"{key}'s merged commit {head} is not reachable from the prepared base, and {url} couldn't be read: {error}"
     if pr.get("state") != "merged":
         return f"{key}'s {url} is {pr.get('state') or 'in no state the forge names'}, not merged"
-    if pr.get("destination") != c.base_branch:
-        return f"{key}'s {url} merged into {pr.get('destination') or 'no branch the forge names'}, not {c.base_branch}"
+    # A story that landed before the delivery moved onto its own base merged into the branch the move left.
+    left = [entry["data"]["from"] for entry in load_state()["journal"] if entry.get("kind") == "base.switched"]
+    if pr.get("destination") not in (c.base_branch, *left):
+        return (f"{key}'s {url} merged into {pr.get('destination') or 'no branch the forge names'}, not "
+                f"{' or '.join([c.base_branch, *left])}")
     if not same_commit(pr.get("head"), head):
         return f"{key}'s {url} merged at {pr.get('head') or 'no head the forge names'}, not its recorded head {head}"
     return None
@@ -11742,16 +11791,361 @@ def abandon_base_move(c, args) -> None:
     print(f"supervisor: parked; resume with {shlex.join(resume_supervisor)}")
 
 
+SWITCH_SCHEMA = "delivery-base-switch/1"
+SWITCH_PHASES = ("creating", "committing", "publishing", "reconciling", "retargeting")
+# What the queue still holds of a turn: a candidate in one of these is being checked or merged, and a move waits.
+IN_FLIGHT = ("syncing", "synced", "checking", "checked", "merging")
+
+
+def pending_switch(path: Path) -> bool:
+    """Whether the pending intent at `path` is a base switch's rather than a base move's."""
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        return json.loads(path.read_text()).get("schemaVersion") == SWITCH_SCHEMA
+    return False
+
+
+def read_base_switch(path: Path) -> dict | None:
+    """The pending switch of a running delivery onto its own integration base, or None when there is none."""
+    if not path.exists():
+        return None
+    try:
+        intent = json.loads(path.read_text())
+        if not isinstance(intent, dict) or intent.get("schemaVersion") != SWITCH_SCHEMA:
+            raise ValueError()
+        strings = ("checkout", "recordDirectory", "remote", "from", "branch", "start", "phase", "reason")
+        if any(not isinstance(intent.get(key), str) or not intent[key] or "\0" in intent[key] for key in strings):
+            raise ValueError()
+        commit = lambda value: isinstance(value, str) and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", value)
+        if not commit(intent["start"]) or intent["phase"] not in SWITCH_PHASES or "recordHead" not in intent:
+            raise ValueError()
+        if intent["recordHead"] is not None and not commit(intent["recordHead"]):
+            raise ValueError()
+        if intent["phase"] not in ("creating", "committing") and not commit(intent.get("head")):
+            raise ValueError()
+        if any(not Path(intent[key]).is_absolute() for key in ("checkout", "recordDirectory")):
+            raise ValueError()
+    except (OSError, ValueError, KeyError, TypeError):
+        raise Stop(f"the pending base switch at {path} is malformed or unreadable; inspect it before resuming") from None
+    return intent
+
+
+def switch_command(branch: str) -> str:
+    return f"{flow_command()} lead-sync --to-integration {shlex.quote(branch)} --resume"
+
+
+def switched_files(c, intent: dict) -> dict[Path, str]:
+    """The delivery file and the binding as lead-setup --integration writes them: the delivery names its new base and
+    the branch it rejoins at close-out, and the binding's base.ref is the new base."""
+    delivery = json.loads(c.delivery_path.read_text())
+    moved = {}
+    for name, value in delivery.items():
+        if name in ("baseBranch", "integrationTarget"):
+            continue
+        moved[name] = value
+        if name == "headline":
+            moved.update(baseBranch=intent["branch"], integrationTarget=intent["from"])
+    moved.setdefault("baseBranch", intent["branch"])
+    moved.setdefault("integrationTarget", intent["from"])
+    binding = json.loads(c.binding_path.read_text())
+    binding["base"] = {**binding.get("base", {}), "ref": intent["branch"]}
+    return {c.delivery_path: json.dumps(moved, indent=2) + "\n", c.binding_path: json.dumps(binding, indent=2) + "\n"}
+
+
+def switch_refusals(c, branch: str) -> None:
+    """What blocks moving the delivery onto `branch`, checked before anything is written."""
+    if c.raw.get("integrationTarget"):
+        raise Stop(f"{c.delivery} already lands on its integration base {c.base_branch}, rejoining "
+                   f"{c.raw['integrationTarget']} at close-out; a delivery moves onto its own base once, and never "
+                   "between two integration bases")
+    standing = c.binding_base
+    if not standing or c.base_branch != standing:
+        raise Stop(f"{c.delivery} lands on {c.base_branch}, not the binding's standing base {standing or '(none)'}: "
+                   "lead-sync --to-integration moves a delivery from the default branch only")
+    if git("check-ref-format", "--branch", branch, check=False) != branch:
+        raise Stop(f"{branch} is not a valid branch name")
+    if branch == standing:
+        raise Stop(f"{branch} is the default branch {standing}: name a new integration branch")
+    if not serves(c.binding, branch):
+        raise unserved(c.binding, branch)
+    if git("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", check=False):
+        raise Stop(f"{branch} already exists in this repository; a move creates its integration base, so name a new "
+                   "branch")
+    if git("ls-remote", "--heads", c.remote, f"refs/heads/{branch}"):
+        raise Stop(f"{branch} already exists on {c.remote}; a move creates its integration base, so name a new branch")
+    path = base_move_path(c)
+    if path.exists():
+        kind = "base switch" if pending_switch(path) else "base move"
+        raise Stop(f"a {kind} is pending at {path}; resume or abandon it first")
+    state = load_state()["state"]
+    busy = [f"{item['subject']} ({item['stage']})" for item in state["queue"] if item["stage"] in IN_FLIGHT]
+    checking = (state["meta"].get("checking") or {}).get("now")
+    if checking and not busy:
+        busy.append(f"{checking.get('subject') or checking.get('head') or 'a candidate'} (checking)")
+    if busy:
+        raise Stop(f"the merge queue is checking or merging {', '.join(busy)}; move the delivery once it settles")
+
+
+def open_story_steps(c, intent: dict) -> list[str]:
+    """The move's last phase, each step idempotent: every open story's change request is retargeted to the new base,
+    its lane checkout here records that base, and a candidate a turn left synced to the old base is put back to queued.
+    Returns, per story, what was done and what its lane still does."""
+    branch, said = intent["branch"], []
+    state = load_state()["state"]
+    queue = {item["subject"]: item for item in state["queue"]}
+    planned = {item["subject"]: item for item in state.get("planned", [])}
+    stale = [key for key, item in queue.items() if item["stage"] in IN_FLIGHT]
+    if stale:
+        patch_from(lambda doc: {"queue": [{**q, "stage": "queued", "checks": []} if q["stage"] in IN_FLIGHT else q
+                                          for q in doc["state"]["queue"]]}, "the moved candidates", writer="runner")
+    for key in c.stories:
+        item = queue.get(key) or planned.get(key) or {}
+        if item.get("stage") == "merged":
+            continue
+        done, lane = [], []
+        url = item.get("changeRequest")
+        if not url and forge_answers("find") and remote_head(c.branch(key)):
+            with contextlib.suppress(Stop):
+                url = forge("find", "--source", c.branch(key)).get("url")
+        if url:
+            moved = None
+            if forge_answers("retarget"):
+                try:
+                    forge("retarget", "--url", url, "--destination", branch)
+                    moved = True
+                except Stop as error:
+                    moved = str(error)
+            if moved is True:
+                done.append(f"{url} now targets {branch}")
+            else:
+                lane.append(f"retarget {url} to {branch} by hand"
+                            + (f" (the forge said: {moved})" if moved else " (the forge command has no retarget)"))
+        root = c.lane_checkout(key)
+        if root.is_dir() and (root / ".git").exists():
+            if (load_json(lane_base_file(root)) or {}).get("base") != branch:
+                record_lane_base(root, branch)
+            done.append(f"its checkout {root} records {branch}")
+        if key in stale:
+            done.append("put back to queued, to be synced with and checked on " + branch)
+        elif item.get("stage") == "queued":
+            done.append(f"stays queued, to be checked on {branch}")
+        if not done and not lane:
+            continue
+        said.append(f"{key}: {'; '.join(done) or 'nothing here'}; the lane does "
+                    + ("; ".join(lane) if lane else "nothing"))
+    return said
+
+
+def switch_base(c, args) -> None:
+    """Move a running delivery from the default branch onto its own integration base, keeping its key, record, landed
+    stories and review evidence. Under the supervisor lock, the base's merge slot and the queue lock, with a pending
+    intent: BRANCH is created at the default branch's published tip, the delivery file and the binding are committed
+    there as lead-setup --integration writes them, the lead checkout is put on BRANCH and BRANCH is published, then the
+    record reconciles once and every open story follows."""
+    path = base_move_path(c)
+    intent = read_base_switch(path) if pending_switch(path) else None
+    if path.exists() and not intent:
+        raise Stop(f"a base move is pending at {path}; finish it with {flow_command()} lead-sync --merge --resume, or "
+                   f"drop it with {flow_command()} lead-sync --abandon")
+    if bool(intent) != bool(args.resume):
+        raise Stop(f"{'an interrupted base switch exists; use' if intent else 'no interrupted base switch exists; omit'} "
+                   "--resume")
+    if args.wait_seconds < 0:
+        raise Stop("--wait-seconds must be zero or greater")
+    if intent:
+        if intent["checkout"] != str(c.root.resolve()):
+            raise Stop(f"resume the pending base switch from its lead checkout {intent['checkout']}")
+        if intent["branch"] != args.to_integration:
+            raise Stop(f"the pending base switch moves {c.delivery} to {intent['branch']}, not {args.to_integration}; "
+                       f"resume it with {switch_command(intent['branch'])}")
+        c.state = Path(intent["recordDirectory"])
+        c.flow_log = c.state.parent / "flow-log"
+        c.remote = intent["remote"]
+    else:
+        if not (args.reason or "").strip():
+            raise Stop("--to-integration needs --reason, why the delivery moves onto its own base, which is journaled")
+        switch_refusals(c, args.to_integration)
+        # Epic 1's start rule: the lead checkout clean and at the fetched remote tip of the base it leaves.
+        start = setup_start(c, c.delivery, str(c.plan), c.base_branch)
+        intent = {"schemaVersion": SWITCH_SCHEMA, "checkout": str(c.root.resolve()),
+                  "recordDirectory": str(c.state.resolve()), "remote": c.remote, "from": c.base_branch,
+                  "branch": args.to_integration, "start": start, "recordHead": load_state()["state"]["meta"]["baseHead"],
+                  "phase": "creating", "reason": args.reason.strip()}
+    said = ask_supervisor_to_stop(c, why="integration base switch")
+    if said:
+        print(said)
+    for line in stop_orphans(c):
+        print(line)
+    scripts = str(c.release / "skills/orchestrate-work/scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import delivery_state
+
+    branch, start = intent["branch"], intent["start"]
+    c.flow_log.mkdir(parents=True, exist_ok=True)
+    try:
+        with delivery_state.file_lock(supervisor_lock_path(c)), \
+                delivery_state.merge_slot(c.root, intent["from"], delivery=c.delivery, timeout=args.wait_seconds,
+                                          doing={"what": "sync"},
+                                          on_wait=lambda taken: say_peer_waits(c, 0 if taken else args.wait_seconds)), \
+                delivery_state.file_lock(c.state / delivery_state.QUEUE_LOCK, timeout=args.wait_seconds):
+            if not path.exists():
+                # Checked again under the locks: nothing may have started, moved or landed while they were awaited.
+                switch_refusals(c, branch)
+                if remote_head(intent["from"]) != start or clean_head() != start:
+                    raise Stop(f"{c.remote}/{intent['from']} or the lead checkout moved while waiting for the queue "
+                               "lock; run the move again")
+                save_base_move(path, intent)
+            if intent["phase"] == "creating":
+                made = git("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", check=False)
+                if not made:
+                    git("branch", "--no-track", branch, start)
+                elif made != start:
+                    raise Stop(f"{branch} is at {made}, not the move's start {start}; inspect it before resuming")
+                intent["phase"] = "committing"
+                save_base_move(path, intent)
+            if intent["phase"] == "committing":
+                current = git("rev-parse", "--abbrev-ref", "HEAD")
+                tip = git("rev-parse", f"refs/heads/{branch}")
+                if current != branch:
+                    if tip != start or git("rev-parse", "HEAD") != start:
+                        raise Stop(f"the lead checkout or {branch} moved off the move's start {start}; inspect them "
+                                   "before resuming")
+                    git("switch", "-q", branch)
+                if git("rev-parse", "HEAD") == start:
+                    for file, text in switched_files(c, intent).items():
+                        file.write_text(text)
+                    git("add", "--", *[str(file) for file in switched_files(c, intent)])
+                    tool_commit("commit", "-q", "-m", f"{c.delivery}: move onto the integration base {branch}\n\n"
+                                f"{intent['reason']}")
+                head = clean_head()
+                if git("rev-parse", f"{head}^") != start:
+                    raise Stop(f"{branch}'s commit {head} is not the move's one commit on {start}; inspect it before "
+                               "resuming")
+                intent.update(head=head, phase="publishing")
+                save_base_move(path, intent)
+            if intent["phase"] == "publishing":
+                published = remote_head(branch)
+                if published and published != intent["head"]:
+                    raise Stop(f"{c.remote}/{branch} is at {published}, not the move's commit {intent['head']}: the "
+                               "branch was published outside this move; inspect it before resuming")
+                if not published:
+                    pushed = run(["git", "push", "-q", c.remote, f"{intent['head']}:refs/heads/{branch}"], check=False)
+                    if remote_head(branch) != intent["head"]:
+                        raise Stop(f"publishing {branch} did not finish: {pushed.stderr or pushed.stdout}; retry with "
+                                   f"{switch_command(branch)}")
+                git("branch", "-q", f"--set-upstream-to={c.remote}/{branch}", branch, check=False)
+                intent["phase"] = "reconciling"
+                save_base_move(path, intent)
+            if intent["phase"] == "reconciling":
+                try:
+                    delivery_state.complete_base_switch_locked(
+                        c.state, from_branch=intent["from"], to_branch=branch, head=intent["head"],
+                        remote=intent["remote"], expected_base=intent["recordHead"], reason=intent["reason"])
+                except OSError as error:
+                    raise Stop(f"the record's reconciliation stopped: {error}; resume with {switch_command(branch)}")
+                c.load_delivery(c.delivery)
+                c.base_branch, c.base_ref = branch, f"{c.remote}/{branch}"
+                if any(entry["type"] == "snapshot" for entry in read_plan_log(c)):
+                    after = f"lands on {branch}, its own integration base, reviewed into {intent['from']} at close-out"
+                    if not any(entry["type"] == "change" and entry.get("source") == "lead-sync"
+                               and entry.get("after") == after for entry in read_plan_log(c)):
+                        record_plan_change(c, {"kind": "changed", "subjects": [], "by": "lead", "why": intent["reason"],
+                                               "source": "lead-sync", "before": f"lands on {intent['from']}",
+                                               "after": after})
+                    rebuild_plan(c)
+                intent["phase"] = "retargeting"
+                save_base_move(path, intent)
+            steps = open_story_steps(c, intent)
+            path.unlink()
+    except delivery_state.StateError as error:
+        raise Stop(f"{error.code}: {error}") from None
+    print(f"moved {c.delivery} from {intent['from']} onto its own integration base {branch} at {intent['head']}; "
+          f"stories land on {branch}, and the close-out reviews it into {intent['from']}")
+    print("landed stories stay on " + intent["from"] + "; a later lead-sync --merge brings them in")
+    for line in steps or ["no open story to move"]:
+        print(f"  {line}")
+    print(f"next: regenerate the lane brief so it names {branch}: {flow_command()} lead-brief")
+    resume = [sys.executable, "-B", str(c.root / TOOL_PATH), "--delivery", c.delivery, "lead-run", "--resume"]
+    if not args.no_supervisor and not supervisor_off():
+        print(run(resume).stdout.strip())
+    else:
+        print(f"supervisor: parked; resume with {shlex.join(resume)}")
+
+
+def abandon_base_switch(c, args, intent: dict) -> None:
+    """Drop a pending base switch that published nothing: the lead checkout goes back to the branch it left, and the
+    branch the move created here is deleted. The record and the remote are not touched."""
+    path = base_move_path(c)
+    branch = intent["branch"]
+    if intent["checkout"] != str(c.root.resolve()):
+        raise Stop(f"abandon or --resume the pending base switch from its lead checkout {intent['checkout']}")
+    c.state = Path(intent["recordDirectory"])
+    scripts = str(c.release / "skills/orchestrate-work/scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import delivery_state
+
+    try:
+        with delivery_state.file_lock(supervisor_lock_path(c)), \
+                delivery_state.merge_slot(c.root, intent["from"], delivery=c.delivery, timeout=args.wait_seconds,
+                                          doing={"what": "sync"}), \
+                delivery_state.file_lock(c.state / delivery_state.QUEUE_LOCK, timeout=args.wait_seconds):
+            intent = read_base_switch(path)
+            if not intent:
+                raise Stop(f"no base move is pending for {c.delivery}: there is nothing to abandon or --resume")
+            if intent["phase"] not in ("creating", "committing", "publishing") or remote_head(branch):
+                raise Stop(f"the pending base switch published {branch}; finish it with {switch_command(branch)}")
+            current = git("rev-parse", "--abbrev-ref", "HEAD")
+            dirty = git("status", "--porcelain", "--untracked-files=no")
+            if current == branch:
+                if dirty:
+                    git("restore", "--staged", "--worktree", "--", ".")
+                git("switch", "-q", intent["from"])
+            elif current != intent["from"]:
+                raise Stop(f"the lead checkout is on {current}, neither {intent['from']} nor {branch}; inspect it "
+                           f"before removing the pending switch at {path}")
+            if git("rev-parse", "HEAD") != intent["start"]:
+                raise Stop(f"{intent['from']} moved off the switch's start {intent['start']}; inspect it before removing "
+                           f"the pending switch at {path}")
+            git("branch", "-q", "-D", branch, check=False)
+            path.unlink()
+    except delivery_state.StateError as error:
+        raise Stop(f"{error.code}: {error}") from None
+    print(f"abandoned the pending switch of {c.delivery} onto {branch}: the lead checkout is back on {intent['from']} "
+          f"at {intent['start']}, {branch} is gone, and {c.remote} and the record are unchanged")
+    resume_supervisor = [sys.executable, "-B", str(c.root / TOOL_PATH), "--delivery", c.delivery, "lead-run", "--resume"]
+    print(f"supervisor: parked; resume with {shlex.join(resume_supervisor)}")
+
+
 def lead_sync(args) -> None:
-    """Merge the default branch into an integration base, publishing before reconciling its record."""
+    """Merge the default branch into an integration base, publishing before reconciling its record; or move a running
+    delivery from the default branch onto its own integration base."""
     c = cfg()
-    require_lead_checkout(c)
+    switching = pending_switch(base_move_path(c))
+    # A switch interrupted between putting the lead checkout on its new base and committing the delivery file there
+    # leaves a checkout whose branch the delivery file doesn't name yet: its own intent names the checkout.
+    if not (switching and (read_base_switch(base_move_path(c)) or {}).get("checkout") == str(c.root.resolve())):
+        require_lead_checkout(c)
     target = c.raw.get("integrationTarget")
     if args.abandon:
+        if switching:
+            if args.wait_seconds < 0:
+                raise Stop("--wait-seconds must be zero or greater")
+            abandon_base_switch(c, args, read_base_switch(base_move_path(c)))
+            return
         abandon_base_move(c, args)
         return
+    if args.to_integration:
+        switch_base(c, args)
+        return
+    if switching:
+        intent = read_base_switch(base_move_path(c))
+        raise Stop(f"a base switch onto {intent['branch']} is pending; finish it with {switch_command(intent['branch'])}, "
+                   f"or drop it with {flow_command()} lead-sync --abandon")
     if not target or target == c.base_branch:
-        raise Stop("lead-sync --merge requires a declared integrationTarget different from the delivery base")
+        raise Stop("lead-sync --merge requires a declared integrationTarget different from the delivery base; to move "
+                   f"a running delivery from the default branch onto its own integration base, run {flow_command()} "
+                   "lead-sync --to-integration BRANCH --reason TEXT")
     path = base_move_path(c)
     intent = read_base_move(path)
     if not intent and args.resume:
@@ -21896,6 +22290,8 @@ def main(argv: list[str] | None = None) -> None:
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--base", help="default: the binding's base.ref")
     mode.add_argument("--integration", metavar="BRANCH", help="create or resume a named integration base for this delivery")
+    p.add_argument("--base-chosen-by", metavar="WHO",
+                   help="who chose the base: required with --base or --integration when the binding serves several")
     p.add_argument("--merge", metavar="REF", action="append", default=[],
                    help="with --integration, merge this branch on the remote, or open change request's address, into "
                    "the new base before drafting; repeatable, in order; recorded as mergedAtSetup")
@@ -21934,10 +22330,14 @@ def main(argv: list[str] | None = None) -> None:
     p = command(sub, "full-health-run", help="one post-merge fullHealth run at a base head, as the supervisor starts it")
     p.add_argument("--head", required=True); p.add_argument("--record", required=True); p.set_defaults(fn=full_health_run)
     p = command(sub, "lead-brief"); p.set_defaults(fn=lead_brief)
-    p = command(sub, "lead-sync", help="merge the default branch into the integration base and reconcile its applied writer")
+    p = command(sub, "lead-sync", help="merge the default branch into the integration base and reconcile its applied "
+                "writer, or move a running delivery onto its own integration base")
     action = p.add_mutually_exclusive_group(required=True)
     action.add_argument("--merge", action="store_true")
     action.add_argument("--abandon", action="store_true", help="drop a pending base move that published nothing")
+    action.add_argument("--to-integration", metavar="BRANCH",
+                        help="move this running delivery from the default branch onto a new integration base BRANCH")
+    p.add_argument("--reason", help="with --to-integration: why the delivery moves, which is journaled")
     p.add_argument("--archive", type=Path); p.add_argument("--metadata", type=Path)
     p.add_argument("--resume", action="store_true")
     p.add_argument("--no-supervisor", action="store_true")

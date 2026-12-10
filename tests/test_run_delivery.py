@@ -266,11 +266,19 @@ a = sub.add_parser("open"); a.add_argument("--source"); a.add_argument("--destin
 a = sub.add_parser("get"); a.add_argument("--url")
 a = sub.add_parser("reviews"); a.add_argument("--url"); a.add_argument("--head")
 a = sub.add_parser("ready"); a.add_argument("--url")
+if not os.environ.get("FAKE_FORGE_NO_RETARGET"):  # a repository's own forge command need not answer it
+    a = sub.add_parser("retarget"); a.add_argument("--url"); a.add_argument("--destination")
 args = p.parse_args()
 if os.environ.get("FAKE_FORGE_CALLS"):  # what was asked of the forge, in order, for a case that reads it
     open(os.environ["FAKE_FORGE_CALLS"], "a").write(args.c + "\n")
 if args.c == "ready":
     prs[args.url]["draft"] = False; json.dump(prs, open(state, "w")); print(json.dumps({"url": args.url, "draft": False}))
+    sys.exit(0)
+if args.c == "retarget":
+    if prs[args.url]["state"] != "open":
+        sys.exit(args.url + " is " + prs[args.url]["state"] + ", not open; not retargeted")
+    prs[args.url]["destination"] = args.destination; json.dump(prs, open(state, "w"))
+    print(json.dumps({"url": args.url, "destination": args.destination}))
     sys.exit(0)
 if args.c == "reviews":
     path = os.environ.get("FAKE_FORGE_REVIEWS", "")
@@ -10006,6 +10014,319 @@ tool.main(["lead-run", "--once"])
         self.assertIn("base move pending", out)
         self.assertFalse(entered.exists())
         self.assertEqual([path.read_bytes() for path in files], before)
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class BaseSwitchTests(unittest.TestCase):
+    """lead-sync --to-integration: a running delivery on the default branch moves onto its own integration base,
+    keeping its key, record, landed stories and review evidence."""
+
+    BRANCH = "integrate/one"
+    REASON = "Another delivery's landings keep stopping ours"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        for name, value in vars(installed_release()).items():
+            setattr(cls, name, value)
+
+    def fixture(self):
+        return kept_fixture(self, self.build_fixture)
+
+    def build_fixture(self):
+        """A delivery on the default branch feature/FX-1, whose binding also serves integrate/*: FX-2 merged there,
+        FX-3 handed off from its own lane checkout with an open PR, queued."""
+        fx = Fixture(self.generation, self.receipt)
+        self.addCleanup(fx.close)
+        m = fx.main
+        setup_delivery(fx)
+        binding = doctor_binding()
+        binding["bases"] = ["integrate/*"]
+        del binding["state"]["trackerSnapshot"]
+        (m / ".agents/orchestration.json").write_text(json.dumps(binding, indent=2) + "\n")
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        del conf["gates"]  # the binding's fallback checks are the gates
+        (m / ".agents/run-delivery.json").write_text(json.dumps(conf, indent=2) + "\n")
+        path = m / ".agents/deliveries/FX-1.json"
+        d = json.loads(path.read_text())
+        for key in d["stories"]:
+            d["stories"][key].update(inApp="none", criteria=[{"id": f"{key.lower()}-1", "text": f"{key} works"}])
+        path.write_text(json.dumps(d, indent=2) + "\n")
+        (m / ".gitignore").write_text(".orchestration/\nout/\nlanes/\n")
+        commit(m, "FX-1: the binding serves integration bases")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        code, out = fx.flow("lead-init", cwd=m)
+        self.assertEqual(code, 0, out)
+        merged_at = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        lane = fx.lane("FX-3")
+        fx.call("record_lane_base", lane, "feature/FX-1", cwd=lane)
+        (lane / "src/two.txt").write_text("two\n")
+        commit(lane, "FX-3: two")
+        sh("git", "push", "-q", "origin", "feature/FX-3", cwd=lane)
+        fx.lane_head = sh("git", "rev-parse", "HEAD", cwd=lane).stdout.strip()
+        fx.pr = "https://forge.test/pr/1"
+        (fx.tmp / "forge.json").write_text(json.dumps({fx.pr: {"source": "feature/FX-3", "destination": "feature/FX-1",
+                                                               "state": "open", "title": "FX-3: two"}}) + "\n")
+        fx.record = fx.tmp / "record"
+        state = json.loads((fx.record / "state.json").read_text())
+        item = {"order": 1, "subject": "FX-2", "title": "One", "lane": "lane-1", "stage": "merged", "head": merged_at,
+                "syncedHead": merged_at, "landedSha": merged_at, "leadInputs": [], "reportedRounds": 1, "runId": None,
+                "checks": []}
+        state["queue"] = [item, {**item, "order": 2, "subject": "FX-3", "title": "Two", "lane": "lane-2",
+                                 "stage": "queued", "head": fx.lane_head, "syncedHead": None, "changeRequest": fx.pr}]
+        del state["queue"][1]["landedSha"]
+        state["planned"] = [p for p in state.get("planned", []) if p["subject"] not in ("FX-2", "FX-3")]
+        (fx.record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+        fx.start = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        return fx
+
+    def switch(self, fx, *extra, branch: str | None = None, reason: str | None = REASON):
+        return fx.flow("lead-sync", "--to-integration", branch or self.BRANCH,
+                       *(["--reason", reason] if reason else []), "--no-supervisor", *extra, cwd=fx.main)
+
+    def state(self, fx) -> dict:
+        return json.loads((fx.record / "state.json").read_text())
+
+    def journal(self, fx, kind: str) -> list[dict]:
+        lines = (fx.record / "journal.jsonl").read_text().splitlines()
+        return [entry for entry in map(json.loads, lines) if entry["kind"] == kind]
+
+    def unmoved(self, fx, branch: str | None = None) -> list:
+        """Everything a refused move must leave as it was."""
+        branch = branch or self.BRANCH
+        return [sh("git", "rev-parse", "--abbrev-ref", "HEAD", cwd=fx.main).stdout,
+                sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout,
+                sh("git", "branch", "--list", branch, cwd=fx.main).stdout,
+                sh("git", "ls-remote", "origin", f"refs/heads/{branch}", cwd=fx.main).stdout,
+                (fx.record / "state.json").read_bytes(), (fx.record / "journal.jsonl").read_bytes(),
+                (fx.tmp / "forge.json").read_bytes(), (fx.main / ".agents/deliveries/FX-1.json").read_bytes()]
+
+    def pending(self, fx) -> Path:
+        common = sh("git", "rev-parse", "--git-common-dir", cwd=fx.main).stdout.strip()
+        return (fx.main / common).resolve() / "run-delivery/base-move-FX-1.json"
+
+    def interrupted(self, fx, phase: str) -> str:
+        """The move stopped just after it saved `phase`: the process dies there, as an interruption would."""
+        probe = """import importlib.util, sys
+spec = importlib.util.spec_from_file_location("switch_probe", sys.argv[1])
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+real = tool.save_base_move
+def stop_after(path, intent):
+    real(path, intent)
+    if intent["phase"] == sys.argv[2]:
+        raise tool.Stop("fixture interruption after " + sys.argv[2])
+tool.save_base_move = stop_after
+tool.main(sys.argv[3:])
+"""
+        done = sh(sys.executable, "-B", "-c", probe, fx.tool, phase, "lead-sync", "--to-integration", self.BRANCH,
+                  "--reason", self.REASON, "--no-supervisor", cwd=fx.main, env=fx.env, check=False)
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn(f"fixture interruption after {phase}", done.stderr)
+        return done.stderr
+
+    def assert_moved(self, fx, out: str) -> None:
+        m, branch = fx.main, self.BRANCH
+        head = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        self.assertEqual(sh("git", "rev-parse", "--abbrev-ref", "HEAD", cwd=m).stdout.strip(), branch)
+        self.assertEqual(sh("git", "rev-parse", "HEAD^", cwd=m).stdout.strip(), fx.start)
+        self.assertEqual(sh("git", "ls-remote", "origin", f"refs/heads/{branch}", cwd=m).stdout.split()[0], head)
+        self.assertEqual(sh("git", "ls-remote", "origin", "refs/heads/feature/FX-1", cwd=m).stdout.split()[0], fx.start)
+        delivery = json.loads((m / ".agents/deliveries/FX-1.json").read_text())
+        self.assertEqual((delivery["baseBranch"], delivery["integrationTarget"]), (branch, "feature/FX-1"))
+        self.assertEqual(json.loads((m / ".agents/orchestration.json").read_text())["base"]["ref"], branch)
+        self.assertEqual(sorted(sh("git", "diff", "--name-only", "HEAD^", "HEAD", cwd=m).stdout.split()),
+                         [".agents/deliveries/FX-1.json", ".agents/orchestration.json"])
+        state = self.state(fx)
+        self.assertEqual(state["meta"]["baseHead"], head)
+        self.assertEqual(state["meta"]["integration"], {"base": branch, "target": "feature/FX-1", "remote": "origin"})
+        [entry] = self.journal(fx, "base.switched")
+        self.assertEqual(entry["data"], {"from": "feature/FX-1", "to": branch, "head": head, "why": self.REASON})
+        # The landed story stays where it landed; the open one follows.
+        self.assertEqual([(q["subject"], q["stage"]) for q in state["queue"]], [("FX-2", "merged"), ("FX-3", "queued")])
+        self.assertEqual(json.loads((fx.tmp / "forge.json").read_text())[fx.pr]["destination"], branch)
+        lane = m / "lanes/FX-3"
+        self.assertEqual(fx.call("lane_base", lane, cwd=lane), branch)
+        self.assertIn(f"FX-3: {fx.pr} now targets {branch}", out)
+        self.assertIn("the lane does nothing", out)
+        self.assertFalse(self.pending(fx).exists())
+        # Its merge base and delta are unchanged: the new base is the story's own base plus the move's one commit.
+        self.assertEqual(sh("git", "merge-base", fx.lane_head, f"origin/{branch}", cwd=m).stdout.strip(), fx.start)
+
+    def test_characterization_where_a_default_branch_delivery_says_its_base_is(self) -> None:
+        """Before any move: the record, doctor --delivery, the lead checkout and the lane's lane.json all name the
+        default branch, and the record names no integration step."""
+        fx = self.fixture()
+        m = fx.main
+        state = self.state(fx)
+        self.assertNotIn("integration", state["meta"])
+        [started] = self.journal(fx, "record.started")
+        self.assertEqual(started["data"]["base"]["ref"], "origin/feature/FX-1")
+        self.assertEqual(sh("git", "rev-parse", "--abbrev-ref", "HEAD", cwd=m).stdout.strip(), "feature/FX-1")
+        lane = m / "lanes/FX-3"
+        self.assertEqual(json.loads((Path(sh("git", "rev-parse", "--path-format=absolute", "--git-dir", cwd=lane)
+                                          .stdout.strip()) / "run-delivery/lane.json").read_text()), {"base": "feature/FX-1"})
+        c = fx.call("Config", m, "FX-1", cwd=m, attrs=["base_branch"])
+        self.assertEqual(c["base_branch"], "feature/FX-1")
+        _, out = fx.flow("doctor", "--delivery", "FX-1", "--offline", cwd=m)
+        self.assertIn("origin/feature/FX-1", out)
+        self.assertNotIn(self.BRANCH, out)
+
+    def test_a_delivery_moves_onto_its_own_integration_base_with_one_command(self) -> None:
+        fx = self.fixture()
+        reviews = [e for e in json.loads(sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py",
+                                            "--dir", fx.record, "show", cwd=fx.main).stdout)["journal"]]
+        code, out = self.switch(fx)
+        self.assertEqual(code, 0, out)
+        self.assert_moved(fx, out)
+        self.assertIn(f"moved FX-1 from feature/FX-1 onto its own integration base {self.BRANCH}", out)
+        self.assertIn("supervisor: parked; resume with", out)
+        # The key, the record and its evidence are kept: every entry before the move is still there, in order.
+        after = json.loads(sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py",
+                              "--dir", fx.record, "show", cwd=fx.main).stdout)
+        self.assertEqual(after["journal"][:len(reviews)], reviews)
+        self.assertEqual(after["state"]["meta"]["headline"], "FX-1") if "headline" in after["state"]["meta"] else None
+        # The plan chapter shows the move as a change naming no story, with its reason.
+        changes = [json.loads(line) for line in (fx.tmp / "flow-log/plan-changes.jsonl").read_text().splitlines()]
+        [change] = [entry for entry in changes if entry.get("source") == "lead-sync"]
+        self.assertEqual((change["kind"], change["subjects"], change["why"]), ("changed", [], self.REASON))
+        self.assertEqual(change["before"], "lands on feature/FX-1")
+        plan = json.loads((fx.record / "plan.json").read_text())
+        self.assertIn(change["id"], [entry["id"] for entry in plan["changes"]])
+        # The moved delivery is an integration delivery: its base and target are what the close-out reads.
+        c = fx.call("Config", fx.main, "FX-1", cwd=fx.main, attrs=["base_branch"])
+        self.assertEqual(c["base_branch"], self.BRANCH)
+        # A second move refuses: the delivery already lands on its integration base.
+        code, again = self.switch(fx, branch="integrate/two")
+        self.assertEqual(code, 2, again)
+        self.assertIn(f"already lands on its integration base {self.BRANCH}", again)
+
+    def test_each_refusal_names_what_blocks_the_move_and_writes_nothing(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        before = self.unmoved(fx)
+        cases = [
+            ("a base the binding doesn't serve", "release/one", self.REASON, "doesn't serve the base release/one"),
+            ("the default branch", "feature/FX-1", self.REASON, "is the default branch feature/FX-1"),
+            ("no reason", self.BRANCH, "", "--to-integration needs --reason"),
+        ]
+        for name, branch, reason, said in cases:
+            with self.subTest(name):
+                code, out = self.switch(fx, branch=branch, reason=reason)
+                self.assertEqual(code, 2, out)
+                self.assertIn(said, out)
+                self.assertEqual(self.unmoved(fx), before)
+        with self.subTest("a branch that exists here"):
+            sh("git", "branch", self.BRANCH, cwd=m)
+            code, out = self.switch(fx)
+            self.assertEqual(code, 2, out)
+            self.assertIn(f"{self.BRANCH} already exists in this repository", out)
+            sh("git", "branch", "-D", self.BRANCH, cwd=m)
+            self.assertEqual(self.unmoved(fx), before)
+        with self.subTest("a branch that exists on the remote"):
+            sh("git", "push", "-q", "origin", f"HEAD:refs/heads/{self.BRANCH}", cwd=m)
+            code, out = self.switch(fx)
+            self.assertEqual(code, 2, out)
+            self.assertIn(f"{self.BRANCH} already exists on origin", out)
+            sh("git", "push", "-q", "origin", f":refs/heads/{self.BRANCH}", cwd=m)
+            self.assertEqual(self.unmoved(fx), before)
+        for stage in ("checking", "merging"):
+            with self.subTest(f"a candidate {stage}"):
+                saved = (fx.record / "state.json").read_bytes()
+                state = self.state(fx)
+                state["queue"][1]["stage"] = stage
+                (fx.record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+                checked = self.unmoved(fx)
+                code, out = self.switch(fx)
+                self.assertEqual(code, 2, out)
+                self.assertIn(f"the merge queue is checking or merging FX-3 ({stage})", out)
+                self.assertEqual(self.unmoved(fx), checked)
+                (fx.record / "state.json").write_bytes(saved)
+        with self.subTest("a pending base move"):
+            self.pending(fx).parent.mkdir(parents=True, exist_ok=True)
+            self.pending(fx).write_text("{}\n")
+            code, out = self.switch(fx)
+            self.assertEqual(code, 2, out)
+            self.assertIn("a base move is pending at", out)
+            self.pending(fx).unlink()
+            self.assertEqual(self.unmoved(fx), before)
+        with self.subTest("a lead checkout not at the published base"):
+            (m / "src/app.txt").write_text("changed\n")
+            code, out = self.switch(fx)
+            self.assertEqual(code, 2, out)
+            self.assertIn("uncommitted changes", out)
+            sh("git", "checkout", "-q", "--", "src/app.txt", cwd=m)
+            self.assertEqual(self.unmoved(fx), before)
+        with self.subTest("a delivery already on an integration base"):
+            path = m / ".agents/deliveries/FX-1.json"
+            saved = path.read_text()
+            path.write_text(json.dumps({**json.loads(saved), "baseBranch": "integrate/old",
+                                        "integrationTarget": "feature/FX-1"}, indent=2) + "\n")
+            sh("git", "checkout", "-q", "-b", "integrate/old", cwd=m)
+            code, out = self.switch(fx)
+            self.assertEqual(code, 2, out)
+            self.assertIn("already lands on its integration base integrate/old", out)
+            sh("git", "checkout", "-q", "feature/FX-1", cwd=m)
+            sh("git", "branch", "-q", "-D", "integrate/old", cwd=m)
+            path.write_text(saved)
+            self.assertEqual(self.unmoved(fx), before)
+
+    def test_an_interrupted_move_resumes_from_each_step_to_one_switched_entry(self) -> None:
+        for phase in ("committing", "publishing", "reconciling", "retargeting"):
+            with self.subTest(stopped_after=phase):
+                fx = self.fixture()
+                self.interrupted(fx, phase)
+                self.assertTrue(self.pending(fx).exists())
+                # Every other lead command waits for it, naming the resume.
+                code, out = fx.flow("lead-run", "--once", cwd=fx.main)
+                self.assertIn(f"lead-sync --to-integration {self.BRANCH} --resume", out)
+                code, out = self.switch(fx)
+                self.assertEqual(code, 2, out)
+                self.assertIn("an interrupted base switch exists; use --resume", out)
+                code, out = self.switch(fx, "--resume", reason=None)
+                self.assertEqual(code, 0, out)
+                self.assert_moved(fx, out)
+                code, out = self.switch(fx, "--resume", reason=None)
+                self.assertEqual(code, 2, out)
+                self.assertIn("no interrupted base switch exists", out)
+                self.assertEqual(len(self.journal(fx, "base.switched")), 1)
+
+    def test_a_move_that_published_nothing_is_abandoned_and_the_delivery_runs_on_as_before(self) -> None:
+        for phase in ("creating", "committing", "publishing"):
+            with self.subTest(stopped_after=phase):
+                fx = self.fixture()
+                before = self.unmoved(fx)
+                self.interrupted(fx, phase)
+                code, out = fx.flow("lead-sync", "--abandon", cwd=fx.main)
+                self.assertEqual(code, 0, out)
+                self.assertIn(f"abandoned the pending switch of FX-1 onto {self.BRANCH}", out)
+                self.assertIn("supervisor: parked; resume with", out)
+                self.assertFalse(self.pending(fx).exists())
+                self.assertEqual(self.unmoved(fx), before)
+                code, out = fx.flow("lead-sync", "--abandon", cwd=fx.main)
+                self.assertEqual(code, 2, out)
+                self.assertIn("no base move is pending", out)
+                # The delivery runs on as before: the move can be made again from the start.
+                code, out = self.switch(fx)
+                self.assertEqual(code, 0, out)
+                self.assert_moved(fx, out)
+        with self.subTest("published"):
+            fx = self.fixture()
+            self.interrupted(fx, "reconciling")
+            code, out = fx.flow("lead-sync", "--abandon", cwd=fx.main)
+            self.assertEqual(code, 2, out)
+            self.assertIn(f"published {self.BRANCH}; finish it with", out)
+            self.assertTrue(self.pending(fx).exists())
+
+    def test_a_forge_command_without_retarget_gets_the_manual_step_and_the_move_completes(self) -> None:
+        fx = self.fixture()
+        fx.env["FAKE_FORGE_NO_RETARGET"] = "1"
+        code, out = self.switch(fx)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"FX-3: its checkout {(fx.main / 'lanes/FX-3').resolve()} records {self.BRANCH}; stays queued", out)
+        self.assertIn(f"the lane does retarget {fx.pr} to {self.BRANCH} by hand", out)
+        self.assertEqual(json.loads((fx.tmp / "forge.json").read_text())[fx.pr]["destination"], "feature/FX-1")
+        self.assertEqual(len(self.journal(fx, "base.switched")), 1)
+        self.assertFalse(self.pending(fx).exists())
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)

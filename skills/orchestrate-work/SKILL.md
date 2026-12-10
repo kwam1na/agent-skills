@@ -723,6 +723,12 @@ the supervisor runs the queue, publishes, meets each finish line the record
 proves, and closes out, as each checklist step says. A lead reading the
 checklist does none of those twice.
 
+Which base a delivery lands on is the operator's choice, asked at setup: the default branch, where stories land one at
+a time, or a named integration branch, reviewed into the default branch at close-out, offering only the bases the
+binding serves. The lead records the answer and who gave it with the delivery, and never picks a base the operator did
+not name. A delivery already running on the default branch moves onto its own integration base with run-delivery's
+`lead-sync --to-integration`, keeping its key, record, landed stories and review evidence.
+
 ## Telemetry and tracker updates
 
 Telemetry is best-effort. Each existing run emission is attempted at most

@@ -252,6 +252,7 @@ base from any clean checkout at the target's tip: its HEAD must be the fetched
 ```bash
 python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py \
   lead-setup <delivery> --plan <approved-plan> --integration integrate/<name> \
+  --base-chosen-by "<operator>" \
   --authority push,draftPullRequests,readyPullRequests --granted-by "<operator>"
 ```
 

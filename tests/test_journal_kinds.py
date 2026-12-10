@@ -90,6 +90,7 @@ TABLE = {
     "base.verified": ("S", "note", "source head after?", "", "-"),
     "base.flaky": ("S", "problem", "source head after? failing", "", "-"),
     "base.moved": ("S", "note", "from to merged *why*", "", "epic: Delivery base updated"),
+    "base.switched": ("S", "note", "from to head *why*", "", "epic: Delivery moved onto its integration base"),
     "integration.merged": ("S", "note", "target targetHead head conflicts", "", "-"),
     "integration.suite": ("S", "note", "head result seconds budgetSeconds? stopped?", "", "-"),
     "integration.suite.started": ("S", "note", "head startedAt expectedSeconds? budgetSeconds?", "", "-"),
