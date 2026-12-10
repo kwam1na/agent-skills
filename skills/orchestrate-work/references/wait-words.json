@@ -182,7 +182,7 @@
           "unaccepted": "{subject:ticket} merged before it was accepted",
           "runnerHold": "The queue holds serving[ for {subject:ticket}]",
           "blocker": "Blocker {entry}[ on {subject:ticket}]",
-          "listener": "The lead isn't listening",
+          "listener": "{head}",
           "flapping": "Updates keep stopping",
           "drafts": "{subjects:list:ticket} wait to be marked ready",
           "laneBlocked": "{lane:lane} is blocked[ on {subject:ticket}]",
@@ -264,7 +264,7 @@
           "unaccepted": "Clears when the lead accepts {subject:ticket}, or decides what to do with it.",
           "runnerHold": "Clears when the queue's hold clears, the base is repaired, or the lead resolves it.",
           "blocker": "Clears when the lead resolves it.",
-          "listener": "Clears when the lead is watching again.",
+          "listener": "Clears when {until}.",
           "flapping": "Clears when it stays up.",
           "drafts": "Clears when each is marked ready; the lead puts back any that stopped.",
           "laneBlocked": "Clears when {lane:lane}'s state changes.",
@@ -363,7 +363,9 @@
         },
         "otherwise": "The lead hasn't read {count} wakes of its wait, the latest wake {latest} ({woke}). What woke them may need the lead."
       },
-      "unreadClears": "the lead has read its wakes"
+      "unreadClears": "the lead has read its wakes",
+      "head": "The lead isn't listening",
+      "unreadHead": "The lead hasn't read its wakes"
     }
   }
 }

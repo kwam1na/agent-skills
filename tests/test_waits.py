@@ -659,7 +659,8 @@ class NeedsYouRowTests(unittest.TestCase):
             "unaccepted": ({}, {"subject": "APP-1"}, "APP-1 merged before it was accepted"),
             "runnerHold": ({"entry": 7, "detail": "a break"}, {}, "The queue holds serving"),
             "blocker": ({"entry": 7, "detail": "the API"}, {"subject": "APP-1"}, "Blocker 7 on APP-1"),
-            "listener": ({"detail": "Lane 1 can't reach the lead."}, {}, "The lead isn't listening"),
+            "listener": ({"detail": "Lane 1 can't reach the lead.", "head": "The lead isn't listening",
+                          "until": "the lead is watching again"}, {}, "The lead isn't listening"),
             "flapping": ({"name": "publisher", "log": "p.log"}, {}, "Updates keep stopping"),
             "drafts": ({"subjects": ["APP-1", "APP-2"]}, {}, "APP-1 and APP-2 wait to be marked ready"),
             "laneBlocked": ({"focus": "which API"}, {"lane": "lane-2", "subject": "APP-1"}, "Lane 2 is blocked on APP-1"),
@@ -999,6 +1000,19 @@ class ListeningTests(unittest.TestCase):
     def test_a_lane_with_a_name_is_called_by_it_and_with_no_lane_at_work_it_names_the_queued_piece(self) -> None:
         self.assertTrue(self.said([("api", "working")])["text"].startswith("Api can't reach the lead."))
 
+    def test_each_listener_item_is_headed_and_cleared_by_its_own_words(self) -> None:
+        # The listener item while nobody listens, and the one while a wake is unread, share a kind: each row reads its
+        # headline and what clears it from the item's own fields, so an unread wake is never headed "isn't listening".
+        release = SimpleNamespace(release=PRODUCT_ROOT)
+        heads = {name: run_delivery.listening_said(release, name) for name in ("head", "unreadHead")}
+        self.assertEqual(heads, {"head": "The lead isn't listening", "unreadHead": "The lead hasn't read its wakes"})
+        unread = run_delivery.unread_listening(release, [{"wake": 1, "woke": "event"}])
+        items = [{"holding": False, "source": "s", "text": unread["text"], "clears": unread["clears"], "kind": "listener",
+                  "who": "lead", "fields": {"detail": unread["text"], "head": heads["unreadHead"], "until": unread["clears"]}}]
+        [said] = run_delivery.say_needs(release, record(), items)
+        self.assertEqual((said["said"]["headline"], said["said"]["clears"]),
+                         ("The lead hasn't read its wakes", "Clears when the lead has read its wakes."))
+
     def test_an_unread_wake_counts_the_wakes_and_names_the_latest_and_what_woke_it(self) -> None:
         unread = lambda *wakes: run_delivery.unread_listening(SimpleNamespace(release=PRODUCT_ROOT), list(wakes))
         self.assertEqual(unread({"wake": 3, "ok": True, "woke": "event"}),
@@ -1308,7 +1322,8 @@ class TableTests(unittest.TestCase):
         self.assertEqual(table["schemaVersion"], "wait-words/1")
         for group in ("stages", "waits", "lanes", "holding", "needsYou", "listening"):
             self.assertIn("templates", table[group])
-        self.assertEqual(set(table["listening"]["templates"]), {"text", "clears", "unread", "unreadClears"})
+        self.assertEqual(set(table["listening"]["templates"]), {"text", "clears", "head", "unread", "unreadClears",
+                                                                "unreadHead"})
         self.assertEqual(set(table["waits"]["templates"]), {"order", "sibling", "files", "claim", "slot", "review", "held"})
         self.assertEqual(set(table["lanes"]["templates"]), {"order", "sibling", "files", "claim", "held", "waiting"})
         self.assertEqual(set(table["needsYou"]["templates"]), {"count", "free", "stopped", "headline", "why", "clears", "who",

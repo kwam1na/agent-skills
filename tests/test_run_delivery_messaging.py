@@ -396,6 +396,7 @@ class ListenerTests(Channel):
         self.assertIsNotNone(started)
         for name, parent, live in (("a live starter", {"pid": os.getppid(), "started": started}, True),
                                    ("an older lease, with none", None, True),
+                                   ("a live starter whose start time wasn't read", {"pid": os.getppid(), "started": None}, True),
                                    ("its pid ended", {"pid": int(done.stdout), "started": started}, False),
                                    ("its pid started at another time", {"pid": os.getppid(), "started": "Thu Jan  1 00:00:00 1970"}, False),
                                    ("re-parented to pid 1", {"pid": 1, "started": None}, False)):

@@ -570,7 +570,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/wait-words.json",
-          "sha256": "b64c76ea058c6b624454f93c77b33854a08cd99b92e534983e0b897b000c3422"
+          "sha256": "d9c4af8f53bf0436304cd9028fcabdd331cf2423ee6b41f200f6f6b7ecd14b90"
         },
         {
           "path": "skills/orchestrate-work/scripts/collab.py",
@@ -1187,7 +1187,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "b44ec395550ab99fb1d2ee840be93da72ae0670306bebac42f3985a2b821b4e2"
+          "sha256": "08c9ca37eece270ec2aa8846622a0ba835cc66ecf0f12e716f22b1fafe174a10"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

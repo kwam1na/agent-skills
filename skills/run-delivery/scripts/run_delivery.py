@@ -15067,15 +15067,19 @@ def lead_wait(args) -> None:
     c = cfg()
     if not (c.state / "state.json").exists():
         raise Stop(f"no record at {c.state}: lead-init starts it")
-    # A refused lead-wait changes nothing: it is refused before it records its session or a settle window.
+    # A refused lead-wait changes nothing: it is refused, over another listener or its own arguments, before it stops
+    # another session's listener or records its session or a settle window.
     held = lead_listener(c.state)
-    if held is not None and held.get("pid") != os.getpid():
+    replacing = held is not None and held.get("pid") != os.getpid()
+    if replacing:
+        check_replace(held)
+    quiet, passed = target_quiet_argument(list(args.wait_args))
+    parsed = _validator().wait_arguments(passed)
+    if replacing:
         print(replace_listener(held), flush=True)
     record_session(c, "lead")
-    quiet, passed = target_quiet_argument(list(args.wait_args))
     if quiet is not None:
         write_target_quiet(c.state, quiet)
-    parsed = _validator().wait_arguments(passed)
     after = parsed.after
     if after is None:
         journal = load_state()["journal"]
@@ -15099,14 +15103,19 @@ def lead_wait(args) -> None:
     sys.exit(hold_lease(c.state, listener, after=after, checkout=c.root, follow=follow))
 
 
+def check_replace(held: dict) -> None:
+    """Refuse a lead-wait over another process's live lease unless the lease names another known session."""
+    mine, theirs = os.environ.get(SESSION_VARIABLE, "").strip(), held.get("session")
+    if not mine or not isinstance(theirs, str) or not theirs or theirs == mine:
+        raise Stop(f"another lead-wait is listening (pid {held['pid']}): one listener at a time")
+
+
 def replace_listener(held: dict) -> str:
     """Take the live lease of another session's listener, saying how, or refuse: a lease this session's own, or one
     whose session or this one's isn't known, is one listener at a time. The old listener is stopped only while its pid
     still names the process that wrote the lease; otherwise the lease is stale and is taken without a signal."""
-    mine, theirs = os.environ.get(SESSION_VARIABLE, "").strip(), held.get("session")
-    if not mine or not isinstance(theirs, str) or not theirs or theirs == mine:
-        raise Stop(f"another lead-wait is listening (pid {held['pid']}): one listener at a time")
-    started = held.get("pidStarted")
+    check_replace(held)
+    theirs, started = held["session"], held.get("pidStarted")
     if not isinstance(started, str):
         return (f"Took the lease of lead-wait pid {held['pid']}, from session {theirs}, as stale without stopping it: "
                 "the lease records no start time to tell its process by.")
@@ -15789,12 +15798,14 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
     if needed and lead_listener(c.state) is None:
         listening = listening_words(c, heard)
         items.append({"holding": False, "source": f"{LEAD_WAIT_LEASE} in the record", **listening, "kind": "listener",
-                      "who": "lead", "fields": {"detail": listening["text"]}})
+                      "who": "lead", "fields": {"detail": listening["text"], "head": listening_said(c, "head"),
+                                                "until": listening["clears"]}})
     unread = unread_wakes(c)
     if unread:
         said = unread_listening(c, unread)
         items.append({"holding": False, "source": f"{wake_log(c).name} beside the flow logs", **said, "kind": "listener",
-                      "who": "lead", "fields": {"detail": said["text"]}})
+                      "who": "lead", "fields": {"detail": said["text"], "head": listening_said(c, "unreadHead"),
+                                                "until": said["clears"]}})
     for name in flapping:
         items.append({"holding": True, "source": f"the supervisor's {name}", "clears": f"the {name} staying up",
                       "text": f"The supervisor's {name} won't stay up; its log is "
@@ -15919,6 +15930,15 @@ def listening_words(c, state: dict) -> dict:
     lanes = [lane[:1].upper() + lane[1:] for lane in lanes[:1]] + lanes[1:]
     return {"text": delivery_state.wait_said(table, "listening", "text", {"lanes": lanes, "count": len(lanes)}),
             "clears": delivery_state.wait_said(table, "listening", "clears", {})}
+
+
+def listening_said(c, name: str) -> str:
+    """One fixed sentence of the table's `listening` group: a listener item's headline, which its row shows."""
+    scripts = str(c.release / "skills/orchestrate-work/scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import delivery_state
+    return delivery_state.wait_said(delivery_state.load_wait_words(), "listening", name, {})
 
 
 def unread_listening(c, unread: list[dict]) -> dict:

@@ -1202,7 +1202,7 @@ class LeaseTests(unittest.TestCase):
         lease = self.lease()
         self.assertEqual(flow.lead_listener(self.state, self.at), lease)
         self.assertEqual(flow.lease_reach(self.state, "session-1", self.at), (lease, None))
-        for parent in (None, "x", {"pid": True}, {"started": "x"}):
+        for parent in (None, "x", {"pid": True}, {"started": "x"}, {"pid": os.getppid(), "started": None}):
             with self.subTest(parent=parent):
                 lease = self.lease(parent=parent)
                 self.assertEqual(flow.lead_listener(self.state, self.at), lease)
@@ -1234,13 +1234,18 @@ class LeaseTests(unittest.TestCase):
         self.assertEqual(seen[0]["pidStarted"], flow.process_started(os.getpid()))
         self.assertEqual(seen[0]["parent"], {"pid": os.getppid(), "started": flow.process_started(os.getppid())})
         self.assertIsNotNone(seen[0]["pidStarted"])
-        self.assertEqual(seen[0]["session"], os.environ.get(flow.SESSION_VARIABLE, "").strip() or None)
         self.assertEqual([lease["updatedAt"] for lease in seen],
                          [flow.utc_stamp(1000), flow.utc_stamp(1060), flow.utc_stamp(1120)])
         # One write at the start and one per refresh, each a whole file moved onto the lease in one call.
         self.assertEqual(replaced, [(f".lead-wait.json.{os.getpid()}", "lead-wait.json")] * 4)
         self.assertFalse((self.state / "lead-wait.json").exists(), "the lease outlived its wait")
         self.assertEqual(sorted(p.name for p in self.state.iterdir()), ["state.lock"])
+        # The session comes from the host's variable, trimmed, and is null where the host exports none.
+        for variable, session in ((" session-9 ", "session-9"), ("", None)):
+            with self.subTest(variable=variable), mock.patch.dict(os.environ, {flow.SESSION_VARIABLE: variable}):
+                proc = FakeWait(ticks=1, on_tick=read)
+                flow.hold_lease(self.state, proc, after=7, checkout=Path("/lead"), every=0.01)
+                self.assertEqual(seen[-1]["session"], session)
 
     def test_a_refresh_keeps_a_long_wait_live_past_the_live_limit(self) -> None:
         live: list[bool] = []
@@ -1877,6 +1882,11 @@ class OneListenerTests(unittest.TestCase):
                 self.lease(**fields)
                 self.assertEqual([held["follow"] for held in self.lead_wait(follow=True)], [True])
 
+    def test_a_lease_whose_starting_process_is_gone_is_taken_as_the_detached_hold_says(self) -> None:
+        # The stop hold over a detached wait names the lead-wait to start: that start takes the lease, refusing nothing.
+        self.lease(parent={"pid": _dead_pid(), "started": None}, session="session-1")
+        self.assertEqual([held["follow"] for held in self.lead_wait(follow=True)], [True])
+
     def test_a_listener_whose_starter_was_gone_before_it_read_its_parent_ends(self) -> None:
         # A starter that ended at once, as a shell's `&` does, leaves the listener re-parented to pid 1 before it reads
         # its parent: that listener started detached, and its first check ends it.
@@ -1930,6 +1940,19 @@ class OneListenerTests(unittest.TestCase):
                 self.assertEqual(len(held), 1)
                 self.assertIn(f"Took the lease of lead-wait pid {os.getppid()}, from session session-1, as stale", out)
                 self.assertIn(why, out)
+
+    def test_a_replacing_lead_wait_refused_over_its_own_arguments_stops_nothing(self) -> None:
+        self.lease(session="session-1", pidStarted="then")
+        before = _tree(self.state)
+        env = {**os.environ, flow.SESSION_VARIABLE: "session-2"}
+        signals = []
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(flow, "cfg", lambda: self.c), \
+                mock.patch.object(flow, "process_started", lambda pid: "then"), \
+                mock.patch.object(flow.os, "kill", lambda pid, sig: signals.append(sig) if sig else None), \
+                self.assertRaises(flow.Stop):
+            flow.lead_wait(types.SimpleNamespace(wait_args=["--after", "0", "--target-quiet", "soon"], follow=True))
+        self.assertEqual(signals, [], "a refused lead-wait stopped the other session's listener")
+        self.assertEqual(_tree(self.state), before)
 
     def test_the_same_session_or_an_unknown_one_still_refuses_naming_the_pid(self) -> None:
         for theirs, mine in (("session-1", "session-1"), (None, "session-2"), ("session-1", None)):
@@ -2099,6 +2122,13 @@ class StopHoldTests(unittest.TestCase):
                 self.assertEqual((code, inner.ticks, inner.terminated), (0, 4, True))
                 self.assertFalse((self.c.state / "lead-wait.json").exists(), "the lease outlived its listener")
                 self.assertEqual(flow.read_wakes(self.log), [], "a stopped wait was logged as a wake")
+        # A one-shot wait that fails once nobody needs it, its record gone with the close, ends quietly too.
+        output = self.c.flow_log / "FX-1.wait.json"
+        inner = Inner(output, 1, None)
+        listener = flow.Listener(lambda words: inner, ["--after", "0"], output=output, log=self.log, follow=False,
+                                 after=0, ended=lambda: True, say=lambda *a, **k: None)
+        self.assertEqual(flow.hold_lease(self.c.state, listener, after=0, checkout=Path("/lead"), every=0.01), 0)
+        self.assertEqual(flow.read_wakes(self.log), [], "a failure nobody needed was logged as a wake")
 
     def test_a_live_listener_of_this_session_allows_and_another_sessions_holds_naming_its_pid(self) -> None:
         self.lease(parent=self.parent(), session="session-1")
@@ -2144,6 +2174,12 @@ class StopHoldTests(unittest.TestCase):
         self.assertNotIn("isn't listening", verdict["reason"])
         self.assertEqual(journalled, [{"hook": "lead.may-stop", "verdict": "block", "lanes": [], "pieces": []}])
         self.assertEqual(flow.listener_words(self.c), "; 2 unread wakes, the latest wake 2 (pressure): lead-wake reads them")
+
+    def test_an_unread_failed_wait_is_named_as_one(self) -> None:
+        self.lease(parent=self.parent(), session="session-1")
+        flow.log_wake(self.log, {"ok": False, "code": "wait_unreadable", "error": "no result"})
+        self.assertIn("1 unread wake, the latest wake 1 (a failed wait), not read", self.stop()[0]["reason"])
+        self.assertEqual(flow.listener_words(self.c), "; 1 unread wake, the latest wake 1 (a failed wait): lead-wake reads them")
 
     def test_the_hook_reads_the_wake_log_once_and_a_wake_after_it_holds_the_next_stop(self) -> None:
         self.lease(parent=self.parent(), session="session-1")
