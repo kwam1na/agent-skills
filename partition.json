@@ -1912,22 +1912,12 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 161
+        "seq": 162
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-10T22:48:55.508088Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4180",
-          "title": "Tell a shared record's seats about open non-blocking feedback and a plan changed since they read it"
-        }
+        "now": null
       }
     },
     {
@@ -7179,10 +7169,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 161
+        "seq": 162
       },
       "path": "queue[subject=V26-4180]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
@@ -7190,10 +7180,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 155
+        "seq": 162
       },
       "path": "queue[subject=V26-4180]/syncedHead",
-      "value": null
+      "value": "84018687fdf1942f49e822882ecffa5390613dab"
     },
     {
       "origin": {
