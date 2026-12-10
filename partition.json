@@ -1799,17 +1799,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-10T19:53:19.254335Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4032",
-          "title": "Don't treat a lane session in the lead's checkout as the lead in the stop hook"
-        }
+        "now": null
       }
     },
     {
