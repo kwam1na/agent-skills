@@ -27,6 +27,10 @@ both claim the same path. Use `--revoke PATTERN` to remove an exact whole-file p
 `--revoke-region PATH` with the original lane and coordinates to remove a region. If a base edit intersects
 a span or its mapping is ambiguous, revoke the old claim and grant the intended span against the current
 base. The lane's candidate needs a merge base that the new claim can map to.
+A grant made after a lane forked holds for that lane while the file is unchanged since the fork: a claim at a base
+the lane's branch does not hold counts as recorded when the path's mode and contents are the same at the lane's fork.
+When they are not, the claim is refused, naming each commit that changed the file since the fork; the lead's regrant
+at the lane's fork always holds, and once the story has an aligned round, merging the base is the other way out.
 
 A region grant may name its story with `--story KEY`, a story of this delivery assigned to that lane; a claim
 without one is the lane's. When a story lands, each supervisor pass settles its merge, in journal order and once,
