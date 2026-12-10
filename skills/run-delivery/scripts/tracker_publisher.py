@@ -920,7 +920,9 @@ class Publisher:
                 try:
                     self.publish(entry)
                 except AdapterFailure as failure:
-                    raise self.classify(failure, entry.get("subject") or self.epic) from None
+                    # Classified against the ticket the post went to: an outside subject's is the epic.
+                    ticket = posts_on(self.state, entry["kind"], entry.get("subject"), self.updates)[0]
+                    raise self.classify(failure, ticket or entry.get("subject") or self.epic) from None
             except Transient as failure:
                 return 1, f"journal entry {entry['id']} ({entry['kind']}): {failure}"
             except (Permanent, Stop) as failure:
