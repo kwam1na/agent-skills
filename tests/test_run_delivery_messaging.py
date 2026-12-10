@@ -387,6 +387,24 @@ class ListenerTests(Channel):
             {"pid": os.getpid(), "updatedAt": stamp(loop.started - 200)}))
         self.assertEqual(self.at(loop, 60), 1)
 
+    def test_a_lease_whose_starting_process_is_gone_is_no_lease_as_run_delivery_reads_it(self) -> None:
+        # A detached wait, its starter gone or its starter's pid reused, stops no not-listening reply; the loop and
+        # run_delivery's lead_listener read the same lease the same way.
+        at = self.loop(quietSeconds=60).started + 1000
+        done = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True)
+        started = messaging.process_started(os.getppid())
+        self.assertIsNotNone(started)
+        for name, parent, live in (("a live starter", {"pid": os.getppid(), "started": started}, True),
+                                   ("an older lease, with none", None, True),
+                                   ("its pid ended", {"pid": int(done.stdout), "started": started}, False),
+                                   ("its pid started at another time", {"pid": os.getppid(), "started": "Thu Jan  1 00:00:00 1970"}, False),
+                                   ("re-parented to pid 1", {"pid": 1, "started": None}, False)):
+            with self.subTest(name):
+                lease = {"pid": os.getpid(), "updatedAt": stamp(at), **({"parent": parent} if parent else {})}
+                (self.state / messaging.LEAD_WAIT_LEASE).write_text(json.dumps(lease))
+                self.assertIs(messaging.lease_live(self.state, at), live)
+                self.assertIs(waits.run_delivery.lead_listener(self.state, at) is not None, live)
+
     def test_a_restarted_loop_counts_from_its_restart_however_long_ago_the_last_lease(self) -> None:
         first = self.loop(quietSeconds=60)
         self.lease(first.started)

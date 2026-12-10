@@ -677,7 +677,7 @@ mode, naming the fix.
 
 | Id | Event | Default | What it does |
 | --- | --- | --- | --- |
-| `lead.may-stop` | stop | `warn` | Holds a lead's stop while a lane works or a candidate is queued and no `lead-wait` listens, naming the delivery and its exact `lead-wait` command. `enforce` holds it; `warn` says the same without holding; `off` says nothing. |
+| `lead.may-stop` | stop | `warn` | Holds a lead's stop while a lane works or a candidate is queued and no `lead-wait` this session can hear listens, naming the delivery and its exact `lead-wait` command, and while a wake of `lead-wait` is unread, naming `lead-wake`. `enforce` holds it; `warn` says the same without holding; `off` says nothing. |
 | `delivery.orient` | session start | `enforce` | Tells a session in a delivery its role and next command, on every start: a new, resumed, cleared, compacted or forked session. It only ever allows, so `warn` and `enforce` are alike; `off` says nothing. |
 
 A hook seats a session by its id first: `lane-start` records the session it runs in, from `CLAUDE_CODE_SESSION_ID`
@@ -692,7 +692,13 @@ so a lane checkout nested in the lead's is a lane. The checkout holding an open 
 lead. Any other session, and a closed delivery, is neither, and both hooks allow it.
 
 - **When a stop is held.** With one open delivery in the lead's checkout, a lane not idle or done, or a candidate not
-  merged, and no live `lead-wait` lease, `lead.may-stop` returns `block` under `enforce` and `warn` under `warn`. When
+  merged, and no live `lead-wait` lease whose listener can tell this session, `lead.may-stop` returns `block` under
+  `enforce` and `warn` under `warn`. A live lease can't tell the session when the process that started its listener is
+  gone, so the wait runs detached, or when the lease names another session and the payload's `session_id` is known and
+  differs; the reason says which, with the listener's pid. A lease with no `parent` or `session` is judged by its pid
+  and age alone. A wake in the wake log that `lead-wake` hasn't shown holds the stop too, whether or not anything still
+  needs a listener: the reason counts the unread wakes, names the latest and what woke it, and names `lead-wake`, which
+  reads them all at once. When
   two or more open deliveries share the checkout, which one the session leads can't be told, so it returns `warn`
   even under `enforce`, naming each delivery without a listener: lead each from its own checkout. The host holds a
   stop at most once in a row: the next stop, which the host marks as following a hold, is a warn.
