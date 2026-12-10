@@ -3095,6 +3095,15 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         brief_text = (m / "docs/lane-brief.md").read_text()
         expect("In-app checks" in brief_text and "{{" not in brief_text and "src/one*" in brief_text
                and "needs-hold" in brief_text, "the lane brief is incomplete")
+        # Both lane patterns, the rule for which applies, and each pattern's in-app steps, on the delivery's port.
+        flat = " ".join(brief_text.split())
+        patterns = flat[flat.index("## How this lane runs"):flat.index("## Your turn")]
+        self.assertIn("You are a session of your own by default. You run as a subagent lane only when the lead's prompt "
+                      "says so, and the lead says so only on a host that can't start or message sessions", patterns)
+        self.assertIn("end your run with one line, `<KEY> NEEDS: <what>`", patterns)
+        self.assertIn("- In a session: ask the lead.", flat)
+        self.assertIn(f"- As a subagent lane: end your run with `<KEY> NEEDS: dev server`. The lead serves your checkout "
+                      f"on port {fx.port} under the lease", flat)
         code, out = flow_run("lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1", cwd=m); expect(code == 0, out)
         wt = fx.lane("FX-2")
         (wt / "src/one.txt").write_text("one\n")
