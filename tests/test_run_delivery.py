@@ -8843,7 +8843,9 @@ class LiveLeadChangesTests(unittest.TestCase):
             self.assertEqual(remote(), head())
         for name, path in (("the plan", "docs/plan.md"), ("a source file", "src/a.py")):
             with self.subTest(f"a push changing only {name} runs the guards alone"):
-                (m / path).write_text(f"{name}, changed\n")
+                # Appended, so the plan keeps its story headings for the flows that run after this one.
+                kept = (m / path).read_text() if (m / path).exists() else ""
+                (m / path).write_text(f"{kept}{name}, changed\n")
                 commit(m, f"lead: {name}")
                 code, out = push()
                 self.assertEqual(code, 0, out)
