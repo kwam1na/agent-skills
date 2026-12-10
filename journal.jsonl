@@ -1,1 +1,2 @@
 {"at":"2026-12-10T15:50:21.862632Z","data":{"label":"Kwamina (second seat)","seat":"s-7f43c28fd54c"},"kind":"seat.requested","lane":null,"origin":{"seat":"s-7f43c28fd54c","seen":{"s-478b5e34829a":5},"seq":1},"subject":null}
+{"at":"2026-12-10T15:53:31.442601Z","data":{"commit":"a25ba44217cca73b6032941e80e285b52c15ed46"},"kind":"plan.seen","lane":null,"origin":{"seat":"s-7f43c28fd54c","seen":{"s-478b5e34829a":9},"seq":2},"subject":null}
