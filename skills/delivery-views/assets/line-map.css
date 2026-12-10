@@ -189,7 +189,8 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .now-run-fill { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--ink); }
 .now-run-budget { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--soft); }
 .now-run.over .now-run-fill { background: var(--wait); }
-.now-run.over-budget .now-run-fill, .now-run.over-budget .now-run-budget { background: var(--held); }
+.now-run.over-budget .now-run-fill { background: var(--held); }
+.now-run.over-budget .now-run-budget { background: var(--ink); }
 .now-run.over-budget .ck-run-time b { color: var(--held); }
 .now-last { margin: 0; font-size: 13px; line-height: 1.45; color: var(--faint); overflow-wrap: anywhere; }
 .now-last a { color: inherit; text-underline-offset: 3px; }
