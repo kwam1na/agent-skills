@@ -3430,10 +3430,10 @@
         "seen": {
           "s-7f43c28fd54c": 14
         },
-        "seq": 64
+        "seq": 65
       },
       "path": "queue[subject=V26-4031]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
