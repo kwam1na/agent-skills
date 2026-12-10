@@ -108,7 +108,8 @@ class HookCase(unittest.TestCase):
         self.state_tool(fx, "focus", "--lane", "lane-1", "--text", "building", "--state", "working", key=key)
 
     def queue(self, fx: Fixture) -> None:
-        """FX-2 handed off and queued, and its lane idle: only the candidate needs the lead."""
+        """FX-2 handed off and queued, and every lane idle: only the candidate needs the lead."""
+        self.state_tool(fx, "focus", "--lane", "lane-2", "--text", "nothing yet", "--state", "idle")
         self.assign(fx)
         self.state_tool(fx, "handoff", "--lane", "lane-1", "--subject", "FX-2", "--head", "a" * 40,
                         "--change-request", "https://forge.test/pr/2", "--rounds", "1")
@@ -293,6 +294,9 @@ class LeadMayStopTests(HookCase):
 
     def test_it_allows_when_nothing_waits_on_the_lead(self) -> None:
         fx = self.fixture()
+        # lead-init records each lane assigned its first story, which waits on the lead until the lane goes idle.
+        for lane in ("lane-1", "lane-2"):
+            self.state_tool(fx, "focus", "--lane", lane, "--text", "nothing yet", "--state", "idle")
         self.mode(fx, lead_may_stop="enforce")
         self.assertEqual(self.stop(fx), {"verdict": "allow"})
         self.assertEqual(self.held(fx), [])
@@ -324,13 +328,15 @@ class LeadMayStopTests(HookCase):
         held = self.held(fx)
         self.assertEqual(len(held), 1, held)
         self.assertEqual((held[0]["lane"], held[0]["subject"], held[0]["data"]),
-                         (None, None, {"hook": "lead.may-stop", "verdict": "block", "lanes": ["lane-1"], "pieces": []}))
+                         (None, None, {"hook": "lead.may-stop", "verdict": "block", "lanes": ["lane-1", "lane-2"],
+                                       "pieces": []}))  # lane-2 as lead-init records it: assigned FX-3
         self.assertEqual(self.stop(fx, stop_hook_active=True)["verdict"], "block")
         self.assertEqual(len(self.held(fx)), 1)
         self.mode(fx, lead_may_stop="warn")
         self.assertEqual(self.stop(fx)["verdict"], "warn")
         self.assertEqual(len(self.held(fx)), 2)
-        self.assertEqual(self.held(fx)[-1]["data"], {"hook": "lead.may-stop", "verdict": "warn", "lanes": ["lane-1"], "pieces": []})
+        self.assertEqual(self.held(fx)[-1]["data"], {"hook": "lead.may-stop", "verdict": "warn",
+                                                     "lanes": ["lane-1", "lane-2"], "pieces": []})
         self.lease(fx, os.getpid(), 5)
         self.assertEqual(self.stop(fx), {"verdict": "allow"})
         self.assertEqual(len(self.held(fx)), 2)
