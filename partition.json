@@ -1214,6 +1214,39 @@
     {
       "origin": {
         "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 38
+      },
+      "path": "finish[id=feedback-seen]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 38
+      },
+      "path": "finish[id=feedback-seen]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 38
+      },
+      "path": "finish[id=feedback-seen]/text",
+      "value": "On a shared record, open non-blocking feedback shows on Needs you for its section's holder without holding approval, and a seat whose last plan.seen is older than the plan's commit is told the plan changed until it reads it"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
         "seq": 1
       },
       "path": "followups[]",
@@ -1967,5 +2000,5 @@
       "removed": true
     }
   ],
-  "through": 38
+  "through": 39
 }

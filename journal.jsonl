@@ -36,3 +36,4 @@
 {"at":"2026-12-10T16:50:26.940760Z","data":{"path":"tests/test_collab_join.py"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-478b5e34829a","seen":{"s-7f43c28fd54c":10},"seq":36},"subject":null}
 {"at":"2026-12-10T16:50:28.108326Z","data":{"path":"tests/test_collab_two_machines.py"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-478b5e34829a","seen":{"s-7f43c28fd54c":10},"seq":37},"subject":null}
 {"at":"2026-12-10T16:50:29.291857Z","data":{"path":"tests/test_planning_record.py"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-478b5e34829a","seen":{"s-7f43c28fd54c":10},"seq":38},"subject":null}
+{"at":"2026-12-10T16:50:39.544733Z","data":{"changed":["changes","finish"],"updated":"2026-12-10T16:50:39.411086Z"},"kind":"plan.updated","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{"s-7f43c28fd54c":10},"seq":39},"subject":null}
