@@ -4978,8 +4978,10 @@ class SupervisorTrackerTests(unittest.TestCase):
         state_tool(fx, "focus", "--lane", "lane-1", "--text", "still here", "--state", "working")
         self.once(fx)  # every entry so far is posted, while the lane keeps the close open
         state_tool(fx, "focus", "--lane", "lane-1", "--text", "done", "--state", "done")
+        # Refused at the close's render and at the archive step's one more run: listed, then posted by the stopping
+        # supervisor's last render.
         with backend.edit() as store:
-            store["failures"].append({"op": "comment", "ticket": "FX-1", "status": 409, "times": 1})
+            store["failures"].append({"op": "comment", "ticket": "FX-1", "status": 409, "times": 2})
         last = self.once(fx)
         [closing] = kinds(fx, "delivery.closed")
         self.assertTrue((fx.tmp / "flow-log/FX-1.closed.json").exists(), last)
