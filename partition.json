@@ -1833,7 +1833,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "b7f560441123f2128f1dbff902b0597c696c6b12",
+            "ref": "integrate/start-from-the-record"
+          },
+          "startedAt": "2026-12-10T20:53:58.635788Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3635",
+          "title": "Draft the delivery's finish lines at setup"
+        }
       }
     },
     {
@@ -4867,7 +4881,7 @@
         "seq": 113
       },
       "path": "queue[subject=V26-3635]/stage",
-      "value": "synced"
+      "value": "checking"
     },
     {
       "origin": {
