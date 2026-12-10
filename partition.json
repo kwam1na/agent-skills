@@ -1945,13 +1945,15 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 127
+        "seq": 128
       },
       "path": "meta/sources",
       "value": {
         "forge": {
-          "since": "2026-12-10T21:54:14.739306Z",
-          "status": "observed"
+          "lastReadAt": "2026-12-10T21:54:00Z",
+          "reason": "the command exited with 1",
+          "since": "2026-12-10T21:57:40.776078Z",
+          "status": "stale"
         },
         "tracker": {
           "since": "2026-12-10T16:40:52.517911Z",
@@ -5670,5 +5672,5 @@
       "removed": true
     }
   ],
-  "through": 127
+  "through": 128
 }
