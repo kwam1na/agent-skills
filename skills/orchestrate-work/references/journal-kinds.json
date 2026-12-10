@@ -306,7 +306,8 @@
               "failed",
               "not_judged",
               "not_started",
-              "not_on_base"
+              "not_on_base",
+              "known"
             ]
           },
           "retried": {
@@ -1630,6 +1631,47 @@
         "heading": "Check retried"
       },
       "instruction": "On the flake's tracking reference: one more retry, naming the candidate and the failing tests, as evidence for fixing the flake.",
+      "messaging": null
+    },
+    "check.excused": {
+      "altitude": "story",
+      "tone": "note",
+      "label": "Check excused",
+      "data": {
+        "check": {
+          "type": "name"
+        },
+        "tests": {
+          "type": "names"
+        },
+        "repair": {
+          "type": "name"
+        },
+        "onBase": {
+          "type": "flag"
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": {
+          "by": "onBase",
+          "cases": {
+            "true": "{check} fails on the main line as it is known to"
+          },
+          "otherwise": "{check} failed only where the main line is known to fail"
+        },
+        "line": "Known on the main line: {tests:list}; tracked at {repair}"
+      },
+      "explain": "A check failed only on tests the lead declared the main line known to fail, so the failure didn't hold the work.",
+      "tracker": {
+        "posts": "ticket-or-epic",
+        "heading": "Check excused"
+      },
+      "instruction": "On the repair's tracking reference: a known failure on the main line let work through, naming the candidate, the check and the tests, as evidence for the repair.",
       "messaging": null
     },
     "check.reused": {

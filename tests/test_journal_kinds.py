@@ -77,6 +77,7 @@ TABLE = {
     "check.failed": ("S", "problem", "check timedOut failing more log found? unshown?", "cause", "-"),
     "check.superseded": ("S", "decision", "base head by phase", "cause", "-"),
     "check.retried": ("S", "note", "check failing flake onBase only?", "", "ticket-or-epic: Check retried"),
+    "check.excused": ("S", "note", "check tests repair onBase", "", "ticket-or-epic: Check excused"),
     "check.reused": ("S", "note", "check head from", "", "-"),
     "check.carried": ("S", "note", "checks ranAgain base commits", "", "-"),
     "candidate.merged": ("H", "landed", "head recovery? acceptanceSkipped?", "", "ticket: Merged"),

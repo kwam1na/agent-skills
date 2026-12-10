@@ -6,7 +6,9 @@ description: Deliver a decomposed epic with one lead session coordinating lane s
 # Orchestrate Work
 
 The merge queue holds the same lock as lead publication. A temporary flake declared in the record applies to its
-base commit and check id. The runner reads it at the retry decision, with precedence given to the binding.
+base commit and check id. The runner reads it at the retry decision, with precedence given to the binding. A known
+failure declared in the record, a check the base itself fails on named tests, applies to its base commit and check
+id too, and the queue's own landing carries it to the merged head until a landing runs the check and passes it.
 
 A record initialized by run-delivery can hold lead-owned lane claims. The planned row holds the current story
 lane. A handed candidate keeps the lane that supplied its evidence, and its optional assigned lane tells the
@@ -353,7 +355,12 @@ python3 -B <skill>/scripts/merge_queue.py [--repo <checkout top level>] --state 
   candidate back to `queued`, once for each pair of candidate and base heads;
   a second stop at the same pair stops it as `base_rerun_stopped`. A failure made only of the binding's
   declared flakes is retried once and journaled as `check.retried`; any other
-  failure is never retried. A lane's recorded pass of a check is
+  failure is never retried. A failure made only of tests the lead declared the
+  base known to fail, at the base head, is excused: the check stays failed, its
+  row names the repair in `known`, `check.excused` is journaled in place of
+  `check.failed`, and the candidate merges when nothing else failed. Only a
+  complete list of named failures is excused, never a timeout, and the base
+  re-run reads the same declaration as the base passing. A lane's recorded pass of a check is
   not run again when `applies` says it stands for the queue's own run: same
   definition and facts, its head here, and only unread paths, or none the
   check reads, differing. It is recorded as reused, with the head of the
