@@ -407,6 +407,12 @@ changes: the branch comes down by an explicit refspec into its remote-tracking r
     }
   },
   "finish": [ { "id": "acs", "text": "Every acceptance criterion met on the delivery base" } ],
+                                              // lead-setup drafts one line per top-level item of the plan's
+                                              // `## Finish line`, `finish-N` with `covers: {criteria: [],
+                                              // proofs: []}`: the lead's to mark (lead-finish) until it narrows
+                                              // covers to what the record proves. A line with no `covers` covers
+                                              // every criterion. --force keeps the file's finish lines,
+                                              // adding evidence-page when a story has video evidence
   "planReview": { "lenses": ["lens.outcome-correctness", "lens.adversarial-testing"] }, // the plan's own review
   "noDeferrals": true,                        // optional: the delivery takes no deferrals. A finding still deferred
                                               // when its story merges is a deferral.breached the lead resolves with
