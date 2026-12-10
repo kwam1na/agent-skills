@@ -5,7 +5,8 @@ date: 2026-12-08
 topic: close-and-wait
 reviewSlug: delivery-commands-close-and-wait
 execution: code
-status: draft
+status: approved
+approved: 2026-12-10
 ---
 
 # Close a delivery cleanly, and keep the lead's wait heard - Plan

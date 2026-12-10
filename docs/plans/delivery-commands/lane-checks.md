@@ -5,7 +5,8 @@ date: 2026-12-08
 topic: lane-checks
 reviewSlug: delivery-commands-lane-checks
 execution: code
-status: draft
+status: approved
+approved: 2026-12-10
 ---
 
 # Give lanes the checks they improvise today - Plan
