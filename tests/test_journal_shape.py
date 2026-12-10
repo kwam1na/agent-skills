@@ -44,6 +44,7 @@ def _key(function: str, kinds: set[str]) -> tuple[str, str]:
 INVENTORY = {
     "delivery_state.py": Counter({
         _key("complete_base_move_locked", {"base.moved"}): 1,
+        _key("complete_base_switch_locked", {"base.switched"}): 1,
         _key("handoff", {"candidate.handed"}): 1,
         _key("no_change_handoff", {"candidate.handed"}): 1,
         _key("accept_handoff", {"handoff.accepted"}): 1,
@@ -154,6 +155,8 @@ INVENTORY = {
         _key("Supervisor.blockers", {"blocker.recorded"}): 1,
         _key("Supervisor.blockers", {"blocker.resolved"}): 1,
         _key("lead_decide", {"decision.recorded"}): 2,
+        # A decision held before the record existed, journalled by lead-init or by the next lead command after it.
+        _key("journal_held_decisions", {"decision.recorded"}): 1,
         _key("lead_grant_round", {"review.granted"}): 1,
         _key("lead_block", {"blocker.recorded"}): 1,
         _key("lead_hold", {"story.held"}): 1,

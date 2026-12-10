@@ -88,6 +88,9 @@ It stops only processes it started, by the pid it recorded, never by pattern wit
   both after the review. If either fails, report that instead of a result.
 - Temporary probes (e.g. mutants) are permitted only in this private checkout and must be reverted
   (`git checkout -- .` and removing any file you added) before the ending checks.
+- `{{flow}}{{delivery_option}} mutants <key> <name> --mutants <file> --out <path> -- <argv>`, run in your checkout,
+  proves that a check kills named mutants without changing your checkout: it applies each one in a copy of its own,
+  runs the check there, and writes a record at `<path>`, beside your result, to cite by its path and sha256.
 - Run ID: none (the repository declares no run-event command). activityId `review-{{key}}`, attemptId `1`, roundId
   `{{key}}-r{{round}}`, round `{{round}}`, lensId `{{lens}}`. Host: a native subagent; no progress or permission
   signals are exposed to you; record that limitation in evidence.

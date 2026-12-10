@@ -230,6 +230,56 @@ class JiraTests(SnapshotCase):
         self.assertNotIn("criteria", items["APP-12"])
         self.assertEqual(items["APP-13"]["criteria"], ["The view loads.", "It says when it fails."])
 
+    def test_an_issue_s_level_2_headings_are_its_sections_when_asked(self) -> None:
+        pages = copy.deepcopy(JIRA)
+        paragraph = lambda text: {"type": "paragraph", "content": [{"type": "text", "text": text}]}
+        heading = lambda level, text: {"type": "heading", "attrs": {"level": level},
+                                       "content": [{"type": "text", "text": text}]}
+        pages["page-1"]["issues"][0]["fields"]["description"] = {"type": "doc", "version": 1, "content": [
+            heading(2, " Summary "), paragraph("Shared config."), heading(3, "Deep"),
+            {"type": "codeBlock", "content": [{"type": "text", "text": "## Not a heading"}, heading(2, "Code")]},
+            {"type": "panel", "content": [heading(2, "Scope")]}, heading(2, "Acceptance Criteria")]}
+        del pages["page-2"]["issues"][0]["fields"]["description"]
+        transport = jira((SEARCH, 200, pages["page-1"]), (SEARCH, 200, pages["page-2"]))
+        code, out, _ = self.run_kind([*JIRA_ARGS, "--sections"], transport, JIRA_ENV)
+        self.assertEqual(code, 0)
+        items = {entry["subject"]: entry for entry in self.checked(out, parent="APP-10")["items"]}
+        self.assertEqual(items["APP-11"]["sections"], ["Summary", "Scope", "Acceptance Criteria"])
+        self.assertEqual(items["APP-12"]["sections"], [])  # an empty body
+        self.assertNotIn("sections", items["APP-13"])  # no body returned
+
+    def test_the_epic_s_outcome_paragraph_is_read_from_its_description_when_asked(self) -> None:
+        paragraph = lambda text: {"type": "paragraph", "content": [{"type": "text", "text": text}]}
+        heading = lambda level, text: {"type": "heading", "attrs": {"level": level},
+                                       "content": [{"type": "text", "text": text}]}
+        epic = {"type": "doc", "version": 1, "content": [
+            heading(2, "Summary"), paragraph("The epic."), heading(3, "Outcome"), paragraph("Not this one."),
+            heading(2, "Outcome"), paragraph("Every visitor is greeted."), paragraph("Not the second paragraph.")]}
+        answer = {"key": "APP-10", "fields": {"status": {"name": "In Progress", "statusCategory": {"key": "indeterminate"}},
+                                              "description": epic}}
+        transport = Transport((SEARCH, 200, JIRA["page-1"]), (SEARCH, 200, JIRA["page-2"]),
+                              (ISSUE + ",description", 200, answer))
+        code, out, _ = self.run_kind([*JIRA_ARGS, "--outcome"], transport, JIRA_ENV)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.checked(out, parent="APP-10")["parent"],
+                         {"subject": "APP-10", "state": "started", "outcome": "Every visitor is greeted."})
+        # An Outcome section with no paragraph before the next heading gives none.
+        answer["fields"]["description"] = {"type": "doc", "version": 1, "content": [
+            heading(2, "Outcome"), heading(2, "Scope"), paragraph("Not the outcome.")]}
+        transport = Transport((SEARCH, 200, JIRA["page-1"]), (SEARCH, 200, JIRA["page-2"]),
+                              (ISSUE + ",description", 200, answer))
+        code, out, _ = self.run_kind([*JIRA_ARGS, "--outcome"], transport, JIRA_ENV)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.checked(out, parent="APP-10")["parent"], {"subject": "APP-10", "state": "started"})
+        # An epic with no level-2 Outcome gives none.
+        answer["fields"]["description"] = {"type": "doc", "version": 1, "content": [heading(2, "Summary"),
+                                                                                    paragraph("The epic.")]}
+        transport = Transport((SEARCH, 200, JIRA["page-1"]), (SEARCH, 200, JIRA["page-2"]),
+                              (ISSUE + ",description", 200, answer))
+        code, out, _ = self.run_kind([*JIRA_ARGS, "--outcome"], transport, JIRA_ENV)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.checked(out, parent="APP-10")["parent"], {"subject": "APP-10", "state": "started"})
+
     def test_the_parent_s_own_state_is_emitted_completed_while_its_children_are_started(self) -> None:
         pages = copy.deepcopy(JIRA)
         for page in (pages["page-1"], pages["page-2"]):
@@ -736,6 +786,36 @@ class LinearTests(SnapshotCase):
                 self.assertNotEqual(code, 0)
                 self.failed(err, "ENG-101", "state name")
 
+    def test_the_parent_s_outcome_paragraph_is_given_only_when_asked(self) -> None:
+        older = copy.deepcopy(delivery_state.load_schema("work-snapshot/1"))
+        del older["properties"]["parent"]["properties"]["outcome"]
+        for description, expected in (
+                ("## Summary\n\nThe epic.\n\n## Outcome\n\nEvery **visitor** is greeted.\nBy name.\n\n## Scope\n\nx",
+                 "Every visitor is greeted. By name."),
+                ("## Summary\n\nNo outcome here.\n", None),
+                ("```\n## Outcome\n\nFenced.\n```\n", None)):
+            pages = copy.deepcopy(LINEAR)
+            pages["page-1"]["data"]["issue"]["state"] = {"type": "started"}
+            pages["page-1"]["data"]["issue"]["description"] = description
+            for asked, argv, environ in ((True, [*LINEAR_ARGS, "--outcome"], LINEAR_ENV),
+                                         (True, LINEAR_ARGS, {**LINEAR_ENV, snapshot.SECTIONS_ENV: "1"}),
+                                         (False, LINEAR_ARGS, LINEAR_ENV)):
+                with self.subTest(description=description[:20], asked=asked, argv=argv[-1]):
+                    transport = Transport((GRAPHQL, 200, pages["page-1"]), (GRAPHQL, 200, pages["page-2"]))
+                    code, out, _ = self.run_kind(argv, transport, environ)
+                    self.assertEqual(code, 0)
+                    document = self.checked(out, parent="ENG-100")
+                    asks = "description" in json.loads(transport.bodies[0])["query"].split("children")[0]
+                    self.assertEqual(asks, asked)
+                    if asked and expected:
+                        self.assertEqual(document["parent"], {"subject": "ENG-100", "state": "started",
+                                                              "outcome": expected})
+                    else:
+                        self.assertEqual(document["parent"], {"subject": "ENG-100", "state": "started"})
+                    if not asked:
+                        # Unasked, as a record's sync runs it: an older writer's schema still takes it.
+                        self.assertEqual(delivery_state.validate(document, older), [])
+
     def test_the_parent_s_own_state_is_emitted_completed_while_its_children_are_started(self) -> None:
         pages = copy.deepcopy(LINEAR)
         pages["page-1"]["data"]["issue"]["state"] = {"type": "completed"}
@@ -839,6 +919,48 @@ class LinearTests(SnapshotCase):
             "Set up from a plan, every story has a lane.", "next orders a blocked story after its dependencies.",
             "One command adds a story, which lead-assign then accepts."])
         self.assertNotIn("criteria", items[nodes[1]["identifier"]])
+
+    def test_a_child_s_level_2_titles_are_its_sections_only_when_asked(self) -> None:
+        pages = copy.deepcopy(LINEAR)
+        nodes = pages["page-1"]["data"]["issue"]["children"]["nodes"]
+        nodes[0]["description"] = ("## Summary\n\nShared config.\n\n##   Scope  ##\n\n```\n## Not a heading\n```\n\n"
+                                   "### Deep\n\n#### Deeper\n\n## Acceptance Criteria\n\n- one\n")
+        nodes[1]["description"] = "No headings here.\n"
+        del pages["page-2"]["data"]["issue"]["children"]["nodes"][2]["description"]
+        older = copy.deepcopy(delivery_state.load_schema("work-snapshot/1"))
+        del older["properties"]["items"]["items"]["properties"]["sections"]
+        for asked, argv, environ in (
+                (True, [*LINEAR_ARGS, "--sections"], LINEAR_ENV),
+                (True, LINEAR_ARGS, {**LINEAR_ENV, snapshot.SECTIONS_ENV: "1"}),
+                (False, LINEAR_ARGS, LINEAR_ENV)):
+            with self.subTest(asked=asked, argv=argv[-1]):
+                transport = Transport((GRAPHQL, 200, pages["page-1"]), (GRAPHQL, 200, pages["page-2"]))
+                code, out, _ = self.run_kind(argv, transport, environ)
+                self.assertEqual(code, 0)
+                document = self.checked(out, parent="ENG-100")
+                items = {entry["subject"]: entry for entry in document["items"]}
+                if not asked:
+                    # Unasked, as a record's sync runs it, the snapshot carries none, so a record written by a
+                    # generation from before the field still takes it.
+                    self.assertFalse(any("sections" in item for item in document["items"]))
+                    self.assertEqual(delivery_state.validate(document, older), [])
+                    continue
+                self.assertEqual(items["ENG-101"]["sections"], ["Summary", "Scope", "Acceptance Criteria"])
+                self.assertEqual(items["ENG-102"]["sections"], [])
+                self.assertEqual(items["ENG-104"]["sections"], [])  # an empty body: every section is missing
+                self.assertNotIn("sections", items["ENG-105"])  # no body returned: not checked
+
+    def test_sections_keep_their_bounds_and_the_shape_refuses_one_past_them(self) -> None:
+        many = snapshot.sections_of("".join(f"## T{n}\n" for n in range(120)))
+        self.assertEqual(many, [f"T{n}" for n in range(100)])
+        [long] = snapshot.sections_of("## " + "x" * 300)
+        self.assertEqual((len(long), long[-1]), (200, "…"))
+        self.assertEqual(snapshot.sections_of("~~~\n## Fenced\n~~~\n## Open\n"), ["Open"])
+        self.assertEqual(snapshot.sections_of(None), [])
+        document = {"takenAt": NOW, "source": "tracker",
+                    "items": [{"subject": "ENG-1", "state": "backlog", "sections": ["x" * 201]}]}
+        with self.assertRaises(delivery_state.StateError):
+            delivery_state.check_snapshot(document, "snapshot", 1e10)
 
     def test_criteria_read_the_section_s_list_or_else_its_paragraphs_within_their_bounds(self) -> None:
         cases = (

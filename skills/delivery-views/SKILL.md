@@ -900,6 +900,19 @@ summary is the first paragraph under the description's `## Summary` heading,
 as plain text, at most 1000 characters, and `blockedBy` holds the issues
 related to it as blockers, other than the parent. Any `lin_api_` key in a refusal is redacted.
 
+**Sections** (Jira and Linear, when asked). With `--sections`, or with
+`AGENT_SKILLS_SNAPSHOT_SECTIONS=1` in its environment, which `lead-setup` sets when it runs the binding's
+`trackerSnapshot`, each item whose body the tracker returned carries `sections`: its level-2 heading titles,
+trimmed, in order, leaving out a heading inside a code fence or a Jira code block, at most 100, each at most 200
+characters. An empty body gives an empty list; an item whose body wasn't returned carries none. Unasked, as a
+record's sync runs it, the snapshot carries none, so a record written by a generation from before the field still
+takes it. `lead-setup` stops on a story whose ticket lacks one of the ticket template's sections.
+
+**The epic's outcome** (Jira and Linear, when asked). With `--outcome`, or with the same
+`AGENT_SKILLS_SNAPSHOT_SECTIONS=1`, `parent` carries `outcome`: the first paragraph under the epic's own level-2
+`Outcome` heading, as plain text, read and bounded as an item's summary is, leaving out a heading inside a code fence.
+The epic's description is read only then. `lead-setup` drafts the delivery's outcome from it.
+
 **GitHub** (forge): `--kind github --owner <owner> --repo <repository>
 --binding .agents/orchestration.json --state-dir {stateDirectory}
 --subject-pattern "<regex>" --token-env GITHUB_TOKEN [--since <ISO time>] [--host github.com]`. Pull requests come

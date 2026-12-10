@@ -966,7 +966,7 @@ class SettingsTests(unittest.TestCase):
 
     def setup_refuses(self, c: SimpleNamespace) -> str:
         """lead-setup's refusal: drafting stops before anything is written."""
-        c.bases, c.binding_base = [], None
+        c.bases, c.binding_base, c.binding = [], None, {}
         with mock.patch.object(run_delivery, "tracker_conf", lambda c: {"unrunnable": []}), \
                 self.assertRaises(run_delivery.Stop) as refused:
             run_delivery.draft_delivery(c, SimpleNamespace(base=None, key="V-1"))

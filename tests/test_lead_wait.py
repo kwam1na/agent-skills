@@ -1367,8 +1367,8 @@ class StandingTextTests(unittest.TestCase):
     def test_a_failed_claim_returns_to_a_lane_that_can_be_told(self) -> None:
         self.assert_phrases(
             GUIDE,
-            "One whose report fails returns to the lane on a host that can still message it, and otherwise waits for "
-            "the operator's answer",
+            "One whose report fails returns to the lane on a host that can still message it, and otherwise at the "
+            "lane's next resume",
         )
 
     @staticmethod

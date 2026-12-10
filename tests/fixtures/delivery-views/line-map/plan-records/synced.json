@@ -1,8 +1,8 @@
 {
   "reviewEvidence": {
     "native-sync": {
-      "candidateRef": "1087d2c133625139c9446ff28d761bf226136926",
-      "digest": "655500360efb1057189f96a795f17abe966df81c59a2e6998cb3a986efa073c7",
+      "candidateRef": "2fd96a5be2280e66a41828aca2c6677d0f536de1",
+      "digest": "ce9958ff671ddd84d1e9504e101c55c33398a52a6b42e1f4808544590c8e2f54",
       "outcomes": [
         {
           "round": 1,
@@ -13,20 +13,20 @@
               "state": "obtained",
               "binding": {
                 "subjectRef": "native-sync",
-                "candidateRef": "1087d2c133625139c9446ff28d761bf226136926",
+                "candidateRef": "2fd96a5be2280e66a41828aca2c6677d0f536de1",
                 "round": 1
               },
               "result": {
                 "schemaVersion": "review-lens-result/1",
                 "lensId": "lens.outcome-correctness",
                 "subjectRef": "native-sync",
-                "candidateRef": "1087d2c133625139c9446ff28d761bf226136926",
+                "candidateRef": "2fd96a5be2280e66a41828aca2c6677d0f536de1",
                 "round": 1,
                 "outcome": "aligned",
                 "findings": [],
                 "resolvedFindings": [],
                 "evidence": {
-                  "startCommit": "1087d2c133625139c9446ff28d761bf226136926"
+                  "startCommit": "2fd96a5be2280e66a41828aca2c6677d0f536de1"
                 }
               }
             },
@@ -35,20 +35,20 @@
               "state": "obtained",
               "binding": {
                 "subjectRef": "native-sync",
-                "candidateRef": "1087d2c133625139c9446ff28d761bf226136926",
+                "candidateRef": "2fd96a5be2280e66a41828aca2c6677d0f536de1",
                 "round": 1
               },
               "result": {
                 "schemaVersion": "review-lens-result/1",
                 "lensId": "lens.adversarial-testing",
                 "subjectRef": "native-sync",
-                "candidateRef": "1087d2c133625139c9446ff28d761bf226136926",
+                "candidateRef": "2fd96a5be2280e66a41828aca2c6677d0f536de1",
                 "round": 1,
                 "outcome": "aligned",
                 "findings": [],
                 "resolvedFindings": [],
                 "evidence": {
-                  "startCommit": "1087d2c133625139c9446ff28d761bf226136926"
+                  "startCommit": "2fd96a5be2280e66a41828aca2c6677d0f536de1"
                 }
               }
             }
@@ -63,20 +63,20 @@
               "state": "obtained",
               "binding": {
                 "subjectRef": "native-sync",
-                "candidateRef": "1087d2c133625139c9446ff28d761bf226136926",
+                "candidateRef": "2fd96a5be2280e66a41828aca2c6677d0f536de1",
                 "round": 2
               },
               "result": {
                 "schemaVersion": "review-lens-result/1",
                 "lensId": "lens.outcome-correctness",
                 "subjectRef": "native-sync",
-                "candidateRef": "1087d2c133625139c9446ff28d761bf226136926",
+                "candidateRef": "2fd96a5be2280e66a41828aca2c6677d0f536de1",
                 "round": 2,
                 "outcome": "aligned",
                 "findings": [],
                 "resolvedFindings": [],
                 "evidence": {
-                  "startCommit": "1087d2c133625139c9446ff28d761bf226136926"
+                  "startCommit": "2fd96a5be2280e66a41828aca2c6677d0f536de1"
                 }
               }
             },
@@ -85,20 +85,20 @@
               "state": "obtained",
               "binding": {
                 "subjectRef": "native-sync",
-                "candidateRef": "1087d2c133625139c9446ff28d761bf226136926",
+                "candidateRef": "2fd96a5be2280e66a41828aca2c6677d0f536de1",
                 "round": 2
               },
               "result": {
                 "schemaVersion": "review-lens-result/1",
                 "lensId": "lens.adversarial-testing",
                 "subjectRef": "native-sync",
-                "candidateRef": "1087d2c133625139c9446ff28d761bf226136926",
+                "candidateRef": "2fd96a5be2280e66a41828aca2c6677d0f536de1",
                 "round": 2,
                 "outcome": "aligned",
                 "findings": [],
                 "resolvedFindings": [],
                 "evidence": {
-                  "startCommit": "1087d2c133625139c9446ff28d761bf226136926"
+                  "startCommit": "2fd96a5be2280e66a41828aca2c6677d0f536de1"
                 }
               }
             }
@@ -120,14 +120,14 @@
     "lanes": [
       {
         "focus": "journal-sync merged",
-        "focusAt": "2026-11-20T07:16:57.936171Z",
+        "focusAt": "2026-12-10T02:25:25.223346Z",
         "focusBy": "runner",
         "id": "lane-1",
         "restedFrom": {
-          "at": "2026-11-20T07:16:53.205030Z",
+          "at": "2026-12-10T02:25:14.610016Z",
           "state": "handed"
         },
-        "since": "2026-11-20T07:16:57.932586Z",
+        "since": "2026-12-10T02:25:25.212770Z",
         "state": "idle",
         "title": "Lane 1",
         "waitingOn": null
@@ -135,7 +135,7 @@
       {
         "focus": "",
         "id": "lane-2",
-        "since": "2026-11-20T07:16:53.451435Z",
+        "since": "2026-12-10T02:25:15.086942Z",
         "state": "handed",
         "title": "Lane 2",
         "waitingOn": null
@@ -143,7 +143,7 @@
     ],
     "leases": [],
     "meta": {
-      "baseHead": "7489fc577dc769db31160388152421113f5cf3f7",
+      "baseHead": "56366cd0bd3e405d8c7f3808bba3132255947522",
       "checkHistory": {
         "checks": {
           "always": {
@@ -163,7 +163,7 @@
         },
         "runs": [
           0,
-          0
+          1
         ]
       },
       "checking": {
@@ -172,7 +172,7 @@
       },
       "headline": "Fixture delivery",
       "releasedHead": null,
-      "updatedAt": "2026-11-20T07:17:00.840389Z"
+      "updatedAt": "2026-12-10T02:25:33.130898Z"
     },
     "planned": [],
     "queue": [
@@ -181,7 +181,7 @@
         "checks": [
           {
             "environment": {
-              "digest": "sha256:6950f97a40aa69ddc7b0e667e6a22ff809e9dbe19b57192fcb0337169943e5bd",
+              "digest": "sha256:44d45871090da7157766193e046597c7c39a6970cddd660b433a7775a9130db3",
               "names": [
                 "<names>"
               ]
@@ -198,7 +198,7 @@
           },
           {
             "environment": {
-              "digest": "sha256:26dc74962cebedd2c457cd88096be5cf18df6e831633dc60137b4382bba47be8",
+              "digest": "sha256:a5bf6bb4024e229fab082cf4d25c8e6b33183ab0513eb3e3b42702f461badd20",
               "names": [
                 "<names>"
               ]
@@ -214,7 +214,8 @@
             "state": "passed"
           }
         ],
-        "head": "490ec5e1e32c0a7f4737fa7cddb8da1f3abb8def",
+        "head": "f85303dc04a332aafd3f53dae75c555360178b9d",
+        "landedSha": "56366cd0bd3e405d8c7f3808bba3132255947522",
         "lane": "lane-1",
         "leadInputs": [],
         "order": 1,
@@ -222,7 +223,7 @@
         "runId": null,
         "stage": "merged",
         "subject": "journal-sync",
-        "syncedHead": "fc19b416853ddf6e6e77103121cce1a83e86b7f3",
+        "syncedHead": "531c7e711241699cf94104427aa04da46cdbfd81",
         "title": "Synced with a journaled review"
       },
       {
@@ -230,7 +231,7 @@
         "checks": [
           {
             "environment": {
-              "digest": "sha256:6950f97a40aa69ddc7b0e667e6a22ff809e9dbe19b57192fcb0337169943e5bd",
+              "digest": "sha256:44d45871090da7157766193e046597c7c39a6970cddd660b433a7775a9130db3",
               "names": [
                 "<names>"
               ]
@@ -247,7 +248,7 @@
           },
           {
             "environment": {
-              "digest": "sha256:daead8c6538b861aaa35272ef3c7f6fd4e1b34bea5605bea6d46ec140272b47f",
+              "digest": "sha256:51c1d0043b59478a699d57650193426343a37aff43a0b5044bc683df5f1d7fce",
               "names": [
                 "<names>"
               ]
@@ -263,7 +264,7 @@
             "state": "passed"
           }
         ],
-        "head": "1087d2c133625139c9446ff28d761bf226136926",
+        "head": "2fd96a5be2280e66a41828aca2c6677d0f536de1",
         "lane": "lane-2",
         "leadInputs": [],
         "order": 2,
@@ -271,7 +272,7 @@
         "runId": null,
         "stage": "checked",
         "subject": "native-sync",
-        "syncedHead": "a8782c5118ec83b1fd3207ec589e5408c57d145b",
+        "syncedHead": "ff077f2adcc938c445d2ce92508599b1f9d8313d",
         "title": "Synced with a captured native review"
       }
     ],
@@ -280,7 +281,7 @@
   },
   "journal": [
     {
-      "at": "2026-11-20T07:16:53.191044Z",
+      "at": "2026-12-10T02:25:14.597558Z",
       "data": {
         "findings": {
           "P0": 0,
@@ -288,9 +289,9 @@
           "P2": 0,
           "P3": 0
         },
-        "finishedAt": "2026-11-20T07:16:53.186971Z",
+        "finishedAt": "2026-12-10T02:25:14.591145Z",
         "round": 1,
-        "startedAt": "2026-11-20T07:16:53.186971Z",
+        "startedAt": "2026-12-10T02:25:14.591145Z",
         "verdicts": {
           "lens.adversarial-testing": "changes",
           "lens.outcome-correctness": "changes"
@@ -302,7 +303,7 @@
       "subject": "journal-sync"
     },
     {
-      "at": "2026-11-20T07:16:53.196644Z",
+      "at": "2026-12-10T02:25:14.604798Z",
       "data": {
         "findings": {
           "P0": 0,
@@ -310,9 +311,9 @@
           "P2": 0,
           "P3": 0
         },
-        "finishedAt": "2026-11-20T07:16:53.193524Z",
+        "finishedAt": "2026-12-10T02:25:14.600814Z",
         "round": 2,
-        "startedAt": "2026-11-20T07:16:53.193524Z",
+        "startedAt": "2026-12-10T02:25:14.600814Z",
         "verdicts": {
           "lens.adversarial-testing": "approve",
           "lens.outcome-correctness": "approve"
@@ -324,11 +325,11 @@
       "subject": "journal-sync"
     },
     {
-      "at": "2026-11-20T07:16:53.208758Z",
+      "at": "2026-12-10T02:25:14.614548Z",
       "data": {
         "changeRequest": "#1",
         "checks": [],
-        "head": "490ec5e1e32c0a7f4737fa7cddb8da1f3abb8def",
+        "head": "f85303dc04a332aafd3f53dae75c555360178b9d",
         "rounds": 2
       },
       "id": 3,
@@ -337,7 +338,7 @@
       "subject": "journal-sync"
     },
     {
-      "at": "2026-11-20T07:16:53.440834Z",
+      "at": "2026-12-10T02:25:15.073797Z",
       "data": {
         "findings": {
           "P0": 0,
@@ -345,9 +346,9 @@
           "P2": 0,
           "P3": 0
         },
-        "finishedAt": "2026-11-20T07:16:53.437149Z",
+        "finishedAt": "2026-12-10T02:25:15.067042Z",
         "round": 1,
-        "startedAt": "2026-11-20T07:16:53.437149Z",
+        "startedAt": "2026-12-10T02:25:15.067042Z",
         "verdicts": {
           "lens.adversarial-testing": "changes",
           "lens.outcome-correctness": "changes"
@@ -359,7 +360,7 @@
       "subject": "native-sync"
     },
     {
-      "at": "2026-11-20T07:16:53.445376Z",
+      "at": "2026-12-10T02:25:15.081653Z",
       "data": {
         "findings": {
           "P0": 0,
@@ -367,9 +368,9 @@
           "P2": 0,
           "P3": 0
         },
-        "finishedAt": "2026-11-20T07:16:53.442253Z",
+        "finishedAt": "2026-12-10T02:25:15.075655Z",
         "round": 2,
-        "startedAt": "2026-11-20T07:16:53.442253Z",
+        "startedAt": "2026-12-10T02:25:15.075655Z",
         "verdicts": {
           "lens.adversarial-testing": "approve",
           "lens.outcome-correctness": "approve"
@@ -381,11 +382,11 @@
       "subject": "native-sync"
     },
     {
-      "at": "2026-11-20T07:16:53.455116Z",
+      "at": "2026-12-10T02:25:15.091610Z",
       "data": {
         "changeRequest": "#2",
         "checks": [],
-        "head": "1087d2c133625139c9446ff28d761bf226136926",
+        "head": "2fd96a5be2280e66a41828aca2c6677d0f536de1",
         "rounds": 2
       },
       "id": 6,
@@ -394,10 +395,10 @@
       "subject": "native-sync"
     },
     {
-      "at": "2026-11-20T07:16:53.463248Z",
+      "at": "2026-12-10T02:25:15.105422Z",
       "data": {
-        "candidateRef": "1087d2c133625139c9446ff28d761bf226136926",
-        "digest": "655500360efb1057189f96a795f17abe966df81c59a2e6998cb3a986efa073c7"
+        "candidateRef": "2fd96a5be2280e66a41828aca2c6677d0f536de1",
+        "digest": "ce9958ff671ddd84d1e9504e101c55c33398a52a6b42e1f4808544590c8e2f54"
       },
       "id": 7,
       "kind": "review.recorded",
@@ -405,7 +406,7 @@
       "subject": "native-sync"
     },
     {
-      "at": "2026-11-20T07:16:56.046559Z",
+      "at": "2026-12-10T02:25:20.560357Z",
       "data": {},
       "id": 8,
       "kind": "check.started",
@@ -413,7 +414,7 @@
       "subject": "journal-sync"
     },
     {
-      "at": "2026-11-20T07:16:56.652195Z",
+      "at": "2026-12-10T02:25:21.863847Z",
       "because": [
         8
       ],
@@ -424,9 +425,9 @@
       "subject": "journal-sync"
     },
     {
-      "at": "2026-11-20T07:16:57.957096Z",
+      "at": "2026-12-10T02:25:25.296569Z",
       "data": {
-        "head": "fc19b416853ddf6e6e77103121cce1a83e86b7f3"
+        "head": "531c7e711241699cf94104427aa04da46cdbfd81"
       },
       "id": 10,
       "kind": "candidate.merged",
@@ -434,7 +435,7 @@
       "subject": "journal-sync"
     },
     {
-      "at": "2026-11-20T07:17:00.170491Z",
+      "at": "2026-12-10T02:25:31.324673Z",
       "data": {},
       "id": 11,
       "kind": "check.started",
@@ -442,7 +443,7 @@
       "subject": "native-sync"
     },
     {
-      "at": "2026-11-20T07:17:00.740013Z",
+      "at": "2026-12-10T02:25:32.854606Z",
       "because": [
         11
       ],
@@ -456,14 +457,14 @@
   "stats": {
     "journal-sync": {
       "assignedAt": null,
-      "handedAt": "2026-11-20T07:16:53.208758Z",
-      "checkStartedAt": "2026-11-20T07:16:56.046559Z",
-      "endedAt": "2026-11-20T07:16:57.957096Z",
+      "handedAt": "2026-12-10T02:25:14.614548Z",
+      "checkStartedAt": "2026-12-10T02:25:20.560357Z",
+      "endedAt": "2026-12-10T02:25:25.296569Z",
       "outcome": "merged",
       "buildSeconds": null,
       "reviewSeconds": 0,
-      "waitSeconds": 2,
-      "checkToMergeSeconds": 1,
+      "waitSeconds": 5,
+      "checkToMergeSeconds": 4,
       "totalSeconds": null,
       "rounds": 2,
       "roundsSource": "journal",
@@ -480,13 +481,13 @@
     },
     "native-sync": {
       "assignedAt": null,
-      "handedAt": "2026-11-20T07:16:53.455116Z",
-      "checkStartedAt": "2026-11-20T07:17:00.170491Z",
+      "handedAt": "2026-12-10T02:25:15.091610Z",
+      "checkStartedAt": "2026-12-10T02:25:31.324673Z",
       "endedAt": null,
       "outcome": null,
       "buildSeconds": null,
       "reviewSeconds": 0,
-      "waitSeconds": 6,
+      "waitSeconds": 16,
       "checkToMergeSeconds": null,
       "totalSeconds": null,
       "rounds": 2,
@@ -505,7 +506,7 @@
   },
   "estimates": {},
   "status": {
-    "text": "last landed journal-sync at 2026-11-20T07:16:57.957096Z",
+    "text": "last landed journal-sync at 2026-12-10T02:25:25.296569Z",
     "source": "derived"
   },
   "focus": {

@@ -20,14 +20,15 @@ Lane:
   handoff        <key> --pr URL [--findings TEXT] [--blocked LABEL=REASON ...]   (gate:<id>=REASON blocks a failed gate)
   base-merge     <key>   (before hand-off, when HEAD conflicts with the moved base)
 Lead:
-  lead-setup <key> --plan P --base B --pattern RE ... | lead-init | lead-brief | lead-assign <key...> --lane L --title T
+  lead-setup <key> --plan P --base B --base-chosen-by WHO --pattern RE ... | lead-init | lead-brief | lead-assign <key...> --lane L --title T
   lead-accept <key> [--accept-blocked LABEL ...] [--accept-restarts] | ship | adapter-test   (LABEL may be gate:<id>)
-  lead-authorize-base-merge <key> --reviewed HEAD --base COMMIT...
+  lead-authorize-base-merge <key> --reviewed HEAD --base COMMIT... [--merge MERGE]
   lead-carry-review <key> --from HEAD --to HEAD --reason TEXT
   lead-grant-round <key> --from HEAD --why TEXT [--answer N]   (one review round past the grace round)
   lead-decide --text T --why W [--because N] [--subject KEY] | lead-block --text T [--because N] [--subject KEY]
   lead-hold <key> --text T | lead-hold <key> --clear
   lead-push [--wait-seconds N] | lead-flake --check ID [--test REGEX ...] --ref REF
+  lead-sync --merge | --abandon | --to-integration BRANCH --reason TEXT   [--resume]
 Merge queue:
   pr-review-current --branch B --head H [--wait]   (a reviewGate: exit 0 only for a current, passing review.pr review)
 Anyone:
@@ -104,7 +105,7 @@ OFFLINE = False
 # Process names lead-close recognizes as this tool, the earlier name included.
 TOOL_NAMES = ("run_delivery.py", "flow.py")
 # The commands each shipped forge adapter answers; an adopter's own argv adapter is taken to answer all four.
-ADAPTER_COMMANDS = {name: ("find", "open", "get", "reviews", "ready", "merge") for name in ("bitbucket", "github")}
+ADAPTER_COMMANDS = {name: ("find", "open", "get", "reviews", "ready", "retarget", "merge") for name in ("bitbucket", "github")}
 DEFAULT_ARCHIVE = "~/.local/share/run-delivery/archive/{repo}/{delivery}"
 # Adapter arguments that would carry a sign-in value into records, logs and evidence (flag name or assignment key).
 SECRET_ARGUMENT = re.compile(r"password|passwd|token|secret|api[-_]?key|credential", re.IGNORECASE)
@@ -480,6 +481,11 @@ def tool_commit(*args: str, cwd: Path | None = None, check: bool = True) -> subp
     """A git command that makes a commit of the tool's own, run with no repository hook: `core.hooksPath` names an empty
     folder under the git common directory's run-delivery folder, as the merge queue's bypass does, whatever the
     binding's `hooks` says. The tool wrote what it commits, and a merge brings in commits that passed their own hooks."""
+    return run(["git", "-c", f"core.hooksPath={empty_hooks(cwd)}", *args], cwd=cwd, check=check)
+
+
+def empty_hooks(cwd: Path | None = None) -> Path:
+    """The empty hooks folder under the git common directory's run-delivery folder, emptied of anything put there."""
     common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=cwd))
     empty = common / "run-delivery" / "empty-hooks"
     empty.mkdir(parents=True, exist_ok=True)
@@ -488,7 +494,7 @@ def tool_commit(*args: str, cwd: Path | None = None, check: bool = True) -> subp
             shutil.rmtree(leftover)
         else:
             leftover.unlink()
-    return run(["git", "-c", f"core.hooksPath={empty}", *args], cwd=cwd, check=check)
+    return empty
 
 
 def repo() -> Path:
@@ -603,9 +609,39 @@ def serves(binding: dict, base: str) -> bool:
     return any(name and re.fullmatch("[^/]*".join(map(re.escape, name.split("*"))), base) for name in names)
 
 
+def served_bases(binding: dict) -> list[str]:
+    """The bases the binding serves, each named once: base.ref, then each entry of bases that differs from it."""
+    names: list[str] = []
+    for name in [binding.get("base", {}).get("ref"), *binding.get("bases", [])]:
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def base_question(binding: dict) -> str:
+    """lead-setup's question for the operator when the binding serves several bases: which one the delivery lands on,
+    offering exactly the served bases, each once, with what each means."""
+    standing = binding.get("base", {}).get("ref")
+    offers = []
+    for name in served_bases(binding):
+        if name == standing:
+            offers.append(f"{name}, the default branch (--base {name}): stories land on it one at a time through the "
+                          "merge queue, each reviewed and checked on its own; each meets other deliveries' landings as "
+                          "it lands; there is no integration step at close-out")
+        elif "*" in name:
+            offers.append(f"a new branch matching {name}, the delivery's own integration base (--integration BRANCH): "
+                          "stories land there, reviewed and checked as on any base, apart from other deliveries, which "
+                          f"it meets once, when the whole base is reviewed into {standing or 'its target'} at close-out")
+        else:
+            offers.append(f"{name} (--base {name}): stories land on it as on any base")
+    return ("which base does this delivery land on? Ask the operator, offering only what the binding serves:\n  - "
+            + "\n  - ".join(offers) + "\nThen pass the base they named, with --base-chosen-by WHO naming who chose it; "
+            "never pass a base the operator did not name")
+
+
 def unserved(binding: dict, base: str) -> Stop:
     """The refusal of a base the binding doesn't serve."""
-    names = ", ".join(filter(None, [binding.get("base", {}).get("ref"), *binding.get("bases", [])]))
+    names = ", ".join(served_bases(binding))
     return Stop(f"the binding doesn't serve the base {base}: it serves {names}; add {base} to the binding's bases, "
                 f"or deliver to a base it serves (see {BASE_MISMATCH})")
 
@@ -877,6 +913,38 @@ def load_harness(root: Path, release: Path) -> tuple[dict | None, str]:
     return json.loads(done.stdout.strip().splitlines()[-1]), "harness.config.ts"
 
 
+FORMAT_MEMBERS = ("check", "fix", "exclude", "ignoreFile", "laneHooks")
+LANE_HOOKS = ("run", "bypass")
+
+
+def read_format(value, own: str) -> tuple[dict | None, list[str]]:
+    """The own config's `format`, which check is formatting and how to fix it, with what is wrong with it: an unknown
+    member, a `fix` without exactly one whole `{files}` element, or a `laneHooks` other than run or bypass."""
+    if value is None:
+        return None, []
+    if not isinstance(value, dict):
+        return None, [f"{own} format must be an object, not {value!r}"]
+    problems = [f"{own} format.{name} isn't a format member (they are {', '.join(FORMAT_MEMBERS)})"
+                for name in value if name not in FORMAT_MEMBERS]
+    if not isinstance(value.get("check"), str) or not value["check"]:
+        problems.append(f"{own} format.check must name the binding check that is formatting")
+    fix = value.get("fix")
+    if not isinstance(fix, list) or not fix or not all(isinstance(a, str) and a for a in fix):
+        problems.append(f"{own} format.fix must be an argv, a list of strings")
+    elif fix.count("{files}") != 1 or any("{files}" in a for a in fix if a != "{files}"):
+        problems.append(f"{own} format.fix must hold exactly one whole {{files}} element, not {fix!r}")
+    exclude = value.get("exclude", [])
+    if not isinstance(exclude, list) or not all(isinstance(p, str) and p for p in exclude):
+        problems.append(f"{own} format.exclude must be a list of patterns")
+    if "ignoreFile" in value and (not isinstance(value["ignoreFile"], str) or not value["ignoreFile"]):
+        problems.append(f"{own} format.ignoreFile must be a repository path")
+    if value.get("laneHooks", "run") not in LANE_HOOKS:
+        problems.append(f"{own} format.laneHooks must be run or bypass, not {value['laneHooks']!r}")
+    if problems:
+        return None, problems
+    return {"exclude": [], "laneHooks": "run", **value}, []
+
+
 class Config:
     """Settings resolved from what the repository already declares, in this order of precedence:
     the orchestrate-work binding (.agents/orchestration.json: what the merge queue runs), the delivery-views config
@@ -1092,6 +1160,9 @@ class Config:
         if self.in_app and leases and self.in_app.get("lease") not in leases:
             self.conflicts.append(f"inApp.lease {self.in_app.get('lease')!r} isn't one of the binding's leases {sorted(leases)}")
         self.test_files = (self.in_app or {}).get("testFilePattern", DEFAULT_TEST_FILES)
+        self.format, problems = read_format(f.get("format"), own)
+        self.conflicts += problems
+        self.sources["format"] = own if self.format else "none declared"
         if self.conflicts:
             raise Stop("the repository's configs disagree:\n  " + "\n  ".join(self.conflicts))
         self.delivery, self.planning = None, False
@@ -1295,7 +1366,7 @@ class Config:
         base = d.get("baseBranch")
         if base and self.binding_base and not serves(self.binding, base):
             raise Stop(f"{path} names base {base}, but the binding here serves "
-                       f"{', '.join([self.binding_base, *self.bases])}; add {base} to the binding's bases, or deliver "
+                       f"{', '.join(served_bases(self.binding))}; add {base} to the binding's bases, or deliver "
                        f"to a base it serves (see {BASE_MISMATCH})")
         self.base_branch = base or self.binding_base
         if not self.base_branch:
@@ -1749,7 +1820,7 @@ def seed_context(key: str) -> Path:
         return path
     path.write_text(head + f"{EVIDENCE_HEADING}\n\n"
                     f"{CONTEXT_TODO}: the test-first or characterization runs (red then green), the gate results "
-                    "(run_delivery.py gate), mutants tried, and known limits. The in-app check records are attached to each brief.\n")
+                    "(run_delivery.py gate), mutants tried (run_delivery.py mutants), and known limits. The in-app check records are attached to each brief.\n")
     return path
 
 
@@ -3556,6 +3627,7 @@ def plan_review_reduce(args) -> None:
     if meta is None:
         if rounds:
             plan_review_summary(c, rounds)
+            plan_review_next(c, rounds)
             return
         raise Stop(f"no plan review round is prepared: run {plan_review_command(c, 'prepare')} first")
     subject = plan_review_subject(c)
@@ -3616,6 +3688,14 @@ def plan_review_reduce(args) -> None:
             print(f"  {write_plan_review_record(c, [*rounds, outcome])}")
     elif (c.state / "state.json").exists():
         print(f"  {rebuild_plan_quietly(c)}")
+    plan_review_next(c, [*rounds, outcome])
+
+
+def plan_review_next(c, rounds: list[dict]) -> None:
+    """The last line of a reduce that leaves a plan reviewed in its own store aligned: its tickets come next. A
+    delivery's own plan review runs after they are, and prints none."""
+    if getattr(c, "plan_store", None) and rounds[-1]["outcome"] == "aligned":
+        print(ticketing_step(c, c.plan))
 
 
 def plan_review_summary(c, rounds: list[dict]) -> None:
@@ -4096,6 +4176,221 @@ def check(args) -> None:
         sys.exit(1)
 
 
+MUTANTS_SCHEMA = "run-delivery-mutants/1"
+MUTANT_RESULTS = ("killed", "survived", "not applied", "not judged")
+MUTANT_MEMBERS = {"id", "file", "find", "replace"}
+
+
+def read_mutants(path: Path) -> list[dict]:
+    """The mutants a FILE lists, each with its id; anything else is a usage error, an empty list among them, since a run
+    of no mutant would exit 0 and cite a record that proves nothing."""
+    try:
+        listed = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise Stop(f"--mutants {path} can't be read: {error}") from None
+    except ValueError as error:
+        raise Stop(f"--mutants {path} isn't JSON: {error}") from None
+    if not isinstance(listed, list) or not listed:
+        raise Stop(f"--mutants {path} must be a JSON list of at least one {{\"file\", \"find\", \"replace\"}}")
+    entries = []
+    for at, entry in enumerate(listed):
+        if not isinstance(entry, dict) or set(entry) - MUTANT_MEMBERS or not {"file", "find", "replace"} <= set(entry) \
+                or not all(isinstance(value, str) for value in entry.values()):
+            raise Stop(f"--mutants {path} entry {at} must be an object of strings: file, find and replace, and an "
+                       f"optional id; it is {json.dumps(entry)[:200]}")
+        entries.append({"id": entry.get("id") or f"m{at + 1}", "file": entry["file"], "find": entry["find"],
+                        "replace": entry["replace"]})
+    ids = [entry["id"] for entry in entries]
+    if len(set(ids)) != len(ids):
+        raise Stop(f"--mutants {path} names an id twice: {sorted({i for i in ids if ids.count(i) > 1})}")
+    return entries
+
+
+def apply_mutant(copy: Path, entry: dict) -> str | None:
+    """Plant one mutant in the copy, or the reason it doesn't apply: `find` is literal and must match exactly once, in
+    a tracked regular file inside the checkout, and `replace` must change it."""
+    rel = posixpath.normpath(entry["file"])
+    if posixpath.isabs(rel) or rel == ".." or rel.startswith("../"):
+        return f"{entry['file']} is outside the checkout"
+    listed = git("ls-tree", "-z", "HEAD", "--", rel, cwd=copy).split("\0")
+    mode = next((line.split()[0] for line in listed if line.split("\t", 1)[-1] == rel), None)
+    if mode is None:
+        return f"{entry['file']} isn't a tracked file"
+    if mode not in ("100644", "100755"):
+        kind = {"120000": "a symlink", "160000": "a submodule", "040000": "a folder"}.get(mode, f"mode {mode}")
+        return f"{entry['file']} is {kind}, not a regular file"
+    target = copy / rel
+    if target.is_symlink() or not target.resolve().is_relative_to(copy.resolve()):
+        return f"{entry['file']} is outside the checkout"
+    if entry["replace"] == entry["find"]:
+        return "replace is the same as find, so nothing would change"
+    text, find = target.read_bytes(), entry["find"].encode("utf-8")
+    # Every position it starts at, overlapping ones too: `==` in `===` matches twice.
+    found = sum(text.startswith(find, at) for at in range(len(text) - len(find) + 1)) if find else 0
+    if found != 1:
+        return f"find matches {found} times in {entry['file']}, not once" if found else \
+            f"find doesn't match in {entry['file']}"
+    target.write_bytes(text.replace(find, entry["replace"].encode("utf-8"), 1))
+    return None
+
+
+def run_bounded(argv: list[str], cwd: Path, env: dict[str, str], timeout: float,
+                started: Callable[[int], None] | None = None) -> tuple[int | None, float]:
+    """Run argv in its own process group, its output discarded, and give (exit, seconds); exit is None when it ran past
+    the timeout, and the whole group is stopped whatever ends the run, an interruption included."""
+    began = time.monotonic()
+    try:
+        proc = subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=True, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as error:
+        raise Stop(f"{shlex.join(argv)[:120]} couldn't start: {error}") from None
+    try:
+        if started:
+            started(proc.pid)
+        try:
+            code = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            code = None
+        return code, round(time.monotonic() - began, 3)
+    finally:
+        stop_group(proc)
+
+
+def restore_copy(copy: Path, head: str, tree: str) -> None:
+    """Put back every tracked file and clean untracked ones, then make the copy afresh unless it is clean at HEAD's
+    tree: a check that committed or moved the copy leaves it elsewhere."""
+    git("reset", "-q", "--hard", cwd=copy, check=False)
+    git("clean", "-q", "-ffd", cwd=copy, check=False)
+    at = run(["git", "rev-parse", "HEAD", "HEAD^{tree}"], cwd=copy, check=False)
+    dirty = git("status", "--porcelain", "--untracked-files=all", cwd=copy, check=False)
+    if at.returncode != 0 or at.stdout.split() != [head, tree] or dirty:
+        remove_lens_checkout(copy)
+        ready_lens_checkout(copy, head)
+
+
+def mutants_counts(mutants: list[dict]) -> dict[str, int]:
+    return {result: sum(entry["result"] == result for entry in mutants) for result in MUTANT_RESULTS}
+
+
+def mutants_cmd(args) -> None:
+    """Prove a story's specs kill named mutants: each applied in a private copy of HEAD, the check run there, and the
+    copy restored before the next. The checkout it runs from is never written."""
+    c = cfg()
+    key = c.require(args.key)
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", args.name):
+        raise Stop("name the run with lowercase letters, digits and dashes")
+    argv = list(args.argv)
+    if not argv:
+        raise Stop("give the check to run after --")
+    if args.timeout <= 0:
+        raise Stop("--timeout must be more than zero seconds")
+    why = now_and_why(args)
+    entries = read_mutants(Path(args.mutants))
+    head = clean_head()
+    tree = git("rev-parse", "HEAD^{tree}")
+    root = repo()
+    out = Path(args.out).resolve() if args.out else review_dir(key) / "mutants" / f"{args.name}.json"
+    binding = c.binding or {}
+    declared = [list(argv_) for argv_ in (binding.get("regenerable") or {}).get("regenerators") or []]
+    regenerators = [] if args.no_regenerate else declared
+    copy = root / c.work / "mutants" / key
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    lock = open(copy.with_name(f"{key}.lock"), "a+")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.seek(0)
+        holder = lock.read().strip() or "unknown"
+        lock.close()
+        raise Stop(f"another mutants run (pid {holder}) is using {copy}; run again once it has ended") from None
+    lock.seek(0)
+    lock.truncate()
+    lock.write(f"{os.getpid()}\n")
+    lock.flush()
+    record = {"schemaVersion": MUTANTS_SCHEMA, "key": key, "name": args.name, "head": head, "tree": tree,
+              "check": argv, "regenerated": {"ran": bool(regenerators), "regenerators": declared,
+                                             "noRegenerate": bool(args.no_regenerate)},
+              "finished": False, "interrupted": False, "baseline": None, "mutants": [],
+              "counts": mutants_counts([])}
+
+    def write_record() -> None:
+        record["counts"] = mutants_counts(record["mutants"])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        part = out.with_name(out.name + ".part")
+        part.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        part.replace(out)
+
+    machine = machine_module()
+    try:
+        held = heavy_claim("run", f"mutants {key} {args.name}", label=f"mutants {key} {args.name}", now_why=why,
+                           repository=machine_repository(), delivery=c.delivery, story=key)
+    except machine.GaveUp as error:
+        lock.close()
+        print(str(error), file=sys.stderr)
+        raise SystemExit(MACHINE_GAVE_UP) from None
+    code = 1
+    try:
+        with held, claimed_environment(held):
+            if why is not None and stepped_off(held):
+                journal_override(c, key, f"ran mutants {args.name} at once, stepping off the machine's wait", why)
+            env = {**os.environ, **{name: str(value) for name, value in (binding.get("environment") or {}).items()}}
+            pending = list(entries)
+            try:
+                # A copy a killed run left half-applied is reset here, before anything is judged.
+                ready_lens_checkout(copy, head)
+                exit_, seconds = run_bounded(argv, copy, env, args.timeout)
+                if exit_ != 0:
+                    said = f"ran past --timeout {args.timeout:g}s" if exit_ is None else f"fails (exit {exit_})"
+                    raise Stop(f"the check {said} with no mutant applied, so it can't judge one; no mutant was tried. "
+                               f"Run it in {copy} to see why")
+                record["baseline"] = {"exit": exit_, "seconds": seconds}
+                while pending:
+                    entry = pending[0]
+                    result = {**entry}
+                    reason = apply_mutant(copy, entry)
+                    if reason:
+                        result.update(result="not applied", reason=reason)
+                    else:
+                        for regenerator in regenerators:
+                            ran, _ = run_bounded(regenerator, copy, env, args.timeout)
+                            if ran != 0:
+                                said = "ran past --timeout" if ran is None else f"exited {ran}"
+                                result.update(result="not judged", reason=f"the regenerator {shlex.join(regenerator)} {said}")
+                                break
+                        else:
+                            exit_, seconds = run_bounded(argv, copy, env, args.timeout)
+                            if exit_ is None:
+                                result.update(result="not judged", seconds=seconds,
+                                              reason=f"the check ran past --timeout {args.timeout:g}s and was stopped")
+                            else:
+                                result.update(result="killed" if exit_ else "survived", exit=exit_, seconds=seconds)
+                        restore_copy(copy, head, tree)
+                    pending.pop(0)
+                    record["mutants"].append(result)
+                    write_record()
+                    detail = f"exit {result['exit']}, {result['seconds']}s" if "exit" in result else result["reason"]
+                    print(f"  {result['id']}: {result['result']} ({detail})")
+                record["finished"] = True
+                code = 0 if all(entry["result"] == "killed" for entry in record["mutants"]) else 1
+            except (KeyboardInterrupt, Terminated):
+                # The check's group is already stopped; nothing more is let interrupt putting the copy back.
+                for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                    signal.signal(number, signal.SIG_IGN)
+                record["interrupted"] = True
+                record["mutants"] += [{**entry, "result": "not judged", "reason": "the run was interrupted"}
+                                      for entry in pending]
+                restore_copy(copy, head, tree)
+                code = 130
+            write_record()
+    finally:
+        lock.close()
+    counts = record["counts"]
+    print(f"mutants {key} {args.name}: {counts['killed']} killed, {counts['survived']} survived, "
+          f"{counts['not applied']} not applied, {counts['not judged']} not judged"
+          f"{'' if record['finished'] else ' (interrupted)'}; record {out} sha256 {digest(out)}")
+    raise SystemExit(code)
+
+
 def handoff_records(key: str, head: str) -> dict[str, dict]:
     """For each check the binding defines and doesn't exclude from reuse, the latest record the lane keeps at `head` or
     its nearest ancestor, whatever its result, so a later failure replaces an earlier pass. A record from `check` or
@@ -4263,6 +4558,8 @@ def gate(args) -> None:
         if not passed:
             failed = [r["check"] for r in guards["records"] if r["check"] in guards["ids"] and r["result"] != "passed"]
             print(f"the guard(s) {', '.join(failed)} didn't pass: the repository's gates don't run")
+            if format_failed(c, [r["check"] for r in guards["records"] if r["result"] == "failed"]):
+                print(format_line(c, key))
     gates = list(c.gates) if passed else []  # a failed guard ends the run before any gate, --keep-going or not
     while gates and (passed or args.keep_going):
         if gates[0].get("check"):
@@ -4356,7 +4653,9 @@ def gates_summary(key: str, root: Path, head: str, blocked: dict[str, str] | Non
                      and r.get("result") != "passed"]
     if failed_guards:
         return "", [f"the guard(s) {', '.join(failed_guards)} didn't pass at {head[:10]}, so no gate ran: fix them and "
-                    "run the gates again", *label_problems]
+                    "run the gates again", *([format_line(c, key)] if format_failed(c, [
+                        r["check"] for r in recorded.get("records", []) if r.get("result") == "failed"]) else []),
+                    *label_problems]
     for gid in named:
         if gid not in declared:
             continue
@@ -4387,6 +4686,142 @@ def gates_summary(key: str, root: Path, head: str, blocked: dict[str, str] | Non
     return "gates at " + head[:10] + ": " + ", ".join(
         f"{gid} BLOCKED ({named[gid]})" if results[gid]["exit"] != 0 else f"{gid} ok ({results[gid]['seconds']}s)"
         for gid in declared), []
+
+
+def format_failed(c, failed: list[str]) -> bool:
+    """Whether the check the own config's `format` names is among the failed checks."""
+    fmt = getattr(c, "format", None)
+    return bool(fmt) and fmt["check"] in failed
+
+
+def format_fix(c, key: str | None = None, start: str | None = None) -> str:
+    """The fix for an unformatted head, as one next step: the format command, then a commit and the gates again (or,
+    with no story, the publish again). The queue keeps a stopped candidate stopped until the lane hands off anew, so
+    the step never ends at the format command alone."""
+    start = start or flow_command()
+    if key is None:
+        return f"{start} format, then commit what it changed and {start} lead-push again"
+    return f"{start} format {key}, then commit what it changed and {start} gate {key}"
+
+
+def format_line(c, key: str | None = None) -> str:
+    """The formatting line every command says when the format check failed: `gate`, `gates_summary` (and through it
+    `handoff` and `lead-accept`), `lead-push` and the stopped candidate's "Needs you" line."""
+    return f"{c.format['check']} checks formatting: the head isn't formatted; run {format_fix(c, key)}"
+
+
+FORMAT_BATCH_FILES, FORMAT_BATCH_BYTES = 200, 60_000  # one fix run's share of a long file list
+
+
+def pattern_matches(pattern: str, path: str) -> bool:
+    """A gitignore-style pattern against a repository path: a trailing `/` matches a folder and what it holds, a
+    pattern with a `/` is anchored at the root, and one without matches any part of the path."""
+    folder = pattern.endswith("/")
+    pattern = pattern.rstrip("/")
+    if not pattern:
+        return False
+    parts = path.split("/")
+    if "/" in pattern:
+        pattern = pattern.lstrip("/")
+        prefixes = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
+        return any(fnmatch.fnmatchcase(p, pattern) for p in (prefixes[:-1] if folder else prefixes))
+    candidates = parts[:-1] if folder else parts
+    return any(fnmatch.fnmatchcase(part, pattern) for part in candidates)
+
+
+def ignore_patterns(text: str) -> list[str]:
+    """The patterns of a formatter's ignore file, read as gitignore-style lines; a negation is left out."""
+    return [line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith(("#", "!"))]
+
+
+def format_never(c) -> list[str]:
+    """The repository paths `format` never passes, a folder ending in `/`: the installed release, the work and record
+    folders, the delivery files, and the delivery's plan with its lane brief, notes and review record."""
+    paths = [Path(RECEIPT).parent.as_posix() + "/"]  # the installed release: its receipt, `current` and generations
+    for folder in (c.release, c.root / c.work, c.root / c.state_rel, c.deliveries):
+        try:
+            rel = Path(os.path.abspath(folder)).relative_to(os.path.abspath(c.root)).as_posix() + "/"
+        except ValueError:
+            continue  # outside the repository: no changed file is in it
+        if rel != "./" and not any(rel.startswith(p) for p in paths):
+            paths.append(rel)
+    if c.delivery:
+        paths += [c.plan.as_posix(), c.lane_brief.as_posix(), c.plan.with_name(c.plan.stem + ".review.json").as_posix()]
+        if c.brief_notes:
+            paths.append(Path(c.brief_notes).as_posix())
+    return paths
+
+
+def format_files(c, root: Path) -> list[str]:
+    """The files `format` passes: every file that differs from the merge base with the delivery's base, committed or
+    not, and every untracked file git doesn't ignore, less deleted files, symlinks, submodules, what the tool writes or
+    digests (format_never) and what `exclude` matches."""
+    fork = git("merge-base", "HEAD", c.base_ref, cwd=root)
+    changed = run(["git", "diff", "-z", "--name-only", "--diff-filter=d", fork, "--"], cwd=root).stdout.split("\0")
+    untracked = run(["git", "ls-files", "-z", "--others", "--exclude-standard"], cwd=root).stdout.split("\0")
+    never = format_never(c)
+    passed = []
+    for path in dict.fromkeys(p for p in [*changed, *untracked] if p):
+        full = root / path
+        if full.is_symlink() or not full.is_file():  # deleted, a symlink, or a submodule's folder
+            continue
+        if any(path == n or (n.endswith("/") and path.startswith(n)) for n in never):
+            continue
+        if any(pattern_matches(p, path) for p in c.format["exclude"]):
+            continue
+        passed.append(path)
+    return passed
+
+
+def format_batches(files: list[str]) -> list[list[str]]:
+    """The file list in runs short enough for one command line, each file once, in order."""
+    batches, size = [[]], 0
+    for path in files:
+        if batches[-1] and (len(batches[-1]) >= FORMAT_BATCH_FILES or size + len(path) + 1 > FORMAT_BATCH_BYTES):
+            batches.append([])
+            size = 0
+        batches[-1].append(path)
+        size += len(path) + 1
+    return [batch for batch in batches if batch]
+
+
+def format_cmd(args) -> None:
+    """`format [<key>]`: run the own config's fix command over this checkout's changed files and print each file it
+    changed. It stages and commits nothing."""
+    c = cfg()
+    if args.key is not None:
+        c.require(args.key)
+    if not c.format:
+        raise Stop(f"{c.name} declares no format: see `format` in references/config.md")
+    root = repo()
+    format_run(c, root, prepare_commands(), fetch=True)
+
+
+def format_run(c, root: Path, prepare: list[list[str]], fetch: bool = False) -> None:
+    """The fix over `root`'s changed files, in runs, printing each file whose bytes changed."""
+    fix = c.format["fix"]
+    if not resolves(fix[0], root):
+        step = (f"run the binding's prepare step ({'; '.join(' '.join(map(shlex.quote, argv)) for argv in prepare)}) "
+                "here first" if prepare else "the binding declares no prepare step that makes it; install it")
+        raise Stop(f"the fix program {fix[0]} doesn't resolve in {root}: {step}. Nothing was changed")
+    if fetch:
+        git("fetch", "-q", c.remote, c.base_branch, cwd=root)
+    files = format_files(c, root)
+    if not files:
+        print("format: no changed file to pass, so the fix didn't run")
+        return
+    digest = lambda path: hashlib.sha256((root / path).read_bytes()).hexdigest() if (root / path).is_file() else None
+    before = {path: digest(path) for path in files}
+    at = fix.index("{files}")
+    for batch in format_batches(files):
+        done = run([*fix[:at], *batch, *fix[at + 1:]], cwd=root, check=False)
+        if done.returncode != 0:
+            print((done.stdout + done.stderr).rstrip())
+            raise Stop(f"the fix command {fix[0]} exited {done.returncode}; what it changed so far is left as it is")
+    changed = [path for path in files if digest(path) != before[path]]
+    for path in changed:
+        print(f"formatted {path}")
+    print(f"format: {len(changed)} of {len(files)} file(s) changed; nothing staged")
 
 
 def need_in_app() -> dict:
@@ -5505,6 +5940,9 @@ def lane_start(args) -> None:
             run(argv, cwd=path)
         prepared.write_text(now() + "\n")
         did.append("prepared it")
+    hooks = lane_hooks(c, path)
+    if hooks:
+        did.append(hooks)
     starts = recorded_starts(c, key, load_state()["journal"])
     # On every run, so a start recorded without its stage move gets it on the next one; a story past planned is left as
     # it is. It comes first, so the stage is moved before the start is recorded.
@@ -5527,6 +5965,27 @@ def lane_start(args) -> None:
                 print(f"Tracker move (your story {key}): {said_moves(moves)}, with your tracker tools.")
             print(f"Tracker post (your story {key}): {update}")
     print(f"{key}: " + ("; ".join(did) if did else "already started; nothing to do") + f". Work in {path}.")
+
+
+def lane_hooks(c, path: Path) -> str | None:
+    """Under `format.laneHooks: "bypass"`, point the lane worktree's own `core.hooksPath` at the tool's empty folder, so
+    a lane's plain-git commits run no repository hook; without it, remove a setting of the tool's from an earlier run.
+    The main checkout and every other worktree keep their hooks. Returns what it set or removed, or None."""
+    empty = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=path)) / "run-delivery/empty-hooks"
+    worktree_config = git("config", "--get", "extensions.worktreeConfig", cwd=path, check=False) == "true"
+    current = git("config", "--worktree", "--get", "core.hooksPath", cwd=path, check=False) if worktree_config else ""
+    if (c.format or {}).get("laneHooks") == "bypass":
+        if current == str(empty):
+            return None
+        if not worktree_config:
+            git("config", "extensions.worktreeConfig", "true", cwd=path)
+        git("config", "--worktree", "core.hooksPath", str(empty_hooks(path)), cwd=path)
+        return f"set core.hooksPath in its own git configuration to an empty folder, so its commits run no hook " \
+               f"(format.laneHooks is bypass)"
+    if current == str(empty):
+        git("config", "--worktree", "--unset", "core.hooksPath", cwd=path)
+        return "removed its core.hooksPath setting, so its commits run the repository's hooks again"
+    return None
 
 
 def mark_building(c, key: str, lane: str) -> bool:
@@ -6423,19 +6882,67 @@ def lead_authorize_base_merge(args) -> None:
     git("fetch", "-q", c.remote, c.base_branch)
     reviewed = git("rev-parse", "--verify", "--end-of-options", f"{args.reviewed}^{{commit}}")
     checkout = c.lane_checkout(key)
-    if checkout.is_dir() and git("rev-parse", "HEAD", cwd=checkout) != reviewed:
-        raise Stop(f"{key}'s checkout must still be at the reviewed head to authorize its base merge")
+    if args.merge is None and checkout.is_dir() and git("rev-parse", "HEAD", cwd=checkout) != reviewed:
+        raise Stop(f"{key}'s checkout must still be at the reviewed head to authorize its base merge; a merge the lane "
+                   f"already made is authorized with --merge")
+    if args.merge is not None and len(args.base) != 1:
+        raise Stop("--merge names one merge, so it takes one --base: its second parent")
     bases = list(dict.fromkeys(git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
                                for ref in args.base))
+    merge = None if args.merge is None else made_base_merge(c, key, lane, reviewed, bases[0], args.merge)
     for base in bases:
         if not is_ancestor(base, c.base_ref) or is_ancestor(base, reviewed):
             raise Stop(f"{base} must be on {c.base_ref} and outside the reviewed head's history")
-    authorization = {"reviewed": reviewed, "baseCommits": bases}
+    if merge is not None:
+        branch = c.branch(key)
+        run(["git", "fetch", "-q", c.remote, branch], check=False)  # a lane on another machine has only pushed it
+        if not any(is_ancestor(merge, ref) for ref in (f"refs/heads/{branch}", f"refs/remotes/{c.remote}/{branch}")
+                   if run(["git", "rev-parse", "-q", "--verify", ref], check=False).returncode == 0):
+            raise Stop(f"{merge} is not a commit on {branch}, the story's branch")
+    authorization = {"reviewed": reviewed, "baseCommits": bases, **({"merge": merge} if merge else {})}
     recorded = state_tool("journal", "--writer", "lead", "--kind", "base.merge.authorized", "--subject", key, "--lane", lane,
                           "--data", json.dumps(authorization))
     token = json.loads(recorded.stdout)["entry"]["data"]["token"]
+    if merge is not None:
+        resolved = merge_resolutions(merge)
+        print(f"{key}: authorized the base merge {merge} of {bases[0]}, made from {reviewed} or a head carried from it.")
+        print("Its resolutions, the paths it changed beyond what its parents merge to: "
+              + (", ".join(resolved) or "none"))
+        print("The lane hands it off as it is, with no trailer and no forced push.")
+        return
     print(f"{key}: authorized base merges from {reviewed}. Run in the lane checkout, in this order:")
     print_base_merge(key, token, bases)
+
+
+def made_base_merge(c, key: str, lane: str, reviewed: str, base: str, ref: str) -> str:
+    """A merge the lane already made, for authorizing after the fact: its parents are exactly the reviewed head (or a
+    head already carried from it) and the named base, in that order."""
+    merge = git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
+    _, *parents = git("rev-list", "--parents", "-n", "1", merge).split()
+    if len(parents) != 2 or parents[1] != base:
+        raise Stop(f"{merge}'s parents must be exactly the reviewed head, or a head carried from it, then {base}, in "
+                   f"that order: it has {', '.join(parents) or 'none'}")
+    if parents[0] != reviewed:
+        try:
+            carried = verify_base_merge(c, key, lane, reviewed, parents[0], load_state())
+        except Stop as error:
+            raise Stop(f"{merge}'s first parent {parents[0]} is neither the reviewed head {reviewed} nor a head carried "
+                       f"from it: {error}") from error
+        if "grantedPaths" in carried:
+            raise Stop(f"{merge}'s first parent {parents[0]} carries lines added after a base merge, in "
+                       f"{', '.join(carried['grantedPaths'])}: a merge over them is reviewed, never carried")
+    return merge
+
+
+def merge_resolutions(merge: str) -> list[str]:
+    """The paths a merge commit changed beyond what git merges its two parents to: its conflict resolutions and any
+    other edit made in the merge."""
+    first, second = git("rev-list", "--parents", "-n", "1", merge).split()[1:]
+    merged = run(["git", "merge-tree", "--write-tree", "--no-messages", first, second], check=False)
+    if merged.returncode not in (0, 1):
+        raise Stop(f"git merge-tree couldn't merge {merge}'s parents: {(merged.stderr or merged.stdout).strip()[-400:]}")
+    tree = merged.stdout.split("\n", 1)[0].strip()
+    return [path for path in git("diff", "--name-only", "--no-renames", tree, merge).splitlines() if path]
 
 
 def print_base_merge(key: str, token: str, bases: list[str]) -> None:
@@ -6620,7 +7127,8 @@ def shown_lines(lines: list[bytes], limit: int = 10) -> list[str]:
     return text or ["(nothing)"]
 
 
-def check_base_merge_delta(c, state: dict, lane: str, prior: str, head: str, old_base: str, new_base: str) -> None:
+def check_base_merge_delta(c, state: dict, lane: str, prior: str, head: str, old_base: str, new_base: str,
+                           merges_after: bool = False) -> None:
     """Decision 1's carry: the story's own change, `old_base..prior`, reads the same as `new_base..head`. The same
     paths, each with the same status and modes and the same hunks in order, compared both ways. Who owns what the base
     touched doesn't matter; a region claim must still map from the old base to the new one, for ownership."""
@@ -6628,12 +7136,27 @@ def check_base_merge_delta(c, state: dict, lane: str, prior: str, head: str, old
     regions = [claim for claim in state.get("laneRegions", []) if claim["lane"] == lane]
     differing = []
     first = None
-    try:
-        for claim in regions:
-            start, end = helper.mapped(c.root, claim, old_base)
+    for claim in regions:
+        try:
+            try:
+                start, end = helper.mapped(c.root, claim, old_base)
+            except helper.RegionError:
+                if not is_ancestor(old_base, claim["baseHead"]):
+                    raise
+                if merges_after and not is_ancestor(claim["baseHead"], new_base):
+                    # Granted after this merge's base: a later merge brings it in, and is checked against it there.
+                    continue
+                # Granted after the pre-merge base, at the merged-in base or between: checked at the new base alone.
+                helper.mapped(c.root, claim, new_base)
+                continue
             # Verify the transition itself even when the claim was originally
             # anchored before both bases.
             helper.mapped(c.root, {**claim, "baseHead": old_base, "start": start, "end": end}, new_base)
+        except helper.RegionError as error:
+            raise Stop(f"{claim['path']} [{claim['start']}, {claim['end']}) at {claim['baseHead'][:12]} does not map across "
+                       f"the base merge {head[:12]} ({error}): the lead regrants it at {new_base[:12]}, the base the "
+                       f"merge brings in") from error
+    try:
         before, after = (delta_entries(helper, c.root, base, tip)
                          for base, tip in ((old_base, prior), (new_base, head)))
         for raw_path in sorted(before.keys() | after.keys()):
@@ -6678,9 +7201,16 @@ def verify_base_merge(c, key: str, lane: str, reviewed: str, head: str, doc: dic
               and entry["kind"] == "base.merge.authorized" and entry["data"].get("reviewed") == reviewed]
     prior = reviewed
     base_commits = []
-    for merge in history:
-        _, *parents = git("rev-list", "--parents", "-n", "1", merge).split()
+    lineage = {merge: git("rev-list", "--parents", "-n", "1", merge).split()[1:] for merge in history}
+    for index, merge in enumerate(history):
+        parents = lineage[merge]
         if len(parents) != 2 or parents[0] != prior:
+            if base_commits:
+                # After the last authorized merge, only lines the lead granted at a merged-in base or later.
+                granted = granted_lines(c, key, lane, prior, head, base_commits, doc["state"])
+                # grantedLines, each path's line counts, is for the hand-off to print; the carry holds the paths.
+                return {"reviewed": reviewed, "baseCommits": base_commits, "grantedPaths": sorted(granted),
+                        "grantedLines": granted}
             raise Stop("the first-parent history after review must contain only two-parent base merges")
         base = parents[1]
         if not is_ancestor(base, c.base_ref):
@@ -6690,24 +7220,76 @@ def verify_base_merge(c, key: str, lane: str, reviewed: str, head: str, doc: dic
         covering = [entry for entry in grants if base in entry["data"]["baseCommits"]]
         if not covering:
             raise Stop(f"the lead did not authorize {key} to merge {base} from {reviewed} before the merge")
+        # An authorization made after the fact names its merge, and serves that exact commit alone.
+        named = [entry["data"]["merge"] for entry in covering if "merge" in entry["data"]]
+        tokened = [entry for entry in covering if "merge" not in entry["data"]]
         trailers = base_merge_tokens(merge)
-        if not any(trailers == [entry["data"]["token"]] for entry in covering):
+        if merge not in named and not any(trailers == [entry["data"]["token"]] for entry in tokened):
+            if not tokened:
+                raise Stop(f"the lead did not authorize the base merge {merge}: {key}'s authorization to merge {base} "
+                           f"after the fact names {', '.join(named)}")
             problem = (f"the base merge {merge} has no {BASE_MERGE_TRAILER} trailer from {key}'s authorization to merge "
                        f"{base}")
             if merge != history[-1]:
                 raise Stop(f"{problem}. It is not the last merge, so no amend fixes it: merge again from {prior}, "
                            "with the authorized commands")
-            fix = shlex.join(["git", "commit", "--amend", *base_merge_message(key, covering[-1]["data"]["token"])])
+            fix = shlex.join(["git", "commit", "--amend", *base_merge_message(key, tokened[-1]["data"]["token"])])
             raise Stop(f"{problem}. Fix its message with:\n  {fix}\nA merge already pushed is replaced only by a "
                        "forced push, which a lane never makes: ask the lead")
         old_base = git("merge-base", c.base_ref, prior)
         new_base = git("merge-base", c.base_ref, merge)
         if new_base != base or old_base == new_base or not is_ancestor(old_base, new_base):
             raise Stop(f"{base} does not advance the candidate's delivery-base ancestor")
-        check_base_merge_delta(c, doc["state"], lane, prior, merge, old_base, new_base)
+        following = lineage[history[index + 1]] if index + 1 < len(history) else []
+        check_base_merge_delta(c, doc["state"], lane, prior, merge, old_base, new_base,
+                               merges_after=len(following) == 2 and following[0] == merge)
         base_commits.append(base)
         prior = merge
     return {"reviewed": reviewed, "baseCommits": base_commits}
+
+
+def granted_lines(c, key: str, lane: str, merge: str, head: str, base_commits: list[str], state: dict) -> dict[str, str]:
+    """The commits after the last authorized merge, each path's change from ``merge`` to ``head`` with its line counts,
+    when every hunk lies inside a region claim of the lane granted at one of the merged-in base commits or later on the
+    delivery base. A claim at an older base, the lane's fork included, holds none. A claim at a base the merge does not
+    hold reaches it through the merge's base parent: the file must be unchanged between them."""
+    helper = _region_ownership()
+    parent = base_commits[-1]
+    eligible: dict[str, list[dict]] = {}
+    others: dict[str, list[dict]] = {}
+    for claim in state.get("laneRegions", []):
+        if claim["lane"] != lane:
+            others.setdefault(claim["path"], []).append(claim)
+        elif is_ancestor(claim["baseHead"], c.base_ref) and any(is_ancestor(b, claim["baseHead"]) for b in base_commits):
+            eligible.setdefault(claim["path"], []).append(claim)
+    changed = {}
+    for line in git("diff", "--numstat", "--no-renames", "-z", merge, head).split("\0"):
+        if line:
+            added, removed, path = line.split("\t", 2)
+            changed[path] = f"+{added} -{removed}"
+    if not changed:
+        raise Stop(f"the commits after the base merge {merge} change nothing")
+    for path in changed:
+        claims = []
+        for claim in eligible.get(path, []):
+            if is_ancestor(claim["baseHead"], merge):
+                claims.append(claim)
+                continue
+            try:
+                start, end = helper.mapped(c.root, claim, parent)
+            except helper.RegionError as error:
+                raise Stop(f"{error}; it reaches the base merge {merge[:12]} only through its base parent: the lead "
+                           f"regrants it at {parent[:12]}") from error
+            claims.append(helper.claim_at(claim, parent, start, end))
+        if not claims:
+            raise Stop(f"{path} changes after the base merge {merge[:12]} outside any region the lead granted {lane} at "
+                       f"{parent[:12]} or later: review the change, or ask the lead to grant its lines there")
+        try:
+            helper.check_change(c.root, path, merge, head, claims, others=others.get(path, []))
+        except helper.RegionError as error:
+            raise Stop(f"{path} changes after the base merge {merge[:12]} outside the regions granted at "
+                       f"{parent[:12]} or later: {error}") from error
+    return changed
 
 
 def handoff(args) -> None:
@@ -6759,13 +7341,14 @@ def handoff(args) -> None:
                    "review again, where each lens says \"nothing left unfixed\":\n  "
                    + "\n  ".join(f"{lens}: {note}" for lens, note in notes))
     reviewed = last["entries"][0]["binding"]["candidateRef"]
-    base_merge = None
+    base_merge, granted_shown = None, ""
     if reviewed != head:
         try:
             base_merge = verify_base_merge(c, key, lane, reviewed, head, load_state())
         except Stop as error:
             raise Stop(f"the approved round reviewed {reviewed[:10]}, but HEAD is {head[:10]}; "
                        f"review the new head: {error}") from error
+        granted_shown = ", ".join(f"{path} ({counts})" for path, counts in base_merge.pop("grantedLines", {}).items())
     lane = check_candidate_ownership(c, key, git("merge-base", c.base_ref, head), head)
     if (c.binding.get("regenerable") or {}).get("listings"):
         # The merge queue stops a candidate that changes what a regenerable listing lists when its lane doesn't own
@@ -6851,6 +7434,8 @@ def handoff(args) -> None:
         f" {unrun_line[0].upper() + unrun_line[1:]}." if unrun_line else "")
     if base_merge:
         post += f" Review carried from {reviewed} across base commits {', '.join(base_merge['baseCommits'])}."
+        if base_merge.get("grantedPaths"):
+            post += f" Lines granted at a merged-in base, not reviewed: {granted_shown}."
     records = handoff_records(key, head)
     posted = handoff_and_post(c, key, lane, head, args.pr, len(rounds), post, ran, base_merge, list(records.values()))
     histories = [f"r{o['round']}: {round_history_text(o)}" for o in outcomes if round_history_text(o)]
@@ -6860,6 +7445,8 @@ def handoff(args) -> None:
         f"- reviewed head: `{reviewed}`",
         *([f"- handed head: `{head}`", f"- authorized base commits: {', '.join(base_merge['baseCommits'])}"]
           if base_merge else []),
+        *([f"- lines granted at a merged-in base, after the merge and not reviewed: {granted_shown}"]
+          if base_merge and base_merge.get("grantedPaths") else []),
         "- review rounds: " + "; ".join(f"r{o['round']} {o['outcome']}" for o in outcomes) + " (review evidence captured)"
         + (f"; history: {'; '.join(histories)}" if histories else ""),
         f"- review lenses: {lenses_text(story_lenses, lenses_reason, requested)}",
@@ -7527,17 +8114,28 @@ def preview_store(c, slug: str) -> tuple[Path, dict | None]:
     return (Path(adopted["store"]) if adopted and adopted.get("store") else own), adopted
 
 
+def plan_title(text: str) -> str | None:
+    """A plan's title, as the preview and the delivery both read it: its front matter `title`, else its first `# `
+    heading, whitespace collapsed; None with neither."""
+    heading = re.search(r"^# (.+)$", text, re.M)
+    return " ".join((front_matter(text).get("title") or (heading.group(1) if heading else "")).split()) or None
+
+
+def plan_goal(text: str) -> str | None:
+    """The first paragraph of a plan's `## Goal`, on one line; None without one."""
+    goal = next((body for level, name, body in plan_sections(text) if level == 2 and name == "Goal"), None)
+    return next((" ".join(part.split()) for part in re.split(r"\n\s*\n", goal.split("\n", 1)[1] if goal and "\n" in goal
+                 else "") if part.strip() and not part.lstrip().startswith("#")), None)
+
+
 def build_preview(c, plan: Path, text: str, commit: str, at: str, store: Path, adopted: dict | None) -> tuple[dict, dict]:
     """The preview's delivery-plan/1 and the record's seed (headline, planned, finish), from the plan's text."""
     sections = plan_sections(text)
-    meta = front_matter(text)
-    heading = re.search(r"^# (.+)$", text, re.M)
-    title = " ".join((meta.get("title") or (heading.group(1) if heading else "") or plan.stem).split())
+    # Only the preview falls back to the file's name: a delivery with no title refuses at setup.
+    title = plan_title(text) or " ".join(plan.stem.split())
     room = 600 - len(PREVIEW_PREFIX)
     summary = PREVIEW_PREFIX + (title if len(title) <= room else title[:room - 1] + "…")
-    goal = next((body for level, name, body in sections if level == 2 and name == "Goal"), None)
-    paragraph = next((" ".join(part.split()) for part in re.split(r"\n\s*\n", goal.split("\n", 1)[1] if goal and "\n" in goal
-                      else "") if part.strip() and not part.lstrip().startswith("#")), None)
+    paragraph = plan_goal(text)
     stories = next((body for level, name, body in sections if level == 2 and name == "Stories"), None)
     table, _ = units_table(text)
     lane_of = {key: row["lane"] for row in table or [] for key in row["items"]}
@@ -8786,9 +9384,7 @@ def check_lead_plan_commits(c, base: str, head: str) -> None:
 
 
 def plan_publish_command(c) -> str:
-    if (c.state / "state.json").is_file():
-        return f"{flow_command()} --delivery {shlex.quote(c.delivery)} lead-push"
-    return shlex.join(["git", "push", c.remote, f"HEAD:{c.base_branch}"])
+    return f"{flow_command()} --delivery {shlex.quote(c.delivery)} lead-push"
 
 
 def lead_plan(args) -> None:
@@ -8805,6 +9401,14 @@ def lead_plan(args) -> None:
             given = getattr(args, flag) != [] if flag == "subjects" else getattr(args, flag) is not None  # --subjects defaults to []
             if given and args.kind not in kinds:
                 raise Stop(f"--kind {args.kind} doesn't use --{flag}; it is for --kind {' or '.join(kinds)}")
+        # An amendment rides any kind of change, and names the decision it amends.
+        decision, amendment = getattr(args, "decision", None), getattr(args, "amendment", None)
+        if (decision is None) != (amendment is None):
+            given, missing = ("--decision", "--amendment") if decision is not None else ("--amendment", "--decision")
+            raise Stop(f"{given} goes with {missing}: an amendment names the decision N it amends, and the decision "
+                       "takes the amendment's words")
+        if amendment is not None and not " ".join(amendment.split()):
+            raise Stop("--amendment needs words: what the change amends in the decision")
     dropping = args.action == "change" and args.kind == "removed" and args.criterion is not None
     log = read_plan_log(c)
     if not plan_declared(c) and not any(entry["type"] == "snapshot" for entry in log):
@@ -8831,6 +9435,7 @@ def lead_plan(args) -> None:
         plan_approval(c, raw, args)
         return
     stories = raw["stories"]
+    amending = getattr(args, "decision", None) is not None
     change: dict = {"kind": args.kind, "subjects": args.subjects or [], "by": args.by, "why": args.why, "source": "lead-plan"}
     for key in ("title", "ref"):
         if getattr(args, key):
@@ -8989,11 +9594,18 @@ def lead_plan(args) -> None:
         line.update(covers=covers, at=now())
         change.update(finish=args.finish)
     with plan_lock(c):
+        plan_path = c.root / c.plan
+        if amending:
+            # The id this change will take, under the lock it is recorded under, so the marker names it. A plan
+            # without decision N is refused here, before anything is written.
+            coming = f"c{sum(1 for entry in read_plan_log(c) if entry['type'] == 'change') + 1}"
+            plan_text = plan_with_amendment(plan_text if plan_text is not None else plan_path.read_text(), args.decision,
+                                            f"Amended during delivery (plan change {coming}): "
+                                            f"{' '.join(args.amendment.split())}")
         # A delivery started before its criteria has no snapshot yet: it is taken of the plan before this change.
         if (c.state / "state.json").exists() and not any(entry["type"] == "snapshot" for entry in read_plan_log(c)):
             write_snapshot(c, late=True)
         original = c.delivery_path.read_text()
-        plan_path = c.root / c.plan
         plan_original = plan_path.read_text() if plan_text is not None else None
         c.delivery_path.write_text(json.dumps(raw, indent=2) + "\n")
         if plan_text is not None:
@@ -9127,7 +9739,7 @@ def stale_record(c) -> str | None:
     """What an earlier lead-init left where this one would start: a record, a supervisor's lock, or a plan snapshot.
     A lead-plan change made before lead-init, and plan.lock, are this delivery's own and don't count."""
     fix = ("fix: run lead-init --replace, which stops its supervisor and archives the record and the flow log, "
-           "carrying nothing over; or give this delivery its own stateDirectory, in a folder of its own, since the "
+           "carrying over only the decisions held at setup; or give this delivery its own stateDirectory, in a folder of its own, since the "
            "flow log sits beside it")
     if (c.state / "state.json").exists():
         try:
@@ -9197,20 +9809,30 @@ def archive_root(c) -> Path:
 
 
 def replace_record(c) -> list[str]:
-    """lead-init --replace: stop any supervisor, then move the record and the flow log into the archive. Nothing
-    carries over: every flow-log file names entries of the archived journal, whose ids the fresh one reuses."""
+    """lead-init --replace: stop any supervisor, then move the record and the flow log into the archive. Only the
+    decisions held at setup carry over: every other flow-log file names entries of the archived journal, whose ids the
+    fresh one reuses."""
     held, recorded = read_lock(supervisor_lock_path(c))
     if held:
         # Before the signal, so the supervisor's own handler finds it and the archived record keeps it.
         write_supervisor_status(c.state, recorded.get("pid"), False, "replaced")
     said = [line for line in [stop_supervisor(c), stop_view(c.state), stop_full_health_run(c)] if line]
+    # The decisions held at setup are the delivery's, not the archived journal's: the fresh record journals them.
+    held = held_decisions_path(c.flow_log)
+    kept = held.read_bytes() if held.exists() else None
     present = [path for path in (c.state, c.flow_log) if path.exists()]
     if present:
         archive = archive_root(c) / (datetime.datetime.now().strftime("%Y%m%dT%H%M%S.%f") + "-replaced")
         archive.mkdir(parents=True)
+        if kept is not None:
+            held.unlink()
         for source in present:
             shutil.move(str(source), str(archive / source.name))
         said.append(f"archived the record and the flow log in {archive}")
+    if kept is not None:
+        c.flow_log.mkdir(parents=True, exist_ok=True)
+        held.write_bytes(kept)
+        said.append(f"kept the decisions held at setup in {held}, for the fresh record to journal")
     return said
 
 
@@ -9738,8 +10360,9 @@ def remote_base_problem(c) -> str | None:
     their own working tree, says so with RUN_DELIVERY_LOCAL=1."""
     if setting("RUN_DELIVERY_LOCAL") == "1" or setting("RUN_DELIVERY_CONFIG"):
         return None
-    fix = (f"fix: commit them on {c.base_branch} and push it, or set RUN_DELIVERY_LOCAL=1 for a local setup, whose "
-           "lanes read their own working tree")
+    fix = (f"fix: commit them on {c.base_branch} and publish it with {flow_command()} --delivery "
+           f"{shlex.quote(c.delivery)} lead-push, or set RUN_DELIVERY_LOCAL=1 for a local setup, whose lanes read their "
+           "own working tree")
     if not OFFLINE:
         run(["git", "fetch", "-q", c.remote, c.base_branch], cwd=c.root, check=False)
     if run(["git", "rev-parse", "--verify", "--quiet", c.base_ref], cwd=c.root, check=False).returncode != 0:
@@ -9766,6 +10389,9 @@ def setup_problems(c) -> list[str]:
     """Every duty the workflow can't do for this delivery here, each with its fix: what doctor --delivery reports and
     lead-init refuses on."""
     problems = plan_problems(c, list(c.stories)) + context_problems(c)
+    headline = headline_problem(c)
+    if headline:
+        problems.append(headline)
     ready = ready_problem(c)
     if ready:
         problems.append(ready)
@@ -9781,6 +10407,24 @@ def setup_problems(c) -> list[str]:
     if remote:
         problems.append(remote)
     return list(dict.fromkeys(problems))
+
+
+def headline_problem(c) -> str | None:
+    """A delivery not started yet whose headline is missing, empty or only its key: what lead-init refuses and
+    doctor --delivery reports. A started record keeps the headline it started with; a planning record lead-init
+    will take over has not started a delivery."""
+    if getattr(c, "state", None) is None:
+        return None  # no delivery here to judge
+    record = c.state / "state.json"
+    if record.exists() and (json_object(record).get("meta") or {}).get("phase") != "planning":
+        return None
+    headline = c.raw.get("headline")
+    if isinstance(headline, str) and headline.strip() and headline.strip() != c.delivery:
+        return None
+    said = "has no headline" if not isinstance(headline, str) or not headline.strip() else \
+        f"has the headline {headline.strip()!r}, only its key"
+    return (f"{c.delivery_where} {said}; fix: run lead-setup {c.delivery} --force --headline TEXT, or write the "
+            "delivery file's `headline`, saying what the delivery delivers")
 
 
 # -- lead ----------------------------------------------------------------------------------
@@ -10054,10 +10698,11 @@ def setup_start(c, key: str, plan: str, target: str) -> str:
 
 
 def integration_checkout(c, key: str, base: str, plan: str, refs: list[str] | None = None,
-                         stacked: str | None = None) -> tuple[Path, str, dict | None]:
+                         stacked: str | None = None, check=None, force: bool = False) -> tuple[Path, str, dict | None]:
     """Find or create the lead checkout, keeping the standing binding on its own branch. Returns it, the target and
     what a new draft records of how its base was cut, stackedOn and mergedAtSetup (None when a resume keeps the
-    delivery file's)."""
+    delivery file's). When setup will draft in a checkout this adds, `check` reads the plan at the commit it would
+    check out first, so a refusal cuts no branch and adds no checkout."""
     refs = refs or []
     if not c.binding_base or git("check-ref-format", "--branch", base, check=False) != base:
         raise Stop("--integration needs a standing base and a valid integration branch name")
@@ -10103,6 +10748,8 @@ def integration_checkout(c, key: str, base: str, plan: str, refs: list[str] | No
                        "branch cut by hand: to build on another epic's candidate, name it with --stacked-on BRANCH and "
                        "a new integration branch")
         recorded_setup(key, delivery, refs, stacked)
+        if check and force and (planned := Shelf(c.root, tip).text(plan)) is not None:
+            check(planned)
         facts = {"remote": c.remote, "base": base, "target": target}
         if existing_branch:
             git("worktree", "add", "-q", str(root), base)
@@ -10116,17 +10763,22 @@ def integration_checkout(c, key: str, base: str, plan: str, refs: list[str] | No
         # The plan, the key and the binding are judged on the tree the merges make, so a plan only a merged ref or the
         # stacked-on candidate holds is found.
         head, merges = setup_merges(c, base, stack["head"] if stack else start, refs)
-        if Shelf(c.root, head).text(plan) is None:
+        planned = Shelf(c.root, head).text(plan)
+        if planned is None:
             raise Stop("name a committed repository-relative plan")
         cut = " with its merges" if merges else ""
         where = f"{stacked}{cut}" if stacked else f"{target}{cut}"
         if Shelf(c.root, head).json(f"{c.deliveries_rel}/{key}.json") is not None:
-            raise Stop(f"{key} already has a delivery file on {where}; use a new delivery key")
+            raise Stop(f"{key} already has a delivery file on {where}; use a new delivery key, or, to move that "
+                       f"running delivery onto its own integration base, run {flow_command()} --delivery {key} lead-sync "
+                       "--to-integration BRANCH --reason TEXT from its lead checkout")
         # The lead checkout drafts with the binding its tree holds, which a stacked candidate brings.
         carried = Shelf(c.root, head).json(".agents/orchestration.json") or {}
         if not serves(carried, base):
             raise Stop(f"the binding on {where} names base {carried.get('base', {}).get('ref') or 'none'} and does not "
                        f"serve {base}; the lead checkout would draft with it, so make it serve {base} first")
+        if check:
+            check(planned)
         git("worktree", "add", "-q", "--no-track", "-b", base, str(root), head)
         # The branch is new here and on the remote: the push setup prints publishes it, so the remote branch is this
         # delivery's too. A --stacked-on branch is another epic's, and never recorded.
@@ -10157,6 +10809,11 @@ def stacked_start(c, stacked: str, base: str, target: str, start: str) -> str:
 def lead_setup(args) -> None:
     """Draft a delivery from its plan and optional tracker snapshot."""
     c = Config(repo(), need_delivery=False, pick=False)
+    named = args.integration or args.base
+    # A base the binding doesn't serve is refused as such, below; asking who chose it would only delay that.
+    if named and len(served_bases(c.binding)) > 1 and serves(c.binding, named) and not (args.base_chosen_by or "").strip():
+        raise Stop(f"the binding serves several bases ({', '.join(served_bases(c.binding))}): say who chose {named} with "
+                   "--base-chosen-by WHO, naming the operator who answered which base this delivery lands on")
     if args.merge and not args.integration:
         raise Stop("--merge needs --integration: only an integration setup cuts a base to merge into")
     if args.stacked_on and not args.integration:
@@ -10170,7 +10827,17 @@ def lead_setup(args) -> None:
     pattern = re.compile(args.pattern or STORY_HEADING, re.M)
     if not {"key", "title"} <= pattern.groupindex.keys():
         raise Stop("the pattern must name groups `key` and `title`")
-    root, target, recorded = integration_checkout(c, args.key, args.integration, args.plan, args.merge, args.stacked_on)
+    # The tracker is read once, and only when setup drafts: before a cut, for the content check, and for the draft.
+    taken = []
+
+    def snapshot_once() -> tuple[list[dict] | None, str | None, dict | None]:
+        if not taken:
+            taken.append(setup_tracker_snapshot(c, args, args.key))
+        return taken[0]
+
+    root, target, recorded = integration_checkout(c, args.key, args.integration, args.plan, args.merge, args.stacked_on,
+                                                  check=lambda text: section_check(c, args, text, snapshot_once()),
+                                                  force=args.force)
     args.base = args.integration
     existing = root / c.deliveries_rel / f"{args.key}.json"
     if existing.is_file() and not args.force:
@@ -10179,22 +10846,22 @@ def lead_setup(args) -> None:
     integration = Config(root, need_delivery=False, pick=False)
     # Draft against the standing config first. Its served-base patterns are
     # the authority for this branch, including while the remote has no ref.
-    draft_delivery(integration, args, integration_target=target, recorded=recorded)
+    draft_delivery(integration, args, integration_target=target, recorded=recorded, taken=snapshot_once())
     stack = (load_json(existing) or {}).get("stackedOn") or {}
     if stack:
         print(f"stacked on {stack['branch']} at {stack['head'][:12]}: write {stack['branch']} in this delivery's row of "
               "its program plan's `Cut from` column, if it has one")
-    print(f"lead checkout: {root}; review the draft, commit the binding and delivery file there, then push {args.base} "
-          f"to {c.remote}. Run these commands there:")
-    for command in ("lead-init", "lead-brief"):
+    print(f"lead checkout: {root}; review the draft and commit the binding and delivery file there. Run these commands "
+          f"there; lead-push creates {args.base} on {c.remote}:")
+    for command in ("lead-push", "lead-init", "lead-brief"):
         print(f"  {flow_command()} --delivery {args.key} {command}")
     print(f"Integrate into {target} at close-out.")
 
 
-def draft_delivery(c, args, integration_target: str | None = None, recorded: dict | None = None) -> None:
-    if c.bases and not args.base:
-        raise Stop(f"the binding serves several bases ({', '.join([c.binding_base, *c.bases])}): pass --base to name "
-                   "the one this delivery lands on, or --integration to set up a separate base")
+def draft_delivery(c, args, integration_target: str | None = None, recorded: dict | None = None,
+                   taken: tuple[list[dict] | None, str | None, dict | None] | None = None) -> None:
+    if len(served_bases(c.binding)) > 1 and not args.base:
+        raise Stop(base_question(c.binding))
     if args.base and c.binding_base and not serves(c.binding, args.base):
         raise unserved(c.binding, args.base)
     if tracker_conf(c)["unrunnable"]:
@@ -10274,9 +10941,19 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
     for lane in sorted({story["lane"] for story in stories.values() if story["lane"] != "unassigned"} - set(lanes)):
         notes.append(f"{lane} has stories but no row in the plan's '{UNITS_SECTION}' table: drafted it owning nothing")
         lanes[lane] = []
-    snapshot, said = setup_tracker_snapshot(c, args, key)
+    snapshot, said, parent = taken if taken is not None else setup_tracker_snapshot(c, args, key)
+    held, unchecked = section_check(c, args, text, (snapshot, said))
     if said:
         notes.append(said)
+    if unchecked:
+        notes.append(unchecked)
+    headline = setup_headline(args, text)
+    # A redraft keeps the outcome the delivery file already holds, as the lead may have written it.
+    outcome = (existing or {}).get("outcome") or setup_outcome(headline, parent, text)
+    if not outcome:
+        notes.append("no outcome: neither the tracker's epic gives an `## Outcome` paragraph nor the plan a "
+                     "`## Goal` one; write the delivery file's `outcome` (references/config.md), or the live view "
+                     "shows the headline in its place")
     if snapshot is not None:
         tracked = {i["subject"]: i for i in snapshot if i["subject"] != key and i.get("state") != "canceled"}
         for subject, item in tracked.items():
@@ -10314,6 +10991,13 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
             raise Stop("redraft a delivery with an integration target using --integration on its lead checkout")
         if recorded is None:
             recorded = {name: existing[name] for name in ("stackedOn", "mergedAtSetup") if existing.get(name)}
+    chosen = (getattr(args, "base_chosen_by", None) or "").strip()
+    if chosen and args.base and not any(item.get("id") == "base" for item in drafted.get("approvals", [])):
+        # Who chose the base, beside the authority grant; a file drafted again keeps the approval it already has.
+        lands = (f"Base: lands on {args.base}, its own integration base, reviewed into {integration_target} at close-out"
+                 if integration_target else f"Base: lands on {args.base}")
+        drafted["approvals"] = [*drafted.get("approvals", []), {"id": "base", "text": lands, "state": "done",
+                                                               "who": chosen}]
     adoptable = adoptable_plan_review(c, Path(args.plan))
     if adoptable:
         drafted.setdefault("planReview", {"lenses": json.loads(round_files(adoptable)[0].read_text())["lenses"]})
@@ -10335,7 +11019,8 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
     delivery = {
         "schemaVersion": "delivery-flow-delivery/1",
         "delivery": key,
-        "headline": args.headline or key,
+        "headline": headline,
+        **({"outcome": outcome} if outcome else {}),
         **({"baseBranch": args.base} if args.base and (integration_target or args.base != c.binding_base) else {}),
         **({"integrationTarget": integration_target} if integration_target else {}),
         **({"stackedOn": (recorded or {})["stackedOn"]} if (recorded or {}).get("stackedOn") else {}),
@@ -10356,6 +11041,10 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(delivery, indent=2) + "\n")
     print(f"drafted {path}: {len(stories)} stories")
+    held_path = held_decisions_path(c.state_of(key, delivery).parent / "flow-log")
+    hold_setup_decision(held_path, held)
+    if held:
+        print(f"held for lead-init to journal, in {held_path}: {held['text']}; why: {held['why']}")
     added = add_tracker_publisher(c, base=base if integration_target else None)
     if added:
         print(f"added the tracker publisher ({added}) to {c.binding_path.name}'s state.publishers: commit it with the "
@@ -10396,29 +11085,205 @@ def lead_hints(args) -> None:
     print(json.dumps({"items": items}, indent=2))
 
 
-def setup_tracker_snapshot(c, args, key: str) -> tuple[list[dict] | None, str | None]:
-    """The tracker snapshot lead-setup drafts criteria from, as its items: the --tracker-snapshot file, else the
-    binding's trackerSnapshot command run for the delivery's own key. None, with why, when there is neither or the
-    command fails."""
+def setup_tracker_snapshot(c, args, key: str) -> tuple[list[dict] | None, str | None, dict | None]:
+    """The tracker snapshot lead-setup drafts criteria from, as its items, and its epic's own item, `parent`: the
+    --tracker-snapshot file, else the binding's trackerSnapshot command run for the delivery's own key. None, with
+    why, when there is neither or the command fails."""
     if args.tracker_snapshot:
-        return json.loads(Path(args.tracker_snapshot).read_text()).get("items", []), None
+        given = json.loads(Path(args.tracker_snapshot).read_text())
+        return given.get("items", []), None, given.get("parent") if isinstance(given.get("parent"), dict) else None
     spec = (c.binding.get("state") or {}).get("trackerSnapshot")
     if not spec:
         return None, ("no tracker snapshot (pass --tracker-snapshot, or declare the binding's state.trackerSnapshot): "
-                      "drafted no story's criteria")
+                      "drafted no story's criteria"), None
     argv = expand_argv(spec["argv"], stateDirectory=str(c.main / c.state_rel), parent=key)
     try:
-        taken = run(argv, cwd=c.root, check=False, timeout=int(spec.get("timeoutSeconds", 60)))
+        # The shipped snapshot gives each item its sections, and the epic its outcome, only when asked: only setup asks.
+        taken = run(argv, cwd=c.root, check=False, timeout=int(spec.get("timeoutSeconds", 60)),
+                    env={**os.environ, SNAPSHOT_SECTIONS_ENV: "1"})
     except subprocess.TimeoutExpired:
-        return None, "the binding's tracker snapshot timed out: drafted no story's criteria"
+        return None, "the binding's tracker snapshot timed out: drafted no story's criteria", None
     if taken.returncode != 0:
         return None, (f"the binding's tracker snapshot failed ({taken.returncode}: "
-                      f"{(taken.stderr or taken.stdout).strip()[-200:]}): drafted no story's criteria")
+                      f"{(taken.stderr or taken.stdout).strip()[-200:]}): drafted no story's criteria"), None
     try:
-        items = json.loads(taken.stdout).get("items", [])
+        printed = json.loads(taken.stdout)
+        items = printed.get("items", [])
     except (ValueError, AttributeError):
-        return None, "the binding's tracker snapshot printed no snapshot: drafted no story's criteria"
-    return items, None
+        return None, "the binding's tracker snapshot printed no snapshot: drafted no story's criteria", None
+    return items, None, printed.get("parent") if isinstance(printed.get("parent"), dict) else None
+
+
+# The level-2 headings every story's ticket holds: both atomic-ticket templates' own, without Labels. A test keeps
+# this list equal to each template's.
+TICKET_SECTIONS = ("Summary", "Scope", "Acceptance Criteria", "Test Scenarios", "Execution Posture",
+                   "Expected Sensors", "Compounding Opportunity", "Dependencies")
+TICKETING_SKILLS = {"linear": "create-linear-ticket", "jira": "create-jira-ticket"}
+# What asks the shipped tracker snapshot for each item's sections and the epic's outcome, as --sections and --outcome do.
+SNAPSHOT_SECTIONS_ENV = "AGENT_SKILLS_SNAPSHOT_SECTIONS"
+# Decisions made before the delivery's record exists, one JSON object a line in its flow log folder: lead-init, or
+# the next lead command after it, journals each as decision.recorded and then removes the file.
+HELD_DECISIONS = "held-decisions.jsonl"
+
+
+def ticketing_skill(c) -> tuple[str | None, str | None]:
+    """The configured tracker's ticketing skill, as `$name`; or None, with why, when an argv adapter, no tracker, or a
+    generation without the skill's folder names none."""
+    adapter = (tracker_conf(c).get("adapter") or {}).get("name")
+    skill = TICKETING_SKILLS.get(adapter)
+    if skill is None:
+        return None, f"the tracker runs its own command ({adapter})" if adapter else "no tracker is configured"
+    if not (c.release / "skills" / skill).is_dir():
+        return None, f"the installed generation holds no {skill}"
+    return f"${skill}", None
+
+
+def ticketing_step(c, plan: Path) -> str:
+    """The step after a plan settles, printed where its review aligns and where its joint approval completes: the
+    configured tracker's ticketing skill, with the plan, or that none is configured and why. Nothing is refused."""
+    skill, why = ticketing_skill(c)
+    if skill:
+        return f"next: {skill} {Path(plan).as_posix()}"
+    return f"next: no ticketing skill is configured for this repository's tracker ({why})"
+
+
+def plan_story_keys(text: str, own: str | None) -> list[str]:
+    """The story keys a plan names, read as draft_delivery reads them: under `## Stories` with the plan format's
+    heading, or anywhere in the plan with a pattern of the lead's own."""
+    pattern = re.compile(own or STORY_HEADING, re.M)
+    scope = next((body for level, title, body in plan_sections(text) if level == 2 and title == "Stories"), None) \
+        if own is None else None
+    return list(dict.fromkeys(m.group("key") for m in pattern.finditer(scope if scope is not None else text)))
+
+
+def setup_headline(args, text: str) -> str:
+    """The headline lead-setup drafts: --headline, else the plan's title without a trailing " - Plan". Refused, as
+    setup.no_headline, when there is none or it is only the delivery's key: a delivery says what it is."""
+    if args.headline is not None:
+        headline, source = " ".join(args.headline.split()), "--headline"
+    else:
+        headline, source = re.sub(r"\s+-\s+Plan$", "", plan_title(text) or ""), "the plan's title"
+    if not headline or headline == args.key:
+        said = (f"{source} is only the key {args.key}" if headline else
+                "--headline is empty" if args.headline is not None else
+                f"{args.plan} has no front matter `title` and no `# ` heading")
+        raise Stop(f"setup.no_headline: {said}; fix: pass --headline TEXT saying what the delivery delivers, or give "
+                   f"{args.plan} a title")
+    return headline
+
+
+# What the drafted outcome holds, within the plan record's bounds.
+OUTCOME_SUMMARY, OUTCOME_TEXT = 600, 2000
+
+
+def setup_outcome(headline: str, parent: dict | None, text: str) -> dict | None:
+    """The outcome lead-setup drafts: the headline as its summary, and as its text the epic's `## Outcome` paragraph
+    when the tracker snapshot's parent gives it, else the first paragraph of the plan's `## Goal`; None with neither.
+    The epic's wins: it is the operator's own statement."""
+    body = (parent or {}).get("outcome") or plan_goal(text)
+    if not isinstance(body, str) or not body.strip():
+        return None
+    bound = lambda words, room: words if len(words) <= room else words[:room - 1] + "…"
+    return {"summary": bound(headline, OUTCOME_SUMMARY), "text": bound(" ".join(body.split()), OUTCOME_TEXT)}
+
+
+def section_check(c, args, text: str, taken: tuple) -> tuple[dict | None, str | None]:
+    """lead-setup's content check, from the plan text and the tracker snapshot alone: a delivery with no headline
+    stops setup, and so does each story the plan names and the snapshot lists whose ticket lacks a template section,
+    unless --why says why. Returns the decision to hold for lead-init, and the note when nothing, or not every story,
+    could be checked."""
+    setup_headline(args, text)
+    snapshot, said = taken[:2]
+    why = (getattr(args, "why", None) or "").strip() or None
+    if getattr(args, "why", None) is not None and why is None:
+        raise Stop("--why needs words: say why setup proceeds past the stop")
+    keys = plan_story_keys(text, args.pattern)
+    listed = {i["subject"]: i for i in snapshot or [] if i.get("state") != "canceled"}
+    checked = [key for key in keys if key in listed and isinstance(listed[key].get("sections"), list)]
+    unchecked = [key for key in keys if key in listed and key not in checked]
+    if snapshot is None:
+        note = "the stories' ticket sections weren't checked: there is no tracker snapshot to read them from"
+    elif unchecked:
+        note = (f"the ticket sections of {', '.join(unchecked)} weren't checked: the tracker snapshot gives "
+                f"{'it' if len(unchecked) == 1 else 'them'} no sections")
+    else:
+        note = None
+    missing = {key: [title for title in TICKET_SECTIONS if title not in listed[key]["sections"]] for key in checked}
+    missing = {key: titles for key, titles in missing.items() if titles}
+    if why is not None and not checked:
+        raise Stop(f"--why steps past missing ticket sections, but nothing was checked: {note}")
+    if why is not None and not missing:
+        raise Stop("--why steps past missing ticket sections, but every checked story's ticket has them all: run "
+                   "lead-setup without --why")
+    if not missing:
+        return None, note
+    named = "; ".join(f"{key} ({', '.join(titles)})" for key, titles in missing.items())
+    if why is None:
+        found, unnamed = ticketing_skill(c)
+        skill = f"{found} writes a new one" if found else f"no ticketing skill is configured: {unnamed}"
+        raise Stop(f"setup.missing_sections: these stories' tickets lack the ticket template's sections: {named}; fix: "
+                   f"add each section to its item in the tracker, where an existing item is fixed ({skill}), then run "
+                   "lead-setup again; or pass --why TEXT to set up anyway, a decision lead-init journals")
+    return {"text": f"set up with stories whose tickets lack the ticket template's sections: {named}", "why": why,
+            "from": "lead-setup"}, note
+
+
+def held_decisions_path(flow_log_folder: Path) -> Path:
+    return Path(flow_log_folder) / HELD_DECISIONS
+
+
+def read_held_decisions(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+
+
+def hold_setup_decision(path: Path, held: dict | None) -> None:
+    """Keep lead-setup's own held decision, replacing the one an earlier draft held, and keeping every other
+    command's. A draft that holds none drops setup's earlier one."""
+    entries = [entry for entry in read_held_decisions(path) if entry.get("from") != "lead-setup"]
+    if held is not None:
+        entries.append({**held, "at": now()})
+    if not entries:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    staging = path.with_name(f".{path.name}.{os.getpid()}")
+    staging.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
+    os.replace(staging, path)
+
+
+def journal_held_before() -> list[str]:
+    """What main journals before a lead command: the decisions still held beside the delivery's started record. The
+    command's configuration is built and kept only when there are some, so a command that reads none is unchanged."""
+    global CFG
+    probe = CFG or Config(repo(), DELIVERY_ARG)
+    if not (held_decisions_path(probe.flow_log).exists() and (probe.state / "state.json").exists()):
+        return []
+    CFG = probe
+    return journal_held_decisions(probe)
+
+
+def journal_held_decisions(c) -> list[str]:
+    """Journal each decision still held beside a started record as decision.recorded, skipping one whose text and
+    reason the journal already carries, then remove the file. A planning record still in planning holds them."""
+    path = held_decisions_path(c.flow_log)
+    if not path.exists() or not (c.state / "state.json").exists():
+        return []
+    if (json_object(c.state / "state.json").get("meta") or {}).get("phase") == "planning":
+        return []  # a shared plan's planning record is not the delivery's: lead-init journals them once it takes it over
+    journal = c.state / "journal.jsonl"
+    done = {(entry["data"].get("text"), entry["data"].get("why"))
+            for entry in (json.loads(line) for line in (journal.read_text().splitlines() if journal.exists() else [])
+                          if line.strip())
+            if entry.get("kind") == "decision.recorded" and isinstance(entry.get("data"), dict)}
+    said = []
+    for entry in read_held_decisions(path):
+        if (entry["text"], entry["why"]) in done:
+            continue
+        state_tool("journal", "--kind", "decision.recorded", "--text", entry["text"], "--why", entry["why"])
+        done.add((entry["text"], entry["why"]))
+        said.append(f"journalled the decision held at setup: {entry['text']}")
+    path.unlink()
+    return said
 
 
 def review_when_note(c, answer: str | None, notes: list[str]) -> None:
@@ -10579,6 +11444,49 @@ def plan_with_story(text: str, key: str, title: str, lane: str, after: list[str]
     end = text.index(body) + len(body)
     rest = text[end:].lstrip("\n")
     return text[:end] + "\n\n" + section + ("\n" + rest if rest else "")
+
+
+def plan_with_amendment(text: str, number: int, words: str) -> str:
+    """The plan with `words` appended to its decision `number` as a nested bullet, after the item's own lines and
+    bullets. The decisions are the numbered top-level items of the level-2 section whose title starts "Decisions", as
+    plan_decisions reads them, and the number is an item's own. Refused, writing nothing, when the plan has no such
+    section, its list isn't numbered, or no item has the number."""
+    body = next((body for level, title, body in plan_sections(text) if level == 2 and title.startswith("Decisions")),
+                None)
+    if body is None:
+        raise Stop("plan.no_decisions: the plan has no level-2 section whose title starts \"Decisions\", so --decision "
+                   "names nothing; add the decision to the plan by hand")
+    start = text.index(body)
+    lines = body.split("\n")
+    items, paragraphs, listed, end = [], [], False, len(lines)
+    for index, line in enumerate(lines[1:], start=1):
+        if line.startswith("#"):
+            end = index
+            break
+        numbered = re.match(r"^(\d+)[.)]\s+", line)
+        if numbered or re.match(r"^[-*+]\s+", line):
+            listed = True
+            items.append((int(numbered.group(1)) if numbered else None, index))
+        elif line.strip() and line[:1] not in (" ", "\t"):
+            paragraphs.append(index)  # a paragraph between items ends the item before it, as plan_decisions reads it
+    # A list with no numbered item isn't numbered; a bullet beside numbered decisions ends the item before it.
+    if not listed or all(item_number is None for item_number, _ in items):
+        raise Stop("plan.decisions_unnumbered: the plan's decisions aren't a numbered list, so --decision N names no "
+                   "item; number them, or amend the decision by hand")
+    found = [n for n, (item_number, _) in enumerate(items) if item_number == number]
+    if not found:
+        raise Stop(f"plan.no_decision: the plan has no decision numbered {number}; it numbers "
+                   f"{', '.join(str(item_number) for item_number, _ in items if item_number is not None)}")
+    first = items[found[0]][1]
+    stop = min([items[found[0] + 1][1] if found[0] + 1 < len(items) else end,
+                *(index for index in paragraphs if index > first)])
+    last = max(index for index in range(first, stop) if lines[index].strip())
+    bullet = re.match(r"^(\s+)[-*+]\s+", lines[last]) if last > first else None
+    # Beside the item's own last bullet, or as a list of its own under the item's text.
+    indent = bullet.group(1) if bullet else " " * len(re.match(r"^\d+[.)]\s+", lines[first]).group(0))
+    added = ([] if bullet else [""]) + [f"{indent}- {words}"]
+    lines[last + 1:last + 1] = added
+    return text[:start] + "\n".join(lines) + text[start + len(body):]
 
 
 def plan_list_items(body: str) -> list[str]:
@@ -10769,11 +11677,14 @@ def lead_init(args) -> None:
         if (said := ask_supervisor_to_stop(c, why="held")):
             print(said)
         state_tool("patch", "--writer", "lead", "--version", str(json_object(c.state / "state.json")["version"]),
-                   "--patch", json.dumps({**seed, "meta": {**seed["meta"], "phase": "delivery"}}))
+                   "--patch", json.dumps({**seed, "meta": {**seed["meta"], "phase": "delivery",
+                                                           "headline": c.raw.get("headline", c.delivery)}}))
     else:
         state_tool("init", "--headline", c.raw.get("headline", c.delivery), "--seed", json.dumps(seed))
         state_tool("journal", "--kind", "record.started",
                    "--data", json.dumps({"base": {"ref": c.base_ref, "head": git("rev-parse", c.base_ref)}}))
+    for line in journal_held_decisions(c):
+        print(line)
     for item in planned:  # in plan order: the plan's approval refines each story, when the tracker refines
         if (approved := story_approved(c, item["subject"])) is not None:
             state_tool("journal", "--kind", "story.approved", "--subject", item["subject"], "--data", json.dumps(approved))
@@ -11324,6 +12235,7 @@ def lead_brief(args) -> None:
         "tracker": c.issue_url.replace("{key}", "<key>"), "authority": authority_text(),
         "transitions": transitions_text(),
         "pr_review": pr_review_text(),
+        "format": brief_format(c),
         **brief_checks(c),
     }
     fill = lambda t: re.sub(r"\{\{(\w+)\}\}", lambda m: values.get(m.group(1), m.group(0)), t)
@@ -11332,6 +12244,15 @@ def lead_brief(args) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(fill(template))
     print(f"wrote {out}")
+
+
+def brief_format(c) -> str:
+    """Step 2's format sentence, with `format` declared; empty without it, so the brief reads as it did."""
+    if not c.format:
+        return ""
+    return (f"\n   Format before you commit: `{flow_command()} format <key>` runs the repository's formatter over your "
+            f"changed files. A gate that fails on\n   `{c.format['check']}` says the head isn't formatted, and names "
+            "the same command.")
 
 
 BRIEF_CHECKS_LISTED = 20  # decision 2: a brief names up to this many catalogue ids, and counts more
@@ -11473,9 +12394,11 @@ def save_base_move(path: Path, intent: dict) -> None:
 
 
 def require_no_base_move(c) -> None:
-    if base_move_path(c).exists():
-        raise Stop(f"base move pending at {base_move_path(c)}; keep the supervisor parked and resume with "
-                   f"{flow_command()} lead-sync --merge --resume")
+    path = base_move_path(c)
+    if path.exists():
+        switch = read_base_switch(path) if pending_switch(path) else None
+        raise Stop(f"base {'switch' if switch else 'move'} pending at {path}; keep the supervisor parked and resume with "
+                   + (switch_command(switch["branch"]) if switch else f"{flow_command()} lead-sync --merge --resume"))
 
 
 def restore_move_installation(c, intent: dict) -> None:
@@ -11645,13 +12568,478 @@ def finish_base_move(c, intent: dict) -> dict:
         raise Stop(f"base record reconciliation stopped: {error}; resume with lead-sync --merge --resume") from None
 
 
+def unplaced_merged_item(c, item: dict, prepared: str) -> str | None:
+    """Why a merged queue item can't be placed on the prepared base, or None when it can. An item the queue merged names
+    the commit it landed as, and that commit must be an ancestor. An item without one (a record written before the queue
+    recorded it, or a merge the reconcile pass recovered) is placed when its head is an ancestor, as a merge commit
+    leaves it, or when the forge shows its change request merged into the base, or into the branch a recorded switch
+    left, at exactly the recorded head."""
+    key = item["subject"]
+    landed = item.get("landedSha")
+    if landed:
+        if is_ancestor(landed, prepared):
+            return None
+        return f"{key}'s landed commit {landed} is not reachable from the prepared base"
+    head = item.get("syncedHead") or item["head"]
+    if is_ancestor(head, prepared):
+        return None
+    url = item.get("changeRequest")
+    if not url:
+        return f"{key}'s merged commit {head} is not reachable from the prepared base, and it records no change request"
+    if not forge_answers("get"):
+        return f"{key}'s merged commit {head} is not reachable from the prepared base, and the forge can't read {url}"
+    try:
+        pr = forge("get", "--url", url)
+    except Stop as error:
+        return f"{key}'s merged commit {head} is not reachable from the prepared base, and {url} couldn't be read: {error}"
+    if pr.get("state") != "merged":
+        return f"{key}'s {url} is {pr.get('state') or 'in no state the forge names'}, not merged"
+    # A story that landed before the delivery moved onto its own base merged into the branch the move left.
+    left = [entry["data"]["from"] for entry in load_state()["journal"] if entry.get("kind") == "base.switched"]
+    if pr.get("destination") not in (c.base_branch, *left):
+        return (f"{key}'s {url} merged into {pr.get('destination') or 'no branch the forge names'}, not "
+                f"{' or '.join([c.base_branch, *left])}")
+    if not same_commit(pr.get("head"), head):
+        return f"{key}'s {url} merged at {pr.get('head') or 'no head the forge names'}, not its recorded head {head}"
+    return None
+
+
+def abandon_base_move(c, args) -> None:
+    """Drop a pending base move that published nothing. The checkout is left as the move left it, and what is left is
+    said with the step that undoes it; the record and the remote are not touched, and nothing is journaled."""
+    path = base_move_path(c)
+    resume = f"{flow_command()} lead-sync --merge --resume"
+    intent = read_base_move(path)
+    if not intent:
+        raise Stop(f"no base move is pending for {c.delivery}: there is nothing to abandon or --resume")
+    if intent["checkout"] != str(c.root.resolve()):
+        raise Stop(f"abandon or --resume the pending base move from its lead checkout {intent['checkout']}")
+    if args.wait_seconds < 0:
+        raise Stop("--wait-seconds must be zero or greater")
+    c.state = Path(intent["recordDirectory"])
+    c.flow_log = c.state.parent / "flow-log"
+    c.remote, c.base_branch = intent["remote"], intent["branch"]
+    scripts = str(c.release / "skills/orchestrate-work/scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import delivery_state
+
+    c.flow_log.mkdir(parents=True, exist_ok=True)
+    old = intent["oldHead"]
+    try:
+        with delivery_state.file_lock(supervisor_lock_path(c)), \
+                delivery_state.merge_slot(c.root, c.base_branch, delivery=c.delivery, timeout=args.wait_seconds,
+                                          doing={"what": "sync"}), \
+                delivery_state.file_lock(c.state / delivery_state.QUEUE_LOCK, timeout=args.wait_seconds):
+            intent = read_base_move(path)
+            if not intent:
+                raise Stop(f"no base move is pending for {c.delivery}: there is nothing to abandon or --resume")
+            if intent["phase"] == "published":
+                raise Stop(f"the pending base move published {intent['preparedHead']}; finish it with {resume}")
+            published = remote_head(c.base_branch)
+            if published and published == intent.get("preparedHead"):
+                raise Stop(f"{c.remote}/{c.base_branch} is at the move's prepared head {published}: it was published; "
+                           f"finish the move with {resume}")
+            if published != old:
+                # Neither head: a resume refuses too, so the pending move is left for the lead to inspect.
+                raise Stop(f"{c.remote}/{c.base_branch} is at {published or 'nothing'}, neither the move's old head {old} "
+                           f"nor its prepared head: the base moved outside this move. Inspect the pending move at {path} "
+                           "before removing it")
+            left = []
+            head = git("rev-parse", "HEAD")
+            merging = git("rev-parse", "-q", "--verify", "MERGE_HEAD", check=False)
+            changed = git("status", "--porcelain", "--untracked-files=no")
+            undo = f"undo it with `git reset --hard {old}`"
+            if head != old:
+                left.append(f"the prepared commit {head} on {c.base_branch}, the move's merge: {undo}")
+            elif merging:
+                staged = git("diff", "--cached", "--name-only").splitlines()
+                left.append(f"an open merge of {intent['target']} at {merging}, with {len(staged)} staged path(s) and "
+                            f"any resolutions in them: {undo}")
+            elif changed:
+                left.append(f"uncommitted changes the move made over {old}: {undo}")
+            applied = (load_json_quietly(c.root / RECEIPT) or {}).get("release")
+            based = json.loads(git("show", f"{old}:{RECEIPT}", check=False) or "{}").get("release")
+            if head == old and applied == intent["release"] != based:
+                left.append(f"{intent['target']}'s applied generation {intent['release']['releaseId']}, over the base's: "
+                            f"the reset above puts back the base's tracked installation")
+            untracked = git("ls-files", "--others", "--exclude-standard", "--", *intent["installationPaths"]).splitlines()
+            if untracked:
+                # The move started from a clean checkout, so no untracked file predates it.
+                left.append(f"{len(untracked)} untracked file(s) the move's apply wrote in the installation: "
+                            f"remove them with `git clean -fdq`")
+            path.unlink()
+    except delivery_state.StateError as error:
+        raise Stop(f"{error.code}: {error}") from None
+    print(f"abandoned the pending base move of {c.base_branch} from {old} (phase {intent['phase']}); "
+          f"{c.remote}/{c.base_branch} and the record are unchanged")
+    if left:
+        print("left in the checkout:")
+        for line in left:
+            print(f"  - {line}")
+    else:
+        print("left in the checkout: nothing")
+    resume_supervisor = [sys.executable, "-B", str(c.root / TOOL_PATH), "--delivery", c.delivery, "lead-run", "--resume"]
+    print(f"supervisor: parked; resume with {shlex.join(resume_supervisor)}")
+
+
+SWITCH_SCHEMA = "delivery-base-switch/1"
+SWITCH_PHASES = ("creating", "committing", "publishing", "reconciling", "retargeting")
+# What the queue still holds of a turn: a candidate in one of these is being checked or merged, and a move waits.
+IN_FLIGHT = ("syncing", "synced", "checking", "checked", "merging")
+
+
+def pending_switch(path: Path) -> bool:
+    """Whether the pending intent at `path` is a base switch's rather than a base move's."""
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        return json.loads(path.read_text()).get("schemaVersion") == SWITCH_SCHEMA
+    return False
+
+
+def read_base_switch(path: Path) -> dict | None:
+    """The pending switch of a running delivery onto its own integration base, or None when there is none."""
+    if not path.exists():
+        return None
+    try:
+        intent = json.loads(path.read_text())
+        if not isinstance(intent, dict) or intent.get("schemaVersion") != SWITCH_SCHEMA:
+            raise ValueError()
+        strings = ("checkout", "recordDirectory", "remote", "from", "branch", "start", "phase", "reason")
+        if any(not isinstance(intent.get(key), str) or not intent[key] or "\0" in intent[key] for key in strings):
+            raise ValueError()
+        commit = lambda value: isinstance(value, str) and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", value)
+        if not commit(intent["start"]) or intent["phase"] not in SWITCH_PHASES or "recordHead" not in intent:
+            raise ValueError()
+        if intent["recordHead"] is not None and not commit(intent["recordHead"]):
+            raise ValueError()
+        if intent["phase"] not in ("creating", "committing") and not commit(intent.get("head")):
+            raise ValueError()
+        if any(not Path(intent[key]).is_absolute() for key in ("checkout", "recordDirectory")):
+            raise ValueError()
+        if not isinstance(intent.get("left"), str) or not intent["left"]:
+            raise ValueError()
+    except (OSError, ValueError, KeyError, TypeError):
+        raise Stop(f"the pending base switch at {path} is malformed or unreadable; inspect it before resuming") from None
+    return intent
+
+
+def switch_command(branch: str) -> str:
+    return f"{flow_command()} lead-sync --to-integration {shlex.quote(branch)} --resume"
+
+
+def switched_files(c, intent: dict) -> dict[Path, str]:
+    """The delivery file and the binding as lead-setup --integration writes them: the delivery names its new base and
+    the branch it rejoins at close-out, and the binding's base.ref is the new base."""
+    delivery = json.loads(c.delivery_path.read_text())
+    moved = {}
+    for name, value in delivery.items():
+        if name in ("baseBranch", "integrationTarget"):
+            continue
+        moved[name] = value
+        if name == "headline":
+            moved.update(baseBranch=intent["branch"], integrationTarget=intent["from"])
+    moved.setdefault("baseBranch", intent["branch"])
+    moved.setdefault("integrationTarget", intent["from"])
+    binding = json.loads(c.binding_path.read_text())
+    binding["base"] = {**binding.get("base", {}), "ref": intent["branch"]}
+    return {c.delivery_path: json.dumps(moved, indent=2) + "\n", c.binding_path: json.dumps(binding, indent=2) + "\n"}
+
+
+def switch_refusals(c, branch: str) -> None:
+    """What blocks moving the delivery onto `branch`, checked before anything is written."""
+    if c.raw.get("integrationTarget"):
+        raise Stop(f"{c.delivery} already lands on its integration base {c.base_branch}, rejoining "
+                   f"{c.raw['integrationTarget']} at close-out; a delivery moves onto its own base once, and never "
+                   "between two integration bases")
+    standing = c.binding_base
+    if not standing or c.base_branch != standing:
+        raise Stop(f"{c.delivery} lands on {c.base_branch}, not the binding's standing base {standing or '(none)'}: "
+                   "lead-sync --to-integration moves a delivery from the default branch only")
+    if git("check-ref-format", "--branch", branch, check=False) != branch:
+        raise Stop(f"{branch} is not a valid branch name")
+    if branch == standing:
+        raise Stop(f"{branch} is the default branch {standing}: name a new integration branch")
+    if not serves(c.binding, branch):
+        raise unserved(c.binding, branch)
+    if git("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", check=False):
+        raise Stop(f"{branch} already exists in this repository; a move creates its integration base, so name a new "
+                   "branch")
+    if git("ls-remote", "--heads", c.remote, f"refs/heads/{branch}"):
+        raise Stop(f"{branch} already exists on {c.remote}; a move creates its integration base, so name a new branch")
+    path = base_move_path(c)
+    if path.exists():
+        kind = "base switch" if pending_switch(path) else "base move"
+        raise Stop(f"a {kind} is pending at {path}; resume or abandon it first")
+    state = load_state()["state"]
+    busy = [f"{item['subject']} ({item['stage']})" for item in state["queue"] if item["stage"] in IN_FLIGHT]
+    checking = (state["meta"].get("checking") or {}).get("now")
+    if checking and not busy:
+        busy.append(f"{checking.get('subject') or checking.get('head') or 'a candidate'} (checking)")
+    if busy:
+        raise Stop(f"the merge queue is checking or merging {', '.join(busy)}; move the delivery once it settles")
+
+
+def open_story_steps(c, intent: dict) -> list[str]:
+    """The move's last phase, each step idempotent: every open story's change request is retargeted to the new base and
+    its lane checkout here records that base. A queued candidate stays queued: no turn holds one while the move holds
+    the queue lock, and the queue's next sync brings the new base in. Returns, per story, what was done and what its
+    lane still does."""
+    branch, said = intent["branch"], []
+    state = load_state()["state"]
+    queue = {item["subject"]: item for item in state["queue"]}
+    planned = {item["subject"]: item for item in state.get("planned", [])}
+    for key in c.stories:
+        item = queue.get(key) or planned.get(key) or {}
+        if item.get("stage") == "merged":
+            continue
+        done, lane = [], []
+        url = item.get("changeRequest")
+        if not url and forge_answers("find") and remote_head(c.branch(key)):
+            with contextlib.suppress(Stop):
+                url = forge("find", "--source", c.branch(key)).get("url")
+        if url:
+            moved = None
+            if forge_answers("retarget"):
+                try:
+                    forge("retarget", "--url", url, "--destination", branch)
+                    moved = True
+                except Stop as error:
+                    moved = str(error)
+            if moved is True:
+                done.append(f"{url} now targets {branch}")
+            else:
+                lane.append(f"retarget {url} to {branch} by hand"
+                            + (f" (the forge said: {moved})" if moved else " (the forge command has no retarget)"))
+        root = c.lane_checkout(key)
+        if root.is_dir() and (root / ".git").exists():
+            if (load_json(lane_base_file(root)) or {}).get("base") != branch:
+                record_lane_base(root, branch)
+            done.append(f"its checkout {root} records {branch}")
+        if item.get("stage") == "queued":
+            done.append(f"stays queued, to be checked on {branch}")
+        if not done and not lane:
+            continue
+        said.append(f"{key}: {'; '.join(done) or 'nothing here'}; the lane does "
+                    + ("; ".join(lane) if lane else "nothing"))
+    return said
+
+
+def switch_base(c, args) -> None:
+    """Move a running delivery from the default branch onto its own integration base, keeping its key, record, landed
+    stories and review evidence. Under the supervisor lock, the base's merge slot and the queue lock, with a pending
+    intent: BRANCH is created at the default branch's published tip, the delivery file and the binding are committed
+    there as lead-setup --integration writes them, the lead checkout is put on BRANCH and BRANCH is published, then the
+    record reconciles once and every open story follows."""
+    path = base_move_path(c)
+    intent = read_base_switch(path) if pending_switch(path) else None
+    if path.exists() and not intent:
+        raise Stop(f"a base move is pending at {path}; finish it with {flow_command()} lead-sync --merge --resume, or "
+                   f"drop it with {flow_command()} lead-sync --abandon")
+    if bool(intent) != bool(args.resume):
+        raise Stop(f"{'an interrupted base switch exists; use' if intent else 'no interrupted base switch exists; omit'} "
+                   "--resume")
+    if args.wait_seconds < 0:
+        raise Stop("--wait-seconds must be zero or greater")
+    if intent:
+        if intent["checkout"] != str(c.root.resolve()):
+            raise Stop(f"resume the pending base switch from its lead checkout {intent['checkout']}")
+        if intent["branch"] != args.to_integration:
+            raise Stop(f"the pending base switch moves {c.delivery} to {intent['branch']}, not {args.to_integration}; "
+                       f"resume it with {switch_command(intent['branch'])}")
+        c.state = Path(intent["recordDirectory"])
+        c.flow_log = c.state.parent / "flow-log"
+        c.remote = intent["remote"]
+    else:
+        if not (args.reason or "").strip():
+            raise Stop("--to-integration needs --reason, why the delivery moves onto its own base, which is journaled")
+        switch_refusals(c, args.to_integration)
+        # Epic 1's start rule: the lead checkout clean and at the fetched remote tip of the base it leaves.
+        start = setup_start(c, c.delivery, str(c.plan), c.base_branch)
+        intent = {"schemaVersion": SWITCH_SCHEMA, "checkout": str(c.root.resolve()),
+                  "recordDirectory": str(c.state.resolve()), "remote": c.remote, "from": c.base_branch,
+                  "branch": args.to_integration, "start": start, "recordHead": load_state()["state"]["meta"]["baseHead"],
+                  "phase": "creating", "reason": args.reason.strip(),
+                  # The branch the lead checkout was on, HEAD when detached: an abandon puts it back there.
+                  "left": git("rev-parse", "--abbrev-ref", "HEAD")}
+    said = ask_supervisor_to_stop(c, why="integration base switch")
+    if said:
+        print(said)
+    for line in stop_orphans(c):
+        print(line)
+    scripts = str(c.release / "skills/orchestrate-work/scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import delivery_state
+
+    branch, start = intent["branch"], intent["start"]
+    c.flow_log.mkdir(parents=True, exist_ok=True)
+    try:
+        with delivery_state.file_lock(supervisor_lock_path(c)), \
+                delivery_state.merge_slot(c.root, intent["from"], delivery=c.delivery, timeout=args.wait_seconds,
+                                          doing={"what": "sync"},
+                                          on_wait=lambda taken: say_peer_waits(c, 0 if taken else args.wait_seconds)), \
+                delivery_state.file_lock(c.state / delivery_state.QUEUE_LOCK, timeout=args.wait_seconds):
+            if not path.exists():
+                # Checked again under the locks: nothing may have started, moved or landed while they were awaited.
+                switch_refusals(c, branch)
+                # The start rule let untracked files elsewhere stand, so only HEAD and tracked changes are read here.
+                if (remote_head(intent["from"]) != start or git("rev-parse", "HEAD") != start
+                        or git("status", "--porcelain", "--untracked-files=no")):
+                    raise Stop(f"{c.remote}/{intent['from']} or the lead checkout moved while waiting for the queue "
+                               "lock; run the move again")
+                save_base_move(path, intent)
+            if intent["phase"] == "creating":
+                made = git("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", check=False)
+                if not made:
+                    git("branch", "--no-track", branch, start)
+                elif made != start:
+                    raise Stop(f"{branch} is at {made}, not the move's start {start}; inspect it before resuming")
+                intent["phase"] = "committing"
+                save_base_move(path, intent)
+            if intent["phase"] == "committing":
+                current = git("rev-parse", "--abbrev-ref", "HEAD")
+                tip = git("rev-parse", f"refs/heads/{branch}")
+                if current != branch:
+                    if tip != start or git("rev-parse", "HEAD") != start:
+                        raise Stop(f"the lead checkout or {branch} moved off the move's start {start}; inspect them "
+                                   "before resuming")
+                    git("switch", "-q", branch)
+                if git("rev-parse", "HEAD") == start:
+                    for file, text in switched_files(c, intent).items():
+                        file.write_text(text)
+                    git("add", "--", *[str(file) for file in switched_files(c, intent)])
+                    tool_commit("commit", "-q", "-m", f"{c.delivery}: move onto the integration base {branch}\n\n"
+                                f"{intent['reason']}")
+                head = git("rev-parse", "HEAD")
+                if git("rev-parse", f"{head}^") != start or git("status", "--porcelain", "--untracked-files=no"):
+                    raise Stop(f"{branch}'s commit {head} is not the move's one commit on {start}; inspect it before "
+                               "resuming")
+                intent.update(head=head, phase="publishing")
+                save_base_move(path, intent)
+            if intent["phase"] == "publishing":
+                published = remote_head(branch)
+                if published and published != intent["head"]:
+                    raise Stop(f"{c.remote}/{branch} is at {published}, not the move's commit {intent['head']}: the "
+                               "branch was published outside this move; inspect it before resuming")
+                if not published:
+                    pushed = run(["git", "push", "-q", c.remote, f"{intent['head']}:refs/heads/{branch}"], check=False)
+                    if remote_head(branch) != intent["head"]:
+                        raise Stop(f"publishing {branch} did not finish: {pushed.stderr or pushed.stdout}; retry with "
+                                   f"{switch_command(branch)}")
+                git("branch", "-q", f"--set-upstream-to={c.remote}/{branch}", branch, check=False)
+                intent["phase"] = "reconciling"
+                save_base_move(path, intent)
+            if intent["phase"] == "reconciling":
+                try:
+                    delivery_state.complete_base_switch_locked(
+                        c.state, from_branch=intent["from"], to_branch=branch, head=intent["head"],
+                        remote=intent["remote"], expected_base=intent["recordHead"], reason=intent["reason"])
+                except OSError as error:
+                    raise Stop(f"the record's reconciliation stopped: {error}; resume with {switch_command(branch)}")
+                c.load_delivery(c.delivery)
+                c.base_branch, c.base_ref = branch, f"{c.remote}/{branch}"
+                if any(entry["type"] == "snapshot" for entry in read_plan_log(c)):
+                    after = f"lands on {branch}, its own integration base, reviewed into {intent['from']} at close-out"
+                    if not any(entry["type"] == "change" and entry.get("source") == "lead-sync"
+                               and entry.get("after") == after for entry in read_plan_log(c)):
+                        record_plan_change(c, {"kind": "changed", "subjects": [], "by": "lead", "why": intent["reason"],
+                                               "source": "lead-sync", "before": f"lands on {intent['from']}",
+                                               "after": after})
+                    rebuild_plan(c)
+                intent["phase"] = "retargeting"
+                save_base_move(path, intent)
+            steps = open_story_steps(c, intent)
+            path.unlink()
+    except delivery_state.StateError as error:
+        raise Stop(f"{error.code}: {error}") from None
+    print(f"moved {c.delivery} from {intent['from']} onto its own integration base {branch} at {intent['head']}; "
+          f"stories land on {branch}, and the close-out reviews it into {intent['from']}")
+    print("landed stories stay on " + intent["from"] + "; a later lead-sync --merge brings them in")
+    for line in steps or ["no open story to move"]:
+        print(f"  {line}")
+    print(f"next: regenerate the lane brief so it names {branch}: {flow_command()} lead-brief")
+    resume = [sys.executable, "-B", str(c.root / TOOL_PATH), "--delivery", c.delivery, "lead-run", "--resume"]
+    if not args.no_supervisor and not supervisor_off():
+        print(run(resume).stdout.strip())
+    else:
+        print(f"supervisor: parked; resume with {shlex.join(resume)}")
+
+
+def abandon_base_switch(c, args, intent: dict) -> None:
+    """Drop a pending base switch that published nothing: the lead checkout goes back to the branch it was on when the
+    switch started (detached at the start, if it was), and the branch the move created here is deleted. The record and the remote are not touched."""
+    path = base_move_path(c)
+    branch = intent["branch"]
+    if intent["checkout"] != str(c.root.resolve()):
+        raise Stop(f"abandon or --resume the pending base switch from its lead checkout {intent['checkout']}")
+    c.state = Path(intent["recordDirectory"])
+    scripts = str(c.release / "skills/orchestrate-work/scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import delivery_state
+
+    try:
+        with delivery_state.file_lock(supervisor_lock_path(c)), \
+                delivery_state.merge_slot(c.root, intent["from"], delivery=c.delivery, timeout=args.wait_seconds,
+                                          doing={"what": "sync"}), \
+                delivery_state.file_lock(c.state / delivery_state.QUEUE_LOCK, timeout=args.wait_seconds):
+            intent = read_base_switch(path)
+            if not intent:
+                raise Stop(f"no base move is pending for {c.delivery}: there is nothing to abandon or --resume")
+            if intent["phase"] not in ("creating", "committing", "publishing") or remote_head(branch):
+                raise Stop(f"the pending base switch published {branch}; finish it with {switch_command(branch)}")
+            current = git("rev-parse", "--abbrev-ref", "HEAD")
+            dirty = git("status", "--porcelain", "--untracked-files=no")
+            left = intent["left"]
+            if current == branch:
+                if dirty:
+                    git("restore", "--staged", "--worktree", "--", ".")
+                git("switch", "-q", *(["--detach", intent["start"]] if left == "HEAD" else [left]))
+            elif current != left:
+                raise Stop(f"the lead checkout is on {current}, neither {left}, where the switch started, nor {branch}; "
+                           f"inspect it before removing the pending switch at {path}")
+            if git("rev-parse", "HEAD") != intent["start"]:
+                raise Stop(f"{left} moved off the switch's start {intent['start']}; inspect it before removing the "
+                           f"pending switch at {path}")
+            git("branch", "-q", "-D", branch, check=False)
+            path.unlink()
+    except delivery_state.StateError as error:
+        raise Stop(f"{error.code}: {error}") from None
+    print(f"abandoned the pending switch of {c.delivery} onto {branch}: the lead checkout is back on {intent['left']} "
+          f"at {intent['start']}, {branch} is gone, and {c.remote} and the record are unchanged")
+    resume_supervisor = [sys.executable, "-B", str(c.root / TOOL_PATH), "--delivery", c.delivery, "lead-run", "--resume"]
+    print(f"supervisor: parked; resume with {shlex.join(resume_supervisor)}")
+
+
 def lead_sync(args) -> None:
-    """Merge the default branch into an integration base, publishing before reconciling its record."""
+    """Merge the default branch into an integration base, publishing before reconciling its record; or move a running
+    delivery from the default branch onto its own integration base."""
     c = cfg()
-    require_lead_checkout(c)
+    switching = pending_switch(base_move_path(c))
+    # A switch interrupted between putting the lead checkout on its new base and committing the delivery file there
+    # leaves a checkout whose branch the delivery file doesn't name yet: its own intent names the checkout.
+    if not (switching and (read_base_switch(base_move_path(c)) or {}).get("checkout") == str(c.root.resolve())):
+        require_lead_checkout(c)
     target = c.raw.get("integrationTarget")
+    if args.abandon:
+        if switching:
+            if args.wait_seconds < 0:
+                raise Stop("--wait-seconds must be zero or greater")
+            abandon_base_switch(c, args, read_base_switch(base_move_path(c)))
+            return
+        abandon_base_move(c, args)
+        return
+    if args.to_integration:
+        switch_base(c, args)
+        return
+    if switching:
+        intent = read_base_switch(base_move_path(c))
+        raise Stop(f"a base switch onto {intent['branch']} is pending; finish it with {switch_command(intent['branch'])}, "
+                   f"or drop it with {flow_command()} lead-sync --abandon")
     if not target or target == c.base_branch:
-        raise Stop("lead-sync --merge requires a declared integrationTarget different from the delivery base")
+        raise Stop("lead-sync --merge requires a declared integrationTarget different from the delivery base; to move "
+                   f"a running delivery from the default branch onto its own integration base, run {flow_command()} "
+                   "lead-sync --to-integration BRANCH --reason TEXT")
     path = base_move_path(c)
     intent = read_base_move(path)
     if not intent and args.resume:
@@ -11788,10 +13176,15 @@ def lead_sync(args) -> None:
             if clean_head() != intent["preparedHead"]:
                 raise Stop("the prepared base move changed; inspect it before resuming")
             check_moved_configuration(c, intent)
-            for head in [intent["oldHead"], intent["defaultHead"],
-                         *[q.get("syncedHead") or q["head"] for q in load_state()["state"]["queue"] if q["stage"] == "merged"]]:
+            for head in (intent["oldHead"], intent["defaultHead"]):
                 if not is_ancestor(head, intent["preparedHead"]):
                     raise Stop(f"merged commit {head} is not reachable from the prepared base")
+            for item in load_state()["state"]["queue"]:
+                if item["stage"] == "merged" and (why := unplaced_merged_item(c, item, intent["preparedHead"])):
+                    if intent["phase"] == "published" or published == intent["preparedHead"]:
+                        raise Stop(f"{why}; resume with {flow_command()} lead-sync --merge --resume once it is placed")
+                    raise Stop(f"{why}; nothing was published. Resume with {flow_command()} lead-sync --merge --resume "
+                               f"once it is placed, or drop the move with {flow_command()} lead-sync --abandon")
             if published != intent["preparedHead"]:
                 pushed = run(["git", "push", c.remote, f"{intent['preparedHead']}:refs/heads/{c.base_branch}"], check=False)
                 if remote_head(c.base_branch) != intent["preparedHead"]:
@@ -11850,13 +13243,15 @@ def lead_upgrade_writer(args) -> None:
 
 
 def lead_push(args) -> None:
+    """Publish the lead's commits to the base under its merge slot, with a record or before lead-init. Before the
+    record exists it takes no queue lock and journals nothing, and a skipped guard's decision is held for lead-init.
+    A base the remote lacks is created at the commit when the delivery file names an integrationTarget."""
     c = cfg()
     branch = git("rev-parse", "--abbrev-ref", "HEAD")
     refuse_story_branch(c, branch, "lead-push")
     if branch == "HEAD":
         raise Stop("publish from the lead's branch")
-    if not (c.state / "state.json").is_file():
-        raise Stop("initialize the delivery record before publishing the base")
+    record = (c.state / "state.json").is_file()
     if args.wait_seconds < 0:
         raise Stop("--wait-seconds must be zero or greater")
     if args.skip_guards and not (args.why or "").strip():
@@ -11864,11 +13259,18 @@ def lead_push(args) -> None:
     now_and_why(args, skip=args.skip_guards)
     head = clean_head()
     before = remote_head(c.base_branch)
+    since = before
     if not before:
-        raise Stop(f"{c.remote} has no base branch {c.base_branch}")
+        target = c.raw.get("integrationTarget")
+        if not target:
+            raise Stop(f"{c.remote} has no base branch {c.base_branch}")
+        since = remote_target_tip(c, target)
+        if not since:
+            raise Stop(f"{c.remote} has no base branch {c.base_branch}, and no integration target {target} to read the "
+                       f"push against, so nothing was published; publish {target} first, or fix integrationTarget")
     skipped = None
     if before != head:
-        skipped = push_guards(c, head, args)
+        skipped = push_guards(c, head, args, since)
 
     scripts = str(c.release / "skills/orchestrate-work/scripts")
     if scripts not in sys.path:
@@ -11880,15 +13282,18 @@ def lead_push(args) -> None:
     try:
         with delivery_state.merge_slot(c.root, c.base_branch, delivery=c.delivery, timeout=args.wait_seconds,
                                        doing={"what": "push"}), \
-                delivery_state.file_lock(c.state / delivery_state.QUEUE_LOCK, timeout=args.wait_seconds):
-            git("fetch", "-q", c.remote, c.base_branch)
+                (delivery_state.file_lock(c.state / delivery_state.QUEUE_LOCK, timeout=args.wait_seconds) if record
+                 else contextlib.nullcontext()):
+            git("fetch", "-q", c.remote, c.base_branch, check=bool(before))
             current = remote_head(c.base_branch)
             if current != before:
-                raise Stop(f"{c.base_branch}: base moved while waiting ({before[:12]} to {current[:12] or 'missing'}); "
+                moved = (f"{before[:12]} to {current[:12] or 'missing'}" if before
+                         else f"it appeared on {c.remote} at {current[:12]}")
+                raise Stop(f"{c.base_branch}: base moved while waiting ({moved}); "
                            f"bring the lead checkout up to date and retry {flow_command()} lead-push")
             if clean_head() != head or git("rev-parse", "--abbrev-ref", "HEAD") != branch:
                 raise Stop("the lead checkout changed while waiting; inspect it and retry")
-            if not is_ancestor(current, head):
+            if current and not is_ancestor(current, head):
                 raise Stop(f"{head[:12]} cannot fast-forward {c.remote}/{c.base_branch} at {current[:12]}; "
                            "bring the lead checkout up to date and retry")
             if current == head:
@@ -11896,41 +13301,99 @@ def lead_push(args) -> None:
                 return
             if not is_lead_checkout(c, branch):
                 # Older plan worktrees may have any branch name. Keep their plan-only scope.
-                check_lead_plan_commits(c, current, head)
-            git("push", c.remote, f"{head}:refs/heads/{c.base_branch}")
-            state_tool("journal", "--kind", "base.published", "--data", json.dumps({"base": {"ref": c.base_ref, "head": head}, "from": current}))
-            if skipped:
-                state_tool("journal", "--kind", "decision.recorded", "--text",
-                           f"published {head[:12]} to {c.base_branch} without running the guards {', '.join(skipped)}",
-                           "--why", args.why.strip())
+                check_lead_plan_commits(c, since, head)
+            if current:
+                git("push", c.remote, f"{head}:refs/heads/{c.base_branch}")
+            else:
+                # Created only while the remote still lacks it: a branch made meanwhile refuses the push.
+                git("push", f"--force-with-lease=refs/heads/{c.base_branch}:", c.remote,
+                    f"{head}:refs/heads/{c.base_branch}")
+            decided = (f"published {head[:12]} to {c.base_branch} without running {skipped}" if skipped else None)
+            if record:
+                state_tool("journal", "--kind", "base.published", "--data",
+                           json.dumps({"base": {"ref": c.base_ref, "head": head}, "from": current or since}))
+                if decided:
+                    state_tool("journal", "--kind", "decision.recorded", "--text", decided, "--why", args.why.strip())
+            elif decided:
+                path = held_decisions_path(c.flow_log)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open("a") as held:
+                    held.write(json.dumps({"text": decided, "why": args.why.strip(), "from": "lead-push",
+                                           "at": now()}) + "\n")
+                print(f"held for lead-init: {decided}")
     except delivery_state.StateError as error:
         raise Stop(f"{error.code}: {error}") from None
-    print(f"published {c.remote}/{c.base_branch} at {head[:12]}")
+    print(f"{'published' if current else 'created'} {c.remote}/{c.base_branch} at {head[:12]}")
 
 
-def push_guards(c, head: str, args) -> list[str] | None:
-    """Run the guards of the binding at `head` through run-checks at the commit `lead-push` would publish, since the
-    lead's own checkout isn't assumed prepared, refusing on a failure, which protects the shared base. With
-    --skip-guards, run none and return their ids, for the decision the push journals."""
+def setup_checks(binding: dict, head: str, since: str, guards: list[str]) -> list[str]:
+    """The checks of the binding's setup readers, the reader entries naming the configuration file or the binding,
+    whose paths the push from `since` to `head` changes, matched as the state tool's select matches a reader's, beyond
+    the guards. A changed setup file no reader names is said, and selects nothing."""
+    setup_files = [CONFIG, *(old for old, new in LEGACY_NAMES if new == CONFIG), ".agents/orchestration.json"]
+    tool = _validator()
+    selection = binding.get("selection") if isinstance(binding.get("selection"), dict) else {}
+    readers = [reader for reader in selection.get("readers") or [] if isinstance(reader, dict)
+               and isinstance(reader.get("paths"), list)]
+    reads = lambda reader, path: any(isinstance(pattern, str) and tool._binding_pattern(pattern).match(path)
+                                     for pattern in reader["paths"])
+    diff = run(["git", "diff", "--name-only", "--no-renames", "-z", since, head], cwd=repo(), check=False)
+    if diff.returncode != 0:
+        raise Stop(f"{since[:12]}, the commit the push is read against, isn't in this checkout, so nothing was "
+                   f"published; bring the lead checkout up to date and retry {flow_command()} lead-push")
+    changed = sorted({path for path in diff.stdout.split("\0") if path})
+    unread = [path for path in changed if path in setup_files and not any(reads(r, path) for r in readers)]
+    if unread:
+        print(f"no check reads the delivery's setup: {', '.join(unread)} changed, and no reader entry in the binding "
+              "names it")
+    setup = [reader for reader in readers if any(reads(reader, path) for path in setup_files)]
+    if not setup:
+        return []
+    _, adds, problem = selection_resolution({**binding, "selection": {**selection, "readers": setup}}, [], changed)
+    if problem:
+        print(f"setup checks: can't say which run: {problem}")
+        return []
+    # A guard's prerequisites come with the guard's reason; a setup reader's check and its own with what it reads.
+    return [entry["id"] for entry in adds or [] if entry["why"].startswith("reads ") and entry["id"] not in guards]
+
+
+def push_guards(c, head: str, args, since: str) -> str | None:
+    """Run the guards of the binding at `head`, with the checks of its setup readers when the push changes what they
+    read since `since`, through run-checks at the commit `lead-push` would publish, since the lead's own checkout isn't
+    assumed prepared, refusing on a failure, which protects the shared base. With --skip-guards, run none and return
+    what was skipped, for the decision the push journals."""
     shown = run(["git", "show", f"{head}:.agents/orchestration.json"], cwd=repo(), check=False)
     try:
-        ids = guard_ids(json.loads(shown.stdout)) if shown.returncode == 0 else []
+        binding = json.loads(shown.stdout) if shown.returncode == 0 else None
     except json.JSONDecodeError:
-        ids = []  # an unreadable binding is the queue's to refuse
-    if not ids:
+        binding = None  # an unreadable binding is the queue's to refuse
+    ids = guard_ids(binding if isinstance(binding, dict) else None)
+    setup = setup_checks(binding, head, since, ids) if isinstance(binding, dict) else []
+    if not ids and not setup:
         return None
+    named = " and ".join(part for part in (f"the guards {', '.join(ids)}" if ids else "",
+                                           f"the setup checks {', '.join(setup)}" if setup else "") if part)
     if args.skip_guards:
-        print(f"guards skipped: {', '.join(ids)}: {args.why.strip()}")
-        return ids
-    print(f"Running the guards {', '.join(ids)} at {head[:12]} before publishing.", flush=True)
-    # The guards claim their own slots in run-checks, before the merge slot is taken: lead-push claims none itself.
-    records, _ = check_runs(c, head, ids, now_why=now_and_why(args, skip=args.skip_guards))
+        print(f"guards skipped: {', '.join(ids + setup)}: {args.why.strip()}")
+        return named
+    print(f"Running {named} at {head[:12]} before publishing.", flush=True)
+    # The checks claim their own slots in run-checks, before the merge slot is taken: lead-push claims none itself.
+    records, _ = check_runs(c, head, ids + setup, now_why=now_and_why(args, skip=args.skip_guards))
     for record in records:
-        print(f"  guard {record_line(record)}; {check_median(c, record['check'])}")
+        print(f"  {'setup check' if record['check'] in setup else 'guard'} {record_line(record)}; "
+              f"{check_median(c, record['check'])}")
     failed = [record for record in records if record["check"] in ids and record["result"] != "passed"]
     if failed:
-        raise Stop(f"the guard(s) {', '.join(r['check'] for r in failed)} didn't pass at {head[:12]}, so nothing was "
-                   f"published; fix the base, or publish with --skip-guards --why <reason>")
+        names = [r["check"] for r in failed]
+        raise Stop(f"the guard(s) {', '.join(names)} didn't pass at {head[:12]}, so nothing was "
+                   f"published; fix the base, or publish with --skip-guards --why <reason>"
+                   + (f"\n{format_line(c)}" if format_failed(c, [r["check"] for r in failed if r["result"] == "failed"])
+                      else ""))
+    failed = [record for record in records if record["check"] in setup and record["result"] != "passed"]
+    if failed:
+        raise Stop(f"the setup check(s) {', '.join(r['check'] for r in failed)} didn't pass at {head[:12]}, so nothing "
+                   "was published (" + "; ".join(record_line(r) for r in failed) + "); fix the setup, or publish "
+                   "with --skip-guards --why <reason>")
     return None
 
 
@@ -13218,7 +14681,8 @@ def accept_named(c, args) -> None:
                     c.state, doc["journal"], key, item["lane"], head, item.get("reportedRounds"),
                     {"reviewed": carry["from"], "baseCommits": carry["baseCommits"]},
                 )
-                if expected != carry or hand["id"] <= evidence[-1]["id"]:
+                # The granted paths are checked against the rerun of verify_base_merge below, never fed back in here.
+                if expected != {k: v for k, v in carry.items() if k != "grantedPaths"} or hand["id"] <= evidence[-1]["id"]:
                     raise validator.StateError("carry_invalid", "the handed carry does not match the captured review")
                 carried_review = carry
             except validator.StateError as error:
@@ -13274,6 +14738,10 @@ def accept_named(c, args) -> None:
             verified = verify_base_merge(c, key, item["lane"], carried_review["from"], head, doc)
             if verified["baseCommits"] != carried_review["baseCommits"]:
                 problems.append("the handed base merge history differs from the captured carry")
+            elif verified.get("grantedPaths") != carried_review.get("grantedPaths"):
+                problems.append(f"review carry refused: the hand-off names granted paths "
+                                f"{carried_review.get('grantedPaths') or 'none'}, but the lines after the base merge "
+                                f"are in {verified.get('grantedPaths') or 'none'}")
         except Stop as error:
             problems.append(f"review carry refused: {error}")
     # Once merged, the base holds the head or a squash of it, so a diff against it no longer says what the work changed.
@@ -15625,7 +17093,8 @@ def recorded_session(state: Path, session: object) -> dict | None:
 def record_session(c, role: str, story: str | None = None) -> None:
     """Record the session this command runs in, when the host names it, as `role` (on `story`, for a lane) in the
     record's sessions.json. It reads, changes and replaces the file under the record's state lock, so two sessions
-    recording at once both keep their entry, and leaves it untouched when it already says so."""
+    recording at once both keep their entry, and leaves it untouched when it already says so. A session the file
+    holds as the lead stays the lead: the lead never works a lane, so a lane entry never replaces its own."""
     session = os.environ.get(SESSION_VARIABLE, "").strip()
     if not session or not c.state.is_dir():
         return
@@ -15635,7 +17104,8 @@ def record_session(c, role: str, story: str | None = None) -> None:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
             sessions = read_sessions(path)
-            if sessions.get(session) == entry:
+            held = sessions.get(session)
+            if held == entry or (role == "lane" and isinstance(held, dict) and held.get("role") == "lead"):
                 return
             sessions[session] = entry
             staging = path.with_name(f".{path.name}.{os.getpid()}")
@@ -15769,6 +17239,8 @@ def lane_next(c, state: dict, story: str) -> str:
         return "none: the story has merged"
     if item is not None and item.get("stage") != "stopped":
         return f"none while the story is {item.get('stage')} in the merge queue; the lead answers"
+    if item is not None and format_failed(c, stopped_checks(item)):
+        return format_fix(c, story, start)
     planned = next((entry for entry in state.get("planned", []) if entry.get("subject") == story), None)
     stage = planned.get("stage") if planned else None
     if stage == "settled":
@@ -16067,7 +17539,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                       "clears": f"{flow_command()} lead-compound --required --ref REF, or --not-required --why TEXT",
                       "kind": "compounding", "who": "lead", "fields": {"stub": str(stub)}})
     items += lane_change_needs(c, doc["state"])
-    items += record_needs(doc, items)
+    items += format_needs(c, doc, record_needs(doc, items))
     return say_needs(c, doc, items + waits_needing(c, doc, items))
 
 
@@ -16226,6 +17698,25 @@ def lane_needs(state: dict) -> list[dict]:
         elif lane.get("waitingOn") == "lead":
             items.append({"holding": True, "source": f"{lane['id']}'s state", "clears": "the lane no longer waiting on you",
                           "text": f"{lane['id']} waits on you: {lane.get('focus', '')}", "kind": "laneAsks", **facts})
+    return items
+
+
+def stopped_checks(item: dict) -> list[str]:
+    """The ids of the checks that failed on a queue item: a check that timed out or was skipped gave no verdict on
+    formatting, so it never reads as an unformatted head."""
+    return [check.get("id") for check in item.get("checks") or [] if isinstance(check, dict)
+            and check.get("state") == "failed"]
+
+
+def format_needs(c, doc: dict, items: list[dict]) -> list[dict]:
+    """The "Needs you" items, with the formatting line and its fix added to the detail of a piece stopped on the check
+    the own config's `format` names; `wait-words.json` takes the detail as it is."""
+    stopped = {item["subject"]: item for item in doc["state"].get("queue", []) if item.get("stage") == "stopped"}
+    for need in items:
+        item = stopped.get(need.get("subject")) if need.get("kind") == "stopped" else None
+        if item is not None and format_failed(c, stopped_checks(item)):
+            detail = f"{need['fields']['detail']}; {format_line(c, item['subject'])}"
+            need.update(text=f"{item['subject']} stopped: {detail}", fields={**need["fields"], "detail": detail})
     return items
 
 
@@ -19676,7 +21167,8 @@ def lead_integrate(args) -> None:
 
 
 NO_INTEGRATION_STEP = ("the record has no integration step: lead-init writes one only for a delivery with an "
-                       "integrationTarget")
+                       "integrationTarget, and lead-sync --to-integration for a running delivery it moves onto its own "
+                       "integration base")
 
 
 # -- the integration review ------------------------------------------------------------------------
@@ -20927,6 +22419,7 @@ class Doctor:
             ("harness", "harness configuration", ("config", "generation", "node"), self.harness),
             ("knowledge", "knowledge library properties", ("platform",), self.knowledge),
             ("delivery", "delivery file", ("config", "binding"), self.check_delivery),
+            ("format", "formatting", ("config", "binding"), self.format_row),
             ("record", "delivery record folder", ("delivery",), self.record_folder),
             ("plan", "plan chapter", ("delivery",), self.check_plan),
             ("plan-reasons", "added stories' reasons", ("delivery",), self.plan_reasons),
@@ -20934,6 +22427,7 @@ class Doctor:
             ("story-files", "story files", ("plan-sections",), self.story_files),
             ("readiness", "story readiness", ("delivery",), self.story_readiness),
             ("summaries", "story summaries", ("delivery",), self.story_summaries),
+            ("headline", "headline and outcome", ("delivery",), self.headline_outcome),
             ("context-sections", "context sections", ("delivery",), self.context_planned),
             ("finish-lines", "finish lines", ("delivery",), self.finish_lines),
             ("remote-base", "configuration on the remote base", ("delivery",), self.remote_base),
@@ -21569,6 +23063,61 @@ class Doctor:
         self.delivery = d
         return "ok", f"{key}: {len(d.stories)} stories across {len(d.lanes)} lanes, each owning its own files"
 
+    # What a run of a check at a commit gives it, the only placeholders a guard may use (run_records).
+    COMMIT_PLACEHOLDERS = ("{treeSha}", "{workRoot}")
+
+    def format_row(self):
+        c = self.c
+        if not c.format:
+            return self.not_applicable(f"no format declared in {c.name}")
+        name, binding = c.format["check"], self.binding or {}
+        check = binding_checks(binding).get(name)
+        if check is None:
+            return "wrong", (f"format.check {name} names no check of the binding; fix: name a selection.catalogue, "
+                             "alwaysRun or fallback id")
+        if name not in guard_ids(binding):
+            return "wrong", (f"format.check {name} isn't in the binding's selection.guards, so no candidate is sure to "
+                             f"run it; fix: add {name} to selection.guards")
+        if not (binding.get("selection") or {}).get("lead"):
+            return "wrong", ("the binding's selection.lead is off, so the queue adds no guard to a selection and the "
+                             "format check would run at gate only; fix: set selection.lead, or remove format")
+        placeholders = sorted({p for a in check.get("argv") or [] for p in re.findall(r"\{\w+\}", a)}
+                              - set(self.COMMIT_PLACEHOLDERS))
+        if placeholders:
+            only = " and ".join(self.COMMIT_PLACEHOLDERS)
+            return "wrong", (f"the format check {name} uses {', '.join(placeholders)}, which a run at a commit has no "
+                             f"value for, so it can't run at gate; fix: use only {only}")
+        program = c.format["fix"][0]
+        # A relative program no commit tracks, such as node_modules/.bin/prettier, is one the prepare steps make.
+        made = (prepare_commands() and "/" in program and not Path(os.path.expanduser(program)).is_absolute()
+                and not git("ls-files", "--", program, cwd=self.root, check=False))
+        if not made and not resolves(program, self.root):
+            return "wrong", f"format.fix's program {program} doesn't resolve; fix: install it, or correct format.fix"
+        warnings_ = []
+        never = format_never(self.delivery or c)
+        tracked = [p for p in never if git("ls-files", "--", p.rstrip("/") or ".", cwd=self.root, check=False)]
+        ignore = c.format.get("ignoreFile")
+        if ignore and not (self.root / ignore).is_file():
+            warnings_.append(f"format.ignoreFile {ignore} doesn't exist, so nothing checked that the formatter leaves "
+                             f"{', '.join(tracked) or 'the paths the tool writes'} alone; fix: create it, listing them")
+        elif ignore:
+            patterns = ignore_patterns((self.root / ignore).read_text(encoding="utf-8", errors="replace"))
+            probe = lambda p: (p + "doctor-probe") if p.endswith("/") else p
+            unexcluded = [p for p in tracked if not any(pattern_matches(x, probe(p)) for x in patterns)]
+            if unexcluded:
+                warnings_.append(f"{ignore} leaves {', '.join(unexcluded)} unexcluded: format never passes them, but a "
+                                 "whole-tree format check reads them, so a formatter that rewrites the plan or its "
+                                 "review record fails every candidate, which format can't repair; fix: list each in "
+                                 f"{ignore}")
+        elif tracked:
+            warnings_.append(f"no format.ignoreFile, so nothing checked that the formatter leaves {', '.join(tracked)} "
+                             "alone; fix: name the formatter's ignore file in format.ignoreFile, listing them")
+        if c.format["laneHooks"] == "bypass":
+            warnings_.append("format.laneHooks is bypass: every repository hook is skipped on lane checkouts' commits, "
+                             "a secret scanner's and commit-msg included")
+        said = f"{name} is a guard; format.fix runs {program}"
+        return ("warn", f"{said}; {'; '.join(warnings_)}") if warnings_ else ("ok", said)
+
     def record_folder(self):
         d = self.delivery
         note, kept = d.record_apart_note(), f"{d.state} ({d.sources.get('state')})"
@@ -21679,6 +23228,18 @@ class Doctor:
                             + "; fix: add a one-paragraph `## Summary` to each ticket")
         listed = sum(1 for key in d.stories if key in items)
         return "ok", f"each of the {listed} stories the tracker snapshot lists has a summary"
+
+    def headline_outcome(self):
+        d = self.delivery
+        problem = headline_problem(d)
+        if problem:
+            return "wrong", problem
+        headline = d.raw.get("headline", d.delivery)
+        if not d.raw.get("outcome"):
+            # A warning, not a failure: the live view shows the headline where the outcome would be.
+            return "warn", (f"{d.delivery_where} has no `outcome`, so the live view shows the headline {headline!r} in "
+                            "its place; fix: write `outcome` as {summary, text} (references/config.md)")
+        return "ok", f"headline {headline!r}, with an outcome"
 
     def context_planned(self):
         d = self.delivery
@@ -21795,10 +23356,25 @@ class Doctor:
                 code, out = run_group(argv, checkout / g.get("cwd", "."), int(g.get("timeoutSeconds", 1800)))
                 if code != 0:
                     return "wrong", f"gate {g['id']} fails on {ref}: {out.strip()[-300:]}; fix: repair the base first"
+            check = binding_checks(self.binding).get(self.c.format["check"]) if self.c.format else None
+            if check is not None:
+                tree = git("rev-parse", f"{ref}^{{tree}}", cwd=self.root)
+                argv = [a.replace("{treeSha}", tree).replace("{workRoot}", str(checkout.parent)) for a in check["argv"]]
+                code, out = run_group(argv, checkout / check.get("cwd", "."), int(check.get("timeoutSeconds", 1800)))
+                if code != 0 and check.get("prerequisites"):
+                    # Its prerequisites are checks run-checks runs first, which doctor doesn't: say what failed, not why.
+                    return "wrong", (f"the format check {check['id']} fails on {ref}, run without its prerequisites "
+                                     f"{', '.join(check['prerequisites'])}: {out.strip()[-300:]}; fix: run the check "
+                                     "and its prerequisites on the base, and format the base if that is what fails")
+                if code != 0:
+                    return "wrong", (f"the format check {check['id']} fails on {ref}: the base isn't formatted, so "
+                                     f"every candidate would stop: {out.strip()[-300:]}; fix: format the base once, or "
+                                     "narrow the check, before declaring format")
         finally:
             run(["git", "worktree", "remove", "--force", str(checkout)], cwd=self.root, check=False)
             shutil.rmtree(checkout.parent, ignore_errors=True)
-        return "ok", f"every gate passes on {ref}, in a fresh prepared checkout (removed)"
+        return "ok", (f"every gate{' and the format check' if self.c.format else ''} passes on {ref}, in a fresh "
+                      "prepared checkout (removed)")
 
 
 # -- co-authored plan text -------------------------------------------------------------------------------------
@@ -22223,6 +23799,42 @@ def plan_open(args) -> None:
         print(f"supervisor: running; live view {start_supervisor(c)}{live_fallback(c.state)}")
 
 
+def lead_plan_headline(args) -> None:
+    """Change the delivery's headline: the delivery file in one tool commit in the lead's plan checkout, never a push,
+    and the record's `meta.headline`, which the live view's title reads. Run again after a record patch that failed,
+    it finds the file already saying it, commits nothing, and patches the record. A headline is not a criterion: no
+    plan change is recorded."""
+    c = cfg()
+    headline = " ".join(worded(args.text, "--text").split())
+    if headline == c.delivery:
+        raise Stop(f"setup.no_headline: --text is only the key {c.delivery}; say what the delivery delivers")
+    root = lead_plan_checkout(c)
+    raw = json.loads(c.delivery_path.read_text())
+    committed = raw.get("headline") != headline
+    if committed:
+        with plan_lock(c):
+            # An outcome whose summary is the old headline, as lead-setup drafts it, follows the headline.
+            if isinstance(raw.get("outcome"), dict) and raw["outcome"].get("summary") == raw.get("headline"):
+                raw["outcome"]["summary"] = headline
+            raw["headline"] = headline
+            c.delivery_path.write_text(json.dumps(raw, indent=2) + "\n")
+            git("add", str(c.delivery_path), cwd=root)
+            tool_commit("commit", "-q", "-m", f"{c.delivery}: headline {headline}", cwd=root)
+            c.load_delivery(c.delivery)
+        print(f"committed the headline {headline!r} to {c.delivery_where}")
+    else:
+        print(f"{c.delivery_where} already has the headline {headline!r}")
+    if (c.state / "state.json").exists():
+        patched = patch_from(lambda doc: None if doc["state"]["meta"].get("headline") == headline
+                             else {"meta": {"headline": headline}}, "the headline")
+        print("the record's headline " + ("now reads it" if patched else "already read it"))
+        if (c.state / PLAN_FILE).exists():
+            with plan_lock(c):
+                rebuild_plan(c)
+    if committed:
+        print(f"push it so lanes see it: {plan_publish_command(c)}")
+
+
 def lead_plan_endorse(args) -> None:
     """This checkout's seat endorses the plan at its current commit: plan.endorsed, which lead-init's joint approval
     counts from every admitted approver seat."""
@@ -22246,6 +23858,33 @@ def lead_plan_endorse(args) -> None:
             said = f"not rebuilt: {error}"
         if said:
             print(f"plan view: the planning record of {shared[0]}: {said}")
+    if (step := approved_step(c, plan, shared)) is not None:
+        print(step)
+
+
+def approved_step(c, plan: Path, shared: tuple[str, Path]) -> str | None:
+    """The ticketing step, once this endorsement completes the plan's joint approval, for a plan reviewed in its own
+    store; None while an approval rule still refuses, or once a delivery owns the plan: its record taken over, or the
+    review adopted. What the review aligned
+    on is read from the plan's committed review record, which every seat's checkout holds, else from this machine's
+    store, so a seat on another machine completes the approval as the reviewer's does."""
+    text = (c.root / plan).read_text() if (c.root / plan).is_file() else ""
+    slug = review_slug(plan, text)
+    store = c.main / c.work / "plan-review" / slug if slug else None
+    phase = (json_object(shared[1] / "state.json").get("meta") or {}).get("phase")
+    if phase == "delivery" or (store is not None and (store / "adopted.json").exists()):
+        return None  # a delivery owns the plan: its own plan review runs after its stories are tickets
+    record = load_json(c.root / plan.with_name(plan.stem + ".review.json"))
+    aligned = record.get("planCommit") if isinstance(record, dict) \
+        and record.get("outcome") == PLAN_REVIEW_OUTCOMES["aligned"] else None
+    if aligned is None:  # no record, an ended review's, or a hand-written one, which names no commit
+        rounds = [json.loads(path.read_text()) for path in round_files(store)] if store and store.is_dir() else []
+        aligned = rounds[-1]["candidate"] if rounds and rounds[-1]["outcome"] == "aligned" else None
+    tool = _validator()
+    journal = tool.read_journal(shared[1])
+    refusal = plan_sync.approval_refusal(journal, tool.derived_seats(journal), plan_commit(c, plan), aligned,
+                                         lambda commit: plan_sync.shown(c.root, commit, plan.as_posix()))
+    return ticketing_step(c, plan) if refusal is None else None
 
 
 def state_tool_at(c, folder: Path, *args: str) -> dict:
@@ -22762,6 +24401,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--why", help="with --skip-guards: why, which gates.json keeps and the hand-off shows; with --now: "
                    "why the run steps off waiting for the machine")
     p.set_defaults(fn=gate)
+    p = command(sub, "format", help="run the own config's format.fix over this checkout's changed files and print each "
+                "file it changed; it stages and commits nothing")
+    p.add_argument("key", nargs="?")
+    p.set_defaults(fn=format_cmd)
     p = command(sub, "check", help="run checks by id at HEAD the way the merge queue does, and keep each run's record")
     p.add_argument("key"); p.add_argument("ids", nargs="*", help="the check ids, comma-separated or one an argument")
     p.add_argument("--proposed", action="store_true", help="print the checks the story's diff brings, as the lead's "
@@ -22770,6 +24413,19 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--now", action="store_true", help="run at once, whatever the machine holds; needs --why")
     p.add_argument("--why", help="with --now: why the run steps off waiting for the machine, which is recorded")
     p.set_defaults(fn=check)
+    p = command(sub, "mutants", help="apply each listed mutant in a private copy of HEAD, run the check after -- there, "
+                "restore the copy, and keep one record of what each mutant did; the checkout is never written")
+    p.add_argument("key"); p.add_argument("name", help="the run's name, which names its record")
+    p.add_argument("--mutants", required=True, help="a JSON list of {\"file\", \"find\", \"replace\"}, each with an "
+                   "optional id; find is literal and must match exactly once")
+    p.add_argument("--out", help="where to write the record (default: the story's review folder, mutants/<name>.json)")
+    p.add_argument("--timeout", type=float, default=600, help="the most seconds the check or a regenerator may run "
+                   "(default 600); one that runs past it judges nothing")
+    p.add_argument("--no-regenerate", action="store_true", help="don't run the binding's regenerators after each "
+                   "mutant applies; the record says so")
+    p.add_argument("--now", action="store_true", help="run at once, whatever the machine holds; needs --why")
+    p.add_argument("--why", help="with --now: why the run steps off waiting for the machine, which is recorded")
+    p.set_defaults(fn=mutants_cmd, argv=[])  # the check is what follows --, which main splits off
     p = command(sub, "claim", help="claim machine slots, waiting while the machine is full, then run the command "
                 "after -- under the claim")
     p.add_argument("--slots", type=int, default=1, help="the slots to claim before a measured run says (default 1)")
@@ -22836,6 +24492,8 @@ def main(argv: list[str] | None = None) -> None:
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--base", help="default: the binding's base.ref")
     mode.add_argument("--integration", metavar="BRANCH", help="create or resume a named integration base for this delivery")
+    p.add_argument("--base-chosen-by", metavar="WHO",
+                   help="who chose the base: required with --base or --integration when the binding serves several")
     p.add_argument("--merge", metavar="REF", action="append", default=[],
                    help="with --integration, merge this branch on the remote, or open change request's address, into "
                    "the new base before drafting; repeatable, in order; recorded as mergedAtSetup")
@@ -22847,6 +24505,8 @@ def main(argv: list[str] | None = None) -> None:
                    "format's `### KEY. Title` under `## Stories`")
     p.add_argument("--tracker-snapshot"); p.add_argument("--ship-from"); p.add_argument("--ship-path", action="append")
     p.add_argument("--context-section", action="append"); p.add_argument("--force", action="store_true")
+    p.add_argument("--why", help="set up although a story's ticket lacks the ticket template's sections, for this "
+                   "reason: held, and journalled by lead-init as decision.recorded")
     p.add_argument("--approvals-section", help="draft approvals from this plan section's list")
     p.add_argument("--out-of-scope-section", help="draft outOfScope from this plan section's list")
     p.add_argument("--authority", help="the operator's grant: push,draftPullRequests for lanes (either or both), and "
@@ -22877,8 +24537,14 @@ def main(argv: list[str] | None = None) -> None:
     p = command(sub, "full-health-run", help="one post-merge fullHealth run at a base head, as the supervisor starts it")
     p.add_argument("--head", required=True); p.add_argument("--record", required=True); p.set_defaults(fn=full_health_run)
     p = command(sub, "lead-brief"); p.set_defaults(fn=lead_brief)
-    p = command(sub, "lead-sync", help="merge the default branch into the integration base and reconcile its applied writer")
-    p.add_argument("--merge", action="store_true", required=True)
+    p = command(sub, "lead-sync", help="merge the default branch into the integration base and reconcile its applied "
+                "writer, or move a running delivery onto its own integration base")
+    action = p.add_mutually_exclusive_group(required=True)
+    action.add_argument("--merge", action="store_true")
+    action.add_argument("--abandon", action="store_true", help="drop a pending base move that published nothing")
+    action.add_argument("--to-integration", metavar="BRANCH",
+                        help="move this running delivery from the default branch onto a new integration base BRANCH")
+    p.add_argument("--reason", help="with --to-integration: why the delivery moves, which is journaled")
     p.add_argument("--archive", type=Path); p.add_argument("--metadata", type=Path)
     p.add_argument("--resume", action="store_true")
     p.add_argument("--no-supervisor", action="store_true")
@@ -22977,8 +24643,11 @@ def main(argv: list[str] | None = None) -> None:
     repaired.add_argument("--repair", metavar="KEY", help="another, queued candidate holds the fix")
     repaired.add_argument("--self-repair", action="store_true", help="the candidate under the re-run holds the fix")
     p.set_defaults(fn=lead_base_broken)
-    p = command(sub, "lead-authorize-base-merge", help="authorize exact delivery-base commits before the lane merges")
+    p = command(sub, "lead-authorize-base-merge", help="authorize exact delivery-base commits before the lane merges, or "
+                "with --merge a merge it already made")
     p.add_argument("key"); p.add_argument("--reviewed", required=True); p.add_argument("--base", action="append", required=True)
+    p.add_argument("--merge", help="the merge the lane already made, whose parents are the reviewed head (or a head "
+                   "carried from it) and the one --base")
     p.set_defaults(fn=lead_authorize_base_merge)
     p = command(sub, "lead-carry-review", help="carry a story's captured review to its queued head across commits that "
                 "need no new round, showing their diff first")
@@ -23114,12 +24783,18 @@ def main(argv: list[str] | None = None) -> None:
     q.add_argument("--by", default="lead"); q.add_argument("--ref"); q.add_argument("--title")
     q.add_argument("--lane", help="added, for a story not yet in the delivery: its lane")
     q.add_argument("--after", nargs="*", help="added, for a story not yet in the delivery: the stories it comes after")
+    q.add_argument("--decision", type=int, metavar="N", help="with --amendment: the plan's decision N this change amends")
+    q.add_argument("--amendment", metavar="TEXT",
+                   help="with --decision: the words appended under that decision, marked with this change's id")
     q.set_defaults(fn=lead_plan)
     q = command(plan_commands, "approval", help="mark one approval done or waiting, and commit the delivery file")
     q.add_argument("id"); q.add_argument("--state", required=True, choices=["done", "waiting"]); q.add_argument("--who")
     q.set_defaults(fn=lead_plan)
     q = command(plan_commands, "why", help="give a recorded change its reason")
     q.add_argument("change"); q.add_argument("--why", required=True); q.set_defaults(fn=lead_plan)
+    q = command(plan_commands, "headline", help="change the delivery's headline, in the delivery file and the record")
+    q.add_argument("--text", required=True, help="what the delivery delivers, never only its key")
+    q.set_defaults(fn=lead_plan_headline)
     q = command(plan_commands, "endorse", help="on a shared record: this seat endorses the plan at its current commit")
     q.add_argument("--plan", help="the shared plan, before a delivery file names it (default: the delivery's)")
     q.set_defaults(fn=lead_plan_endorse)
@@ -23231,6 +24906,9 @@ def main(argv: list[str] | None = None) -> None:
     if argv[first:first + 1] in (["app-check"], ["app-video"]):
         args = parser.parse_args(argv[:separator])
         args.passthrough = [*args.passthrough, *argv[separator + 1:]]
+    elif argv[first:first + 1] == ["mutants"]:
+        args = parser.parse_args(argv[:separator])
+        args.argv = argv[separator + 1:]
     elif argv[first:first + 1] == ["lead-wait"]:
         # Everything after the command is the wait's, but --delivery, which the wait doesn't take.
         rest, own = argv[first + 1:], []
@@ -23262,6 +24940,12 @@ def main(argv: list[str] | None = None) -> None:
                 if hubs_registered():
                     for said in restart_hubs(Config(repo(), need_delivery=False, pick=False)):
                         print(said, file=sys.stderr)
+        # A decision held at setup that an interrupted lead-init left beside its started record is journalled by the
+        # next lead command run on the delivery.
+        if args.command.startswith("lead-") and args.command not in ("lead-setup", "lead-init"):
+            with contextlib.suppress(Stop, ValueError, OSError, AttributeError):
+                for line in journal_held_before():
+                    print(line, file=sys.stderr)
         try:
             args.fn(args)
         except SystemExit:

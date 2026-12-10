@@ -281,6 +281,21 @@ class PlanContractTests(unittest.TestCase):
                          ["added", "removed", "relaxed", "changed", "finish"])
         self.assertEqual(schema["$defs"]["evidenceEntry"]["properties"]["state"]["enum"], ["done", "todo", "waived"])
 
+    def test_a_change_that_names_no_story_is_accepted_whole(self) -> None:
+        """The move of a delivery onto its own integration base is a `changed` change of the plan naming no story, with
+        its base before and after and the lead's reason: the contract and the schema take it as it is written."""
+        import jsonschema
+
+        document = plan()
+        document["changes"].append({"id": "c3", "at": "2026-10-30T11:40:00Z", "kind": "changed", "subjects": [],
+                                    "by": "lead", "why": "Another delivery's landings keep stopping ours.",
+                                    "source": "lead-sync", "before": "lands on main",
+                                    "after": "lands on integrate/one, its own integration base, reviewed into main at "
+                                             "close-out"})
+        self.assertEqual(views.validate_plan(copy.deepcopy(document)), document)
+        validator = jsonschema.Draft202012Validator(json.loads(SCHEMA.read_text(encoding="utf-8")))
+        self.assertEqual(list(validator.iter_errors(document)), [])
+
     def test_the_schema_accepts_the_plan_and_refuses_what_it_can_express(self) -> None:
         import jsonschema
 
