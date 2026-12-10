@@ -285,7 +285,7 @@
       "criteria": [
         {
           "id": "v26-4139-1",
-          "text": "While a lead-suite run goes, it keeps a progress record beside the flow log: the commit, units done of units in all, tests passed, and each failure so far with its test id, the first line of its assertion or error, and the unit's log. It writes the record atomically as each unit finishes, and removes it, or marks it final, when the run ends."
+          "text": "While a lead-suite run goes, it keeps a progress record beside the delivery record, as <state>/suite-progress.json: the commit, units done of units in all, tests passed, and each failure so far with its test id, the first line of its assertion or error, and the unit's log. It writes the record atomically as each unit finishes, and removes it, or marks it final, when the run ends."
         },
         {
           "id": "v26-4139-2",

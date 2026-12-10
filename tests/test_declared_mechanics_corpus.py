@@ -135,6 +135,8 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
         "Stop only processes you started, by the pid you recorded, never by pattern",
     ),
     "skills/orchestrate-work/references/orchestration-guide.md": (
+        "The one other checkout `workRoot` may hold is a run-delivery `lead-suite` checkout at"
+        " `workRoot/suite/<commit>-<random>/checkout` whose run is alive",
         "Stop only processes you started, by the pid you recorded, never by pattern",
         # The lane brief's review step.
         "Ask each lens for its result in review-lens-result/1, on top of the shape `$obtain-review`'s round brief gives",
@@ -320,6 +322,11 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
         " and `stopped` too when the run is stopped part way.",
         "a blocker the supervisor recorded for a checkout whose run is still"
         " alive stays out of \"Needs you\" and holds nothing until that run ends",
+        "and when that pid started, as `pidStarted`: while the process that started then runs, the merge queue's"
+        " `serve` runs beside the checkout and the supervisor records no blocker for it.",
+        "a folder an older run wrote without `pidStarted` is refused by `serve` and kept by the supervisor while its"
+        " pid runs",
+        "A live run's checkout, which `serve` runs beside, it neither removes nor records.",
     ),
 }
 
