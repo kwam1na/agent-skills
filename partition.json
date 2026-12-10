@@ -4,6 +4,18 @@
       "checkoutsLeft": [],
       "closedEntry": null,
       "logs": {
+        "acceptance": {
+          "V26-4031": [
+            {
+              "at": "2026-12-10T18:23:20.490201Z",
+              "blocked": {},
+              "by": "s-478b5e34829a",
+              "head": "f3994b80e789a23d388bdb0b9ce6c3baf9f066d8",
+              "ready": true,
+              "tenure": null
+            }
+          ]
+        },
         "lane-starts": {
           "V26-4173": [
             {
