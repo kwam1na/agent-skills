@@ -1627,10 +1627,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 121
+        "seq": 134
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-10T21:29:23.000064Z"
+      "value": "2026-12-10T22:07:39.604980Z"
     },
     {
       "origin": {
@@ -1638,10 +1638,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 121
+        "seq": 134
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "reviewing"
+      "value": "handed"
     },
     {
       "origin": {
@@ -1980,81 +1980,6 @@
       },
       "path": "planned[]",
       "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-478b5e34829a",
-        "seen": {
-          "s-7f43c28fd54c": 10
-        },
-        "seq": 24
-      },
-      "path": "planned[subject=V26-3612]",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-478b5e34829a",
-        "seen": {
-          "s-7f43c28fd54c": 10
-        },
-        "seq": 24
-      },
-      "path": "planned[subject=V26-3612]/after",
-      "value": [
-        "V26-3635"
-      ]
-    },
-    {
-      "origin": {
-        "seat": "s-478b5e34829a",
-        "seen": {
-          "s-7f43c28fd54c": 10
-        },
-        "seq": 24
-      },
-      "path": "planned[subject=V26-3612]/files",
-      "value": [
-        "skills/run-delivery/scripts/run_delivery.py",
-        "skills/run-delivery/references/config.md",
-        "skills/orchestrate-work/references/schemas.json",
-        ".agents/run-delivery.json",
-        "docs/solutions/best-practices/granting-line-spans-in-shared-files-2026-11-19.md",
-        "tests/test_run_delivery.py"
-      ]
-    },
-    {
-      "origin": {
-        "seat": "s-478b5e34829a",
-        "seen": {
-          "s-7f43c28fd54c": 10
-        },
-        "seq": 24
-      },
-      "path": "planned[subject=V26-3612]/lane",
-      "value": "lane-1"
-    },
-    {
-      "origin": {
-        "seat": "s-478b5e34829a",
-        "seen": {
-          "s-7f43c28fd54c": 28
-        },
-        "seq": 113
-      },
-      "path": "planned[subject=V26-3612]/stage",
-      "value": "building"
-    },
-    {
-      "origin": {
-        "seat": "s-478b5e34829a",
-        "seen": {
-          "s-7f43c28fd54c": 10
-        },
-        "seq": 24
-      },
-      "path": "planned[subject=V26-3612]/title",
-      "value": "Have lead-setup and doctor check the tracker items a plan names and the files a new kind must reach"
     },
     {
       "origin": {
@@ -5530,6 +5455,305 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
+        "seq": 134
+      },
+      "path": "queue[subject=V26-3612]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 134
+      },
+      "path": "queue[subject=V26-3612]/after",
+      "value": [
+        "V26-3635"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 134
+      },
+      "path": "queue[subject=V26-3612]/changeRequest",
+      "value": "https://github.com/kwam1na/agent-skills/pull/662"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 134
+      },
+      "path": "queue[subject=V26-3612]/checks",
+      "value": []
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 134
+      },
+      "path": "queue[subject=V26-3612]/evidence",
+      "value": [
+        {
+          "at": "2026-12-10T22:01:42.109557Z",
+          "check": "tests.test_linear_qualification",
+          "definition": "sha256:0bf11f120446528b3366ef08ee860d00ae4b075ec69f4b1aef7d0f37a948eac6",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "33a9deebfb0a43ed0c0689b044b508a7554f0713",
+          "host": {
+            "platform": "Darwin 24.6.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:ca2aa0df94c15d303d5fc924ec4c5630d56691ed0bad79553ecc108b0cf17cdb",
+              "git": "sha256:7588ceab299393618d6f8861502ac0588d1594025f301d9a61a898215b5571d3",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:f13707ff725eb3675d57e0f04527a4dada0511cebfb7cbd80f5cab72733a2a9d"
+            }
+          },
+          "recordedAt": "2026-12-10T22:07:39.604832Z",
+          "result": "passed",
+          "seconds": 37.21,
+          "tree": "542dfd1a4385b04bd9d748ca251f570c5bd9c8a2",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-10T22:02:12.490611Z",
+          "check": "tests.test_registry",
+          "definition": "sha256:47c421e535862f54df58cb1971e3ae6281d8cff257d9b3aadd77c16ff523a38d",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "33a9deebfb0a43ed0c0689b044b508a7554f0713",
+          "host": {
+            "platform": "Darwin 24.6.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:ca2aa0df94c15d303d5fc924ec4c5630d56691ed0bad79553ecc108b0cf17cdb",
+              "git": "sha256:7588ceab299393618d6f8861502ac0588d1594025f301d9a61a898215b5571d3",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:f13707ff725eb3675d57e0f04527a4dada0511cebfb7cbd80f5cab72733a2a9d"
+            }
+          },
+          "recordedAt": "2026-12-10T22:07:39.604969Z",
+          "result": "passed",
+          "seconds": 30.288,
+          "tree": "542dfd1a4385b04bd9d748ca251f570c5bd9c8a2",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-10T22:02:13.423594Z",
+          "check": "validate-registry",
+          "definition": "sha256:8cb0ed2803a9dd77bd256c7ae6bf3a79e0041e524bf5096c69cacefd8932ac15",
+          "head": "33a9deebfb0a43ed0c0689b044b508a7554f0713",
+          "recordedAt": "2026-12-10T22:07:39.604975Z",
+          "result": "passed",
+          "seconds": 0.431,
+          "tree": "542dfd1a4385b04bd9d748ca251f570c5bd9c8a2",
+          "where": "checkout"
+        }
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 134
+      },
+      "path": "queue[subject=V26-3612]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/references/config.md",
+        "skills/orchestrate-work/references/schemas.json",
+        ".agents/run-delivery.json",
+        "docs/solutions/best-practices/granting-line-spans-in-shared-files-2026-11-19.md",
+        "tests/test_run_delivery.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 134
+      },
+      "path": "queue[subject=V26-3612]/head",
+      "value": "33a9deebfb0a43ed0c0689b044b508a7554f0713"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 134
+      },
+      "path": "queue[subject=V26-3612]/lane",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 134
+      },
+      "path": "queue[subject=V26-3612]/leadInputs",
+      "value": []
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 134
+      },
+      "path": "queue[subject=V26-3612]/namedChecks",
+      "value": [
+        "tests.test_run_delivery",
+        "tests.test_lead_assign_owns",
+        "tests.test_own_deliveries",
+        "tests.test_run_delivery_hooks",
+        "tests.test_registry",
+        "tests.test_linear_qualification"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 134
+      },
+      "path": "queue[subject=V26-3612]/order",
+      "value": 5
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 134
+      },
+      "path": "queue[subject=V26-3612]/pending",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 134
+      },
+      "path": "queue[subject=V26-3612]/reportedRounds",
+      "value": 2
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 134
+      },
+      "path": "queue[subject=V26-3612]/runId",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 134
+      },
+      "path": "queue[subject=V26-3612]/stage",
+      "value": "queued"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 134
+      },
+      "path": "queue[subject=V26-3612]/syncedHead",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 134
+      },
+      "path": "queue[subject=V26-3612]/title",
+      "value": "Have lead-setup and doctor check the tracker items a plan names and the files a new kind must reach"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
         "seq": 118
       },
       "path": "regionsSettled",
@@ -5609,6 +5833,17 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
+        "seq": 134
+      },
+      "path": "planned[subject=V26-3612]",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
         "seq": 108
       },
       "path": "planned[subject=V26-3635]",
@@ -5670,5 +5905,5 @@
       "removed": true
     }
   ],
-  "through": 134
+  "through": 135
 }
