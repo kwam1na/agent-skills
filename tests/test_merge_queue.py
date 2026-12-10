@@ -9377,9 +9377,20 @@ class LeadSelectionTests(MergeQueueTestCase):
         adopter = self.adopter(self.KNOWN)
         self.candidate(adopter, {"src/lib.txt": "lib two\n"})
         self.select(adopter, "feature", [self.FRESH], binding=self.known_binding(adopter, self.FRESH))
-        document = self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+        made = []
+        checkout = queue.Runner.checkout
+
+        def recorded(runner, head, name, *args, **kwargs):
+            made.append(name)
+            return checkout(runner, head, name, *args, **kwargs)
+
+        with mock.patch.object(queue.Runner, "checkout", recorded):
+            document = self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
         self.assertFalse(document["stop"]["queueStopped"])
         self.assertIn("fresh", document["stop"]["detail"])
+        # With nothing left to run there, no base checkout is made, so no prepare step runs on the base.
+        self.assertTrue(made, made)
+        self.assertNotIn("base-rerun", made)
         # Recorded as not on the base, and run nothing there: the candidate's own run is its only one.
         self.assertEqual(self.reruns(adopter), [("not_on_base", [{"check": "fresh", "result": "not_on_base"}])])
         self.assertEqual(self.ran(adopter).count("fresh"), 1)
@@ -9391,7 +9402,8 @@ class LeadSelectionTests(MergeQueueTestCase):
         self.assertEqual(self.run_queue(adopter, "next")[-1].document()["outcome"], "merged")
 
     def test_a_failing_always_run_or_fallback_check_the_base_fails_too_is_a_broken_base(self) -> None:
-        # Each is the base's own binding's, so the catalogue never makes it "not on the base".
+        # Each is the base's own binding's and never one of the lead's checks, so a catalogue that doesn't list it
+        # never makes it "not on the base".
         failing = check_entry("always", "--always-fail", environmentProfile="default")
         for name, changes, select in (("alwaysRun", {**self.KNOWN, "alwaysRun": [failing]}, True),
                                       ("fallback", {**self.KNOWN, "provider": None,
@@ -9408,6 +9420,17 @@ class LeadSelectionTests(MergeQueueTestCase):
                 self.assertEqual(verdict, "base_broken")
                 self.assertNotIn("not_on_base", [result["result"] for result in results])
                 self.assertEqual(len(journaled(adopter, "base.broken")), 1)
+        # Nor can the lead's selection carry one of those ids from a candidate's catalogue past the re-run: the
+        # queue refuses it before any check runs.
+        for name, check in (("alwaysRun", failing), ("fallback", check_entry("fallback", "--always-fail"))):
+            with self.subTest(f"a lead's {name} id"):
+                self.fresh()
+                adopter = self.adopter({**self.KNOWN, name: [check]})
+                self.candidate(adopter, {"src/lib.txt": "lib two\n"})
+                self.select(adopter, "feature", [check], binding={**self.known_binding(adopter, check), name: []})
+                document = self.assertStopped(self.run_queue(adopter, "feature"), "selection_invalid")
+                self.assertIn(f"{check['id']}: reuses the id of a binding check", document["stop"]["detail"])
+                self.assertEqual((journaled(adopter, "base.rerun.started"), self.ran(adopter)), ([], []))
 
     def test_a_check_not_on_the_base_beside_one_the_base_fails_is_a_broken_base(self) -> None:
         adopter = self.adopter({"selection": {"lead": True, "catalogue": [check_entry("known", "--always-fail")]}})

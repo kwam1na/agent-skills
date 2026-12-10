@@ -3735,13 +3735,14 @@ class Runner:
 
         Only a lead's selection can carry a check the base lacks, and only a base binding that keeps a catalogue
         says which lead checks it has: with none, or under a provider, whose checks are known only once it answers,
-        every check is re-run as before.
+        every check is re-run as before. A lead's check never takes an alwaysRun or fallback id (lead_checks refuses
+        it), so the catalogue alone says whether the base has it.
         """
         lead = (result.selection or {}).get("lead")
         catalogue = (self.binding.get("selection") or {}).get("catalogue") or []
         if not lead or not catalogue:
             return set()
-        known = {check["id"] for check in [*catalogue, *self.binding["alwaysRun"], *self.binding["fallback"]]}
+        known = {check["id"] for check in catalogue}
         return {name for member in lead["members"] for name in member["checks"] if name not in known}
 
     def rerun_on_base(self, subject: str, candidates: list[dict], selected: list[dict], base_head: str, context: Context,
