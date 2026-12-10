@@ -448,6 +448,9 @@ test("the running suite's row draws its head, a clock against the usual time and
   expect([long.classList.contains("over"), long.classList.contains("over-budget")]).toEqual([true, false]);
   expect(long.querySelector(".sr").textContent).toBe(`Running the full suite at ${short(M)}, which usually takes about 5 minutes, and it is taking longer than usual`);
   near(parseFloat(long.querySelector(".now-run-fill").style.width), 10 / 60 * 100);
+  // A start that names no startedAt is timed from the entry's own time.
+  const untimed = nowRun(await shown(delivery([merged(30, M), started(350, M, { startedAt: undefined })])));
+  expect(untimed.querySelector(".ck-run-time b").textContent).toBe("10m 00s");
   // With neither a usual time nor a budget there is nothing to measure against, and no bar.
   const bare = nowRun(await shown(delivery([merged(30, M), started(350, M, { expectedSeconds: undefined, budgetSeconds: undefined })])));
   expect([bare.querySelector(".now-run-bar"), bare.querySelector(".ck-run-time").textContent]).toEqual([null, "10m 00s"]);
@@ -490,4 +493,16 @@ test("the last finished run shows as one line: result, tests failed of tests run
   expect(stopped.querySelector("#now .now-runs").textContent).toBe(`Last run at ${short(M)}: failed · 20 min`);
   // The first run of the step has no last run to show.
   expect((await shown(delivery([merged(30, M), started(326, M)]))).querySelector("#now .now-last")).toBe(null);
+  // A log on the lead's machine is named as it is, to open there, and links nowhere.
+  const local = await shown(delivery([merged(30, M), suite(31, M, "failed", { log: "/tmp/suite.log" })]));
+  const named = local.querySelector("#now .now-last");
+  expect([named.querySelector("a"), named.querySelector("code").textContent]).toEqual([null, "/tmp/suite.log"]);
+  expect(named.textContent).toBe(`Last run at ${short(M)}: failed · 20 min · /tmp/suite.log`);
+  // A run stopped part way says so, not that it failed.
+  const halted = await shown(delivery([merged(30, M), started(326, M), suite(355, M, "failed", { stopped: true })]));
+  expect(halted.querySelector("#now .now-last").textContent).toBe(`Last run at ${short(M)}: stopped · 20 min`);
+  // An over-budget run awaiting the call to accept it keeps its line under the marks, with no run row.
+  const over = await shown(delivery([merged(30, M), suite(31, M, "over-budget", { seconds: 1800, budgetSeconds: 1740 })]));
+  expect([over.querySelector("#now .now-runs .now-last").textContent, over.querySelector("#now .now-run")])
+    .toEqual([`Last run at ${short(M)}: passed over budget · 30 min · 1 min over budget`, null]);
 });
