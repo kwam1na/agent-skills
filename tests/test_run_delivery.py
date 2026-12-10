@@ -14458,6 +14458,7 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertIn("lane.unassigned: the record doesn't show FX-3 assigned to lane-2 (lane-2 has no row in the "
                       "record), so lane-start made and recorded nothing", out)
         self.assertIn("lead-assign FX-3 --lane lane-2 --title lane-2", out)
+        self.assertNotIn("lead-own --seed", out)  # the record holds ownership: lead-assign alone fixes it
         self.assertEqual(self.written(fx), before)
         self.assertFalse(path.exists())
         self.assertEqual(sh("git", "branch", "--list", "feature/FX-3", cwd=fx.main).stdout.strip(), "")
@@ -14469,10 +14470,12 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertIn("FX-2 is startable and not assigned (lane-1 has no row in the record): ", said)
         self.assertIn("lead-assign FX-2 --lane lane-1 --title lane-1", said)
         self.assertNotIn("FX-3", said)
+        self.assertNotIn("lead-own --seed", said)
         code, out = fx.flow("lead-brief", cwd=fx.main)
         self.assertEqual(code, 0, out)
         self.assertIn("  FX-2 (lane-1 has no row in the record): ", out)
         self.assertNotIn("  FX-3 (", out)
+        self.assertNotIn("lead-own --seed", out)
         # Once FX-2 settles, FX-3 is startable, and owed.
         settled = {"evidence": "It already holds.", "baseHead": "0" * 40, "handedAt": "2026-12-10T00:00:00Z",
                    "settledAt": "2026-12-10T00:00:00Z"}
