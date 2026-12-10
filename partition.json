@@ -1884,17 +1884,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-10T22:08:36.283924Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-3612",
-          "title": "Have lead-setup and doctor check the tracker items a plan names and the files a new kind must reach"
-        }
+        "now": null
       }
     },
     {
@@ -6011,7 +6001,7 @@
         "seq": 138
       },
       "path": "queue[subject=V26-3612]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
@@ -6019,10 +6009,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 134
+        "seq": 138
       },
       "path": "queue[subject=V26-3612]/syncedHead",
-      "value": null
+      "value": "33a9deebfb0a43ed0c0689b044b508a7554f0713"
     },
     {
       "origin": {
