@@ -15238,7 +15238,8 @@ def recorded_session(state: Path, session: object) -> dict | None:
 def record_session(c, role: str, story: str | None = None) -> None:
     """Record the session this command runs in, when the host names it, as `role` (on `story`, for a lane) in the
     record's sessions.json. It reads, changes and replaces the file under the record's state lock, so two sessions
-    recording at once both keep their entry, and leaves it untouched when it already says so."""
+    recording at once both keep their entry, and leaves it untouched when it already says so. A session the file
+    holds as the lead stays the lead: the lead never works a lane, so a lane entry never replaces its own."""
     session = os.environ.get(SESSION_VARIABLE, "").strip()
     if not session or not c.state.is_dir():
         return
@@ -15248,7 +15249,8 @@ def record_session(c, role: str, story: str | None = None) -> None:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
             sessions = read_sessions(path)
-            if sessions.get(session) == entry:
+            held = sessions.get(session)
+            if held == entry or (role == "lane" and isinstance(held, dict) and held.get("role") == "lead"):
                 return
             sessions[session] = entry
             staging = path.with_name(f".{path.name}.{os.getpid()}")
