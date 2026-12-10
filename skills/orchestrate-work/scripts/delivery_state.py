@@ -1573,10 +1573,10 @@ def init(directory: Path, headline: str, seed: dict | None = None) -> dict:
         if generation is not None:
             state["meta"]["writerGeneration"] = generation
         if seed is not None:
-            allowed = {"meta", "planned", "finish", "laneOwnership", "regionsSettled"}
+            allowed = {"meta", "planned", "finish", "lanes", "laneOwnership", "regionsSettled"}
             if not isinstance(seed, dict) or set(seed) - allowed:
                 raise StateError("state_invalid",
-                                 "init seed may set only meta, planned, finish, laneOwnership and regionsSettled")
+                                 "init seed may set only meta, planned, finish, lanes, laneOwnership and regionsSettled")
             if not isinstance(seed.get("meta", {}), dict) or set(seed.get("meta", {})) - {
                 "trackerParent", "handoffsNeedAcceptance", "integration"
             }:
@@ -7266,7 +7266,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     start = commands.add_parser("init", help="create an empty state and journal")
     start.add_argument("--headline", required=True)
-    start.add_argument("--seed", help="seed planned work, finish lines and lane ownership in the initial write")
+    start.add_argument("--seed", help="seed planned work, finish lines, lanes and lane ownership in the initial write")
     commands.add_parser("validate", help="validate the state and the journal")
     change = commands.add_parser("patch", help="apply a JSON merge patch, pinned to a version")
     change.add_argument("--writer", choices=(*WRITERS, SYNC_WRITER), required=True)
