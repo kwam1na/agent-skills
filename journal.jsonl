@@ -126,3 +126,4 @@
 {"at":"2026-12-10T21:50:59.604369Z","data":{"cause":"exited","exitCode":1,"source":"forge"},"kind":"snapshot.stale","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{"s-7f43c28fd54c":28},"seq":126},"subject":null}
 {"answers":[{"seat":"s-478b5e34829a","seq":126}],"at":"2026-12-10T21:54:14.669333Z","data":{"source":"forge"},"kind":"snapshot.retaken","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{"s-7f43c28fd54c":28},"seq":127},"subject":null}
 {"at":"2026-12-10T21:57:40.706885Z","data":{"cause":"exited","exitCode":1,"source":"forge"},"kind":"snapshot.stale","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{"s-7f43c28fd54c":28},"seq":128},"subject":null}
+{"answers":[{"seat":"s-478b5e34829a","seq":128}],"at":"2026-12-10T22:00:45.044904Z","data":{"source":"forge"},"kind":"snapshot.retaken","lane":null,"origin":{"seat":"s-478b5e34829a","seen":{"s-7f43c28fd54c":28},"seq":129},"subject":null}
