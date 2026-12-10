@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import re
 import shutil
 import tempfile
 import types
@@ -202,6 +203,69 @@ class FixedDeferralTests(unittest.TestCase):
         tool.followups_step(c, doc)
         self.assertEqual(filed, [{"finding": "a-r1-2", "followup": "S-1-a-r1-2", "title": "Follow a-r1-2"}])
         self.assertEqual([[item["id"] for item in body["followups"]] for body in patched], [["S-1-a-r1-2"]])
+
+
+    def test_a_finding_carried_into_a_story_that_merged_is_not_filed_and_the_friction_note_lists_it(self) -> None:
+        tool = loaded_run_delivery(self, "run_delivery_for_carried_findings")
+        tmp = Path(tempfile.mkdtemp(prefix="carried-findings-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        folder = tmp / "evidence" / "S-1"
+        folder.mkdir(parents=True)
+        deferred = lambda ident: {"id": ident, "severity": "P3", "summary": "later", "state": "deferred",
+                                  "deferredIssue": f"Follow {ident}"}
+        result = {"lensId": "lens.a", "round": 1, "findings": [deferred("a-r1-1"), deferred("a-r1-2"), deferred("a-r1-3")]}
+        (folder / "round-1.json").write_text(json.dumps({"round": 1, "entries": [
+            {"lens": "lens.a", "state": "obtained", "result": result}]}))
+        # S-2 merged; S-3 is still in the record, unmerged; S-4 was removed from the plan.
+        c = types.SimpleNamespace(stories={"S-1": {}, "S-2": {}, "S-3": {}}, lane_checkout=lambda key: tmp / "gone",
+                                  work="work", no_deferrals=False, delivery="D-1", flow_log=tmp / "flow-log")
+        carry = lambda n, finding, into: {"id": n, "kind": "decision.recorded", "subject": "S-1", "data": {
+            "text": f"Carry {finding}", "why": "it belongs there", "carries": finding, "into": into}}
+        doc = {"state": {"queue": [{"subject": "S-1", "stage": "merged"}, {"subject": "S-2", "stage": "merged"},
+                                   {"subject": "S-3", "stage": "queued"}], "followups": []},
+               "journal": [carry(1, "a-r1-1", "S-2"), carry(2, "a-r1-2", "S-3"), carry(3, "a-r1-3", "S-4")]}
+        filed = []
+
+        def journal(*argv, **_):
+            filed.append(json.loads(argv[argv.index("--data") + 1]))
+            return types.SimpleNamespace(stdout=json.dumps({"entry": {"id": len(filed)}}))
+        for name, value in (("evidence_dir", lambda key: tmp / "evidence" / key), ("state_tool", journal),
+                            ("marked_decision", lambda c, **_: contextlib.nullcontext([])),
+                            ("patch_from", lambda compute, what: compute(doc)),
+                            ("render_views", lambda c: "rendered"), ("load_state", lambda: doc),
+                            ("tracker_conf", lambda c: {"mode": "hand"}),
+                            ("friction_stub_path", lambda c: tmp / "flow-log" / "D-1.friction.md")):
+            self.enterContext(mock.patch.object(tool, name, value))
+        self.assertEqual(tool.carried_into_merged(c, doc), [{"story": "S-1", "finding": "a-r1-1", "into": "S-2"}])
+        tool.followups_step(c, doc)
+        # Carried into a story that merged: not filed. Into one still unmerged, or one removed: filed as before.
+        self.assertEqual([f["finding"] for f in filed], ["a-r1-2", "a-r1-3"])
+        note = tool.write_friction_stub(c, [], []).read_text()
+        self.assertIn("## Carried, not filed\n\n- a-r1-1 of S-1, carried into S-2, which merged\n", note)
+        # The section is generated: rewritten on the next pass, and never taken for what the lead wrote.
+        self.assertIn("## Carried, not filed", tool.GENERATED)
+        stub = tool.friction_stub_path(c)
+        stub.write_text(note.replace("- (yours: what was hard, and why)", "- the forge was slow"))
+        again = tool.write_friction_stub(c, [], []).read_text()
+        self.assertEqual(again.count("## Carried, not filed"), 1)
+        self.assertIn("- the forge was slow\n", again)
+
+    def test_lead_decide_refuses_a_carry_its_story_does_not_hold_deferred_or_into_a_key_outside_the_delivery(self) -> None:
+        tool = loaded_run_delivery(self, "run_delivery_for_carry_refusals")
+        c = types.SimpleNamespace(stories={"S-1": {}, "S-2": {}})
+        self.enterContext(mock.patch.object(tool, "deferred_findings", lambda c: [
+            {"story": "S-1", "finding": "a-r1-1", "title": "Follow a-r1-1"}]))
+        self.assertIsNone(tool.check_carry(c, "S-1", "a-r1-1", "S-2"))
+        for subject, finding, into, said in (
+                ("S-1", "a-r1-9", "S-2", "S-1's review holds no deferred finding a-r1-9"),
+                ("S-2", "a-r1-1", "S-1", "S-2's review holds no deferred finding a-r1-1"),
+                ("S-1", "a-r1-1", "OTHER-7", "OTHER-7 is not a story of this delivery"),
+                (None, "a-r1-1", "S-2", "--carries needs --subject, the story whose review deferred it"),
+                ("S-1", "a-r1-1", None, "--carries and --into go together"),
+                ("S-1", None, "S-2", "--carries and --into go together")):
+            with self.subTest(subject=subject, finding=finding, into=into):
+                with self.assertRaisesRegex(tool.Stop, re.escape(said)):
+                    tool.check_carry(c, subject, finding, into)
 
 
 class LeadFinishReadsTests(unittest.TestCase):

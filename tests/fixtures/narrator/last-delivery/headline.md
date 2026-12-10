@@ -27,5 +27,5 @@
 - **Merged the delivery into main, as 4eb258c** · 10:52 pm. The operator had approved the merge in advance, and the full local suite passed first, inside its time budget.
 - **Held the close for the operator** · 10:53 pm. The installed release would file a follow-up for every note ever deferred, though none was still open.
 - **Closed with the newer release, linear-v2.4.0** · 12:07 am, Nov 16. It files follow-ups only for notes still open, and the main line could take it in by hand.
-- **The full run was skipped** · 12:07 am, Nov 16. At 23c4ada. The operator chose to skip the close-out's full run. The full local suite had passed before the release was tagged, and the queue ran each piece's chosen checks.
+- **The full run was skipped under the focused posture declared on operator** · 12:07 am, Nov 16. At 23c4ada. The declaration's reason: The operator chose to skip the close-out's full run. The full local suite had passed before the release was tagged, and the queue ran each piece's chosen checks.
 - **The delivery finished** · 12:07 am, Nov 16. Without the close-out's full run

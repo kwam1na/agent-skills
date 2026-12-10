@@ -151,7 +151,7 @@ checks may need no file at all.
   // A failed gate stops the run; `gate --keep-going` runs the rest still, recording each, and a hand-off may then
   // block a failed gate with `--blocked gate:<id>=<reason>`, which the lead accepts with `--accept-blocked gate:<id>`.
   "cleanup": {                                // optional
-    "deleteRemoteBranches": false,            // lead-cleanup deletes a merged story's remote branch only if true
+    "deleteRemoteBranches": false,            // lead-cleanup and lead-retire delete a merged remote branch only if true
     "archive": "~/.local/share/run-delivery/archive/{repo}/{delivery}"  // where the record is archived, and where
                                               // the supervisor keeps its current copy, `latest`
   },

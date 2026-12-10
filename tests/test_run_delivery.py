@@ -915,6 +915,23 @@ def write_results(review: Path, n: int, key: str, lenses, findings=None, resolve
         (review / f"result-r{n}-{short}.json").write_text(json.dumps(result))
 
 
+def ledger_of(m: Path, key: str) -> dict[tuple[str, str], dict]:
+    """The delivery's resource ledger as it stands: each resource made and not removed, by (kind, name), with what was
+    noted of it; empty when it has no ledger."""
+    common = Path(sh("git", "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=m).stdout.strip())
+    path = common / "agent-skills/resources" / f"{key}.jsonl"
+    made: dict[tuple[str, str], dict] = {}
+    for line in (json.loads(text) for text in (path.read_text().splitlines() if path.exists() else []) if text.strip()):
+        ident = (line.get("resource"), line.get("name"))
+        if line.get("removed"):
+            made.pop(ident, None)
+        elif line.get("madeBy"):
+            made[ident] = {**made.get(ident, {}), **line}
+        elif line.get("noted") and ident in made:
+            made[ident] = {**made[ident], **line}
+    return made
+
+
 def remote_has(m: Path, branch: str) -> bool:
     return bool(sh("git", "ls-remote", "origin", f"refs/heads/{branch}", cwd=m).stdout.strip())
 
@@ -2330,6 +2347,12 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         body.write_text("Summary\n")
         url = "https://forge.test/pr/1"
         flow("open-pr", "FX-2", "--title", "FX-2: one", "--body-file", body, cwd=wt)
+        # The push made the remote branch, so it is recorded, with the change request open-pr noted; the local branch
+        # and the checkout were made by hand here, so they are not.
+        made = ledger_of(m, "FX-1")
+        self.assertEqual(list(made), [("remote-branch", "feature/FX-2")])
+        self.assertEqual((made[("remote-branch", "feature/FX-2")]["madeBy"], made[("remote-branch", "feature/FX-2")]["changeRequest"]),
+                         ("push", url))
 
         def authorize(commit):
             out = flow("lead-authorize-base-merge", "FX-2", "--reviewed", reviewed, "--base", commit)
@@ -5925,6 +5948,11 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         lead = m / "lanes/FX-1"
         self.assertEqual(json.loads((lead / ".agents/deliveries/FX-1.json").read_text())["baseBranch"], "integrate/one")
         self.assertFalse((lead / "docs/delivery/notes.md").exists())
+        # Setup records the lead's checkout and the integration branch it made, here and on the remote its push makes.
+        self.assertEqual({ident: (item["madeBy"], item["role"]) for ident, item in ledger_of(m, "FX-1").items()},
+                         {("checkout", str(lead.resolve())): ("lead-setup", "lead"),
+                          ("branch", "integrate/one"): ("lead-setup", "integration"),
+                          ("remote-branch", "integrate/one"): ("lead-setup", "integration")})
         sh("git", "worktree", "remove", "--force", lead, cwd=m)
 
         with self.subTest("a modified tracked file"):
@@ -9482,6 +9510,262 @@ tool.main(["lead-run", "--once"])
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class ResourceLedgerTests(unittest.TestCase):
+    """lead-retire removes what the delivery's resource ledger lists, once it is safe, and lists the rest with why and
+    the command that removes it. In-process, over plain git: a bare origin whose main is the integration target, the
+    main checkout, the lead's checkout on the integration branch, one story's checkout and branch, and a lens checkout
+    inside the lead's checkout."""
+
+    KEY = "X-1"
+    FACTS = {"remote": "origin", "base": "integrate/X-1", "target": "main"}
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        spec = importlib.util.spec_from_file_location("run_delivery_resources", ROOT / "skills/run-delivery/scripts/run_delivery.py")
+        cls.rd = importlib.util.module_from_spec(spec)
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(cls.rd)
+        finally:
+            sys.dont_write_bytecode = previous
+
+    def setUp(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="resource-ledger-")).resolve()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.tmp, self.origin, self.main = tmp, tmp / "origin.git", tmp / "main"
+        sh("git", "init", "-q", "--bare", "-b", "main", self.origin)
+        quieten(self.origin)
+        sh("git", "clone", "-q", self.origin, self.main)
+        quieten(self.main)
+        (self.main / "a.txt").write_text("one\n")
+        commit(self.main, "one")
+        sh("git", "push", "-q", "origin", "HEAD:main", cwd=self.main)
+        self.lead, self.lane = tmp / "lead", tmp / "lanes" / "S-1"
+        sh("git", "worktree", "add", "-q", "--no-track", "-b", "integrate/X-1", self.lead, "origin/main", cwd=self.main)
+        self.made("checkout", self.lead, "lead-setup", role="lead")
+        self.made("branch", "integrate/X-1", "lead-setup", role="integration")
+        self.made("remote-branch", "integrate/X-1", "lead-setup", role="integration")
+        (self.lead / "plan.md").write_text("the plan\n")
+        commit(self.lead, "the plan")
+        sh("git", "push", "-q", "origin", "integrate/X-1", cwd=self.lead)
+        sh("git", "worktree", "add", "-q", "--no-track", "-b", "claude/S-1", self.lane, "origin/integrate/X-1", cwd=self.main)
+        self.made("checkout", self.lane, "lane-start", role="lane", story="S-1")
+        self.made("branch", "claude/S-1", "lane-start", role="story", story="S-1")
+        (self.lane / "b.txt").write_text("story\n")
+        commit(self.lane, "S-1: the story")
+        sh("git", "push", "-q", "origin", "claude/S-1", cwd=self.lane)
+        self.made("remote-branch", "claude/S-1", "push", role="story", story="S-1")
+        self.lens = self.lead / ".orchestration/work/lens/X-1-integration-outcome"
+        sh("git", "worktree", "add", "-q", "--detach", self.lens, "HEAD", cwd=self.lead)
+        self.made("checkout", self.lens, "lead-integrate review-prepare", role="lens")
+
+    def made(self, resource: str, name, by: str, **detail) -> None:
+        self.rd.record_resource(self.main, self.KEY, resource, str(name), by, self.FACTS, **detail)
+
+    def land(self) -> None:
+        """The story merges into the integration branch, which merges into main: made on the remote, from a checkout of
+        its own, so it needs neither the lead's checkout nor the lane's."""
+        hand = self.tmp / "hand"
+        sh("git", "clone", "-q", self.origin, hand)
+        sh("git", "checkout", "-q", "-b", "work", "origin/integrate/X-1", cwd=hand)
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "merge", "-q", "--no-ff", "-m", "merge S-1",
+           "origin/claude/S-1", cwd=hand)
+        sh("git", "push", "-q", "origin", "HEAD:integrate/X-1", cwd=hand)
+        sh("git", "checkout", "-q", "main", cwd=hand)
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "merge", "-q", "--no-ff", "-m", "land X-1", "work", cwd=hand)
+        sh("git", "push", "-q", "origin", "HEAD:main", cwd=hand)
+        shutil.rmtree(hand)
+        sh("git", "fetch", "-q", "origin", cwd=self.main)
+
+    def retire(self, delete_remote: bool = True, **kwargs) -> tuple[list[str], list[str]]:
+        return self.rd.retire_resources(self.main, self.KEY, delete_remote=delete_remote, **kwargs)
+
+    def worktrees(self) -> list[Path]:
+        return [Path(line.split(" ", 1)[1]).resolve() for line in
+                sh("git", "worktree", "list", "--porcelain", cwd=self.main).stdout.splitlines() if line.startswith("worktree ")]
+
+    def branches(self) -> set[str]:
+        return set(sh("git", "for-each-ref", "--format=%(refname:short)", "refs/heads", cwd=self.main).stdout.split())
+
+    def test_once_landed_every_checkout_and_branch_goes_in_order_and_the_ledger_with_them(self) -> None:
+        self.land()
+        done, left = self.retire()
+        self.assertEqual(left, [])
+        self.assertEqual(self.worktrees(), [self.main])
+        self.assertEqual(self.branches(), {"main"})
+        self.assertFalse(remote_has(self.main, "integrate/X-1") or remote_has(self.main, "claude/S-1"))
+        # The lens checkout first, from inside the lead's; the lead's checkout after the lane's; branches after checkouts.
+        order = [line.split(" ", 1)[0] + " " + line.rsplit(" ", 1)[-1] for line in done]
+        lens = next(n for n, line in enumerate(done) if str(self.lens) in line)
+        lead = next(n for n, line in enumerate(done) if line.endswith(f"checkout {self.lead}"))
+        lane = next(n for n, line in enumerate(done) if line.endswith(f"checkout {self.lane}"))
+        branch = next(n for n, line in enumerate(done) if "local branch" in line)
+        remote = next(n for n, line in enumerate(done) if line.startswith("deleted origin/"))
+        self.assertLess(lens, lane, order)
+        self.assertLess(lane, lead, order)
+        self.assertLess(lead, branch, order)
+        self.assertLess(branch, remote, order)
+        self.assertFalse(self.rd.resources_path(self.main, self.KEY).exists(), "the ledger outlived what it listed")
+        # Run again with nothing left, it does nothing: there is no ledger.
+        self.assertIsNone(self.retire())
+
+    def test_without_delete_remote_branches_each_remote_branch_is_listed_with_its_delete_command(self) -> None:
+        self.land()
+        done, left = self.retire(delete_remote=False)
+        self.assertTrue(remote_has(self.main, "integrate/X-1") and remote_has(self.main, "claude/S-1"))
+        for name in ("integrate/X-1", "claude/S-1"):
+            [line] = [line for line in left if line.startswith(f"origin/{name} kept")]
+            self.assertIn("cleanup.deleteRemoteBranches is not true", line)
+            self.assertTrue(line.endswith(f"push origin --delete {name}"), line)
+        self.assertEqual(self.branches(), {"main"})
+        self.assertTrue(self.rd.resources_path(self.main, self.KEY).exists(), "the ledger went while it lists branches")
+
+    def test_before_the_landing_the_unmerged_branches_stay_listed_and_a_later_run_from_main_removes_them(self) -> None:
+        done, left = self.retire()
+        # Checkouts whose heads are pushed go; no branch is merged into main yet, so every one stays.
+        self.assertEqual(self.worktrees(), [self.main])
+        self.assertEqual(self.branches(), {"main", "integrate/X-1", "claude/S-1"})
+        for line in ("local integrate/X-1 kept", "local claude/S-1 kept", "origin/integrate/X-1 kept", "origin/claude/S-1 kept"):
+            [said] = [said for said in left if said.startswith(line)]
+            self.assertIn("is not merged into main", said)
+            self.assertIn(f"lead-retire --delivery {self.KEY} from the main checkout", said)
+        self.land()
+        done, left = self.retire()
+        self.assertEqual(left, [])
+        self.assertEqual(self.branches(), {"main"})
+        self.assertFalse(remote_has(self.main, "claude/S-1"))
+
+    def test_a_checkout_that_isnt_safe_to_remove_is_kept_and_named_and_its_lead_checkout_with_it(self) -> None:
+        self.land()
+        (self.lens / "note.txt").write_text("a lens's probe\n")
+        (self.lane / "c.txt").write_text("unsaved\n")
+        done, left = self.retire()
+        self.assertTrue(self.lens.exists() and self.lead.exists() and self.lane.exists())
+        said = "\n".join(left)
+        self.assertIn(f"{self.lens} kept: it has uncommitted or untracked files (?? note.txt)", said)
+        self.assertIn(f"{self.lane} kept: it has uncommitted or untracked files (?? c.txt)", said)
+        self.assertIn(f"{self.lead} kept: other checkouts sit inside it ({self.lens})", said)
+        # A local branch a kept checkout has checked out stays too, and says so.
+        self.assertIn("local claude/S-1 kept", said)
+        self.assertIn("local integrate/X-1 kept", said)
+        (self.lens / "note.txt").unlink()
+        (self.lane / "c.txt").unlink()
+        # A process working inside a checkout keeps it.
+        holder = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=self.lane)
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        done, left = self.retire()
+        self.assertIn(f"{self.lane} kept: a process works inside it (pid {holder.pid})", "\n".join(left))
+        self.assertFalse(self.lead.exists(), "the lead's checkout stayed once the lens checkout had gone")
+        holder.kill()
+        holder.wait()
+        done, left = self.retire()
+        self.assertEqual(left, [])
+
+    def test_a_detached_head_with_an_unpushed_commit_and_a_path_that_is_no_longer_a_checkout_are_kept(self) -> None:
+        self.land()
+        sh("git", "checkout", "-q", "--detach", cwd=self.lane)
+        (self.lane / "d.txt").write_text("local only\n")
+        commit(self.lane, "a local commit")
+        head = sh("git", "rev-parse", "HEAD", cwd=self.lane).stdout.strip()
+        stray = self.tmp / "stray"
+        (stray / "keep").mkdir(parents=True)
+        (stray / "keep/file.txt").write_text("not ours\n")
+        self.made("checkout", stray, "lead-made", role="review")
+        done, left = self.retire()
+        said = "\n".join(left)
+        self.assertIn(f"{self.lane} kept: its head {head[:10]} is on no remote branch and not merged into main", said)
+        self.assertIn(f"{stray} kept: it is no longer a checkout of this repository, so nothing under it was removed", said)
+        self.assertTrue((stray / "keep/file.txt").is_file())
+
+    def test_an_interrupted_retire_finishes_on_its_next_run_and_a_cut_short_last_line_is_read_without_it(self) -> None:
+        self.land()
+        real = self.rd.resource_removed
+        calls = []
+
+        def once(*args, **kwargs):
+            real(*args, **kwargs)
+            calls.append(args)
+            if len(calls) == 1:
+                raise KeyboardInterrupt
+        with mock.patch.object(self.rd, "resource_removed", once), self.assertRaises(KeyboardInterrupt):
+            self.retire()
+        self.assertFalse(self.lens.exists(), "the first removal didn't happen")
+        with open(self.rd.resources_path(self.main, self.KEY), "a") as ledger:
+            ledger.write('{"resource": "branch", "name": "cut')
+        removals = []
+        with mock.patch.object(self.rd, "resource_removed", lambda *a, **k: (removals.append(a[2:4]), real(*a, **k))):
+            done, left = self.retire()
+        self.assertEqual(left, [])
+        self.assertNotIn(("checkout", str(self.lens)), removals, "a removal was made twice")
+        self.assertEqual(len(removals), len(set(removals)))
+        self.assertEqual(self.worktrees(), [self.main])
+
+    def test_a_squash_merged_story_goes_at_or_below_its_merged_head_and_not_past_it_nor_with_a_request_open(self) -> None:
+        # The story's change request merged by squash: its tip is on no branch the target holds.
+        squash = sh("git", "commit-tree", "-p", "HEAD", "-m", "S-1 squashed",
+                    sh("git", "rev-parse", "origin/claude/S-1^{tree}", cwd=self.main).stdout.strip(), cwd=self.main).stdout.strip()
+        sh("git", "push", "-q", "origin", f"{squash}:refs/heads/main", cwd=self.main)
+        tip = sh("git", "rev-parse", "origin/claude/S-1", cwd=self.main).stdout.strip()
+        url = "https://forge.example/pr/1"
+        self.rd.note_resource(self.main, self.KEY, "branch", "claude/S-1", "open-pr", changeRequest=url)
+        self.rd.note_resource(self.main, self.KEY, "remote-branch", "claude/S-1", "open-pr", changeRequest=url)
+        merged = lambda head: (lambda asked: {"state": "merged", "head": head} if asked == url else {})
+        # Its tip past the merged head: kept, and named.
+        (self.lane / "late.txt").write_text("after the merge\n")
+        commit(self.lane, "past the merged head")
+        sh("git", "push", "-q", "origin", "claude/S-1", cwd=self.lane)
+        done, left = self.retire(forge_get=merged(tip), forge_find=lambda name: {})
+        self.assertIn("claude/S-1", self.branches())
+        self.assertTrue(any(line.startswith("local claude/S-1 kept: its tip") and f"past {url}'s merged head {tip[:10]}" in line
+                            for line in left), left)
+        # At the merged head, with a request still open from the remote branch: the local one goes, the remote one stays.
+        sh("git", "push", "-q", "-f", "origin", f"{tip}:refs/heads/claude/S-1", cwd=self.main)
+        self.assertFalse(self.lane.exists(), "the lane's checkout, its head pushed, stayed")
+        sh("git", "branch", "-f", "claude/S-1", tip, cwd=self.main)
+        done, left = self.retire(forge_get=merged(tip), forge_find=lambda name: {"url": "https://forge.example/pr/2"} if name == "claude/S-1" else {})
+        self.assertNotIn("claude/S-1", self.branches())
+        self.assertIn(f"deleted the local branch claude/S-1 ({tip[:10]}, {url} merged at {tip[:10]})", done)
+        [kept] = [line for line in left if line.startswith("origin/claude/S-1 kept")]
+        self.assertIn("its change request https://forge.example/pr/2 is still open", kept)
+        self.assertTrue(kept.endswith("push origin --delete claude/S-1"), kept)
+        # Once that request closes, the remote branch goes too.
+        done, left = self.retire(forge_get=merged(tip), forge_find=lambda name: {})
+        self.assertFalse(remote_has(self.main, "claude/S-1"))
+
+
+    def test_the_close_removes_the_review_stores_the_archive_holds_and_keeps_one_changed_since(self) -> None:
+        c = types.SimpleNamespace(main=self.main, work=".orchestration", delivery=self.KEY)
+        archive = self.tmp / "archive"
+        review = self.main / ".orchestration/review" / self.KEY
+        pointer = self.main / ".orchestration/plan-review/the-plan"
+
+        def stores() -> None:
+            for folder, copy in ((review / "plan", archive / "plan-review"), (review / "integration", archive / "integration-review")):
+                for where in (folder, copy):
+                    where.mkdir(parents=True, exist_ok=True)
+                    (where / "round-1.json").write_text('{"round": 1}\n')
+            for where in (pointer, archive / "plan-review-adopted/the-plan"):
+                where.mkdir(parents=True, exist_ok=True)
+                (where / "adopted.json").write_text(json.dumps({"delivery": self.KEY}) + "\n")
+        stores()
+        done, left = self.rd.remove_stores(c, archive)
+        self.assertEqual(left, [])
+        self.assertEqual(done, [f"removed {review}: the archive holds every file in it",
+                                f"removed {pointer}: the archive holds every file in it"])
+        self.assertFalse(review.exists() or pointer.exists())
+        # A file changed after the archive keeps its folder, named; a pointer naming another delivery isn't this one's.
+        stores()
+        (review / "integration/round-1.json").write_text('{"round": 1, "late": true}\n')
+        (pointer / "adopted.json").write_text(json.dumps({"delivery": "OTHER-1"}) + "\n")
+        done, left = self.rd.remove_stores(c, archive)
+        self.assertEqual(done, [])
+        self.assertEqual(left, [f"{review} kept: the archive lacks integration/round-1.json, or holds it differently; "
+                                f"it is in {archive}"])
+        self.assertTrue((review / "plan/round-1.json").is_file() and (pointer / "adopted.json").is_file())
+
+
 class RunDeliveryLeadWorktreeTests(unittest.TestCase):
     """lead-plan from a lead's own worktree on its own branch, as when several deliveries share one machine and the
     operator's checkout already holds the base: its HEAD at the base's tip, or ahead with this delivery's own plan
@@ -9543,12 +9827,17 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
         self.assertIn("lead: end or archive each lane session you started", out)
         self.assertTrue(lead.exists())
         (lead / "stray.txt").unlink()
+        # With no resource ledger, the close says the delivery's other branches and checkouts are unlisted.
+        self.assertIn("note: FX-1 has no resource ledger, since it started before lead-retire kept one", out)
+        # The integration step's facts come after the close and hold nothing: kept in at-retire with the record.
+        landed = sh(sys.executable, "-B", state_tool, "--dir", fx.tmp / "record", "journal", "--kind",
+                    "integration.landed", "--data", json.dumps({"target": "main", "head": "a" * 40}), cwd=m)
         # An entry journalled after the archive keeps it too, until a close archives it.
-        sh(sys.executable, "-B", state_tool, "--dir", fx.tmp / "record", "journal", "--kind", "compounding.recorded",
-           "--data", json.dumps({"outcome": "skipped", "why": "after the close"}), cwd=m)
+        later = sh(sys.executable, "-B", state_tool, "--dir", fx.tmp / "record", "journal", "--kind", "compounding.recorded",
+                   "--data", json.dumps({"outcome": "skipped", "why": "after the close"}), cwd=m)
         code, out = fx.flow("lead-retire", cwd=m)
         self.assertEqual(code, 1, out)
-        self.assertIn("journal entry the archive lacks", out)
+        self.assertIn(f"has 1 journal entry the archive lacks ({json.loads(later.stdout)['entry']['id']})", out)
         self.assertTrue(lead.exists())
         # Run from inside the lead's checkout, as a lead runs it: the close still says all it did once its folder is gone,
         # and what it wrote beside the record after the archive is kept in the archive.
@@ -9564,6 +9853,58 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
         code, out = fx.flow("lead-retire", cwd=m)
         self.assertEqual(code, 0, out)
         self.assertIn("the lead has no checkout of its own to remove", out)
+
+    def test_lead_made_records_a_hand_made_branch_and_checkout_for_lead_retire_and_refuses_what_isnt_the_deliverys(self) -> None:
+        fx, _, _ = self.fixture()
+        m = fx.main
+        ledger = Path(sh("git", "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=m).stdout.strip()) / "agent-skills/resources"
+        # Another delivery's ledger lists a branch of its own.
+        ledger.mkdir(parents=True, exist_ok=True)
+        (ledger / "OTHER-1.jsonl").write_text(json.dumps({"resource": "branch", "name": "review/other", "madeBy": "lead-made",
+                                                          "at": "2026-01-01T00:00:00Z"}) + "\n")
+        sh("git", "branch", "review/other", cwd=m)
+        sh("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main", cwd=m)
+        for argv, said in ((["--branch", "feature/FX-1"], "feature/FX-1 is the delivery's base"),
+                           (["--branch", "main"], "main is the default branch"),
+                           (["--branch", "review/other"], "review/other is listed by delivery OTHER-1's ledger"),
+                           (["--branch", "nowhere"], "there is no branch nowhere here or on origin"),
+                           (["--checkout", str(m)], "is the main checkout"),
+                           (["--checkout", str(fx.tmp)], "is no checkout of this repository")):
+            with self.subTest(argv=argv):
+                code, out = fx.flow("lead-made", *argv, "--why", "the integration review", cwd=m)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn(said, out)
+        self.assertFalse((ledger / "FX-1.jsonl").exists(), "a refusal wrote the ledger")
+        # The review branch and its checkout, made by hand, then recorded.
+        review = fx.tmp / "review-FX-1"
+        sh("git", "worktree", "add", "-q", "--no-track", "-b", "review/FX-1", review, "origin/feature/FX-1", cwd=m)
+        (review / "r.txt").write_text("the review's change\n")
+        commit(review, "the integration review's change")
+        sh("git", "push", "-q", "origin", "review/FX-1", cwd=review)
+        code, out = fx.flow("lead-made", "--branch", "review/FX-1", "--why", "the integration review", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn("recorded the local review/FX-1 and origin/review/FX-1 in FX-1's resource ledger", out)
+        code, out = fx.flow("lead-made", "--checkout", str(review), "--why", "the integration review", cwd=m)
+        self.assertEqual(code, 0, out)
+        # A branch of a story's pattern that no command recorded: left, and named with its command.
+        sh("git", "branch", "feature/FX-2", "origin/feature/FX-1", cwd=m)
+        code, out = fx.flow("lead-cleanup", "FX-2", cwd=m)
+        self.assertIn("feature/FX-2 kept: no command of this delivery recorded making it", out)
+        self.assertIn("git branch -D feature/FX-2", out)
+        self.assertIn("feature/FX-2", sh("git", "branch", "--list", "feature/FX-2", cwd=m).stdout)
+        # Not merged yet: both stay, listed. Once the base holds the review, the checkout and the local branch go; the
+        # remote one is listed, as cleanup.deleteRemoteBranches isn't true.
+        code, out = fx.flow("lead-retire", cwd=m)
+        self.assertEqual(code, 1, out)
+        self.assertIn("local review/FX-1 kept: its tip", out)
+        sh("git", "push", "-q", "origin", "review/FX-1:feature/FX-1", cwd=m)
+        code, out = fx.flow("lead-retire", cwd=m)
+        self.assertFalse(review.exists(), out)
+        self.assertIn("deleted the local branch review/FX-1", out)
+        self.assertIn("origin/review/FX-1 kept: cleanup.deleteRemoteBranches is not true; delete it with: ", out)
+        self.assertTrue(remote_has(m, "review/FX-1"))
+        self.assertIn("feature/FX-2", sh("git", "branch", "--list", "feature/FX-2", cwd=m).stdout,
+                      "lead-retire removed a branch the ledger doesn't list")
 
     def test_the_close_fast_forwards_an_operator_checkout_on_the_integration_target(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="run-delivery-align-"))
@@ -13156,6 +13497,11 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-1", "--title", "Lane 1", cwd=fx.main)
         self.assertEqual(code, 0, out)
         self.assertIn("lane-1 started it: now building", self.started(fx))
+        # lane-start records the checkout and the branch it made in the delivery's resource ledger.
+        made = ledger_of(fx.main, "FX-1")
+        self.assertEqual({ident: (item["madeBy"], item.get("story")) for ident, item in made.items()},
+                         {("checkout", str((fx.main / "lanes/FX-3").resolve())): ("lane-start", "FX-3"),
+                          ("branch", "feature/FX-3"): ("lane-start", "FX-3")})
         state = self.record(fx)["state"]
         self.assertEqual(state["laneOwnership"], {"lane-1": ["src/one*", "src/two*"], "lane-2": []})
         self.assertEqual(next(p["lane"] for p in state["planned"] if p["subject"] == "FX-3"), "lane-1")
@@ -15774,6 +16120,7 @@ class IntegrationStepTests(unittest.TestCase):
                 checkout = m.resolve() / ".orchestration/lens" / f"FX-1-integration-{short}"
                 self.assertIn(f"Your private checkout: `{checkout}`", brief)
                 self.assertEqual((checkout / "prepared.txt").read_text(), "prepared\n", "the prepare step ran")
+                self.assertEqual(ledger_of(m, "FX-1")[("checkout", str(checkout))]["madeBy"], "lead-integrate review-prepare")
         findings = [{"id": f"{short_a}-r1-1", "severity": "P1", "summary": "the merge drops a line"},
                     {"id": f"{short_a}-r1-2", "severity": "P3", "summary": "a name could be clearer", "state": "deferred",
                      "deferredIssue": "rename it"}]
@@ -15822,6 +16169,8 @@ class IntegrationStepTests(unittest.TestCase):
         code, out = self.integration(fx, "reduce", 2)
         self.assertEqual(code, 0, out)
         self.assertIn("FX-1 round 2: aligned", out)
+        self.assertEqual([ident for ident in ledger_of(m, "FX-1") if ident[0] == "checkout"], [],
+                         "an aligned review removed its lens checkouts and left them in the ledger")
         self.assertNotIn("Tracker post (your story)", out)
         rounds = self.journal(fx, "review.round")
         self.assertEqual([(e["subject"], e["lane"], e["data"]["round"], e["data"]["head"]) for e in rounds],

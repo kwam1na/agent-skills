@@ -124,7 +124,7 @@ TABLE = {
     "gap.noted": ("S", "note", "class *text* *why* by release? generation? command? evidence? occurrenceOf?", "", "-"),
     "blocker.resolved": ("H", "landed", "*why*", "answers:blocker.recorded,deferral.breached",
                          "ticket-or-epic: Blocker resolved"),
-    "decision.recorded": ("H", "decision", "*text* *why*", "", "ticket-or-epic: Decision"),
+    "decision.recorded": ("H", "decision", "*text* *why* carries? into?", "", "ticket-or-epic: Decision"),
     "lease.granted": ("S", "note", "lease holder", "", "ticket-or-epic: Lease granted"),
     "lease.released": ("S", "note", "lease holder", "answers:lease.granted", "ticket-or-epic: Lease released"),
     "story.held": ("S", "decision", "*text*", "", "ticket: Waiting"),
