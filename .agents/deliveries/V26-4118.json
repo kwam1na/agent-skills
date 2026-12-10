@@ -205,6 +205,20 @@
           "text": "c6: A lead-wait that finds a live lease another known session started replaces it, signalling the old listener only when the lease's pidStarted matches process_started of its pid; on a mismatch or with no pidStarted it takes the lease as stale without a signal. With the same known session, or either id unknown, it refuses."
         }
       ]
+    },
+    "V26-4128": {
+      "title": "Don't call the lead not listening while it restarts its wait after a wake",
+      "lane": "lane-2",
+      "why": "Filed under epic V26-4118 as a stopgap beside V26-3615 after the operator saw a false 'lead isn't listening' during V26-4119; it edits the same lease code as V26-3615 and V26-3646, so it joins lane 2 after them",
+      "criteria": [
+        {
+          "id": "v26-4128-1",
+          "text": "Lane 2, after V26-3646. After a wake that drops the lease, the views treat the lead as listening for a grace period until a new lease is written or N seconds pass (default about 120, a run-delivery.json setting); a timeout or an interrupt gets no grace; the lead.may-stop hook stays strict. With V26-3615's --follow listener the lease no longer drops on a wake, so this covers a listener restarting. The ticket holds the criteria and test scenarios."
+        }
+      ],
+      "after": [
+        "V26-3646"
+      ]
     }
   },
   "finish": [
