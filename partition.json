@@ -283,7 +283,70 @@
             ]
           }
         },
-        "changes": [],
+        "changes": [
+          {
+            "at": "2026-12-10T16:50:16.197131Z",
+            "by": "lead",
+            "id": "c1",
+            "kind": "added",
+            "source": "lead-plan",
+            "subjects": [
+              "V26-4180"
+            ],
+            "title": "Tell a shared record's seats about open non-blocking feedback and a plan changed since they read it",
+            "why": "Found planning this delivery: seat 2's non-blocking feedback #14 and #15 sat unseen, so the operator added it to the epic."
+          },
+          {
+            "after": "On a two-seat record, after seat 1 pushes a plan commit, seat 2's Needs you names the plan as changed since it last read it, and collab join clears it.",
+            "at": "2026-12-10T16:50:20.368811Z",
+            "by": "lead",
+            "criteria": [
+              "v26-4180-2"
+            ],
+            "id": "c2",
+            "kind": "added",
+            "source": "lead-plan",
+            "subjects": [
+              "V26-4180"
+            ],
+            "why": "The ticket's second acceptance criterion."
+          },
+          {
+            "after": "Blocking feedback behaves as today.",
+            "at": "2026-12-10T16:50:24.267185Z",
+            "by": "lead",
+            "criteria": [
+              "v26-4180-3"
+            ],
+            "id": "c3",
+            "kind": "added",
+            "source": "lead-plan",
+            "subjects": [
+              "V26-4180"
+            ],
+            "why": "The ticket's third acceptance criterion."
+          },
+          {
+            "after": {
+              "criteria": [
+                "v26-4180-1",
+                "v26-4180-2",
+                "v26-4180-3"
+              ],
+              "proofs": [
+                "review",
+                "merged"
+              ]
+            },
+            "at": "2026-12-10T16:50:39.118753Z",
+            "by": "lead",
+            "id": "c4",
+            "kind": "finish",
+            "source": "lead-plan",
+            "subjects": [],
+            "why": "V26-4180 joined the delivery and needs a finish line covering it."
+          }
+        ],
         "evidence": {},
         "finish": [
           {
@@ -422,6 +485,23 @@
             "id": "local-suite",
             "label": "Local suite",
             "text": "Every story merged with its lenses aligned. Catalog, profiles and provenance are refreshed. The full suite passes on macOS with Python 3.11 inside tests/suite-budget.json, with no number in the budget raised"
+          },
+          {
+            "at": "2026-12-10T16:50:39.095390Z",
+            "covers": {
+              "criteria": [
+                "v26-4180-1",
+                "v26-4180-2",
+                "v26-4180-3"
+              ],
+              "proofs": [
+                "review",
+                "merged"
+              ]
+            },
+            "id": "feedback-seen",
+            "label": "Feedback seen",
+            "text": "On a shared record, open non-blocking feedback shows on Needs you for its section's holder without holding approval, and a seat whose last plan.seen is older than the plan's commit is told the plan changed until it reads it"
           }
         ],
         "outcome": {
@@ -885,9 +965,32 @@
             ],
             "subject": "V26-3930",
             "title": "Carry the integration target's settle state when delivery moves between seats"
+          },
+          {
+            "criteria": [
+              {
+                "id": "v26-4180-1",
+                "text": "A non-blocking feedback.raised adds a Needs you item scoped plan:<anchor> that doesn't hold, and it clears when settled."
+              },
+              {
+                "id": "v26-4180-2",
+                "text": "On a two-seat record, after seat 1 pushes a plan commit, seat 2's Needs you names the plan as changed since it last read it, and collab join clears it."
+              },
+              {
+                "id": "v26-4180-3",
+                "text": "Blocking feedback behaves as today."
+              }
+            ],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4180",
+            "title": "Tell a shared record's seats about open non-blocking feedback and a plan changed since they read it"
           }
         ],
-        "updated": "2026-12-10T16:39:54.454929Z"
+        "updated": "2026-12-10T16:50:39.411086Z"
       }
     }
   },
