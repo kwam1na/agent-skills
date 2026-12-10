@@ -37,9 +37,9 @@
       "origin": {
         "seat": "s-7f43c28fd54c",
         "seen": {
-          "s-478b5e34829a": 64
+          "s-478b5e34829a": 75
         },
-        "seq": 13
+        "seq": 18
       },
       "path": "lanes[id=lane-2]/focus",
       "replaces": {
@@ -47,15 +47,15 @@
         "seat": "s-478b5e34829a",
         "seq": 41
       },
-      "value": "V26-3930 review round 1"
+      "value": "V26-3930 review round 2"
     },
     {
       "origin": {
         "seat": "s-7f43c28fd54c",
         "seen": {
-          "s-478b5e34829a": 64
+          "s-478b5e34829a": 75
         },
-        "seq": 13
+        "seq": 18
       },
       "path": "lanes[id=lane-2]/focusAt",
       "replaces": {
@@ -63,7 +63,7 @@
         "seat": "s-478b5e34829a",
         "seq": 41
       },
-      "value": "2026-12-10T18:33:05.072669Z"
+      "value": "2026-12-10T19:44:22.880649Z"
     },
     {
       "origin": {
@@ -114,5 +114,5 @@
       "value": "building"
     }
   ],
-  "through": 17
+  "through": 18
 }
