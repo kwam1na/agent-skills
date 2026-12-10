@@ -39,7 +39,7 @@
         "seen": {
           "s-478b5e34829a": 42
         },
-        "seq": 10
+        "seq": 12
       },
       "path": "lanes[id=lane-2]/focus",
       "replaces": {
@@ -47,7 +47,7 @@
         "seat": "s-478b5e34829a",
         "seq": 41
       },
-      "value": "V26-3930: started"
+      "value": "V26-3930: reading the settle and peer-merge code, then writing the scenarios first"
     },
     {
       "origin": {
@@ -55,7 +55,7 @@
         "seen": {
           "s-478b5e34829a": 42
         },
-        "seq": 10
+        "seq": 12
       },
       "path": "lanes[id=lane-2]/focusAt",
       "replaces": {
@@ -63,7 +63,7 @@
         "seat": "s-478b5e34829a",
         "seq": 41
       },
-      "value": "2026-12-10T17:00:31.739850Z"
+      "value": "2026-12-10T17:01:29.060517Z"
     },
     {
       "origin": {
