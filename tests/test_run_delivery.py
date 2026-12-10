@@ -14343,8 +14343,12 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         return out
 
-    def doctor(self, fx) -> tuple[str, str]:
-        """doctor --delivery's readiness line, with the repository bound so its delivery rows run."""
+    def doctor(self, fx, again: bool = False) -> tuple[str, str]:
+        """doctor --delivery's readiness line, with the repository bound so its delivery rows run; `again` once bound."""
+        if again:
+            code, out = fx.flow("doctor", "--delivery", "FX-1", "--offline", cwd=fx.main)
+            fx.doctor_lines = doctor_lines(out)
+            return doctor_lines(out)["story readiness"]
         bound = doctor_binding()
         bound["state"]["publishers"] = []
         (fx.main / ".agents/orchestration.json").write_text(json.dumps(bound, indent=2))
@@ -14386,6 +14390,128 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertEqual(next(p["lane"] for p in state["planned"] if p["subject"] == "FX-3"), "lane-1")
         self.assertEqual(sh("git", "rev-parse", "origin/feature/FX-1", cwd=fx.main).stdout, before)
         self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout, before)
+
+    # The record's lane rows, from lead-init on.
+
+    def rows(self, fx) -> list[tuple]:
+        return [(row["id"], row["state"], row["focus"]) for row in self.record(fx)["state"]["lanes"]]
+
+    def without_rows(self, fx, rows: tuple = (), legacy: bool = False, **planned: dict) -> None:
+        """The record as an older generation's lead-init left it: no lane rows but those named, with no ownership when
+        `legacy`; each story named given those members."""
+        path = fx.tmp / "record/state.json"
+        state = json.loads(path.read_text())
+        state["lanes"] = [{"id": lane, "title": title, "focus": "", "state": "idle", "waitingOn": None,
+                           "since": "2026-12-10T00:00:00Z"} for lane, title in rows]
+        if legacy:
+            state.pop("laneOwnership")
+        for entry in state["planned"]:
+            entry.update(planned.get(entry["subject"], {}))
+        path.write_text(json.dumps(state, indent=2) + "\n")
+
+    def written(self, fx) -> tuple[bytes, bytes]:
+        return (fx.tmp / "record/state.json").read_bytes(), (fx.tmp / "record/journal.jsonl").read_bytes()
+
+    def test_lead_init_records_each_lane_with_its_first_story_so_it_starts_with_no_assignment(self) -> None:
+        fx = self.delivery(assign=False)
+        self.assertEqual(self.rows(fx), [("lane-1", "assigned", "assigned FX-2"), ("lane-2", "assigned", "assigned FX-3")])
+        self.assertEqual([e for e in self.record(fx)["journal"] if e["kind"] == "lane.assigned"], [])
+        self.doctor(fx)
+        self.assertEqual(fx.doctor_lines["story assignments"][0], "ok", fx.doctor_lines["story assignments"])
+        code, out = fx.flow("lead-brief", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("doesn't show assigned", out)
+        self.assertIn("lane-2 started it: now building", self.started(fx))
+        self.assertEqual(self.stage(fx), "building")
+        # The skill page says so.
+        page = " ".join((ROOT / "skills/run-delivery/SKILL.md").read_text().split())
+        self.assertIn("`lead-init` seeds the record's ownership, story lanes and lane rows in its first state write: one "
+                      "row per lane of the delivery file, assigned its first planned story, else idle, so a lane starts "
+                      "its first story with no `lead-assign`.", page)
+
+    def test_a_lane_with_no_planned_work_is_recorded_idle(self) -> None:
+        fx = self.delivery(init=False)
+        path = fx.main / ".agents/deliveries/FX-1.json"
+        d = json.loads(path.read_text())
+        d["stories"]["FX-3"]["lane"] = "lane-1"
+        path.write_text(json.dumps(d, indent=2))
+        commit(fx.main, "FX-1: both stories on lane 1")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("doesn't show assigned", out)
+        self.assertEqual(self.rows(fx), [("lane-1", "assigned", "assigned FX-2"), ("lane-2", "idle", "")])
+
+    def test_a_story_the_record_doesnt_show_assigned_is_refused_before_anything_is_made_or_recorded(self) -> None:
+        fx = self.delivery(assign=False)
+        # An older generation's record, with FX-3 after FX-2: only FX-2 can start, so only FX-2 is owed.
+        self.without_rows(fx, **{"FX-3": {"after": ["FX-2"]}})
+        before, path = self.written(fx), fx.main / "lanes/FX-3"
+        env = {**fx.env, "CLAUDE_CODE_SESSION_ID": "lane-session"}
+        code, out = fx.flow("lane-start", "FX-3", "--base", "feature/FX-1", cwd=fx.main, env=env)
+        self.assertEqual(code, 2, out)
+        self.assertIn("lane.unassigned: the record doesn't show FX-3 assigned to lane-2 (lane-2 has no row in the "
+                      "record), so lane-start made and recorded nothing", out)
+        self.assertIn("lead-assign FX-3 --lane lane-2 --title lane-2", out)
+        self.assertEqual(self.written(fx), before)
+        self.assertFalse(path.exists())
+        self.assertEqual(sh("git", "branch", "--list", "feature/FX-3", cwd=fx.main).stdout.strip(), "")
+        sessions = fx.tmp / "record/sessions.json"
+        self.assertNotIn("lane-session", sessions.read_text() if sessions.exists() else "")
+        self.doctor(fx)
+        status, said = fx.doctor_lines["story assignments"]
+        self.assertEqual(status, "warn", said)
+        self.assertIn("FX-2 is startable and not assigned (lane-1 has no row in the record): ", said)
+        self.assertIn("lead-assign FX-2 --lane lane-1 --title lane-1", said)
+        self.assertNotIn("FX-3", said)
+        code, out = fx.flow("lead-brief", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn("  FX-2 (lane-1 has no row in the record): ", out)
+        self.assertNotIn("  FX-3 (", out)
+        # An older record, holding no ownership, that plans FX-3 on another lane than the delivery file gives it, with
+        # both lanes' rows: refused, and owed.
+        self.without_rows(fx, rows=(("lane-1", "Lane 1"), ("lane-2", "Lane 2")), legacy=True,
+                          **{"FX-3": {"after": [], "lane": "lane-1"}})
+        before = self.written(fx)
+        code, out = fx.flow("lane-start", "FX-3", "--base", "feature/FX-1", cwd=fx.main)
+        self.assertEqual(code, 2, out)
+        self.assertIn("lane.unassigned: the record doesn't show FX-3 assigned to lane-2 (it is planned on lane-1, not "
+                      "lane-2)", out)
+        self.assertIn("lead-assign FX-3 --lane lane-2 --title 'Lane 2'", out)
+        self.assertEqual(self.written(fx), before)
+        self.assertFalse(path.exists())
+        self.doctor(fx, again=True)
+        status, said = fx.doctor_lines["story assignments"]
+        self.assertEqual(status, "warn", said)
+        self.assertIn("FX-3 is startable and not assigned (it is planned on lane-1, not lane-2)", said)
+        self.assertNotIn("FX-2 is startable", said)
+
+    def test_a_prepared_checkout_under_a_planned_story_is_a_needs_you_item_until_its_start_is_recorded(self) -> None:
+        fx = self.delivery(assign=False)
+        self.without_rows(fx)
+        # "Needs you" as the supervisor's pass lists it, said as the live view draws it.
+        probe = ("import json, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import run_delivery as f; "
+                 "f.CFG = c = f.Config(Path.cwd(), 'FX-1'); print(json.dumps(f.needs_you(c, f.record_of(c))))")
+        needs = lambda: [item for item in json.loads(sh(sys.executable, "-B", "-c", probe, fx.tool.parent, cwd=fx.main,
+                                                        env=fx.env).stdout.splitlines()[-1])
+                         if item["kind"] == "startUnrecorded"]
+        # A planned story with no checkout raises nothing, and nor does a checkout still preparing.
+        self.assertEqual(needs(), [])
+        path = fx.main / "lanes/FX-3"
+        sh("git", "worktree", "add", "-q", "--no-track", "-b", "feature/FX-3", path, "origin/feature/FX-1", cwd=fx.main)
+        marker = path / sh("git", "rev-parse", "--git-path", "run-delivery/lane.json", cwd=path).stdout.strip()
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(json.dumps({"base": "feature/FX-1"}) + "\n")
+        self.assertEqual(needs(), [])
+        # V26-4031's own shape: a prepared checkout, and a record that never moved its story.
+        marker.with_name("prepared").write_text("2026-12-10T00:00:00Z\n")
+        [item] = needs()
+        self.assertEqual((item["subject"], item["lane"], item["holding"]), ("FX-3", "lane-2", False))
+        self.assertIn("lane-start FX-3 --base feature/FX-1", item["text"])
+        self.assertEqual(item["said"]["headline"], "FX-3's start isn't recorded")
+        self.assign(fx)
+        self.assertIn("lane-2 started it: now building", self.started(fx))
+        self.assertEqual(needs(), [])
 
     def test_legacy_record_uses_config_until_explicitly_seeded(self) -> None:
         fx = self.delivery()

@@ -7,7 +7,10 @@ description: Run the mechanical steps of an agent-skills (orchestrate-work) deli
 
 ## Lane ownership
 
-`lead-init` seeds the record's ownership and story lanes in its first state write. From the lead checkout,
+`lead-init` seeds the record's ownership, story lanes and lane rows in its first state write: one row per lane
+of the delivery file, assigned its first planned story, else idle, so a lane starts its first story with no
+`lead-assign`. `lane-start` refuses a story the record doesn't show on its lane with `lane.unassigned`, before it
+makes or records anything, and prints the `lead-assign` that fixes it. From the lead checkout,
 use `lead-own --lane L --grant PATTERN` for a new claim and
 `lead-own --lane L --move PATTERN --from L` to transfer an existing claim by its exact pattern. Use
 `lead-assign <key> --lane L --title T` to move a story. These writes leave the base ref and the running check alone.
