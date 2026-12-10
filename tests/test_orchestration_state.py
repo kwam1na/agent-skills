@@ -6813,6 +6813,44 @@ class FactsReviewReaderTests(unittest.TestCase):
         found = self.evidence()
         self.assertEqual((found["evidence"], found["carriedFrom"], found["carriedTo"]), ("captured", HEAD_B, HEAD_C))
 
+    def test_a_merge_authorized_after_the_fact_and_a_carry_with_granted_paths_are_recorded(self) -> None:
+        """The lead's authorization of a merge already made names it, which a lane's own never does; a hand-off's carry
+        may name the paths changed after the merge inside regions granted at a merged-in base, sorted and distinct."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.directory = self.root / "state"
+        state_tool.init(self.directory, "A merge authorized after it was made")
+        state_tool.patch(self.directory, writer="lead", version=1, changes={
+            "lanes": [lane("lane-1")], "planned": [{"subject": "work-a", "title": "A", "lane": "lane-1", "stage": "review"}]})
+        self.facts_round(1)
+        self.facts_round(2)
+        capture = self.capture([review_round(1, HEAD_A, finding=True), review_round(2, HEAD_B, resolved=True)])
+        merge = {"reviewed": HEAD_B, "baseCommits": [HEAD_D]}
+        with self.assertRaises(state_tool.StateError) as refused:
+            state_tool.append_journal(self.directory, kind="base.merge.authorized", subject="work-a", lane="lane-1",
+                                      writer="lane", data={**merge, "by": "lane", "merge": HEAD_C})
+        self.assertEqual(refused.exception.code, "writer_not_owned")
+        authorized = state_tool.append_journal(self.directory, kind="base.merge.authorized", subject="work-a",
+                                               lane="lane-1", data={**merge, "merge": HEAD_C})
+        self.assertEqual(authorized["data"]["merge"], HEAD_C)
+        self.assertEqual(state_tool.journal_errors(state_tool.read_journal(self.directory)), [])
+        before = (self.directory / state_tool.STATE_FILE).read_bytes()
+        for granted in ([], ["b.txt", "a.txt"], ["a.txt", "a.txt"], [""], "a.txt"):
+            with self.subTest(granted=granted), self.assertRaises(state_tool.StateError) as refused:
+                state_tool.handoff(self.directory, lane="lane-1", subject="work-a", head=HEAD_C, change_request="cr",
+                                   rounds=2, base_merge={**merge, "grantedPaths": granted})
+            self.assertEqual(refused.exception.code, "carry_invalid")
+        self.assertEqual((self.directory / state_tool.STATE_FILE).read_bytes(), before)
+        state_tool.handoff(self.directory, lane="lane-1", subject="work-a", head=HEAD_C, change_request="cr", rounds=2,
+                           base_merge={**merge, "grantedPaths": ["a.txt", "src/b.txt"]})
+        handed = state_tool.read_journal(self.directory)[-1]
+        self.assertEqual(handed["data"]["carry"], {"from": HEAD_B, "to": HEAD_C, "digest": capture["data"]["digest"],
+                                                   "baseCommits": [HEAD_D], "grantedPaths": ["a.txt", "src/b.txt"]})
+        self.assertEqual(state_tool.journal_errors(state_tool.read_journal(self.directory)), [])
+        self.assertEqual(state_tool.carry_of(handed)["note"], f"Ready after 2 review rounds, its review carried from {HEAD_B[:7]}")
+        self.assertEqual(self.evidence()["evidence"], "captured")
+
     def test_a_lane_authorizes_its_own_base_merge_only_with_by_lane(self) -> None:
         """A lane journals base.merge.authorized for its own assigned story, with `by: lane`, and nothing else; its words
         say the lane chose the merge, and its hand-off carries the review as a lead's does."""

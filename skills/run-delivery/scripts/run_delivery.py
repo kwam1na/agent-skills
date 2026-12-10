@@ -22,7 +22,7 @@ Lane:
 Lead:
   lead-setup <key> --plan P --base B --pattern RE ... | lead-init | lead-brief | lead-assign <key...> --lane L --title T
   lead-accept <key> [--accept-blocked LABEL ...] [--accept-restarts] | ship | adapter-test   (LABEL may be gate:<id>)
-  lead-authorize-base-merge <key> --reviewed HEAD --base COMMIT...
+  lead-authorize-base-merge <key> --reviewed HEAD --base COMMIT... [--merge MERGE]
   lead-carry-review <key> --from HEAD --to HEAD --reason TEXT
   lead-grant-round <key> --from HEAD --why TEXT [--answer N]   (one review round past the grace round)
   lead-decide --text T --why W [--because N] [--subject KEY] | lead-block --text T [--because N] [--subject KEY]
@@ -6409,19 +6409,67 @@ def lead_authorize_base_merge(args) -> None:
     git("fetch", "-q", c.remote, c.base_branch)
     reviewed = git("rev-parse", "--verify", "--end-of-options", f"{args.reviewed}^{{commit}}")
     checkout = c.lane_checkout(key)
-    if checkout.is_dir() and git("rev-parse", "HEAD", cwd=checkout) != reviewed:
-        raise Stop(f"{key}'s checkout must still be at the reviewed head to authorize its base merge")
+    if args.merge is None and checkout.is_dir() and git("rev-parse", "HEAD", cwd=checkout) != reviewed:
+        raise Stop(f"{key}'s checkout must still be at the reviewed head to authorize its base merge; a merge the lane "
+                   f"already made is authorized with --merge")
+    if args.merge is not None and len(args.base) != 1:
+        raise Stop("--merge names one merge, so it takes one --base: its second parent")
     bases = list(dict.fromkeys(git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
                                for ref in args.base))
+    merge = None if args.merge is None else made_base_merge(c, key, lane, reviewed, bases[0], args.merge)
     for base in bases:
         if not is_ancestor(base, c.base_ref) or is_ancestor(base, reviewed):
             raise Stop(f"{base} must be on {c.base_ref} and outside the reviewed head's history")
-    authorization = {"reviewed": reviewed, "baseCommits": bases}
+    if merge is not None:
+        branch = c.branch(key)
+        run(["git", "fetch", "-q", c.remote, branch], check=False)  # a lane on another machine has only pushed it
+        if not any(is_ancestor(merge, ref) for ref in (f"refs/heads/{branch}", f"refs/remotes/{c.remote}/{branch}")
+                   if run(["git", "rev-parse", "-q", "--verify", ref], check=False).returncode == 0):
+            raise Stop(f"{merge} is not a commit on {branch}, the story's branch")
+    authorization = {"reviewed": reviewed, "baseCommits": bases, **({"merge": merge} if merge else {})}
     recorded = state_tool("journal", "--writer", "lead", "--kind", "base.merge.authorized", "--subject", key, "--lane", lane,
                           "--data", json.dumps(authorization))
     token = json.loads(recorded.stdout)["entry"]["data"]["token"]
+    if merge is not None:
+        resolved = merge_resolutions(merge)
+        print(f"{key}: authorized the base merge {merge} of {bases[0]}, made from {reviewed} or a head carried from it.")
+        print("Its resolutions, the paths it changed beyond what its parents merge to: "
+              + (", ".join(resolved) or "none"))
+        print("The lane hands it off as it is, with no trailer and no forced push.")
+        return
     print(f"{key}: authorized base merges from {reviewed}. Run in the lane checkout, in this order:")
     print_base_merge(key, token, bases)
+
+
+def made_base_merge(c, key: str, lane: str, reviewed: str, base: str, ref: str) -> str:
+    """A merge the lane already made, for authorizing after the fact: its parents are exactly the reviewed head (or a
+    head already carried from it) and the named base, in that order."""
+    merge = git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
+    _, *parents = git("rev-list", "--parents", "-n", "1", merge).split()
+    if len(parents) != 2 or parents[1] != base:
+        raise Stop(f"{merge}'s parents must be exactly the reviewed head, or a head carried from it, then {base}, in "
+                   f"that order: it has {', '.join(parents) or 'none'}")
+    if parents[0] != reviewed:
+        try:
+            carried = verify_base_merge(c, key, lane, reviewed, parents[0], load_state())
+        except Stop as error:
+            raise Stop(f"{merge}'s first parent {parents[0]} is neither the reviewed head {reviewed} nor a head carried "
+                       f"from it: {error}") from error
+        if "grantedPaths" in carried:
+            raise Stop(f"{merge}'s first parent {parents[0]} carries lines added after a base merge, in "
+                       f"{', '.join(carried['grantedPaths'])}: a merge over them is reviewed, never carried")
+    return merge
+
+
+def merge_resolutions(merge: str) -> list[str]:
+    """The paths a merge commit changed beyond what git merges its two parents to: its conflict resolutions and any
+    other edit made in the merge."""
+    first, second = git("rev-list", "--parents", "-n", "1", merge).split()[1:]
+    merged = run(["git", "merge-tree", "--write-tree", "--no-messages", first, second], check=False)
+    if merged.returncode not in (0, 1):
+        raise Stop(f"git merge-tree couldn't merge {merge}'s parents: {(merged.stderr or merged.stdout).strip()[-400:]}")
+    tree = merged.stdout.split("\n", 1)[0].strip()
+    return [path for path in git("diff", "--name-only", "--no-renames", tree, merge).splitlines() if path]
 
 
 def print_base_merge(key: str, token: str, bases: list[str]) -> None:
@@ -6606,7 +6654,8 @@ def shown_lines(lines: list[bytes], limit: int = 10) -> list[str]:
     return text or ["(nothing)"]
 
 
-def check_base_merge_delta(c, state: dict, lane: str, prior: str, head: str, old_base: str, new_base: str) -> None:
+def check_base_merge_delta(c, state: dict, lane: str, prior: str, head: str, old_base: str, new_base: str,
+                           merges_after: bool = False) -> None:
     """Decision 1's carry: the story's own change, `old_base..prior`, reads the same as `new_base..head`. The same
     paths, each with the same status and modes and the same hunks in order, compared both ways. Who owns what the base
     touched doesn't matter; a region claim must still map from the old base to the new one, for ownership."""
@@ -6614,12 +6663,27 @@ def check_base_merge_delta(c, state: dict, lane: str, prior: str, head: str, old
     regions = [claim for claim in state.get("laneRegions", []) if claim["lane"] == lane]
     differing = []
     first = None
-    try:
-        for claim in regions:
-            start, end = helper.mapped(c.root, claim, old_base)
+    for claim in regions:
+        try:
+            try:
+                start, end = helper.mapped(c.root, claim, old_base)
+            except helper.RegionError:
+                if not is_ancestor(old_base, claim["baseHead"]):
+                    raise
+                if merges_after and not is_ancestor(claim["baseHead"], new_base):
+                    # Granted after this merge's base: a later merge brings it in, and is checked against it there.
+                    continue
+                # Granted after the pre-merge base, at the merged-in base or between: checked at the new base alone.
+                helper.mapped(c.root, claim, new_base)
+                continue
             # Verify the transition itself even when the claim was originally
             # anchored before both bases.
             helper.mapped(c.root, {**claim, "baseHead": old_base, "start": start, "end": end}, new_base)
+        except helper.RegionError as error:
+            raise Stop(f"{claim['path']} [{claim['start']}, {claim['end']}) at {claim['baseHead'][:12]} does not map across "
+                       f"the base merge {head[:12]} ({error}): the lead regrants it at {new_base[:12]}, the base the "
+                       f"merge brings in") from error
+    try:
         before, after = (delta_entries(helper, c.root, base, tip)
                          for base, tip in ((old_base, prior), (new_base, head)))
         for raw_path in sorted(before.keys() | after.keys()):
@@ -6664,9 +6728,16 @@ def verify_base_merge(c, key: str, lane: str, reviewed: str, head: str, doc: dic
               and entry["kind"] == "base.merge.authorized" and entry["data"].get("reviewed") == reviewed]
     prior = reviewed
     base_commits = []
-    for merge in history:
-        _, *parents = git("rev-list", "--parents", "-n", "1", merge).split()
+    lineage = {merge: git("rev-list", "--parents", "-n", "1", merge).split()[1:] for merge in history}
+    for index, merge in enumerate(history):
+        parents = lineage[merge]
         if len(parents) != 2 or parents[0] != prior:
+            if base_commits:
+                # After the last authorized merge, only lines the lead granted at a merged-in base or later.
+                granted = granted_lines(c, key, lane, prior, head, base_commits, doc["state"])
+                # grantedLines, each path's line counts, is for the hand-off to print; the carry holds the paths.
+                return {"reviewed": reviewed, "baseCommits": base_commits, "grantedPaths": sorted(granted),
+                        "grantedLines": granted}
             raise Stop("the first-parent history after review must contain only two-parent base merges")
         base = parents[1]
         if not is_ancestor(base, c.base_ref):
@@ -6676,24 +6747,76 @@ def verify_base_merge(c, key: str, lane: str, reviewed: str, head: str, doc: dic
         covering = [entry for entry in grants if base in entry["data"]["baseCommits"]]
         if not covering:
             raise Stop(f"the lead did not authorize {key} to merge {base} from {reviewed} before the merge")
+        # An authorization made after the fact names its merge, and serves that exact commit alone.
+        named = [entry["data"]["merge"] for entry in covering if "merge" in entry["data"]]
+        tokened = [entry for entry in covering if "merge" not in entry["data"]]
         trailers = base_merge_tokens(merge)
-        if not any(trailers == [entry["data"]["token"]] for entry in covering):
+        if merge not in named and not any(trailers == [entry["data"]["token"]] for entry in tokened):
+            if not tokened:
+                raise Stop(f"the lead did not authorize the base merge {merge}: {key}'s authorization to merge {base} "
+                           f"after the fact names {', '.join(named)}")
             problem = (f"the base merge {merge} has no {BASE_MERGE_TRAILER} trailer from {key}'s authorization to merge "
                        f"{base}")
             if merge != history[-1]:
                 raise Stop(f"{problem}. It is not the last merge, so no amend fixes it: merge again from {prior}, "
                            "with the authorized commands")
-            fix = shlex.join(["git", "commit", "--amend", *base_merge_message(key, covering[-1]["data"]["token"])])
+            fix = shlex.join(["git", "commit", "--amend", *base_merge_message(key, tokened[-1]["data"]["token"])])
             raise Stop(f"{problem}. Fix its message with:\n  {fix}\nA merge already pushed is replaced only by a "
                        "forced push, which a lane never makes: ask the lead")
         old_base = git("merge-base", c.base_ref, prior)
         new_base = git("merge-base", c.base_ref, merge)
         if new_base != base or old_base == new_base or not is_ancestor(old_base, new_base):
             raise Stop(f"{base} does not advance the candidate's delivery-base ancestor")
-        check_base_merge_delta(c, doc["state"], lane, prior, merge, old_base, new_base)
+        following = lineage[history[index + 1]] if index + 1 < len(history) else []
+        check_base_merge_delta(c, doc["state"], lane, prior, merge, old_base, new_base,
+                               merges_after=len(following) == 2 and following[0] == merge)
         base_commits.append(base)
         prior = merge
     return {"reviewed": reviewed, "baseCommits": base_commits}
+
+
+def granted_lines(c, key: str, lane: str, merge: str, head: str, base_commits: list[str], state: dict) -> dict[str, str]:
+    """The commits after the last authorized merge, each path's change from ``merge`` to ``head`` with its line counts,
+    when every hunk lies inside a region claim of the lane granted at one of the merged-in base commits or later on the
+    delivery base. A claim at an older base, the lane's fork included, holds none. A claim at a base the merge does not
+    hold reaches it through the merge's base parent: the file must be unchanged between them."""
+    helper = _region_ownership()
+    parent = base_commits[-1]
+    eligible: dict[str, list[dict]] = {}
+    others: dict[str, list[dict]] = {}
+    for claim in state.get("laneRegions", []):
+        if claim["lane"] != lane:
+            others.setdefault(claim["path"], []).append(claim)
+        elif is_ancestor(claim["baseHead"], c.base_ref) and any(is_ancestor(b, claim["baseHead"]) for b in base_commits):
+            eligible.setdefault(claim["path"], []).append(claim)
+    changed = {}
+    for line in git("diff", "--numstat", "--no-renames", "-z", merge, head).split("\0"):
+        if line:
+            added, removed, path = line.split("\t", 2)
+            changed[path] = f"+{added} -{removed}"
+    if not changed:
+        raise Stop(f"the commits after the base merge {merge} change nothing")
+    for path in changed:
+        claims = []
+        for claim in eligible.get(path, []):
+            if is_ancestor(claim["baseHead"], merge):
+                claims.append(claim)
+                continue
+            try:
+                start, end = helper.mapped(c.root, claim, parent)
+            except helper.RegionError as error:
+                raise Stop(f"{error}; it reaches the base merge {merge[:12]} only through its base parent: the lead "
+                           f"regrants it at {parent[:12]}") from error
+            claims.append(helper.claim_at(claim, parent, start, end))
+        if not claims:
+            raise Stop(f"{path} changes after the base merge {merge[:12]} outside any region the lead granted {lane} at "
+                       f"{parent[:12]} or later: review the change, or ask the lead to grant its lines there")
+        try:
+            helper.check_change(c.root, path, merge, head, claims, others=others.get(path, []))
+        except helper.RegionError as error:
+            raise Stop(f"{path} changes after the base merge {merge[:12]} outside the regions granted at "
+                       f"{parent[:12]} or later: {error}") from error
+    return changed
 
 
 def handoff(args) -> None:
@@ -6745,13 +6868,14 @@ def handoff(args) -> None:
                    "review again, where each lens says \"nothing left unfixed\":\n  "
                    + "\n  ".join(f"{lens}: {note}" for lens, note in notes))
     reviewed = last["entries"][0]["binding"]["candidateRef"]
-    base_merge = None
+    base_merge, granted_shown = None, ""
     if reviewed != head:
         try:
             base_merge = verify_base_merge(c, key, lane, reviewed, head, load_state())
         except Stop as error:
             raise Stop(f"the approved round reviewed {reviewed[:10]}, but HEAD is {head[:10]}; "
                        f"review the new head: {error}") from error
+        granted_shown = ", ".join(f"{path} ({counts})" for path, counts in base_merge.pop("grantedLines", {}).items())
     lane = check_candidate_ownership(c, key, git("merge-base", c.base_ref, head), head)
     if (c.binding.get("regenerable") or {}).get("listings"):
         # The merge queue stops a candidate that changes what a regenerable listing lists when its lane doesn't own
@@ -6837,6 +6961,8 @@ def handoff(args) -> None:
         f" {unrun_line[0].upper() + unrun_line[1:]}." if unrun_line else "")
     if base_merge:
         post += f" Review carried from {reviewed} across base commits {', '.join(base_merge['baseCommits'])}."
+        if base_merge.get("grantedPaths"):
+            post += f" Lines granted at a merged-in base, not reviewed: {granted_shown}."
     records = handoff_records(key, head)
     posted = handoff_and_post(c, key, lane, head, args.pr, len(rounds), post, ran, base_merge, list(records.values()))
     histories = [f"r{o['round']}: {round_history_text(o)}" for o in outcomes if round_history_text(o)]
@@ -6846,6 +6972,8 @@ def handoff(args) -> None:
         f"- reviewed head: `{reviewed}`",
         *([f"- handed head: `{head}`", f"- authorized base commits: {', '.join(base_merge['baseCommits'])}"]
           if base_merge else []),
+        *([f"- lines granted at a merged-in base, after the merge and not reviewed: {granted_shown}"]
+          if base_merge and base_merge.get("grantedPaths") else []),
         "- review rounds: " + "; ".join(f"r{o['round']} {o['outcome']}" for o in outcomes) + " (review evidence captured)"
         + (f"; history: {'; '.join(histories)}" if histories else ""),
         f"- review lenses: {lenses_text(story_lenses, lenses_reason, requested)}",
@@ -13195,7 +13323,8 @@ def accept_named(c, args) -> None:
                     c.state, doc["journal"], key, item["lane"], head, item.get("reportedRounds"),
                     {"reviewed": carry["from"], "baseCommits": carry["baseCommits"]},
                 )
-                if expected != carry or hand["id"] <= evidence[-1]["id"]:
+                # The granted paths are checked against the rerun of verify_base_merge below, never fed back in here.
+                if expected != {k: v for k, v in carry.items() if k != "grantedPaths"} or hand["id"] <= evidence[-1]["id"]:
                     raise validator.StateError("carry_invalid", "the handed carry does not match the captured review")
                 carried_review = carry
             except validator.StateError as error:
@@ -13251,6 +13380,10 @@ def accept_named(c, args) -> None:
             verified = verify_base_merge(c, key, item["lane"], carried_review["from"], head, doc)
             if verified["baseCommits"] != carried_review["baseCommits"]:
                 problems.append("the handed base merge history differs from the captured carry")
+            elif verified.get("grantedPaths") != carried_review.get("grantedPaths"):
+                problems.append(f"review carry refused: the hand-off names granted paths "
+                                f"{carried_review.get('grantedPaths') or 'none'}, but the lines after the base merge "
+                                f"are in {verified.get('grantedPaths') or 'none'}")
         except Stop as error:
             problems.append(f"review carry refused: {error}")
     # Once merged, the base holds the head or a squash of it, so a diff against it no longer says what the work changed.
@@ -21903,8 +22036,11 @@ def main(argv: list[str] | None = None) -> None:
     repaired.add_argument("--repair", metavar="KEY", help="another, queued candidate holds the fix")
     repaired.add_argument("--self-repair", action="store_true", help="the candidate under the re-run holds the fix")
     p.set_defaults(fn=lead_base_broken)
-    p = command(sub, "lead-authorize-base-merge", help="authorize exact delivery-base commits before the lane merges")
+    p = command(sub, "lead-authorize-base-merge", help="authorize exact delivery-base commits before the lane merges, or "
+                "with --merge a merge it already made")
     p.add_argument("key"); p.add_argument("--reviewed", required=True); p.add_argument("--base", action="append", required=True)
+    p.add_argument("--merge", help="the merge the lane already made, whose parents are the reviewed head (or a head "
+                   "carried from it) and the one --base")
     p.set_defaults(fn=lead_authorize_base_merge)
     p = command(sub, "lead-carry-review", help="carry a story's captured review to its queued head across commits that "
                 "need no new round, showing their diff first")
