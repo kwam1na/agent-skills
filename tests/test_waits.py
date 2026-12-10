@@ -16,6 +16,7 @@ import json
 import os
 import re
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -680,6 +681,10 @@ class NeedsYouRowTests(unittest.TestCase):
             "stale": ({"name": "tracker", "reason": "timed out"}, {}, "The tracker is not answering"),
             "compounding": ({"stub": "flow-log/APP.friction.md"}, {}, "The compound-learning decision is not recorded"),
             "feedback": ({"entry": 9, "anchor": "## Decisions", "detail": "Not yet."}, {}, "Feedback on ## Decisions stops approval"),
+            "feedbackOpen": ({"entry": 9, "anchor": "## Decisions", "detail": "A thought."}, {}, "Feedback on ## Decisions is open"),
+            "planChanged": ({"seen": "1" * 40, "now": "3" * 40, "commits": ["2" * 40, "3" * 40], "settled": [],
+                             "command": "run_delivery.py collab join --key APP"}, {},
+                            "The plan changed since this seat read it at 1111111"),
             "peerHeld": ({"peer": "Ben"}, {}, "Ben's updates are held"),
             "generationDiffers": ({"peer": "Ben"}, {}, "Ben writes with another release"),
             "seatSplit": ({}, {}, "This checkout's seat split"),
@@ -787,7 +792,7 @@ class SeatStampTests(unittest.TestCase):
     def needs_you(self, document: dict, flapping: tuple[str, ...] = ()) -> list[dict]:
         """needs_you itself, as NeedsYouRowTests runs it, with the merge step refusing drafts."""
         here = SimpleNamespace(release=PRODUCT_ROOT, state=Path("/nonexistent"), flow_log=Path("/nonexistent"),
-                               delivery="APP", forge={"mergeNeedsReady": True})
+                               delivery="APP", forge={"mergeNeedsReady": True}, root=getattr(self, "root", None))
         with mock.patch.multiple(run_delivery, tracker_conf=lambda c: {}, base_head=lambda c: None,
                                  full_health_running=lambda c: None, read_log=lambda *a, **k: [],
                                  lead_listener=lambda *a, **k: {"pid": 1}, only_full_health_breaks=lambda journal: False,
@@ -830,9 +835,9 @@ class SeatStampTests(unittest.TestCase):
             "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
             "stale": "queue",
             "unaccepted": "lane:<lane>", "stopped": "lane:<lane>", "laneBlocked": "lane:<lane>", "laneAsks": "lane:<lane>",
-            "feedback": "plan:<anchor>",
+            "feedback": "plan:<anchor>", "feedbackOpen": "plan:<anchor>",
             "flapping": "seat:<writer>", "listener": "seat:<writer>", "laneUnreadable": "seat:<writer>",
-            "startUnrecorded": "seat:<writer>",
+            "startUnrecorded": "seat:<writer>", "planChanged": "seat:<writer>",
             "blocker": "lane:<lane>|seat:<origin.seat>",
             "peerHeld": "seat:<writer>", "generationDiffers": "seat:<writer>", "seatSplit": "seat:<writer>",
             "seatRequest": "delivery", "scopeRequest": "<scope>",
@@ -879,6 +884,114 @@ class SeatStampTests(unittest.TestCase):
         feedback = lambda anchor: item("feedback", fields={"entry": 9, "anchor": anchor, "detail": "Not yet."})
         self.assertEqual(self.stamps(document, [feedback("## Decisions"), feedback("## Goal")]),
                          [("feedback", "plan:## Decisions", SEAT_B), ("feedback", "plan:## Goal", SEAT_A)])
+
+    def needs_you_as(self, document: dict, writer: str | None) -> list[dict]:
+        self.writer = writer
+        return self.needs_you(document)
+
+    def test_feedback_that_doesnt_stop_approval_is_listed_for_its_holder_holding_nothing_until_settled(self) -> None:
+        document = shared(record())
+        stopping = written(document, "feedback.raised", SEAT_B, {"anchor": "## Decisions", "text": "Not yet.",
+                                                                 "blocking": True})
+        thought = written(document, "feedback.raised", SEAT_B, {"anchor": "## Decisions", "text": "A thought.",
+                                                                "blocking": False})
+        feedback = lambda listed: [(entry["kind"], entry["holding"], entry["scope"], entry["seat"],
+                                    int(entry["source"].split()[2])) for entry in listed
+                                   if entry["kind"] in ("feedback", "feedbackOpen")]
+        # Raised back to back, both are the section holder's, a's; only the blocking one holds.
+        listed = self.needs_you_as(document, SEAT_A)
+        self.assertEqual(feedback(listed), [("feedback", True, "plan:## Decisions", SEAT_A, stopping["id"]),
+                                            ("feedbackOpen", False, "plan:## Decisions", SEAT_A, thought["id"])])
+        [said] = [entry["said"] for entry in listed if entry["kind"] == "feedbackOpen"]
+        self.assertEqual(said["headline"], "Feedback on ## Decisions is open")
+        self.assertEqual(said["why"], "A thought.")
+        self.assertEqual(said["clears"], f"Clears when the holder of ## Decisions settles feedback {thought['id']}.")
+        # The blocking one is said as it always was.
+        [said] = [entry["said"] for entry in listed if entry["kind"] == "feedback"]
+        self.assertEqual(said["headline"], "Feedback on ## Decisions stops approval")
+        # b, holding no section, reads both as a's.
+        self.assertEqual([(kind, seat) for kind, _, _, seat, _ in feedback(self.needs_you_as(document, SEAT_B))],
+                         [("feedback", SEAT_A), ("feedbackOpen", SEAT_A)])
+        # Settled, the open one leaves the list, and the blocking one stays until it is settled too.
+        written(document, "feedback.resolved", SEAT_A, {"outcome": "answered", "reason": "Noted."})["answers"] = \
+            [thought["id"]]
+        self.assertEqual(feedback(self.needs_you_as(document, SEAT_A)),
+                         [("feedback", True, "plan:## Decisions", SEAT_A, stopping["id"])])
+        written(document, "feedback.resolved", SEAT_A, {"outcome": "accepted", "reason": "Done."})["answers"] = \
+            [stopping["id"]]
+        self.assertEqual(feedback(self.needs_you_as(document, SEAT_A)), [])
+
+    def test_a_plan_read_elsewhere_since_this_seat_read_it_is_this_seats_until_it_reads_it_again(self) -> None:
+        document = shared(record())
+        first, second, third = "1" * 40, "2" * 40, "3" * 40
+        changed = lambda writer: [entry for entry in self.needs_you_as(document, writer) if entry["kind"] == "planChanged"]
+        # Before any seat reads the plan, and once both have read the same commit, nothing is new to either.
+        self.assertEqual(changed(SEAT_B), [])
+        written(document, "plan.seen", SEAT_B, {"commit": first})
+        written(document, "plan.seen", SEAT_A, {"commit": first})
+        self.assertEqual((changed(SEAT_A), changed(SEAT_B)), ([], []))
+        # a pushes two plan commits, each read as it pushes it, and settles feedback between them.
+        written(document, "plan.seen", SEAT_A, {"commit": second})
+        raised = written(document, "feedback.raised", SEAT_B, {"anchor": "## Goal", "text": "Why?", "blocking": False})
+        written(document, "feedback.resolved", SEAT_A, {"outcome": "answered", "reason": "Because."})["answers"] = \
+            [raised["id"]]
+        pushed = written(document, "plan.seen", SEAT_A, {"commit": third})
+        [item] = changed(SEAT_B)
+        self.assertEqual((item["holding"], item["scope"], item["seat"]), (False, f"seat:{SEAT_B}", SEAT_B))
+        self.assertTrue(item["clears"].endswith("collab join --key APP"), item)
+        self.assertEqual((item["source"], item["since"]), (f"journal entry {pushed['id']} (plan.seen)", pushed["at"]))
+        self.assertIn(f"read it at {first[:12]}; it is at {third[:12]} now", item["text"])
+        self.assertEqual(item["said"]["headline"], "The plan changed since this seat read it at 1111111")
+        self.assertEqual(item["said"]["why"], "It is at 3333333 now: 2 commits since, and 1 feedback item settled.")
+        self.assertEqual(item["said"]["clears"], f"Clears when this seat reads it with {item['clears']}.")
+        # Only for b: a read what it pushed.
+        self.assertEqual(changed(SEAT_A), [])
+        # b reads the plan as it stands, and the item clears.
+        written(document, "plan.seen", SEAT_B, {"commit": third})
+        self.assertEqual(changed(SEAT_B), [])
+        # Read again by a at the commit b read, nothing is new to b.
+        written(document, "plan.seen", SEAT_A, {"commit": third})
+        self.assertEqual(changed(SEAT_B), [])
+        # One commit since, and nothing settled, says so.
+        written(document, "plan.seen", SEAT_A, {"commit": "4" * 40})
+        [item] = changed(SEAT_B)
+        self.assertEqual(item["said"]["why"], "It is at 4444444 now: 1 commit since.")
+        # A seat not admitted, even one with a reading, and a checkout with no seat, have none.
+        cy = "s-cccccccccccc"
+        for seq, (kind, data) in enumerate((("seat.requested", {"seat": cy, "label": "Cy"}),
+                                            ("plan.seen", {"commit": first})), start=1):
+            journal(document, kind, None, data)["origin"] = {"seat": cy, "seq": seq, "seen": {}}
+        written(document, "plan.seen", SEAT_A, {"commit": "5" * 40})
+        self.assertEqual((changed(cy), changed(None)), ([], []))
+
+    def test_a_peer_reading_ingested_late_that_names_a_commit_this_seat_holds_raises_nothing(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        git = lambda *argv: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *argv], cwd=self.root,
+                                           check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "-q")
+        made = []
+        for n in range(4):
+            git("commit", "-q", "--allow-empty", "-m", f"plan {n}")
+            made.append(git("rev-parse", "HEAD"))
+        first, second, third, fourth = made
+        document = shared(record())
+        changed = lambda: [entry for entry in self.needs_you_as(document, SEAT_B) if entry["kind"] == "planChanged"]
+        written(document, "plan.seen", SEAT_B, {"commit": first})
+        written(document, "plan.seen", SEAT_A, {"commit": first})
+        # b syncs on top of a's push before a's reading of it is ingested: b's own reading holds a's commit.
+        written(document, "plan.seen", SEAT_B, {"commit": third})
+        written(document, "plan.seen", SEAT_A, {"commit": second})
+        self.assertEqual(changed(), [])
+        # A commit past b's reading is still new, and so is one this clone has never fetched.
+        written(document, "plan.seen", SEAT_A, {"commit": fourth})
+        [item] = changed()
+        self.assertIn(f"it is at {fourth[:12]} now", item["text"])
+        self.assertEqual(item["said"]["why"], f"It is at {fourth[:7]} now: 1 commit since.")
+        written(document, "plan.seen", SEAT_A, {"commit": "f" * 40})
+        [item] = changed()
+        self.assertEqual(item["said"]["why"], "It is at fffffff now: 2 commits since.")
 
     def test_a_machines_own_item_is_the_writing_seats_and_unresolved_with_no_seat(self) -> None:
         document = shared(record())

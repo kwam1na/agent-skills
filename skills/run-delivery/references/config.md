@@ -360,10 +360,13 @@ changes: the branch comes down by an explicit refspec into its remote-tracking r
   `stateDirectory` points elsewhere is refused with `collab.record_elsewhere`.
 - **Joining and feedback.** `collab join` builds a clone's record only from partitions, so every seat's journal starts
   with the first seat's `record.started` and the tracker's init id agrees across machines. A seat that isn't admitted
-  writes only its own `seat.requested`; once admitted, each join journals `plan.seen` for the commit it showed. Where
-  its last join left off is kept in the clone's own git config, as `agent-skills.joined.<key>`. Feedback is on a
-  section, settled by the holder of that section's `plan:` scope, and blocking feedback is a Needs you item that holds
-  until it is.
+  writes only its own `seat.requested`; once admitted, each join journals `plan.seen` for the commit it showed, and
+  so does each `plan-sync` and `plan-rekey` for the commit it left. Where its last join left off is kept in the
+  clone's own git config, as `agent-skills.joined.<key>`. Feedback is on a section, settled by the holder of that
+  section's `plan:` scope. Blocking feedback is a Needs you item that holds until it is; feedback that doesn't block
+  is an item for the same holder that holds nothing (`feedbackOpen`). A seat that has read the plan, once another seat
+  journals reading a later commit, has an item of its own naming the commits and the feedback settled since
+  (`planChanged`), holding nothing, until its next `plan.seen`.
 - **Settings.** `collab.pollSeconds` is a number of seconds, at least 2, default 5; `collab.autoGrant` is true or false,
   default false: when true, on a shared record the `delivery` holder's supervisor grants a requested plan section
   nobody holds on its next pass. Any other value is refused by both commands, naming the setting.

@@ -388,6 +388,11 @@ def blocking_feedback(journal: list[dict]) -> list[dict]:
     return [entry for entry in open_feedback(journal) if entry["data"].get("blocking") is True]
 
 
+def waiting_feedback(journal: list[dict]) -> list[dict]:
+    """Every open `feedback.raised` that doesn't stop approval: still its section holder's to settle."""
+    return [entry for entry in open_feedback(journal) if entry["data"].get("blocking") is not True]
+
+
 def aligned_to(aligned: str | None, current: str, journal: list[dict], text_at: Callable[[str], str | None]) -> bool:
     """Whether the plan at `current` reads as it did at the commit plan review aligned on, or as that text with each
     `plan.rekeyed` map applied in turn, each re-keying starting from the text the one before it left."""

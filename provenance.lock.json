@@ -570,7 +570,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/wait-words.json",
-          "sha256": "3d7839ed9b66e5f9b3126010f7365332adbd58756471fc07445b02d68ad6f915"
+          "sha256": "a52a6aa590f04cfba328a1588e48ebb18d611daf8c284e6ccdd81e74876615ae"
         },
         {
           "path": "skills/orchestrate-work/scripts/collab.py",
@@ -1131,7 +1131,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "87186f01f9f2911d2f31dd2678f090f2a95d87fc210a98621df6909e22730a31"
+          "sha256": "e7991c9723ab8e33e5baabc4de151fe952338ea2ab70f735d8e243e32ac72f4c"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1167,7 +1167,7 @@
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "7aeed0daab96e55dafbd0af98ccfa928b0d4aafdaa1775e08379b6a5213a19e3"
+          "sha256": "ad570736ae3da16799034ce46a1d15f1581d949fa999492256e4df14ff230976"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",
@@ -1179,7 +1179,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/plan_sync.py",
-          "sha256": "d0dd2299c57d7c7b12fbc484e18bbe9a3a9f2c63d1440be54fbf0c2b9459aa68"
+          "sha256": "8d1b643c3a3235a9c95e0dc04d516f7da69293c6f5ddf825778bed18893c810d"
         },
         {
           "path": "skills/run-delivery/scripts/pr_review_gates.py",
@@ -1187,7 +1187,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "7c6a113f8d43cfadb1ef6ee5d3af4232b9cb949ee1dd7c472246fc1414a584e2"
+          "sha256": "e3c63c830bfa72f4d1511faf2f18e62640f33296cd7129af88cce5376f949675"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
