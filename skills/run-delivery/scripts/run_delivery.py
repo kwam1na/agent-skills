@@ -8590,6 +8590,14 @@ def lead_plan(args) -> None:
             given = getattr(args, flag) != [] if flag == "subjects" else getattr(args, flag) is not None  # --subjects defaults to []
             if given and args.kind not in kinds:
                 raise Stop(f"--kind {args.kind} doesn't use --{flag}; it is for --kind {' or '.join(kinds)}")
+        # An amendment rides any kind of change, and names the decision it amends.
+        decision, amendment = getattr(args, "decision", None), getattr(args, "amendment", None)
+        if (decision is None) != (amendment is None):
+            given, missing = ("--decision", "--amendment") if decision is not None else ("--amendment", "--decision")
+            raise Stop(f"{given} goes with {missing}: an amendment names the decision N it amends, and the decision "
+                       "takes the amendment's words")
+        if amendment is not None and not " ".join(amendment.split()):
+            raise Stop("--amendment needs words: what the change amends in the decision")
     dropping = args.action == "change" and args.kind == "removed" and args.criterion is not None
     log = read_plan_log(c)
     if not plan_declared(c) and not any(entry["type"] == "snapshot" for entry in log):
@@ -8616,6 +8624,7 @@ def lead_plan(args) -> None:
         plan_approval(c, raw, args)
         return
     stories = raw["stories"]
+    amending = getattr(args, "decision", None) is not None
     change: dict = {"kind": args.kind, "subjects": args.subjects or [], "by": args.by, "why": args.why, "source": "lead-plan"}
     for key in ("title", "ref"):
         if getattr(args, key):
@@ -8774,11 +8783,18 @@ def lead_plan(args) -> None:
         line.update(covers=covers, at=now())
         change.update(finish=args.finish)
     with plan_lock(c):
+        plan_path = c.root / c.plan
+        if amending:
+            # The id this change will take, under the lock it is recorded under, so the marker names it. A plan
+            # without decision N is refused here, before anything is written.
+            coming = f"c{sum(1 for entry in read_plan_log(c) if entry['type'] == 'change') + 1}"
+            plan_text = plan_with_amendment(plan_text if plan_text is not None else plan_path.read_text(), args.decision,
+                                            f"Amended during delivery (plan change {coming}): "
+                                            f"{' '.join(args.amendment.split())}")
         # A delivery started before its criteria has no snapshot yet: it is taken of the plan before this change.
         if (c.state / "state.json").exists() and not any(entry["type"] == "snapshot" for entry in read_plan_log(c)):
             write_snapshot(c, late=True)
         original = c.delivery_path.read_text()
-        plan_path = c.root / c.plan
         plan_original = plan_path.read_text() if plan_text is not None else None
         c.delivery_path.write_text(json.dumps(raw, indent=2) + "\n")
         if plan_text is not None:
@@ -10595,6 +10611,49 @@ def plan_with_story(text: str, key: str, title: str, lane: str, after: list[str]
     end = text.index(body) + len(body)
     rest = text[end:].lstrip("\n")
     return text[:end] + "\n\n" + section + ("\n" + rest if rest else "")
+
+
+def plan_with_amendment(text: str, number: int, words: str) -> str:
+    """The plan with `words` appended to its decision `number` as a nested bullet, after the item's own lines and
+    bullets. The decisions are the numbered top-level items of the level-2 section whose title starts "Decisions", as
+    plan_decisions reads them, and the number is an item's own. Refused, writing nothing, when the plan has no such
+    section, its list isn't numbered, or no item has the number."""
+    body = next((body for level, title, body in plan_sections(text) if level == 2 and title.startswith("Decisions")),
+                None)
+    if body is None:
+        raise Stop("plan.no_decisions: the plan has no level-2 section whose title starts \"Decisions\", so --decision "
+                   "names nothing; add the decision to the plan by hand")
+    start = text.index(body)
+    lines = body.split("\n")
+    items, paragraphs, listed, end = [], [], False, len(lines)
+    for index, line in enumerate(lines[1:], start=1):
+        if line.startswith("#"):
+            end = index
+            break
+        numbered = re.match(r"^(\d+)[.)]\s+", line)
+        if numbered or re.match(r"^[-*+]\s+", line):
+            listed = True
+            items.append((int(numbered.group(1)) if numbered else None, index))
+        elif line.strip() and line[:1] not in (" ", "\t"):
+            paragraphs.append(index)  # a paragraph between items ends the item before it, as plan_decisions reads it
+    # A list with no numbered item isn't numbered; a bullet beside numbered decisions ends the item before it.
+    if not listed or all(item_number is None for item_number, _ in items):
+        raise Stop("plan.decisions_unnumbered: the plan's decisions aren't a numbered list, so --decision N names no "
+                   "item; number them, or amend the decision by hand")
+    found = [n for n, (item_number, _) in enumerate(items) if item_number == number]
+    if not found:
+        raise Stop(f"plan.no_decision: the plan has no decision numbered {number}; it numbers "
+                   f"{', '.join(str(item_number) for item_number, _ in items if item_number is not None)}")
+    first = items[found[0]][1]
+    stop = min([items[found[0] + 1][1] if found[0] + 1 < len(items) else end,
+                *(index for index in paragraphs if index > first)])
+    last = max(index for index in range(first, stop) if lines[index].strip())
+    bullet = re.match(r"^(\s+)[-*+]\s+", lines[last]) if last > first else None
+    # Beside the item's own last bullet, or as a list of its own under the item's text.
+    indent = bullet.group(1) if bullet else " " * len(re.match(r"^\d+[.)]\s+", lines[first]).group(0))
+    added = ([] if bullet else [""]) + [f"{indent}- {words}"]
+    lines[last + 1:last + 1] = added
+    return text[:start] + "\n".join(lines) + text[start + len(body):]
 
 
 def plan_list_items(body: str) -> list[str]:
@@ -21682,6 +21741,9 @@ def main(argv: list[str] | None = None) -> None:
     q.add_argument("--by", default="lead"); q.add_argument("--ref"); q.add_argument("--title")
     q.add_argument("--lane", help="added, for a story not yet in the delivery: its lane")
     q.add_argument("--after", nargs="*", help="added, for a story not yet in the delivery: the stories it comes after")
+    q.add_argument("--decision", type=int, metavar="N", help="with --amendment: the plan's decision N this change amends")
+    q.add_argument("--amendment", metavar="TEXT",
+                   help="with --decision: the words appended under that decision, marked with this change's id")
     q.set_defaults(fn=lead_plan)
     q = command(plan_commands, "approval", help="mark one approval done or waiting, and commit the delivery file")
     q.add_argument("id"); q.add_argument("--state", required=True, choices=["done", "waiting"]); q.add_argument("--who")
