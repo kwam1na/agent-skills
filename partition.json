@@ -1583,6 +1583,83 @@
     {
       "origin": {
         "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 41
+      },
+      "path": "lanes[id=lane-2]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 41
+      },
+      "path": "lanes[id=lane-2]/focus",
+      "value": "assigned V26-3930"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 41
+      },
+      "path": "lanes[id=lane-2]/focusAt",
+      "value": "2026-12-10T17:00:08.451924Z"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 41
+      },
+      "path": "lanes[id=lane-2]/since",
+      "value": "2026-12-10T17:00:05.234350Z"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 41
+      },
+      "path": "lanes[id=lane-2]/state",
+      "value": "assigned"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 41
+      },
+      "path": "lanes[id=lane-2]/title",
+      "value": "Carry the integration target's settle state when delivery moves between seats"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 41
+      },
+      "path": "lanes[id=lane-2]/waitingOn",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
         "seq": 1
       },
       "path": "leases[]",
@@ -2180,5 +2257,5 @@
       "removed": true
     }
   ],
-  "through": 40
+  "through": 41
 }
