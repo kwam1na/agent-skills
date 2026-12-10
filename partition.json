@@ -5495,10 +5495,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 116
+        "seq": 117
       },
       "path": "queue[subject=V26-3635]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
