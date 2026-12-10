@@ -667,7 +667,7 @@
           "state": "aligned"
         },
         "preview": {
-          "approval": "agents-only",
+          "approval": "endorsed",
           "commit": "66a4d9f4fadad6b2262debcc4dc7a55e4781cabc",
           "decisions": [],
           "endorsements": [
@@ -675,6 +675,11 @@
               "commit": "66a4d9f4fadad6b2262debcc4dc7a55e4781cabc",
               "label": "Kwamina (second seat)",
               "seat": "s-7f43c28fd54c"
+            },
+            {
+              "commit": "66a4d9f4fadad6b2262debcc4dc7a55e4781cabc",
+              "label": "kwamina",
+              "seat": "s-478b5e34829a"
             }
           ],
           "layout": "delivery",
@@ -832,7 +837,7 @@
             "title": "Carry the integration target's settle state when delivery moves between seats"
           }
         ],
-        "updated": "2026-12-10T16:15:09.126216Z"
+        "updated": "2026-12-10T16:17:55.084264Z"
       }
     }
   },
