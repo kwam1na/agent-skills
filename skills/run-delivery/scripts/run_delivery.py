@@ -16334,7 +16334,17 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                           "text": f"Feedback {entry['id']} on {anchor} stops approval: {said}. The holder of its section "
                           f"settles it with {settle}", "clears": settle, "kind": "feedback", "who": "lead",
                           "since": entry.get("at"), "fields": {"entry": entry["id"], "anchor": anchor, "detail": said}})
+        # Feedback that doesn't stop approval is its section holder's to settle too, holding nothing meanwhile.
+        for entry in plan_sync.waiting_feedback(doc["journal"]):
+            anchor, said = entry["data"]["anchor"], entry["data"]["text"][:300]
+            settle = (f"{flow_command()} collab feedback resolve --id {entry['id']} --outcome accepted|declined|answered "
+                      "--reason TEXT")
+            items.append({"holding": False, "source": f"journal entry {entry['id']} (feedback.raised)",
+                          "text": f"Feedback {entry['id']} on {anchor} is open: {said}. The holder of its section "
+                          f"settles it with {settle}", "clears": settle, "kind": "feedbackOpen", "who": "lead",
+                          "since": entry.get("at"), "fields": {"entry": entry["id"], "anchor": anchor, "detail": said}})
         items += seat_needs(c, doc)
+        items += plan_read_needs(c, doc)
     # On a shared record each seat's lead hears only its own lanes, and the pieces in the queue on them.
     heard = held_lanes_view(doc["state"], seat_roles(c))
     needed = listener_needed(heard)
@@ -16442,6 +16452,34 @@ def seat_needs(c, doc: dict) -> list[dict]:
                       "since": entry.get("at"), "fields": {"peer": labels.get(asker, asker), "scope": scope,
                                                             "reason": reason}})
     return items
+
+
+def plan_read_needs(c, doc: dict) -> list[dict]:
+    """For the seat this checkout writes as, on a shared record: the plan commits other seats have read since its own
+    last plan.seen, a seat reading what it pushes, with the feedback settled since; until it reads the plan again. A
+    seat not admitted, or that has never read the plan, has none."""
+    tool = _validator(c.release)
+    key = doc["state"]["meta"]["collab"].get("key")
+    writer = tool.local_seat(Path(c.state), key) if getattr(c, "state", None) and key else None
+    journal = doc["journal"]
+    if writer is None or not (tool.derived_seats(journal).get(writer) or {}).get("admitted"):
+        return []
+    mine = next((entry for entry in reversed(journal) if own_reading(entry, writer)), None)
+    if mine is None:
+        return []
+    seen = mine["data"]["commit"]
+    later = [entry for entry in journal if entry["id"] > mine["id"]]
+    read = [entry for entry in later if entry["kind"] == "plan.seen" and entry["data"]["commit"] != seen]
+    commits = list(dict.fromkeys(entry["data"]["commit"] for entry in read))
+    if not commits:
+        return []
+    settled = [target for entry in later if entry["kind"] == "feedback.resolved" for target in entry.get("answers", [])]
+    command = f"{flow_command()} collab join --key {key}"
+    return [{"holding": False, "source": f"journal entry {read[-1]['id']} (plan.seen)",
+             "text": f"The plan changed since this seat read it at {seen[:12]}; it is at {commits[-1][:12]} now. Read "
+             f"it with {command}",
+             "clears": command, "kind": "planChanged", "who": "lead", "since": read[-1].get("at"),
+             "fields": {"seen": seen, "now": commits[-1], "commits": commits, "settled": settled, "command": command}}]
 
 
 COMPOUNDING_SOURCE = "compound-learning"
@@ -16575,9 +16613,9 @@ NEED_SCOPES = {
     "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
     "stale": "queue",
     "unaccepted": "lane:<lane>", "stopped": "lane:<lane>", "laneBlocked": "lane:<lane>", "laneAsks": "lane:<lane>",
-    "feedback": "plan:<anchor>",
+    "feedback": "plan:<anchor>", "feedbackOpen": "plan:<anchor>",
     "flapping": "seat:<writer>", "listener": "seat:<writer>", "laneUnreadable": "seat:<writer>",
-    "startUnrecorded": "seat:<writer>",
+    "startUnrecorded": "seat:<writer>", "planChanged": "seat:<writer>",
     "blocker": "lane:<lane>|seat:<origin.seat>",
     "peerHeld": "seat:<writer>", "generationDiffers": "seat:<writer>", "seatSplit": "seat:<writer>",
     "seatRequest": "delivery", "scopeRequest": "<scope>",
@@ -21947,6 +21985,7 @@ def plan_sync_command(args) -> None:
             print(line)
     except plan_sync.Refused as error:
         raise Stop(str(error)) from None
+    read_as_pushed(c, plan)
     # The plan as it landed, on the one view the plan has. A view that can't be built never fails the sync.
     try:
         said = rebuild_plan_view(c, plan)
@@ -22269,6 +22308,7 @@ def plan_rekey(args) -> None:
     entry = state_tool_at(c, folder, "journal", "--kind", "plan.rekeyed", "--data", json.dumps(rekeying))
     for line in said:
         print(line)
+    read_as_pushed(c, plan)
     print(f"re-keyed {plan} at {after[:12]} (entry {entry['id']})")
 
 
@@ -22425,6 +22465,23 @@ def collab_join(args) -> None:
         state_tool_at(c, folder, "journal", "--kind", "plan.seen", "--data", json.dumps({"commit": current}))
     git("config", "--local", JOIN_MARK.format(key=key), f"{journal[-1]['id'] if journal else 0} {current or '-'}",
         cwd=c.root)
+
+
+def read_as_pushed(c, plan: Path) -> None:
+    """On a shared record, the plan as this seat's sync left it is the plan it read: journalled as plan.seen once it
+    differs from the seat's last reading, so every other seat's Needs you learns the plan moved past theirs."""
+    shared = shared_record(c, plan)
+    if shared is None:
+        return
+    key, folder = shared
+    tool = _validator()
+    journal = tool.read_journal(folder)
+    seat = tool.local_seat(folder, key)
+    if not (tool.derived_seats(journal).get(seat or "") or {}).get("admitted"):
+        return
+    current = git("rev-list", "-1", "HEAD", "--", plan.as_posix(), cwd=c.root, check=False)
+    if current and current != last_seen(journal, seat):
+        state_tool_at(c, folder, "journal", "--kind", "plan.seen", "--data", json.dumps({"commit": current}))
 
 
 def last_seen(journal: list[dict], seat: str | None) -> str | None:
