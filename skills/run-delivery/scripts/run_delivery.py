@@ -1123,6 +1123,8 @@ class Config:
         if not self.bases:  # one base: check the harness config against it now; else against the delivery's base
             self.conflicts += self.harness_conflicts(self.binding_base, "the binding's base")
         self.never_touch = take("neverTouch", flow=f.get("neverTouch"), default=[])
+        self.plan_reach = f.get("planReach") or []
+        self.conflicts += plan_reach_problems(self.plan_reach, own)
         self.in_app = f.get("inApp")
         self.sources["inApp"] = own if self.in_app else "none declared"
         leases = {lease["id"] for lease in b.get("leases", [])}
@@ -10027,9 +10029,13 @@ def files_ref(c) -> str:
 
 def tracked_at_base(c) -> list[str]:
     """The base's files a story can change: not the installed release, which no lane edits."""
+    return tracked_at(files_ref(c))
+
+
+def tracked_at(ref: str) -> list[str]:
+    """The files at `ref` a story can change: not the installed release, which no lane edits."""
     installed = Path(RECEIPT).parent.as_posix() + "/"
-    return [f for f in git("ls-tree", "-r", "--name-only", files_ref(c), check=False).splitlines()
-            if not f.startswith(installed)]
+    return [f for f in git("ls-tree", "-r", "--name-only", ref, check=False).splitlines() if not f.startswith(installed)]
 
 
 def check_candidate_ownership(c, key: str, base: str, head: str) -> str:
@@ -10062,24 +10068,26 @@ def whole_file_requests(c, lane: str, paths: list[str], state: dict) -> str:
     return f"; the lead clears each whole file before hand-off with:{''.join(requests)}" if requests else ""
 
 
-def story_named_files(c, key: str, tracked: list[str]) -> list[str]:
-    """The files a story's plan section, and the table rows naming it, name in backticks: a full path, a directory
-    (trailing /), a glob, or a bare file name, resolved against the base's files. A bare name that matches several takes
-    the lane's own match when there is one; a path not tracked yet is the new file it names. A row names the story when
-    a cell with no backticked text does, and its files come from its other cells, so a passing mention in a files cell
-    (such as "after" another story's key) doesn't hand that row's files to the story."""
-    text = c.shelf.text(c.plan) or ""
+def story_texts(text: str, key: str, keys: set[str]) -> list[str]:
+    """A story's plan section and, from each table row naming it, the row's other cells. A row names the story when a
+    cell with no backticked text holds one of its keys, so a passing mention in a files cell (such as "after" another
+    story's key) doesn't hand that row's files to the story."""
     own = story_section(plan_sections(text), key) or ""
-    names = {key, c.label(key)}
-    naming = lambda cell: "`" not in cell and any(re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", cell) for n in names)
+    naming = lambda cell: "`" not in cell and any(re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", cell) for n in keys)
     rows = []
     for line in text.splitlines():
         cells = line.strip().strip("|").split("|") if line.startswith("|") else []
         if any(naming(cell) for cell in cells):
             rows += [cell for cell in cells if not naming(cell)]
-    lane = c.lane_of(key)
+    return [own, *rows]
+
+
+def named_paths(texts: list[str], tracked: list[str], mine) -> list[str]:
+    """The files `texts` name in backticks: a full path, a directory (trailing /), a glob, or a bare file name, resolved
+    against the base's files. A bare name that matches several takes the lane's own match (`mine`) when there is one;
+    a path not tracked yet is the new file it names."""
     found: set[str] = set()
-    for token in re.findall(r"`([^`\n]+)`", "\n".join([own, *rows])):
+    for token in re.findall(r"`([^`\n]+)`", "\n".join(texts)):
         token = token.strip().removeprefix("./")
         if not PATH_TOKEN.fullmatch(token) or not ("/" in token or re.search(r"\.[A-Za-z0-9]{1,8}$", token)):
             continue
@@ -10087,16 +10095,79 @@ def story_named_files(c, key: str, tracked: list[str]) -> list[str]:
             found |= {f for f in tracked if f.startswith(token)}
         elif "/" not in token:
             matches = [f for f in tracked if fnmatch.fnmatch(f.rsplit("/", 1)[-1], token)]
-            mine = [f for f in matches if owned_by(c, lane, f)]
-            found |= set(mine or matches)
+            found |= set([f for f in matches if mine(f)] or matches)
         elif re.search(r"[*?\[]", token):
             found |= {f for f in tracked if fnmatch.fnmatch(f, token)}
         elif token in tracked or not (tail := [f for f in tracked if f.endswith("/" + token)]):
             found.add(token)  # a tracked path, or the new file it names
         else:  # the end of a tracked path, such as references/adopting.md
-            mine = [f for f in tail if owned_by(c, lane, f)]
-            found |= set(mine or tail)
+            found |= set([f for f in tail if mine(f)] or tail)
     return sorted(found)
+
+
+def story_named_files(c, key: str, tracked: list[str]) -> list[str]:
+    """The files a story's plan section, and the table rows naming it, name in backticks (story_texts, named_paths)."""
+    lane = c.lane_of(key)
+    return named_paths(story_texts(c.shelf.text(c.plan) or "", key, {key, c.label(key)}), tracked,
+                       lambda f: owned_by(c, lane, f))
+
+
+def plan_reach_problems(rules, own: str) -> list[str]:
+    """What is wrong with a configuration's `planReach`: a list of {when, new?, alsoTouches}."""
+    if not isinstance(rules, list):
+        return [f"{own} planReach must be a list of {{when, new, alsoTouches}}"]
+    problems = []
+    for n, rule in enumerate(rules):
+        ok = (isinstance(rule, dict) and set(rule) <= {"when", "new", "alsoTouches"}
+              and isinstance(rule.get("when"), str) and rule["when"]
+              and isinstance(rule.get("new", False), bool)
+              and isinstance(rule.get("alsoTouches"), list) and rule["alsoTouches"]
+              and all(isinstance(path, str) and path for path in rule["alsoTouches"]))
+        if not ok:
+            problems.append(f"{own} planReach[{n}] must be {{\"when\": PATTERN, \"new\": true|false, \"alsoTouches\": "
+                            "[PATH, ...]}")
+    return problems
+
+
+def reach_gaps(rules: list[dict], named: list[str], tracked: list[str], owns) -> list[tuple[str, list[str]]]:
+    """For each path a story names that a `planReach` rule matches (`new`: only one not tracked at the base), the
+    rule's `alsoTouches` paths the story neither names nor owns (`owns(path)`), in the rule's order. A folder (trailing
+    /) is reached when the story names a file in it or owns it, or every file in it."""
+    present = set(tracked)
+
+    def reached(path: str) -> bool:
+        if path in named or owns(path):
+            return True
+        if not path.endswith("/"):
+            return False
+        under = [f for f in present if f.startswith(path)]
+        return any(n.startswith(path) for n in named) or bool(under) and all(owns(f) for f in under)
+    gaps = []
+    for path in named:
+        missing: list[str] = []
+        for rule in rules:
+            if not fnmatch.fnmatchcase(path, rule["when"]) or (rule.get("new") and path in present):
+                continue
+            missing += [also for also in rule["alsoTouches"] if also != path and also not in missing and not reached(also)]
+        if missing:
+            gaps.append((path, missing))
+    return gaps
+
+
+def reach_phrase(key: str, path: str, missing: list[str], tracked: list[str]) -> str:
+    """"FX-2 names a, which also changes b, c", or "adds" for a path not tracked at the base."""
+    return f"{key} {'names' if path in set(tracked) else 'adds'} {path}, which also changes {', '.join(missing)}"
+
+
+def story_reach_problems(c, keys: list[str], tracked: list[str]) -> list[str]:
+    """One phrase per path a story names whose planReach files it neither names nor owns."""
+    phrases = []
+    for key in keys:
+        lane = c.lane_of(key)
+        for path, missing in reach_gaps(c.plan_reach, story_named_files(c, key, tracked), tracked,
+                                        lambda f, lane=lane: owned_by(c, lane, f)):
+            phrases.append(reach_phrase(key, path, missing, tracked))
+    return phrases
 
 
 def outside_lane(c, key: str, tracked: list[str]) -> list[str]:
@@ -10780,12 +10851,18 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
                      "shows the headline in its place")
     if snapshot is not None:
         tracked = {i["subject"]: i for i in snapshot if i["subject"] != key and i.get("state") != "canceled"}
+        for item in snapshot:
+            # A plan's stories are what it says it will close: one already closed is the plan's to drop, said aloud.
+            if item["subject"] in stories and item.get("state") in ("completed", "canceled"):
+                notes.append(f"plan story {item['subject']}'s tracker item is {item['state']}: the plan says it will "
+                             "close it; take it out of the plan, or reopen the item")
         for subject, item in tracked.items():
             if subject not in stories:
                 notes.append(f"tracker item {subject} ({item.get('title')}) has no plan heading; add it or cancel it")
         for subject, story in stories.items():
             if subject not in tracked:
-                notes.append(f"plan story {subject} has no tracker item")
+                if not any(item["subject"] == subject for item in snapshot):
+                    notes.append(f"plan story {subject} has no tracker item")
             elif tracked[subject].get("criteria"):
                 story["criteria"] = [{"id": f"{subject.lower()}-{n}", "text": criterion}
                                      for n, criterion in enumerate(tracked[subject]["criteria"], start=1)]
@@ -10849,6 +10926,17 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
     if not base:
         raise Stop("no delivery base: the binding names none here; pass --base")
     base_ref = f"{c.remote}/{base}"
+    if c.plan_reach:
+        # What a path a story names must also reach, by the binding's planReach: a note, never a refusal, since a
+        # plan may still move a file between lanes before its lane starts.
+        at_base = tracked_at(base_ref)
+        for subject, story in stories.items():
+            owns = lanes.get(story["lane"], [])
+            mine = lambda name, owns=owns: any(fnmatch.fnmatchcase(name, pattern) for pattern in owns)
+            named = named_paths(story_texts(text, subject, {subject, story.get("label") or subject}), at_base, mine)
+            for reaching, missing in reach_gaps(c.plan_reach, named, at_base, mine):
+                notes.append(f"plan story {reach_phrase(subject, reaching, missing, at_base)}: list each in its plan "
+                             f"section or give {story['lane']} the files (planReach)")
     tooling = None
     if args.ship_from:
         first = git("rev-list", "--reverse", f"{args.ship_from}..{base_ref}", check=False).splitlines()
@@ -21524,12 +21612,17 @@ class Doctor:
 
     def story_files(self):
         d = self.delivery
-        problems = story_file_problems(d, list(d.stories), tracked_at_base(d))
-        if not problems:
+        tracked = tracked_at_base(d)
+        problems = story_file_problems(d, list(d.stories), tracked)
+        reach = story_reach_problems(d, list(d.stories), tracked)
+        if not problems and not reach:
             return "ok", "every file a story's plan section names is its lane's"
         # A warning, not a failure: a plan may move a file between lanes as its stories merge.
-        return "warn", ("; ".join(problems) + "; fix: move each to the story's lane's owns before it starts, or plan the "
-                        "story on the lane that owns it")
+        fixes = [*(["move each to the story's lane's owns before it starts, or plan the story on the lane that owns it"]
+                   if problems else []),
+                 *(["list each file a path reaches in the story's plan section, or give its lane the files"]
+                   if reach else [])]
+        return "warn", "; ".join([*problems, *reach]) + "; fix: " + "; ".join(fixes)
 
     def story_readiness(self):
         d = self.delivery

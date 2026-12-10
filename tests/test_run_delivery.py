@@ -5789,6 +5789,144 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         self.assertNotIn("unassigned", out)
         self.assertNotIn("drafted no", out)
 
+    # Files a path must reach: a registry pins two files and a section, and a new test module needs its catalogue rows.
+    REACH = [{"when": "src/api/registry.json", "alsoTouches": ["src/api/pins.txt", "src/web/pins.txt", "docs/pins.md"]},
+             {"when": "tests/test_*.py", "new": True, "alsoTouches": ["tests/catalogue.py", ".agents/orchestration.json"]}]
+
+    def reach(self, fx: Fixture, rules: list | None) -> None:
+        """The binding's planReach, committed with the files it reaches and an existing test module."""
+        path = fx.main / ".agents/run-delivery.json"
+        conf = json.loads(path.read_text())
+        conf.pop("planReach", None)
+        path.write_text(json.dumps({**conf, **({"planReach": rules} if rules is not None else {})}, indent=2) + "\n")
+        for name in ("src/api/registry.json", "src/api/pins.txt", "src/web/pins.txt", "docs/pins.md", "tests/test_old.py",
+                     "tests/catalogue.py"):
+            (fx.main / name).parent.mkdir(parents=True, exist_ok=True)
+            (fx.main / name).write_text("x\n")
+        commit(fx.main, "EX-1: the files a plan's paths reach")
+        sh("git", "push", "-q", "origin", "HEAD:feature/FX-1", cwd=fx.main)
+
+    def test_lead_setup_notes_a_story_whose_tracker_item_is_done_or_canceled(self) -> None:
+        fx = self.fixture()
+        snapshot = fx.tmp / "tracker.json"
+        snapshot.write_text(json.dumps({"takenAt": "2026-11-09T00:00:00Z", "source": "tracker", "items": [
+            {"subject": "EX-2", "state": "completed", "summary": "Done.", "criteria": ["It serves"]},
+            {"subject": "EX-3", "state": "canceled", "summary": "Dropped.", "criteria": ["It shows"]},
+            {"subject": "EX-4", "state": "backlog", "summary": "To do.", "criteria": ["It greets"]},
+            {"subject": "EX-9", "state": "completed", "summary": "Elsewhere.", "criteria": ["Not this plan's"]}]}))
+        code, out, drafted = self.setup(fx, plan_format_example(), "--tracker-snapshot", str(snapshot))
+        self.assertEqual(code, 0, out)
+        self.assertIn("note: plan story EX-2's tracker item is completed: the plan says it will close it; take it out "
+                      "of the plan, or reopen the item", out)
+        self.assertIn("note: plan story EX-3's tracker item is canceled: the plan says it will close it; take it out "
+                      "of the plan, or reopen the item", out)
+        self.assertNotIn("plan story EX-3 has no tracker item", out)
+        self.assertNotIn("EX-4's tracker item is", out)
+        self.assertNotIn("EX-9's tracker item is", out)  # not a plan story: the plan says nothing of closing it
+        self.assertEqual(sorted(drafted["stories"]), ["EX-2", "EX-3", "EX-4"])
+
+    def test_lead_setup_names_the_files_a_storys_paths_reach_that_it_neither_lists_nor_owns(self) -> None:
+        fx = self.fixture()
+        self.reach(fx, self.REACH)
+        names = "Test-first. Files: `src/api/registry.json`, `tests/test_new.py`, `tests/test_old.py`."
+        plan = plan_format_example().replace("Lane 1, tier 1, not blocked.", "Lane 1, tier 1, not blocked. " + names, 1)
+        self.assertNotEqual(plan, plan_format_example())
+        code, out, drafted = self.setup(fx, plan)
+        self.assertEqual(code, 0, out)
+        # lane-1 owns src/api/*, so of the registry's three only the other two are named; the new test module's
+        # catalogue files are named, and the existing module adds nothing.
+        self.assertIn("note: plan story EX-2 names src/api/registry.json, which also changes src/web/pins.txt, "
+                      "docs/pins.md: list each in its plan section or give lane-1 the files (planReach)", out)
+        self.assertIn("note: plan story EX-2 adds tests/test_new.py, which also changes tests/catalogue.py, "
+                      ".agents/orchestration.json: list each in its plan section or give lane-1 the files (planReach)",
+                      out)
+        self.assertNotIn("tests/test_old.py, which", out)
+        # The example's own new test module is named too: what the rule is for.
+        self.assertIn("note: plan story EX-2 adds tests/test_api.py, which also changes tests/catalogue.py", out)
+        self.assertEqual(out.count("plan story EX-2 "), 3, out)
+        # Listing them in the section clears both: a note, never a refusal.
+        listed = plan.replace(names, names + " Also `src/web/pins.txt`, `docs/pins.md`, `tests/catalogue.py` and "
+                                              "`.agents/orchestration.json`.")
+        code, out, _ = self.setup(fx, listed, "--force")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("EX-2 names src/api/registry.json, which", out)
+        self.assertNotIn("EX-2 adds tests/test_new.py, which", out)
+        # A malformed rule is the configuration's problem: lead-setup refuses, naming it, and drafts nothing.
+        self.reach(fx, [{"when": "src/api/registry.json"}])
+        code, out, _ = self.setup(fx, plan + "\n", "--force")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("the repository's configs disagree", out)
+        self.assertIn('run-delivery.json planReach[0] must be {"when": PATTERN, "new": true|false, "alsoTouches": '
+                      '[PATH, ...]}', out)
+        # A binding without planReach names nothing.
+        self.reach(fx, None)
+        code, out, _ = self.setup(fx, plan, "--force")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("which also changes", out)
+
+    def test_lead_setup_reads_a_table_row_naming_a_story_by_its_label_as_doctor_does(self) -> None:
+        fx = self.fixture()
+        self.reach(fx, [{"when": "src/one-registry.json", "alsoTouches": ["src/pins.txt"]}])
+        # In the decisions table, outside every story's section: only the label names the story.
+        row = "| Copy | \"Couldn't be loaded.\" |\n"
+        self.assertIn(row, PLAN)
+        (fx.main / "docs/plan.md").write_text(PLAN.replace(row, row + "| S1's registry | `src/one-registry.json` |\n"))
+        commit(fx.main, "FX-1: a row names S1's registry")
+        code, out = fx.flow("lead-setup", "FX-1", "--plan", "docs/plan.md", "--base", "feature/FX-1", "--pattern",
+                            PATTERN, "--no-authority", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn("note: plan story FX-2 adds src/one-registry.json, which also changes src/pins.txt", out)
+        self.assertNotIn("plan story FX-3 adds src/one-registry.json", out)
+
+    def test_this_repositorys_binding_reaches_the_registries_its_solution_note_lists(self) -> None:
+        conf = json.loads((ROOT / ".agents/run-delivery.json").read_text())
+        rules = {rule["when"]: rule for rule in conf["planReach"]}
+        kinds, guide = "skills/orchestrate-work/references/journal-kinds.json", \
+            "skills/orchestrate-work/references/orchestration-guide.md"
+        self.assertEqual(rules, {
+            kinds: {"when": kinds, "alsoTouches": ["tests/test_journal_kinds.py",
+                                                    "tests/fixtures/journal-kinds/vectors.json",
+                                                    "tests/test_journal_shape.py", guide]},
+            "skills/*/scripts/*.py": {"when": "skills/*/scripts/*.py", "new": True,
+                                      "alsoTouches": ["provenance.lock.json", "profiles/",
+                                                      "tests/test_release_integration.py"]},
+            "tests/test_*.py": {"when": "tests/test_*.py", "new": True,
+                                "alsoTouches": ["tests/test_own_deliveries.py", ".agents/orchestration.json"]}})
+        for rule in conf["planReach"]:
+            for path in rule["alsoTouches"]:
+                with self.subTest(path=path):
+                    self.assertTrue((ROOT / path).is_dir() if path.endswith("/") else (ROOT / path).is_file(), path)
+        tool = load_tool("run_delivery_for_reach")
+        tracked = sh("git", "ls-files", cwd=ROOT).stdout.split()
+        self.assertEqual(tool.reach_gaps(conf["planReach"], [kinds], tracked, lambda path: False),
+                         [(kinds, rules[kinds]["alsoTouches"])])
+        self.assertEqual(tool.reach_gaps(conf["planReach"], ["tests/test_run_delivery.py"], tracked, lambda path: False),
+                         [])
+        self.assertEqual(tool.reach_gaps(conf["planReach"], ["tests/test_brand_new.py"], tracked, lambda path: False),
+                         [("tests/test_brand_new.py", ["tests/test_own_deliveries.py", ".agents/orchestration.json"])])
+        # A folder is reached when the story names any file in it, or its lane owns every file in it.
+        self.assertEqual(tool.reach_gaps(conf["planReach"], ["skills/x/scripts/new.py", "profiles/linear.json"],
+                                         tracked, lambda path: path == "provenance.lock.json"),
+                         [("skills/x/scripts/new.py", ["tests/test_release_integration.py"])])
+        others = lambda path: path.startswith("tests/") or path == "provenance.lock.json"
+        every = lambda path: path.startswith("profiles/") and path != "profiles/"
+        self.assertEqual(tool.reach_gaps(conf["planReach"], ["skills/x/scripts/new.py"], tracked,
+                                         lambda path: others(path) or every(path)), [])
+        one = lambda path: path == "profiles/linear.json"
+        self.assertEqual(tool.reach_gaps(conf["planReach"], ["skills/x/scripts/new.py"], tracked,
+                                         lambda path: others(path) or one(path)),
+                         [("skills/x/scripts/new.py", ["profiles/"])])
+        # A malformed planReach is the configuration's problem, named by key; a well-formed one is none.
+        self.assertEqual(tool.plan_reach_problems(conf["planReach"], "run-delivery.json"), [])
+        self.assertEqual(tool.plan_reach_problems(self.REACH, "run-delivery.json"), [])
+        rule = 'run-delivery.json planReach[0] must be {"when": PATTERN, "new": true|false, "alsoTouches": [PATH, ...]}'
+        for bad, said in (({"when": "a"}, ["run-delivery.json planReach must be a list of {when, new, alsoTouches}"]),
+                          ([{"when": "a"}], [rule]), ([{"when": "a", "new": "yes", "alsoTouches": ["b"]}], [rule]),
+                          ([{"when": "a", "alsoTouches": []}], [rule]), ([{"when": "", "alsoTouches": ["b"]}], [rule]),
+                          ([{"when": "a", "alsoTouches": ["b"], "also": 1}], [rule])):
+            with self.subTest(bad=bad):
+                self.assertEqual(tool.plan_reach_problems(bad, "run-delivery.json"), said)
+
     FINISH = ("## Finish line\n\n- Every story is merged into the base.\n- The full suite passes on the base,\n  run once"
               " with four workers.\n  - A nested note stays with its line.\n- The lead has read the live view.\n\n")
     FINISH_TEXTS = ["Every story is merged into the base.",
@@ -11970,6 +12108,52 @@ class RunDeliveryDoctorTests(unittest.TestCase):
         self.assertEqual(status, "warn")
         self.assertEqual(detail.count(" names "), 5, detail)
         self.assertIn("; and 2 more stories (lead-assign lists each one's); fix:", detail)
+
+    def test_the_story_files_row_warns_of_the_files_a_storys_paths_reach_without_failing(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        for name in ("src/one-registry.json", "src/one-pins.txt", "src/two-pins.txt", "tools/pins.py", "src/one-old.py",
+                     "src/catalogue.txt"):
+            (m / name).write_text("x\n")
+        plan = m / "docs/plan.md"
+        files = "- Files: `src/one-registry.json`, `src/one-new.py`, `src/one-old.py`.\n"
+        plan.write_text(plan.read_text().replace("- Scenarios: it loads; it fails.\n",
+                                                 "- Scenarios: it loads; it fails.\n" + files))
+        config = m / ".agents/run-delivery.json"
+        conf = json.loads(config.read_text())
+        rules = [{"when": "src/one-registry.json", "alsoTouches": ["src/one-pins.txt", "src/two-pins.txt", "tools/pins.py"]},
+                 {"when": "src/one-*.py", "new": True, "alsoTouches": ["src/catalogue.txt"]}]
+
+        def story_files(**changes) -> tuple[str, str]:
+            config.write_text(json.dumps({**conf, **changes}, indent=2) + "\n")
+            commit(m, "FX-1: the binding's plan reach")
+            sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+            out = self.doctor(fx, "--offline")
+            self.assertEqual(failing(out), {}, out)
+            return doctor_lines(out)["story files"]
+
+        # lane-1 owns src/one*: of the registry's three, only the other two are named. The new module's catalogue is
+        # named; the tracked one adds nothing.
+        status, detail = story_files(planReach=rules)
+        self.assertEqual(status, "warn", detail)
+        self.assertIn("FX-2 names src/one-registry.json, which also changes src/two-pins.txt, tools/pins.py", detail)
+        self.assertIn("FX-2 adds src/one-new.py, which also changes src/catalogue.txt", detail)
+        self.assertNotIn("src/one-old.py, which", detail)
+        self.assertIn("fix: list each file a path reaches in the story's plan section, or give its lane the files", detail)
+        # The lane owning each reached file clears the warning.
+        path = m / ".agents/deliveries/FX-1.json"
+        d = json.loads(path.read_text())
+        d["lanes"]["lane-1"]["owns"] += ["src/two-pins.txt", "tools/pins.py", "src/catalogue.txt"]
+        d["lanes"]["lane-2"]["owns"] = ["src/two", "src/two.*"]
+        path.write_text(json.dumps(d, indent=2))
+        status, detail = story_files(planReach=rules)
+        self.assertNotIn("which also changes", detail)
+        # And with no planReach, nothing is reached.
+        d["lanes"]["lane-1"]["owns"] = ["src/one*"]
+        path.write_text(json.dumps(d, indent=2))
+        status, detail = story_files()
+        self.assertNotIn("which also changes", detail)
+        self.assertEqual(fx.flow("doctor", "--delivery", "FX-1", "--offline", cwd=m)[0], 0, "a warning failed doctor")
 
     def test_a_binding_serves_a_delivery_to_any_of_its_bases(self) -> None:
         """Bases: a delivery committed only on integration-2 runs from the lead's setup to a lane's draft PR."""

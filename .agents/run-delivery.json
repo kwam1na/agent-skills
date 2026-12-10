@@ -33,5 +33,33 @@
   ],
   "hooks": {
     "lead.may-stop": "enforce"
-  }
+  },
+  "planReach": [
+    {
+      "when": "skills/orchestrate-work/references/journal-kinds.json",
+      "alsoTouches": [
+        "tests/test_journal_kinds.py",
+        "tests/fixtures/journal-kinds/vectors.json",
+        "tests/test_journal_shape.py",
+        "skills/orchestrate-work/references/orchestration-guide.md"
+      ]
+    },
+    {
+      "when": "skills/*/scripts/*.py",
+      "new": true,
+      "alsoTouches": [
+        "provenance.lock.json",
+        "profiles/",
+        "tests/test_release_integration.py"
+      ]
+    },
+    {
+      "when": "tests/test_*.py",
+      "new": true,
+      "alsoTouches": [
+        "tests/test_own_deliveries.py",
+        ".agents/orchestration.json"
+      ]
+    }
+  ]
 }
