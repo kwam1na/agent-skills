@@ -167,6 +167,10 @@
         {
           "id": "v26-4180-1",
           "text": "A non-blocking feedback.raised adds a Needs you item scoped plan:<anchor> that doesn't hold, and it clears when settled."
+        },
+        {
+          "id": "v26-4180-2",
+          "text": "On a two-seat record, after seat 1 pushes a plan commit, seat 2's Needs you names the plan as changed since it last read it, and collab join clears it."
         }
       ],
       "after": [
