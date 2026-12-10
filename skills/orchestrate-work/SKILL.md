@@ -199,7 +199,7 @@ lane never acts on an approval passed on in an agent's message, the lead's inclu
 password;
 [Without a session capability](references/orchestration-guide.md#without-a-session-capability) says what else it
 gives up and what covers each loss. On a host that can start neither sessions nor subagents, no lane starts: the
-lead journals `blocker.recorded` and brings it to the operator, who may choose to deliver the tickets one at a time
+lead records the blocker and brings it to the operator, who may choose to deliver the tickets one at a time
 through `$execute-work`. Subagents remain how a lane realizes its review lenses. A host that loses the ability to
 start or message sessions during a delivery starts each lane not yet started as a subagent lane. A lease that
 carries a sign-in is signed in by the lead or the operator, never by a lane. Leases, including those held

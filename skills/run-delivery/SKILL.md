@@ -406,8 +406,8 @@ own.
 - **Subagent lanes.** Starting every lane up front comes first. A lane runs as a subagent of the lead only when the
   host can't start or message sessions: when the lead can't start it as a session at all, up front included, or
   can't message it once started. A host that starts a session only in a turn the operator began still runs session
-  lanes, started up front. The lead journals the host limit once as `decision.recorded` and tells the operator once,
-  as a notice. A subagent lane's prompt is exactly what `lead-assign` prints, which carries its role and next
+  lanes, started up front. The lead records the host limit once as a decision and tells the operator once, as a
+  notice. A subagent lane's prompt is exactly what `lead-assign` prints, which carries its role and next
   command. It ends its run with one line, `<KEY> NEEDS: <what>`, and the lead resumes it with the answer, and with
   any later story or returned candidate. Where a subagent can start no reviewer, it runs `review-prepare` and ends
   with `<KEY> NEEDS: reviewers for round N`; the lead starts one reviewer a lens from the printed prompts and
