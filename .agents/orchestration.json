@@ -161,6 +161,24 @@
         "timeoutSeconds": 3600
       },
       {
+        "id": "tests.test_check_failures",
+        "argv": [
+          ".venv/bin/python",
+          "-B",
+          "scripts/run-tests.py",
+          "--workers",
+          "4",
+          "-p",
+          "test_check_failures.py"
+        ],
+        "cwd": ".",
+        "reasons": [
+          "The tests in tests/test_check_failures.py."
+        ],
+        "prerequisites": [],
+        "timeoutSeconds": 3600
+      },
+      {
         "id": "tests.test_collab_colead",
         "argv": [
           ".venv/bin/python",

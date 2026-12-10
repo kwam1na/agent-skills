@@ -5,6 +5,8 @@ import importlib.util
 import io
 import json
 import os
+import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -18,6 +20,24 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "scripts" / "run-tests.py"
+READER = ROOT / "skills" / "orchestrate-work" / "scripts" / "check_failures.py"
+# The binding's failure pattern, as this repository's .agents/orchestration.json declares it.
+FAILURE_PATTERN = r"(?m)^(?:FAIL|ERROR): (?P<id>\S+)"
+
+
+def _reader():
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec = importlib.util.spec_from_file_location("check_failures", READER)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        sys.dont_write_bytecode = previous
+
+
+check_failures = _reader()
 
 
 class ParallelRunnerTests(unittest.TestCase):
@@ -66,10 +86,19 @@ class ParallelRunnerTests(unittest.TestCase):
                 def test_g(self): pass
         """)
 
+    def read_failures(self) -> dict:
+        """What --failures wrote, as the merge queue's reader reads a declared check-failures/1 report."""
+        return check_failures.read(self.root, ".", {"path": "failures.json", "format": "check-failures/1"})
+
+    def named(self, run: subprocess.CompletedProcess) -> list[str]:
+        """The ids the binding's failure pattern reads in the run's output, each once."""
+        return sorted({match["id"] for match in re.finditer(FAILURE_PATTERN, run.stdout + run.stderr)})
+
     def test_a_passing_suite_has_discover_s_verdict_and_count(self) -> None:
         self.passing_suite()
-        run, reference = self.run_runner("--workers", "3"), self.discover()
+        run, reference = self.run_runner("--workers", "3", "--failures", "failures.json"), self.discover()
         self.assertEqual((run.returncode, reference.returncode), (0, 0), run.stdout + run.stderr)
+        self.assertFalse((self.root / "failures.json").exists(), "a pass writes no failures")
         self.assertIn("Ran 7 tests", run.stdout)
         self.assertIn("Ran 7 tests", reference.stderr)
         self.assertIn("OK (skipped=1, expected failures=1)", run.stdout)
@@ -108,20 +137,47 @@ class ParallelRunnerTests(unittest.TestCase):
             class Lucky(unittest.TestCase):
                 @unittest.expectedFailure
                 def test_passes_anyway(self): pass
+            class Kinds(unittest.TestCase):
+                def test_signs(self):
+                    for sign in ("minus", "plus", "both"):
+                        with self.subTest(sign=sign):
+                            self.assertNotEqual(sign, "minus")
+                            self.assertNotEqual(sign, "both", "both broke\\nsecond line")
         """)
-        run, reference = self.run_runner("--workers", "4"), self.discover()
+        run, reference = self.run_runner("--workers", "4", "--failures", "failures.json"), self.discover()
         self.assertEqual((run.returncode, reference.returncode), (1, 1))
         self.assertIn("FAIL: suite.test_gamma.Broken.test_wrong", run.stdout)
         self.assertIn("ERROR: suite.test_gamma.Broken.test_raises", run.stdout)
-        self.assertIn("UNEXPECTED SUCCESS: suite.test_gamma.Lucky.test_passes_anyway", run.stdout)
-        self.assertIn("FAILED (failures=1, errors=1, unexpected successes=1", run.stdout)
+        self.assertIn("ERROR: suite.test_gamma.Lucky.test_passes_anyway", run.stdout)
+        self.assertIn("FAILED (failures=3, errors=1, unexpected successes=1", run.stdout)
+        # The report the run wrote reads, through the queue's own reader, as the failures the pattern names.
+        found = self.read_failures()
+        self.assertNotIn("unread", found)
+        self.assertEqual(sorted(failure["id"] for failure in found["failures"]), self.named(run))
+        self.assertEqual(found["totals"], {"ran": 11, "failed": 4, "skipped": 1})
+        by_id = {failure["id"]: failure for failure in found["failures"]}
+        wrong = by_id["suite.test_gamma.Broken.test_wrong"]
+        self.assertEqual((wrong["title"], wrong["message"]), ("Wrong", "AssertionError: 1 != 2"))
+        self.assertEqual(wrong["where"]["file"], "suite/test_gamma.py")
+        signs = by_id["suite.test_gamma.Kinds.test_signs"]
+        self.assertEqual(signs["cases"], ["sign='minus'", "sign='both'"])
+        self.assertEqual(signs["message"], "AssertionError: 'minus' == 'minus'")
+        self.assertIn("unexpected success", by_id["suite.test_gamma.Lucky.test_passes_anyway"]["message"])
+        # Each id reruns its test.
+        argv = shlex.split(wrong["rerun"])
+        rerun = subprocess.run([sys.executable, *argv[1:]], cwd=self.root, capture_output=True, text=True, timeout=60)
+        self.assertEqual(rerun.returncode, 1, rerun.stderr)
+        self.assertIn("Ran 1 test", rerun.stderr)
+        self.assertIn("test_wrong", rerun.stderr)
 
     def test_a_module_that_cannot_import_fails_the_run(self) -> None:
         self.passing_suite()
         self.module("test_delta", "import no_such_module_anywhere\n")
-        run, reference = self.run_runner(), self.discover()
+        # A --failures path that can't be written fails the option, never the run's verdict.
+        run, reference = self.run_runner("--failures", "missing/folder/failures.json"), self.discover()
         self.assertEqual((run.returncode, reference.returncode), (1, 1))
         self.assertIn("no_such_module_anywhere", run.stdout)
+        self.assertIn("--failures: could not write missing/folder/failures.json", run.stderr)
 
     def test_a_crashed_worker_fails_the_run_and_names_its_unit(self) -> None:
         self.passing_suite()
@@ -130,10 +186,15 @@ class ParallelRunnerTests(unittest.TestCase):
             class Dies(unittest.TestCase):
                 def test_exit(self): os._exit(7)
         """)
-        run = self.run_runner("--workers", "2")
+        run = self.run_runner("--workers", "2", "--failures", "failures.json")
         self.assertEqual(run.returncode, 1)
-        self.assertIn("CRASHED: suite.test_crash.Dies (exit 7)", run.stdout)
+        self.assertIn("ERROR: suite.test_crash.Dies (crashed, exit 7)", run.stdout)
         self.assertIn("crashed=1", run.stdout)
+        self.assertEqual(self.named(run), ["suite.test_crash.Dies"])
+        found = self.read_failures()
+        self.assertEqual([(failure["id"], failure["message"]) for failure in found["failures"]],
+                         [("suite.test_crash.Dies", "its worker crashed, exit 7")])
+        self.assertEqual(found["totals"]["failed"], 1)
 
     def test_a_serial_unit_never_runs_beside_another(self) -> None:
         body = """
@@ -718,10 +779,13 @@ class ParallelRunnerTests(unittest.TestCase):
                     time.sleep(120)
         """)
         started = time.monotonic()
-        run = self.run_runner("--workers", "2", "--unit-timeout", "3")
+        run = self.run_runner("--workers", "2", "--unit-timeout", "3", "--failures", "failures.json")
         elapsed = time.monotonic() - started
         self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
-        self.assertIn("TIMED OUT: suite.test_hang.Hang after 3s", run.stdout)
+        self.assertIn("ERROR: suite.test_hang.Hang (timed out after 3s)", run.stdout)
+        self.assertEqual(self.named(run), ["suite.test_hang.Hang"])
+        self.assertEqual([(failure["id"], failure["message"]) for failure in self.read_failures()["failures"]],
+                         [("suite.test_hang.Hang", "it timed out after 3s")])
         self.assertIn("suite.test_hang.Hang.test_forever", run.stdout)
         self.assertIn("timed out=1", run.stdout)
         self.assertIn("Ran 7 tests", run.stdout, "every other unit completed")
@@ -743,7 +807,7 @@ class ParallelRunnerTests(unittest.TestCase):
         self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
         self.assertNotIn("NO TESTS RAN", run.stdout)
         self.assertIn("TIMED OUT suite.test_only.Hang[1/2] (after 2s)", run.stdout, "the live line")
-        self.assertIn("TIMED OUT: suite.test_only.Hang[1/2] after 2s", run.stdout)
+        self.assertIn("ERROR: suite.test_only.Hang[1/2] (timed out after 2s)", run.stdout)
         self.assertIn("  suite.test_only.Hang.test_first", run.stdout, "named by its test, not its class")
         self.assertIn("time.sleep(120)", run.stdout, "with its log, which shows where it hung")
         self.assertIn("Ran 1 test", run.stdout)
