@@ -15726,10 +15726,12 @@ def deepest(path: Path, checkouts: list[Path]) -> Path | None:
 
 
 class Seat:
-    """A session's place in a delivery: `lead` of each delivery open in its checkout, or `lane` on one story."""
+    """A session's place in a delivery: `lead` of each delivery open in its checkout, or `lane` on one story. A lead
+    seated by its cwd alone while its record names another session the lead is `doubted`: it may be a restarted lead,
+    or a lane working in the lead's checkout."""
 
-    def __init__(self, role: str, configs: list[Config], story: str | None = None):
-        self.role, self.configs, self.story = role, configs, story
+    def __init__(self, role: str, configs: list[Config], story: str | None = None, doubted: bool = False):
+        self.role, self.configs, self.story, self.doubted = role, configs, story, doubted
 
 
 def seat_of(payload: dict) -> Seat | None:
@@ -15809,7 +15811,13 @@ def seat_of(payload: dict) -> Seat | None:
         if c is not None:
             return Seat("lane", [c], story)
     found = [c for c in (loaded(owner, key) for key in leads) if c is not None]
-    return Seat("lead", found) if found else None
+    if not found:
+        return None
+    # Nothing prunes sessions.json, so a lead restarted under a new id is seated here too: doubted, never unseated.
+    doubted = isinstance(session, str) and bool(session) and any(
+        name != session and isinstance(entry, dict) and entry.get("role") == "lead"
+        for c in found for name, entry in read_sessions(c.state / SESSIONS_FILE).items())
+    return Seat("lead", found, doubted=doubted)
 
 
 # The host sessions a delivery's commands ran in, beside its record: {"sessions": {<session id>: {"role": "lane",
@@ -15903,13 +15911,22 @@ def lead_may_stop(payload: dict) -> dict:
     if not missing:
         return {"verdict": "allow"}
     shared = len(seat.configs) > 1
-    verdict = "block" if mode == "enforce" and not shared else "warn"
+    # A doubted session is warned, not held: holding a lane with the lead's demand is the wrong answer to its stop.
+    verdict = "block" if mode == "enforce" and not shared and not seat.doubted else "warn"
     reasons = []
     for c, doc, needed in missing:
         as_lead(c)
         reasons.append(f"Delivery {c.delivery}: the lead isn't listening: no lead-wait runs while {', '.join(needed)}. "
                        "Start this in the background before you stop, and after each wake start it again with the "
                        f"arguments its result's `restart` names: {lead_wait_command(c, doc)}")
+    if seat.doubted:
+        c = seat.configs[0]
+        as_lead(c)
+        reasons.insert(0, f"This session isn't the lead the record names, so whether it leads or works a lane can't "
+                          "be told, and it is warned, not held. If it leads, start the wait below: it is then the "
+                          "recorded lead. If it is a lane, start its story from the lead checkout and work in the "
+                          f"story's own checkout: {flow_command()} --delivery {c.delivery} lane-start <key> --base "
+                          f"{c.base_branch}.")
     if shared:
         reasons.insert(0, f"{len(seat.configs)} open deliveries share this checkout "
                           f"({', '.join(c.delivery for c in seat.configs)}), so which one this session leads can't be "
