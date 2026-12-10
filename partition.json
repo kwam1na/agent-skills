@@ -1826,115 +1826,12 @@
         "seen": {
           "s-7f43c28fd54c": 23
         },
-        "seq": 91
+        "seq": 92
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "de84dde61d4f83ae8a5aac6d57b0f33137b6687f",
-            "ref": "integrate/start-from-the-record"
-          },
-          "startedAt": "2026-12-10T19:53:59.616635Z",
-          "steps": [
-            {
-              "finishedAt": "2026-12-10T20:08:09.066444Z",
-              "label": "tests.test_run_delivery_hooks",
-              "startedAt": "2026-12-10T20:07:05.789852Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 558,
-              "finishedAt": "2026-12-10T20:05:21.262808Z",
-              "label": "tests.test_run_delivery",
-              "startedAt": "2026-12-10T19:54:24.188152Z",
-              "state": "passed"
-            },
-            {
-              "label": "tests.test_registry",
-              "reusedFrom": "ee6d38d6d56685d6c26128b0bb1b58e9458f32d5",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_linear_qualification",
-              "reusedFrom": "ee6d38d6d56685d6c26128b0bb1b58e9458f32d5",
-              "state": "reused"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-10T20:06:36.811068Z",
-              "label": "tests.test_declared_mechanics_corpus",
-              "startedAt": "2026-12-10T20:06:32.943401Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-10T20:06:48.129757Z",
-              "label": "tests.test_lane_ruling_corpus",
-              "startedAt": "2026-12-10T20:06:45.248127Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-10T20:06:53.202093Z",
-              "label": "tests.test_live_address_corpus",
-              "startedAt": "2026-12-10T20:06:50.581301Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-10T20:06:58.342447Z",
-              "label": "tests.test_review_bound_corpus",
-              "startedAt": "2026-12-10T20:06:55.628952Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-10T20:06:42.809183Z",
-              "label": "tests.test_round_brief_template_corpus",
-              "startedAt": "2026-12-10T20:06:39.124900Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 3,
-              "finishedAt": "2026-12-10T20:06:21.343360Z",
-              "label": "tests.test_run_event_emission_corpus",
-              "startedAt": "2026-12-10T20:06:15.331853Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 3,
-              "finishedAt": "2026-12-10T20:06:30.491995Z",
-              "label": "tests.test_journal_shape",
-              "startedAt": "2026-12-10T20:06:23.800944Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 26,
-              "finishedAt": "2026-12-10T20:06:01.388873Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-10T20:05:23.724073Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-10T20:07:03.354662Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-10T20:07:00.772717Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 5,
-              "finishedAt": "2026-12-10T20:06:12.850855Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-10T20:06:03.893128Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4032",
-          "title": "Don't treat a lane session in the lead's checkout as the lead in the stop hook"
-        }
+        "now": null
       }
     },
     {
@@ -4680,5 +4577,5 @@
       "removed": true
     }
   ],
-  "through": 91
+  "through": 92
 }

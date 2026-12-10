@@ -89,3 +89,4 @@
 {"at":"2026-12-10T19:54:02.024950Z","data":{},"kind":"check.started","lane":"lane-1","origin":{"seat":"s-478b5e34829a","seen":{"s-7f43c28fd54c":19},"seq":89},"subject":"V26-4032"}
 {"at":"2026-12-10T19:54:14.718812Z","data":{"check":"tests.test_registry","from":"V26-4032","head":"ee6d38d6d56685d6c26128b0bb1b58e9458f32d5"},"kind":"check.reused","lane":"lane-1","origin":{"seat":"s-478b5e34829a","seen":{"s-7f43c28fd54c":19},"seq":90},"subject":"V26-4032"}
 {"at":"2026-12-10T19:54:19.362591Z","data":{"check":"tests.test_linear_qualification","from":"V26-4032","head":"ee6d38d6d56685d6c26128b0bb1b58e9458f32d5"},"kind":"check.reused","lane":"lane-1","origin":{"seat":"s-478b5e34829a","seen":{"s-7f43c28fd54c":19},"seq":91},"subject":"V26-4032"}
+{"at":"2026-12-10T20:08:18.773337Z","because":[{"seat":"s-478b5e34829a","seq":89}],"data":{},"kind":"check.finished","lane":"lane-1","origin":{"seat":"s-478b5e34829a","seen":{"s-7f43c28fd54c":23},"seq":92},"subject":"V26-4032"}
