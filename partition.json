@@ -7,6 +7,16 @@
       "closedEntry": null,
       "logs": {
         "acceptance": {
+          "V26-3612": [
+            {
+              "at": "2026-12-10T22:08:11.569007Z",
+              "blocked": {},
+              "by": "s-478b5e34829a",
+              "head": "33a9deebfb0a43ed0c0689b044b508a7554f0713",
+              "ready": true,
+              "tenure": null
+            }
+          ],
           "V26-3635": [
             {
               "at": "2026-12-10T20:52:41.949298Z",
@@ -1591,10 +1601,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 130
+        "seq": 138
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-3612 review round 2"
+      "value": "V26-4180: started"
     },
     {
       "origin": {
@@ -1602,10 +1612,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 130
+        "seq": 138
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-10T22:02:44.977986Z"
+      "value": "2026-12-10T22:08:40.118518Z"
     },
     {
       "origin": {
@@ -1630,7 +1640,7 @@
         "seq": 138
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-10T22:08:11.481547Z"
+      "value": "2026-12-10T22:08:40.118306Z"
     },
     {
       "origin": {
@@ -1641,7 +1651,7 @@
         "seq": 138
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "idle"
+      "value": "working"
     },
     {
       "origin": {
@@ -1663,7 +1673,7 @@
         "seq": 138
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": "V26-3612"
+      "value": null
     },
     {
       "origin": {
@@ -2030,12 +2040,12 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 10
+          "s-7f43c28fd54c": 28
         },
-        "seq": 30
+        "seq": 138
       },
       "path": "planned[subject=V26-4180]/stage",
-      "value": "planned"
+      "value": "building"
     },
     {
       "origin": {
