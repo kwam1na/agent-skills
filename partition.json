@@ -1069,12 +1069,12 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 10
+          "s-7f43c28fd54c": 14
         },
-        "seq": 24
+        "seq": 70
       },
       "path": "finish[id=record-rows]/met",
-      "value": false
+      "value": true
     },
     {
       "origin": {
@@ -1102,12 +1102,12 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 10
+          "s-7f43c28fd54c": 14
         },
-        "seq": 24
+        "seq": 71
       },
       "path": "finish[id=refuse-first]/met",
-      "value": false
+      "value": true
     },
     {
       "origin": {
@@ -1135,12 +1135,12 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 10
+          "s-7f43c28fd54c": 14
         },
-        "seq": 24
+        "seq": 72
       },
       "path": "finish[id=owed-and-unrecorded]/met",
-      "value": false
+      "value": true
     },
     {
       "origin": {
@@ -3550,5 +3550,5 @@
       "removed": true
     }
   ],
-  "through": 70
+  "through": 73
 }
