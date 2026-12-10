@@ -13,6 +13,87 @@
   },
   "schemaVersion": "delivery-partition/1",
   "seat": "s-7f43c28fd54c",
-  "slice": [],
+  "slice": [
+    {
+      "origin": {
+        "seat": "s-7f43c28fd54c",
+        "seen": {
+          "s-478b5e34829a": 42
+        },
+        "seq": 10
+      },
+      "path": "lanes[id=lane-2]/focus",
+      "replaces": {
+        "digest": "b4907ae376d249b4",
+        "seat": "s-478b5e34829a",
+        "seq": 41
+      },
+      "value": "V26-3930: started"
+    },
+    {
+      "origin": {
+        "seat": "s-7f43c28fd54c",
+        "seen": {
+          "s-478b5e34829a": 42
+        },
+        "seq": 10
+      },
+      "path": "lanes[id=lane-2]/focusAt",
+      "replaces": {
+        "digest": "ff29c4f3600c99a3",
+        "seat": "s-478b5e34829a",
+        "seq": 41
+      },
+      "value": "2026-12-10T17:00:31.739850Z"
+    },
+    {
+      "origin": {
+        "seat": "s-7f43c28fd54c",
+        "seen": {
+          "s-478b5e34829a": 42
+        },
+        "seq": 10
+      },
+      "path": "lanes[id=lane-2]/since",
+      "replaces": {
+        "digest": "c9ec3a048621f4b2",
+        "seat": "s-478b5e34829a",
+        "seq": 41
+      },
+      "value": "2026-12-10T17:00:31.739535Z"
+    },
+    {
+      "origin": {
+        "seat": "s-7f43c28fd54c",
+        "seen": {
+          "s-478b5e34829a": 42
+        },
+        "seq": 10
+      },
+      "path": "lanes[id=lane-2]/state",
+      "replaces": {
+        "digest": "80a4660097dd3364",
+        "seat": "s-478b5e34829a",
+        "seq": 41
+      },
+      "value": "working"
+    },
+    {
+      "origin": {
+        "seat": "s-7f43c28fd54c",
+        "seen": {
+          "s-478b5e34829a": 42
+        },
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3930]/stage",
+      "replaces": {
+        "digest": "05ad072baae0b1e9",
+        "seat": "s-478b5e34829a",
+        "seq": 24
+      },
+      "value": "building"
+    }
+  ],
   "through": 10
 }
