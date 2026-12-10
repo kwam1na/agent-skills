@@ -13,6 +13,7 @@ import fcntl
 import html
 import io
 import importlib.util
+import inspect
 import json
 import os
 import platform
@@ -1622,7 +1623,7 @@ class LiveViewAddressTests(unittest.TestCase):
 
     def stop_supervisor(self, fx: Fixture, sig: int = signal.SIGTERM) -> int:
         """Signal the supervisor's process group, as a stop does, and wait until it is gone. Returns its pid."""
-        pid = lock_of(fx)["pid"]
+        pid = settled_lock(fx)["pid"]
         os.killpg(pid, sig)
         wait_for(lambda: not alive(pid), f"the supervisor (pid {pid}) to stop", 30)
         return pid
@@ -1639,7 +1640,7 @@ class LiveViewAddressTests(unittest.TestCase):
         m = fx.main
         code, out = fx.flow("lead-init", cwd=m, env=running(fx))
         self.assertEqual(code, 0, out)
-        first, live = lock_of(fx), live_of(fx)
+        first, live = settled_lock(fx), live_of(fx)
         view, address = live["pid"], first["address"]
         self.assertEqual(live["address"], address)
         self.assertEqual(live["port"], port_of(address))
@@ -1678,7 +1679,7 @@ class LiveViewAddressTests(unittest.TestCase):
         code, out = fx.flow("lead-run", "--resume", cwd=m, env=running(fx))
         self.assertEqual(code, 0, out)
         self.assertIn(f"supervisor: running; live view {address}", out)
-        second = lock_of(fx)
+        second = settled_lock(fx)
         self.assertNotEqual(second["pid"], first["pid"])
         self.assertEqual(second["address"], address)
         self.assertEqual(live_of(fx)["pid"], view)
@@ -1697,7 +1698,7 @@ class LiveViewAddressTests(unittest.TestCase):
                 self.assertIn(": they were stopped from outside. The lead restarts them.", banner_of(address))
                 code, out = fx.flow("lead-run", "--resume", cwd=m, env=running(fx))
                 self.assertEqual(code, 0, out)
-                self.assertEqual((live_of(fx)["pid"], lock_of(fx)["address"]), (view, address))
+                self.assertEqual((live_of(fx)["pid"], settled_lock(fx)["address"]), (view, address))
 
     def test_a_supervisor_never_started_reads_not_started(self) -> None:
         fx = self.fixture()
@@ -1715,7 +1716,7 @@ class LiveViewAddressTests(unittest.TestCase):
         m = fx.main
         code, out = fx.flow("lead-init", cwd=m, env=running(fx))
         self.assertEqual(code, 0, out)
-        address, view = lock_of(fx)["address"], live_of(fx)["pid"]
+        address, view = settled_lock(fx)["address"], live_of(fx)["pid"]
         # SIGKILL to the whole group: the supervisor records nothing, and its view still serves the same address.
         self.stop_supervisor(fx, signal.SIGKILL)
         self.assertTrue(alive(view))
@@ -1755,13 +1756,13 @@ class LiveViewAddressTests(unittest.TestCase):
         through = link / "skills/run-delivery/scripts/run_delivery.py"
         code, out = fx.flow("lead-init", cwd=m, tool=through, env=running(fx))
         self.assertEqual(code, 0, out)
-        address, first = lock_of(fx)["address"], live_of(fx)
+        address, first = settled_lock(fx)["address"], live_of(fx)
         # Not retargeted: the resumed supervisor adopts the same view.
         self.stop_supervisor(fx)
         code, out = fx.flow("lead-run", "--resume", cwd=m, tool=through, env=running(fx))
         self.assertEqual(code, 0, out)
         self.assertEqual(live_of(fx)["pid"], first["pid"])
-        self.assertEqual(lock_of(fx)["address"], address)
+        self.assertEqual(settled_lock(fx)["address"], address)
         # Retargeted: the view of the old generation is stopped by its pid and replaced on the same port.
         self.stop_supervisor(fx)
         link.unlink()
@@ -1775,7 +1776,7 @@ class LiveViewAddressTests(unittest.TestCase):
         self.assertEqual(second["port"], first["port"])
         self.assertEqual(second["renderState"], str((other / "skills/orchestrate-work/scripts/render_state.py").resolve()))
         self.assertEqual(listeners(second["port"]), [second["pid"]])
-        self.assertEqual(lock_of(fx)["address"], address)
+        self.assertEqual(settled_lock(fx)["address"], address)
 
     def test_a_recorded_port_is_kept_and_a_held_one_falls_back_to_a_free_port_and_says_who_holds_it(self) -> None:
         fx = self.fixture()
@@ -1792,7 +1793,7 @@ class LiveViewAddressTests(unittest.TestCase):
         code, out = fx.flow("lead-run", "--resume", cwd=m, env=without_live_port(running(fx)))
         self.assertEqual(code, 0, out)
         self.assertEqual(live_of(fx)["port"], recorded)
-        self.assertEqual(lock_of(fx)["address"], f"http://127.0.0.1:{recorded}/")
+        self.assertEqual(settled_lock(fx)["address"], f"http://127.0.0.1:{recorded}/")
         self.assertNotIn("it wanted port", out)
         # That port held by another process: a free port, recorded, and said on its output and the next status line.
         self.stop_supervisor(fx)
@@ -1868,6 +1869,12 @@ class SettledLockTests(unittest.TestCase):
         self.addCleanup(writer.join)
         self.assertEqual(lock_of(fx), {}, "the plain read this guards against no longer finds the race")
         self.assertEqual(settled_lock(fx)["children"], [])
+
+    def test_the_live_view_cases_read_the_lock_only_once_it_is_written(self) -> None:
+        # Each of their reads follows a start or a restart, which rewrites the lock: a bare read there can find it empty.
+        source = inspect.getsource(LiveViewAddressTests)
+        self.assertNotIn("lock_of(", source)
+        self.assertIn("settled_lock(fx)", source)
 
     def test_a_lock_that_stays_empty_fails_within_the_bound(self) -> None:
         fx, lock = self.fixture()
@@ -3410,6 +3417,22 @@ class SupervisorPassTests(unittest.TestCase):
         self.assertTrue(wt.exists())
         code, out = fx.flow("lead-decide", "--subject", "FX-3", "--text", "About other work", "--why", "FX-3 changed",
                             cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        # A story of the record is its own ticket: nothing more is said. A subject that isn't one posts on the epic,
+        # and lead-decide and lead-block say so; nothing is refused.
+        self.assertNotIn("isn't a ticket of this delivery", out)
+        epic = json.loads((fx.tmp / "record/state.json").read_text())["meta"]["trackerParent"]
+        where = f"main-pr isn't a ticket of this delivery: its tracker update posts on the epic {epic}, naming it"
+        code, out = fx.flow("lead-decide", "--subject", "main-pr", "--text", "Merge it as it stands", "--why",
+                            "its review covers it", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines()[:2], [f"recorded decision {kinds(fx, 'decision.recorded')[-1]['id']}", where])
+        code, out = fx.flow("lead-block", "--subject", "main-pr", "--text", "the PR's check is down", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        blocker = kinds(fx, "blocker.recorded")[-1]
+        self.assertEqual(blocker["subject"], "main-pr")
+        self.assertEqual(out.splitlines()[1], where)
+        code, out = fx.flow("lead-resolve", str(blocker["id"]), "--why", "it answers again", cwd=fx.main)
         self.assertEqual(code, 0, out)
         last = self.once(fx)
         self.assertTrue(wt.exists(), "a decision on other work released this checkout")
@@ -4992,6 +5015,7 @@ class SupervisorTrackerTests(unittest.TestCase):
         # on the tracker keeps tracker-retry from posting it again.
         code, out = fx.flow("tracker-retry", "--archive", str(archive), cwd=fx.main)
         self.assertEqual(code, 0, out)
+        self.assertIn(f"found journal entry {closing['id']}'s comment on FX-1 already: not posted again", out)
         self.assertEqual(len([text for text in epic_comments(backend) if "Delivery closed" in text]), 1)
 
     def test_by_hand_the_close_doesnt_wait_on_the_tracker(self) -> None:

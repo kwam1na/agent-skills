@@ -38,6 +38,8 @@ STATE_TOOL = ROOT / "skills/orchestrate-work/scripts/delivery_state.py"
 RENDER = ROOT / "skills/orchestrate-work/scripts/render_state.py"
 POSIX_ONLY = "run-delivery is POSIX-only"
 EPIC = "EP-1"
+# A story of the record: an update about it posts on its own ticket.
+STORY_EP2 = {"subject": "EP-2", "title": "EP-2", "lane": "lane-1", "stage": "planned"}
 WORKFLOW = [
     {"id": "11", "name": "Start work", "from": ["Backlog"], "to": "In Progress"},
     {"id": "21", "name": "Submit for review", "from": ["In Progress"], "to": "In Review"},
@@ -627,6 +629,7 @@ class Delivery:
                     if not key.startswith(("RUN_DELIVERY", "DELIVERY_FLOW", "FX_TRACKER", "FAKE_TRACKER"))}
         self.env.update(self.backend.env())
         self.clock = 0
+        self.epic: str | None = EPIC
         self.journal: list[dict] = []
         self.planned: list[dict] = []
         self.queue: list[dict] = []
@@ -699,14 +702,15 @@ class Delivery:
         tp.mark(self.flow_log, EPIC, entry["id"], followup)
 
     def doc(self) -> dict:
-        return {"state": {"meta": {"trackerParent": EPIC}, "planned": self.planned, "queue": self.queue},
+        return {"state": {"meta": {"trackerParent": self.epic}, "planned": self.planned, "queue": self.queue},
                 "journal": self.journal}
 
     # The publisher.
 
     def publish(self, env: dict | None = None, wait: bool = True):
         process = subprocess.Popen([sys.executable, "-B", str(PUBLISHER), "--state-dir", str(self.state_dir),
-                                    "--repo", str(self.root)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    "--repo", str(self.root), *(["--delivery", EPIC] if self.epic is None else [])],
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, text=True, env={**self.env, **(env or {})}, cwd=self.root)
         if not wait:
             process.stdin.write(json.dumps(self.doc()))
@@ -805,6 +809,54 @@ class Scenarios:
         self.assertEqual(d.journal[0]["kind"], "record.started")
         self.assertEqual(sum("journal entry 1 " in text for text in d.comments(EPIC)), 1, "the record's start posts to the epic once")
         self.assertFalse(any(f"journal entry {lane_posted['id']} " in text for text in comments))
+
+    def test_an_entry_whose_subject_isnt_a_ticket_posts_on_the_epic_naming_it_and_never_fails(self) -> None:
+        d = self.delivery()
+        d.ticket("EP-2")
+        # A story handed off sits in the queue, not the plan: it is still a ticket of the record.
+        d.ticket("EP-3")
+        d.queue.append({**d.planned.pop(), "stage": "queued"})
+        # A finish line's id, its resolution, and a decision on something that isn't a work item: each on the epic.
+        blocked = d.entry("blocker.recorded", "acs", {"text": "the finish line's check is down"})
+        resolved = d.entry("blocker.resolved", "acs", {"why": "it answers again"}, answers=[blocked["id"]])
+        decided = d.entry("decision.recorded", "main-pr", {"text": "Merge it as it stands", "why": "its review covers it"})
+        # A story of the record, no subject, and the epic itself: where they post today, with no line added.
+        story = d.entry("blocker.recorded", "EP-2", {"text": "the API is down"})
+        queued = d.entry("blocker.recorded", "EP-3", {"text": "its check is down"})
+        bare = d.entry("blocker.recorded", None, {"text": "every lane waits on the operator"})
+        epic = d.entry("blocker.recorded", EPIC, {"text": "the epic's scope is open"})
+        self.published(d)
+        on_epic, on_story, on_queued = d.comments(EPIC), d.comments("EP-2"), d.comments("EP-3")
+
+        def posted(entry: dict, comments: list[str]) -> list[str]:
+            return [text for text in comments if f"journal entry {entry['id']} " in text]
+
+        for entry, subject in ((blocked, "acs"), (resolved, "acs"), (decided, "main-pr")):
+            with self.subTest(entry=entry["kind"], subject=subject):
+                self.assertEqual(d.outcomes(entry["id"]), ["comment"])
+                [text] = posted(entry, on_epic)
+                self.assertIn(f"About {subject}, which isn't a ticket of this delivery.", text)
+                self.assertEqual([line["ticket"] for line in d.lines(entry["id"])], [EPIC])
+        [text] = posted(story, on_story)
+        self.assertEqual(posted(story, on_epic), [])
+        self.assertEqual(posted(queued, on_epic), [])
+        for entry, comments in ((story, on_story), (queued, on_queued), (bare, on_epic), (epic, on_epic)):
+            with self.subTest(entry=entry["id"], subject=entry["subject"]):
+                self.assertEqual(d.outcomes(entry["id"]), ["comment"])
+                [text] = posted(entry, comments)
+                self.assertNotIn("which isn't a ticket of this delivery", text)
+        self.assertEqual([item for item in d.needs_you() if "was refused" in item["text"]], [])
+        # Replayed: the same markers, so a second run posts nothing.
+        self.published(d)
+        self.assertEqual((d.comments(EPIC), d.comments("EP-2"), d.comments("EP-3")), (on_epic, on_story, on_queued))
+        # With no epic to post on, such an entry is skipped with its reason, never failed.
+        d.epic = None
+        orphan = d.entry("decision.recorded", "main-pr", {"text": "Ship it", "why": "nothing is left"})
+        self.published(d)
+        [line] = d.lines(orphan["id"])
+        self.assertEqual(line["outcome"], "skip", line)
+        self.assertEqual(line["reason"], "main-pr isn't a ticket of this delivery, and the record names no epic to post on")
+        self.assertEqual(d.comments(EPIC), on_epic)
 
     def test_a_hold_and_its_clearing_post_under_waiting_and_a_derived_wait_posts_nothing(self) -> None:
         d = self.delivery()
@@ -972,6 +1024,14 @@ class Scenarios:
         d.fail("comment", 403, ticket="EP-3", times=-1)
         self.published(d)
         self.assertEqual(d.outcomes(alone["id"]), ["failed"])
+
+        # A subject that isn't a ticket posts on the epic, and its refusal is judged as the epic's: the project still
+        # answers, so only the epic refuses, and the entry fails rather than holding every later one.
+        outside = d.entry("lease.granted", "main-pr")
+        d.fail("comment", 403, ticket=EPIC, times=-1)
+        d.fail("status", 403, ticket=EPIC, times=-1)
+        self.published(d)
+        self.assertEqual(d.outcomes(outside["id"]), ["failed"])
 
     def test_an_unreadable_epic_asks_the_project_whether_the_site_refuses(self) -> None:
         d = self.delivery()
@@ -1729,7 +1789,7 @@ class RenderedPublisherTests(unittest.TestCase):
         tool("init", "--headline", "A delivery")
         version = json.loads(tool("show").stdout)["state"]["version"]
         tool("patch", "--writer", "lead", "--version", str(version), "--patch",
-             json.dumps({"meta": {"trackerParent": EPIC}}))
+             json.dumps({"meta": {"trackerParent": EPIC}, "planned": [STORY_EP2]}))
         tool("journal", "--kind", "decision.recorded", "--text", "Record starts", "--why", "a test's record")
         tool("journal", "--kind", "lease.granted", "--subject", "EP-2", "--data", json.dumps({"lease": "app", "holder": "lane-1"}))
         render = lambda: subprocess.Popen([sys.executable, "-B", str(RENDER), "--dir", str(state), "--binding",
@@ -1765,7 +1825,7 @@ class EveryTrackerPostsThroughThePublisherTests(unittest.TestCase):
         tool("init", "--headline", "A delivery")
         version = json.loads(tool("show").stdout)["state"]["version"]
         tool("patch", "--writer", "lead", "--version", str(version), "--patch",
-             json.dumps({"meta": {"trackerParent": EPIC}}))
+             json.dumps({"meta": {"trackerParent": EPIC}, "planned": [STORY_EP2]}))
         tool("journal", "--kind", "decision.recorded", "--text", "Record starts", "--why", "a test's record")
         for kind, subject, data in entries:
             tool("journal", "--kind", kind, "--subject", subject, "--lane", "lane-1", "--data", json.dumps(data))
@@ -3327,7 +3387,7 @@ class RegistryUpdateTests(unittest.TestCase):
         (folder / "state").mkdir()
         journal = [{"id": number, "at": f"2026-01-01T00:00:{number:02d}Z", **entry}
                    for number, entry in enumerate(entries, start=1)]
-        doc = {"state": {"meta": {"trackerParent": "EP-1"}, "queue": [], "planned": []}, "journal": journal}
+        doc = {"state": {"meta": {"trackerParent": "EP-1"}, "queue": [], "planned": [STORY_EP2]}, "journal": journal}
         adapter = StubAdapter()
         publisher = tp.Publisher(doc, folder / "state", {"transitions": {}}, adapter, "EP-1", folder / "flow-log")
         for entry in publisher.journal:
@@ -3358,6 +3418,29 @@ class RegistryUpdateTests(unittest.TestCase):
             [(_, merged), (_, stopped)] = self.posted(self.MERGED, self.STOPPED)
         self.assertTrue(merged.startswith(f"Landed, by the copy (lane-1): EP-2 is in\n\nAt {'a' * 7}"), merged)
         self.assertTrue(stopped.startswith("Halted, by the copy: EP-2 was stopped\n\nBecause: unit failed"), stopped)
+
+    def test_lead_block_and_lead_decide_say_where_an_update_about_a_subject_outside_the_record_goes(self) -> None:
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec = importlib.util.spec_from_file_location("run_delivery_where_it_posts", SCRIPTS / "run_delivery.py")
+            rd = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(rd)
+        finally:
+            sys.dont_write_bytecode = previous
+        state = {"meta": {"trackerParent": EPIC}, "planned": [STORY_EP2], "queue": []}
+        said = lambda kind, subject, shown: (mock.patch.object(rd, "load_state", return_value={"state": shown}).start(),
+                                             rd.where_it_posts(kind, subject))[1]
+        self.addCleanup(mock.patch.stopall)
+        # A story of the record, the epic, or no subject: nothing more is said.
+        for subject in ("EP-2", EPIC, None):
+            with self.subTest(subject=subject):
+                self.assertIsNone(said("blocker.recorded", subject, state))
+        self.assertEqual(said("decision.recorded", "main-pr", state),
+                         f"main-pr isn't a ticket of this delivery: its tracker update posts on the epic {EPIC}, naming it")
+        self.assertEqual(said("blocker.recorded", "main-pr", {**state, "meta": {}}),
+                         "main-pr isn't a ticket of this delivery, and the record names no epic: no tracker update "
+                         "posts for it")
 
     def test_each_destination_posts_where_the_registry_says_and_a_kind_with_none_posts_nothing(self) -> None:
         broken = {"kind": "base.broken", "subject": "EP-2", "lane": None, "data": {"source": "lead", "detail": "red"}}
