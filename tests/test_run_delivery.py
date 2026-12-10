@@ -2248,8 +2248,9 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         self.assertEqual(code, 2, out)
         self.assertIn("version_stale: the record kept changing while lane-2's assignment was written; tried 5 times", out)
         self.assertEqual(len(patches), 5, patches)
-        lanes = {lane["id"] for lane in json.loads((fx.tmp / "record/state.json").read_text())["lanes"]}
-        self.assertNotIn("lane-2", lanes, "a patch from a stale read was written")
+        # lead-init seeded lane-2's row; a patch from a stale read would have retitled it.
+        lanes = {lane["id"]: lane["title"] for lane in json.loads((fx.tmp / "record/state.json").read_text())["lanes"]}
+        self.assertEqual(lanes.get("lane-2"), "lane-2", "a patch from a stale read was written")
 
     def test_plan_context_is_found_by_key(self) -> None:
         sections = self.call("plan_sections", PLAN)
@@ -8305,7 +8306,7 @@ DOCTOR_LABELS = ["host and tools", "orchestration binding", "merge queue candida
                  "snapshots and publishers", "messaging channel",
                  "hosted delivery", "in-app adapters", "in-app adapter contract", "video evidence tools",
                  "Node", "keep awake", "harness configuration", "knowledge library properties", "delivery file", "formatting", "delivery record folder", "plan chapter", "added stories' reasons",
-                 "plan sections", "story files", "story readiness", "story summaries", "headline and outcome", "context sections", "finish lines",
+                 "plan sections", "story files", "story readiness", "story assignments", "story summaries", "headline and outcome", "context sections", "finish lines",
                  "configuration on the remote base", "pull requests marked ready", "delivery supervisor", "deliveries on this base", "merge slot",
                  "gates on the base"]
 

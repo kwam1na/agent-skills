@@ -898,7 +898,8 @@ class SeatStampTests(unittest.TestCase):
                      fields={"path": "/w/APP-2", "command": "run_delivery.py lane-start APP-2 --base main"})
         [on_b] = self.said(document, [start], writer=SEAT_B)
         self.assertEqual((on_b["scope"], on_b["seat"]), (f"seat:{SEAT_B}", SEAT_B))
-        self.assertEqual((on_b["said"]["who"], on_b["saidAll"]["who"]), ("You", "Ben"))
+        # b's lead runs the lane-start again; anyone else reads it as Ben's, never as a's, which holds delivery.
+        self.assertEqual((on_b["said"]["who"], on_b["saidAll"]["who"]), ("The lead", "Ben's lead"))
         self.assertEqual(on_b["said"]["clears"], "Clears when run_delivery.py lane-start APP-2 --base main records the start.")
 
     def test_a_draft_is_the_queue_holders_call_you_to_them_and_their_label_to_anyone_else(self) -> None:
