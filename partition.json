@@ -1833,17 +1833,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-10T20:53:13.964272Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-3635",
-          "title": "Draft the delivery's finish lines at setup"
-        }
+        "now": null
       }
     },
     {
@@ -4877,7 +4867,7 @@
         "seq": 113
       },
       "path": "queue[subject=V26-3635]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
@@ -4885,10 +4875,10 @@
         "seen": {
           "s-7f43c28fd54c": 28
         },
-        "seq": 108
+        "seq": 113
       },
       "path": "queue[subject=V26-3635]/syncedHead",
-      "value": null
+      "value": "c458d1b1355fee6c7e1f8989fbadde084701f5a9"
     },
     {
       "origin": {
