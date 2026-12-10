@@ -144,7 +144,8 @@ AUTHORIZATION_KIND = "base.merge.authorized"
 # The capture of a lane's own review outcomes, kept for display and for a carry.
 CAPTURE_KIND = "review.recorded"
 # Kinds that are about one story, and say which.
-SUBJECT_KINDS = (CAPTURE_KIND, "review.carried", AUTHORIZATION_KIND)
+GRANT_KIND = "review.granted"
+SUBJECT_KINDS = (CAPTURE_KIND, "review.carried", AUTHORIZATION_KIND, GRANT_KIND)
 SEVERITIES = ("P0", "P1", "P2", "P3")
 # The releases that read a journal in the older shape, whose entries carry a sentence, or no data.
 OLD_JOURNAL_READER = "a 2.x release"
@@ -832,7 +833,7 @@ def _question_problems(entry: dict, earlier: list[object]) -> list[str]:
     """What the registry cannot say about a question, an answer, a message or a reply, whose facts it has checked: the
     entries they name by id, which must be earlier entries of the right kinds."""
     kind, data = entry["kind"], entry["data"]
-    if kind not in (QUESTION_KIND, ANSWER_KIND, MESSAGE_KIND, REPLY_KIND):
+    if kind not in (QUESTION_KIND, ANSWER_KIND, MESSAGE_KIND, REPLY_KIND, GRANT_KIND):
         return []
     by_id = {item.get("id"): item for item in earlier if isinstance(item, dict)}
 
@@ -841,6 +842,9 @@ def _question_problems(entry: dict, earlier: list[object]) -> list[str]:
         return found if found is not None and found.get("kind") in kinds else None
 
     problems = []
+    # A review round granted because of the operator's answer names that answer.
+    if kind == GRANT_KIND and "answer" in data and named("answer", (ANSWER_KIND,)) is None:
+        problems.append(f"/data/answer: entry {data['answer']} is not a {ANSWER_KIND}")
     if kind == QUESTION_KIND and "options" in data:
         low, high = QUESTION_OPTIONS
         if not low <= len(data["options"]) <= high:

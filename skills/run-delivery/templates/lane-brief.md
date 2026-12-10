@@ -36,8 +36,10 @@ assemble briefs, round files or records by hand, and don't edit what they write.
   hand-off keeps the aligned review and records the merge, whoever owns what the base changed. A lane commit, an
   unauthorized merge or a merge that changes the story's own change needs a new review.
 - Branch: `{{branch}}`. Commit subjects start with the story key.
-- Never touch: {{never_touch}}. Change only the files your lane owns (below, and `lanes.<lane>.owns` in
-  the delivery file). The lead refuses a hand-off that changes anything else.{{listings}}
+- Never touch: {{never_touch}}. Change only the files your lane owns (below, `lanes.<lane>.owns` in the
+  delivery file, and a story's solution note, which the lead grants with its assignment and the assignment message
+  names; for any other path, ask the lead for `lead-own --grant`).
+  The lead refuses a hand-off that changes anything else.{{listings}}
 - Before your first review round, run `{{flow}} claims-check <key>` in your checkout: it lists every change your
   claims don't hold, each with the request for the lead. Ask the lead for the span of a file lanes share by lines by
   anchor (`--around TEXT`) or a quoted line, with `--insert before` or `--insert after` for an insertion at a span's
@@ -100,15 +102,18 @@ lens. If the lead asks for a set in the delivery notes, choose it.
    resume the same reviewers with the new prompts. Each prompt tells its reviewer to write its final JSON to the result
    path it printed as its last step. Wait for them in the foreground with `{{flow}} review-wait <key> --round <n>`: it
    returns once every result is in, and exits 4 naming the lenses still out when its time runs out, so run it again.
-   When a reviewer returned without writing its result, save its final JSON message, exactly as returned, to that path.
-   Never edit a result. A prepared round can't be prepared again: reduce it. If you must
+   When a reviewer returned without writing its result, pass its final message to
+   `{{flow}} review-save <key> --round <n> --lens <lens>`, on stdin or with `--from FILE`: it checks the message against
+   the brief and saves it to that path. Never edit a result. A prepared round can't be prepared again: reduce it. If you must
    discard it (the candidate was wrong, say), `--restart` does, and the lead has to accept every restart.
 4. `{{flow}} review-reduce <key> --round <n>` checks each result against its brief, assembles the round file, checks it
    with the release's own validator, journals the round, removes the lens checkouts, and prints the verdict, the open
    and deferred findings, and the tracker post. A result that doesn't match its brief is kept as an attempt and the
    round refused: re-run only that lens with the same brief; the other results stand. Attempts are recorded.
 5. Fix the blocking findings, commit, and go to step 2 with the next round. At the bound without alignment the round
-   is `blocked`: stop and tell the lead (a grace round, `--grace`, needs the lead's say-so).
+   is `blocked`: stop and tell the lead (a grace round, `--grace`, needs the lead's say-so). A round past the grace
+   round needs the lead's grant, which the lead gives on its own judgement with `{{flow}} lead-grant-round <key> --from
+   <the last round's candidate> --why <reason>`; the grant permits that one round, prepared with no `--grace`.
 6. If you ever lose your review folder (a recreated checkout, say), tell the lead: the lead-side log still has your
    earlier preparations, and the lead decides on them at acceptance.
 

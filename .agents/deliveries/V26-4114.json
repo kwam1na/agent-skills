@@ -1,0 +1,269 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4114",
+  "headline": "Run every review round through commands",
+  "baseBranch": "integrate/review-rounds",
+  "integrationTarget": "main",
+  "plan": "docs/plans/delivery-commands/review-rounds.md",
+  "laneBrief": "docs/plans/delivery-commands/review-rounds.lane-brief.md",
+  "brief": {
+    "notes": "Lane 1 runs V26-3981, V26-3430, V26-3609, V26-3677 and V26-3813 in that order: they share brief, check_result, review_prepare and the plan-review functions in run_delivery.py, so the brief fixes land first, the integration commands are built on their final wording, the saver covers the integration round, and the grant changes review_prepare last. Lane 2 runs V26-3984 alongside, in lead_assign only: the lead grants it two regions of run_delivery.py at assignment (lead_assign with grant_args, and the lead-assign parser block), the lead-assign row of skills/run-delivery/SKILL.md and the ownership paragraph of templates/lane-brief.md, each one line wider than the edit. Epic 2 (V26-4112, integrate/setup-content) runs beside this delivery and also edits plan_review_reduce and its summary; the second epic to merge takes the first's at its integration step and reviews it there. Every story refreshes provenance.lock.json for its own outputs with scripts/update-provenance.py, and no lane owns the lock. Lane 2 changes neither catalog.json nor profiles/; if it finds it must, it asks the lead. No story raises a number in tests/suite-budget.json: new cases ride fixtures their class already builds. Module and suite runs go through the delivery's gate and check, which claim machine slots; lanes never run the full suite."
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/run-delivery/*",
+        "skills/orchestrate-work/*",
+        "skills/obtain-review/*",
+        "skills/review-work/*",
+        "tests/test_run_delivery.py",
+        "tests/test_run_delivery_plan_review.py",
+        "tests/test_run_delivery_review_wait.py",
+        "tests/test_round_brief_template_corpus.py",
+        "tests/test_review_bound_corpus.py",
+        "tests/test_journal_kinds.py",
+        "tests/test_journal_shape.py",
+        "tests/test_orchestration_state.py",
+        "tests/test_delivery_views_render.py",
+        "tests/fixtures/journal-kinds/*",
+        "catalog.json",
+        "profiles/*"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        "tests/test_lead_assign_owns.py"
+      ]
+    }
+  },
+  "stories": {
+    "V26-3981": {
+      "title": "Say in the verification round's brief how to carry a deferred finding, and name the rule when review-reduce refuses",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-3981-1",
+          "text": "A story's verification and grace briefs state the rule in one sentence. A plan brief does not gain it."
+        },
+        {
+          "id": "v26-3981-2",
+          "text": "A result repeating a carried finding under findings is refused, and the message names the id and resolvedFindings."
+        },
+        {
+          "id": "v26-3981-3",
+          "text": "A result that was accepted before is still accepted, and one that was refused is still refused."
+        }
+      ]
+    },
+    "V26-3430": {
+      "title": "List a lens's open carried findings in the plan-review brief, and let reduce skip a closed one",
+      "lane": "lane-1",
+      "after": [
+        "V26-3981"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3430-1",
+          "text": "A result that also lists an already-closed finding as fixed is accepted, and the reduce prints a warning naming the lens and the finding."
+        },
+        {
+          "id": "v26-3430-2",
+          "text": "The round's open findings, outcome and record are the same as if the entry had been left out."
+        },
+        {
+          "id": "v26-3430-3",
+          "text": "An entry that says open for a closed finding, an entry for an unknown id, and a result that leaves out an open finding are each refused as today."
+        },
+        {
+          "id": "v26-3430-4",
+          "text": "The plan brief says a closed finding listed again is ignored, not refused."
+        }
+      ]
+    },
+    "V26-3609": {
+      "title": "Prepare and reduce an integration review round with run-delivery",
+      "lane": "lane-1",
+      "after": [
+        "V26-3430"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3609-1",
+          "text": "From the lead's checkout of a delivery with an integration step and every story merged or settled, lead-integrate review-prepare --round N writes one brief per delivery lens at the candidate's commit, gives each lens a private checkout prepared by the binding's prepare commands, and prints the reviewer prompts. The lead writes no brief. The brief names no reader checks: the integration candidate's full-suite run covers them."
+        },
+        {
+          "id": "v26-3609-2",
+          "text": "The brief's scope is the lead's changes since the last story landed, with each merge of the target read as git show --cc. A verification round's delta is listed the same way. Its brief lists the lens's open, closed and deferred findings by id."
+        },
+        {
+          "id": "v26-3609-3",
+          "text": "lead-integrate review-reduce --round N refuses a result whose candidate, round, lens or subject does not match its brief, keeps it as an attempt, and names only that lens to re-run."
+        },
+        {
+          "id": "v26-3609-4",
+          "text": "A reduced round is journalled once as review.round under the delivery's key, with its head, and with verdicts and finding counts read from the lens results, never typed by the lead. It shows in the record's views."
+        },
+        {
+          "id": "v26-3609-5",
+          "text": "The round posts on the epic through the tracker publisher. With manual tracker updates the command prints the post."
+        },
+        {
+          "id": "v26-3609-6",
+          "text": "A round whose target moved after preparation is refused at reduce, naming the target's new head. The next preparation, after the lead merges the target in, carries the earlier rounds' open findings."
+        },
+        {
+          "id": "v26-3609-7",
+          "text": "--restart discards a prepared round and its results, and the reduced round records the restart."
+        },
+        {
+          "id": "v26-3609-8",
+          "text": "A grace round is prepared only with --grace --why TEXT, and the record holds the reason. An optional --answer N names the operator's question.answered entry, and is refused when N is not one."
+        },
+        {
+          "id": "v26-3609-9",
+          "text": "Both commands are refused, writing nothing, from a lane's checkout, on a record without an integration step, and while a story is not merged or settled."
+        },
+        {
+          "id": "v26-3609-10",
+          "text": "The guide's two sections name the commands, and lead-integrate round is gone from the tool and the texts."
+        },
+        {
+          "id": "v26-3609-11",
+          "text": "One test row runs prepare, reduce and the post end to end on a fixture delivery with an integration base and a fake forge."
+        }
+      ]
+    },
+    "V26-3677": {
+      "title": "Save a lens's final message to its result path byte for byte",
+      "lane": "lane-1",
+      "after": [
+        "V26-3609"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3677-1",
+          "text": "A save command takes a lens's final message from a file or stdin, strips one surrounding code fence, validates it as review-lens-result/1 against the round's brief, and writes it to the result path unchanged otherwise."
+        },
+        {
+          "id": "v26-3677-2",
+          "text": "review-reduce, plan-review reduce and lead-integrate review-reduce each accept what it wrote."
+        },
+        {
+          "id": "v26-3677-3",
+          "text": "A message that does not match its brief writes nothing and names what is wrong."
+        },
+        {
+          "id": "v26-3677-4",
+          "text": "A round that is not prepared, a lens outside the round's set, and a result already saved with other bytes are each refused."
+        }
+      ]
+    },
+    "V26-3813": {
+      "title": "Let the lead grant one review round past the bound for a single story",
+      "lane": "lane-1",
+      "after": [
+        "V26-3677"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3813-1",
+          "text": "Without a grant, a round past bound + 1 is refused exactly as today."
+        },
+        {
+          "id": "v26-3813-2",
+          "text": "With a lead grant for KEY, review-prepare KEY --round prepares a round whose brief names the granted delta, and review-reduce records it."
+        },
+        {
+          "id": "v26-3813-3",
+          "text": "handoff KEY accepts an aligned granted round at its head."
+        },
+        {
+          "id": "v26-3813-4",
+          "text": "The grant is journalled as review.granted, a lead decision naming the story, the delta's base commit and the reason, and it shows in the record's views."
+        },
+        {
+          "id": "v26-3813-5",
+          "text": "--answer N names the question.answered entry the grant is because of, and is recorded on the entry. An N that is no entry, or not a question.answered, is refused and nothing is journalled."
+        },
+        {
+          "id": "v26-3813-6",
+          "text": "A grant for one story does not change the round limit of any other story, and one grant permits one round."
+        },
+        {
+          "id": "v26-3813-7",
+          "text": "review.bound and the grace round's rules are unchanged."
+        }
+      ]
+    },
+    "V26-3984": {
+      "title": "Let the lead grant a story's solution note at assignment, so review-prepare doesn't refuse it",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-3984-1",
+          "text": "A story assigned with --grant runs review-prepare round 1 with that note in its change, with no separate lead grant."
+        },
+        {
+          "id": "v26-3984-2",
+          "text": "A note another lane holds is still refused: at lead-assign --grant, naming the holder, and at review-prepare."
+        },
+        {
+          "id": "v26-3984-3",
+          "text": "A story that adds a note under a path nobody granted is refused as today, with the command that clears it."
+        },
+        {
+          "id": "v26-3984-4",
+          "text": "An assignment without --grant behaves as today."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "stories",
+      "label": "The stories",
+      "text": "V26-3981, V26-3430, V26-3609, V26-3677, V26-3813 and V26-3984 land on integrate/review-rounds through its merge queue, each with every criterion met",
+      "covers": {
+        "criteria": "all",
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "local-suite",
+      "label": "Local suite",
+      "text": "Catalog, profiles and provenance are current, and the full local suite passes on macOS with Python 3.11 at the integration head, with --workers 4 --budget tests/suite-budget.json and no number in the budget raised",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "integration-review",
+      "label": "Into main",
+      "text": "The integration base is reviewed for main, as the orchestrate-work guide's integration review says, merged into main, and CI's cut-release passes on the change request",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "kwamina",
+    "grantedOn": "2026-12-09"
+  },
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}

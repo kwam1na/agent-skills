@@ -28,6 +28,8 @@ Use exactly one of these statements:
 
 - `ordinary counted`: round k of N, counted against the declared bound;
 - `grace`: round N+1 with declared bound N, outside the count;
+- `granted`: round k past the grace round with declared bound N, obtained under a
+  grant recorded for one subject and one delta, outside the count;
 - `reopened`: reopened round k, preserving that round's number and naming why it
   reopened; or
 - `unbounded`: unbounded round k, with no bound supplied or invented.
@@ -50,7 +52,7 @@ State exactly one kind and its scope:
   neither.
 
 A reopened round keeps its original kind and scope. A grace round is a
-verification round.
+verification round, and so is a granted round, over its granted delta.
 
 ## Fewest-rounds mandate
 

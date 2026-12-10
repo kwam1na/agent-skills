@@ -1316,6 +1316,44 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         expect(check(relisted, carried={"l-r1-1"}, n=2) == [], check(relisted, carried={"l-r1-1"}, n=2))
         expect(check(lens_result(lateFindings=["l-r1-9"])), "a lateFindings id that isn't one of the result's own was accepted")
 
+    def test_a_finding_repeated_from_an_earlier_round_is_refused_by_the_rule_it_breaks(self) -> None:
+        """A verification round's result that repeats one of the lens's earlier findings under `findings` is refused,
+        naming the id, the round that raised it and `resolvedFindings`. Any other id that fails the prefix keeps the
+        prefix message, an id another lens raised included, and what was accepted before still is."""
+        round_1 = {"round": 1, "entries": [
+            {"lens": "lens.l", "result": lens_result(outcome="changes-requested", findings=[
+                {"id": "l-r1-1", "severity": "P3", "summary": "s", "state": "deferred", "deferredIssue": "x"},
+                {"id": "l-r1-2", "severity": "P1", "summary": "s"}])},
+            {"lens": "lens.o", "result": lens_result(lensId="lens.o", findings=[
+                {"id": "o-r1-1", "severity": "P3", "summary": "s", "state": "deferred", "deferredIssue": "x"}])}]}
+        round_2 = {"round": 2, "entries": [{"lens": "lens.l", "result": lens_result(round=2, findings=[
+            {"id": "l-r2-1", "severity": "P3", "summary": "s", "state": "deferred", "deferredIssue": "x"}])}]}
+        self.assertEqual(self.call("earlier_findings", [round_1, round_2], "lens.l"),
+                         {"l-r1-1": 1, "l-r1-2": 1, "l-r2-1": 2})
+        earlier = self.call("earlier_findings", [round_1], "lens.l")
+        self.assertEqual(earlier, {"l-r1-1": 1, "l-r1-2": 1})
+        resolved = [{"id": "l-r1-2", "state": "fixed", "resolution": "fixed"}]
+
+        def check(*findings, resolved=resolved):
+            return self.call("check_result", lens_result(round=2, findings=list(findings), resolvedFindings=resolved),
+                             key="K", lens="lens.l", short="l", n=2, meta=META, carried=["l-r1-2"], earlier=earlier,
+                             sets=("carried",))
+
+        deferred = {"id": "l-r1-1", "severity": "P3", "summary": "s", "state": "deferred", "deferredIssue": "x"}
+        rule = ("finding id {} was raised in round 1: list it in `resolvedFindings` under that id, with a state, not "
+                "under `findings`")
+        for name, finding, said in (
+                ("a deferred finding", deferred, rule.format("l-r1-1")),
+                ("an open finding", dict(deferred, id="l-r1-2"), rule.format("l-r1-2")),
+                ("a wrong prefix matching no earlier id", dict(deferred, id="l-r1-9"),
+                 "finding id l-r1-9 doesn't start with l-r2-"),
+                ("another lens's earlier id", dict(deferred, id="o-r1-1"), "finding id o-r1-1 doesn't start with l-r2-")):
+            with self.subTest(name):
+                self.assertEqual(check(finding), [said])
+        # The carried deferral listed where the brief says, and a new finding of this round, are accepted as before.
+        self.assertEqual(check(dict(deferred, id="l-r2-1"),
+                               resolved=[*resolved, {"id": "l-r1-1", "state": "deferred", "resolution": "still"}]), [])
+
     def test_a_story_review_defers_a_p1_only_when_it_is_late_in_a_verification_round_with_its_follow_up(self) -> None:
         """Decision 1: review-reduce accepts a deferred P1 only in round > 1, listed in lateFindings, with a non-empty
         deferredIssue. Every other deferred P1, and every deferred P0, is refused as before."""
@@ -1376,6 +1414,14 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                 write_results(review, 2, "FX-2", lenses, resolved=[])
                 path = review / f"result-r2-{short0}.json"
                 first = json.loads(path.read_text())
+                # Repeating round 1's deferral under findings is refused by the rule it breaks, naming where it goes.
+                path.write_text(json.dumps(dict(first, findings=[
+                    {"id": f"{short0}-r1-1", "severity": "P3", "summary": "a copy could be shared",
+                     "state": "deferred", "deferredIssue": "share the one copy"}])))
+                code, out = fx.flow("review-reduce", "FX-2", "--round", "2", cwd=wt)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn(f"finding id {short0}-r1-1 was raised in round 1: list it in `resolvedFindings` under "
+                              "that id, with a state, not under `findings`", out)
                 first.update(outcome="aligned", lateFindings=[f"{short0}-r2-1"], findings=[
                     {"id": f"{short0}-r2-1", "severity": "P1", "summary": "the retry path swallows the error",
                      "state": "deferred", "deferredIssue": "file a follow-up for the retry path"}])
@@ -2942,6 +2988,104 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
             entry = [e for e in self.shown(record)["journal"] if e["kind"] == "base.merge.authorized"][-1]
             self.assertEqual((entry["data"]["baseCommits"], entry["data"]["by"]), ([third], "lane"))
 
+    def test_a_round_past_the_grace_round_runs_only_on_the_lead_s_grant_for_that_story_and_round(self) -> None:
+        """With a bound of 1: FX-2 reaches its grace round, round 2, unresolved. The lead's grant permits round 3 of FX-2
+        alone: every refusal journals nothing, a granted round that doesn't align is blocked, and round 4 needs a
+        grant of its own."""
+        fx = self.fixture()
+        m = fx.main
+        setup_delivery(fx)
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        conf["review"]["bound"] = 1
+        own = fx.tmp / "own-run-delivery.json"
+        own.write_text(json.dumps(conf, indent=2))
+        fx.env["RUN_DELIVERY_CONFIG"] = str(own)
+        code, out = fx.flow("lead-init", cwd=m)
+        self.assertEqual(code, 0, out)
+        lanes, owned = {}, {"FX-2": "one", "FX-3": "two"}
+        for key, lane in (("FX-2", "lane-1"), ("FX-3", "lane-2")):
+            code, out = fx.flow("lead-assign", key, "--lane", lane, "--title", lane, cwd=m)
+            self.assertEqual(code, 0, out)
+            wt = lanes[key] = fx.lane(key)
+            (wt / ".orchestration/review" / key).mkdir(parents=True)
+            (wt / ".orchestration/review" / key / "context.md").write_text("- evidence")
+        lenses = fx.lenses(lanes["FX-2"])
+        short0 = lenses[0][1][0]
+
+        def round_of(key: str, n: int, *argv: str, aligned: bool = False) -> str:
+            wt = lanes[key]
+            (wt / f"src/{owned[key]}.txt").write_text(f"{key} {n}\n")
+            commit(wt, f"{key}: try {n}")
+            code, out = fx.flow("review-prepare", key, "--round", str(n), *argv, cwd=wt)
+            self.assertEqual(code, 0, out)
+            review = wt / ".orchestration/review" / key
+            found = [] if aligned else [{"id": f"{short0}-r{n}-1", "severity": "P1", "summary": "still wrong"}]
+            resolved = [{"id": f"{short0}-r{k}-1", "state": "fixed" if aligned else "open", "resolution": "r"}
+                        for k in range(1, n)]
+            write_results(review, n, key, lenses, findings=found, resolved=resolved or None)
+            code, out = fx.flow("review-reduce", key, "--round", str(n), cwd=wt)
+            self.assertEqual(code, 0, out)
+            return sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+
+        round_of("FX-2", 1)
+        graced = round_of("FX-2", 2, "--grace")
+        round_of("FX-3", 1)
+        journal = fx.tmp / "record/journal.jsonl"
+        code, out = fx.flow("lead-ask", "--text", "One more round for FX-2?", "--recommend", "Yes.", "--reason",
+                            "scope-change", "--option", "yes=Yes", "--option", "no=No", cwd=m)
+        self.assertEqual(code, 0, out)
+        entries = lambda: [json.loads(line) for line in journal.read_text().splitlines()]  # noqa: E731
+        asked = entries()[-1]["id"]
+        code, out = fx.flow("lead-answer", str(asked), "--text", "Yes.", "--choice", "yes", "--by", "operator",
+                            "--session", cwd=m)
+        self.assertEqual(code, 0, out)
+        answered = entries()[-1]["id"]
+        before = journal.read_text()
+        grant = ["lead-grant-round", "FX-2", "--from", graced, "--why", "the suite's fix"]
+        for name, argv, said in (
+                ("another head", ["lead-grant-round", "FX-2", "--from", f"{graced}~1", "--why", "w"],
+                 f"isn't the candidate of FX-2's last reduced round, round 2: {graced}"),
+                ("a story below its grace round", ["lead-grant-round", "FX-3", "--from", graced, "--why", "w"],
+                 "FX-3's last reduced round is 1: a grant follows its grace round, round 2"),
+                ("a key that isn't a story", ["lead-grant-round", "FX-9", "--from", graced, "--why", "w"],
+                 "FX-9 is not a story of FX-1"),
+                ("an empty reason", [*grant[:4], "--why", "  "], "--why is required"),
+                ("an answer that is no entry", [*grant, "--answer", "9999"], "--answer 9999 names no journal entry"),
+                ("an answer that is a question", [*grant, "--answer", str(asked)],
+                 f"--answer {asked} names a question.asked entry")):
+            with self.subTest(name):
+                code, out = fx.flow(*argv, cwd=m)
+                self.assertEqual(code, 2, out)
+                self.assertIn(said, out)
+                self.assertEqual(journal.read_text(), before)
+        # Only the lead grants: from a lane's checkout the grant is refused.
+        code, out = fx.flow(*grant, cwd=lanes["FX-2"])
+        self.assertEqual(code, 2, out)
+        self.assertIn("run this in the lead checkout", out)
+        self.assertEqual(journal.read_text(), before)
+        # FX-3 reaches its own grace round: only a grant naming FX-3 could permit its round 3.
+        round_of("FX-3", 2, "--grace")
+        code, out = fx.flow(*grant, "--answer", str(answered), cwd=m)
+        self.assertEqual(code, 0, out)
+        granted = entries()[-1]
+        self.assertEqual((granted["kind"], granted["subject"], granted["data"]),
+                         ("review.granted", "FX-2", {"round": 3, "from": graced, "why": "the suite's fix", "answer": answered}))
+        # FX-2's grant changes no other story's limit.
+        (lanes["FX-3"] / "src/two.txt").write_text("FX-3 later\n")
+        commit(lanes["FX-3"], "FX-3: later")
+        code, out = fx.flow("review-prepare", "FX-3", "--round", "3", cwd=lanes["FX-3"])
+        self.assertEqual(code, 2, out)
+        self.assertIn("round 3 is outside 1..1 (plus one grace round)", out)
+        # The granted round, unaligned, is blocked; round 4 needs a grant of its own.
+        round_of("FX-2", 3)
+        third = json.loads((lanes["FX-2"] / ".orchestration/review/FX-2/round-3.json").read_text())
+        self.assertEqual(third["outcome"], "blocked")
+        (lanes["FX-2"] / "src/one.txt").write_text("FX-2 again\n")
+        commit(lanes["FX-2"], "FX-2: again")
+        code, out = fx.flow("review-prepare", "FX-2", "--round", "4", cwd=lanes["FX-2"])
+        self.assertEqual(code, 2, out)
+        self.assertIn("round 4 is outside 1..1 (plus one grace round)", out)
+
     def test_lane_and_lead_flow_end_to_end(self) -> None:
         fx = self.fixture()
         flow_run = fx.flow
@@ -3153,9 +3297,35 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         commit(wt3, "FX-3: trespass")
         flow_run("gate", "FX-3", cwd=wt3)
         code, out = flow_run("review-prepare", "FX-3", "--round", 5, cwd=wt3)
-        expect(code == 2, "a sixth round was prepared")
+        expect(code == 2 and "round 5 is outside 1..3 (plus one grace round)" in out,
+               f"a round past the grace round was prepared with no grant: {out}")
         sh("git", "reset", "-q", "--hard", "HEAD~1", cwd=wt3)  # the grace round approved HEAD~1
         (wt3 / "src/one.txt").unlink(missing_ok=True)
+        # The lead grants one round past the grace round, for the delta from the grace round's candidate.
+        graced = sh("git", "rev-parse", "HEAD", cwd=wt3).stdout.strip()
+        code, out = flow_run("lead-grant-round", "FX-3", "--from", graced, "--why",
+                             "the queue's suite found a fix the grace round approved without", cwd=m)
+        expect(code == 0 and "granted FX-3 review round 5" in out, f"the lead's grant was refused: {out}")
+        granted = [json.loads(line) for line in (fx.tmp / "record/journal.jsonl").read_text().splitlines()
+                   if json.loads(line)["kind"] == "review.granted"]
+        expect([(e["subject"], e["data"]) for e in granted] ==
+               [("FX-3", {"round": 5, "from": graced, "why": "the queue's suite found a fix the grace round approved without"})],
+               f"the grant wasn't journalled as review.granted: {granted}")
+        code, out = flow_run("lead-grant-round", "FX-3", "--from", graced, "--why", "again", cwd=m)
+        expect(code == 2 and f"already granted, by journal entry {granted[0]['id']}" in out, f"a second grant was journalled: {out}")
+        # The lane commits its fix after the grant: round 5 is prepared at the new head, over the granted delta.
+        (wt3 / "src/two.txt").write_text("two, fixed after the grace round\n")
+        commit(wt3, "FX-3: the suite's fix")
+        code, out = flow_run("review-prepare", "FX-3", "--round", 5, "--grace", cwd=wt3)
+        expect(code == 2 and "runs on the lead's grant" in out, f"a granted round took --grace: {out}")
+        code, out = flow_run("review-prepare", "FX-3", "--round", 5, cwd=wt3); expect(code == 0, out)
+        fifth = (review3 / f"brief-r5-{short0}.md").read_text()
+        expect(f"`granted`: round 5 with declared bound 3, past the grace round, granted by journal entry "
+               f"{granted[0]['id']} for the delta from `{graced}`, outside the count." in fifth
+               and f"`git diff {graced}..{sh('git', 'rev-parse', 'HEAD', cwd=wt3).stdout.strip()}`" in fifth,
+               f"the granted round's brief doesn't name its grant and delta: {fifth[:3000]}")
+        write_results(review3, 5, "FX-3", lenses)
+        code, out = flow_run("review-reduce", "FX-3", "--round", 5, cwd=wt3); expect(code == 0 and "aligned" in out, out)
         flow_run("gate", "FX-3", cwd=wt3)
         sh("git", "push", "-q", "-u", "origin", "HEAD:feature/FX-3", cwd=wt3)
         code, out = flow_run("open-pr", "FX-3", "--title", "FX-3: two", "--body-file", body, cwd=wt3); expect(code == 0, out)
@@ -13726,6 +13896,20 @@ class DeliveryPostureReaderTests(unittest.TestCase):
                 self.assertIn(phrase, close_out)
         self.assertIn("| `review.round` | None: a lane posts each round on its own ticket, as its brief says, and the lead "
                       "posts the integration review's rounds on the epic. |", guide)
+        review = close_out[close_out.index("2. **Review the integration.**"):close_out.index("3. **Merge to the default branch**")]
+        for phrase in ("prepare each round in the lead's checkout with `lead-integrate review-prepare --round <n>`",
+                       "Reduce it with `lead-integrate review-reduce --round <n>`",
+                       "reads the verdicts and counts from the results, journals the round and posts it on the epic"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, review)
+        # Verdicts are never typed by the lead: no text or tool names a command that journals a round by hand.
+        for path in sorted((ROOT / "skills").rglob("*")):
+            if path.is_file() and path.suffix in (".md", ".py", ".json"):
+                text = " ".join(path.read_text(encoding="utf-8", errors="replace").split())
+                for absent in ("lead-integrate round", '"round", help="an integration review round',
+                               "--verdict LENS=approve", "--findings P0,P1,P2,P3"):
+                    with self.subTest(path=str(path.relative_to(ROOT)), absent=absent):
+                        self.assertNotIn(absent, text)
 
     def test_the_close_out_says_how_far_a_close_got_by_its_two_marks(self) -> None:
         def normal(path: str) -> str:
@@ -16381,8 +16565,8 @@ class StoryLensSelectionTests(unittest.TestCase):
 @unittest.skipIf(os.name == "nt", "the suite fixture's interpreter stub is a POSIX shell script")
 class IntegrationStepTests(unittest.TestCase):
     """A delivery that rejoins a target: lead-init records the integration, lead-suite journals each run's result, and
-    lead-integrate journals the merge of the target, the integration review's rounds, the change request and its
-    merge, each under the delivery's own key."""
+    lead-integrate journals the merge of the target, the change request and its merge, and prepares and reduces the
+    integration review's rounds, each under the delivery's own key."""
 
     run_quietly = True
     BUDGET = {"schemaVersion": "suite-budget/1", "workers": 4, "wallSeconds": 1260, "serialSeconds": 60,
@@ -16460,6 +16644,483 @@ class IntegrationStepTests(unittest.TestCase):
         described = tool.journal_words.load_registry()
         self.assertEqual(tool._errors(entry["data"], tool.data_schema(described["kinds"][entry["kind"]]),
                                       {"$defs": described["types"]}, ()), [], entry)
+
+    # -- the integration review ----------------------------------------------------------------------------------
+
+    def landed(self, fx: Fixture) -> str:
+        """The record as one whose stories have all landed: each planned story settled, and meta.baseHead at the
+        integration base's head, where the last of them landed. Returns that head. The base ignores what the
+        fixture's prepare step writes, as a repository's does, so a lens checkout it prepared stays clean."""
+        ignore = fx.main / ".gitignore"
+        ignore.write_text(ignore.read_text() + "prepared.txt\ngen/\n")
+        commit(fx.main, "FX-1: ignore what the prepare step writes")
+        head = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
+        path = fx.tmp / "record/state.json"
+        state = json.loads(path.read_text())
+        for item in state.get("planned", []):
+            item["stage"] = "settled"
+            item["noChange"] = {"evidence": "landed before the integration review", "baseHead": head,
+                                "handedAt": "2026-12-01T00:00:00Z", "settledAt": "2026-12-01T00:00:00Z"}
+        state["meta"]["baseHead"] = head
+        path.write_text(json.dumps(state, indent=2) + "\n")
+        return head
+
+    def own_config(self, fx: Fixture, change) -> None:
+        """The case's own run-delivery settings: the repository's, changed by `change`, read from RUN_DELIVERY_CONFIG."""
+        conf = json.loads((fx.main / ".agents/run-delivery.json").read_text())
+        own = fx.tmp / "own-run-delivery.json"
+        if own.exists():
+            conf = json.loads(own.read_text())
+        change(conf)
+        own.write_text(json.dumps(conf, indent=2))
+        fx.env["RUN_DELIVERY_CONFIG"] = str(own)
+
+    def tracked(self, fx: Fixture):
+        """A contract-only tracker holding the epic, which the review's rounds post on through the publisher."""
+        from tests.test_run_delivery_tracker import FileBackend
+        backend = FileBackend(fx.tmp)
+        with backend.edit() as store:
+            store["issues"]["FX-1"] = {"status": "In Progress", "comments": [], "markers": [], "labels": [],
+                                       "parent": None, "summary": "FX-1"}
+        self.own_config(fx, lambda conf: conf["tracker"].update(backend.adapter()))
+        fx.env.update(backend.env())
+        return backend
+
+    def lead_commit(self, fx: Fixture, name: str, text: str) -> str:
+        (fx.main / name).write_text(text)
+        commit(fx.main, f"FX-1: {name}")
+        return sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
+
+    def move_target(self, fx: Fixture, name: str, text: str) -> str:
+        """A commit on the target, pushed from a separate clone: the lead's checkout doesn't hold it."""
+        elsewhere = fx.tmp / f"elsewhere-{name.replace('/', '-')}"
+        if not elsewhere.exists():
+            sh("git", "clone", "-q", "--branch", "main", fx.origin, elsewhere)
+            quieten(elsewhere)
+            sh("git", "config", "user.name", "Fixture", cwd=elsewhere)
+            sh("git", "config", "user.email", "fixture@example.test", cwd=elsewhere)
+        sh("git", "pull", "-q", "--ff-only", "origin", "main", cwd=elsewhere)
+        (elsewhere / name).parent.mkdir(parents=True, exist_ok=True)
+        (elsewhere / name).write_text(text)
+        commit(elsewhere, f"Work on the target: {name}")
+        sh("git", "push", "-q", "origin", "HEAD:main", cwd=elsewhere)
+        moved = sh("git", "rev-parse", "HEAD", cwd=elsewhere).stdout.strip()
+        self.assertNotEqual(sh("git", "cat-file", "-t", moved, cwd=fx.main, check=False).returncode, 0)
+        return moved
+
+    def merge_target(self, fx: Fixture) -> str:
+        sh("git", "fetch", "-q", "origin", "main", cwd=fx.main)
+        sh("git", "merge", "-q", "--no-ff", "-m", "FX-1: merge main", "origin/main", cwd=fx.main)
+        return sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
+
+    @staticmethod
+    def listed(brief: str) -> list[str]:
+        """The commits a brief lists for review under Round kind and scope, in order."""
+        return re.findall(r"^- `([0-9a-f]{40})` .*?, (?:read as `git show [0-9a-f]{40}`|a merge read as `git show --cc)",
+                          brief, re.M)
+
+    def integration(self, fx: Fixture, action: str, n: int, *argv: str) -> tuple[int, str]:
+        return fx.flow("lead-integrate", f"review-{action}", "--round", str(n), *argv, cwd=fx.main)
+
+    def folder(self, fx: Fixture) -> Path:
+        return fx.main / ".orchestration/review/FX-1/integration"
+
+    def review_lenses(self, fx: Fixture) -> list:
+        """The integration review's lenses, as the cases write their results: [(lens id, (short, charter))]."""
+        story = fx.call("Config", fx.main, "FX-1", cwd=fx.main, attrs=["story_lenses", "on_request"])
+        lenses = dict(fx.lenses(fx.main))
+        return [(lens, lenses[lens]) for lens in story["story_lenses"] if lens not in story["on_request"]]
+
+    def test_an_integration_review_prepares_reduces_journals_and_posts_each_round_end_to_end(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        backend = self.tracked(fx)
+        before = sh("git", "rev-list", "HEAD", cwd=m).stdout.split()
+        start = self.landed(fx)
+        lead = self.lead_commit(fx, "src/app.txt", "the lead's fix\n")
+        target = self.move_target(fx, "src/app.txt", "the target's change\n")
+        sh("git", "fetch", "-q", "origin", "main", cwd=m)
+        self.assertNotEqual(sh("git", "merge", "-q", "--no-ff", "-m", "FX-1: merge main", "origin/main", cwd=m,
+                               check=False).returncode, 0)
+        (m / "src/app.txt").write_text("the lead's fix, with the target's change\n")
+        sh("git", "add", "src/app.txt", cwd=m)
+        sh("git", "commit", "-q", "--no-edit", cwd=m)
+        merge = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        lenses = self.review_lenses(fx)
+        (lens_a, (short_a, _)), (lens_b, (short_b, _)) = lenses[0], lenses[1]
+        code, out = self.integration(fx, "prepare", 1)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"start: {start} (the record's meta.baseHead, where the last story landed)", out)
+        folder = self.folder(fx)
+        for lens, (short, _) in lenses:
+            with self.subTest(brief=lens):
+                brief = (folder / f"brief-r1-{short}.md").read_text()
+                self.assertIn(f"`candidateRef`: `{merge}`", brief)
+                self.assertIn(f"`subjectRef`: `FX-1`", brief)
+                listed = self.listed(brief)
+                self.assertEqual(listed, [lead, merge])
+                self.assertIn(f"a merge read as `git show --cc {merge}`", brief)
+                for absent in [target, *(c for c in before if c != start)]:
+                    self.assertNotIn(absent, brief)
+                checks = brief[brief.index("## Checks this lens runs"):brief.index("## In-app evidence so far")]
+                self.assertIn("the integration candidate's full-suite run", checks)
+                self.assertNotIn("the checks that read this diff", checks)
+                checkout = m.resolve() / ".orchestration/lens" / f"FX-1-integration-{short}"
+                self.assertIn(f"Your private checkout: `{checkout}`", brief)
+                self.assertEqual((checkout / "prepared.txt").read_text(), "prepared\n", "the prepare step ran")
+        findings = [{"id": f"{short_a}-r1-1", "severity": "P1", "summary": "the merge drops a line"},
+                    {"id": f"{short_a}-r1-2", "severity": "P3", "summary": "a name could be clearer", "state": "deferred",
+                     "deferredIssue": "rename it"}]
+        write_results(folder, 1, "FX-1", [lenses[0], lenses[1]], findings=findings)
+        code, out = self.integration(fx, "reduce", 1)
+        self.assertEqual(code, 0, out)
+        self.assertIn("Tracker post: posted round 1 on the epic FX-1.", out)
+        fix = self.lead_commit(fx, "src/app.txt", "the lead's fix, with the target's change, line kept\n")
+        code, out = self.integration(fx, "prepare", 2)
+        self.assertEqual(code, 0, out)
+        second = (folder / f"brief-r2-{short_a}.md").read_text()
+        self.assertEqual(self.listed(second), [fix])
+        self.assertIn(f"Still open for this lens, so each listed in `resolvedFindings` exactly once: `{short_a}-r1-1`.",
+                      second)
+        self.assertIn(f"Deferred in an earlier round, to re-check as above: `{short_a}-r1-2`.", second)
+        # Round 2's results come back as the reviewers' final messages, saved by lead-integrate review-save.
+        meta = json.loads((folder / "round-2.meta.json").read_text())
+
+        def saved(lens: str, message: str) -> subprocess.CompletedProcess:
+            return subprocess.run([sys.executable, "-B", str(fx.tool), "lead-integrate", "review-save", "--round", "2",
+                                   "--lens", lens], input=message, cwd=m, env=fx.env, text=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+
+        code, out = self.integration(fx, "reduce", 2)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"{lens_a}: missing {folder.resolve() / f'result-r2-{short_a}.json'}; save its reviewer's final "
+                      f"message with python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py "
+                      f"lead-integrate review-save --round 2 --lens {lens_a}", out)
+        bare = json.dumps({"schemaVersion": "review-lens-result/1", "lensId": lens_a, "subjectRef": "FX-1",
+                           "candidateRef": meta["candidate"], "round": 2, "outcome": "aligned", "findings": [],
+                           "evidence": [f"tree {meta['tree']}"]})
+        for lens, said in ((lens_a, f"resolvedFindings leaves out carried finding(s) ['{short_a}-r1-1']"),
+                           ("lens.elsewhere", "lens.elsewhere isn't one of round 2's lenses")):
+            done = saved(lens, bare)
+            self.assertEqual(done.returncode, 2, done.stdout)
+            self.assertIn(said, done.stdout)
+            self.assertFalse((folder / f"result-r2-{short_a}.json").exists())
+        for lens, short, extra in ((lens_a, short_a, {"resolvedFindings": [
+                {"id": f"{short_a}-r1-1", "state": "fixed", "resolution": "kept the line"}]}), (lens_b, short_b, {})):
+            message = json.dumps({"schemaVersion": "review-lens-result/1", "lensId": lens, "subjectRef": "FX-1",
+                                  "candidateRef": meta["candidate"], "round": 2, "outcome": "aligned", "findings": [],
+                                  "evidence": [f"tree {meta['tree']}"], **extra})
+            done = saved(lens, f"```json\n{message}\n```\n")
+            self.assertEqual(done.returncode, 0, done.stdout)
+            self.assertEqual((folder / f"result-r2-{short}.json").read_text(), message)
+        code, out = self.integration(fx, "reduce", 2)
+        self.assertEqual(code, 0, out)
+        self.assertIn("FX-1 round 2: aligned", out)
+        self.assertNotIn("Tracker post (your story)", out)
+        rounds = self.journal(fx, "review.round")
+        self.assertEqual([(e["subject"], e["lane"], e["data"]["round"], e["data"]["head"]) for e in rounds],
+                         [("FX-1", None, 1, merge), ("FX-1", None, 2, fix)])
+        timeless = lambda data: {k: v for k, v in data.items() if k not in ("round", "head", "startedAt", "finishedAt")}  # noqa: E731
+        self.assertEqual(timeless(rounds[0]["data"]), {"verdicts": {lens_a: "changes", lens_b: "approve"},
+                                                       "findings": {"P0": 0, "P1": 1, "P2": 0, "P3": 1}})
+        self.assertEqual(timeless(rounds[1]["data"]), {"verdicts": {lens_a: "approve", lens_b: "approve"},
+                                                       "findings": {"P0": 0, "P1": 0, "P2": 0, "P3": 0}})
+        started = self.journal(fx, "review.started")
+        self.assertEqual([(e["subject"], e["lane"], e["data"]["round"]) for e in started], [("FX-1", None, 1), ("FX-1", None, 2)])
+        for entry in [*started, *rounds]:
+            self.validates(fx, entry)
+        self.assertEqual([e["answers"] for e in rounds], [[started[0]["id"]], [started[1]["id"]]])
+        ledger = [json.loads(line) for line in (fx.tmp / "record/tracker-published.jsonl").read_text().splitlines()]
+        self.assertEqual([(line["journal"], line["outcome"], line["ticket"]) for line in ledger
+                          if line.get("kind") == "review.round"],
+                         [(rounds[0]["id"], "comment", "FX-1"), (rounds[1]["id"], "comment", "FX-1")])
+        posts = backend.read()["issues"]["FX-1"]["comments"]
+        self.assertEqual(len(posts), 2)
+        self.assertIn(f"Integration review round 1: {lens_a} changes, {lens_b} approve; findings P0 0, P1 1, P2 0, P3 1",
+                      posts[0]["text"])
+        # Reduced again: the summary, and nothing journalled or posted twice.
+        code, out = self.integration(fx, "reduce", 2)
+        self.assertEqual(code, 0, out)
+        self.assertEqual((len(self.journal(fx, "review.round")), len(backend.read()["issues"]["FX-1"]["comments"])), (2, 2))
+        self.assertFalse((m / ".orchestration/lens" / f"FX-1-integration-{short_a}").exists())
+        if shutil.which("node"):
+            self.assertIn(["round", "filled"], self.stops(self.record(fx)))
+
+    def test_an_integration_round_whose_target_moved_is_refused_and_the_next_preparation_carries_its_findings(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        self.landed(fx)
+        lead = self.lead_commit(fx, "src/lead.txt", "the lead's change\n")
+        lenses = self.review_lenses(fx)
+        short_a = lenses[0][1][0]
+        folder = self.folder(fx)
+        code, out = self.integration(fx, "prepare", 1)
+        self.assertEqual(code, 0, out)
+        first_target = self.move_target(fx, "src/target-1.txt", "one\n")
+        write_results(folder, 1, "FX-1", lenses, findings=[{"id": f"{short_a}-r1-1", "severity": "P1", "summary": "s"}])
+        before = self.record(fx)["journal"]
+        code, out = self.integration(fx, "reduce", 1)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"main moved to {first_target}", out)
+        self.assertEqual(self.record(fx)["journal"], before)
+        self.assertFalse((folder / "round-1.json").exists())
+        first_merge = self.merge_target(fx)
+        code, out = self.integration(fx, "prepare", 1, "--restart")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.listed((folder / f"brief-r1-{short_a}.md").read_text()),
+                         [lead, first_merge])
+        write_results(folder, 1, "FX-1", lenses, findings=[{"id": f"{short_a}-r1-1", "severity": "P1", "summary": "s"}])
+        code, out = self.integration(fx, "reduce", 1)
+        self.assertEqual(code, 0, out)
+        # A lens added before round 2 doesn't join: the review's lenses are fixed at round 1.
+        (m / "docs/review").mkdir(parents=True, exist_ok=True)
+        (m / "docs/review/late.md").write_text("# Late\n\nA lens declared after round 1.\n")
+        self.own_config(fx, lambda conf: conf["review"].setdefault("lenses", {}).update(
+            {"lens.late": {"short": "late", "charter": "docs/review/late.md", "use": ["story"]}}))
+        fix = self.lead_commit(fx, "src/lead.txt", "the lead's change, fixed\n")
+        code, out = self.integration(fx, "prepare", 2)
+        self.assertEqual(code, 0, out)
+        self.assertFalse((folder / "brief-r2-late.md").exists())
+        second_target = self.move_target(fx, "src/target-2.txt", "two\n")
+        write_results(folder, 2, "FX-1", lenses, resolved=[{"id": f"{short_a}-r1-1", "state": "open", "resolution": "-"}],
+                      findings=[])
+        before = self.record(fx)["journal"]
+        code, out = self.integration(fx, "reduce", 2)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"main moved to {second_target}", out)
+        self.assertEqual(self.record(fx)["journal"], before)
+        self.assertTrue((folder / "round-1.json").exists())
+        self.assertFalse((folder / "round-2.json").exists())
+        second_merge = self.merge_target(fx)
+        code, out = self.integration(fx, "prepare", 2, "--restart")
+        self.assertEqual(code, 0, out)
+        brief = (folder / f"brief-r2-{short_a}.md").read_text()
+        self.assertEqual(self.listed(brief), [fix, second_merge])
+        self.assertIn(f"a merge read as `git show --cc {second_merge}`", brief)
+        self.assertNotIn(f"{fix}..", brief)
+        self.assertNotIn(second_target, brief)
+        self.assertIn(f"Still open for this lens, so each listed in `resolvedFindings` exactly once: `{short_a}-r1-1`.", brief)
+        self.assertEqual(sorted(p.name for p in folder.glob("result-r2-*.discarded1.json")),
+                         sorted(f"result-r2-{short}.discarded1.json" for _, (short, _) in lenses))
+        write_results(folder, 2, "FX-1", lenses, resolved=[{"id": f"{short_a}-r1-1", "state": "fixed", "resolution": "done"}])
+        code, out = self.integration(fx, "reduce", 2)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(json.loads((folder / "round-2.json").read_text())["restarts"]), 1)
+        self.assertEqual([e["data"]["restart"] for e in self.journal(fx, "review.started")], [False, True, False, True])
+        self.assertEqual(self.journal(fx, "review.round")[-1]["data"]["restarts"], 1)
+
+    def test_an_integration_round_refuses_mismatched_results_and_posts_once_whatever_stops_it(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        backend = self.tracked(fx)
+        self.landed(fx)
+        self.lead_commit(fx, "src/lead.txt", "the lead's change\n")
+        lenses = self.review_lenses(fx)
+        (lens_a, (short_a, _)), (lens_b, (short_b, _)) = lenses[0], lenses[1]
+        folder = self.folder(fx)
+        code, out = self.integration(fx, "prepare", 1)
+        self.assertEqual(code, 0, out)
+        # A missing result is named, and isn't an attempt.
+        write_results(folder, 1, "FX-1", lenses, only=1)
+        code, out = self.integration(fx, "reduce", 1)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"{lens_a}: missing", out)
+        self.assertEqual(json.loads((folder / "round-1.meta.json").read_text())["attempts"], 0)
+        meta = json.loads((folder / "round-1.meta.json").read_text())
+        wrong = {"candidate": {"candidateRef": "d" * 40}, "round": {"round": 2}, "lens": {"lensId": lens_b},
+                 "subject": {"subjectRef": "FX-2"}}
+        for k, (name, over) in enumerate(wrong.items(), 1):
+            with self.subTest(wrong=name):
+                write_results(folder, 1, "FX-1", lenses, only=0)
+                path = folder / f"result-r1-{short_a}.json"
+                path.write_text(json.dumps({**json.loads(path.read_text()), **over}))
+                code, out = self.integration(fx, "reduce", 1)
+                self.assertEqual(code, 2, out)
+                self.assertIn(f"re-run only {lens_a} with the same brief", out)
+                self.assertNotIn(f"{lens_b}:", out)
+                self.assertTrue((folder / f"result-r1-{short_a}.attempt{k}.json").exists())
+                self.assertTrue((folder / f"result-r1-{short_b}.json").exists())
+        self.assertEqual(meta["attempts"] + 4, json.loads((folder / "round-1.meta.json").read_text())["attempts"])
+        # Corrected, with the tracker refusing the post: the round reduces and stands, and says so.
+        write_results(folder, 1, "FX-1", lenses, only=0, findings=[{"id": f"{short_a}-r1-1", "severity": "P1", "summary": "s"}])
+        with backend.edit() as store:
+            store["failures"].append({"op": "comment", "ticket": "FX-1", "status": 500, "times": 1})
+        code, out = self.integration(fx, "reduce", 1)
+        self.assertEqual(code, 0, out)
+        self.assertIn("Tracker post: not posted", out)
+        self.assertEqual(json.loads((folder / "round-1.json").read_text())["attempts"], 4)
+        self.assertEqual(self.journal(fx, "review.round")[-1]["data"]["refused"], 4)
+        self.assertEqual(backend.read()["issues"]["FX-1"]["comments"], [])
+        # The target then moves: reducing the reduced round again skips the target check and posts it once.
+        self.move_target(fx, "src/target-1.txt", "one\n")
+        code, out = self.integration(fx, "reduce", 1)
+        self.assertEqual(code, 0, out)
+        self.assertIn("Tracker post: posted round 1 on the epic FX-1.", out)
+        self.assertEqual((len(self.journal(fx, "review.round")), len(backend.read()["issues"]["FX-1"]["comments"])), (1, 1))
+        # Round 2 with manual tracker updates, stopped after its round file and before the journal: the record refuses
+        # the write. The target moves, and the second reduce skips the target check and journals the round once.
+        self.merge_target(fx)
+        self.own_config(fx, lambda conf: conf["tracker"].update(updates="manual"))
+        code, out = self.integration(fx, "prepare", 2)
+        self.assertEqual(code, 0, out)
+        write_results(folder, 2, "FX-1", lenses, resolved=[{"id": f"{short_a}-r1-1", "state": "fixed", "resolution": "done"}])
+        journal = fx.tmp / "record/journal.jsonl"
+        mode = journal.stat().st_mode
+        journal.chmod(0o444)
+        try:
+            code, out = self.integration(fx, "reduce", 2)
+        finally:
+            journal.chmod(mode)
+        self.assertNotEqual(code, 0, out)
+        self.assertTrue((folder / "round-2.json").exists())
+        self.assertEqual(len(self.journal(fx, "review.round")), 1)
+        self.move_target(fx, "src/target-2.txt", "two\n")
+        code, out = self.integration(fx, "reduce", 2)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"Tracker post (the epic FX-1): integration review round 2: {lens_a} approve, {lens_b} approve", out)
+        self.assertEqual([e["data"]["round"] for e in self.journal(fx, "review.round")], [1, 2])
+        self.assertEqual(len(backend.read()["issues"]["FX-1"]["comments"]), 1)
+
+    def test_the_integration_review_runs_only_where_it_can_and_a_grace_round_carries_its_reason(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        argv = {"prepare": ["review-prepare", "--round", "1"], "reduce": ["review-reduce", "--round", "1"]}
+
+        def nothing_written(before: list) -> None:
+            self.assertEqual(self.record(fx)["journal"], before)
+            self.assertFalse(list(self.folder(fx).glob("*")) if self.folder(fx).exists() else [])
+            self.assertFalse(list((m / ".orchestration/lens").glob("FX-1-integration-*"))
+                             if (m / ".orchestration/lens").exists() else [])
+
+        before = self.record(fx)["journal"]
+        for name, args in argv.items():
+            with self.subTest("a story still open", command=name):
+                code, out = fx.flow("lead-integrate", *args, cwd=m)
+                self.assertEqual(code, 2, out)
+                self.assertIn("work is still open (not handed off: ", out)
+                nothing_written(before)
+        code, out = fx.flow("lead-integrate", "round", "--round", "1", "--head", "HEAD", "--verdict", "lens.a=approve",
+                            "--findings", "0,0,0,0", cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn("invalid choice: 'round'", out)
+        nothing_written(before)
+        self.landed(fx)
+        lane = fx.lane("FX-2")
+        for name, args in argv.items():
+            with self.subTest("a lane's checkout", command=name):
+                code, out = fx.flow("lead-integrate", *args, cwd=lane)
+                self.assertEqual(code, 2, out)
+                self.assertIn("run this in the lead checkout", out)
+                nothing_written(before)
+        state = (fx.tmp / "record/state.json").read_text()
+        self.without_integration(fx)
+        for name, args in argv.items():
+            with self.subTest("no integration step", command=name):
+                code, out = fx.flow("lead-integrate", *args, cwd=m)
+                self.assertEqual(code, 2, out)
+                self.assertIn("the record has no integration step", out)
+        (fx.tmp / "record/state.json").write_text(state)
+        # A shared record names its seats: a checkout with no seat holds no delivery scope, so both are refused.
+        shared = json.loads(state)
+        shared["meta"]["collab"] = {"key": "FX-1-shared"}
+        (fx.tmp / "record/state.json").write_text(json.dumps(shared, indent=2) + "\n")
+        journal = (fx.tmp / "record/journal.jsonl").read_text()
+        for name, args in argv.items():
+            with self.subTest("no delivery scope on a shared record", command=name):
+                code, out = fx.flow("lead-integrate", *args, cwd=m)
+                self.assertEqual(code, 2, out)
+                self.assertIn("collab.seat_missing", out)
+                self.assertEqual((fx.tmp / "record/journal.jsonl").read_text(), journal)
+                self.assertFalse(self.folder(fx).exists() and list(self.folder(fx).glob("*")))
+        (fx.tmp / "record/state.json").write_text(state)
+        # A start off HEAD's history is refused.
+        self.move_target(fx, "src/off-history.txt", "off\n")
+        sh("git", "fetch", "-q", "origin", "main", cwd=m)
+        code, out = self.integration(fx, "prepare", 1, "--since", "origin/main")
+        self.assertEqual(code, 2, out)
+        self.assertIn("(--since) isn't behind HEAD", out)
+        nothing_written(before)
+        # A bound of 1, a lens on request, and round 1 from --since: the lead commit before it isn't listed.
+        (m / "docs/review").mkdir(parents=True, exist_ok=True)
+        (m / "docs/review/asked.md").write_text("# Asked\n\nA lens run only on request.\n")
+        (m / "docs/review/gone.md").write_text("# Gone\n\nA lens withdrawn after round 1 is prepared.\n")
+        self.own_config(fx, lambda conf: (conf["review"].update(bound=1), conf["review"].setdefault("lenses", {}).update(
+            {"lens.asked": {"short": "asked", "charter": "docs/review/asked.md", "use": ["story"], "default": False},
+             "lens.gone": {"short": "gone", "charter": "docs/review/gone.md", "use": ["story"]}})))
+        lenses = self.review_lenses(fx)
+        self.assertNotIn("lens.asked", dict(lenses))
+        self.assertIn("lens.gone", dict(lenses))
+        since = self.lead_commit(fx, "src/lead.txt", "the lead's first change\n")
+        later = self.lead_commit(fx, "src/lead.txt", "the lead's second change\n")
+        code, out = self.integration(fx, "prepare", 1, "--since", since)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"start: {since} (--since)", out)
+        folder = self.folder(fx)
+        short_a = lenses[0][1][0]
+        self.assertEqual(self.listed((folder / f"brief-r1-{short_a}.md").read_text()), [later])
+        self.assertFalse((folder / "brief-r1-asked.md").exists())
+        self.assertTrue((folder / "brief-r1-gone.md").exists())
+        # A lens withdrawn once round 1 is prepared: the reduce refuses, and round 1 restarted picks its lenses again.
+        self.own_config(fx, lambda conf: conf["review"]["lenses"].pop("lens.gone"))
+        lenses = self.review_lenses(fx)
+        code, out = self.integration(fx, "reduce", 1)
+        self.assertEqual(code, 2, out)
+        self.assertIn("include lens.gone, which this repository no longer declares", out)
+        code, out = self.integration(fx, "prepare", 1, "--since", since, "--restart")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads((folder / "round-1.meta.json").read_text())["lenses"], [lens for lens, _ in lenses])
+        self.assertFalse((m / ".orchestration/lens/FX-1-integration-gone").exists())
+        # Interrupted after its checkouts and before its meta: prepared again with no --restart.
+        (folder / "round-1.meta.json").unlink()
+        code, out = self.integration(fx, "prepare", 1, "--since", since)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("(restart", out)
+        write_results(folder, 1, "FX-1", lenses, findings=[{"id": f"{short_a}-r1-1", "severity": "P1", "summary": "s"}])
+        code, out = self.integration(fx, "reduce", 1)
+        self.assertEqual(code, 0, out)
+        self.assertIn("FX-1 round 1: blocked", out)
+        # At its bound the review is done with its lens checkouts.
+        self.assertEqual(sorted((m / ".orchestration/lens").glob("FX-1-integration-*")), [])
+        self.lead_commit(fx, "src/lead.txt", "the lead's third change\n")
+        code, out = fx.flow("lead-ask", "--text", "One more round?", "--recommend", "Yes.", "--reason", "scope-change",
+                            "--option", "yes=Yes", "--option", "no=No", cwd=m)
+        self.assertEqual(code, 0, out)
+        asked = self.journal(fx, "question.asked")[-1]["id"]
+        code, out = fx.flow("lead-answer", str(asked), "--text", "Yes, one more.", "--choice", "yes", "--by", "operator",
+                            "--session", cwd=m)
+        self.assertEqual(code, 0, out)
+        answered = self.journal(fx, "question.answered")[-1]["id"]
+        before = self.record(fx)["journal"]
+        for grace, said in ((["--why", "the fix needs a look"], "past the bound of 1: a grace round needs --grace --why"),
+                            (["--grace"], "--grace needs --why"),
+                            (["--grace", "--why", "  "], "--why is empty"),
+                            (["--why", "w", "--answer", str(answered)], "--answer goes with --grace"),
+                            (["--grace", "--why", "w", "--since", since], "--since names round 1's start"),
+                            (["--grace", "--why", "w", "--answer", "9999"], "--answer 9999 names no journal entry"),
+                            (["--grace", "--why", "w", "--answer", str(asked)], f"--answer {asked} names a question.asked entry")):
+            with self.subTest(grace=grace):
+                code, out = self.integration(fx, "prepare", 2, *grace)
+                self.assertEqual(code, 2, out)
+                self.assertIn(said, out)
+                self.assertEqual(self.record(fx)["journal"], before)
+                self.assertFalse((folder / "round-2.meta.json").exists())
+        # The record refusing the round's start leaves no meta, so the next preparation needs no --restart.
+        journal = fx.tmp / "record/journal.jsonl"
+        mode = journal.stat().st_mode
+        journal.chmod(0o444)
+        try:
+            code, out = self.integration(fx, "prepare", 2, "--grace", "--why", "w")
+        finally:
+            journal.chmod(mode)
+        self.assertNotEqual(code, 0, out)
+        self.assertFalse((folder / "round-2.meta.json").exists())
+        code, out = self.integration(fx, "prepare", 2, "--grace", "--why", "the operator asked for one more look",
+                                     "--answer", str(answered))
+        self.assertEqual(code, 0, out)
+        started = self.journal(fx, "review.started")[-1]
+        self.assertEqual((started["data"]["round"], started["data"]["why"], started["because"]),
+                         (2, "the operator asked for one more look", [answered]))
+        self.validates(fx, started)
 
     def test_lead_init_records_the_integration_only_for_a_delivery_with_a_target(self) -> None:
         fx = self.fixture()
@@ -16630,21 +17291,10 @@ class IntegrationStepTests(unittest.TestCase):
         # A delivery with no stackedOn says nothing of a stack.
         self.assertNotIn("epic/under", out)
         self.assertNotIn("stacked", out)
-        code, out = fx.flow("lead-integrate", "round", "--round", "1", "--head", merge[:10], "--verdict", "lens.a=approve",
-                            "--verdict", "lens.b=changes", "--findings", "0,1,2,3", "--started", "2026-11-18T10:00:00Z",
-                            "--finished", "2026-11-18T10:20:00Z", cwd=m)
-        self.assertEqual(code, 0, out)
-        code, out = fx.flow("lead-integrate", "round", "--round", "2", "--head", merge, "--verdict", "lens.a=approve",
-                            "--findings", "0,0,0,0", cwd=m)
-        self.assertEqual(code, 0, out)
         code, out = fx.flow("lead-integrate", "requested", "--change-request", "https://forge.test/pull/7", "--head", merge,
                             cwd=m)
         self.assertEqual(code, 0, out)
         self.assertNotIn("stacked", out)
-        # Round trip: the record these commands wrote, read through line_map_data into the page, draws the stops the
-        # page's own rows expect: the target in, no suite yet so it is next, round 2's approval and the request at M.
-        self.assertEqual(self.stops(self.record(fx)), [["merged", "filled"], ["suite", "next"], ["round", "filled"],
-                                                       ["requested", "filled"]])
         # The target's new head is on the remote only, never fetched here: lead-integrate fetches it before it reads it.
         elsewhere = fx.tmp / "elsewhere"
         sh("git", "clone", "-q", "--branch", "main", fx.origin, elsewhere)
@@ -16659,22 +17309,12 @@ class IntegrationStepTests(unittest.TestCase):
         code, out = fx.flow("lead-integrate", "landed", "--head", rejoined, cwd=m)
         self.assertEqual(code, 0, out)
         self.assertEqual(sh("git", "rev-parse", "origin/main", cwd=m).stdout.strip(), rejoined)
-        entries = self.journal(fx, "integration.merged", "review.round", "integration.requested", "integration.landed")
+        entries = self.journal(fx, "integration.merged", "integration.requested", "integration.landed")
         self.assertEqual([(e["kind"], e["subject"], e["lane"]) for e in entries],
-                         [("integration.merged", "FX-1", None), ("review.round", "FX-1", None),
-                          ("review.round", "FX-1", None), ("integration.requested", "FX-1", None),
+                         [("integration.merged", "FX-1", None), ("integration.requested", "FX-1", None),
                           ("integration.landed", "FX-1", None)])
-        merged, first, second, requested, landed = (e["data"] for e in entries)
+        merged, requested, landed = (e["data"] for e in entries)
         self.assertEqual(merged, {"target": "main", "targetHead": target, "head": merge, "conflicts": ["a.py", "b.py"]})
-        self.assertEqual(first, {"round": 1, "head": merge, "verdicts": {"lens.a": "approve", "lens.b": "changes"},
-                                 "findings": {"P0": 0, "P1": 1, "P2": 2, "P3": 3}, "startedAt": "2026-11-18T10:00:00Z",
-                                 "finishedAt": "2026-11-18T10:20:00Z"})
-        # The times default to the command's own.
-        self.assertEqual(second["startedAt"], second["finishedAt"])
-        self.assertLessEqual(entries[1]["at"][:19], second["startedAt"][:19])
-        self.assertEqual({k: v for k, v in second.items() if not k.endswith("At")},
-                         {"round": 2, "head": merge, "verdicts": {"lens.a": "approve"},
-                          "findings": {"P0": 0, "P1": 0, "P2": 0, "P3": 0}})
         self.assertEqual(requested, {"changeRequest": "https://forge.test/pull/7", "head": merge})
         self.assertEqual(landed, {"target": "main", "head": rejoined})
         for entry in entries:
@@ -16730,14 +17370,9 @@ class IntegrationStepTests(unittest.TestCase):
         single = sh("git", "rev-parse", "HEAD^1", cwd=m).stdout.strip()
         before = self.record(fx)["journal"]
         nowhere = "f" * 40
-        argvs = {"merged": ["merged"], "round": ["round", "--round", "1", "--verdict", "lens.a=approve",
-                                                 "--findings", "0,0,0,0"],
-                 "requested": ["requested", "--change-request", "https://forge.test/pull/7"], "landed": ["landed"]}
-        refused = [(["merged", "--head", single], "has 1 parents, and a merge has two"),
-                   ([*argvs["round"][:3], "--head", merge, "--verdict", "lens.b=reject", *argvs["round"][5:]],
-                    "--verdict lens.b=reject is not LENS=approve or LENS=changes"),
-                   ([*argvs["round"][:3], "--head", merge, "--verdict", "lens.a=approve", "--findings", "0,0,1"],
-                    "--findings 0,0,1 is not four counts")]
+        argvs = {"merged": ["merged"], "requested": ["requested", "--change-request", "https://forge.test/pull/7"],
+                 "landed": ["landed"]}
+        refused = [(["merged", "--head", single], "has 1 parents, and a merge has two")]
         refused += [([*argv, "--head", nowhere], f"{nowhere} is no commit") for argv in argvs.values()]
         for argv, said in refused:
             with self.subTest(argv=argv):

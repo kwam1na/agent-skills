@@ -1,0 +1,112 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/delivery-commands/base-moves.md",
+  "planSha256": "6aa3ef3056888c6401c61537f72fed090647ea699a266f01a139f2a263cd0126",
+  "planCommit": "dbcd2281b4db413d82c68b2f70311404f986ae04",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "3305007c020e0115a5f3b25915fc44c345019642",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-09T23:29:54.453421Z",
+      "finishedAt": "2026-12-09T23:35:06.117879Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "f68b16ce2d3404535d241dc3e31eca93770a3ca5",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-09T23:38:20.952498Z",
+      "finishedAt": "2026-12-09T23:40:20.030120Z",
+      "open": [
+        "adversarial-testing-r2-1"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "dbcd2281b4db413d82c68b2f70311404f986ae04",
+      "outcome": "aligned",
+      "startedAt": "2026-12-09T23:41:17.518623Z",
+      "finishedAt": "2026-12-09T23:42:31.995009Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "delivery-commands-base-moves.plan",
+        "candidateRef": "dbcd2281b4db413d82c68b2f70311404f986ae04",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Reviewed tree SHA 2543d5390dacd748b20d3103adc7421323a5317d at candidateRef dbcd2281b4db413d82c68b2f70311404f986ae04. Start check: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty. End check: both matched again, and the checkout is clean. No probes or mutants were made.",
+          "Delta derived with `git diff f68b16ce2d3404535d241dc3e31eca93770a3ca5..dbcd2281b4db413d82c68b2f70311404f986ae04`. It touches docs/plans/delivery-commands/base-moves.md (3 lines) and docs/plans/delivery-commands/check-failures.md (204 lines). The check-failures plan is another review subject, so this lens did not judge it beyond its interaction with this plan. Its decision 28 adds to `Runner.merge`'s `/meta/baseHead` write, beside this plan's `landedSha` in `finish_item`'s write. That plan's Shared resources already name the overlap and settle it at `lead-integrate merged`.",
+          "Delta in this plan reviewed with no finding. The Base move scenario adds a legacy item whose `syncedHead` is null: it passes when the forge reports its change request merged at its `head`, and is refused at another head (docs/plans/delivery-commands/base-moves.md:339-340). This gives decision 17's 'its `head` only when it has none' branch its own test. `syncedHead` is an `optionalCommit` in the queue item schema (skills/orchestrate-work/references/schemas.json:954-955), so a null value is a state a record can hold.",
+          "Carried findings: none open. `outcome-correctness-r1-1` and `outcome-correctness-r1-2` were closed in round 2, and their fixes are unchanged by this delta.",
+          "Round-2 P2 note: the granted-lines rule decides 'granted after review' by a claim's `baseHead`, so a claim `lead-own --carry` re-anchored still counts. It is unchanged by this delta and stays a note for the operator, not a finding.",
+          "Checks run: none. A plan review runs no sensors, and no test file was in scope.",
+          "Model class: Opus-class (claude-opus-5-5). Realization basis: host-convention. Host: a native subagent with no progress or permission signals exposed, a limitation recorded here. No run ID (the repository declares no run-event command). activityId review-delivery-commands-base-moves.plan, attemptId 1, roundId delivery-commands-base-moves.plan-r3.",
+          "Approval conditions: this round raises no findings, so there is no proposed change to judge, and nothing from this lens blocks approval."
+        ]
+      },
+      "resultSha256": "e52938bfa4e8220e0fd14c65b16b9d7187094d5a8c00d8a2abfbecc4747f620f"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "delivery-commands-base-moves.plan",
+        "candidateRef": "dbcd2281b4db413d82c68b2f70311404f986ae04",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r2-1",
+            "state": "fixed",
+            "resolution": "Adopted as written. The Base move rows now include a legacy item with `syncedHead` null. It passes when the forge reports its change request merged into the base at its `head`, and it is refused when the forge reports it merged at another head (decision 17) (docs/plans/delivery-commands/base-moves.md:339-340). The mutant that always compares `syncedHead`, refusing a null one, now fails the pass half of that row. The mutant that accepts any head fails its refusal half."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA 2543d5390dacd748b20d3103adc7421323a5317d at candidateRef dbcd2281b4db413d82c68b2f70311404f986ae04, in the private checkout /Users/kwamina/agent-skills/.orchestration/plan-review/delivery-commands-base-moves/checkouts/lens.adversarial-testing. Start identity check: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty. End identity check: both again matched and empty.",
+          "Delta: derived with `git diff f68b16ce2d3404535d241dc3e31eca93770a3ca5..dbcd2281b4db413d82c68b2f70311404f986ae04`, using the brief's resolutions. In the subject plan, docs/plans/delivery-commands/base-moves.md, it is one Base move test row (3 lines, at lines 339-340). The same range also changes docs/plans/delivery-commands/check-failures.md, another epic's plan, which is outside this subject (`delivery-commands-base-moves.plan`) and was not reviewed here.",
+          "Carried-finding re-check: `adversarial-testing-r2-1` was adopted as its approval condition states, with both the pass and the refuse halves, and is marked fixed. No other finding is still open. Round 1's findings were closed earlier and are not relisted.",
+          "Delta review: the added row has both an allow side and a deny side, and adds no general assertion above specific ones. No new finding.",
+          "Remaining P2 and P3 notes, not filed and unchanged from round 2: the supervisor resume command printed on abandon is not asserted (P3); V26-3629's idempotence is exercised with one open story (P2); round 1's declined (e), (f), (g) and (h) (P2).",
+          "Checks: the brief names no scoped sensors and no test files for a plan review. No test run or machine claim was started and no mutant was planted. The mutations above are reasoned against the plan's proposed `lead_sync` fallback only.",
+          "Model class: Claude Opus 5.5 (claude-opus-5-5), running as a native subagent. No progress or permission signals are exposed to this host, and that limitation is recorded here. Realization basis: host-convention.",
+          "Approval conditions: no finding raised this round, so none."
+        ]
+      },
+      "resultSha256": "150e55bceda9f97a5b4d6714c91eb2a51a520ee2c18499d17ee4d9ea2e647814"
+    }
+  ],
+  "residualRisks": [
+    "3 review rounds; findings open after each round: 8, 1, 0."
+  ]
+}

@@ -316,6 +316,8 @@ The brief uses exactly one of these round statements:
 
 - `ordinary counted`: round k of N, counted against the declared bound;
 - `grace`: round N+1 with declared bound N, outside the count;
+- `granted`: round k past the grace round with declared bound N, obtained under a
+  grant recorded for one subject and one delta, outside the count;
 - `reopened`: reopened round k, preserving that round's number and naming why it
   reopened; or
 - `unbounded`: unbounded round k, with no bound supplied or invented.
@@ -329,7 +331,7 @@ round reviews the whole review subject, while a verification round first
 re-checks carried findings and then reviews its derived delta. For delivery
 review the whole subject is the delivered diff; for plan review it is the plan.
 A reopened round keeps its original kind and scope; a grace round is a
-verification round.
+verification round, and so is a granted round, over its granted delta.
 
 The brief carries the mandate: every reviewer, in plan review and delivery
 review alike, optimizes for the lowest number of rounds, and a finding the lens
