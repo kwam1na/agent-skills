@@ -441,6 +441,51 @@ class StateToolTests(unittest.TestCase):
         self.assertEqual(shown["journal"], [])
         self.assertEqual(run_tool(fresh, "validate"), (0, {"ok": True}))
 
+    def test_a_base_switch_reconciles_its_base_and_integration_step_once(self) -> None:
+        """lead-sync --to-integration's record write: the new base head, meta.integration as lead-init writes it for a
+        delivery set up on one, and one base.switched entry, recovered once after an interrupted journal append."""
+        state_tool.patch(self.directory, writer="runner", version=1, changes={"meta": {"baseHead": HEAD_A}})
+        moved = {"from_branch": "main", "to_branch": "integrate/one", "head": HEAD_B, "remote": "origin",
+                 "expected_base": HEAD_A, "reason": "Moved onto its own base"}
+        with state_tool.file_lock(self.directory / state_tool.QUEUE_LOCK):
+            with mock.patch.object(state_tool, "_append_journal_locked", side_effect=OSError("disk interrupted")):
+                with self.assertRaises(OSError):
+                    state_tool.complete_base_switch_locked(self.directory, **moved)
+            first = state_tool.read_state(self.directory)
+            self.assertEqual(first["meta"]["baseHead"], HEAD_B)
+            self.assertEqual(first["meta"]["integration"], {"base": "integrate/one", "target": "main", "remote": "origin"})
+            self.assertEqual(state_tool.read_journal(self.directory), [])
+            self.assertEqual(state_tool.complete_base_switch_locked(self.directory, **moved), first)
+            self.assertEqual(state_tool.complete_base_switch_locked(self.directory, **moved), first)
+            with self.assertRaises(state_tool.StateError) as refused:
+                state_tool.complete_base_switch_locked(self.directory, **{**moved, "to_branch": "integrate/two"})
+            self.assertEqual(refused.exception.code, "base_switch_stale")
+        [entry] = state_tool.read_journal(self.directory)
+        self.assertEqual((entry["kind"], entry["data"]), ("base.switched", {"from": "main", "to": "integrate/one",
+                                                                            "head": HEAD_B, "why": "Moved onto its own base"}))
+        changes = [json.loads(line)["change"] for line in (self.directory / "changes.jsonl").read_text().splitlines()]
+        self.assertEqual(changes.count("base-switch"), 1)
+        argv = ["base-switch", "--from", "main", "--to", "integrate/one", "--head", HEAD_B, "--remote", "origin",
+                "--expected-base", HEAD_A, "--reason", "Moved onto its own base"]
+        self.assertEqual(run_tool(self.directory, *argv[:1], "--writer", "lane", *argv[1:])[1]["code"], "writer_not_owned")
+        code, shown = run_tool(self.directory, *argv[:1], "--writer", "lead", *argv[1:])
+        self.assertEqual((code, shown["state"]), (0, first))
+        self.assertEqual(len(state_tool.read_journal(self.directory)), 1)
+        # A record whose base head moved first is refused before anything is written.
+        fresh = self.directory.parent / "stale"
+        state_tool.init(fresh, "Stale")
+        with self.assertRaises(state_tool.StateError) as refused:
+            state_tool.complete_base_switch_locked(fresh, **moved)
+        self.assertEqual(refused.exception.code, "base_switch_stale")
+        self.assertEqual(state_tool.read_journal(fresh), [])
+        # Reconciled, then the base moved on: the same switch again is stale, not a second reconciliation.
+        state_tool.patch(self.directory, writer="runner", version=first["version"], changes={"meta": {"baseHead": HEAD_A}})
+        with state_tool.file_lock(self.directory / state_tool.QUEUE_LOCK):
+            with self.assertRaises(state_tool.StateError) as refused:
+                state_tool.complete_base_switch_locked(self.directory, **moved)
+        self.assertEqual(refused.exception.code, "base_switch_stale")
+        self.assertEqual(len(state_tool.read_journal(self.directory)), 1)
+
     def test_an_invalid_hold_names_the_required_shape(self) -> None:
         before = self.state_bytes()
         with self.assertRaises(state_tool.StateError) as refused:

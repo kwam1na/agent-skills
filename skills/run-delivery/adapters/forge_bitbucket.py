@@ -12,6 +12,7 @@
                                                               "approvals": [{"account", "name", "at"}],
                                                               "reports": [{"id", "result", "at", "data"}]}
   ready --url URL                                         -> {"url", "draft": false}
+  retarget --url URL --destination D                      -> {"url", "destination"}
   merge --url URL --strategy merge|squash [--head SHA]    -> {"url", "state": "merged"}
   merge --source BRANCH --head SHA --strategy merge|squash [--destination D] -> {"url", "state": "merged"}
 
@@ -22,9 +23,11 @@ wait retries. A review's `account` is its author's `user.uuid`, which a rename d
 its status was created, and `doneAt`, once it is no longer in progress, when it was last updated: when it finished.
 `candidate` is a merge queue's candidate step for the conventional branch: it prints the branch `--prefix` + `--key`
 names and that branch's full tip, and refuses when no branch has that name or when several answer to it, differing
-only in case, as a case-insensitive checkout would mix them. It writes three ways: it opens a pull request as a draft (a lane's open-pr), marks one ready (the lead's acceptance,
-under the delivery's readyPullRequests grant), and merges one (the binding's merge step), refusing a head that moved
-when --head is given. `merge --source` merges the branch's one open pull request at exactly `--head`, so a binding's
+only in case, as a case-insensitive checkout would mix them. It writes four ways: it opens a pull request as a draft (a lane's open-pr), marks one ready (the lead's acceptance,
+under the delivery's readyPullRequests grant), moves an open one to another base (`retarget`, the lead's move of a
+running delivery onto its own integration base), and merges one (the binding's merge step), refusing a head that moved
+when --head is given. `retarget` refuses a pull request that is not open, and leaves one already on the destination as
+it is. `merge --source` merges the branch's one open pull request at exactly `--head`, so a binding's
 merge step, which knows the branch and the checked head but not the pull request, can call it; it refuses a branch
 with no open pull request or with more than one. With the optional `--destination`, which a binding serving several
 bases passes as `{base}`, it also refuses unless that pull request targets that branch, so a pull request retargeted to another base is never merged. Neither the token nor the Authorization value is ever printed.
@@ -130,6 +133,7 @@ def main():
     p = sub.add_parser("get"); p.add_argument("--url", required=True)
     p = sub.add_parser("reviews"); p.add_argument("--url", required=True); p.add_argument("--head", required=True)
     p = sub.add_parser("ready"); p.add_argument("--url", required=True)
+    p = sub.add_parser("retarget"); p.add_argument("--url", required=True); p.add_argument("--destination", required=True)
     p = sub.add_parser("merge"); target = p.add_mutually_exclusive_group(required=True)
     target.add_argument("--url"); target.add_argument("--source")
     p.add_argument("--destination", help="with --source: the branch the pull request must target")
@@ -175,6 +179,14 @@ def main():
     elif args.command == "ready":
         call("PUT", f"/pullrequests/{pr_number(args.url)}", {"draft": False})
         print(json.dumps({"url": args.url, "draft": False}))
+    elif args.command == "retarget":
+        number = pr_number(args.url)
+        pr = call("GET", f"/pullrequests/{number}")
+        if pr.get("state") != "OPEN":
+            fail(f"bitbucket: {args.url} is {str(pr.get('state') or 'in no state').lower()}, not open; not retargeted")
+        if ((pr.get("destination") or {}).get("branch") or {}).get("name") != args.destination:
+            call("PUT", f"/pullrequests/{number}", {"destination": {"branch": {"name": args.destination}}})
+        print(json.dumps({"url": args.url, "destination": args.destination}))
     elif args.command == "merge":
         if args.destination is not None and not args.source:
             fail("bitbucket: merge --destination applies only with --source; not merged")

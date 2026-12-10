@@ -312,7 +312,7 @@
             "type": "boolean"
           },
           "integration": {
-            "description": "Set by lead-init only when the delivery declares an integrationTarget: the integration base its stories land on, the target it rejoins, and the remote both are fetched from. A record without it is a delivery with no integration step.",
+            "description": "Set by lead-init when the delivery declares an integrationTarget, or by lead-sync --to-integration when the lead moves a running delivery from the default branch onto its own integration base: the integration base its stories land on, the target it rejoins, and the remote both are fetched from. A record without it is a delivery with no integration step.",
             "type": "object",
             "additionalProperties": false,
             "required": [

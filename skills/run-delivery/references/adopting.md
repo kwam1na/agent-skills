@@ -164,7 +164,10 @@ A repository that delivers to more than one long-lived base, such as `main` and 
 them in the binding's optional `bases`, beside `base.ref`, which stays the default:
 `"bases": ["main", "integration-*"]`. Each entry is an exact branch name, or a pattern whose `*` matches within one
 segment of the name. A delivery to any base that matches then needs no edit to the binding. `lead-setup` requires
-`--base` once `bases` is declared, so where the work lands is settled before any lane starts. Lanes and the merge queue
+`--base` or `--integration` once `bases` serves more than `base.ref`, so where the work lands is settled before any
+lane starts: without one it refuses with the question to put to the operator, naming each served base once, and with
+one it needs `--base-chosen-by WHO`, which the delivery file records as its approval `base`. A delivery already
+running on `base.ref` moves onto its own integration base with `lead-sync --to-integration BRANCH --reason TEXT`. Lanes and the merge queue
 read the binding from the delivery's own base, so every base it serves carries a binding that lists it: cut a new base
 after the binding gained `bases`, or commit the binding there too. [Base mismatch](#base-mismatch) covers the
 refusals.
@@ -894,8 +897,8 @@ publisher from its own ledger, and the start move at each `lane-start`. A delive
 setup, which `bases` then requires:
 
 ```text example outline
-run_delivery.py lead-setup <delivery-key> --base integration-2 --plan docs/plans/<delivery-key>.md \
-  --pattern '^### (?P<key>[A-Z]+-[0-9]+)\. (?P<title>.+)$' --review-when pipeline-green \
+run_delivery.py lead-setup <delivery-key> --base integration-2 --base-chosen-by 'the operator' \
+  --plan docs/plans/<delivery-key>.md --pattern '^### (?P<key>[A-Z]+-[0-9]+)\. (?P<title>.+)$' --review-when pipeline-green \
   --authority push,draftPullRequests,readyPullRequests --granted-by 'the operator'
 ```
 

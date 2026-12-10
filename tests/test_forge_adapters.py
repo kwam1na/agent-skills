@@ -47,6 +47,10 @@ elif sys.argv[1] == "api":
     refs = json.loads(os.environ.get("FAKE_GH_REFS", "{}"))
     print(json.dumps([{"ref": "refs/heads/" + name, "object": {"sha": sha, "type": "commit"}}
                       for name, sha in refs.items() if ("refs/heads/" + name).startswith(asked)]))
+elif command == ["pr", "view"] and "state,baseRefName" in sys.argv:
+    print(json.dumps({"state": os.environ.get("FAKE_GH_STATE", "OPEN"), "baseRefName": os.environ.get("FAKE_GH_BASE")}))
+elif command == ["pr", "edit"]:
+    print(sys.argv[3])
 elif command == ["pr", "merge"]:
     if sys.argv[sys.argv.index("--match-head-commit") + 1] != "abc":
         sys.exit("gh: head branch was modified; not merged")
@@ -236,6 +240,105 @@ class BitbucketMergeDestinationTests(unittest.TestCase):
                                "--destination", "release-1")
         self.assertIn("merge --destination applies only with --source", message)
         self.assertEqual(self.calls, [], "nothing was asked of the forge")
+
+
+class GitHubRetargetTests(unittest.TestCase):
+    """`retarget` moves an open pull request to another base, as the lead's move onto an integration base asks."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        (root / "bin").mkdir()
+        gh = root / "bin" / "gh"
+        gh.write_text(FAKE_GH.replace("#!/usr/bin/env python3", f"#!{sys.executable}", 1))
+        gh.chmod(0o755)
+        self.log = root / "gh.jsonl"
+        self.env = {**os.environ, "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                    "FAKE_GH_LOG": str(self.log), "FLOW_FORGE_REPOSITORY": "o/n", "FAKE_GH_BASE": "main"}
+
+    def retarget(self, **env: str) -> subprocess.CompletedProcess:
+        self.log.write_text("")
+        return subprocess.run([sys.executable, "-B", str(ADAPTERS / "forge_github.py"), "retarget", "--url",
+                               "https://github.com/o/n/pull/3", "--destination", "integrate/one"],
+                              env={**self.env, **env}, capture_output=True, text=True, timeout=60)
+
+    def edits(self) -> list[list[str]]:
+        return [call for call in map(json.loads, self.log.read_text().splitlines()) if call[:2] == ["pr", "edit"]]
+
+    def test_an_open_pull_request_moves_to_the_destination(self) -> None:
+        done = self.retarget()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), {"url": "https://github.com/o/n/pull/3", "destination": "integrate/one"})
+        self.assertEqual(self.edits(), [["pr", "edit", "https://github.com/o/n/pull/3", "--base", "integrate/one",
+                                         "--repo", "o/n"]])
+
+    def test_one_already_on_the_destination_is_left_as_it_is(self) -> None:
+        done = self.retarget(FAKE_GH_BASE="integrate/one")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.edits(), [])
+
+    def test_a_merged_or_closed_pull_request_is_refused(self) -> None:
+        for state in ("MERGED", "CLOSED"):
+            with self.subTest(state=state):
+                done = self.retarget(FAKE_GH_STATE=state)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn(f"is {state.lower()}, not open; not retargeted", done.stderr)
+                self.assertEqual(self.edits(), [])
+
+
+class BitbucketRetargetTests(unittest.TestCase):
+    URL = "https://bitbucket.org/ws/repo/pull-requests/7"
+    API = "https://api.bitbucket.org/2.0/repositories/ws/repo/pullrequests/7"
+
+    def setUp(self) -> None:
+        self.spec = importlib.util.spec_from_file_location("forge_bitbucket_for_retarget_tests",
+                                                           ADAPTERS / "forge_bitbucket.py")
+        self.calls: list[tuple[str, str, dict | None]] = []
+        self.state, self.target = "OPEN", "main"
+
+    def answer(self, request, timeout=None):
+        self.calls.append((request.get_method(), request.full_url, json.loads(request.data) if request.data else None))
+        assert request.full_url == self.API, request.full_url
+        body = {"state": self.state, "destination": {"branch": {"name": self.target}}} if request.get_method() == "GET" else {}
+        return contextlib.closing(io.BytesIO(json.dumps(body).encode()))
+
+    def retarget(self) -> dict:
+        module = importlib.util.module_from_spec(self.spec)
+        self.calls.clear()
+        with mock.patch.dict(os.environ, {"FLOW_FORGE_REPOSITORY": "ws/repo", "FLOW_FORGE_TOKEN_ENV": "FX_TOKEN",
+                                          "FX_TOKEN": "bb-secret"}), \
+                mock.patch.object(sys, "argv", ["forge_bitbucket.py", "retarget", "--url", self.URL, "--destination",
+                                                "integrate/one"]), \
+                mock.patch("urllib.request.urlopen", self.answer), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            previous = sys.dont_write_bytecode
+            sys.dont_write_bytecode = True
+            try:
+                self.spec.loader.exec_module(module)
+                module.main()
+            finally:
+                sys.dont_write_bytecode = previous
+        return json.loads(out.getvalue())
+
+    def test_an_open_pull_request_moves_to_the_destination(self) -> None:
+        self.assertEqual(self.retarget(), {"url": self.URL, "destination": "integrate/one"})
+        self.assertEqual(self.calls, [("GET", self.API, None),
+                                      ("PUT", self.API, {"destination": {"branch": {"name": "integrate/one"}}})])
+
+    def test_one_already_on_the_destination_is_left_as_it_is(self) -> None:
+        self.target = "integrate/one"
+        self.assertEqual(self.retarget(), {"url": self.URL, "destination": "integrate/one"})
+        self.assertEqual([method for method, *_ in self.calls], ["GET"])
+
+    def test_a_merged_or_declined_pull_request_is_refused(self) -> None:
+        for state in ("MERGED", "DECLINED"):
+            with self.subTest(state=state):
+                self.state = state
+                with self.assertRaises(SystemExit) as refusal:
+                    self.retarget()
+                self.assertIn(f"is {state.lower()}, not open; not retargeted", str(refusal.exception.code))
+                self.assertEqual([method for method, *_ in self.calls], ["GET"])
 
 
 HEAD = "0123456789abcdef0123456789abcdef01234567"
