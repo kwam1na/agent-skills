@@ -9360,6 +9360,117 @@ class LeadSelectionTests(MergeQueueTestCase):
         self.assertTrue(document["stop"]["queueStopped"])
         self.assertIn("focused", document["stop"]["detail"])
 
+    # A base whose binding keeps a catalogue, so it says which lead checks it has; "fresh" is only the candidate's.
+    KNOWN = {"selection": {"lead": True, "catalogue": [check_entry("known", "--implicit")]}}
+    FRESH = check_entry("fresh", "--always-fail")
+
+    def known_binding(self, adopter: Adopter, *also: dict) -> dict:
+        """The candidate's binding: the base's, its catalogue grown by the checks the candidate adds."""
+        selection = adopter.binding["selection"]
+        return {**adopter.binding, "selection": {**selection, "catalogue": [*selection["catalogue"], *also]}}
+
+    def reruns(self, adopter: Adopter, subject: str = "feature") -> list[tuple[str, list[dict]]]:
+        return [(entry["data"]["verdict"], entry["data"]["results"])
+                for entry in journaled(adopter, "base.rerun.finished", subject)]
+
+    def test_a_failing_check_the_base_s_binding_lacks_is_not_run_on_the_base_and_the_queue_goes_on(self) -> None:
+        adopter = self.adopter(self.KNOWN)
+        self.candidate(adopter, {"src/lib.txt": "lib two\n"})
+        self.select(adopter, "feature", [self.FRESH], binding=self.known_binding(adopter, self.FRESH))
+        made = []
+        checkout = queue.Runner.checkout
+
+        def recorded(runner, head, name, *args, **kwargs):
+            made.append(name)
+            return checkout(runner, head, name, *args, **kwargs)
+
+        with mock.patch.object(queue.Runner, "checkout", recorded):
+            document = self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+        self.assertFalse(document["stop"]["queueStopped"])
+        self.assertIn("fresh", document["stop"]["detail"])
+        # With nothing left to run there, no base checkout is made, so no prepare step runs on the base.
+        self.assertTrue(made, made)
+        self.assertNotIn("base-rerun", made)
+        # Recorded as not on the base, and run nothing there: the candidate's own run is its only one.
+        self.assertEqual(self.reruns(adopter), [("not_on_base", [{"check": "fresh", "result": "not_on_base"}])])
+        self.assertEqual(self.ran(adopter).count("fresh"), 1)
+        self.assertEqual(journaled(adopter, "base.broken"), [])
+        [started] = journaled(adopter, "base.rerun.started", "feature")
+        self.assertEqual(started["data"]["checks"], ["fresh"])
+        # The queue is free: the next candidate merges.
+        self.candidate(adopter, {"src/extra.txt": "extra\n"}, name="next")
+        self.assertEqual(self.run_queue(adopter, "next")[-1].document()["outcome"], "merged")
+
+    def test_a_failing_always_run_or_fallback_check_the_base_fails_too_is_a_broken_base(self) -> None:
+        # Each is the base's own binding's and never one of the lead's checks, so a catalogue that doesn't list it
+        # never makes it "not on the base".
+        failing = check_entry("always", "--always-fail", environmentProfile="default")
+        for name, changes, select in (("alwaysRun", {**self.KNOWN, "alwaysRun": [failing]}, True),
+                                      ("fallback", {**self.KNOWN, "provider": None,
+                                                    "fallback": [check_entry("fallback", "--always-fail")]}, False)):
+            with self.subTest(name):
+                self.fresh()
+                adopter = self.adopter(changes)
+                self.candidate(adopter, {"src/lib.txt": "lib two\n"})
+                if select:
+                    self.select(adopter, "feature", [check_entry("known", "--implicit")])
+                document = self.assertStopped(self.run_queue(adopter, "feature"), "base_broken")
+                self.assertTrue(document["stop"]["queueStopped"])
+                [(verdict, results)] = self.reruns(adopter)
+                self.assertEqual(verdict, "base_broken")
+                self.assertNotIn("not_on_base", [result["result"] for result in results])
+                self.assertEqual(len(journaled(adopter, "base.broken")), 1)
+        # Nor can the lead's selection carry one of those ids from a candidate's catalogue past the re-run: the
+        # queue refuses it before any check runs.
+        for name, check in (("alwaysRun", failing), ("fallback", check_entry("fallback", "--always-fail"))):
+            with self.subTest(f"a lead's {name} id"):
+                self.fresh()
+                adopter = self.adopter({**self.KNOWN, name: [check]})
+                self.candidate(adopter, {"src/lib.txt": "lib two\n"})
+                self.select(adopter, "feature", [check], binding={**self.known_binding(adopter, check), name: []})
+                document = self.assertStopped(self.run_queue(adopter, "feature"), "selection_invalid")
+                self.assertIn(f"{check['id']}: reuses the id of a binding check", document["stop"]["detail"])
+                self.assertEqual((journaled(adopter, "base.rerun.started"), self.ran(adopter)), ([], []))
+
+    def test_a_check_not_on_the_base_beside_one_the_base_fails_is_a_broken_base(self) -> None:
+        adopter = self.adopter({"selection": {"lead": True, "catalogue": [check_entry("known", "--always-fail")]}})
+        self.candidate(adopter, {"src/lib.txt": "lib two\n"})
+        self.select(adopter, "feature", [self.FRESH, check_entry("known", "--always-fail")],
+                    binding=self.known_binding(adopter, self.FRESH))
+        self.assertStopped(self.run_queue(adopter, "feature"), "base_broken")
+        [(verdict, results)] = self.reruns(adopter)
+        self.assertEqual(verdict, "base_broken")
+        self.assertEqual([(result["check"], result["result"]) for result in results],
+                         [("fresh", "not_on_base"), ("known", "failed")])
+        self.assertEqual(self.ran(adopter).count("fresh"), 1)
+
+    def test_a_check_not_on_the_base_beside_one_the_base_passes_is_the_candidate_s_failure(self) -> None:
+        adopter = self.adopter(self.KNOWN)
+        self.candidate(adopter, {"src/app.txt": "FAIL in the candidate\n"})
+        self.select(adopter, "feature", [self.FRESH, check_entry("known", "--implicit")],
+                    binding=self.known_binding(adopter, self.FRESH))
+        document = self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+        self.assertFalse(document["stop"]["queueStopped"])
+        [(verdict, results)] = self.reruns(adopter)
+        self.assertEqual(verdict, "candidate_failed")
+        self.assertEqual([(result["check"], result["result"]) for result in results],
+                         [("fresh", "not_on_base"), ("known", "passed")])
+        self.assertEqual(journaled(adopter, "base.broken"), [])
+
+    def test_a_batch_member_failing_a_check_the_base_lacks_stops_alone_and_the_rest_go_on(self) -> None:
+        adopter = self.adopter(self.KNOWN)
+        fresh = check_entry("fresh", "--implicit")
+        self.candidate(adopter, {"src/app.txt": "FAIL in the first\n"}, name="first")
+        self.candidate(adopter, {"src/extra.txt": "extra\n"}, name="second")
+        self.select(adopter, "first", [fresh], binding=self.known_binding(adopter, fresh))
+        self.select(adopter, "second", [check_entry("known", "--implicit")])
+        self.batch(adopter, "first", "second")
+        self.assertEqual([entry["data"]["reason"] for entry in journaled(adopter, "candidate.stopped", "first")],
+                         ["check_failed"])
+        self.assertEqual(adopter.item("second")["stage"], "merged")
+        self.assertEqual(self.reruns(adopter, "first"), [("not_on_base", [{"check": "fresh", "result": "not_on_base"}])])
+        self.assertEqual(journaled(adopter, "base.broken"), [])
+
     def test_a_selection_the_binding_no_longer_admits_stops_the_candidate(self) -> None:
         adopter = self.adopter(self.LEAD)
         self.candidate(adopter)
