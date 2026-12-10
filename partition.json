@@ -1225,39 +1225,6 @@
         "seen": {
           "s-7f43c28fd54c": 10
         },
-        "seq": 30
-      },
-      "path": "followups[id=V26-4180]",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-478b5e34829a",
-        "seen": {
-          "s-7f43c28fd54c": 10
-        },
-        "seq": 30
-      },
-      "path": "followups[id=V26-4180]/reference",
-      "value": "V26-4180"
-    },
-    {
-      "origin": {
-        "seat": "s-478b5e34829a",
-        "seen": {
-          "s-7f43c28fd54c": 10
-        },
-        "seq": 30
-      },
-      "path": "followups[id=V26-4180]/title",
-      "value": "Tell a shared record's seats about open non-blocking feedback and a plan changed since they read it"
-    },
-    {
-      "origin": {
-        "seat": "s-478b5e34829a",
-        "seen": {
-          "s-7f43c28fd54c": 10
-        },
         "seq": 26
       },
       "path": "laneOwnership",
@@ -1879,6 +1846,63 @@
     {
       "origin": {
         "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 30
+      },
+      "path": "planned[subject=V26-4180]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 30
+      },
+      "path": "planned[subject=V26-4180]/after",
+      "value": [
+        "V26-3612"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 30
+      },
+      "path": "planned[subject=V26-4180]/lane",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 30
+      },
+      "path": "planned[subject=V26-4180]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 30
+      },
+      "path": "planned[subject=V26-4180]/title",
+      "value": "Tell a shared record's seats about open non-blocking feedback and a plan changed since they read it"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
         "seq": 1
       },
       "path": "queue[]",
@@ -1926,7 +1950,18 @@
           "title": "Tell a shared record's seats about open non-blocking feedback and a plan changed since they read it"
         }
       }
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 10
+        },
+        "seq": 30
+      },
+      "path": "followups[id=V26-4180]",
+      "removed": true
     }
   ],
-  "through": 30
+  "through": 33
 }
