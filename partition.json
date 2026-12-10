@@ -1917,7 +1917,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "df85a45fcbd5518619d91005cb47ae46fcee11ab",
+            "ref": "integrate/start-from-the-record"
+          },
+          "startedAt": "2026-12-10T22:49:36.410925Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4180",
+          "title": "Tell a shared record's seats about open non-blocking feedback and a plan changed since they read it"
+        }
       }
     },
     {
@@ -7172,7 +7186,7 @@
         "seq": 162
       },
       "path": "queue[subject=V26-4180]/stage",
-      "value": "synced"
+      "value": "checking"
     },
     {
       "origin": {
