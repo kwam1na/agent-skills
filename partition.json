@@ -1091,8 +1091,8 @@
     }
   },
   "generation": {
-    "archiveSha256": "9d2c141058e8db4c0902613bdd028e069405d1f88a6fb700f59ba52f6c3d47da",
-    "releaseId": "linear-v4.9.0"
+    "archiveSha256": "96de31a222290c4006924c1667908024e533c981ae7732cf523d414b1a1a327b",
+    "releaseId": "linear-v4.10.0"
   },
   "schemaVersion": "delivery-partition/1",
   "seat": "s-478b5e34829a",
