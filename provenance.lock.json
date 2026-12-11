@@ -582,7 +582,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "0ab618bc6c5309871d4e3cc48f854b33f63111f064e76a3c68d1983f742b9cd7"
+          "sha256": "0815868bbd6f90a02a360e937aca189de794b8982ccfb462472ce6b232c2480c"
         },
         {
           "path": "skills/orchestrate-work/scripts/journal_words.py",
@@ -1191,7 +1191,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "dfe4924fd3e0726976ae9185f9b49e6fe5ce0b7eb97eb08023eb316b29ae0010"
+          "sha256": "7e9057cb14aad2a12396756c9acfbcac39536181a3ec500f5d1af0c04dfcd7b8"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

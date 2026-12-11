@@ -1166,7 +1166,7 @@ def require_seat(directory: Path, state: dict) -> str | None:
     """Refuse a write to a shared record from a checkout with no seat, from a seat not yet admitted, or from a checkout
     whose seat split; the sync writer's ingest, and an unadmitted seat's own request, are the two exceptions."""
     collab = collab_of(state)
-    if collab is None or getattr(_COLLAB, "sync", False):
+    if collab is None or getattr(_COLLAB, "sync", False) or getattr(_COLLAB, "archived", False):
         return None
     if collab.get("heldReason") == "seat_split":
         raise StateError("collab.seat_split", "this checkout's seat chain diverged from the one on the remote, so it "
@@ -7395,6 +7395,9 @@ def main(argv: list[str] | None = None) -> int:
     entry.add_argument("--element-digest", help="with --element, in place of --version: the element's digest")
     finished = commands.add_parser("close-finished", help="mark the close of delivery.closed entry N finished, once its archive has landed")
     finished.add_argument("--entry", type=int, required=True)
+    finished.add_argument("--archived", action="store_true",
+                          help="the record is a closed delivery's archived copy, outside any checkout, so a shared "
+                               "record's copy is marked with no seat")
     _add_wait_arguments(commands.add_parser("wait", help="read the record and the machine until something needs the lead"))
     evidence = commands.add_parser("review-evidence",
                                    help="say whether a subject's review evidence is captured for its reviewed head")
@@ -7624,7 +7627,12 @@ def main(argv: list[str] | None = None) -> int:
                 ),
             }
         elif args.command == "close-finished":
-            result = {"ok": True, "state": close_finished(args.dir, entry=args.entry)}
+            # An archived copy has no checkout and so no seat; it takes no other write, and no seat writes it again.
+            _COLLAB.archived = args.archived
+            try:
+                result = {"ok": True, "state": close_finished(args.dir, entry=args.entry)}
+            finally:
+                _COLLAB.archived = False
         elif args.command == "headline":
             bound = binding_state(args.binding).get("statusOverrideMaxAgeSeconds") if args.binding is not None else None
             age = args.max_age if args.max_age is not None else bound or STATUS_OVERRIDE_MAX_AGE_SECONDS
