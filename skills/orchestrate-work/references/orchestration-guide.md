@@ -253,7 +253,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `check.failed` | None: its outcome posts with `candidate.stopped` once the failure is classified. | nowhere | - |
 | `check.superseded` | None: the acceptance or the broken main line that ended the run posts on its own. | nowhere | - |
 | `check.retried` | On the flake's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: one more retry, naming the candidate and the failing tests, as evidence for fixing the flake. | the ticket, or the epic | Check retried |
-| `check.excused` | On the repair's tracking reference: a known failure on the main line let work through, naming the candidate, the check and the tests, as evidence for the repair. | the ticket, or the epic | Check excused |
+| `check.excused` | On the repair's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: a known failure on the main line let work through, naming the candidate, the check and the tests, as evidence for the repair. | the ticket, or the epic | Check excused |
 | `check.reused` | None: the candidate's work item already says it was handed off and is being checked; the reused check shows in the record and the views. | nowhere | - |
 | `check.carried` | None: the candidate's work item already says it was handed off and is being checked; the carried checks and the base commits they were not run on show in the record and the views. | nowhere | - |
 | `candidate.merged` | On the ticket: the merge commit, the checks run, and any check reported but not awaited; the ticket moves to its review or completed state. | the ticket | Merged |

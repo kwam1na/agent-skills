@@ -1674,7 +1674,7 @@
         "posts": "ticket-or-epic",
         "heading": "Check excused"
       },
-      "instruction": "On the repair's tracking reference: a known failure on the main line let work through, naming the candidate, the check and the tests, as evidence for the repair.",
+      "instruction": "On the repair's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: a known failure on the main line let work through, naming the candidate, the check and the tests, as evidence for the repair.",
       "messaging": null
     },
     "check.reused": {
