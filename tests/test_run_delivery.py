@@ -65,6 +65,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills/run-delivery"
 sys.path.insert(0, str(ROOT / "skills/orchestrate-work/scripts"))
 import machine  # noqa: E402  (the machine ledger the fixtures' commands claim in, read and held from the case)
+import check_failures  # noqa: E402  (the reader a lead-suite line's found is pinned against)
 PROFILE = "run-delivery"
 TOOL_RELATIVE = "skills/run-delivery/scripts/run_delivery.py"
 # The stored runtime this profile's product is rebound from.
@@ -9950,6 +9951,135 @@ if Path.cwd().name.endswith("-check") and not started.exists():
                     self.assertEqual(checked["stop"]["reason"], "check_failed", checked)
                     self.assertEqual(kinds(fx, "check.retried"), [])
 
+    def test_a_known_failure_declared_during_a_check_lets_only_the_declared_failures_through(self) -> None:
+        from tests.test_run_delivery_supervisor import kinds, record
+
+        for failures in (["test_known"], ["test_known", "test_other"]):
+            with self.subTest(failures=failures):
+                fx, runner, release = self.held_check(failures)
+                m = fx.main
+                remote = sh("git", "ls-remote", "origin", "refs/heads/feature/FX-1", cwd=m).stdout.split()[0]
+                declare = ["lead-known-failure", "--check", "check", "--repair", "FX-18", "--why", "main fails it"]
+                try:
+                    if len(failures) == 1:
+                        for name, argv, cwd, said in (
+                                ("no test pattern", declare, m, "name at least one failing test with --test"),
+                                ("a pattern that is no regular expression", [*declare, "--test", "("], m,
+                                 "'(' is not a regular expression"),
+                                ("a lane's checkout", [*declare, "--test", "test_known"], m / "lanes/FX-2",
+                                 "run this in the lead checkout")):
+                            with self.subTest(name):
+                                code, out = fx.flow(*argv, cwd=cwd)
+                                self.assertEqual(code, 2, out)
+                                self.assertIn(said, out)
+                                self.assertNotIn("knownFailures", record(fx)["state"])
+                    # A second declaration for the same check at the same head replaces the first.
+                    code, out = fx.flow(*declare, "--test", "test_old", cwd=m)
+                    self.assertEqual(code, 0, out)
+                    code, out = fx.flow(*declare, "--test", "test_known", cwd=m)
+                    self.assertEqual(code, 0, out)
+                    self.assertIn("It stands until the base moves, other than by the queue's landing of a candidate "
+                                  "that didn't pass check", out)
+                    decision = kinds(fx, "decision.recorded")[-1]
+                    self.assertEqual(decision["data"], {"text": f"check is known to fail at {remote[:12]} on test_known, "
+                                                                "tracked at FX-18", "why": "main fails it"})
+                    self.assertEqual(record(fx)["state"]["knownFailures"], [
+                        {"baseHead": remote, "check": "check", "tests": ["test_known"], "repair": "FX-18",
+                         "reason": "main fails it", "decision": decision["id"]}])
+                finally:
+                    release.touch()
+                    result, _ = runner.communicate(timeout=30)
+                checked = json.loads(result)
+                # The running check read the declaration as it ended.
+                if len(failures) == 1:
+                    self.assertEqual(checked["outcome"], "checked", checked)
+                    self.assertEqual((checked["checks"][0]["state"], checked["checks"][0]["known"]), ("failed", "FX-18"))
+                    [excused] = kinds(fx, "check.excused")
+                    self.assertEqual(excused["data"], {"check": "check", "tests": ["test_known"], "repair": "FX-18",
+                                                       "onBase": False})
+                    self.assertEqual(excused["because"], [decision["id"]])
+                    self.assertEqual(kinds(fx, "check.failed"), [])
+                else:
+                    self.assertEqual(checked["stop"]["reason"], "check_failed", checked)
+                    self.assertEqual(kinds(fx, "check.excused"), [])
+                self.assertEqual(kinds(fx, "check.retried"), [])
+
+    def test_a_known_failure_is_refused_when_the_base_moves_and_named_when_a_landing_moves_it(self) -> None:
+        from tests.test_run_delivery_supervisor import kinds, record
+
+        fx = Fixture(self.release.generation, self.release.receipt)
+        self.addCleanup(fx.close)
+        setup_delivery(fx)
+        self.assertEqual(fx.flow("lead-init", cwd=fx.main)[0], 0)
+        spec = importlib.util.spec_from_file_location("run_delivery_known", ROOT / "skills/run-delivery/scripts/run_delivery.py")
+        tool = importlib.util.module_from_spec(spec)
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(tool)
+        finally:
+            sys.dont_write_bytecode = previous
+        tool.GENERATION = fx.release
+        # The base is read once to declare at, then again when the write is made: it moved in between.
+        heads = iter(["a" * 40, "b" * 40])
+        out, code = io.StringIO(), 0
+        here = os.getcwd()
+        try:
+            os.chdir(fx.main)
+            with mock.patch.dict(os.environ, fx.env, clear=True), mock.patch.object(tool, "remote_head", lambda *_: next(heads)), \
+                    mock.patch.object(tool.signal, "signal"), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                tool.main(["lead-known-failure", "--check", "check", "--test", "test_known", "--repair", "FX-18",
+                           "--why", "main fails it"])
+        except SystemExit as stopped:
+            code = stopped.code
+        finally:
+            os.chdir(here)
+        self.assertEqual(code, 2, out.getvalue())
+        self.assertIn("moved while declaring the known failure; retry on its current head", out.getvalue())
+        self.assertNotIn("knownFailures", record(fx)["state"])
+        self.assertEqual(kinds(fx, "decision.recorded"), [])
+        # A queue landing between the declaration and the naming of its decision moves it to the merged head: the
+        # decision is still named on it, so each check.excused it causes has its cause.
+        real, merged = tool.state_tool, "c" * 40
+
+        def landing(*args, check=True):
+            done = real(*args, check=check)
+            if args[:1] == ("journal",):
+                state = json.loads(real("show").stdout)["state"]
+                real("patch", "--writer", "runner", "--version", str(state["version"]), "--patch", json.dumps(
+                    {"knownFailures": [{**entry, "baseHead": merged} for entry in state["knownFailures"]]}))
+            return done
+        out = io.StringIO()
+        try:
+            os.chdir(fx.main)
+            with mock.patch.dict(os.environ, fx.env, clear=True), mock.patch.object(tool, "remote_head", lambda *_: "a" * 40), \
+                    mock.patch.object(tool, "state_tool", landing), mock.patch.object(tool.signal, "signal"), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                tool.main(["lead-known-failure", "--check", "check", "--test", "test_known", "--repair", "FX-18",
+                           "--why", "main fails it"])
+        except SystemExit as stopped:
+            self.assertEqual(stopped.code, 0, out.getvalue())
+        finally:
+            os.chdir(here)
+        [decision] = kinds(fx, "decision.recorded")
+        self.assertEqual(record(fx)["state"]["knownFailures"], [
+            {"baseHead": merged, "check": "check", "tests": ["test_known"], "repair": "FX-18", "reason": "main fails it",
+             "decision": decision["id"]}])
+        # A declaration at the current head drops those at any other, for every check.
+        out = io.StringIO()
+        try:
+            os.chdir(fx.main)
+            with mock.patch.dict(os.environ, fx.env, clear=True), mock.patch.object(tool, "remote_head", lambda *_: "a" * 40), \
+                    mock.patch.object(tool.signal, "signal"), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                tool.main(["lead-known-failure", "--check", "other", "--test", "test_other", "--repair", "FX-19",
+                           "--why", "main fails it too"])
+        except SystemExit as stopped:
+            self.assertEqual(stopped.code, 0, out.getvalue())
+        finally:
+            os.chdir(here)
+        self.assertEqual([(entry["baseHead"], entry["check"]) for entry in record(fx)["state"]["knownFailures"]],
+                         [("a" * 40, "other")])
+
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
@@ -19048,6 +19178,103 @@ class IntegrationStepTests(unittest.TestCase):
         self.assertEqual(sorted(line), sorted(["commit", "result", "exit", "argv", "seconds", "output", "platform",
                                                "interpreter", "at"]))
         self.assertEqual(line["result"], "over-budget")
+
+    def test_a_failed_lead_suite_names_its_failing_checks_their_failures_and_a_log_of_the_whole_output(self) -> None:
+        fx = self.fixture()
+        fx.env["FX_REPORTS"] = str(ROOT / "tests/fixtures/check-failures")
+        bound = fx.main / ".agents/orchestration.json"
+        plain = {key: value for key, value in json.loads(bound.read_text()).items()
+                 if key not in ("checkOutput", "fullHealthRerun", "fullHealthReports")}
+
+        def bind(**changes: object) -> None:
+            bound.write_text(json.dumps({**plain, **changes}, indent=2))
+
+        def read(name: str) -> dict:
+            return check_failures.parse((ROOT / "tests/fixtures/check-failures" / name).read_bytes(),
+                                        {"path": "reports/web.xml", "format": "junit"})
+
+        def failed_run(mode: str) -> tuple[dict, dict, str]:
+            code, out = self.suite(fx, mode)
+            # What a report says never changes the run's result or its exit.
+            self.assertEqual(code, 1, out)
+            line, entry = self.lines(fx)[-1], self.journal(fx, "integration.suite")[-1]
+            self.assertEqual((line["result"], line["exit"], entry["data"]["result"]), ("failed", 1, "failed"), line)
+            # The whole output is kept in a log beside the flow log, which the line and the printout name.
+            log = Path(line["log"])
+            self.assertEqual(log.parent, fx.tmp / "flow-log/FX-1.suite-logs")
+            whole = log.read_text()
+            for said in ("check one: ok", "x" * 3000, "check three: FAIL", "Error: the last error line"):
+                self.assertIn(said, whole)
+            self.assertIn(str(log), out)
+            self.validates(fx, entry)
+            return line, entry, out
+
+        # Two JUnit reports, the third check's failing and the other clean: only the failing check is named, with its
+        # failing tests and their files, from a recorded Vitest and a recorded Bun report alike.
+        bind(fullHealthReports=[{"check": "api", "path": "reports/api.xml", "format": "junit"},
+                                {"check": "web", "path": "reports/web.xml", "format": "junit"}])
+        for mode in ("vitest", "bun"):
+            with self.subTest(mode=mode):
+                line, entry, out = failed_run(mode)
+                self.assertEqual(line["failed"], [{"check": "web", "found": read(f"{mode}.xml")}])
+                self.assertEqual(entry["data"]["checks"], ["web"])
+                # The failures are printed in place of the tail.
+                self.assertIn("web: 1 of 3 failed", out)
+                self.assertNotIn("Error: the last error line", out)
+                self.assertIn(read(f"{mode}.xml")["failures"][0]["title"], out)
+        # One check-failures/1 file holding two checks, read once: only the check whose part lists a failure is named.
+        bind(fullHealthReports=[{"check": "web", "path": "reports/all.json", "format": "check-failures/1"},
+                                {"check": "api", "path": "reports/all.json", "format": "check-failures/1"}])
+        line, entry, _ = failed_run("direct")
+        self.assertEqual(line["failed"], [{"check": "web", "found": {
+            "failures": [{"id": "web.sum.test_negative", "title": "Negative", "message": "expected -2"}],
+            "totals": {"ran": 4, "failed": 1, "skipped": 0}}}])
+        self.assertEqual(entry["data"]["checks"], ["web"])
+        # A declared report that is missing says so, and names no failing check; one a prepare step left before the
+        # run is removed first, never read as the run's own.
+        bind(fullHealthReports=[{"check": "web", "path": "reports/web.xml", "format": "junit"}])
+        (fx.tmp / "prep-mode").write_text("stale")
+        line, entry, out = failed_run("missing")
+        (fx.tmp / "prep-mode").unlink()
+        self.assertEqual(line["failed"], [{"check": "web", "found": {"failures": [],
+                                                                     "unread": "the check wrote no reports/web.xml"}}])
+        self.assertNotIn("checks", entry["data"])
+        self.assertIn("web: its report could not be read: the check wrote no reports/web.xml", out)
+        self.assertIn("Error: the last error line", out)
+        # No report: the binding's failure pattern over the whole output names the failures, and no check; the rerun's
+        # pattern comes first. Either way the tail is kept as the last error lines.
+        checks = {"failurePattern": r"^FAIL: (?P<id>\S+)"}
+        rerun = {"argv": ["gen/python", "{tests}"], "failurePattern": r"RERUN (\S+)", "ranPattern": "OK"}
+        # A pattern anchored at the start reads only the start of the whole output, as the rerun reads it.
+        anchored = {**rerun, "failurePattern": r"^RERUN (\S+)"}
+        for changes, ids in (({"checkOutput": checks}, ["tests.test_web.Sum.test_negative"]),
+                             ({"checkOutput": checks, "fullHealthRerun": rerun}, ["tests.test_api.Api.test_slow"]),
+                             ({"checkOutput": checks, "fullHealthRerun": anchored}, None),
+                             ({}, None)):
+            with self.subTest(changes=sorted(changes)):
+                bind(**changes)
+                line, entry, out = failed_run("pattern")
+                self.assertEqual(line["failed"], [] if ids is None else [{"found": {"failures": [{"id": i} for i in ids]}}])
+                self.assertNotIn("checks", entry["data"])
+                self.assertIn("Error: the last error line", line["output"])
+                # Named under no check, the failures are printed beside the tail, which names their check.
+                self.assertIn("Error: the last error line", out)
+                if ids is not None:
+                    self.assertIn(f"failing: {ids[0]}", out)
+        # A passing run's line is as it was, and keeps no log.
+        logs = sorted((fx.tmp / "flow-log/FX-1.suite-logs").iterdir())
+        code, out = self.suite(fx, "pass")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sorted(self.lines(fx)[-1]), sorted(["commit", "result", "exit", "argv", "seconds", "output",
+                                                              "platform", "interpreter", "at"]))
+        self.assertNotIn("checks", self.journal(fx, "integration.suite")[-1]["data"])
+        self.assertEqual(sorted((fx.tmp / "flow-log/FX-1.suite-logs").iterdir()), logs)
+        # Nor does a run over its budget.
+        code, out = self.suite(fx, "budget", "--", "--budget", "budget.json")
+        self.assertEqual((code, self.lines(fx)[-1]["result"]), (3, "over-budget"), out)
+        self.assertNotIn("failed", self.lines(fx)[-1])
+        self.assertNotIn("whole output is in", out)
+        self.assertEqual(sorted((fx.tmp / "flow-log/FX-1.suite-logs").iterdir()), logs)
 
     def stops(self, document: dict) -> list[list[str]]:
         """The integration stops the live page draws for a record, rendered by this source's line_map_data and opened

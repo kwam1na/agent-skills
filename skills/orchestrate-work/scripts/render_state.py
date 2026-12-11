@@ -1933,6 +1933,8 @@ def _let_handlers_run() -> None:
 # The live view: re-render on every record write, and push to open pages
 
 PLAN_FILE = "plan.json"  # The line map's plan chapter reads it; the record never names it.
+# A running lead-suite's progress, which its fullHealth replaces as each unit finishes: a change redraws the line map.
+SUITE_PROGRESS_FILE = "suite-progress.json"
 LIVE_POLL_SECONDS = 0.25
 LIVE_KEEPALIVE_SECONDS = 15.0
 # An HTML view opts in to the live stream with this in its head.
@@ -2156,7 +2158,7 @@ class LiveView:
 
     def record_key(self) -> tuple:
         keys = []
-        for name in (CHANGES_FILE, STATE_FILE, JOURNAL_FILE, PEER_WAITS_FILE, PLAN_FILE):
+        for name in (CHANGES_FILE, STATE_FILE, JOURNAL_FILE, PEER_WAITS_FILE, PLAN_FILE, SUITE_PROGRESS_FILE):
             if name == PLAN_FILE:
                 # The waits on other deliveries go when their file goes stale, though nothing writes it.
                 keys.append(fresh_peer_waits(self.directory) is not None)

@@ -29,6 +29,7 @@ Lead:
   lead-hold <key> --text T | lead-hold <key> --clear
   lead-push [--wait-seconds N] | lead-flake --check ID [--test REGEX ...] --ref REF
   lead-sync --merge | --abandon | --to-integration BRANCH --reason TEXT   [--resume]
+  lead-known-failure --check ID --test REGEX [--test REGEX ...] --repair REF --why TEXT
 Merge queue:
   pr-review-current --branch B --head H [--wait]   (a reviewGate: exit 0 only for a current, passing review.pr review)
 Anyone:
@@ -81,6 +82,7 @@ import pr_review_gates  # noqa: E402
 import gaps  # noqa: E402
 import plan_sync  # noqa: E402
 import tracker_publisher  # noqa: E402
+import check_failures  # noqa: E402  (beside journal_words, which tracker_publisher put on the path)
 import messaging  # noqa: E402
 
 TOOL = Path(__file__).resolve().parent.parent
@@ -574,10 +576,10 @@ def stop_group(proc: subprocess.Popen | None) -> None:
 
 
 def run_group(argv: list[str], cwd: Path, timeout: int, capture: bool = True,
-              started: Callable[[int], None] | None = None) -> tuple[int, str]:
+              started: Callable[[int], None] | None = None, env: dict | None = None) -> tuple[int, str]:
     """Run a command in its own process group; on timeout or interruption the whole group is stopped. `started` is
     told the group's pid once it runs."""
-    proc = subprocess.Popen(argv, cwd=cwd, text=True, start_new_session=True,
+    proc = subprocess.Popen(argv, cwd=cwd, text=True, start_new_session=True, env=env,
                             stdout=subprocess.PIPE if capture else None, stderr=subprocess.STDOUT if capture else None)
     try:
         if started:
@@ -13437,6 +13439,52 @@ def lead_flake(args) -> None:
     print(summary)
 
 
+def lead_known_failure(args) -> None:
+    """Declare that one check fails on the named tests at the current remote base: a known failure on the main line,
+    which the queue lets a candidate through on, never a flake. It writes the record's knownFailures, replacing a
+    declaration for the same check at that head and dropping those at other heads, and journals the lead's choice as
+    decision.recorded, whose id the declaration keeps so each check.excused names it as its cause."""
+    c = cfg()
+    require_lead_checkout(c)
+    why, repair = worded(args.why, "--why"), worded(args.repair, "--repair").strip()
+    if not args.test:
+        raise Stop("name at least one failing test with --test: a whole check is never excused")
+    for pattern in args.test:
+        try:
+            re.compile(pattern)
+        except re.error as error:
+            raise Stop(f"--test {pattern!r} is not a regular expression: {error}") from None
+    base = remote_head(c.base_branch)
+    if not base:
+        raise Stop(f"{c.remote} has no base branch {c.base_branch}")
+    known = {"baseHead": base, "check": args.check, "tests": args.test, "repair": repair, "reason": why}
+
+    def declare(doc: dict) -> dict:
+        if remote_head(c.base_branch) != base:
+            raise Stop(f"{c.base_branch} moved while declaring the known failure; retry on its current head")
+        current = [entry for entry in doc["state"].get("knownFailures", [])
+                   if entry["baseHead"] == base and entry["check"] != args.check]
+        return {"knownFailures": [*current, known]}
+
+    patch_from(declare, f"the known failure of {args.check}")
+    decision = journal_id(state_tool(
+        "journal", "--kind", "decision.recorded", "--text",
+        f"{args.check} is known to fail at {base[:12]} on {', '.join(args.test)}, tracked at {repair}", "--why", why))
+
+    def name(doc: dict) -> dict | None:
+        # A queue landing in between may have moved it to the merged head: everything else of it is the same.
+        same = lambda entry: {**entry, "baseHead": base} == known
+        entries = doc["state"].get("knownFailures", [])
+        if not any(same(entry) for entry in entries):
+            return None  # replaced or lapsed since: nothing to name
+        return {"knownFailures": [{**entry, "decision": decision} if same(entry) else entry for entry in entries]}
+
+    patch_from(name, f"the decision behind the known failure of {args.check}")
+    print(f"Declared {args.check} known to fail at {base} on {', '.join(args.test)}, tracked at {repair} (decision "
+          f"{decision}). The queue lets a candidate through when these are its only failures of {args.check}. It stands "
+          f"until the base moves, other than by the queue's landing of a candidate that didn't pass {args.check}")
+
+
 def seed_ownership(c, state: dict) -> dict:
     ownership = c.effective_ownership(state)
     if "laneOwnership" in state:
@@ -17405,9 +17453,34 @@ def messaging_needs(c) -> list[dict]:
 
 def flapping_blockers(c, flapping: tuple[str, ...]) -> set[int]:
     """The blockers the supervisor journalled for children that flap now: each one's "won't stay up" item stands for it.
-    Every other blocker, a suite checkout's or a child's that no longer flaps, shows as any unresolved blocker does."""
+    Every other blocker, a child's that no longer flaps or a suite checkout's whose run has ended, shows as any
+    unresolved blocker does."""
     return {number for key, number in json_object(lead_file(c, "supervisor.blockers.json")).items()
             if key.startswith("child:") and key.split(":", 1)[1] in flapping}
+
+
+def live_suite_blockers(c) -> set[int]:
+    """The blockers the supervisor journalled for a lead-suite checkout whose run is still going, by its folder's owner
+    file: a live run's own checkout holds nothing, so it stays out of "Needs you" and the close until that run ends. The
+    supervisor records none for a run whose folder names when its pid started; these are ones it recorded before."""
+    return {number for key, number in json_object(lead_file(c, "supervisor.blockers.json")).items()
+            if key.startswith("suite:") and type(number) is int
+            and suite_run_state(Path(key.split(":", 1)[1])) != "ended"}
+
+
+def suite_run_state(checkout: Path) -> str:
+    """Whether the lead-suite run that made `checkout` is alive or has left it behind, by its folder's owner file:
+    `alive` when it names a pid that runs, held by a process that started when its `pidStarted` says, which the merge
+    queue's serve runs beside; `unmarked` when an older run's file names a pid that runs and no `pidStarted`, which
+    serve refuses and the supervisor keeps while that pid runs; `ended` otherwise (no file, no pid, a pid that has
+    ended, or one another process now holds). The merge queue reads the same file the same way."""
+    owner = json_object(checkout.parent / SUITE_OWNER)
+    pid, started = owner.get("pid"), owner.get("pidStarted")
+    if not valid_pid(pid) or not pid_runs(pid):
+        return "ended"
+    if not isinstance(started, str) or not started:
+        return "unmarked"
+    return "alive" if process_started(pid) == started else "ended"
 
 
 def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = False) -> list[dict]:
@@ -17476,7 +17549,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                           f"--subject {item['subject']} if lead-accept can't take it", "kind": "unaccepted",
                           "who": "lead", "subject": item["subject"], "since": merge.get("at")})
     resolutions = {entry.get("journal") for entry in read_log("resolutions", c.delivery)}
-    shown = flapping_blockers(c, flapping)
+    shown = flapping_blockers(c, flapping) | live_suite_blockers(c)
     for entry in doc["journal"]:
         if entry["kind"] in HOLDING_KINDS and entry["id"] not in shown and not blocker_resolved(c, doc, entry, resolutions):
             runners = runner_held(entry)
@@ -20075,6 +20148,40 @@ def close_out(c, flapping: tuple[str, ...] = (), wait: bool = False) -> tuple[li
 
 
 SUITE_OWNER = "owner.json"
+# The progress record a lead-suite run keeps beside the record while it goes, and the variable that tells the binding's
+# fullHealth where to write it.
+SUITE_PROGRESS = "suite-progress.json"
+SUITE_PROGRESS_FORMAT = "suite-progress/1"
+SUITE_PROGRESS_VARIABLE = "RUN_DELIVERY_SUITE_PROGRESS"
+
+
+def suite_progress_start(c, commit: str) -> Path | None:
+    """Start a lead-suite run's progress record beside the record: the commit, nothing done yet and not final, so a
+    record an earlier run left is never read as this one's. The binding's fullHealth fills it in as it goes, through
+    the variable that names it; one that doesn't leaves it at that. None when it can't be written."""
+    path = Path(c.state) / SUITE_PROGRESS
+    try:
+        shutil.rmtree(path.with_name(f"{SUITE_PROGRESS}.logs"), ignore_errors=True)
+        replace_file(path, json.dumps({"version": SUITE_PROGRESS_FORMAT, "commit": commit, "final": False}, indent=2)
+                     + "\n")
+    except OSError:
+        return None
+    return path
+
+
+def suite_progress_end(path: Path | None, commit: str, stopped: bool) -> None:
+    """Mark a run's progress record final, and stopped when the run was, so nothing reads it as a run still going.
+    A record that no longer names this run's commit, or can't be read, is replaced by one that only says so."""
+    if path is None:
+        return
+    written = json_object(path)
+    if written.get("version") != SUITE_PROGRESS_FORMAT or written.get("commit") != commit:
+        written = {"version": SUITE_PROGRESS_FORMAT, "commit": commit}
+    written = {**written, "final": True, **({"stopped": True} if stopped else {})}
+    try:
+        replace_file(path, json.dumps(written, indent=2, ensure_ascii=False) + "\n")
+    except OSError:
+        path.unlink(missing_ok=True)
 
 
 def suite_folder(c) -> Path:
@@ -20100,11 +20207,10 @@ def cwd_holders(path: Path) -> list[int]:
 
 def stale_suite_checkout(checkout: Path) -> tuple[str | None, str]:
     """What keeps a lead-suite checkout from being removed safely, or None, and the commit it holds. It is removed only
-    when its run has ended (the pid its folder names is gone), no process works inside it, it is detached and it holds
-    no change."""
+    when its run has ended (`suite_run_state`), no process works inside it, it is detached and it holds no change."""
     owner = json_object(checkout.parent / SUITE_OWNER)
     commit = str(owner.get("commit") or checkout.parent.name.split("-", 1)[0])
-    if valid_pid(owner.get("pid")) and pid_runs(owner["pid"]):
+    if suite_run_state(checkout) != "ended":
         return f"its run (pid {owner['pid']}) is still going", commit
     held = cwd_holders(checkout)
     if held:
@@ -20121,10 +20227,13 @@ def stale_suite_checkout(checkout: Path) -> tuple[str | None, str]:
 
 def clear_suite_checkouts(c) -> tuple[list[str], dict[str, str]]:
     """Remove each checkout an interrupted lead-suite left under the work folder, which the merge queue's serve refuses
-    to run beside, when that is safe: what was removed, and each one kept with why and how to remove it."""
+    to run beside, when that is safe: what was removed, and each one kept with why and how to remove it. A live run's
+    checkout, which serve runs beside, is neither."""
     folder = suite_folder(c)
     removed, kept = [], {}
     for checkout in sorted(folder.glob("*/checkout")) if folder.is_dir() else []:
+        if suite_run_state(checkout) == "alive":
+            continue
         why, commit = stale_suite_checkout(checkout)
         if why is None:
             run(["git", "worktree", "remove", "--force", str(checkout)], cwd=c.root, check=False)
@@ -21021,31 +21130,44 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
     folder = c.root / (binding.get("workRoot") or f"{c.work}/work") / "suite"
     folder.mkdir(parents=True, exist_ok=True)
     checkout = Path(tempfile.mkdtemp(prefix=f"{commit[:12]}-", dir=folder)) / "checkout"
-    # Whose run the folder is: a checkout an interrupted run leaves is the supervisor's to remove once this pid is gone.
-    (checkout.parent / SUITE_OWNER).write_text(json.dumps({"pid": os.getpid(), "commit": commit, "startedAt": now()}))
+    # Whose run the folder is, and when its pid started: the merge queue runs beside the checkout while that process
+    # runs, and one an interrupted run leaves is the supervisor's to remove once it is gone.
+    pid_started = process_started(os.getpid())
+    (checkout.parent / SUITE_OWNER).write_text(json.dumps({"pid": os.getpid(), **(
+        {"pidStarted": pid_started} if pid_started else {}), "commit": commit, "startedAt": now()}))
     # A stop ends the run through main's handler, as an interruption does: its command's group is stopped, by
     # run_group, and its checkout removed, by in_detached_checkout.
     began = time.monotonic()
     integration = record_integration()
     if integration:
         suite_started(c, commit, argv)
+    progress = suite_progress_start(c, commit)
+    environment = {**os.environ, **({SUITE_PROGRESS_VARIABLE: str(progress)} if progress else {})}
 
-    def suite(checkout: Path) -> tuple[int, str, tuple[str | None, str | None], float | None]:
+    reports = binding.get("fullHealthReports") or []
+
+    def suite(checkout: Path) -> tuple[int, str, tuple[str | None, str | None], float | None, list]:
         asked = program_version(argv[0], checkout)
+        for report in reports:
+            # No run reads a report something else left.
+            check_failures.clear(checkout, ".", report)
         try:
-            code, out = run_group(argv, checkout, full_health_timeout(binding))
+            code, out = run_group(argv, checkout, full_health_timeout(binding), env=environment)
         except Stop as error:  # its timeout: a failure, with the version already read
             code, out = 1, str(error)
-        return code, out, asked, suite_budget(argv, checkout)
+        # Read before the checkout goes, and only for a run that failed.
+        found = check_failures.read_shared(checkout, reports) if code else []
+        return code, out, asked, suite_budget(argv, checkout), found
     print(f"lead-suite: running {shlex.join(argv)} at {commit[:10]} in {checkout}", flush=True)
     started = True
     try:
-        code, out, (version, unread), budget = in_detached_checkout(c, commit, checkout, suite,
-                                                                    full_health_timeout(binding))
+        code, out, (version, unread), budget, found = in_detached_checkout(c, commit, checkout, suite,
+                                                                           full_health_timeout(binding))
     except Stop as error:  # the checkout or a prepare step failed, before the interpreter was asked
         code, out, version, unread, budget = 1, str(error), None, "the run ended before its interpreter was asked", None
-        started = False
+        found, started = [], False
     except (KeyboardInterrupt, Terminated):
+        suite_progress_end(progress, commit, stopped=True)
         # A run stopped part way ends its start entry as a failure, so the record never shows it running on.
         if integration:
             state_tool("journal", "--kind", "integration.suite", "--subject", c.delivery, "--data", json.dumps(
@@ -21053,20 +21175,72 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
                        check=False)
         raise
     seconds = round(time.monotonic() - began, 1)
+    suite_progress_end(progress, commit, stopped=False)
     # Exit 3 is over its budget only where the run itself was held to a suite-budget/1 file; elsewhere it is a failure.
     result = ("unreadable" if not started else "passed" if code == 0 else
               "over-budget" if code == 3 and budget is not None else "failed")
+    # A failed run names what failed and keeps its whole output; any other line is as it always was.
+    failed = suite_failures(binding, out, found) if result == "failed" else None
+    log = suite_log(c, commit, out) if result == "failed" else None
+    checks = [entry["check"] for entry in failed or [] if entry.get("check") and entry["found"]["failures"]]
     append_log("suite", c.delivery, {"commit": commit, "result": result, "exit": code, "argv": argv, "seconds": seconds,
                                      "output": out[-2000:], "platform": platform.platform(), "interpreter": version,
-                                     **({"interpreterUnread": unread} if unread else {})})
+                                     **({"interpreterUnread": unread} if unread else {}),
+                                     **({"failed": failed, "log": str(log)} if failed is not None else {})})
     if integration:
         state_tool("journal", "--kind", "integration.suite", "--subject", c.delivery, "--data", json.dumps(
             {"head": commit, "result": result, "seconds": seconds,
-             **({"budgetSeconds": budget} if budget is not None else {})}))
-    print(out[-2000:].rstrip())
+             **({"budgetSeconds": budget} if budget is not None else {}), **({"checks": checks} if checks else {})}))
+    # A check's report's failures are printed in place of the tail; ids a pattern read name no check, so the tail
+    # stays beside them. The log holds the rest.
+    if not checks:
+        print(out[-2000:].rstrip())
+    for entry in failed or []:
+        print(suite_failure_words(entry))
+    if log is not None:
+        print(f"lead-suite: the whole output is in {log}")
     print(f"lead-suite: {result} at {commit[:10]} (exit {code}, {seconds}s); "
           f"recorded in {flow_log('suite', c.delivery)}" + ("" if not integration else " and the journal"))
     return code
+def suite_failures(binding: dict, out: str, found: list[tuple[dict, dict]]) -> list[dict]:
+    """What a failed fullHealth run names, each ``{check?, found}``: with declared reports, each check whose report
+    lists a failure or could not be read; without, the failures fullHealthRerun's failurePattern reads in the whole
+    output, else checkOutput's, under no check. Nothing parses a runner's console output beyond the binding's own
+    pattern."""
+    if found:
+        return [{"check": report["check"], "found": read} for report, read in found if read["failures"] or "unread" in read]
+    rerun, output = binding.get("fullHealthRerun"), binding.get("checkOutput")
+    if rerun:
+        # Read as the fullHealth rerun reads it, so the two name the same tests.
+        ids = [match.group(1) for match in re.finditer(rerun["failurePattern"], out) if match.group(1)]
+    elif output:
+        pattern = re.compile(output["failurePattern"])
+        ids = [match["id"] for match in map(pattern.search, out.splitlines()) if match and match["id"]]
+    else:
+        ids = []
+    named = check_failures.from_pattern(ids)
+    return [{"found": named}] if named["failures"] else []
+
+
+def suite_failure_words(entry: dict) -> str:
+    """One failed check of a lead-suite run, as its printout says it."""
+    found = entry["found"]
+    words = (f"its report could not be read: {found['unread']}" if "unread" in found
+             else tracker_publisher.journal_words.failures(found))
+    return f"{entry.get('check', 'failing')}: {words}"
+
+
+def suite_log(c, commit: str, out: str) -> Path:
+    """Keep a failed run's whole output beside the flow log, as <delivery>.suite-logs/<stamp>-<commit>.log; never
+    removed by lead-suite."""
+    folder = flow_log("suite", c.delivery).parent / f"{c.delivery}.suite-logs"
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    path = folder / f"{stamp}-{commit[:12]}.log"
+    path.write_text(out, encoding="utf-8", errors="replace")
+    return path
+
+
 # The run's budget: the file a --budget argument names, read in the run's own checkout at the head it ran, as its
 # wall seconds when it reads as suite-budget/1, and None otherwise.
 def suite_budget(argv: list[str], checkout: Path) -> float | None:
@@ -24568,6 +24742,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--test", action="append", help="full regex for a failing test id, repeatable")
     p.add_argument("--ref", required=True, help="reference tracking the flake")
     p.set_defaults(fn=lead_flake)
+    p = command(sub, "lead-known-failure", help="declare a check known to fail on named tests at the current remote base, "
+                "so the queue lets a candidate failing only those through")
+    p.add_argument("--check", required=True)
+    p.add_argument("--test", action="append", help="full regex for a failing test id, repeatable; at least one")
+    p.add_argument("--repair", required=True, help="reference tracking the repair")
+    p.add_argument("--why", required=True, help="why the check is declared, recorded with the lead's decision")
+    p.set_defaults(fn=lead_known_failure)
     p = command(sub, "lead-own", help="grant or move a lane's claim in the record")
     action = p.add_mutually_exclusive_group(required=True)
     action.add_argument("--seed", action="store_true", help="seed a legacy record from the delivery configuration")

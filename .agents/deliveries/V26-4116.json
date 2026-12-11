@@ -1,0 +1,353 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4116",
+  "headline": "Say what a failed check found, and whose failure it is",
+  "baseBranch": "integrate/check-failures",
+  "integrationTarget": "main",
+  "plan": "docs/plans/delivery-commands/check-failures.md",
+  "laneBrief": "docs/plans/delivery-commands/check-failures.lane-brief.md",
+  "brief": {
+    "notes": "One lane runs every story, in this order: V26-3556, V26-4131, V26-3982, V26-3948, V26-3842, V26-4138, V26-4156, V26-4139. Each later story builds on the failure shape V26-3556 settles. No story declares report, fullHealthReports or the named-ids template in this repository's own .agents/orchestration.json: the installed generation would refuse the unknown keys, so they ship with fixture bindings only, and follow-up V26-4162 sets them after the release is applied. Epic 3 (V26-4113, integrate/base-moves) runs beside this delivery in merge_queue.py (it edits merge; you edit run_checks, rerun_on_base and the work-folder guard), run_delivery.py (it edits lead_sync and the base-merge functions), delivery_state.py, journal-kinds.json, schemas.json and the guide; the second epic to integrate takes the first's merge at its integration step. Every story refreshes provenance.lock.json with scripts/update-provenance.py; V26-3556 adds check_failures.py, a new listed output, so its story adds that entry to the lock deliberately. No story raises a number in tests/suite-budget.json. Run modules with run_delivery.py check, which records results the queue reuses; lanes never run the full suite. The plan's release candidate belongs to the program's closing release, not this delivery's close."
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/orchestrate-work/scripts/check_failures.py",
+        "skills/orchestrate-work/scripts/merge_queue.py",
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/orchestrate-work/scripts/journal_words.py",
+        "skills/orchestrate-work/references/journal-kinds.json",
+        "skills/orchestrate-work/references/schemas.json",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/orchestrate-work/SKILL.md",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/scripts/tracker_publisher.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/adopting.md",
+        "skills/delivery-views/assets/line-map.js",
+        "skills/delivery-views/assets/line-map.css",
+        "skills/delivery-views/SKILL.md",
+        "scripts/run-tests.py",
+        ".agents/orchestration.json",
+        "tests/test_check_failures.py",
+        "tests/fixtures/check-failures/*",
+        "tests/test_merge_queue.py",
+        "tests/test_journal_kinds.py",
+        "tests/test_journal_shape.py",
+        "tests/fixtures/journal-kinds/vectors.json",
+        "tests/test_lead_wait.py",
+        "tests/test_orchestration_state.py",
+        "tests/test_orchestration_adopter.py",
+        "tests/test_registry.py",
+        "tests/test_own_deliveries.py",
+        "tests/test_run_tests.py",
+        "tests/test_run_delivery.py",
+        "tests/test_run_delivery_supervisor.py",
+        "tests/test_run_delivery_tracker.py",
+        "tests/test_delivery_views_render.py",
+        "tests/test_declared_mechanics_corpus.py",
+        "tests/delivery_views_page/line-map-failures.test.mjs",
+        "tests/delivery_views_page/line-map.test.mjs",
+        "tests/delivery_views_page/line-map-integration.test.mjs",
+        "hosted/delivery-viewer/test/browser/hosted-viewer.spec.ts",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    "lane-2": {
+      "owns": []
+    }
+  },
+  "stories": {
+    "V26-3556": {
+      "title": "Say what a failed check found, in words, in any repository",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-3556-1",
+          "text": "A check's definition can name a report, as report with a path, a format of junit or check-failures/1 and an optional rerun. A binding without one is valid and behaves as before."
+        },
+        {
+          "id": "v26-3556-2",
+          "text": "After a failed or timed-out run, the queue reads a JUnit XML report into found and records it on the queue row's check and on check.failed, with totals."
+        },
+        {
+          "id": "v26-3556-3",
+          "text": "A repository's runner can write check-failures/1 directly, and this repository's scripts/run-tests.py --failures PATH does."
+        },
+        {
+          "id": "v26-3556-4",
+          "text": "The live view, the delivery page and the tracker's Stopped post show a failure's title, where it is, its failed sub-cases and the totals, with the identifier and the rerun command to copy."
+        },
+        {
+          "id": "v26-3556-5",
+          "text": "A failure with no report shows the identifier and the log as before, with no derived wording."
+        },
+        {
+          "id": "v26-3556-6",
+          "text": "A report that is missing, malformed or larger than 4 MiB changes neither the check's verdict nor the queue's result. The failure is recorded without the detail and says the report could not be read."
+        },
+        {
+          "id": "v26-3556-7",
+          "text": "No view or page script holds a rule about any language's test naming. A title is made once, by the queue's reader."
+        },
+        {
+          "id": "v26-3556-8",
+          "text": "The shape is in the journal kinds registry, the schemas and the guide, and the adopter's guide says how to declare a report and that its file must be ignored by git."
+        }
+      ]
+    },
+    "V26-3982": {
+      "title": "Record the failing check and its failure summary in lead-suite's result",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-3982-1",
+          "text": "A failed lead-suite line names each failing check's id and its failures, in the shape check.failed records, and the path of a kept log of the whole output."
+        },
+        {
+          "id": "v26-3982-2",
+          "text": "With fullHealthReports declaring JUnit reports, the failing test names and files of Vitest and Bun runs are recorded. Nothing parses a runner's console output."
+        },
+        {
+          "id": "v26-3982-3",
+          "text": "With no report declared, the line names failures by the binding's failure pattern where it has one, and keeps its last error lines."
+        },
+        {
+          "id": "v26-3982-4",
+          "text": "integration.suite and the live view's integration step name the failing check ids."
+        },
+        {
+          "id": "v26-3982-5",
+          "text": "A passing line is unchanged."
+        },
+        {
+          "id": "v26-3982-6",
+          "text": "A report that cannot be read changes neither the run's result nor its exit, and the line says so."
+        }
+      ],
+      "after": [
+        "V26-4131"
+      ]
+    },
+    "V26-3948": {
+      "title": "Don't call the base broken when a base re-run finds no tests to run, and say so when the queue stops",
+      "lane": "lane-1",
+      "after": [
+        "V26-3982"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3948-1",
+          "text": "A candidate that adds a failing check the base's binding doesn't have: its base re-run records not_on_base and runs nothing on the base. The candidate stops as check_failed, and no base.broken is journaled."
+        },
+        {
+          "id": "v26-3948-2",
+          "text": "A failed check the base has and also fails still stops the queue as base_broken."
+        },
+        {
+          "id": "v26-3948-3",
+          "text": "A queue stopped as base_broken is a Needs you item with the repair commands, and ends a running lead-wait."
+        },
+        {
+          "id": "v26-3948-4",
+          "text": "A lead-wait started while a break stands ends on it once, naming the repair, and its restart stays quiet while the same break stands."
+        }
+      ]
+    },
+    "V26-3842": {
+      "title": "Let the lead route a candidate past a check the base itself fails, without calling it a flake",
+      "lane": "lane-1",
+      "after": [
+        "V26-3948"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3842-1",
+          "text": "lead-known-failure --check ID --test REGEX... --repair REF --why TEXT records a known failure of one check at the current base head, and journals the lead's decision with its reason and repair."
+        },
+        {
+          "id": "v26-3842-2",
+          "text": "A candidate whose only failures of that check are the declared tests merges. The queue journals check.excused, naming the tests and the repair, and the views word it as a known failure on the main line, never as a flake."
+        },
+        {
+          "id": "v26-3842-3",
+          "text": "A candidate with any other failure stops. Re-run on the base, the declared failure does not stop the queue."
+        },
+        {
+          "id": "v26-3842-4",
+          "text": "The declaration lapses when the base moves. On the queue's own landing it lapses only when the landed candidate ran its check and the check passed; a landing that excused the check or didn't run it moves the declaration to the merged head in the same write."
+        },
+        {
+          "id": "v26-3842-5",
+          "text": "A timed-out check, a failure the queue cannot name and a whole check are never excused. A failure list counts as named only when it is complete."
+        },
+        {
+          "id": "v26-3842-6",
+          "text": "lead-flake keeps its meaning: a failure that passes on rerun."
+        }
+      ]
+    },
+    "V26-4131": {
+      "title": "Retry and re-run only a check's failing tests, where the binding says how to run named tests",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4131-1",
+          "text": "A check that declares named-test runs and a report, and fails on one test with a complete failure list, is retried as a declared flake on that test alone, and the check.retried entry names it."
+        },
+        {
+          "id": "v26-4131-2",
+          "text": "A narrowed retry passes only when its exit is 0 and its own report, read whatever its exit, lists no failure with more 0 and a totals.ran of at least the number of ids retried. A narrowed run with no readable report, or one that ran fewer, fails the check as a failed retry does today."
+        },
+        {
+          "id": "v26-4131-3",
+          "text": "The base re-run, and a declared flake's retry on the base, run the whole check, as today."
+        },
+        {
+          "id": "v26-4131-4",
+          "text": "A check without the declaration, or without a report, retries whole, as today. binding_errors refuses the template on a check without report, naming the check."
+        },
+        {
+          "id": "v26-4131-5",
+          "text": "A failure the pattern can't name, such as a crash or a timeout, or an incomplete failure list, retries the whole check."
+        },
+        {
+          "id": "v26-4131-6",
+          "text": "scripts/run-tests.py runs exactly the named test ids, exits as it does for a whole run, and with named ids --failures writes its totals on a pass too."
+        }
+      ],
+      "after": [
+        "V26-3556"
+      ]
+    },
+    "V26-4138": {
+      "title": "Draw a running integration suite on the Now page as a live run, and keep its own checkout out of Needs you",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4138-1",
+          "text": "While an integration.suite.started at the integration head has no later integration.suite, the Suite mark is live and reads \"Suite \u00b7 of \\~ min\", or \"Suite \u00b7 min\" with no usual time. The sentence names the head it runs at and what follows once it passes."
+        },
+        {
+          "id": "v26-4138-2",
+          "text": "A finished run that failed leaves the Suite mark stopped, not done, until a later run at the integration head passes or goes over budget. No change request is said to come next while it's stopped."
+        },
+        {
+          "id": "v26-4138-3",
+          "text": "Under the marks, a run row draws the suite as the queue's check rows draw a running check: the head, a clock ticking each second against the usual time, a bar with the budget marked, and the over-budget state once the clock passes the budget. A screen reader hears one sentence, updated only when the state changes."
+        },
+        {
+          "id": "v26-4138-4",
+          "text": "The last finished run shows as one line: result, tests failed of tests run, duration, any overrun, and a link to its log."
+        },
+        {
+          "id": "v26-4138-5",
+          "text": "A suite-checkout blocker the supervisor recorded before V26-4156 landed, for a lead-suite checkout whose run is still alive, doesn't appear in Needs you or hold the finish. It appears once the run has ended and the checkout is still there. From V26-4156 on, no blocker is recorded for a live run's checkout."
+        }
+      ],
+      "after": [
+        "V26-3842"
+      ]
+    },
+    "V26-4156": {
+      "title": "Keep the merge queue running while the lead's suite runs",
+      "lane": "lane-1",
+      "after": [
+        "V26-4138"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4156-1",
+          "text": "While a lead-suite run is alive, the queue keeps taking, checking and merging candidates."
+        },
+        {
+          "id": "v26-4156-2",
+          "text": "A lead-suite checkout whose run has ended still stops serve with today's refusal, naming the checkout and the command that removes it, until the supervisor removes it."
+        },
+        {
+          "id": "v26-4156-3",
+          "text": "The supervisor still removes a left-behind checkout once its run has ended, as today."
+        },
+        {
+          "id": "v26-4156-4",
+          "text": "A run stopped by a signal leaves a checkout that is treated as left behind once its pid has ended."
+        }
+      ]
+    },
+    "V26-4139": {
+      "title": "Show a running integration suite's progress and each failure as it lands",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4139-1",
+          "text": "While a lead-suite run goes, it keeps a progress record beside the delivery record, as <state>/suite-progress.json: the commit, units done of units in all, tests passed, and each failure so far with its test id, the first line of its assertion or error, and the unit's log. It writes the record atomically as each unit finishes, and removes it, or marks it final, when the run ends."
+        },
+        {
+          "id": "v26-4139-2",
+          "text": "The live view's suite run row shows \" of units \u00b7 tests passed \u00b7 failed\", and lists each failure as it lands with its test id, first line and log link. It reads the progress record only when the record's commit matches the running suite's head."
+        },
+        {
+          "id": "v26-4139-3",
+          "text": "A run interrupted before it ends leaves no progress record that the page reads as live."
+        },
+        {
+          "id": "v26-4139-4",
+          "text": "The record holds no environment values or secrets, only test ids, counts and the first assertion line."
+        }
+      ],
+      "after": [
+        "V26-4156"
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "stories",
+      "label": "The stories",
+      "text": "V26-3556, V26-4131, V26-3982, V26-3948, V26-3842, V26-4138, V26-4156 and V26-4139 land on integrate/check-failures through its merge queue, each with every criterion met",
+      "covers": {
+        "criteria": "all",
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "local-suite",
+      "label": "Local suite",
+      "text": "Catalog, profiles and provenance are current, and the full local suite passes on macOS with Python 3.11 at the integration head, with --workers 4 --budget tests/suite-budget.json and no number in the budget raised",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "integration-review",
+      "label": "Into main",
+      "text": "The integration base is reviewed for main, as the orchestrate-work guide's integration review says, merged into main, and CI's cut-release passes on the change request",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "kwamina",
+    "grantedOn": "2026-12-09"
+  },
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}

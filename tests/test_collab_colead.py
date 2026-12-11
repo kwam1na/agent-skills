@@ -310,6 +310,20 @@ class LaneAndRunnerTests(LaneScopeFixture):
         self.assertEqual((on_b["started"], [check["started"] for check in on_b["checks"]]), (expected, [expected]))
         self.assertEqual(self.element(self.a, "queue", "subject", "APP-2")["stoppedRun"], stopped)
 
+    def test_a_known_failure_declared_on_a_names_its_decision_by_origin_on_b(self) -> None:
+        decided = self.a.decide("Excuse parser's known failure on the main line until its repair lands.")
+        known = {"baseHead": HEAD, "check": "parser", "tests": ["test_parses"], "repair": "APP-9",
+                 "reason": "fails on the main line", "decision": decided["id"]}
+        state_tool.patch(self.a.directory, writer="lead", version=self.a.state()["version"],
+                         changes={"knownFailures": [known]})
+        self.b.decide("Only on b, so b's local ids run ahead of a's.")
+        self.exchange(self.a, self.b)
+        expected = self.b.local_id(decided["origin"]["seat"], decided["origin"]["seq"])
+        self.assertNotEqual(expected, decided["id"])
+        self.assertEqual(self.b.state()["knownFailures"], [{**known, "decision": expected}])
+        self.assertEqual(next(entry for entry in self.b.journal() if entry["id"] == expected)["kind"], "decision.recorded")
+        self.assertEqual(self.a.state()["knownFailures"], [known])
+
     def test_holders_and_refusals_are_the_same_whatever_the_labels(self) -> None:
         def seen() -> tuple:
             journal = self.b.journal()

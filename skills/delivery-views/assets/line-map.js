@@ -253,6 +253,10 @@
   var LEFT_OPEN = leftBlock ? readNeeds(leftBlock.textContent) : null;
   // What the forge says of the integration's change request, as the renderer read it beside the record:
   // { checks: { pending, failing: [{ name, onTarget }] } }. Without it Now says nothing of the forge's checks.
+  // The running suite's progress, as lead-suite's fullHealth keeps it beside the record: suite-progress/1, its commit,
+  // units done of all, tests passed and what has failed so far. Without it the suite's row draws its clock alone.
+  var suiteBlock = document.getElementById("delivery-suite");
+  var SUITE = suiteBlock ? readNeeds(suiteBlock.textContent) : null;
   var integrationBlock = document.getElementById("delivery-integration");
   var FORGE = integrationBlock ? readForge(integrationBlock.textContent) : null;
   function readForge(textContent) {
@@ -371,9 +375,17 @@
   });
   var LANE_WORDS = table({ idle: "Standing by", assigned: "Assigned", working: "Building", reviewing: "In review", handed: "Handed over", blocked: "Blocked", waiting: "Waiting", done: "Done" });
   // The states of a check that ran in this run, and so carries a start time.
-  var RAN = table({ running: true, passed: true, failed: true, timed_out: true });
-  var STEP_WORDS = table({ pending: "waiting", running: "running", passed: "passed", failed: "failed", skipped: "skipped", timed_out: "timed out", reused: "reused" });
-  var DONE = table({ passed: true, failed: true, skipped: true, timed_out: true, reused: true });
+  var RAN = table({ running: true, passed: true, failed: true, timed_out: true, known: true });
+  var STEP_WORDS = table({ pending: "waiting", running: "running", passed: "passed", failed: "failed", skipped: "skipped", timed_out: "timed out", reused: "reused",
+    known: "failed only where the main line is known to fail" });
+  var DONE = table({ passed: true, failed: true, skipped: true, timed_out: true, reused: true, known: true });
+  /**
+   * A check that failed only on tests the lead declared the main line known to fail: still failed on the record, with the
+   * repair in known, it is drawn and worded as a known failure on the main line, never as a plain failure or a flake. The
+   * checking panel reads every step through this, so nothing counts it as a failure that holds the piece.
+   */
+  function shownStep(step) { return isObject(step) && step.state === "failed" && text(step.known) ? Object.assign({}, step, { state: "known" }) : step; }
+  function knownWords(check) { return STEP_WORDS.known + ", tracked at " + text(check.known); }
   // One drawn set, each mark centred in the same box, so none depends on how a font sizes a symbol.
   var MARKS = table({
     merge: '<circle cx="7" cy="7" r="4.5" fill="currentColor"/>',
@@ -967,12 +979,74 @@
   var TITLE_SHOWN = 80;
   function checkTitle(title) { var words = text(title); return words.length > TITLE_SHOWN ? words.slice(0, TITLE_SHOWN - 1) + "…" : words; }
   function stepName(step) { return checkTitle(step.title) || text(step.label); }
+  // A stopped piece's failed checks, each on its line. A check whose declared report was read says its totals there and
+  // lists the report's failures below it as rows; one without a report reads as it always has: its failing ids.
+  // An excused check, failed only where the main line is known to fail, says so with its repair, never as a failure.
   function failures(item) {
     return list(item.checks).filter(function (check) { return isObject(check) && (check.state === "failed" || check.state === "timed_out"); })
       .map(function (check) {
-        var tests = list(check.failures).map(text).filter(Boolean);
-        return (checkTitle(check.title) || text(check.id)) + " " + (check.state === "timed_out" ? "timed out" : "failed") + (tests.length ? ": " + tests.join(", ") : "");
+        var found = foundOf(check);
+        var read = found && !text(found.unread);
+        var tests = read ? [] : list(check.failures).map(text).filter(Boolean);
+        var counted = read ? foundTotals(found) : "";
+        var known = shownStep(check).state === "known";
+        var line = el("div", known ? "d3 d-known" : "d3", (checkTitle(check.title) || text(check.id)) + " "
+          + (known ? knownWords(check) : check.state === "timed_out" ? "timed out" : "failed")
+          + (tests.length ? ": " + tests.join(", ") : counted ? ": " + counted : ""));
+        return found ? add(el("div", "d-found"), line, failureRows(found, text(check.id))) : line;
       });
+  }
+  /**
+   * What a failed check's report found, as the record holds it: fields only, never worded from an id. The reader made
+   * every title once; a failure without one is shown by its id, verbatim.
+   */
+  function foundOf(check) { return isObject(check) && isObject(check.found) && Array.isArray(check.found.failures) ? check.found : null; }
+  function foundTotals(found) {
+    var totals = isObject(found.totals) ? found.totals : {};
+    if (typeof totals.failed !== "number") { return ""; }
+    return totals.failed + (typeof totals.ran === "number" ? " of " + totals.ran : "") + " failed"
+      + (typeof totals.skipped === "number" && totals.skipped > 0 ? ", " + totals.skipped + " skipped" : "");
+  }
+  // A control that copies a failure's id or rerun command; keyed by its check and failure, so a redraw keeps its focus.
+  function copyControl(kind, key, value, label) {
+    var button = withKey(el("button", "cf-copy", label), "copy-" + kind, key);
+    button.type = "button";
+    button.title = value;
+    button.addEventListener("click", function (event) {
+      event.stopPropagation();
+      var clipboard = typeof navigator !== "undefined" && navigator.clipboard;
+      if (clipboard && typeof clipboard.writeText === "function") {
+        clipboard.writeText(value).catch(function () {});
+      }
+    });
+    return button;
+  }
+  function failureRows(found, check) {
+    var box = el("div", "cf");
+    if (text(found.unread)) { box.appendChild(el("div", "cf-unread", "Its report could not be read: " + text(found.unread))); }
+    var rows = el("ul", "cf-rows");
+    list(found.failures).filter(isObject).forEach(function (failure) {
+      var id = text(failure.id);
+      var key = check + "\u0000" + id;
+      var where = isObject(failure.where) ? failure.where : {};
+      var place = text(where.file) + (text(where.file) && typeof where.line === "number" ? ":" + where.line : "");
+      var row = add(el("li", "cf-row"), add(el("div", "cf-head"), el("span", "cf-title", text(failure.title) || id),
+        place ? el("span", "cf-where", place) : null));
+      if (text(failure.message)) { row.appendChild(el("div", "cf-msg", text(failure.message))); }
+      var cases = list(failure.cases).map(text).filter(Boolean);
+      if (cases.length) {
+        row.appendChild(add(el("div", "cf-cases"), el("span", "ck-k", "Failed cases: "),
+          cases.join(", ") + (typeof failure.moreCases === "number" && failure.moreCases > 0 ? " and " + failure.moreCases + " more" : "")));
+      }
+      var copy = add(el("div", "cf-ids"), el("code", "cf-id", id), copyControl("id", key, id, "Copy id"));
+      if (text(failure.rerun)) { add(copy, el("code", "cf-rerun", text(failure.rerun)), copyControl("rerun", key, text(failure.rerun), "Copy rerun")); }
+      row.appendChild(copy);
+      row.setAttribute("data-failure", id);
+      rows.appendChild(row);
+    });
+    if (typeof found.more === "number" && found.more > 0) { rows.appendChild(el("li", "cf-more", "and " + found.more + " more")); }
+    if (rows.childNodes.length) { box.appendChild(rows); }
+    return box;
   }
   function stageKey(item) {
     if (item.pending === true && item.stage === "queued") { return "pending"; }
@@ -1144,6 +1218,9 @@
     return spent + " min, about " + usual + " usual" + (over >= 1 ? ", so " + over + " over" : "");
   }
   function suitePasses(entry) { return Boolean(entry) && (entry.data.result === "passed" || entry.data.result === "over-budget"); }
+  // The last finished suite when it didn't pass and nothing runs at the current head: it holds the rejoin, whatever head
+  // it ran at, until a later run at the integration's head passes or goes over budget.
+  function suiteStopped(step) { return !suiteRunning(step) && step.latest.suite && !suitePasses(step.latest.suite) ? step.latest.suite : null; }
   function roundApproves(entry) {
     var verdicts = entry && isObject(entry.data.verdicts) ? entry.data.verdicts : {};
     var lenses = Object.keys(verdicts);
@@ -1239,7 +1316,7 @@
     if (next.where !== "is being checked") { return [" ", issue(subject), " " + next.where + "."]; }
     var current = checkingNow(doc);
     var batch = current ? batchNow(doc, all) : null;
-    var steps = current ? list(current.steps).filter(isObject) : [];
+    var steps = current ? list(current.steps).filter(isObject).map(shownStep) : [];
     var failed = steps.some(function (step) { return step.state === "failed" || step.state === "timed_out"; });
     if (batch && batch.some(function (member) { return subjectOf(member) === subject; })) {
       var names = batch.length === 2 ? [issue(subjectOf(batch[0])), " and ", issue(subjectOf(batch[1]))] : [batch.length + " pieces"];
@@ -1371,6 +1448,27 @@
       return { sentence: where.concat([" The delivery is closing."]), marks: rejoinMarks(3, "live", null, "closing"),
         fact: filing ? { text: "Filing " + plural(filing, "follow-up") + "." } : null };
     }
+    // The suite before anything after it: a run at the current head is live, and a finished run that failed stops the
+    // rejoin at the suite, whatever a round or a request at the head says, until a later run there passes.
+    var started = suiteRunning(step), last = step.latest.suite;
+    if (started) {
+      var clock = suiteClock(started), runFor = suiteRunWords(started);
+      var spentMin = clock.spent === null ? null : Math.floor(clock.spent / 60);
+      var after = standing(step, "round") && roundApproves(step.latest.round) ? "The lead opens the change request once it passes."
+        : "The integration review runs once it passes.";
+      return { sentence: [allInNow + "The full suite is running at " + short(started.data.head) + (runFor ? ": " + runFor : "") + ". " + after],
+        marks: rejoinMarks(0, "live", "lead", spentMin === null ? null : spentMin + (clock.usual === null ? "" : " of ~" + Math.round(clock.usual / 60)) + " min"),
+        suite: { running: started, last: last } };
+    }
+    var stopped = suiteStopped(step);
+    if (stopped) {
+      var happened = el("a", null, "What happened");
+      happened.setAttribute("href", "#happened");
+      var failedChecks = list(stopped.data.checks).map(text).filter(Boolean);
+      return { sentence: ["The full suite failed at " + short(stopped.data.head) + (failedChecks.length ? ": " + spokenList(failedChecks) + " failed" : "") +
+        ". The lead is fixing it."], marks: rejoinMarks(0, "stop", "lead"),
+        fact: { nodes: [happened, " has the run."], stop: true }, suite: { running: null, last: stopped } };
+    }
     var later = function (entry) { return entry && request && entry.id > request.id; };
     // The target moved under the change request: the lead merged it in, and nothing has run at the new head yet.
     if (request && !standing(step, "requested") && later(step.latest.merged) && !suiteRunning(step)
@@ -1396,25 +1494,16 @@
       return { sentence: ["Round " + number + " asked for " + (fixes ? plural(fixes, "fix", "fixes") : "changes") + ". The lead is making " + (fixes === 1 ? "it." : "them.")],
         marks: rejoinMarks(1, "live", "lead", "fixing") };
     }
-    var started = suiteRunning(step);
-    if (started) {
-      var clock = suiteClock(started);
-      return { sentence: [allInNow + "The full suite is running" + (suiteRunWords(started) ? ": " + suiteRunWords(started) : "") + "."],
-        marks: rejoinMarks(0, "live", "lead", clock.spent === null ? null : Math.floor(clock.spent / 60) + " min") };
-    }
     if (standing(step, "suite")) {
       var suite = step.latest.suite.data;
       if (suite.result === "over-budget") {
         var spent = typeof suite.seconds === "number" ? suite.seconds : null, budget = typeof suite.budgetSeconds === "number" ? suite.budgetSeconds : null;
         var over = spent !== null && budget !== null ? Math.max(1, Math.round((spent - budget) / 60)) + " min over budget" : "over budget";
         return { sentence: ["Every test passed, " + over + ". It's " + rejoinWhose(doc) + " call to accept."], marks: rejoinMarksFor(doc, rejoinMarks(0, "live", "you")),
-          fact: spent !== null && budget !== null ? { text: Math.round(spent / 60) + " min against a budget of " + Math.round(budget / 60) + " min." } : null };
+          fact: spent !== null && budget !== null ? { text: Math.round(spent / 60) + " min against a budget of " + Math.round(budget / 60) + " min." } : null,
+          suite: { running: null, last: last } };
       }
-      if (suitePasses(step.latest.suite)) { return { sentence: ["The full suite passed. The integration review runs next."], marks: rejoinMarks(1, "live", "lead") }; }
-      var happened = el("a", null, "What happened");
-      happened.setAttribute("href", "#happened");
-      return { sentence: ["The full suite failed at " + short(suite.head) + ". The lead is fixing it."], marks: rejoinMarks(0, "stop", "lead"),
-        fact: { nodes: [happened, " has the run."], stop: true } };
+      return { sentence: ["The full suite passed. The integration review runs next."], marks: rejoinMarks(1, "live", "lead") };
     }
     return { sentence: [allInNow + "The full suite runs next."], marks: rejoinMarks(0, "live", "lead") };
   }
@@ -1447,7 +1536,7 @@
       stage = { sentence: [figures(el("span"), "now", landed + " of " + all.length), all.length === 1 ? " story is in." : " stories are in."].concat(next ? checkedWords(doc, all, next) : []),
         marks: laneMarks(doc, all, step ? "Rejoin" : "Landed") };
     }
-    var now = { sentence: stage.sentence, stop: false, marks: stage.marks, fact: stage.fact || null };
+    var now = { sentence: stage.sentence, stop: false, marks: stage.marks, fact: stage.fact || null, suite: stage.suite || null };
     if (closed) { return now; }
     var meta = isObject(doc.state.meta) ? doc.state.meta : {};
     var liveMark = now.marks.filter(function (made) { return made.state === "live" || made.state === "stop"; })[0]
@@ -1568,6 +1657,7 @@
       box.appendChild(marks);
     }
     if (now.fact) { box.appendChild(add.apply(null, [el("p", "now-fact" + (now.fact.stop ? " is-stop" : ""))].concat(now.fact.nodes || [now.fact.text]))); }
+    if (now.suite) { box.appendChild(suiteRuns(now.suite)); }
     return box;
   }
   function drawNow(doc, all) {
@@ -1776,9 +1866,8 @@
     return fact("", "Last landed", item ? titleOf(doc, item.item) : text(landed.subject), detail);
   }
 
-  /** A check's row in the checking sheet: its mark (a ring whose arc turns while it runs) and what it is doing. */
-  function runRow(step) {
-    var row = el("div", "ck-run");
+  /** A run's mark: a ring whose arc turns while it runs, and closes on a check or a cross once it has finished. */
+  function runMark() {
     var mark = document.createElementNS(SVG, "svg");
     mark.setAttribute("class", "ck-run-mark");
     mark.setAttribute("viewBox", "0 0 16 16");
@@ -1787,10 +1876,143 @@
     shape(mark, "circle", { class: "rm-arc", cx: 8, cy: 8, r: 6.25, pathLength: 100 });
     shape(mark, "path", { class: "rm-check", d: "M5.1 8.4 7.1 10.4 11 6.2", pathLength: 100 });
     shape(mark, "path", { class: "rm-cross", d: "M5.9 5.9 10.1 10.1M10.1 5.9 5.9 10.1", pathLength: 100 });
+    return mark;
+  }
+  /** A check's row in the checking sheet: its mark (a ring whose arc turns while it runs) and what it is doing. */
+  function runRow(step) {
+    var row = el("div", "ck-run");
     // At a handoff only the words turn over; the mark stays and opens from its result back into a turning arc.
-    add(row, mark, el("span", "ck-run-words"));
+    add(row, runMark(), el("span", "ck-run-words"));
     if (step.state === "running") { runWords(row, step); } else { doneWords(row, step); }
     return row;
+  }
+  /**
+   * The integration suite under Now's marks, as the checking sheet draws a running check: a row for the run at the
+   * integration's head, with its head, a clock ticking each second against the usual time and a bar with the budget
+   * marked, turning over budget once the clock passes it; then the last finished run on one line. A screen reader hears
+   * the row as one sentence, which changes only when the run passes its usual time or its budget.
+   */
+  function suiteRuns(suite) {
+    var box = el("div", "now-runs");
+    box.setAttribute("aria-live", "polite");
+    if (suite.running) { add(box, suiteRunRow(suite.running), suiteProgress(SUITE, suite.running.data.head)); }
+    if (suite.last) { box.appendChild(suiteLastRun(suite.last)); }
+    return box;
+  }
+  function suiteRunRow(started) {
+    var data = started.data;
+    var began = seconds(data.startedAt);
+    if (began === null) { began = seconds(started.at); }
+    var usual = typeof data.expectedSeconds === "number" && data.expectedSeconds > 0 ? data.expectedSeconds : null;
+    var budget = typeof data.budgetSeconds === "number" && data.budgetSeconds > 0 ? data.budgetSeconds : null;
+    var row = el("div", "ck-run now-run");
+    var said = el("span", "sr");
+    var name = el("span", "ck-run-name", "Suite at " + short(data.head));
+    var clock = el("b");
+    var time = add(el("span", "ck-run-time"), clock, usual !== null ? el("i", null, " / ~" + clockTime(usual)) : null);
+    name.setAttribute("aria-hidden", "true");
+    time.setAttribute("aria-hidden", "true");
+    // With a usual time or a budget to measure it against, a bar fills with the time so far; the budget is a mark on it.
+    var bar = null, fill = null, edge = null;
+    if (usual !== null || budget !== null) {
+      bar = el("span", "now-run-bar");
+      bar.setAttribute("aria-hidden", "true");
+      fill = el("i", "now-run-fill");
+      bar.appendChild(fill);
+      if (budget !== null) { edge = el("b", "now-run-budget"); bar.appendChild(edge); }
+    }
+    add(row, runMark(), add(el("span", "ck-run-words"), said, name, time, bar));
+    var was = null;
+    function tick() {
+      var spent = began === null ? null : Math.max(0, Date.now() / 1000 - began);
+      var state = spent !== null && budget !== null && spent > budget ? "over-budget" : spent !== null && usual !== null && spent > usual ? "over" : "";
+      row.className = "ck-run now-run" + (state === "over-budget" ? " over over-budget" : state ? " over" : "");
+      clock.textContent = spent !== null ? clockTime(spent) : "";
+      if (bar) {
+        // The bar spans the longest of the usual time, the budget and the time so far, so the budget mark holds still
+        // until the run passes everything it is measured against.
+        var span = Math.max(usual || 0, budget || 0, spent || 0);
+        fill.style.width = (span ? (spent || 0) / span * 100 : 0) + "%";
+        if (edge) { edge.style.left = budget / span * 100 + "%"; }
+      }
+      if (state === was) { return; }
+      was = state;
+      // The sentence names the state alone, never the time so far, so a redraw sets it to the words it already had.
+      said.textContent = "Running the full suite at " + short(data.head) + (usual !== null ? ", which usually takes about " + spokenDuration(usual) : "")
+        + (state === "over-budget" ? ", and it is over its budget of " + spokenDuration(budget) : state ? ", and it is taking longer than usual" : "");
+    }
+    tick();
+    if (began !== null && typeof setInterval === "function") {
+      // Ticks while the row is on the page; a redraw draws a row of its own and this one stops.
+      var ticking = setInterval(function () {
+        if (!row.isConnected) { clearInterval(ticking); return; }
+        tick();
+      }, 1000);
+    }
+    return row;
+  }
+  /**
+   * How far the running suite has got, from its progress record, read only while the record is this run's: its commit
+   * is the running head and it isn't final. One line of counts, "<done> of <total> units · <passed> tests passed ·
+   * <failed> failed", then each failure as it lands, with its test id, the first line of what it raised and its log.
+   */
+  function suiteProgress(progress, head) {
+    if (!isObject(progress) || progress.version !== "suite-progress/1" || progress.final !== false || text(progress.commit) !== text(head) || !text(head)) { return null; }
+    var count = function (value) { return typeof value === "number" && value >= 0 && Math.floor(value) === value ? value : null; };
+    var units = isObject(progress.units) ? progress.units : {};
+    var found = isObject(progress.found) ? progress.found : {};
+    var failures = Array.isArray(found.failures) ? found.failures.filter(function (failure) { return isObject(failure) && text(failure.id); }) : [];
+    var totals = isObject(found.totals) ? found.totals : {};
+    // A record that holds no counts yet, as lead-suite starts it, says nothing: never "0 failed" for a run it can't see.
+    if (!isObject(progress.units) && !isObject(found.totals)) { return null; }
+    var failed = count(totals.failed);
+    if (failed === null) { failed = failures.length + (count(found.more) || 0); }
+    var parts = [];
+    if (count(units.done) !== null && count(units.total) !== null) { parts.push(units.done + " of " + units.total + " units"); }
+    if (count(progress.passed) !== null) { parts.push(progress.passed + (progress.passed === 1 ? " test passed" : " tests passed")); }
+    parts.push(failed + " failed");
+    var box = el("div", "now-progress" + (failed ? " failing" : ""));
+    box.appendChild(el("p", "now-progress-counts", parts.join(" · ")));
+    if (failures.length) {
+      var list = el("ul", "now-failures");
+      failures.forEach(function (failure) {
+        var item = add(el("li"), el("code", "now-failure-id", failure.id));
+        if (text(failure.message)) { add(item, " ", el("span", "now-failure-line", failure.message)); }
+        var log = text(failure.log);
+        if (log) {
+          // A log the renderer can reach is a link; a path on the lead's machine is named, to open there.
+          var named = /^https?:\/\//.test(log) ? el("a", null, "log") : el("code", "now-failure-log", log);
+          if (named.tagName === "A") { named.setAttribute("href", log); named.setAttribute("target", "_blank"); named.setAttribute("rel", "noopener noreferrer"); }
+          add(item, " · ", named);
+        }
+        list.appendChild(item);
+      });
+      if (count(found.more)) { list.appendChild(el("li", "now-failures-more", "and " + found.more + " more")); }
+      box.appendChild(list);
+    }
+    return box;
+  }
+  /** The last finished run: its result, the tests it failed of those it ran, how long it took, any overrun and its log. */
+  function suiteLastRun(entry) {
+    var data = entry.data;
+    var result = data.stopped === true ? "stopped" : { passed: "passed", "over-budget": "passed over budget", failed: "failed", unreadable: "unreadable" }[data.result] || "failed";
+    var parts = [result];
+    var totals = isObject(data.totals) ? data.totals : null;
+    if (totals && typeof totals.ran === "number" && typeof totals.failed === "number") { parts.push(totals.failed + " of " + totals.ran + " tests failed"); }
+    var took = typeof data.seconds === "number" && data.seconds >= 0 ? data.seconds : null;
+    if (took !== null) { parts.push(Math.round(took / 60) + " min"); }
+    if (took !== null && typeof data.budgetSeconds === "number" && took > data.budgetSeconds) {
+      parts.push(Math.max(1, Math.round((took - data.budgetSeconds) / 60)) + " min over budget");
+    }
+    var line = el("p", "now-last", "Last run at " + short(data.head) + ": " + parts.join(" · "));
+    var log = text(data.log);
+    if (log) {
+      // A log the renderer can reach is a link; a path on the lead's machine is named, to open there.
+      var named = /^https?:\/\//.test(log) ? el("a", null, "log") : el("code", null, log);
+      if (named.tagName === "A") { named.setAttribute("href", log); named.setAttribute("target", "_blank"); named.setAttribute("rel", "noopener noreferrer"); }
+      add(line, " · ", named);
+    }
+    return line;
   }
   /** A duration as a running clock with its units: 45s, 4m 08s, 1h 02m 05s; seconds keep two digits past a minute so it holds still as it ticks. */
   function clockTime(spent) {
@@ -1843,13 +2065,14 @@
     var from = seconds(step.startedAt), to = seconds(step.finishedAt);
     var took = from !== null && to !== null && to >= from ? to - from : null;
     var failedIt = step.state === "failed" || step.state === "timed_out";
-    row.className = "ck-run settled " + (failedIt ? "is-failed" : "is-passed");
+    var known = step.state === "known";
+    row.className = "ck-run settled " + (failedIt ? "is-failed" : known ? "is-known" : "is-passed");
     // A pass needs no word beside its tick (it stays for a screen reader); a failure or a timeout says which it was. The
     // time it took sits where its clock ran, at the right.
-    var word = STEP_WORDS[step.state] || "finished";
+    var word = known ? knownWords(step) : STEP_WORDS[step.state] || "finished";
     var words = row.querySelector(".ck-run-words");
     // A check with no readable start or finish shows no time at all, rather than a gap or a placeholder.
-    var parts = [add(el("span", "ck-run-name"), stepName(step), failedIt ? " " + word : el("span", "sr", " " + word))];
+    var parts = [add(el("span", "ck-run-name"), stepName(step), failedIt || known ? " " + word : el("span", "sr", " " + word))];
     if (took !== null) { parts.push(add(el("span", "ck-run-time"), el("span", "sr", " · " + duration(took)), add(el("b"), clockTime(took)))); }
     words.replaceChildren.apply(words, parts);
     var shown = words.querySelector(".ck-run-time b");
@@ -2036,7 +2259,7 @@
     // the sheet draws the run line instead. Nothing when no check waits or is done.
     function checkListNodes(steps) {
       // What waits its turn, then what passed, was reused or was skipped.
-      var STATE_ORDER = { pending: 0, passed: 1, reused: 2, skipped: 3 };
+      var STATE_ORDER = { pending: 0, passed: 1, known: 2, reused: 3, skipped: 4 };
       var rank = function (step) { var state = STEP_WORDS[step.state] ? step.state : "pending"; return state in STATE_ORDER ? STATE_ORDER[state] : 0; };
       var listed = steps.filter(function (step) { return step.state !== "running"; }).sort(function (a, b) {
         return rank(a) - rank(b) || steps.indexOf(a) - steps.indexOf(b);
@@ -2047,7 +2270,8 @@
         // before the name. Only a reused result says so after its name: its tick alone would read as a fresh pass.
         var state = STEP_WORDS[step.state] ? step.state : "pending";
         var row = add(el("li", "ck-step " + state), el("span", "sr", STEP_WORDS[state] + ": "), stepName(step),
-          state === "reused" ? el("span", "ck-item-note", " · reused") : null);
+          state === "reused" ? el("span", "ck-item-note", " · reused") : null,
+          state === "known" ? el("span", "ck-item-note", " · " + knownWords(step)) : null);
         // The note repeats what a screen reader already heard before the name.
         var note = row.querySelector(".ck-item-note");
         if (note) { note.setAttribute("aria-hidden", "true"); }
@@ -2084,7 +2308,7 @@
       showChecks();
       return listed.length ? [checkList].concat(pager ? [pager] : []) : [];
     }
-    var steps = list(current.steps).filter(function (step) { return isObject(step) && step.label !== "selecting checks"; });
+    var steps = list(current.steps).filter(function (step) { return isObject(step) && step.label !== "selecting checks"; }).map(shownStep);
     if (steps.length) {
       var done = steps.filter(function (step) { return DONE[step.state]; }).length;
       // The count at a glance; the sentence below says it in words, so this one is not read out twice.
@@ -2101,8 +2325,10 @@
         head.querySelector(".ck-dot").className = "ck-dot is-done";
         // One piece keeps its ticket beside the words; a batch names how many.
         var said = head.querySelector(".ck-h-words");
-        if (batch || !said.firstChild || said.firstChild.nodeType !== 3) { said.textContent = batch ? "All checks passed · " + batch.length + " pieces" : "All checks passed"; }
-        else { said.firstChild.data = "All checks passed"; }
+        // A check excused as a known failure on the main line didn't pass, and the header doesn't say it did.
+        var passedWords = steps.some(function (step) { return step.state === "known"; }) ? "Passed, apart from failures known on the main line" : "All checks passed";
+        if (batch || !said.firstChild || said.firstChild.nodeType !== 3) { said.textContent = batch ? passedWords + " · " + batch.length + " pieces" : passedWords; }
+        else { said.firstChild.data = passedWords; }
       }
       var failedSteps = steps.filter(function (step) { return step.state === "failed" || step.state === "timed_out"; });
       var failed = failedSteps.length;
@@ -2223,7 +2449,7 @@
     var width = Math.round(Math.max(300, Math.min(560, typeof innerWidth === "number" && innerWidth > 0 ? innerWidth - 80 : 560)));
     var left = 6, right = width - (waiting ? Math.min(92, Math.round(width * 0.22)) : 6);
     var x = function (t) { return left + Math.max(0, Math.min(1, (t - start) / (now - start))) * (right - left); };
-    var kind = function (step) { return step.state === "failed" || step.state === "timed_out" ? "failed" : step.state === "running" ? "running" : "passed"; };
+    var kind = function (step) { return step.state === "failed" || step.state === "timed_out" ? "failed" : step.state === "running" ? "running" : step.state === "known" ? "known" : "passed"; };
     var spans = timed.map(function (step) {
       var from = seconds(step.startedAt), to = step.state === "running" ? now : seconds(step.finishedAt);
       // A clock behind the runner's can put an end before its start, or a start after now: such a check is a point.
@@ -2344,11 +2570,17 @@
       mark.setAttribute("aria-hidden", "true");
       // What failed and how much, on one line; then which tests; then what the lane found; the log last, quietest.
       var shownName = checkTitle(step.title) || checkTitle(record.title) || label;
-      var head = add(el("div", "ck-fh"), add(el("div", "ck-f"), el("span", "sr", step.state === "timed_out" ? "Timed out: " : "Failed: "), shownName));
+      var found = foundOf(record);
+      var read = found && !text(found.unread);
+      var counted = read ? foundTotals(found) : "";
+      var head = add(el("div", "ck-fh"), add(el("div", "ck-f"), el("span", "sr", step.state === "timed_out" ? "Timed out: " : "Failed: "), shownName,
+        counted ? el("span", "ck-totals", counted) : null));
       if (text(record.detail)) { head.appendChild(el("div", "ck-d", text(record.detail))); }
       var body = add(el("div", "ck-fb"), head);
-      var tests = list(record.failures).map(text).filter(Boolean);
+      // A read report's failures are its rows; otherwise the failure pattern's ids, as always.
+      var tests = read ? [] : list(record.failures).map(text).filter(Boolean);
       if (tests.length) { body.appendChild(add(el("div", "ck-tests"), el("span", "ck-k", "Failing: "), tests.join(", "))); }
+      if (found) { body.appendChild(failureRows(found, label)); }
       notes.filter(function (entry) { return about(entry, label); }).forEach(function (entry) { body.appendChild(note(entry, label)); });
       if (text(record.log)) { body.appendChild(add(el("div", "ck-log"), el("span", "ck-k", "Log: "), text(record.log))); }
       var entry = add(el("li", step.state === "timed_out" ? "timed_out" : "failed"), mark, body);
@@ -3376,7 +3608,7 @@
     }
     var tickets = isObject(doc.state.tickets) ? doc.state.tickets : {};
     if (isObject(tickets[item.subject]) && text(tickets[item.subject].summary)) { nodes.push(el("div", "d2", text(tickets[item.subject].summary))); }
-    if (item.stage === "stopped") { failures(item).forEach(function (why) { nodes.push(el("div", "d3", why)); }); }
+    if (item.stage === "stopped") { failures(item).forEach(function (node) { nodes.push(node); }); }
     if (piece.planned && isObject(item.noChange) && text(item.noChange.evidence)) {
       nodes.push(el("div", "d2", "No change needed. Evidence, run at the main line's " + text(item.noChange.baseHead).slice(0, 10)
         + ": " + text(item.noChange.evidence)));
@@ -3616,7 +3848,7 @@
   // moved comes once their views are written, so that re-read waits for nothing.
   var runsAsked = null;
   // The blocks a refresh reads, and each as the page now has it, so a refresh that finds nothing new draws nothing.
-  var REFRESHED = ["runs", "links", "reviews", "needs", "files", "left-open", "integration"];
+  var REFRESHED = ["runs", "links", "reviews", "needs", "files", "left-open", "integration", "suite"];
   var inUse = {};
   REFRESHED.forEach(function (name) {
     var block = document.getElementById("delivery-" + name);
@@ -3627,7 +3859,7 @@
     clearTimeout(runsAsked);
     runsAsked = setTimeout(function () {
       fetch(location.href, { cache: "no-store" }).then(function (answer) { return answer.text(); }).then(function (page) {
-        // The seven blocks the served page carries for the line map, each read as written: only one that differs from the
+        // The eight blocks the served page carries for the line map, each read as written: only one that differs from the
         // block in use is taken, and the page redraws only when one did.
         var read = {};
         REFRESHED.forEach(function (name) {
@@ -3644,6 +3876,7 @@
         FILES = read.files !== null ? readNeeds(read.files) : null;
         LEFT_OPEN = read["left-open"] !== null ? readNeeds(read["left-open"]) : null;
         FORGE = read.integration !== null ? readForge(read.integration) : null;
+        SUITE = read.suite !== null ? readNeeds(read.suite) : null;
         if (isObject(next)) { runs = next; }
         safely(lastGood || shown, "runs");
       }).catch(function () { /* the runs already shown stay */ });
@@ -3679,7 +3912,7 @@
   }
 
   // The steps of a piece's merge check: which kinds belong to it. What each says, and its label, come from the story.
-  var HISTORY = table({ "candidate.handed": true, "check.started": true, "check.finished": true, "check.failed": true, "check.retried": true,
+  var HISTORY = table({ "candidate.handed": true, "check.started": true, "check.finished": true, "check.failed": true, "check.retried": true, "check.excused": true,
     "check.reused": true, "check.carried": true, "base.rerun.started": true, "base.rerun.finished": true, "base.rerun.stopped": true,
     "candidate.stopped": true, "candidate.merged": true });
   /** One step as the story tells it: its head and line. */

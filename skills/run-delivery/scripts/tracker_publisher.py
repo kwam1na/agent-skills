@@ -593,6 +593,43 @@ def said(entry: dict, registry: dict | None = None) -> str:
     return made["head"] + (f"\n\n{made['line']}" if made["line"] else "")
 
 
+def code(text: str) -> str:
+    """``text`` as one inline code span, fenced with one backtick more than its longest run, so nothing in it closes
+    the span early; padded where it starts or ends with a backtick or a space, as CommonMark strips one of each."""
+    runs = [len(run) for run in re.findall(r"`+", text)]
+    fence = "`" * (max(runs, default=0) + 1)
+    padded = f" {text} " if text[:1] in ("`", " ") or text[-1:] in ("`", " ") else text
+    return f"{fence}{padded}{fence}"
+
+
+def found_notes(entry: dict, journal: list[dict], registry: dict | None = None) -> list[str]:
+    """What a candidate.stopped post adds for each check.failed it names as a cause that holds a found: that failure's
+    words, then each failure with its place, message and failed sub-cases, and its id and rerun command to copy.
+    A cause without a found adds nothing, so its post reads as before."""
+    if entry["kind"] != "candidate.stopped":
+        return []
+    by_id = {item["id"]: item for item in journal}
+    notes = []
+    for cause in (by_id.get(number) for number in entry.get("because") or []):
+        if cause is None or cause["kind"] != "check.failed" or "found" not in (cause.get("data") or {}):
+            continue
+        lines = [said(cause, registry).replace("\n\n", ": ", 1)]
+        for failure in cause["data"]["found"].get("failures", []):
+            where = failure.get("where") or {}
+            place = where.get("file", "") + (f":{where['line']}" if where.get("file") and where.get("line") else "")
+            text = f"- {failure.get('title') or failure['id']}" + (f" ({place})" if place else "")
+            if failure.get("message"):
+                text += f": {failure['message']}"
+            cases = failure.get("cases") or []
+            if cases:
+                more = f" and {failure['moreCases']} more" if failure.get("moreCases") else ""
+                text += f". Failed cases: {', '.join(cases)}{more}"
+            text += f". Id {code(failure['id'])}" + (f", rerun {code(failure['rerun'])}" if failure.get("rerun") else "")
+            lines.append(text)
+        notes.append("\n".join(lines))
+    return notes
+
+
 def body_of(entry: dict, heading: str, notes: list[str], delivery: str, limit: int | None,
             registry: dict | None = None) -> str:
     who = f" ({entry['lane']})" if entry.get("lane") else ""
@@ -836,6 +873,7 @@ class Publisher:
         limit = self.adapter.limits.get("comment")
         if limit is None:
             limit = self.adapter.status(ticket).get("commentLimit")
+        notes = [*found_notes(entry, self.journal, self.registry), *notes]
         text = body_of(entry, self.updates[entry["kind"]][1], notes, self.delivery,
                        limit if isinstance(limit, int) else None, self.registry)
         with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as body:

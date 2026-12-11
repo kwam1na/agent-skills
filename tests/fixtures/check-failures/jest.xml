@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="jest tests" tests="3" failures="1" errors="0" time="0.512">
+  <testsuite name="sum" errors="0" failures="1" skipped="0" timestamp="2026-12-10T00:00:00" time="0.204" tests="3">
+    <testcase classname="sum adds two numbers" name="sum adds two numbers" time="0.002">
+    </testcase>
+    <testcase classname="sum handles negative numbers" name="sum handles negative numbers" time="0.004">
+      <failure>Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: -3
+Received: -2
+    at Object.toBe (/home/ci/app/src/sum.test.js:8:22)</failure>
+    </testcase>
+    <testcase classname="sum keeps order" name="sum keeps order" time="0.001">
+    </testcase>
+  </testsuite>
+</testsuites>

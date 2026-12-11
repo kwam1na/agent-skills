@@ -552,11 +552,15 @@ class ExchangeTests(SharedFixture):
 # D4's two lists of the integer fields of delivery-state/1: the journal ids a shared record carries by origin or derives
 # on each machine, and every other integer, with the seq this story adds for each peer.
 JOURNAL_IDS = {"regionsSettled", "queue[].leadSelection.reuse.decision", "meta.closing.started.entry",
-               "meta.closing.finished.entry", "queue[].stoppedRun.started", "queue[].stoppedRun.checks[].started"}
+               "meta.closing.finished.entry", "queue[].stoppedRun.started", "queue[].stoppedRun.checks[].started",
+               "knownFailures[].decision"}
 NOT_JOURNAL_IDS = {"version", "queue[].order", "queue[].reportedRounds", "laneRegions[].start", "laneRegions[].end",
                    "meta.checkHistory.runs[]", "meta.checkHistory.checks.*.seconds[]", "meta.checkHistory.checks.*.flakes",
                    "meta.checking.now.steps[].expectedSeconds", "queue[].leadSelection.checks[].timeoutSeconds",
-                   "meta.collab.peers.*.through"}
+                   "meta.collab.peers.*.through", "queue[].checks[].found.totals.ran",
+                   "queue[].checks[].found.totals.failed", "queue[].checks[].found.totals.skipped",
+                   "queue[].checks[].found.more", "queue[].checks[].found.failures[].moreCases",
+                   "queue[].checks[].found.failures[].where.line"}
 
 
 def integer_paths(schema: dict) -> set[str]:
@@ -589,7 +593,7 @@ class IntegerFieldTests(unittest.TestCase):
     def test_the_walk_finds_exactly_d4s_two_lists_and_a_planted_integer_behind_a_ref_turns_it_red(self) -> None:
         schema = state_tool.load_schema("delivery-state/1")
         self.assertEqual(integer_paths(schema), JOURNAL_IDS | NOT_JOURNAL_IDS)
-        self.assertEqual(len(JOURNAL_IDS | NOT_JOURNAL_IDS), 17)
+        self.assertEqual(len(JOURNAL_IDS | NOT_JOURNAL_IDS), 24)
         planted = json.loads(json.dumps(schema))
         planted["$defs"]["planted"] = {"type": "object", "properties": {"count": {"type": "integer"}}}
         planted["properties"]["lanes"]["items"]["properties"]["planted"] = {"$ref": "#/$defs/planted"}

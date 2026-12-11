@@ -5,6 +5,8 @@ import importlib.util
 import io
 import json
 import os
+import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -18,6 +20,24 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "scripts" / "run-tests.py"
+READER = ROOT / "skills" / "orchestrate-work" / "scripts" / "check_failures.py"
+# The binding's failure pattern, as this repository's .agents/orchestration.json declares it.
+FAILURE_PATTERN = r"(?m)^(?:FAIL|ERROR): (?P<id>\S+)"
+
+
+def _reader():
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec = importlib.util.spec_from_file_location("check_failures", READER)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        sys.dont_write_bytecode = previous
+
+
+check_failures = _reader()
 
 
 class ParallelRunnerTests(unittest.TestCase):
@@ -66,13 +86,48 @@ class ParallelRunnerTests(unittest.TestCase):
                 def test_g(self): pass
         """)
 
+    def read_failures(self) -> dict:
+        """What --failures wrote, as the merge queue's reader reads a declared check-failures/1 report."""
+        return check_failures.read(self.root, ".", {"path": "failures.json", "format": "check-failures/1"})
+
+    def named(self, run: subprocess.CompletedProcess) -> list[str]:
+        """The ids the binding's failure pattern reads in the run's output, each once."""
+        return sorted({match["id"] for match in re.finditer(FAILURE_PATTERN, run.stdout + run.stderr)})
+
     def test_a_passing_suite_has_discover_s_verdict_and_count(self) -> None:
         self.passing_suite()
-        run, reference = self.run_runner("--workers", "3"), self.discover()
+        run, reference = self.run_runner("--workers", "3", "--failures", "failures.json"), self.discover()
         self.assertEqual((run.returncode, reference.returncode), (0, 0), run.stdout + run.stderr)
+        self.assertFalse((self.root / "failures.json").exists(), "a pass writes no failures")
         self.assertIn("Ran 7 tests", run.stdout)
         self.assertIn("Ran 7 tests", reference.stderr)
         self.assertIn("OK (skipped=1, expected failures=1)", run.stdout)
+
+    def test_named_ids_run_only_those_tests_and_say_their_totals_on_a_pass_too(self) -> None:
+        self.passing_suite()
+        run = self.run_runner("--failures", "failures.json", "suite.test_alpha.One.test_a", "suite.test_beta.Four.test_g")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("Ran 2 tests", run.stdout)
+        # A named run says what it ran on a pass as well, so its caller can tell it ran every id.
+        self.assertEqual(self.read_failures(), {"failures": [], "totals": {"ran": 2, "failed": 0, "skipped": 0}})
+        # An id that names no test fails the run, saying so, and is written under that id: never a vacuous pass.
+        run = self.run_runner("--failures", "failures.json", "suite.test_alpha.One.test_b", "suite.test_alpha.One.test_nope")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn("ERROR: suite.test_alpha.One.test_nope (no such test)", run.stdout)
+        self.assertEqual(self.named(run), ["suite.test_alpha.One.test_nope"])
+        found = self.read_failures()
+        self.assertEqual(found["failures"], [{"id": "suite.test_alpha.One.test_nope", "title": "Nope",
+                                              "message": "no test has this id"}])
+        self.assertEqual(found["totals"], {"ran": 1, "failed": 1, "skipped": 0})
+        # A class's id runs its tests, and so does a split unit's name, as a crashed or timed-out unit is reported.
+        for name in ("suite.test_alpha.Two", "suite.test_alpha.Two[2/3]"):
+            run = self.run_runner("--chunk", "1", name)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("Ran 3 tests", run.stdout)
+        # A budget is for the whole suite.
+        refused = self.run_runner("--budget", "budget.json", "suite.test_alpha.Two")
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("named tests", refused.stderr)
 
     def test_classes_are_units_and_a_module_with_module_fixtures_stays_whole(self) -> None:
         self.passing_suite()
@@ -108,20 +163,110 @@ class ParallelRunnerTests(unittest.TestCase):
             class Lucky(unittest.TestCase):
                 @unittest.expectedFailure
                 def test_passes_anyway(self): pass
+            class Kinds(unittest.TestCase):
+                def test_signs(self):
+                    for sign in ("minus", "plus", "both"):
+                        with self.subTest(sign=sign):
+                            self.assertNotEqual(sign, "minus")
+                            self.assertNotEqual(sign, "both", "both broke\\nsecond line")
         """)
-        run, reference = self.run_runner("--workers", "4"), self.discover()
+        run, reference = self.run_runner("--workers", "4", "--failures", "failures.json"), self.discover()
         self.assertEqual((run.returncode, reference.returncode), (1, 1))
         self.assertIn("FAIL: suite.test_gamma.Broken.test_wrong", run.stdout)
         self.assertIn("ERROR: suite.test_gamma.Broken.test_raises", run.stdout)
-        self.assertIn("UNEXPECTED SUCCESS: suite.test_gamma.Lucky.test_passes_anyway", run.stdout)
-        self.assertIn("FAILED (failures=1, errors=1, unexpected successes=1", run.stdout)
+        self.assertIn("ERROR: suite.test_gamma.Lucky.test_passes_anyway", run.stdout)
+        self.assertIn("FAILED (failures=3, errors=1, unexpected successes=1", run.stdout)
+        # The report the run wrote reads, through the queue's own reader, as the failures the pattern names.
+        found = self.read_failures()
+        self.assertNotIn("unread", found)
+        self.assertEqual(sorted(failure["id"] for failure in found["failures"]), self.named(run))
+        self.assertEqual(found["totals"], {"ran": 11, "failed": 4, "skipped": 1})
+        by_id = {failure["id"]: failure for failure in found["failures"]}
+        wrong = by_id["suite.test_gamma.Broken.test_wrong"]
+        self.assertEqual((wrong["title"], wrong["message"]), ("Wrong", "AssertionError: 1 != 2"))
+        self.assertEqual(wrong["where"]["file"], "suite/test_gamma.py")
+        signs = by_id["suite.test_gamma.Kinds.test_signs"]
+        self.assertEqual(signs["cases"], ["sign='minus'", "sign='both'"])
+        self.assertEqual(signs["message"], "AssertionError: 'minus' == 'minus'")
+        self.assertIn("unexpected success", by_id["suite.test_gamma.Lucky.test_passes_anyway"]["message"])
+        # Each id reruns its test.
+        argv = shlex.split(wrong["rerun"])
+        rerun = subprocess.run([sys.executable, *argv[1:]], cwd=self.root, capture_output=True, text=True, timeout=60)
+        self.assertEqual(rerun.returncode, 1, rerun.stderr)
+        self.assertIn("Ran 1 test", rerun.stderr)
+        self.assertIn("test_wrong", rerun.stderr)
+
+    def test_a_run_keeps_its_progress_as_each_unit_finishes_and_marks_it_final(self) -> None:
+        # Three units, one at a time: each test copies the record as it finds it, so the second sees one unit done and
+        # the third sees two, the failure among them.
+        body = """
+            import os, shutil, unittest
+            class {name}(unittest.TestCase):
+                def test_it(self):
+                    seen = os.environ["SEEN"]
+                    if os.path.exists(seen):
+                        shutil.copyfile(seen, os.environ["TRACE"] + ".{name}")
+                    with open(os.environ["TRACE"] + ".{name}.variable", "w") as variable:
+                        variable.write(repr(os.environ.get("RUN_DELIVERY_SUITE_PROGRESS")))
+                    {last}
+        """
+        self.module("test_a", body.format(name="First", last="pass"))
+        self.module("test_b", body.format(name="Second", last="self.assertEqual('left', 'right')"))
+        self.module("test_c", body.format(name="Third", last="pass"))
+        progress = self.root / "state" / "suite-progress.json"
+        progress.parent.mkdir()
+        # lead-suite names the commit; the runner keeps it.
+        progress.write_text(json.dumps({"commit": "0123456789ab"}))
+        run = subprocess.run([sys.executable, "-B", str(RUNNER), "-s", "suite", "-t", ".", "--workers", "1"],
+                             cwd=self.root, capture_output=True, text=True, timeout=120,
+                             env={**os.environ, "TRACE": str(self.trace), "SEEN": str(progress),
+                                  "RUN_DELIVERY_SUITE_PROGRESS": str(progress)})
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        # The units never see the variable, so a runner a test starts writes nothing over this run's record.
+        for name in ("First", "Second", "Third"):
+            self.assertEqual(Path(f"{self.trace}.{name}.variable").read_text(), "None", name)
+        read = lambda path: json.loads(Path(path).read_text(encoding="utf-8"))
+        one = read(f"{self.trace}.Second")
+        self.assertEqual((one["version"], one["commit"], one["units"], one["passed"], one["final"]),
+                         ("suite-progress/1", "0123456789ab", {"done": 1, "total": 3}, 1, False))
+        self.assertEqual(one["found"]["failures"], [])
+        two = read(f"{self.trace}.Third")
+        self.assertEqual((two["units"], two["passed"], two["final"]), ({"done": 2, "total": 3}, 1, False))
+        [failure] = two["found"]["failures"]
+        self.assertEqual((failure["id"], failure["message"]),
+                         ("suite.test_b.Second.test_it", "AssertionError: 'left' != 'right'"))
+        self.assertEqual(two["found"]["totals"], {"ran": 2, "failed": 1, "skipped": 0})
+        # Its unit's log is kept beside the record, and holds the failure.
+        self.assertEqual(Path(failure["log"]).parent, progress.parent / "suite-progress.json.logs")
+        self.assertIn("AssertionError", Path(failure["log"]).read_text(encoding="utf-8"))
+        last = read(progress)
+        self.assertEqual((last["units"], last["passed"], last["final"]), ({"done": 3, "total": 3}, 2, True))
+        self.assertNotIn("stopped", last)
+        self.assertEqual(last["found"]["totals"], {"ran": 3, "failed": 1, "skipped": 0})
+        # The record holds ids, counts, messages and paths: nothing of the run's environment.
+        self.assertNotIn(str(self.trace), progress.read_text(encoding="utf-8").replace(str(progress.parent), ""))
+        self.assertEqual(sorted(last), ["commit", "final", "found", "passed", "units", "version"])
+
+    def test_a_fixture_error_counts_as_a_failure_and_takes_nothing_from_the_tests_that_passed(self) -> None:
+        spec = importlib.util.spec_from_file_location("run_tests_runner", RUNNER)
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        combined = {**runner.empty_result(), "testsRun": 3, "units": {"suite.test_x.Fine": 1.0, "suite.test_x.Broken": 0.1},
+                    "errors": [{"test": "setUpClass (suite.test_x.Broken)", "base": "suite.test_x.Broken",
+                                "message": "setUpClass failed: RuntimeError: boom", "detail": ""}],
+                    "failures": [{"test": "suite.test_x.Fine.test_b", "message": "AssertionError", "detail": ""}]}
+        written = runner.Progress(self.root / "progress.json", 2, str(self.root)).document(combined, False, False)
+        # Three tests ran, one failed; the class whose fixture failed ran none of its own.
+        self.assertEqual((written["passed"], written["found"]["totals"]["failed"]), (2, 2))
 
     def test_a_module_that_cannot_import_fails_the_run(self) -> None:
         self.passing_suite()
         self.module("test_delta", "import no_such_module_anywhere\n")
-        run, reference = self.run_runner(), self.discover()
+        # A --failures path that can't be written fails the option, never the run's verdict.
+        run, reference = self.run_runner("--failures", "missing/folder/failures.json"), self.discover()
         self.assertEqual((run.returncode, reference.returncode), (1, 1))
         self.assertIn("no_such_module_anywhere", run.stdout)
+        self.assertIn("--failures: could not write missing/folder/failures.json", run.stderr)
 
     def test_a_crashed_worker_fails_the_run_and_names_its_unit(self) -> None:
         self.passing_suite()
@@ -130,10 +275,15 @@ class ParallelRunnerTests(unittest.TestCase):
             class Dies(unittest.TestCase):
                 def test_exit(self): os._exit(7)
         """)
-        run = self.run_runner("--workers", "2")
+        run = self.run_runner("--workers", "2", "--failures", "failures.json")
         self.assertEqual(run.returncode, 1)
-        self.assertIn("CRASHED: suite.test_crash.Dies (exit 7)", run.stdout)
+        self.assertIn("ERROR: suite.test_crash.Dies (crashed, exit 7)", run.stdout)
         self.assertIn("crashed=1", run.stdout)
+        self.assertEqual(self.named(run), ["suite.test_crash.Dies"])
+        found = self.read_failures()
+        self.assertEqual([(failure["id"], failure["message"]) for failure in found["failures"]],
+                         [("suite.test_crash.Dies", "its worker crashed, exit 7")])
+        self.assertEqual(found["totals"]["failed"], 1)
 
     def test_a_serial_unit_never_runs_beside_another(self) -> None:
         body = """
@@ -718,14 +868,25 @@ class ParallelRunnerTests(unittest.TestCase):
                     time.sleep(120)
         """)
         started = time.monotonic()
-        run = self.run_runner("--workers", "2", "--unit-timeout", "3")
+        run = self.run_runner("--workers", "2", "--unit-timeout", "3", "--failures", "failures.json",
+                              "--progress", "progress.json")
         elapsed = time.monotonic() - started
         self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
-        self.assertIn("TIMED OUT: suite.test_hang.Hang after 3s", run.stdout)
+        self.assertIn("ERROR: suite.test_hang.Hang (timed out after 3s)", run.stdout)
+        self.assertEqual(self.named(run), ["suite.test_hang.Hang"])
+        self.assertEqual([(failure["id"], failure["message"]) for failure in self.read_failures()["failures"]],
+                         [("suite.test_hang.Hang", "it timed out after 3s")])
         self.assertIn("suite.test_hang.Hang.test_forever", run.stdout)
         self.assertIn("timed out=1", run.stdout)
         self.assertIn("Ran 7 tests", run.stdout, "every other unit completed")
         self.assertLess(elapsed, 30)
+        # The timed-out unit counts as done in the progress record, and its failure keeps the unit's log.
+        progress = json.loads((self.root / "progress.json").read_text(encoding="utf-8"))
+        self.assertEqual(progress["units"]["done"], progress["units"]["total"])
+        [late] = [failure for failure in progress["found"]["failures"] if failure["id"] == "suite.test_hang.Hang"]
+        self.assertTrue(Path(late["log"]).is_absolute())
+        self.assertEqual(Path(late["log"]).parent.resolve(), (self.root / "progress.json.logs").resolve())
+        self.assertTrue(Path(late["log"]).exists())
         self.assert_gone([int(word) for word in self.trace.read_text().split()])
 
     @unittest.skipIf(os.name == "nt", "process groups are POSIX here")
@@ -743,7 +904,7 @@ class ParallelRunnerTests(unittest.TestCase):
         self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
         self.assertNotIn("NO TESTS RAN", run.stdout)
         self.assertIn("TIMED OUT suite.test_only.Hang[1/2] (after 2s)", run.stdout, "the live line")
-        self.assertIn("TIMED OUT: suite.test_only.Hang[1/2] after 2s", run.stdout)
+        self.assertIn("ERROR: suite.test_only.Hang[1/2] (timed out after 2s)", run.stdout)
         self.assertIn("  suite.test_only.Hang.test_first", run.stdout, "named by its test, not its class")
         self.assertIn("time.sleep(120)", run.stdout, "with its log, which shows where it hung")
         self.assertIn("Ran 1 test", run.stdout)
@@ -763,8 +924,9 @@ class ParallelRunnerTests(unittest.TestCase):
                     time.sleep(30)
         """)
         runner = subprocess.Popen([sys.executable, "-B", str(RUNNER), "-s", "suite", "-t", ".", "--workers", "2",
-                                   "--unit-timeout", "1"], cwd=self.root, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True, env={**os.environ, "TRACE": str(self.trace)})
+                                   "--unit-timeout", "1", "--progress", "progress.json"], cwd=self.root,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                  env={**os.environ, "TRACE": str(self.trace)})
         self.addCleanup(lambda: runner.poll() is None and runner.kill())
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline and not (self.trace.exists() and self.trace.read_text().strip()):
@@ -778,6 +940,9 @@ class ParallelRunnerTests(unittest.TestCase):
         self.assertEqual(runner.returncode, 130, err)
         self.assertLess(time.monotonic() - started, 15, "not after the rest of the run")
         self.assert_gone(recorded)
+        # Its progress record is left final and stopped, so nothing reads it as a run still going.
+        left = json.loads((self.root / "progress.json").read_text(encoding="utf-8"))
+        self.assertEqual((left["final"], left["stopped"], left["units"]["total"]), (True, True, 2))
 
     def test_the_unit_timeout_defaults_from_earlier_timings_and_the_option_overrides_it(self) -> None:
         self.passing_suite()

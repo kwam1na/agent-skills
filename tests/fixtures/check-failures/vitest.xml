@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="3" failures="1" errors="0" time="0.00612375">
+    <testsuite name="src/sum.test.ts" timestamp="2026-12-10T00:00:00.000Z" hostname="localhost" tests="3" failures="1" errors="0" skipped="1" time="0.00612375">
+        <testcase classname="src/sum.test.ts" name="sum &gt; adds two numbers" time="0.000881333">
+        </testcase>
+        <testcase classname="src/sum.test.ts" name="sum &gt; handles negative numbers" time="0.00305325">
+            <failure message="expected -2 to be -3 // Object.is equality" type="AssertionError">
+AssertionError: expected -2 to be -3 // Object.is equality
+
+- Expected
++ Received
+
+- -3
++ -2
+
+ ❯ src/sum.test.ts:8:21
+            </failure>
+        </testcase>
+        <testcase classname="src/sum.test.ts" name="sum &gt; rounds floats" time="0">
+            <skipped/>
+        </testcase>
+    </testsuite>
+</testsuites>

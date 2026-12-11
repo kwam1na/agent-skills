@@ -180,6 +180,14 @@ EVIDENCE_OPTIONAL = ("where", "environment", "host", "seconds", "at")
 EVIDENCE_COMMIT = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 EVIDENCE_DEFINITION = re.compile(r"^sha256:[0-9a-f]{64}$")
 TOOL_OWNED = ("schemaVersion", "version")
+
+
+def landed_known(before: list[dict], after: list[dict]) -> bool:
+    """Whether a change to the known failures is only what the runner's landing makes: each one kept moved to the one
+    merged head, the rest dropped; none added, and nothing else in one changed. All else of them is the lead's."""
+    rest = [{key: value for key, value in entry.items() if key != "baseHead"} for entry in before]
+    return (len({entry["baseHead"] for entry in after}) <= 1
+            and all({key: value for key, value in entry.items() if key != "baseHead"} in rest for entry in after))
 # A queue element the lead adds starts with the runner's fields empty.
 QUEUE_START = {"stage": "queued", "checks": [], "syncedHead": None}
 
@@ -708,6 +716,17 @@ def state_errors(state: object) -> list[str]:
                     re.compile(pattern)
                 except re.error as error:
                     errors.append(f"/liveFlakes/{index}/tests: {pattern!r} is not a regular expression: {error}")
+    known = state.get("knownFailures", [])
+    if len({(entry["baseHead"], entry["check"]) for entry in known}) != len(known):
+        errors.append("/knownFailures: declare each base head and check only once")
+    for index, entry in enumerate(known):
+        if not entry["tests"]:
+            errors.append(f"/knownFailures/{index}/tests: name at least one failing test; a whole check is never excused")
+        for pattern in entry["tests"]:
+            try:
+                re.compile(pattern)
+            except re.error as error:
+                errors.append(f"/knownFailures/{index}/tests: {pattern!r} is not a regular expression: {error}")
     return errors
 
 
@@ -1220,8 +1239,9 @@ LANE, ANY_LANE = "lane", "lane:*"
 # against every row; the sync filter checks a peer's writes the same way.
 FIELD_MAP = {
     "": {"schemaVersion": "tool", "version": "local", "meta": "meta", "siblings": ("delivery",), "lanes": "lanes",
-         "queue": "queue", "liveFlakes": ("queue",), "laneOwnership": ("delivery",), "laneRegions": ("delivery",),
-         "regionsSettled": ("delivery",), "planned": "planned", "tickets": ("delivery",), "outside": ("delivery",),
+         "queue": "queue", "liveFlakes": ("queue",), "knownFailures": ("queue",), "laneOwnership": ("delivery",),
+         "laneRegions": ("delivery",), "regionsSettled": ("delivery",), "planned": "planned", "tickets": ("delivery",),
+         "outside": ("delivery",),
          "finish": ("delivery",), "followups": ("delivery", ANY_LANE), "leases": ("delivery",),
          "extensions": ("delivery",)},
     "meta": {"updatedAt": "local", "writerGeneration": "local", "closing": "local", "collab": "local",
@@ -1483,6 +1503,10 @@ def carried_value(path: str, value: object, origins_of: dict[int, dict]) -> obje
             value["started"] = origins_of[value["started"]]
             for check in value["checks"]:
                 check["started"] = origins_of[check["started"]]
+    if path == "knownFailures" and isinstance(value, list):
+        value = [{**entry, "decision": origins_of[entry["decision"]]}
+                 if isinstance(entry, dict) and isinstance(entry.get("decision"), int) and entry["decision"] in origins_of
+                 else entry for entry in value]
     return value
 
 
@@ -1820,6 +1844,8 @@ def ownership_violations(before: dict, after: dict, writer: str) -> list[str]:
     if writer == "runner":
         for field in set(before) | set(after):
             if field in TOOL_OWNED or field in ("meta", "queue", "lanes"):
+                continue
+            if field == "knownFailures" and landed_known(before.get(field) or [], after.get(field) or []):
                 continue
             if before.get(field) != after.get(field):
                 violations.append(f"/{field} belongs to the lead")
@@ -6976,6 +7002,11 @@ WAIT_KINDS = frozenset({"candidate.handed", "check.failed", "candidate.merged", 
                         "message.received"})
 # 0 is a wake and 1 an error, so a lead can tell what ended a wait left running in the background.
 WAIT_EXPIRED_EXIT = 3
+# The state tool's two repairs for a standing break, as a wait it ends names them.
+BREAK_REPAIRS = ("delivery_state.py repair --subject KEY: name a queued candidate as the break's repair, which serve "
+                 "takes first and alone",
+                 "land the fix by hand and journal base.repaired; the candidates the break stopped resume on it, with "
+                 "no --requeue")
 WAIT_TIMEOUT_SECONDS = 1800.0
 WAIT_POLL_SECONDS = 15.0
 WAIT_LOAD_MULTIPLE = 2.0
@@ -7138,6 +7169,7 @@ def wait_for_lead(
     quiet_seconds: float = WAIT_QUIET_SECONDS,
     seen_claims: list[str] | None = None,
     claim_wait_seconds: float = WAIT_CLAIM_SECONDS,
+    seen_breaks: list[str] | None = None,
     read_machine: Callable[[Path], dict] = machine_reading,
     read_ledger: Callable[[], dict] = ledger_reading,
     clock: Callable[[], float] = time.monotonic,
@@ -7148,12 +7180,14 @@ def wait_for_lead(
 
     A condition the lead has already seen stays quiet while it holds and is forgotten once it clears, so a restart
     doesn't wake on it again and its return does. The result's ``restart`` carries that across waits, with this
-    wait's own limits. A quiet lane is information: it ends no wait, and rides on whatever does, once a stretch.
+    wait's own limits. A quiet lane is information: it ends no wait, and rides on whatever does, once a stretch. A
+    standing break, a base.broken with no base.repaired after it, is such a condition, named by its entry's id.
     """
     deadline = clock() + timeout
     held_blocked = set(seen_blocked or ())
     held_pressure = set(seen_pressure or ())
     held_claims = set(seen_claims or ())
+    held_breaks = set(seen_breaks or ())
     repository = None
     with contextlib.suppress(Exception):
         repository = _machine_module().repository_identity(directory)
@@ -7172,6 +7206,13 @@ def wait_for_lead(
         lanes = {_blocked_token(lane): lane for lane in state["lanes"] if lane["state"] == "blocked"}
         newly_blocked = sorted(set(lanes) - held_blocked)
         held_blocked = set(lanes)
+
+        # A break that stands wakes a wait that hasn't seen it, however long ago it was journaled.
+        standing = next((entry for entry in reversed(entries) if entry["kind"] == "base.broken"),
+                        None) if base_awaits_repair(entries) else None
+        breaks = {str(standing["id"])} if standing is not None else set()
+        newly_broken = bool(breaks - held_breaks)
+        held_breaks = breaks
 
         reading = read_machine(directory)
         unavailable = _machine_unavailable(reading)
@@ -7210,8 +7251,8 @@ def wait_for_lead(
         held_claims = set(long_claims)
 
         remaining = deadline - clock()
-        if events or newly_blocked or pressure or newly_long or remaining <= 0:
-            woke = ("event" if events or newly_blocked else "pressure" if pressure else "claim" if newly_long
+        if events or newly_blocked or newly_broken or pressure or newly_long or remaining <= 0:
+            woke = ("event" if events or newly_blocked or newly_broken else "pressure" if pressure else "claim" if newly_long
                     else "expired")
             restart = ["--after", str(through), "--timeout", repr(timeout), "--poll", repr(poll),
                        "--load-multiple", repr(load_multiple), "--min-free-bytes", str(min_free_bytes),
@@ -7226,6 +7267,7 @@ def wait_for_lead(
                 restart += ["--swap-baseline", str(baseline)]
             restart += ["--claim-wait-seconds", repr(claim_wait_seconds)]
             restart += [f"--seen-claim={claim}" for claim in sorted(held_claims)]
+            restart += [f"--seen-break={entry}" for entry in sorted(held_breaks)]
             return (WAIT_EXPIRED_EXIT if woke == "expired" else 0), {
                 "ok": True,
                 "woke": woke,
@@ -7234,6 +7276,8 @@ def wait_for_lead(
                 "pressure": pressure,
                 "quietLanes": [quiet[token] for token in sorted(set(quiet) - set(seen_quiet or ()))],
                 "claimWaits": [long_claims[claim] for claim in newly_long],
+                "baseBroken": ({"entry": standing["id"], "data": standing["data"], "repair": list(BREAK_REPAIRS)}
+                               if newly_broken else None),
                 "machine": {**reading, **ledger},
                 "unavailable": unavailable,
                 "through": through,
@@ -7253,6 +7297,7 @@ def _add_wait_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--claim-wait-seconds", type=float, default=WAIT_CLAIM_SECONDS,
                         help="how long one of this delivery's machine claims may wait before the lead is woken for it")
     parser.add_argument("--seen-claim", action="append", metavar="CLAIM", help="a long claim wait the lead already knows of, as restart prints it")
+    parser.add_argument("--seen-break", action="append", metavar="ENTRY", help="a standing break the lead already knows of, by its base.broken entry's id, as restart prints it")
     parser.add_argument("--swap-baseline", type=int, metavar="BYTES", help="swap in use to measure growth from")
     parser.add_argument("--load-multiple", type=float, default=WAIT_LOAD_MULTIPLE, help="five-minute load, as a multiple of the cores")
     parser.add_argument("--min-free-bytes", type=int, default=WAIT_MIN_FREE_BYTES, help="free disk under the state directory")
@@ -7309,6 +7354,7 @@ def _wait_command(args: argparse.Namespace) -> tuple[int, dict]:
         quiet_seconds=args.quiet_seconds,
         seen_claims=args.seen_claim,
         claim_wait_seconds=args.claim_wait_seconds,
+        seen_breaks=args.seen_break,
     )
 
 

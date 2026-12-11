@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="bun test" tests="3" assertions="2" failures="1" skipped="1" time="0.021542">
+  <testsuite name="sum.test.ts" file="sum.test.ts" tests="3" assertions="2" failures="1" skipped="1" time="0.00278" hostname="localhost">
+    <testsuite name="sum" file="sum.test.ts" line="3" tests="3" assertions="2" failures="1" skipped="1" time="0" hostname="localhost">
+      <testcase name="adds two numbers" classname="sum" time="0.00005" file="sum.test.ts" line="4" assertions="1" />
+      <testcase name="handles negative numbers" classname="sum" time="0.000321" file="sum.test.ts" line="7" assertions="1">
+        <failure type="AssertionError" message="expect(received).toBe(expected)&#10;&#10;Expected: -3&#10;Received: -2&#10;">AssertionError: expect(received).toBe(expected)&#10;&#10;Expected: -3&#10;Received: -2&#10;&#10;      at sum.test.ts:8:21&#10;</failure>
+      </testcase>
+      <testcase name="rounds floats" classname="sum" time="0" file="sum.test.ts" line="10" assertions="0">
+        <skipped />
+      </testcase>
+    </testsuite>
+  </testsuite>
+</testsuites>

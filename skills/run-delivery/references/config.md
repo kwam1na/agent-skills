@@ -608,7 +608,8 @@ it flaps its "won't stay up" item stands for that blocker, and the supervisor jo
 it once the child has stayed up for a pass. A checkout an interrupted `lead-suite` left under the binding's work folder,
 which the merge queue's `serve` refuses to run beside, is removed before `serve` starts and on each pass when its run
 has ended, no process works inside it, it is detached and it holds no change; otherwise it is recorded as a blocker
-naming it, why it stays and the command that removes it, resolved once it is gone. `lead-resolve <journal id> --why
+naming it, why it stays and the command that removes it, resolved once it is gone. A live `lead-suite` run's checkout,
+which `serve` runs beside, is neither removed nor recorded. `lead-resolve <journal id> --why
 TEXT` resolves a blocker; `lead-resolve full-health --why TEXT` asks the next pass to rerun a failed `fullHealth` (under the `focused` posture, once
 the base returns to `gate`). The runner's own
 blocker clears when its hold does, or with `base.repaired`. Each item says whether it holds the close or is only

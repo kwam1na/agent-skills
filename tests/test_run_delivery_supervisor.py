@@ -2877,6 +2877,32 @@ class SupervisorBlockerTests(unittest.TestCase):
             self.assertIn(f"git worktree remove --force {path}", kept[str(path)])
             self.assertIn("the merge queue's serve refuses to run while it is under the work folder", kept[str(path)])
 
+    def test_a_live_run_s_checkout_is_left_with_no_blocker_and_one_its_run_left_is_removed(self) -> None:
+        # The owner files the merge queue's guard reads, each way: a live run's checkout is neither removed nor
+        # recorded, since serve runs beside it; an older run's folder whose pid runs is kept and recorded, as before;
+        # any other is left behind and removed.
+        ended = subprocess.Popen(["true"])
+        ended.wait()
+        values = {"live": os.getpid(), "ended": ended.pid, "started": self.tool.process_started(os.getpid())}
+        cases = json.loads((Path(__file__).resolve().parent / "fixtures/suite-owner/owners.json").read_text())["cases"]
+        made = {}
+        for case in cases:
+            owner = case["owner"] and {key: values.get(value, value) for key, value in case["owner"].items()}
+            made[case["name"]] = self.suite_checkout(owner and {**owner, "commit": self.head})
+            self.assertEqual(self.tool.suite_run_state(made[case["name"]]) == "alive", case["alive"], case["name"])
+        journal: list[dict] = []
+        sup, written, _ = self.supervisor(journal)
+        sup.blockers()
+        recorded = [entry["data"]["text"] for entry in written if entry["kind"] == "blocker.recorded"]
+        for case in cases:
+            checkout = made[case["name"]]
+            with self.subTest(case["name"]):
+                self.assertEqual(checkout.exists(), case["supervisor"] != "removes")
+                self.assertEqual(any(str(checkout) in text for text in recorded), case["supervisor"] == "keeps")
+        [older] = [made[case["name"]] for case in cases if case["supervisor"] == "keeps"]
+        [kept] = [text for text in recorded if str(older) in text]
+        self.assertIn(f"its run (pid {os.getpid()}) is still going", kept)
+
     def supervisor(self, journal: list[dict], flapping=(), children=None, started=0.0):
         """A Supervisor with the record, flow log and state tool stood in for: what it journals is returned."""
         tool = self.tool
@@ -3026,6 +3052,35 @@ class SupervisorBlockerTests(unittest.TestCase):
                                          self.tool.needs_you(c, doc, flapping) if item["kind"] == "blocker"}
             self.assertEqual(blockers(("serve",)), {4: True})
             self.assertEqual(blockers(()), {3: True, 4: True})
+
+    def test_a_suite_checkout_blocker_holds_nothing_while_its_run_is_alive_and_is_listed_once_it_has_ended(self) -> None:
+        # A blocker the supervisor recorded for a lead-suite checkout while its run went on: the run's own checkout is
+        # left out of Needs you and the close while the pid its folder names runs, and listed, holding, once it ends.
+        running = self.suite_checkout({"pid": os.getpid(), "commit": self.head})
+        legacy = self.suite_checkout()  # written before runs marked their folder: judged as any blocker
+        flow = self.tmp / "flow-log"
+        flow.mkdir(exist_ok=True)
+        (flow / "FX-1.supervisor.blockers.json").write_text(json.dumps({f"suite:{running}": 6, f"suite:{legacy}": 7,
+                                                                         "child:serve": 8}))
+        doc = {"journal": [{"id": n, "kind": "blocker.recorded", "data": {"text": f"blocker {n}"}, "at": "t"}
+                           for n in (6, 7, 8)], "state": {"queue": [], "meta": {}}}
+        c = types.SimpleNamespace(**vars(self.c), state=self.tmp, flow_log=flow, forge={})
+        stand_ins = {"tracker_conf": lambda c: {}, "base_head": lambda c: None, "full_health_running": lambda c: None,
+                     "lane_needs": lambda state: [], "listener_needed": lambda state: False,
+                     "record_needs": lambda doc, items: [], "waits_needing": lambda c, doc, items: [],
+                     "say_needs": lambda c, doc, items: items, "read_log": lambda name, delivery: [],
+                     "lead_file": lambda c, name: flow / f"FX-1.{name}"}
+        with mock.patch.multiple(self.tool, **stand_ins), \
+                mock.patch.object(self.tool.tracker_publisher, "needs_you", lambda *a, **k: []):
+            blockers = lambda: {item["fields"]["entry"]: item["holding"] for item in self.tool.needs_you(c, doc)
+                                if item["kind"] == "blocker"}
+            self.assertEqual(self.tool.live_suite_blockers(c), {6})
+            self.assertEqual(blockers(), {7: True, 8: True})
+            gone = subprocess.Popen(["true"])
+            gone.wait()
+            (running.parent / self.tool.SUITE_OWNER).write_text(json.dumps({"pid": gone.pid, "commit": self.head}))
+            self.assertEqual(self.tool.live_suite_blockers(c), set())
+            self.assertEqual(blockers(), {6: True, 7: True, 8: True})
 
     def test_the_supervisor_s_blockers_are_pinned_where_the_lead_reads_them(self) -> None:
         root = Path(__file__).resolve().parents[1]
@@ -4290,8 +4345,14 @@ class SupervisorPassTests(unittest.TestCase):
         # A broken base holds it until it's repaired; the runner's own blocker clears with base.repaired.
         state_tool(fx, "journal", "--kind", "base.broken", "--data", json.dumps({"source": "lead", "detail": "the base fails its check"}))
         held_by_the_queue(fx, "Serving is held: the base broke.")
-        held = self.holds(fx)
+        broken = self.once(fx)
+        held = broken["closeHeldBy"]
         self.assertTrue(any(h.startswith("The delivery base is broken") for h in held), held)
+        # The break is a Needs you item of its own kind that names both repairs.
+        [item] = [item for item in broken["needsYou"] if item.get("kind") == "baseBroken"]
+        self.assertIn("delivery_state.py repair --subject KEY", item["text"])
+        self.assertIn("journal base.repaired", item["text"])
+        self.assertEqual(item["clears"], "journalling base.repaired")
         state_tool(fx, "journal", "--kind", "base.repaired", "--data", json.dumps({"source": "lead", "head": "a" * 40, "why": "repaired"}))
         held = self.holds(fx)
         self.assertFalse(any("broken" in h or "Serving is held" in h for h in held), held)
@@ -6390,10 +6451,10 @@ class SupervisorPostMergeTests(unittest.TestCase):
         self.assertEqual(self.stage(fx, "FX-3"), "queued")
 
     def test_a_standing_break_is_named_by_every_lead_command_and_lead_accept_names_the_repair(self) -> None:
-        """While a base.broken stands, lead-accept, its --requeue, lead-flake and the status line say the queue runs
-        nothing until a repair is named, with the commands that name one; without one their output is unchanged.
-        lead-accept --repair queues the candidate as the repair, which the queue takes first and alone; its merge
-        journals base.repaired, and the held candidate then goes through."""
+        """While a base.broken stands, lead-accept, its --requeue, lead-flake, lead-known-failure and the status line say
+        the queue runs nothing until a repair is named, with the commands that name one; without one their output is
+        unchanged. lead-accept --repair queues the candidate as the repair, which the queue takes first and alone; its
+        merge journals base.repaired, and the held candidate then goes through."""
         fx = self.fixture()
         hold = "the queue runs no candidate until a repair is named"
         hand_off(fx, "FX-2", "lane-1")
@@ -6411,11 +6472,14 @@ class SupervisorPostMergeTests(unittest.TestCase):
         broken = kinds(fx, "base.broken")[-1]["id"]
         said = f"the base is broken (journal entry {broken}): {hold}"
         repair_commands = ("lead-accept KEY --repair", f"delivery_state.py --dir {fx.tmp / 'record'} repair --subject KEY")
-        code, out = fx.flow("lead-flake", "--check", "lint", "--ref", "https://tracker.test/F-1", cwd=fx.main)
-        self.assertEqual(code, 0, out)
-        self.assertIn(said, out)
-        for command in repair_commands:
-            self.assertIn(command, out)
+        for argv in (["lead-flake", "--check", "lint", "--ref", "https://tracker.test/F-1"],
+                     ["lead-known-failure", "--check", "lint", "--test", "test_known", "--repair", "https://tracker.test/F-2",
+                      "--why", "the base fails it"]):
+            code, out = fx.flow(*argv, cwd=fx.main)
+            self.assertEqual(code, 0, out)
+            self.assertIn(said, out)
+            for command in repair_commands:
+                self.assertIn(command, out)
         state_tool(fx, "patch", "--writer", "runner", "--version", str(record(fx)["state"]["version"]), "--element",
                    "queue[subject=FX-2]", "--set", json.dumps({"/stage": "stopped"}))
         code, out = fx.flow("lead-accept", "--requeue", "FX-2", cwd=fx.main)
@@ -7459,7 +7523,8 @@ mode = mode_file.read_text().strip() if mode_file.exists() else "pass"
 one = pathlib.Path("src/one.txt")
 with open(os.environ["FX_SUITE_LOG"], "a") as log:
     log.write(json.dumps({"cwd": os.getcwd(), "args": sys.argv[1:], "pid": os.getpid(),
-                          "prepared": pathlib.Path("prepared.txt").exists()}) + "\n")
+                          "prepared": pathlib.Path("prepared.txt").exists(),
+                          "progress": os.environ.get("RUN_DELIVERY_SUITE_PROGRESS")}) + "\n")
 if mode == "wait":
     # A worker of its own, as a real suite starts: only a stop of the run's whole group reaches it.
     import subprocess
@@ -7473,6 +7538,28 @@ if mode == "wait":
 if mode == "slow":
     # A run that takes measurable time, so its recorded seconds can be told from a constant.
     time.sleep(0.3)
+if mode in ("vitest", "bun", "direct", "pattern", "missing"):
+    # Three checks, the third failing, writing the reports the mode names into reports/: a recorded Vitest or Bun
+    # report for web and a clean one for api, one check-failures/1 file for both, or none; pattern prints failing ids.
+    reports, source = pathlib.Path("reports"), pathlib.Path(os.environ.get("FX_REPORTS", "."))
+    reports.mkdir(exist_ok=True)
+    print("check one: ok")
+    print("x" * 3000)
+    print("check two: ok")
+    print("check three: FAIL")
+    if mode in ("vitest", "bun"):
+        (reports / "web.xml").write_bytes((source / (mode + ".xml")).read_bytes())
+        (reports / "api.xml").write_text('<testsuite name="api"><testcase classname="api" name="test_fine"/></testsuite>')
+    if mode == "direct":
+        (reports / "all.json").write_text(json.dumps({"version": "check-failures/1", "checks": {
+            "web": {"failures": [{"id": "web.sum.test_negative", "message": "expected -2"}],
+                    "totals": {"ran": 4, "failed": 1, "skipped": 0}},
+            "api": {"failures": []}}}))
+    if mode == "pattern":
+        print("FAIL: tests.test_web.Sum.test_negative boom")
+        print("RERUN tests.test_api.Api.test_slow")
+    print("Error: the last error line")
+    sys.exit(1)
 print("x" * 3000)
 print("src/one.txt reads:", one.read_text().strip() if one.exists() else "(absent)")
 sys.exit({"pass": 0, "fail": 1, "budget": 3, "wait": 0, "slow": 0}[mode])
@@ -7487,6 +7574,10 @@ mode = mode_file.read_text().strip() if mode_file.exists() else ""
 if mode == "fail":
     print("the prepare step fails")
     sys.exit(1)
+if mode == "stale":
+    # A report left at a declared path before the run, which the run must never read as its own.
+    pathlib.Path("reports").mkdir(exist_ok=True)
+    pathlib.Path("reports/web.xml").write_text('<testsuite><testcase classname="stale" name="test_old"><failure/></testcase></testsuite>')
 if mode == "hang":
     # A prepare step that starts a child of its own and is stopped while it waits.
     import subprocess
@@ -7577,8 +7668,17 @@ class LeadSuiteTests(unittest.TestCase):
         wait_for(lambda: (fx.tmp / "suite-gate.started").exists(), "the suite to start")
         # Its folder names the run, so a checkout the run leaves can be told from one still in use.
         [owner] = list((m / ".orchestration/work/suite").glob("*/owner.json"))
-        self.assertEqual({k: v for k, v in json.loads(owner.read_text()).items() if k != "startedAt"},
+        written = json.loads(owner.read_text())
+        self.assertEqual({k: v for k, v in written.items() if k not in ("startedAt", "pidStarted")},
                          {"pid": proc.pid, "commit": at})
+        # And when that pid started, so a pid another process takes later reads as a run that has ended.
+        lstart = sh("ps", "-o", "lstart=", "-p", str(proc.pid), env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
+        self.assertEqual(written["pidStarted"], lstart.stdout.strip())
+        # It names where the suite keeps its progress, beside the record, started for this commit and not final.
+        progress = Path(self.runs(fx)[-1]["progress"])
+        self.assertEqual(progress.name, "suite-progress.json")
+        self.assertTrue((progress.parent / "state.json").exists(), "not beside the record")
+        self.assertEqual(json.loads(progress.read_text()), {"version": "suite-progress/1", "commit": at, "final": False})
         # The lead edits and commits in its own checkout while the run goes on: the run is the commit's.
         (m / "src/one.txt").write_text("edited under the run\n")
         commit(m, "FX-1: an edit under the suite")
@@ -7589,6 +7689,8 @@ class LeadSuiteTests(unittest.TestCase):
         checkout = Path(ran["cwd"])
         self.assertEqual(checkout.parent.parent.resolve(), (m / ".orchestration/work/suite").resolve(), ran)
         self.assertTrue(ran["prepared"], "the prepare steps didn't run in the checkout before the argv")
+        # Its end marks the progress final; a suite that wrote none still has the commit's.
+        self.assertEqual(json.loads(progress.read_text()), {"version": "suite-progress/1", "commit": at, "final": True})
         self.assertFalse(checkout.exists(), "the run's checkout outlived it")
         self.assertEqual(self.suite_checkouts(fx), [])
         [line] = self.lines(fx)
@@ -7706,6 +7808,9 @@ class LeadSuiteTests(unittest.TestCase):
         proc.communicate(timeout=60)
         self.assertNotEqual(proc.returncode, 0)
         wait_for(lambda: not alive(suite_pid) and not alive(worker), "the suite and its worker to stop")
+        # Its progress is left final and stopped, so nothing reads it as a run still going.
+        left = json.loads(Path(self.runs(fx)[-1]["progress"]).read_text())
+        self.assertEqual((left["final"], left["stopped"]), (True, True))
         self.assertEqual(self.suite_checkouts(fx), [])
         self.assertFalse(Path(self.runs(fx)[-1]["cwd"]).exists())
         # Stopped while a prepare step runs: the step's own child stops with it, and no checkout is left.

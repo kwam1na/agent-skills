@@ -504,6 +504,34 @@ class StateToolTests(unittest.TestCase):
         self.assertEqual(self.state_bytes(), before)
         self.assertEqual(self.lead(1, {"liveFlakes": [flake]})["liveFlakes"], [flake])
 
+    def test_known_failures_are_the_lead_s_and_the_runner_only_moves_or_drops_them(self) -> None:
+        known = {"baseHead": HEAD_A, "check": "suite", "tests": ["test_known"], "repair": "FX-1", "reason": "main fails it",
+                 "decision": 3}
+        before = self.state_bytes()
+        for name, entries, said in (
+                ("a pattern that is no regular expression", [{**known, "tests": ["("]}], "regular expression"),
+                ("no test, a whole check", [{**known, "tests": []}], "a whole check is never excused"),
+                ("two for one check at one head", [known, {**known, "repair": "FX-2"}], "only once"),
+                ("no repair", [{key: value for key, value in known.items() if key != "repair"}], "repair")):
+            with self.subTest(name), self.assertRaisesRegex(state_tool.StateError, said):
+                self.lead(1, {"knownFailures": entries})
+        with self.assertRaises(state_tool.StateError) as refused:
+            state_tool.patch(self.directory, writer="runner", version=1, changes={"knownFailures": [known]})
+        self.assertEqual(refused.exception.code, "field_not_owned")
+        self.assertEqual(self.state_bytes(), before)
+        lint = {**known, "check": "lint", "tests": ["lint_known"]}
+        self.assertEqual(self.lead(1, {"knownFailures": [known, lint]})["knownFailures"], [known, lint])
+        # A landing moves a declaration to the merged head, or drops it; nothing else of one is the runner's.
+        for name, entries in (("a test widened", [{**known, "baseHead": HEAD_B, "tests": [".*"]}]),
+                              ("one added", [{**known, "baseHead": HEAD_B}, {**known, "check": "e2e", "baseHead": HEAD_B}]),
+                              ("moved to two heads", [{**known, "baseHead": HEAD_B}, lint])):
+            with self.subTest(name), self.assertRaises(state_tool.StateError) as refused:
+                state_tool.patch(self.directory, writer="runner", version=2, changes={"knownFailures": entries})
+            self.assertEqual(refused.exception.code, "field_not_owned")
+        moved = state_tool.patch(self.directory, writer="runner", version=2,
+                                 changes={"knownFailures": [{**known, "baseHead": HEAD_B}]})
+        self.assertEqual(moved["knownFailures"], [{**known, "baseHead": HEAD_B}])
+
     def test_init_refuses_to_replace_existing_state(self) -> None:
         before = self.state_bytes()
         with self.assertRaises(state_tool.StateError) as refused:
@@ -6151,6 +6179,8 @@ ADOPTER_FILES = frozenset({".agents/orchestration.json", ".agents/delivery-postu
                            "<state>/lead-woke.json",
                            # run-delivery's lead-suite: the flow log it appends each run of the lead's suite to
                            "<delivery>.suite.jsonl",
+                           # and the owner file beside each of its checkouts, which the merge queue's guard reads
+                           "owner.json",
                            # a shared record's sync loop, which the supervisor runs
                            "scripts/collab.py",
                            # the files beside a record and in its flow log that "Which machine runs what" gives a rule
@@ -7035,6 +7065,14 @@ class SkillTextTests(unittest.TestCase):
         listed = re.search(r"a journal entry after `--after` of kind ((?:`[a-z.]+`(?:, | or )?)+);", guide)
         self.assertIsNotNone(listed)
         self.assertEqual(sorted(re.findall(r"`([a-z.]+)`", listed.group(1))), sorted(state_tool.WAIT_KINDS))
+        # A standing break ends a wait too, once, as a held condition.
+        for phrase in ("- a standing break: a `base.broken` with no `base.repaired` after it, which this wait hasn't "
+                       "seen, however long before `--after` it was journaled. It wakes the wait once: `baseBroken` "
+                       "names the break's entry, its facts and the state tool's two repairs",
+                       "`restart` marks it seen with `--seen-break`, so it stays quiet while the same break stands, "
+                       "and a break after a repair wakes it again;",
+                       "`claimWaits`, `baseBroken` (null unless a break woke it), `machine`"):
+            self.assertIn(phrase, guide)
 
     def test_the_guides_tracker_table_is_the_registrys(self) -> None:
         registry = json.loads((SKILL / "references/journal-kinds.json").read_text(encoding="utf-8"))["kinds"]

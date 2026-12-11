@@ -1,5 +1,5 @@
 // A redraw draws only what changed: a push or tick draws the line map once, the runs refresh that follows draws again
-// only when one of the seven blocks it reads changed, What happened eases its height only when the reader changed its
+// only when one of the eight blocks it reads changed, What happened eases its height only when the reader changed its
 // depth or filter, and a redraw of an unchanged record replays no entrance.
 process.env.TZ = "UTC";
 
@@ -19,7 +19,7 @@ function corpus() {
 }
 const PAGE = pageWithRuns(corpus(), {}, { config: CONFIG });
 const LIVE = served(PAGE);
-const BLOCKS = ["runs", "links", "reviews", "needs", "files", "left-open", "integration"];
+const BLOCKS = ["runs", "links", "reviews", "needs", "files", "left-open", "integration", "suite"];
 
 /** The served page with one block changed: its words given one more space, or, where the page has none, one added. */
 function changed(page, name) {

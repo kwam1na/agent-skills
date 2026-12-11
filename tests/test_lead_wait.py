@@ -178,6 +178,9 @@ class EventTests(RecordCase):
                 if kind == "blocker.recorded":
                     self.assertEqual((event["head"], event["line"]), ("Work was blocked", "The lead must choose."))
                 self.assertEqual(result["through"], identifier)
+                if kind == "base.broken":
+                    # A standing break wakes each wait that hasn't seen it, so the next kind's wait starts repaired.
+                    self.record.journal("base.repaired", source="lead", head=HEAD)
 
     def test_a_stopped_base_rerun_does_not_end_a_running_wait(self) -> None:
         # The queue checks the candidate again itself; only a second stop at the same heads, as candidate.stopped, wakes.
@@ -256,6 +259,51 @@ class EventTests(RecordCase):
         self.assertEqual(_tree(self.record.directory), before)
         self.assertEqual(self.record.wait("--after", str(first - 1))[0], 0)
         self.assertEqual(_tree(self.record.directory), before)
+
+
+class StandingBreakTests(RecordCase):
+    """A standing break is a held condition: a wait that hasn't seen it ends on it once, naming the repair."""
+
+    def test_a_wait_started_after_a_break_ends_once_names_the_repair_and_wakes_again_on_a_second_break(self) -> None:
+        broken = self.record.journal("base.broken")
+        code, woken = self.record.wait()
+        self.assertEqual((code, woken["woke"], woken["events"]), (0, "event", []))
+        self.assertEqual(woken["baseBroken"]["entry"], broken)
+        self.assertEqual(woken["baseBroken"]["data"], FACTS["base.broken"])
+        self.assertEqual(len(woken["baseBroken"]["repair"]), 2)
+        self.assertIn("delivery_state.py repair --subject KEY", woken["baseBroken"]["repair"][0])
+        self.assertIn("base.repaired", woken["baseBroken"]["repair"][1])
+        self.assertIn(f"--seen-break={broken}", woken["restart"])
+        # Restarted with its restart, it stays quiet while the same break stands.
+        process = self.record.start_wait(*woken["restart"])
+        self.assert_running(process)
+        self.record.journal("base.repaired", source="lead", head=HEAD)
+        time.sleep(0.25)
+        self.assertIsNone(process.poll())
+        again = self.record.journal("base.broken", source="queue", detail="unit fails on the main line again.")
+        code, result = _finish(process)
+        self.assertEqual(code, 0)
+        self.assertEqual([event["id"] for event in result["events"]], [again])
+        self.assertEqual(result["baseBroken"]["entry"], again)
+
+    def test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet(self) -> None:
+        process = self.record.start_wait()
+        self.assert_running(process)
+        broken = self.record.journal("base.broken")
+        code, woken = _finish(process)
+        self.assertEqual([event["id"] for event in woken["events"]], [broken])
+        self.assertEqual(woken["baseBroken"]["entry"], broken)
+        code, result = self.record.wait(*woken["restart"], timeout="0.3")
+        self.assertEqual(code, state_tool.WAIT_EXPIRED_EXIT)
+        self.assertIsNone(result["baseBroken"])
+
+    def test_a_break_repaired_before_the_wait_started_wakes_nothing(self) -> None:
+        self.record.journal("base.broken")
+        self.record.journal("base.repaired", source="lead", head=HEAD)
+        code, result = self.record.wait()
+        self.assertEqual(code, state_tool.WAIT_EXPIRED_EXIT)
+        self.assertIsNone(result["baseBroken"])
+        self.assertFalse(any(argument.startswith("--seen-break=") for argument in result["restart"]))
 
 
 class FailureTests(RecordCase):

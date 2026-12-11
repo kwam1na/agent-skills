@@ -1770,6 +1770,71 @@ def read_forge_block(state_directory: Path, document: object) -> dict | None:
     return {"checks": {"pending": checks["pending"], "failing": failing}}
 
 
+# A running lead-suite's progress, which the binding's fullHealth keeps beside the record as each unit finishes: read
+# only while its commit is the head of the integration suite that is running, for the local page alone, since its
+# logs are paths on the lead's machine.
+
+SUITE_PROGRESS_FILE = "suite-progress.json"
+SUITE_PROGRESS_FORMAT = "suite-progress/1"
+SUITE_PROGRESS_LIMIT_BYTES = 256 * 1024
+SUITE_FAILURES = 10
+SUITE_TEXT = 600
+
+
+def running_suite_head(document: object) -> str | None:
+    """The head of the integration suite that is running: the latest integration.suite.started, when no
+    integration.suite has ended a run since. None otherwise."""
+    head = None
+    for entry in document.get("journal") if _is_object(document) and isinstance(document.get("journal"), list) else ():
+        if not _is_object(entry) or not _is_object(entry.get("data")):
+            continue
+        if entry.get("kind") == "integration.suite.started":
+            head = entry["data"].get("head") if isinstance(entry["data"].get("head"), str) else None
+        elif entry.get("kind") == "integration.suite":
+            head = None
+    return head or None
+
+
+def read_suite_block(state_directory: Path, document: object) -> dict | None:
+    """The running suite's progress, ``suite-progress/1`` cut to what the page draws: its commit, units done of all,
+    tests passed and the failures so far, each with its id, first line and log. None unless the record names a
+    running integration suite whose head the file's commit is, the file is this run's (not final) and it reads."""
+    head = running_suite_head(document)
+    path = state_directory / SUITE_PROGRESS_FILE
+    if head is None:
+        return None
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > SUITE_PROGRESS_LIMIT_BYTES:
+            return None
+        written = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError, RecursionError):
+        return None
+    if not _is_object(written) or written.get("version") != SUITE_PROGRESS_FORMAT or written.get("commit") != head \
+            or written.get("final") is not False:
+        return None
+    count = lambda value: value if type(value) is int and value >= 0 else None
+    cut = lambda value: value if len(value) <= SUITE_TEXT else value[:SUITE_TEXT - 1] + "…"
+    block: dict = {"version": SUITE_PROGRESS_FORMAT, "commit": head, "final": False}
+    units = written.get("units")
+    if _is_object(units) and count(units.get("done")) is not None and count(units.get("total")) is not None:
+        block["units"] = {"done": units["done"], "total": units["total"]}
+    if count(written.get("passed")) is not None:
+        block["passed"] = written["passed"]
+    found = written.get("found") if _is_object(written.get("found")) else {}
+    failures = [failure for failure in found.get("failures") if _is_object(failure) and isinstance(failure.get("id"), str)
+                and failure["id"]] if isinstance(found.get("failures"), list) else []
+    shown = {"failures": [{name: cut(failure[name]) for name in ("id", "message", "log") if isinstance(failure.get(name), str)}
+                          for failure in failures[:SUITE_FAILURES]]}
+    more = (count(found.get("more")) or 0) + max(0, len(failures) - SUITE_FAILURES)
+    if more:
+        shown["more"] = more
+    totals = found.get("totals")
+    if _is_object(totals):
+        shown["totals"] = {name: totals[name] for name in ("ran", "failed", "skipped") if count(totals.get(name)) is not None}
+    block["found"] = shown
+    return block
+
+
 def line_map_data(document: object, runs: dict, config: dict, *, theme_key: str, history: str | None,
                   plan: dict | None = None, needs: dict | None = None, story: bool = True,
                   files: dict | None = None, repository: Path | None = None, forge: dict | None = None) -> dict:
@@ -1831,7 +1896,7 @@ def line_map_data(document: object, runs: dict, config: dict, *, theme_key: str,
 def render_line_map(document: object, runs: dict, config: dict, *, theme_key: str, history: str | None,
                     plan: dict | None = None, needs: dict | None = None, files: dict | None = None,
                     operator: str | None = None, repository: Path | None = None, forge: dict | None = None,
-                    viewer: str | None = None, program: dict | None = None) -> str:
+                    viewer: str | None = None, program: dict | None = None, suite: dict | None = None) -> str:
     """The local page. ``viewer`` is the seat it is drawn for, embedded on its own: the hosted cut never carries one.
     ``program`` is the crumb of the program the delivery belongs to (`program_crumb`), the local page's own: the hosted
     cut takes its `view.program` from the hub's link instead."""
@@ -1869,6 +1934,8 @@ def render_line_map(document: object, runs: dict, config: dict, *, theme_key: st
           if data.get("leftOpen") is not None else []),
         *([f'<script type="application/json" id="delivery-integration">{embed(data["integration"])}</script>']
           if data.get("integration") is not None else []),
+        # The running suite's progress is the local page's alone: its logs are paths on the lead's machine.
+        *([f'<script type="application/json" id="delivery-suite">{embed(suite)}</script>'] if suite is not None else []),
         f"<script>\n{_asset('page.js')}{_asset('run-summary.js')}{_asset('line-map.js')}</script>",
         "</body>",
         "</html>",
@@ -1952,6 +2019,7 @@ def line_map(arguments: argparse.Namespace) -> int:
                            needs=read_needs_block(inputs.state_directory),
                            files=read_lane_changes_block(inputs.state_directory),
                            forge=read_forge_block(inputs.state_directory, document),
+                           suite=read_suite_block(inputs.state_directory, document),
                            operator=checkout_operator(inputs.root), repository=inputs.root,
                            viewer=viewer_seat(inputs.state_directory, document),
                            program=program_crumb(inputs.state_directory, inputs.root, inputs.binding,

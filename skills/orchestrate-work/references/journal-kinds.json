@@ -279,10 +279,11 @@
       "pattern": "\\S"
     },
     "rerunVerdict": {
-      "description": "What a re-run on the main line found: the main line is broken, the failure is the piece's, or no verdict was reached.",
+      "description": "What a re-run on the main line found: the main line is broken, the failure is the piece's, the main line doesn't have the failed check, or no verdict was reached.",
       "enum": [
         "base_broken",
         "candidate_failed",
+        "not_on_base",
         "no_verdict"
       ]
     },
@@ -304,7 +305,9 @@
               "passed",
               "failed",
               "not_judged",
-              "not_started"
+              "not_started",
+              "not_on_base",
+              "known"
             ]
           },
           "retried": {
@@ -731,6 +734,115 @@
         "session-only",
         "not-listening"
       ]
+    },
+    "found": {
+      "description": "What a failed check's declared report found, as check_failures.py reads it after a failed or timed-out run. It sits beside the check's other facts, never in place of them. Every string is cut to its stated length.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "failures"
+      ],
+      "properties": {
+        "failures": {
+          "description": "The failures the report names, at most 10, in its order.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "description": "What reruns the failure, as the report names it. Opaque: matched by a flake's patterns, never read for words.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              "title": {
+                "description": "The failure's readable name, made once by the reader: the report's own words, or its identifier's last part split into words.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "where": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "line": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              },
+              "message": {
+                "description": "The first line of what the failure said.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "cases": {
+                "description": "The sub-cases that failed, at most 10.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                }
+              },
+              "moreCases": {
+                "description": "How many failed sub-cases are not in cases.",
+                "type": "integer",
+                "minimum": 1
+              },
+              "rerun": {
+                "description": "One command line that runs the failure again.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            }
+          }
+        },
+        "more": {
+          "description": "How many failures are not in failures.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "totals": {
+          "description": "Every test the report counts, the failed and the skipped among them.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ran": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "failed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "skipped": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "unread": {
+          "description": "Why the declared report gave nothing, as one sentence: missing, not its format, or larger than 4 MiB. failures is then empty.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        }
+      }
     }
   },
   "kinds": {
@@ -1411,6 +1523,14 @@
         },
         "log": {
           "type": "log"
+        },
+        "found": {
+          "type": "found",
+          "optional": true
+        },
+        "unshown": {
+          "type": "names",
+          "optional": true
         }
       },
       "because": {
@@ -1422,11 +1542,11 @@
         "head": {
           "by": "timedOut",
           "cases": {
-            "true": "{check} ran out of time"
+            "true": "{check} ran out of time[; its retry didn't show {unshown:list} ran and passed][; its report could not be read: {found.unread}]"
           },
-          "otherwise": "{check} failed"
+          "otherwise": "{check} failed[; its retry didn't show {unshown:list} ran and passed][; its report could not be read: {found.unread}]"
         },
-        "line": "[Failing: {failing:list}][ and {more:count:more|more}]"
+        "line": "[{found:failures}][Failing: {failing:list}][ and {more:count:more|more}]"
       },
       "explain": "A check failed on a piece. What happens next depends on whether the main line fails it too.",
       "tracker": null,
@@ -1487,6 +1607,10 @@
         },
         "onBase": {
           "type": "flag"
+        },
+        "only": {
+          "type": "names",
+          "optional": true
         }
       },
       "because": {
@@ -1502,7 +1626,7 @@
           },
           "otherwise": "{check} ran again"
         },
-        "line": "Known as flaky: {flake:list}"
+        "line": "Known as flaky: {flake:list}[; only {only:list} ran again]"
       },
       "explain": "A check that failed in a known flaky way was given one more try.",
       "tracker": {
@@ -1510,6 +1634,47 @@
         "heading": "Check retried"
       },
       "instruction": "On the flake's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: one more retry, naming the candidate and the failing tests, as evidence for fixing the flake.",
+      "messaging": null
+    },
+    "check.excused": {
+      "altitude": "story",
+      "tone": "note",
+      "label": "Check excused",
+      "data": {
+        "check": {
+          "type": "name"
+        },
+        "tests": {
+          "type": "names"
+        },
+        "repair": {
+          "type": "name"
+        },
+        "onBase": {
+          "type": "flag"
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": {
+          "by": "onBase",
+          "cases": {
+            "true": "{check} fails on the main line as it is known to"
+          },
+          "otherwise": "{check} failed only where the main line is known to fail"
+        },
+        "line": "Known on the main line: {tests:list}; tracked at {repair}"
+      },
+      "explain": "A check failed only on tests the lead declared the main line known to fail, so the failure didn't hold the work.",
+      "tracker": {
+        "posts": "ticket-or-epic",
+        "heading": "Check excused"
+      },
+      "instruction": "On the repair's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: a known failure on the main line let work through, naming the candidate, the check and the tests, as evidence for the repair.",
       "messaging": null
     },
     "check.reused": {
@@ -1659,7 +1824,7 @@
         "posts": "ticket",
         "heading": "Stopped"
       },
-      "instruction": "On the ticket: the stop code and what happens next, whether returned to the lane, re-queued or pending a decision.",
+      "instruction": "On the ticket: the stop code and what happens next, whether returned to the lane, re-queued or pending a decision, and what each failed check's report found, with each failure's id and rerun command to copy.",
       "messaging": null
     },
     "base.rerun.started": {
@@ -1716,7 +1881,8 @@
           "by": "verdict",
           "cases": {
             "base_broken": "The main line failed it too",
-            "candidate_failed": "The main line passed it"
+            "candidate_failed": "The main line passed it",
+            "not_on_base": "The main line doesn't have the check"
           },
           "otherwise": "The main line gave no verdict"
         },
@@ -2045,6 +2211,10 @@
         "stopped": {
           "type": "flag",
           "optional": true
+        },
+        "checks": {
+          "type": "names",
+          "optional": true
         }
       },
       "because": {
@@ -2062,7 +2232,7 @@
           },
           "otherwise": "The integration suite failed"
         },
-        "line": "At {head:commit}, in {seconds:duration}[ against a budget of {budgetSeconds:duration}]"
+        "line": "At {head:commit}, in {seconds:duration}[ against a budget of {budgetSeconds:duration}][; {checks:list} failed]"
       },
       "explain": "The lead ran the full suite on the integration at one head.",
       "tracker": null,

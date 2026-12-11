@@ -298,6 +298,41 @@ gate that fails there fails every candidate, and the queue reads it as a broken 
 narrow the gate as above to what candidates change, and say in the plan which old failure is out of scope. Never drop
 the gate.
 
+**Say what a failed check found.** Give a check a `report` naming the file its runner writes what failed to, and the
+queue records each failure's title, place, message and failed cases, with its id and a rerun command to copy, in the
+record, the views and the Stopped post. Most runners write JUnit XML: pytest with `--junitxml`, Jest through
+`jest-junit`, Vitest with `--reporter=junit --outputFile`, Bun with `--reporter=junit --reporter-outfile`. A runner of
+your own can write `check-failures/1`, the record's own shape, directly.
+
+```text example outline
+{"id": "web-unit", "argv": ["npx", "vitest", "run", "--reporter=junit", "--outputFile=reports/web-unit.xml"],
+ "cwd": "web", "reasons": ["web unit tests"], "prerequisites": [],
+ "report": {"path": "reports/web-unit.xml", "format": "junit", "rerun": ["npx", "vitest", "run", "{file}", "-t", "{name}"]}}
+```
+
+The path is relative to the check's `cwd`, stays in the checkout and belongs to that check alone. Ignore it in git,
+or a passing run that leaves it behind stops as `dirty_checkout`. Once a report is read its ids are the ones a
+declared flake is matched against, so check your `flakes` patterns against them. A report that is missing, malformed
+or over 4 MiB changes nothing about the verdict: the failure says the report could not be read.
+
+A check with a report may also say how to run only some of its tests, so a declared flake's retry runs just the
+failing ones: `namedTests`, an argv like `argv` whose one `{ids}` element becomes the failing ids, each an argument
+of its own. Its runner must take back as arguments the ids its report names, and write the same report on a pass as
+well, with the number of tests it ran in `totals.ran`: the retry passes only when its own report shows every id ran
+and passed. Without a complete failure list the retry runs the whole check, and the base re-run always does.
+
+```text example outline
+{"id": "unit", "argv": ["./run-unit-tests", "--report", "reports/unit.json"], "cwd": ".", "reasons": ["unit tests"],
+ "prerequisites": [], "report": {"path": "reports/unit.json", "format": "check-failures/1"},
+ "namedTests": ["./run-unit-tests", "--report", "reports/unit.json", "{ids}"]}
+```
+
+**Say what failed in the lead's full suite.** `fullHealth` is one command, so name the reports its checks write in
+`fullHealthReports`, each `{check, path, format, rerun?}`, and a failed `lead-suite` line names each failing check and
+its failures, with the path of a log of the whole output. A runner of your own can write one `check-failures/1` file
+for several checks, `{"version": "check-failures/1", "checks": {"web": {"failures": [...]}, "api": {"failures": []}}}`,
+named by each check's entry. Without reports, the line names the failures the binding's failure pattern reads.
+
 ### A knowledge library (optional)
 
 A team that keeps reviewed lessons in a shared hive-mined library can have deliveries consult it: `plan-work`,
@@ -749,7 +784,8 @@ accepted it (its checkout stays until you run `lead-accept` or record a decision
 child process that won't stay up, and the tracker publisher's own items. A child that won't stay up, and a checkout an
 interrupted `lead-suite` left where the merge queue refuses to run beside it, are journalled as blockers, so your
 `lead-wait` wakes on them; the supervisor resolves each once the child has stayed up for a pass or the checkout has
-gone, and removes such a checkout itself when no run uses it. The line map's Now chapter shows the same
+gone, and removes such a checkout itself when no run uses it. A live run's own checkout holds nothing: the queue runs
+beside it. The line map's Now chapter shows the same
 "Needs you" from the supervisor's last pass, what holds the close first, each item with where it comes from and what
 clears it. While the supervisor isn't running, or its list is a pass overdue, the chapter says the list is
 unavailable. Record a decision, and why you made it, with `lead-decide`, and a blocker with `lead-block`; each
@@ -1014,8 +1050,11 @@ refused, naming Bitbucket as the forge that has them.
   it with that delivery's own delivery file and plan commits only, a clean merge of the base among them: they read the
   worktree's own delivery file, commit it there, and print the `lead-push` command. It waits for the merge queue lock
   and checks the base again before publishing. If the queue or another writer moved the base, update your checkout and
-  run it again. Use `lead-flake --check ID --ref REF --test REGEX` to cover a known failing test during a check.
-  The declaration applies to the exact remote base commit and check id, and the binding takes precedence for that check. A
+  run it again. Use `lead-flake --check ID --ref REF --test REGEX` to cover a flaky test during a check.
+  The declaration applies to the exact remote base commit and check id, and the binding takes precedence for that check.
+  A test the base itself fails every time is no flake: `lead-known-failure --check ID --test REGEX --repair REF --why
+  TEXT` declares it known at the exact remote base commit, and the queue's own landings carry it on until one passes
+  the check. A
   worktree behind the base, diverged from it, ahead with any other commit (another lead's, or a merge that adds a file
   of its own), on any delivery's story branch, or with uncommitted changes is refused, naming the reason.
   `doctor --delivery` reads a lead worktree as it reads the base's checkout.

@@ -737,6 +737,155 @@
       "line": ""
     },
     {
+      "kind": "check.failed",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "timedOut": false,
+        "failing": [],
+        "more": 0,
+        "log": "logs/20261116T101500Z-003-a1b2c3d4-unit.log",
+        "found": {
+          "failures": [
+            {
+              "id": "src/sum.test.ts.sum > handles negative numbers",
+              "title": "sum > handles negative numbers",
+              "where": {
+                "file": "src/sum.test.ts",
+                "line": 8
+              },
+              "message": "expected -2 to be -3",
+              "cases": [
+                "minus"
+              ],
+              "rerun": "npx vitest run src/sum.test.ts -t 'sum > handles negative numbers'"
+            },
+            {
+              "id": "tests.test_sum.test_rounds"
+            }
+          ],
+          "more": 3,
+          "totals": {
+            "ran": 340,
+            "failed": 5,
+            "skipped": 2
+          }
+        }
+      },
+      "head": "unit failed",
+      "line": "5 of 340 failed: sum > handles negative numbers (src/sum.test.ts:8), tests.test_sum.test_rounds and 3 more"
+    },
+    {
+      "kind": "check.failed",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "timedOut": false,
+        "failing": [],
+        "more": 0,
+        "log": "logs/20261116T101500Z-003-a1b2c3d4-unit.log",
+        "found": {
+          "failures": [
+            {
+              "id": "tests.test_sum.SumTests.test_adds",
+              "title": "Adds",
+              "where": {
+                "file": "tests/test_sum.py"
+              }
+            }
+          ],
+          "totals": {
+            "failed": 1
+          }
+        }
+      },
+      "head": "unit failed",
+      "line": "1 failed: Adds (tests/test_sum.py)"
+    },
+    {
+      "kind": "check.failed",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "timedOut": false,
+        "failing": [
+          "tests.test_guide.test_names_shipped_files"
+        ],
+        "more": 0,
+        "log": "logs/20261116T101500Z-003-a1b2c3d4-unit.log",
+        "found": {
+          "failures": [],
+          "unread": "the check wrote no reports/unit.xml"
+        }
+      },
+      "head": "unit failed; its report could not be read: the check wrote no reports/unit.xml",
+      "line": "Failing: tests.test_guide.test_names_shipped_files"
+    },
+    {
+      "kind": "check.failed",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "timedOut": true,
+        "failing": [],
+        "more": 0,
+        "log": "logs/20261116T101500Z-003-a1b2c3d4-unit.log",
+        "found": {
+          "failures": [],
+          "unread": "reports/unit.xml is larger than 4 MiB"
+        }
+      },
+      "head": "unit ran out of time; its report could not be read: reports/unit.xml is larger than 4 MiB",
+      "line": ""
+    },
+    {
+      "kind": "check.failed",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "timedOut": false,
+        "failing": [],
+        "more": 0,
+        "log": "logs/unit.log",
+        "found": {
+          "failures": [],
+          "totals": {
+            "ran": 1,
+            "failed": 0,
+            "skipped": 0
+          }
+        },
+        "unshown": [
+          "tests.a.A.test_one",
+          "tests.a.A.test_two"
+        ]
+      },
+      "head": "unit failed; its retry didn't show tests.a.A.test_one and tests.a.A.test_two ran and passed",
+      "line": "0 of 1 failed"
+    },
+    {
+      "kind": "check.failed",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "check": "unit",
+        "timedOut": true,
+        "failing": [],
+        "more": 0,
+        "log": "logs/unit.log",
+        "unshown": [
+          "tests.a.A.test_one"
+        ]
+      },
+      "head": "unit ran out of time; its retry didn't show tests.a.A.test_one ran and passed",
+      "line": ""
+    },
+    {
       "kind": "check.superseded",
       "lane": "lane-1",
       "subject": "APP-12",
@@ -818,6 +967,57 @@
       },
       "head": "unit ran again",
       "line": "Known as flaky: https://github.com/example/app/issues/7"
+    },
+    {
+      "kind": "check.retried",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "failing": [
+          "tests.test_guide.Guide.test_names"
+        ],
+        "flake": [
+          "FLAKE-4"
+        ],
+        "onBase": false,
+        "only": [
+          "tests.test_guide.Guide.test_names"
+        ]
+      },
+      "head": "unit ran again",
+      "line": "Known as flaky: FLAKE-4; only tests.test_guide.Guide.test_names ran again"
+    },
+    {
+      "kind": "check.excused",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "tests": [
+          "tests.test_guide.test_names_shipped_files"
+        ],
+        "repair": "https://github.com/example/app/issues/9",
+        "onBase": false
+      },
+      "head": "unit failed only where the main line is known to fail",
+      "line": "Known on the main line: tests.test_guide.test_names_shipped_files; tracked at https://github.com/example/app/issues/9"
+    },
+    {
+      "kind": "check.excused",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "tests": [
+          "tests.test_guide.test_names_shipped_files",
+          "tests.test_guide.test_lists"
+        ],
+        "repair": "FIX-9",
+        "onBase": true
+      },
+      "head": "unit fails on the main line as it is known to",
+      "line": "Known on the main line: tests.test_guide.test_names_shipped_files and tests.test_guide.test_lists; tracked at FIX-9"
     },
     {
       "kind": "check.reused",
@@ -1147,6 +1347,27 @@
       "line": "After 1h 43m"
     },
     {
+      "kind": "base.rerun.finished",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "base": {
+          "ref": "integrate/delivery-story",
+          "head": "9f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b"
+        },
+        "seconds": 0,
+        "verdict": "not_on_base",
+        "results": [
+          {
+            "check": "unit",
+            "result": "not_on_base"
+          }
+        ]
+      },
+      "head": "The main line doesn't have the check",
+      "line": "After 0s"
+    },
+    {
       "kind": "base.rerun.stopped",
       "lane": "lane-1",
       "subject": "APP-12",
@@ -1441,6 +1662,22 @@
       },
       "head": "The integration suite could not start",
       "line": "At 7a1b2c3, in 12s"
+    },
+    {
+      "kind": "integration.suite",
+      "lane": null,
+      "subject": "APP-10",
+      "data": {
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "result": "failed",
+        "seconds": 1800,
+        "checks": [
+          "web",
+          "api"
+        ]
+      },
+      "head": "The integration suite failed",
+      "line": "At aaaaaaa, in 30m; web and api failed"
     },
     {
       "kind": "integration.suite.started",
@@ -2948,6 +3185,28 @@
       },
       "head": "The main line failed it too",
       "line": "After 1h"
+    },
+    {
+      "kind": "base.rerun.finished",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "base": {
+          "ref": "integrate/delivery-story",
+          "head": "9f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b"
+        },
+        "seconds": 6180,
+        "verdict": "candidate_failed",
+        "results": [
+          {
+            "check": "unit",
+            "result": "known",
+            "log": "logs/20261116T102000Z-004-b2c3d4e5-unit.log"
+          }
+        ]
+      },
+      "head": "The main line passed it",
+      "line": "After 1h 43m"
     },
     {
       "kind": "lane.assigned",
