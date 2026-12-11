@@ -1731,6 +1731,95 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 172
+      },
+      "path": "lanes[id=lane-2]/focus",
+      "replaces": {
+        "digest": "bbf6e6346c3ede7a",
+        "seat": "s-7f43c28fd54c",
+        "seq": 23
+      },
+      "value": "V26-3930 merged"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 172
+      },
+      "path": "lanes[id=lane-2]/focusAt",
+      "replaces": {
+        "digest": "974988221baf2fdc",
+        "seat": "s-7f43c28fd54c",
+        "seq": 23
+      },
+      "value": "2026-12-11T00:29:16.695980Z"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 172
+      },
+      "path": "lanes[id=lane-2]/focusBy",
+      "value": "runner"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 172
+      },
+      "path": "lanes[id=lane-2]/restedFrom",
+      "value": {
+        "at": "2026-12-10T20:07:18.163479Z",
+        "state": "handed"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 172
+      },
+      "path": "lanes[id=lane-2]/since",
+      "replaces": {
+        "digest": "13cf1881c9151da6",
+        "seat": "s-7f43c28fd54c",
+        "seq": 27
+      },
+      "value": "2026-12-11T00:29:16.668355Z"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 172
+      },
+      "path": "lanes[id=lane-2]/state",
+      "replaces": {
+        "digest": "ea1de5897786e8b9",
+        "seat": "s-7f43c28fd54c",
+        "seq": 27
+      },
+      "value": "idle"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
           "s-7f43c28fd54c": 10
         },
         "seq": 41
@@ -4343,6 +4432,38 @@
       },
       "path": "queue[subject=V26-4032]/title",
       "value": "Don't treat a lane session in the lead's checkout as the lead in the stop hook"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 172
+      },
+      "path": "queue[subject=V26-3930]/stage",
+      "replaces": {
+        "digest": "2c0a83f10ab5ec53",
+        "seat": "s-7f43c28fd54c",
+        "seq": 27
+      },
+      "value": "merged"
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 172
+      },
+      "path": "queue[subject=V26-3930]/syncedHead",
+      "replaces": {
+        "digest": "74234e98afe7498f",
+        "seat": "s-7f43c28fd54c",
+        "seq": 27
+      },
+      "value": "99df90a631ae7f426d6d052a5a0ac501cf0fc3e4"
     },
     {
       "origin": {
@@ -8120,6 +8241,22 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
+          "s-7f43c28fd54c": 28
+        },
+        "seq": 172
+      },
+      "path": "queue[subject=V26-3930]/pending",
+      "removed": true,
+      "replaces": {
+        "digest": "b5bea41b6c623f7c",
+        "seat": "s-7f43c28fd54c",
+        "seq": 27
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-478b5e34829a",
+        "seen": {
           "s-7f43c28fd54c": 12
         },
         "seq": 61
@@ -8150,5 +8287,5 @@
       "removed": true
     }
   ],
-  "through": 172
+  "through": 173
 }
