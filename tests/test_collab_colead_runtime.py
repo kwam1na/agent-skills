@@ -645,13 +645,15 @@ class SupervisorRoleTests(PassFixture):
         self.assertNotIn("delivery", entry)
         self.assertNotIn("publish", self.one_pass(self.a)[0])
 
-    def test_cleanup_lens_returns_and_deferrals_take_only_the_stories_of_the_lanes_this_seat_holds(self) -> None:
+    def test_cleanup_lens_returns_and_deferrals_take_only_the_stories_of_the_lanes_this_seat_holds_and_skip_the_integration_review(
+            self) -> None:
         doc = lambda machine: {"state": {**machine.state(), "queue": [
             {"subject": "APP-1", "lane": "lane-1", "stage": "merged"},
             {"subject": "APP-2", "lane": "lane-2", "stage": "merged"}], "planned": [
             {"subject": "APP-3", "lane": "lane-1", "stage": "settled"},
             {"subject": "APP-4", "lane": "lane-2", "stage": "settled"}]},
-            "journal": [{"kind": "review.started", "subject": key} for key in ("APP-1", "APP-2")]}
+            # The integration review's rounds run under the delivery's key, which is no lane's story.
+            "journal": [{"kind": "review.started", "subject": key} for key in ("APP-1", "APP-2", KEY)]}
         for machine, mine, settled in ((self.a, "APP-2", "APP-4"), (self.b, "APP-1", "APP-3")):
             with self.subTest(seat=machine.repo.name):
                 c = self.config(machine)

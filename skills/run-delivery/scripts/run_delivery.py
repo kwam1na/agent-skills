@@ -2991,6 +2991,9 @@ def journal_lens_returns(c) -> list[str]:
     roles = seat_roles(c)
     journaled = []
     for key in sorted({e["subject"] for e in doc["journal"] if e.get("kind") == "review.started" and e.get("subject")}):
+        # The integration review runs under the delivery's key, in the lead's checkout, and lead-integrate reduces it.
+        if key not in c.stories:
+            continue
         if roles is not None and not lane_held(roles, c.lane_of(key, doc["state"])):
             continue
         folder = c.lane_checkout(key) / c.work / "review" / key
