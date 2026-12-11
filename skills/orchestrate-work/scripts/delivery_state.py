@@ -1503,6 +1503,10 @@ def carried_value(path: str, value: object, origins_of: dict[int, dict]) -> obje
             value["started"] = origins_of[value["started"]]
             for check in value["checks"]:
                 check["started"] = origins_of[check["started"]]
+    if path == "knownFailures" and isinstance(value, list):
+        value = [{**entry, "decision": origins_of[entry["decision"]]}
+                 if isinstance(entry, dict) and isinstance(entry.get("decision"), int) and entry["decision"] in origins_of
+                 else entry for entry in value]
     return value
 
 

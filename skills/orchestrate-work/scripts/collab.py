@@ -475,6 +475,16 @@ def _localized(path: str, value: object, local_ids: dict[tuple, int]) -> tuple[b
             if found is None:
                 return False, None
             holder["started"] = found
+    if path == "knownFailures" and isinstance(value, list):
+        localized = []
+        for entry in value:
+            if isinstance(entry, dict) and isinstance(entry.get("decision"), dict):
+                found = local(entry["decision"])
+                if found is None:
+                    return False, None
+                entry = {**entry, "decision": found}
+            localized.append(entry)
+        value = localized
     return True, value
 
 
