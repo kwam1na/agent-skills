@@ -19878,7 +19878,7 @@ def finish_close(c, closed: dict, archive: Path) -> list[str]:
     if not (copy / "state.json").exists():
         return ["marked the close finished in the record"]
     tool = c.release / STATE_TOOL
-    run([sys.executable, "-B", str(tool), "--dir", str(copy), "close-finished", "--entry", str(closed["id"])])
+    run([sys.executable, "-B", str(tool), "--dir", str(copy), "close-finished", "--entry", str(closed["id"]), "--archived"])
     config = binding_state(c)
     if config is not None:
         script = c.release / "skills/orchestrate-work/scripts/render_state.py"
