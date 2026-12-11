@@ -2,7 +2,10 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [],
-      "closedEntry": null,
+      "closedEntry": {
+        "seat": "s-478b5e34829a",
+        "seq": 193
+      },
       "logs": {
         "acceptance": {
           "V26-3612": [
@@ -443,6 +446,12 @@
             "why": "V26-4180 joined the delivery and needs a finish line covering it."
           }
         ],
+        "closeOut": {
+          "fullHealth": "skipped",
+          "posture": "focused",
+          "reason": "V26-3406's close-out: the operator chose to skip the close-out full suite. The full local suite passed on b8a60a9 before the candidate was tagged, and the queue ran each candidate's selected checks.",
+          "source": "origin/integrate/start-from-the-record"
+        },
         "evidence": {},
         "finish": [
           {
@@ -1086,13 +1095,13 @@
             "title": "Tell a shared record's seats about open non-blocking feedback and a plan changed since they read it"
           }
         ],
-        "updated": "2026-12-10T16:50:39.411086Z"
+        "updated": "2026-12-11T16:45:50.637915Z"
       }
     }
   },
   "generation": {
-    "archiveSha256": "96de31a222290c4006924c1667908024e533c981ae7732cf523d414b1a1a327b",
-    "releaseId": "linear-v4.10.0"
+    "archiveSha256": "55a5f369926e62b064c61cf63ec902ed4d1c8882916490a0207eff2894ffff77",
+    "releaseId": "linear-v4.11.0-rc.1"
   },
   "schemaVersion": "delivery-partition/1",
   "seat": "s-478b5e34829a",
@@ -1293,12 +1302,12 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 10
+          "s-7f43c28fd54c": 28
         },
-        "seq": 24
+        "seq": 190
       },
       "path": "finish[id=delivery-move]/met",
-      "value": false
+      "value": true
     },
     {
       "origin": {
@@ -1359,12 +1368,12 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 10
+          "s-7f43c28fd54c": 28
         },
-        "seq": 24
+        "seq": 186
       },
       "path": "finish[id=two-seats]/met",
-      "value": false
+      "value": true
     },
     {
       "origin": {
@@ -1392,12 +1401,12 @@
       "origin": {
         "seat": "s-478b5e34829a",
         "seen": {
-          "s-7f43c28fd54c": 10
+          "s-7f43c28fd54c": 28
         },
-        "seq": 24
+        "seq": 189
       },
       "path": "finish[id=local-suite]/met",
-      "value": false
+      "value": true
     },
     {
       "origin": {
@@ -8287,5 +8296,5 @@
       "removed": true
     }
   ],
-  "through": 178
+  "through": 199
 }
