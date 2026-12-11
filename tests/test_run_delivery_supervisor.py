@@ -1256,11 +1256,14 @@ class SupervisorProcessTests(unittest.TestCase):
         first = lock_of(fx)
         state_tool(fx, "focus", "--lane", "lane-1", "--text", "done", "--state", "done")
         # While it runs, every lead command and doctor say what the close waits on now: the latest pass, not the first.
-        latest = lambda p: p.get("closeHeldBy") == ["not handed off: FX-3", "the compound-learning decision"]
-        wait_for(lambda: passes(fx) and latest(passes(fx)[-1]), "a pass held only by FX-3 and the decision")
+        # lead-init seeded lane-2 assigned to FX-3, so its lane holds the close beside the story until FX-3 is removed.
+        latest = lambda p: p.get("closeHeldBy") == ["not handed off: FX-3", "lanes not idle or done: lane-2",
+                                                    "the compound-learning decision"]
+        wait_for(lambda: passes(fx) and latest(passes(fx)[-1]), "a pass held only by FX-3, its lane and the decision")
         code, out = fx.flow("lead-brief", cwd=m)
-        self.assertIn(f"supervisor: running (pid {first['pid']}); live view {first['address']}. The close waits on: "
-                      "not handed off: FX-3", out)
+        # lane-2, seeded assigned to FX-3, still needs the lead to listen, which the status line says first.
+        self.assertIn(f"supervisor: running (pid {first['pid']}); live view {first['address']}; the lead isn't listening: "
+                      "no lead-wait runs while lane-2 (assigned). The close waits on: not handed off: FX-3", out)
         code, out = fx.flow("doctor", "--delivery", "FX-1", "--offline", cwd=m)
         row = next(line for line in out.splitlines() if "delivery supervisor:" in line)
         self.assertIn("The close waits on: not handed off: FX-3", row)
@@ -2143,7 +2146,8 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
         self.assertEqual(code, 0, out)
         self.assertEqual(self.item(fx), {**before, "assignedLane": "lane-2"})
         rows = {lane["id"]: lane["state"] for lane in record(fx)["state"]["lanes"]}
-        self.assertEqual(rows, {"lane-1": "handed", "lane-2": "idle"})
+        # lane-2 keeps the row lead-init seeded for its own story, FX-3.
+        self.assertEqual(rows, {"lane-1": "handed", "lane-2": "assigned"})
         code, out = fx.flow("lead-own", "--lane", "lane-2", "--move", "src/one*", "--from", "lane-1", cwd=fx.main)
         self.assertEqual(code, 0, out)
         code, out = fx.flow("lead-accept", "FX-2", "--full-suite", cwd=fx.main)
@@ -4576,10 +4580,16 @@ class LeadListenerTests(unittest.TestCase):
         found = wait_for(agree, f"the listener {'listed' if present else 'not listed'} in Needs you and the line map", 60)
         return found if present else []
 
+    def idle_lanes(self, fx: Fixture) -> None:
+        """Both lanes back to idle, as before any is assigned: lead-init seeds each assigned to its first story."""
+        for lane in ("lane-1", "lane-2"):
+            state_tool(fx, "focus", "--lane", lane, "--text", "", "--state", "idle")
+
     def test_each_lead_command_prints_the_lead_wait_while_something_needs_it_and_nothing_otherwise(self) -> None:
         fx, out = self.fixture()
-        self.assertNotIn("lead-wait", out)
-        self.assertNotIn("listening", out)
+        # lead-init seeds each lane assigned to its first story, so it already names the wait those lanes need.
+        self.assertIn("The lead's wake: lane-1 (assigned), lane-2 (assigned), and no lead-wait is listening", out)
+        self.idle_lanes(fx)
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
         self.assertNotIn("lead-wait", out)
@@ -4646,6 +4656,7 @@ class LeadListenerTests(unittest.TestCase):
 
     def test_needs_you_and_the_live_view_name_a_missing_listener_until_lead_wait_runs(self) -> None:
         fx, _ = self.fixture()
+        self.idle_lanes(fx)
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
         pid = wait_for(lambda: lock_of(fx).get("pid"), "a running supervisor")

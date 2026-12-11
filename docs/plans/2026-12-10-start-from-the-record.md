@@ -372,6 +372,10 @@ Test scenarios, on `PublisherFixture.hand_over()` with `AcrossSeatsFixture`'s `o
   `target-quiet.json` and `sessions.json` are byte-identical and the journal gains no entry. The holder still writes
   the window.
 
+### V26-4180. Tell a shared record's seats about open non-blocking feedback and a plan changed since they read it
+
+Lane 1, tier 1, after V26-3612. Added mid-delivery: Found planning this delivery: seat 2's non-blocking feedback #14 and #15 sat unseen, so the operator added it to the epic.
+
 ## Seats
 
 This epic is planned and delivered as a shared record, to exercise that flow end to end.

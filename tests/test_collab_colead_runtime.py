@@ -645,13 +645,15 @@ class SupervisorRoleTests(PassFixture):
         self.assertNotIn("delivery", entry)
         self.assertNotIn("publish", self.one_pass(self.a)[0])
 
-    def test_cleanup_lens_returns_and_deferrals_take_only_the_stories_of_the_lanes_this_seat_holds(self) -> None:
+    def test_cleanup_lens_returns_and_deferrals_take_only_the_stories_of_the_lanes_this_seat_holds_and_skip_the_integration_review(
+            self) -> None:
         doc = lambda machine: {"state": {**machine.state(), "queue": [
             {"subject": "APP-1", "lane": "lane-1", "stage": "merged"},
             {"subject": "APP-2", "lane": "lane-2", "stage": "merged"}], "planned": [
             {"subject": "APP-3", "lane": "lane-1", "stage": "settled"},
             {"subject": "APP-4", "lane": "lane-2", "stage": "settled"}]},
-            "journal": [{"kind": "review.started", "subject": key} for key in ("APP-1", "APP-2")]}
+            # The integration review's rounds run under the delivery's key, which is no lane's story.
+            "journal": [{"kind": "review.started", "subject": key} for key in ("APP-1", "APP-2", KEY)]}
         for machine, mine, settled in ((self.a, "APP-2", "APP-4"), (self.b, "APP-1", "APP-3")):
             with self.subTest(seat=machine.repo.name):
                 c = self.config(machine)
@@ -1905,3 +1907,210 @@ class TakingDeliveryTests(PublisherFixture):
         self.assertEqual(self.tracker.posted, [("APP-1", self.stamp(self.b, next(
             e for e in self.b.journal() if e["kind"] == "decision.recorded")))])
         self.assertIn(f":{self.first}.", self.tracker.posted[0][1])
+
+
+class TargetSettleAcrossSeatsTests(PublisherFixture, AcrossSeatsFixture):
+    """Delivery passed between seats carries the integration target's settle: the window, and each target peer's last
+    settled merge by its head, which the taker finds in its own reading of the peer's journal. Neither the target nor
+    the peer step journals again what the giver journalled, and only the delivery holder sets the window."""
+
+    FIRST, SECOND, OTHER = "1" * 40, "2" * 40, "9" * 40
+
+    def setUp(self) -> None:
+        super().setUp()
+        for name, value in (("integration_target", lambda c: "main"), ("settle_clock", lambda: self.clock)):
+            patcher = mock.patch.object(rd, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.clock = time.time() + 1000
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.peers = Path(folder.name)
+
+    def peer(self, machine, key: str, *heads: str, before: int = 0) -> Path:
+        """``machine``'s own record of the delivery ``key`` merging into the target, registered there: ``before``
+        entries of its own, then a merge of each head, so the same merge has another journal id on another machine."""
+        state = self.peers / f"{machine.repo.name}-{key}"
+        if not state.exists():
+            state_tool.init(state, key)
+            registry = rd.registry_path(machine.repo, key)
+            registry.parent.mkdir(parents=True, exist_ok=True)
+            registry.write_text(json.dumps({"key": key, "base": "main", "state": str(state)}))
+        for _ in range(before):
+            state_tool.append_journal(state, kind="decision.recorded", data={"text": "Earlier.", "why": "A fixture."})
+        for number, head in enumerate(heads):
+            state_tool.append_journal(state, kind="candidate.merged", subject=f"{key}-{number + 2}", data={"head": head})
+        return state
+
+    def merge_id(self, state: Path, head: str) -> int:
+        return next(entry["id"] for entry in state_tool.read_journal(state)
+                    if entry["kind"] == "candidate.merged" and entry["data"]["head"] == head)
+
+    def target(self, machine) -> str:
+        with self.on(machine):
+            return rd.Supervisor(self.config(machine), True).target_settles({})
+
+    def settled(self, machine) -> list[dict]:
+        return [entry for entry in machine.journal() if entry["kind"] == "target.settled"]
+
+    def targets(self, machine) -> list[dict]:
+        return tp.read_lines(tp.flow_file(machine.repo / "flow-log", KEY, "targets"))
+
+    def test_a_settle_and_its_window_cross_a_delivery_move_and_a_later_merge_settles_once_a_window_after_it(self) -> None:
+        theirs_a, theirs_b = self.peer(self.a, "P", self.FIRST), self.peer(self.b, "P", self.FIRST, before=2)
+        self.assertNotEqual(self.merge_id(theirs_a, self.FIRST), self.merge_id(theirs_b, self.FIRST))
+        rd.write_target_quiet(self.a.directory, 120)
+        self.assertIn("main settled after P merged", self.target(self.a))
+        self.hand_over()
+        partition = json.loads(subprocess.run(
+            ["git", "cat-file", "blob", f"refs/agent-skills/{KEY}/{self.first}:partition.json"], cwd=self.remote,
+            capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(partition["carried"]["targetSettle"], {"seconds": 120, "peers": {"P": self.FIRST}})
+        self.assertEqual(state_tool.validate(partition, state_tool.load_schema(collab.PARTITION)), [])
+        self.assertIn("took delivery", rd.take_delivery(self.config(self.b)))
+        self.assertEqual(rd.target_quiet_seconds(self.b.directory), 120)
+        # b marks its own journal id for the merge a settled, and its quiet window begins at the take.
+        self.assertIn({"settled": {"P": self.merge_id(theirs_b, self.FIRST)}},
+                      [{"settled": row["settled"]} for row in self.targets(self.b) if "settled" in row])
+        self.assertIn(self.clock, [row.get("busyAt") for row in self.targets(self.b)])
+        self.assertEqual(self.target(self.b), "nothing merged into main since its last settle")
+        self.assertEqual(len(self.settled(self.b)), 1)
+        # A later merge settles once, a full window after the take and not a second before.
+        taken = self.clock
+        for theirs in (theirs_a, theirs_b):
+            state_tool.append_journal(theirs, kind="candidate.merged", subject="P-3", data={"head": self.SECOND})
+        self.clock = taken + 119
+        self.assertIn("settles in", self.target(self.b))
+        self.clock += 1
+        self.assertIn("main settled after P merged", self.target(self.b))
+        self.assertIn("nothing merged into main", self.target(self.b))
+        self.assertEqual([entry["data"]["stories"] for entry in self.settled(self.b)], [["P-2"], ["P-3"]])
+
+    def test_a_head_the_taker_reads_twice_marks_its_later_entry(self) -> None:
+        self.peer(self.a, "P", self.FIRST)
+        theirs_b = self.peer(self.b, "P", self.FIRST, self.FIRST)
+        self.assertIn("main settled after P merged", self.target(self.a))
+        self.hand_over()
+        rd.take_delivery(self.config(self.b))
+        latest = max(e["id"] for e in state_tool.read_journal(theirs_b) if e["kind"] == "candidate.merged")
+        self.assertEqual([row["settled"] for row in self.targets(self.b) if "settled" in row], [{"P": latest}])
+        self.clock += 10 ** 6
+        self.assertEqual(self.target(self.b), "nothing merged into main since its last settle")
+
+    def test_a_giver_pass_that_reaches_the_settle_after_the_handover_settles_nothing(self) -> None:
+        self.peer(self.a, "P", self.FIRST)
+        self.peer(self.b, "P", self.FIRST)
+        self.hand_over()  # a's pass began before it, and reaches its target step now
+        self.assertEqual(self.target(self.a), "delivery passed on during this pass, so main isn't settled here")
+        self.assertEqual(self.settled(self.a), [])
+        self.assertEqual([row for row in self.targets(self.a) if "settled" in row], [])
+        # The taker settles it, once.
+        rd.take_delivery(self.config(self.b))
+        self.clock += 600
+        self.assertIn("main settled after P merged", self.target(self.b))
+        self.assertEqual(len(self.settled(self.b)), 1)
+
+    def test_a_settle_waits_for_the_lock_and_a_handover_holds_it_through_the_transfer(self) -> None:
+        self.peer(self.a, "P", self.FIRST)
+        self.peer(self.b, "P", self.FIRST)
+        # A settle that reaches the lock while another holds it journals nothing until it is free.
+        said: list[str] = []
+        with rd.target_settle_lock(self.a.directory):
+            step = threading.Thread(target=lambda: said.append(self.target(self.a)))
+            step.start()
+            step.join(0.5)
+            self.assertTrue(step.is_alive())
+            self.assertEqual(self.settled(self.a), [])
+        step.join(30)
+        self.assertIn("main settled after P merged", said[0])
+        # The handover takes the lock before it reads the carry, and keeps it until the transfer is journalled.
+        transferred: list[bool] = []
+        carried = rd.target_settle_carried
+
+        def waiter() -> None:
+            with rd.target_settle_lock(self.a.directory):
+                transferred.append(any(e["kind"] == "scope.transferred" for e in self.a.journal()))
+
+        def carry(c, folder):
+            locked = threading.Thread(target=waiter)
+            locked.start()
+            locked.join(0.5)
+            self.assertTrue(locked.is_alive())
+            self.waiting = locked
+            return carried(c, folder)
+
+        with mock.patch.object(rd, "target_settle_carried", carry):
+            self.hand_over()
+        self.waiting.join(30)
+        self.assertEqual(transferred, [True])
+
+    def test_a_carried_merge_the_taker_cant_find_is_left_unsettled_and_a_peer_it_has_no_record_of_is_named(self) -> None:
+        self.peer(self.a, "P", self.FIRST)
+        self.peer(self.a, "Q", self.FIRST)
+        self.peer(self.b, "P", self.OTHER)
+        self.clock = time.time() + 600
+        self.assertIn("settled after P, Q merged", self.target(self.a))
+        self.hand_over()
+        said = rd.take_delivery(self.config(self.b))
+        self.assertIn("target peer Q has no record on this machine", said)
+        self.assertEqual([row for row in self.targets(self.b) if "settled" in row], [])
+        # Its own merge, never the one a settled, is unsettled on b.
+        self.clock += 600
+        self.assertIn("main settled after P merged", self.target(self.b))
+        self.assertEqual(self.settled(self.b)[-1]["data"]["stories"], ["P-2"])
+
+    def test_the_peer_step_journals_no_merge_the_giver_journalled_and_a_later_one_once(self) -> None:
+        self.peer(self.a, "Q", self.FIRST)
+        self.peer(self.b, "Q", self.FIRST, before=3)
+
+        def step(machine) -> str:
+            with self.on(machine), mock.patch.object(rd, "integration_target", lambda c: None), \
+                    mock.patch.object(rd, "tracked_at_base", lambda c: set()), \
+                    mock.patch.object(rd, "story_named_files", lambda c, key, tracked: ["src/a.txt"]), \
+                    mock.patch.object(rd.Supervisor, "peer_merge_files", lambda self, peer, merged: (merged["data"]["head"], {"src/a.txt"})):
+                return rd.Supervisor(self.config(machine), True).peer_merges({})
+
+        merged = lambda machine: [(e["subject"], e["data"]["peer"], e["data"]["head"]) for e in machine.journal()
+                                  if e["kind"] == "peer.merged"]
+        # One merge changing a file both open stories name: one entry a story.
+        self.assertIn("which APP-2 names", step(self.a))
+        self.assertEqual(merged(self.a), [("APP-1", "Q", self.FIRST), ("APP-2", "Q", self.FIRST)])
+        self.hand_over()
+        rd.take_delivery(self.config(self.b))
+        self.assertEqual(step(self.b), "nothing new")
+        self.assertEqual(merged(self.b), [("APP-1", "Q", self.FIRST), ("APP-2", "Q", self.FIRST)])
+        for machine in (self.a, self.b):
+            state_tool.append_journal(self.peers / f"{machine.repo.name}-Q", kind="candidate.merged", subject="Q-3",
+                                      data={"head": self.SECOND})
+        self.assertIn("which APP-1 names", step(self.b))
+        self.assertEqual(step(self.b), "nothing new")
+        self.assertEqual(merged(self.b), [("APP-1", "Q", self.FIRST), ("APP-2", "Q", self.FIRST),
+                                          ("APP-1", "Q", self.SECOND), ("APP-2", "Q", self.SECOND)])
+
+    def test_only_the_delivery_holder_sets_the_settle_window(self) -> None:
+        rd.write_target_quiet(self.a.directory, 300)
+        started: list[list[str]] = []
+        popen = subprocess.Popen
+
+        def wait(machine, seconds: str) -> None:
+            # The wait process is recorded, not started; git still runs.
+            start = lambda argv, **options: started.append(argv) if "wait" in argv else popen(argv, **options)
+            with self.on(machine), mock.patch.object(rd, "wait_output", lambda c: machine.repo / "out/wait.json"), \
+                    mock.patch.object(rd.subprocess, "Popen", start), \
+                    mock.patch.object(rd, "hold_lease", lambda *a, **k: 0), self.assertRaises(SystemExit):
+                rd.lead_wait(types.SimpleNamespace(wait_args=["--after", "1", "--target-quiet", seconds]))
+
+        every = lambda folder: {path.name: path.read_bytes() for path in sorted(folder.iterdir()) if path.is_file()}
+        rd.write_target_quiet(self.b.directory, 300)
+        before = every(self.b.directory)
+        # A session the host names, so recording it would write sessions.json.
+        with mock.patch.dict(rd.os.environ, {rd.SESSION_VARIABLE: "session-b"}):
+            with self.assertRaisesRegex(rd.Stop, "scope.not_held: only the holder of delivery"):
+                wait(self.b, "5")
+            self.assertEqual(every(self.b.directory), before)
+            self.assertNotIn(rd.SESSIONS_FILE, before)
+            self.assertEqual(rd.target_quiet_seconds(self.b.directory), 300)
+            self.assertEqual(started, [])
+            wait(self.a, "5")
+        self.assertEqual(rd.target_quiet_seconds(self.a.directory), 5)
+        self.assertEqual(len(started), 1)

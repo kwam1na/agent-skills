@@ -504,6 +504,16 @@ class StateToolTests(unittest.TestCase):
         self.assertEqual(self.state_bytes(), before)
         self.assertEqual(self.lead(1, {"liveFlakes": [flake]})["liveFlakes"], [flake])
 
+    def test_init_seeds_lane_rows_in_its_first_write_and_names_every_member_it_takes(self) -> None:
+        lane = {"id": "lane-1", "title": "lane-1", "focus": "assigned APP-1", "state": "assigned", "waitingOn": None,
+                "since": "2026-12-10T10:00:00Z"}
+        seeded = state_tool.init(self.directory.parent / "seeded", "Seeded", seed={"lanes": [lane]})
+        self.assertEqual((seeded["version"], seeded["lanes"]), (1, [lane]))
+        with self.assertRaises(state_tool.StateError) as refused:
+            state_tool.init(self.directory.parent / "other", "Other", seed={"queue": []})
+        self.assertIn("meta, planned, finish, lanes, laneOwnership and regionsSettled", str(refused.exception))
+        self.assertFalse((self.directory.parent / "other" / state_tool.STATE_FILE).exists())
+
     def test_known_failures_are_the_lead_s_and_the_runner_only_moves_or_drops_them(self) -> None:
         known = {"baseHead": HEAD_A, "check": "suite", "tests": ["test_known"], "repair": "FX-1", "reason": "main fails it",
                  "decision": 3}

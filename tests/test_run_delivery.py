@@ -2274,8 +2274,9 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         self.assertEqual(code, 2, out)
         self.assertIn("version_stale: the record kept changing while lane-2's assignment was written; tried 5 times", out)
         self.assertEqual(len(patches), 5, patches)
-        lanes = {lane["id"] for lane in json.loads((fx.tmp / "record/state.json").read_text())["lanes"]}
-        self.assertNotIn("lane-2", lanes, "a patch from a stale read was written")
+        # lead-init seeded lane-2's row; a patch from a stale read would have retitled it.
+        lanes = {lane["id"]: lane["title"] for lane in json.loads((fx.tmp / "record/state.json").read_text())["lanes"]}
+        self.assertEqual(lanes.get("lane-2"), "lane-2", "a patch from a stale read was written")
 
     def test_plan_context_is_found_by_key(self) -> None:
         sections = self.call("plan_sections", PLAN)
@@ -6006,6 +6007,19 @@ TICKET_SECTIONS_FOR_TESTS = ("Summary", "Scope", "Acceptance Criteria", "Test Sc
                              "Expected Sensors", "Compounding Opportunity", "Dependencies")
 
 
+def load_tool(name: str):
+    """run_delivery.py loaded in this process, without bytecode, to call one of its readers directly."""
+    spec = importlib.util.spec_from_file_location(name, ROOT / "skills/run-delivery/scripts/run_delivery.py")
+    tool = importlib.util.module_from_spec(spec)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(tool)
+    finally:
+        sys.dont_write_bytecode = previous
+    return tool
+
+
 def plan_format_example() -> str:
     """The plan-format example plan-work's SKILL.md documents."""
     text = (ROOT / "skills/plan-work/SKILL.md").read_text(encoding="utf-8")
@@ -6069,6 +6083,267 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         self.assertEqual({lane: entry["owns"] for lane, entry in drafted["lanes"].items()}, THIS_PLAN_OWNS)
         self.assertNotIn("unassigned", out)
         self.assertNotIn("drafted no", out)
+
+    # Files a path must reach: a registry pins two files and a section, and a new test module needs its catalogue rows.
+    REACH = [{"when": "src/api/registry.json", "alsoTouches": ["src/api/pins.txt", "src/web/pins.txt", "docs/pins.md"]},
+             {"when": "tests/test_*.py", "new": True, "alsoTouches": ["tests/catalogue.py", ".agents/orchestration.json"]}]
+
+    def reach(self, fx: Fixture, rules: list | None) -> None:
+        """The binding's planReach, committed with the files it reaches and an existing test module."""
+        path = fx.main / ".agents/run-delivery.json"
+        conf = json.loads(path.read_text())
+        conf.pop("planReach", None)
+        path.write_text(json.dumps({**conf, **({"planReach": rules} if rules is not None else {})}, indent=2) + "\n")
+        for name in ("src/api/registry.json", "src/api/pins.txt", "src/web/pins.txt", "docs/pins.md", "tests/test_old.py",
+                     "tests/catalogue.py"):
+            (fx.main / name).parent.mkdir(parents=True, exist_ok=True)
+            (fx.main / name).write_text("x\n")
+        commit(fx.main, "EX-1: the files a plan's paths reach")
+        sh("git", "push", "-q", "origin", "HEAD:feature/FX-1", cwd=fx.main)
+
+    def test_lead_setup_notes_a_story_whose_tracker_item_is_done_or_canceled(self) -> None:
+        fx = self.fixture()
+        snapshot = fx.tmp / "tracker.json"
+        snapshot.write_text(json.dumps({"takenAt": "2026-11-09T00:00:00Z", "source": "tracker", "items": [
+            {"subject": "EX-2", "state": "completed", "summary": "Done.", "criteria": ["It serves"]},
+            {"subject": "EX-3", "state": "canceled", "summary": "Dropped.", "criteria": ["It shows"]},
+            {"subject": "EX-4", "state": "backlog", "summary": "To do.", "criteria": ["It greets"]},
+            {"subject": "EX-9", "state": "completed", "summary": "Elsewhere.", "criteria": ["Not this plan's"]}]}))
+        code, out, drafted = self.setup(fx, plan_format_example(), "--tracker-snapshot", str(snapshot))
+        self.assertEqual(code, 0, out)
+        self.assertIn("note: plan story EX-2's tracker item is completed: the plan says it will close it; take it out "
+                      "of the plan, or reopen the item", out)
+        self.assertIn("note: plan story EX-3's tracker item is canceled: the plan says it will close it; take it out "
+                      "of the plan, or reopen the item", out)
+        self.assertNotIn("plan story EX-3 has no tracker item", out)
+        self.assertNotIn("EX-4's tracker item is", out)
+        self.assertNotIn("EX-9's tracker item is", out)  # not a plan story: the plan says nothing of closing it
+        self.assertEqual(sorted(drafted["stories"]), ["EX-2", "EX-3", "EX-4"])
+
+    def test_lead_setup_names_the_files_a_storys_paths_reach_that_it_neither_lists_nor_owns(self) -> None:
+        fx = self.fixture()
+        self.reach(fx, self.REACH)
+        names = "Test-first. Files: `src/api/registry.json`, `tests/test_new.py`, `tests/test_old.py`."
+        plan = plan_format_example().replace("Lane 1, tier 1, not blocked.", "Lane 1, tier 1, not blocked. " + names, 1)
+        self.assertNotEqual(plan, plan_format_example())
+        code, out, drafted = self.setup(fx, plan)
+        self.assertEqual(code, 0, out)
+        # lane-1 owns src/api/*, so of the registry's three only the other two are named; the new test module's
+        # catalogue files are named, and the existing module adds nothing.
+        self.assertIn("note: plan story EX-2 names src/api/registry.json, which also changes src/web/pins.txt, "
+                      "docs/pins.md: list each in its plan section or give lane-1 the files (planReach)", out)
+        self.assertIn("note: plan story EX-2 adds tests/test_new.py, which also changes tests/catalogue.py, "
+                      ".agents/orchestration.json: list each in its plan section or give lane-1 the files (planReach)",
+                      out)
+        self.assertNotIn("tests/test_old.py, which", out)
+        # The example's own new test module is named too: what the rule is for.
+        self.assertIn("note: plan story EX-2 adds tests/test_api.py, which also changes tests/catalogue.py", out)
+        self.assertEqual(out.count("plan story EX-2 "), 3, out)
+        # Listing them in the section clears both: a note, never a refusal.
+        listed = plan.replace(names, names + " Also `src/web/pins.txt`, `docs/pins.md`, `tests/catalogue.py` and "
+                                              "`.agents/orchestration.json`.")
+        code, out, _ = self.setup(fx, listed, "--force")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("EX-2 names src/api/registry.json, which", out)
+        self.assertNotIn("EX-2 adds tests/test_new.py, which", out)
+        # A malformed rule is the configuration's problem: lead-setup refuses, naming it, and drafts nothing.
+        self.reach(fx, [{"when": "src/api/registry.json"}])
+        code, out, _ = self.setup(fx, plan + "\n", "--force")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("the repository's configs disagree", out)
+        self.assertIn('run-delivery.json planReach[0] must be {"when": PATTERN, "new": true|false, "alsoTouches": '
+                      '[PATH, ...]}', out)
+        # A binding without planReach names nothing.
+        self.reach(fx, None)
+        code, out, _ = self.setup(fx, plan, "--force")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("which also changes", out)
+
+    def test_lead_setup_reads_a_table_row_naming_a_story_by_its_label_as_doctor_does(self) -> None:
+        fx = self.fixture()
+        self.reach(fx, [{"when": "src/one-registry.json", "alsoTouches": ["src/pins.txt"]}])
+        # In the decisions table, outside every story's section: only the label names the story.
+        row = "| Copy | \"Couldn't be loaded.\" |\n"
+        self.assertIn(row, PLAN)
+        (fx.main / "docs/plan.md").write_text(PLAN.replace(row, row + "| S1's registry | `src/one-registry.json` |\n"))
+        commit(fx.main, "FX-1: a row names S1's registry")
+        code, out = fx.flow("lead-setup", "FX-1", "--plan", "docs/plan.md", "--base", "feature/FX-1", "--pattern",
+                            PATTERN, "--no-authority", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn("note: plan story FX-2 adds src/one-registry.json, which also changes src/pins.txt", out)
+        self.assertNotIn("plan story FX-3 adds src/one-registry.json", out)
+
+    def test_this_repositorys_binding_reaches_the_registries_its_solution_note_lists(self) -> None:
+        conf = json.loads((ROOT / ".agents/run-delivery.json").read_text())
+        rules = {rule["when"]: rule for rule in conf["planReach"]}
+        kinds, guide = "skills/orchestrate-work/references/journal-kinds.json", \
+            "skills/orchestrate-work/references/orchestration-guide.md"
+        self.assertEqual(rules, {
+            kinds: {"when": kinds, "alsoTouches": ["tests/test_journal_kinds.py",
+                                                    "tests/fixtures/journal-kinds/vectors.json",
+                                                    "tests/test_journal_shape.py", guide]},
+            "skills/*/scripts/*.py": {"when": "skills/*/scripts/*.py", "new": True,
+                                      "alsoTouches": ["provenance.lock.json", "profiles/",
+                                                      "tests/test_release_integration.py"]},
+            "tests/test_*.py": {"when": "tests/test_*.py", "new": True,
+                                "alsoTouches": ["tests/test_own_deliveries.py", ".agents/orchestration.json"]}})
+        for rule in conf["planReach"]:
+            for path in rule["alsoTouches"]:
+                with self.subTest(path=path):
+                    self.assertTrue((ROOT / path).is_dir() if path.endswith("/") else (ROOT / path).is_file(), path)
+        tool = load_tool("run_delivery_for_reach")
+        tracked = sh("git", "ls-files", cwd=ROOT).stdout.split()
+        self.assertEqual(tool.reach_gaps(conf["planReach"], [kinds], tracked, lambda path: False),
+                         [(kinds, rules[kinds]["alsoTouches"])])
+        self.assertEqual(tool.reach_gaps(conf["planReach"], ["tests/test_run_delivery.py"], tracked, lambda path: False),
+                         [])
+        self.assertEqual(tool.reach_gaps(conf["planReach"], ["tests/test_brand_new.py"], tracked, lambda path: False),
+                         [("tests/test_brand_new.py", ["tests/test_own_deliveries.py", ".agents/orchestration.json"])])
+        # A folder is reached when the story names any file in it, or its lane owns every file in it.
+        self.assertEqual(tool.reach_gaps(conf["planReach"], ["skills/x/scripts/new.py", "profiles/linear.json"],
+                                         tracked, lambda path: path == "provenance.lock.json"),
+                         [("skills/x/scripts/new.py", ["tests/test_release_integration.py"])])
+        others = lambda path: path.startswith("tests/") or path == "provenance.lock.json"
+        every = lambda path: path.startswith("profiles/") and path != "profiles/"
+        self.assertEqual(tool.reach_gaps(conf["planReach"], ["skills/x/scripts/new.py"], tracked,
+                                         lambda path: others(path) or every(path)), [])
+        one = lambda path: path == "profiles/linear.json"
+        self.assertEqual(tool.reach_gaps(conf["planReach"], ["skills/x/scripts/new.py"], tracked,
+                                         lambda path: others(path) or one(path)),
+                         [("skills/x/scripts/new.py", ["profiles/"])])
+        # A malformed planReach is the configuration's problem, named by key; a well-formed one is none.
+        self.assertEqual(tool.plan_reach_problems(conf["planReach"], "run-delivery.json"), [])
+        self.assertEqual(tool.plan_reach_problems(self.REACH, "run-delivery.json"), [])
+        rule = 'run-delivery.json planReach[0] must be {"when": PATTERN, "new": true|false, "alsoTouches": [PATH, ...]}'
+        for bad, said in (({"when": "a"}, ["run-delivery.json planReach must be a list of {when, new, alsoTouches}"]),
+                          ([{"when": "a"}], [rule]), ([{"when": "a", "new": "yes", "alsoTouches": ["b"]}], [rule]),
+                          ([{"when": "a", "alsoTouches": []}], [rule]), ([{"when": "", "alsoTouches": ["b"]}], [rule]),
+                          ([{"when": "a", "alsoTouches": ["b"], "also": 1}], [rule])):
+            with self.subTest(bad=bad):
+                self.assertEqual(tool.plan_reach_problems(bad, "run-delivery.json"), said)
+
+    FINISH = ("## Finish line\n\n- Every story is merged into the base.\n- The full suite passes on the base,\n  run once"
+              " with four workers.\n  - A nested note stays with its line.\n- The lead has read the live view.\n\n")
+    FINISH_TEXTS = ["Every story is merged into the base.",
+                    "The full suite passes on the base, run once with four workers. - A nested note stays with its line.",
+                    "The lead has read the live view."]
+
+    def with_finish(self, plan: str, section: str | None = None) -> str:
+        """The plan with a `## Finish line` section before its stories."""
+        return plan.replace("## Stories", (self.FINISH if section is None else section) + "## Stories", 1)
+
+    def test_a_finish_line_section_drafts_one_lead_held_line_per_top_level_item_in_order(self) -> None:
+        fx = self.fixture()
+        code, out, drafted = self.setup(fx, self.with_finish(plan_format_example()))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(drafted["finish"], [{"id": f"finish-{n}", "text": text, "covers": {"criteria": [], "proofs": []}}
+                                             for n, text in enumerate(self.FINISH_TEXTS, 1)])
+        self.assertIn("drafted 3 finish lines from 'Finish line': each is the lead's to mark until its covers name "
+                      "what the record proves; narrow covers on any line the record can prove", out)
+        self.assertNotIn("drafted no finish lines", out)
+        # The preview reads the same section through the same reader, so it draws the same lines.
+        tool = load_tool("run_delivery_for_finish")
+        preview = tool.plan_finish_items(tool.plan_sections(self.with_finish(plan_format_example())))
+        self.assertEqual(preview, self.FINISH_TEXTS)
+        # A numbered section drafts the same, in a delivery of its own: a forced redraft would keep the first's lines.
+        numbered = self.FINISH.replace("- Every", "1. Every").replace("- The full", "2. The full").replace(
+            "- The lead", "3) The lead")
+        self.assertNotIn("- Every", numbered)
+        code, out, drafted = self.setup(fx, self.with_finish(plan_format_example(), numbered), key="EX-5")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([(line["id"], line["text"]) for line in drafted["finish"]],
+                         [(f"finish-{n}", text) for n, text in enumerate(self.FINISH_TEXTS, 1)])
+
+    def test_the_supervisor_never_marks_a_drafted_finish_line_met_once_every_proof_lands(self) -> None:
+        fx = self.fixture()
+        code, out, drafted = self.setup(fx, self.with_finish(plan_format_example()))
+        self.assertEqual(code, 0, out)
+        tool = load_tool("run_delivery_for_finish_marks")
+        # Every unit's proofs landed: none owed is none outstanding. A line with no covers would be met; a drafted one
+        # is the lead's.
+        plan = {"units": [{"subject": key, "criteria": [{"id": f"{key.lower()}-1", "text": "it holds"}], "proofs": []}
+                          for key in drafted["stories"]], "finish": drafted["finish"]}
+        self.assertEqual(tool.finished_lines(None, plan, {}), [])
+        self.assertTrue(all(tool.leads_line(line) for line in drafted["finish"]), drafted["finish"])
+        bare = {**plan, "finish": [{key: value for key, value in line.items() if key != "covers"}
+                                   for line in drafted["finish"]]}
+        self.assertEqual(tool.finished_lines(None, bare, {}), ["finish-1", "finish-2", "finish-3"])
+
+    def test_a_plan_without_a_finish_line_section_or_list_drafts_none_and_says_so(self) -> None:
+        fx = self.fixture()
+        code, out, drafted = self.setup(fx, plan_format_example())
+        self.assertEqual(code, 0, out)
+        self.assertEqual(drafted["finish"], [])
+        self.assertIn("note: the plan has no 'Finish line' section: drafted no finish lines", out)
+        code, out, drafted = self.setup(fx, self.with_finish(plan_format_example(), "## Finish line\n\nAll of it.\n\n"),
+                                        "--force")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(drafted["finish"], [])
+        self.assertIn("note: the plan's 'Finish line' section holds no list: drafted no finish lines", out)
+
+    def test_video_evidence_adds_the_evidence_page_after_the_drafted_finish_lines(self) -> None:
+        fx = self.fixture()
+        (fx.main / "docs/plan.md").write_text(self.with_finish(PLAN))
+        commit(fx.main, "FX-1: the plan's finish line")
+        code, out = fx.flow("lead-setup", "FX-1", "--plan", "docs/plan.md", "--base", "feature/FX-1", "--pattern",
+                            PATTERN, "--no-authority", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        drafted = json.loads((fx.main / ".agents/deliveries/FX-1.json").read_text())
+        self.assertEqual(drafted["stories"]["FX-2"].get("evidence"), "video", drafted)
+        self.assertEqual([line["id"] for line in drafted["finish"]], ["finish-1", "finish-2", "finish-3", "evidence-page"])
+        self.assertNotIn("covers", drafted["finish"][-1])
+
+    def test_a_forced_redraft_adds_the_evidence_page_once_a_story_gains_video_evidence(self) -> None:
+        fx = self.fixture()
+        path = fx.main / ".agents/deliveries/FX-1.json"
+        # First drafted with no pinned story, so no video evidence and no evidence-page line.
+        (fx.main / "docs/plan.md").write_text(self.with_finish(PLAN.replace(". Regex `/api/one$`", "")))
+        commit(fx.main, "FX-1: the plan, nothing pinned")
+        setup = lambda *extra: fx.flow("lead-setup", "FX-1", "--plan", "docs/plan.md", "--base", "feature/FX-1",
+                                       "--pattern", PATTERN, "--no-authority", *extra, cwd=fx.main)
+        code, out = setup()
+        self.assertEqual(code, 0, out)
+        drafted = json.loads(path.read_text())
+        self.assertEqual([line["id"] for line in drafted["finish"]], ["finish-1", "finish-2", "finish-3"])
+        edited = [{**drafted["finish"][0], "text": "Every story merged, as the lead words it."}]
+        path.write_text(json.dumps({**drafted, "finish": edited}, indent=2) + "\n")
+        # The plan pins a request now: FX-2 gains video evidence, and the lead's lines gain the evidence page.
+        (fx.main / "docs/plan.md").write_text(self.with_finish(PLAN))
+        commit(fx.main, "FX-1: FX-2 pins its request")
+        code, out = setup("--force")
+        self.assertEqual(code, 0, out)
+        redrafted = json.loads(path.read_text())
+        self.assertEqual(redrafted["stories"]["FX-2"].get("evidence"), "video", redrafted)
+        self.assertEqual(redrafted["finish"], [*edited, redrafted["finish"][-1]])
+        self.assertEqual(redrafted["finish"][-1]["id"], "evidence-page")
+        self.assertIn("kept the delivery file's finish lines and added evidence-page: a story has video evidence", out)
+        # Run again, it is there already: kept as it is, added once.
+        code, out = setup("--force")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(path.read_text())["finish"], redrafted["finish"])
+        self.assertNotIn("added evidence-page", out)
+
+    def test_a_forced_redraft_keeps_the_finish_lines_the_lead_edited(self) -> None:
+        fx = self.fixture()
+        code, out, drafted = self.setup(fx, self.with_finish(plan_format_example()))
+        self.assertEqual(code, 0, out)
+        path = fx.main / ".agents/deliveries/EX-1.json"
+        drafted["finish"] = [{**drafted["finish"][0], "covers": {"criteria": ["ex-2-1"], "proofs": ["merged"]}},
+                             {"id": "suite", "text": "The full suite passes, as the lead words it.",
+                              "covers": {"criteria": [], "proofs": []}}]
+        path.write_text(json.dumps(drafted, indent=2) + "\n")
+        code, out = fx.flow("lead-setup", "EX-1", "--plan", "docs/format-plan.md", "--base", "feature/FX-1",
+                            "--no-authority", "--force", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(path.read_text())["finish"], drafted["finish"])
+        self.assertNotIn("drafted 3 finish lines", out)
+        # A lead who removed every line keeps none: the plan's three aren't drafted back.
+        path.write_text(json.dumps({**drafted, "finish": []}, indent=2) + "\n")
+        code, out = fx.flow("lead-setup", "EX-1", "--plan", "docs/format-plan.md", "--base", "feature/FX-1",
+                            "--no-authority", "--force", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(path.read_text())["finish"], [])
+        self.assertNotIn("drafted 3 finish lines", out)
 
     def test_plan_works_example_drafts_every_story_with_no_hand_edit(self) -> None:
         fx = self.fixture()
@@ -8612,7 +8887,7 @@ DOCTOR_LABELS = ["host and tools", "orchestration binding", "merge queue candida
                  "snapshots and publishers", "messaging channel",
                  "hosted delivery", "in-app adapters", "in-app adapter contract", "video evidence tools",
                  "Node", "keep awake", "harness configuration", "knowledge library properties", "delivery file", "formatting", "delivery record folder", "plan chapter", "added stories' reasons",
-                 "plan sections", "story files", "story readiness", "story summaries", "headline and outcome", "context sections", "finish lines",
+                 "plan sections", "story files", "story readiness", "story assignments", "story summaries", "headline and outcome", "context sections", "finish lines",
                  "configuration on the remote base", "pull requests marked ready", "delivery supervisor", "deliveries on this base", "merge slot",
                  "gates on the base"]
 
@@ -13458,6 +13733,52 @@ class RunDeliveryDoctorTests(unittest.TestCase):
         self.assertEqual(detail.count(" names "), 5, detail)
         self.assertIn("; and 2 more stories (lead-assign lists each one's); fix:", detail)
 
+    def test_the_story_files_row_warns_of_the_files_a_storys_paths_reach_without_failing(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        for name in ("src/one-registry.json", "src/one-pins.txt", "src/two-pins.txt", "tools/pins.py", "src/one-old.py",
+                     "src/catalogue.txt"):
+            (m / name).write_text("x\n")
+        plan = m / "docs/plan.md"
+        files = "- Files: `src/one-registry.json`, `src/one-new.py`, `src/one-old.py`.\n"
+        plan.write_text(plan.read_text().replace("- Scenarios: it loads; it fails.\n",
+                                                 "- Scenarios: it loads; it fails.\n" + files))
+        config = m / ".agents/run-delivery.json"
+        conf = json.loads(config.read_text())
+        rules = [{"when": "src/one-registry.json", "alsoTouches": ["src/one-pins.txt", "src/two-pins.txt", "tools/pins.py"]},
+                 {"when": "src/one-*.py", "new": True, "alsoTouches": ["src/catalogue.txt"]}]
+
+        def story_files(**changes) -> tuple[str, str]:
+            config.write_text(json.dumps({**conf, **changes}, indent=2) + "\n")
+            commit(m, "FX-1: the binding's plan reach")
+            sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+            out = self.doctor(fx, "--offline")
+            self.assertEqual(failing(out), {}, out)
+            return doctor_lines(out)["story files"]
+
+        # lane-1 owns src/one*: of the registry's three, only the other two are named. The new module's catalogue is
+        # named; the tracked one adds nothing.
+        status, detail = story_files(planReach=rules)
+        self.assertEqual(status, "warn", detail)
+        self.assertIn("FX-2 names src/one-registry.json, which also changes src/two-pins.txt, tools/pins.py", detail)
+        self.assertIn("FX-2 adds src/one-new.py, which also changes src/catalogue.txt", detail)
+        self.assertNotIn("src/one-old.py, which", detail)
+        self.assertIn("fix: list each file a path reaches in the story's plan section, or give its lane the files", detail)
+        # The lane owning each reached file clears the warning.
+        path = m / ".agents/deliveries/FX-1.json"
+        d = json.loads(path.read_text())
+        d["lanes"]["lane-1"]["owns"] += ["src/two-pins.txt", "tools/pins.py", "src/catalogue.txt"]
+        d["lanes"]["lane-2"]["owns"] = ["src/two", "src/two.*"]
+        path.write_text(json.dumps(d, indent=2))
+        status, detail = story_files(planReach=rules)
+        self.assertNotIn("which also changes", detail)
+        # And with no planReach, nothing is reached.
+        d["lanes"]["lane-1"]["owns"] = ["src/one*"]
+        path.write_text(json.dumps(d, indent=2))
+        status, detail = story_files()
+        self.assertNotIn("which also changes", detail)
+        self.assertEqual(fx.flow("doctor", "--delivery", "FX-1", "--offline", cwd=m)[0], 0, "a warning failed doctor")
+
     def test_a_binding_serves_a_delivery_to_any_of_its_bases(self) -> None:
         """Bases: a delivery committed only on integration-2 runs from the lead's setup to a lane's draft PR."""
         fx = self.fixture()
@@ -15967,8 +16288,12 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         return out
 
-    def doctor(self, fx) -> tuple[str, str]:
-        """doctor --delivery's readiness line, with the repository bound so its delivery rows run."""
+    def doctor(self, fx, again: bool = False) -> tuple[str, str]:
+        """doctor --delivery's readiness line, with the repository bound so its delivery rows run; `again` once bound."""
+        if again:
+            code, out = fx.flow("doctor", "--delivery", "FX-1", "--offline", cwd=fx.main)
+            fx.doctor_lines = doctor_lines(out)
+            return doctor_lines(out)["story readiness"]
         bound = doctor_binding()
         bound["state"]["publishers"] = []
         (fx.main / ".agents/orchestration.json").write_text(json.dumps(bound, indent=2))
@@ -16015,6 +16340,158 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertEqual(next(p["lane"] for p in state["planned"] if p["subject"] == "FX-3"), "lane-1")
         self.assertEqual(sh("git", "rev-parse", "origin/feature/FX-1", cwd=fx.main).stdout, before)
         self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout, before)
+
+    # The record's lane rows, from lead-init on.
+
+    def rows(self, fx) -> list[tuple]:
+        return [(row["id"], row["state"], row["focus"]) for row in self.record(fx)["state"]["lanes"]]
+
+    def without_rows(self, fx, rows: tuple = (), legacy: bool = False, **planned: dict) -> None:
+        """The record as an older generation's lead-init left it: no lane rows but those named, with no ownership when
+        `legacy`; each story named given those members."""
+        path = fx.tmp / "record/state.json"
+        state = json.loads(path.read_text())
+        state["lanes"] = [{"id": lane, "title": title, "focus": "", "state": "idle", "waitingOn": None,
+                           "since": "2026-12-10T00:00:00Z"} for lane, title in rows]
+        if legacy:
+            state.pop("laneOwnership")
+        for entry in state["planned"]:
+            for name, value in planned.get(entry["subject"], {}).items():
+                if value is None:
+                    entry.pop(name, None)
+                else:
+                    entry[name] = value
+        path.write_text(json.dumps(state, indent=2) + "\n")
+
+    def written(self, fx) -> tuple[bytes, bytes]:
+        return (fx.tmp / "record/state.json").read_bytes(), (fx.tmp / "record/journal.jsonl").read_bytes()
+
+    def test_lead_init_records_each_lane_with_its_first_story_so_it_starts_with_no_assignment(self) -> None:
+        fx = self.delivery(assign=False)
+        self.assertEqual(self.rows(fx), [("lane-1", "assigned", "assigned FX-2"), ("lane-2", "assigned", "assigned FX-3")])
+        self.assertEqual([e for e in self.record(fx)["journal"] if e["kind"] == "lane.assigned"], [])
+        self.doctor(fx)
+        self.assertEqual(fx.doctor_lines["story assignments"][0], "ok", fx.doctor_lines["story assignments"])
+        code, out = fx.flow("lead-brief", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("doesn't show assigned", out)
+        self.assertIn("lane-2 started it: now building", self.started(fx))
+        self.assertEqual(self.stage(fx), "building")
+        # The skill page says so.
+        page = " ".join((ROOT / "skills/run-delivery/SKILL.md").read_text().split())
+        self.assertIn("`lead-init` seeds the record's ownership, story lanes and lane rows in its first state write: one "
+                      "row per lane of the delivery file, assigned its first planned story, else idle, so a lane starts "
+                      "its first story with no `lead-assign`.", page)
+
+    def test_a_lane_with_no_planned_work_is_recorded_idle(self) -> None:
+        fx = self.delivery(init=False)
+        path = fx.main / ".agents/deliveries/FX-1.json"
+        d = json.loads(path.read_text())
+        d["stories"]["FX-3"]["lane"] = "lane-1"
+        path.write_text(json.dumps(d, indent=2))
+        commit(fx.main, "FX-1: both stories on lane 1")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("doesn't show assigned", out)
+        self.assertEqual(self.rows(fx), [("lane-1", "assigned", "assigned FX-2"), ("lane-2", "idle", "")])
+
+    def test_a_story_the_record_doesnt_show_assigned_is_refused_before_anything_is_made_or_recorded(self) -> None:
+        fx = self.delivery(assign=False)
+        # An older generation's record, with FX-3 after FX-2: only FX-2 can start, so only FX-2 is owed.
+        self.without_rows(fx, **{"FX-3": {"after": ["FX-2"]}})
+        before, path = self.written(fx), fx.main / "lanes/FX-3"
+        env = {**fx.env, "CLAUDE_CODE_SESSION_ID": "lane-session"}
+        code, out = fx.flow("lane-start", "FX-3", "--base", "feature/FX-1", cwd=fx.main, env=env)
+        self.assertEqual(code, 2, out)
+        self.assertIn("lane.unassigned: the record doesn't show FX-3 assigned to lane-2 (lane-2 has no row in the "
+                      "record), so lane-start made and recorded nothing", out)
+        self.assertIn("lead-assign FX-3 --lane lane-2 --title lane-2", out)
+        self.assertNotIn("lead-own --seed", out)  # the record holds ownership: lead-assign alone fixes it
+        self.assertEqual(self.written(fx), before)
+        self.assertFalse(path.exists())
+        self.assertEqual(sh("git", "branch", "--list", "feature/FX-3", cwd=fx.main).stdout.strip(), "")
+        sessions = fx.tmp / "record/sessions.json"
+        self.assertNotIn("lane-session", sessions.read_text() if sessions.exists() else "")
+        self.doctor(fx)
+        status, said = fx.doctor_lines["story assignments"]
+        self.assertEqual(status, "warn", said)
+        self.assertIn("FX-2 is startable and not assigned (lane-1 has no row in the record): ", said)
+        self.assertIn("lead-assign FX-2 --lane lane-1 --title lane-1", said)
+        self.assertNotIn("FX-3", said)
+        self.assertNotIn("lead-own --seed", said)
+        code, out = fx.flow("lead-brief", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn("  FX-2 (lane-1 has no row in the record): ", out)
+        self.assertNotIn("  FX-3 (", out)
+        self.assertNotIn("lead-own --seed", out)
+        # Once FX-2 settles, FX-3 is startable, and owed.
+        settled = {"evidence": "It already holds.", "baseHead": "0" * 40, "handedAt": "2026-12-10T00:00:00Z",
+                   "settledAt": "2026-12-10T00:00:00Z"}
+        self.without_rows(fx, **{"FX-2": {"stage": "settled", "noChange": settled}})
+        self.doctor(fx, again=True)
+        status, said = fx.doctor_lines["story assignments"]
+        self.assertEqual(status, "warn", said)
+        self.assertIn("FX-3 is startable and not assigned (lane-2 has no row in the record): ", said)
+        self.assertNotIn("FX-2 is startable", said)
+        code, out = fx.flow("lead-brief", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn("  FX-3 (lane-2 has no row in the record): ", out)
+        self.without_rows(fx, **{"FX-2": {"stage": "planned", "noChange": None}})
+        # An older record, holding no ownership, that plans FX-3 on another lane than the delivery file gives it, with
+        # both lanes' rows: refused, and owed.
+        self.without_rows(fx, rows=(("lane-1", "Lane 1"), ("lane-2", "Lane 2")), legacy=True,
+                          **{"FX-3": {"after": [], "lane": "lane-1"}})
+        before = self.written(fx)
+        code, out = fx.flow("lane-start", "FX-3", "--base", "feature/FX-1", cwd=fx.main)
+        self.assertEqual(code, 2, out)
+        self.assertIn("lane.unassigned: the record doesn't show FX-3 assigned to lane-2 (it is planned on lane-1, not "
+                      "lane-2)", out)
+        self.assertIn("lead-own --seed, then ", out)
+        self.assertIn("lead-assign FX-3 --lane lane-2 --title 'Lane 2'", out)
+        self.assertEqual(self.written(fx), before)
+        self.assertFalse(path.exists())
+        self.doctor(fx, again=True)
+        status, said = fx.doctor_lines["story assignments"]
+        self.assertEqual(status, "warn", said)
+        self.assertIn("FX-3 is startable and not assigned (it is planned on lane-1, not lane-2)", said)
+        self.assertNotIn("FX-2 is startable", said)
+        # The printed commands clear it.
+        for argv in (("lead-own", "--seed"), ("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2")):
+            code, out = fx.flow(*argv, cwd=fx.main)
+            self.assertEqual(code, 0, out)
+        self.assertIn("lane-2 started it: now building", self.started(fx))
+
+    def test_a_prepared_checkout_under_a_planned_story_is_a_needs_you_item_until_its_start_is_recorded(self) -> None:
+        fx = self.delivery(assign=False)
+        self.without_rows(fx)
+        # "Needs you" as the supervisor's pass lists it, said as the live view draws it.
+        probe = ("import json, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import run_delivery as f; "
+                 "f.CFG = c = f.Config(Path.cwd(), 'FX-1'); print(json.dumps(f.needs_you(c, f.record_of(c))))")
+        needs = lambda: [item for item in json.loads(sh(sys.executable, "-B", "-c", probe, fx.tool.parent, cwd=fx.main,
+                                                        env=fx.env).stdout.splitlines()[-1])
+                         if item["kind"] == "startUnrecorded"]
+        # A planned story with no checkout raises nothing, and nor does a checkout still preparing.
+        self.assertEqual(needs(), [])
+        path = fx.main / "lanes/FX-3"
+        sh("git", "worktree", "add", "-q", "--no-track", "-b", "feature/FX-3", path, "origin/feature/FX-1", cwd=fx.main)
+        marker = path / sh("git", "rev-parse", "--git-path", "run-delivery/lane.json", cwd=path).stdout.strip()
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        # Started on another base than the delivery's: the item names the one its checkout records.
+        marker.write_text(json.dumps({"base": "integrate/other"}) + "\n")
+        self.assertEqual(needs(), [])
+        # V26-4031's own shape: a prepared checkout, and a record that never moved its story.
+        marker.with_name("prepared").write_text("2026-12-10T00:00:00Z\n")
+        [item] = needs()
+        self.assertEqual((item["subject"], item["lane"], item["holding"], item["who"]), ("FX-3", "lane-2", False, "lead"))
+        self.assertIn(" lane-start FX-3 --base integrate/other again to record its start", item["text"])
+        self.assertTrue(item["said"]["clears"].endswith(" lane-start FX-3 --base integrate/other records the start."),
+                        item["said"])
+        marker.write_text(json.dumps({"base": "feature/FX-1"}) + "\n")
+        self.assertEqual(item["said"]["headline"], "FX-3's start isn't recorded")
+        self.assign(fx)
+        self.assertIn("lane-2 started it: now building", self.started(fx))
+        self.assertEqual(needs(), [])
 
     def test_legacy_record_uses_config_until_explicitly_seeded(self) -> None:
         fx = self.delivery()

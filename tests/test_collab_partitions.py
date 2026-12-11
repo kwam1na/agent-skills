@@ -762,6 +762,27 @@ class RefusalTests(SharedFixture):
                               "--text", "Not a's.", "--why", "A fixture.")
         self.assertEqual((code, said["code"]), (1, "collab.seat_missing"))
 
+    def test_a_closed_shared_records_archived_copy_takes_the_finished_mark_with_no_seat(self) -> None:
+        self.open()
+        code, closed = self.cli(self.a.directory, dict(os.environ), "journal", "--kind", "delivery.closed", "--data", "{}")
+        self.assertEqual(code, 0, closed)
+        entry = str(self.a.journal()[-1]["id"])
+        # The close copies the record into its archive, outside any checkout, where no seat is configured.
+        with tempfile.TemporaryDirectory() as folder:
+            copy = Path(folder) / "record"
+            shutil.copytree(self.a.directory, copy)
+            before = (copy / "state.json").read_bytes()
+            code, said = self.cli(copy, dict(os.environ), "close-finished", "--entry", entry)
+            self.assertEqual((code, said["code"]), (1, "collab.seat_missing"))
+            self.assertEqual((copy / "state.json").read_bytes(), before)
+            code, said = self.cli(copy, dict(os.environ), "close-finished", "--entry", entry, "--archived")
+            self.assertEqual(code, 0, said)
+            self.assertEqual(said["state"]["meta"]["closing"]["finished"]["entry"], int(entry))
+            # The flag lasts for that one mark: the next write to the copy is refused again.
+            code, said = self.cli(copy, dict(os.environ), "journal", "--kind", "decision.recorded", "--text", "Late.",
+                                  "--why", "A fixture.")
+            self.assertEqual((code, said["code"]), (1, "collab.seat_missing"))
+
     def cli(self, directory: Path, environment: dict, *arguments: str) -> tuple[int, dict]:
         ran = subprocess.run([sys.executable, "-B", str(TOOL), "--dir", str(directory), *arguments],
                              capture_output=True, text=True, env=environment)

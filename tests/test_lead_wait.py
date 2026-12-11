@@ -2058,7 +2058,7 @@ class ListenerWordsTests(unittest.TestCase):
         if session:
             env[flow.SESSION_VARIABLE] = session
         self.c.flow_raw = {"hooks": {"lead.may-stop": "enforce"}}
-        seat = types.SimpleNamespace(role="lead", configs=[self.c])
+        seat = types.SimpleNamespace(role="lead", configs=[self.c], doubted=False)
         doc = flow.shown_record(ROOT, self.c.state)
         with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(flow, "seat_of", lambda payload: seat), \
                 mock.patch.object(flow, "as_lead", lambda c: None), mock.patch.object(flow, "record_of", lambda c: doc), \
@@ -2084,7 +2084,7 @@ class ListenerWordsTests(unittest.TestCase):
                 (self.c.state / "lead-wait.json").write_text(json.dumps(
                     {"pid": os.getpid(), "startedAt": flow.utc_stamp(now), "updatedAt": flow.utc_stamp(now), "after": 2,
                      "checkout": "/lead", "follow": follow}))
-                seat = types.SimpleNamespace(role="lead", configs=[self.c])
+                seat = types.SimpleNamespace(role="lead", configs=[self.c], doubted=False)
                 doc = flow.shown_record(ROOT, self.c.state)
                 with mock.patch.object(flow, "as_lead", lambda c: None), mock.patch.object(flow, "record_of", lambda c: doc), \
                         mock.patch.object(flow, "needs_count", lambda c: "0 items"), \
@@ -2142,7 +2142,7 @@ class StopHoldTests(unittest.TestCase):
 
         for c in configs or [self.c]:
             c.flow_raw = {"hooks": {"lead.may-stop": mode}}
-        seat = types.SimpleNamespace(role="lead", configs=configs or [self.c])
+        seat = types.SimpleNamespace(role="lead", configs=configs or [self.c], doubted=False)
         payload = {"cwd": str(self.c.root), "stop_hook_active": active, **({"session_id": session} if session else {})}
         with mock.patch.object(flow, "seat_of", lambda payload: seat), mock.patch.object(flow, "as_lead", lambda c: None), \
                 mock.patch.object(flow, "record_of", lambda c: flow.shown_record(ROOT, c.state)), \
@@ -2462,7 +2462,7 @@ class WakeGraceTests(FollowCase):
 
     def test_the_stop_hook_holds_the_stop_whatever_the_mark_says(self) -> None:
         self.c.flow_raw = {"hooks": {"lead.may-stop": "enforce"}}
-        seat = types.SimpleNamespace(role="lead", configs=[self.c])
+        seat = types.SimpleNamespace(role="lead", configs=[self.c], doubted=False)
         doc = flow.shown_record(ROOT, self.c.state)
         verdicts = []
         for mark in (None, time.time() - 5):

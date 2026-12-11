@@ -1156,6 +1156,8 @@ class Config:
         if not self.bases:  # one base: check the harness config against it now; else against the delivery's base
             self.conflicts += self.harness_conflicts(self.binding_base, "the binding's base")
         self.never_touch = take("neverTouch", flow=f.get("neverTouch"), default=[])
+        self.plan_reach = f.get("planReach") or []
+        self.conflicts += plan_reach_problems(self.plan_reach, own)
         self.in_app = f.get("inApp")
         self.sources["inApp"] = own if self.in_app else "none declared"
         leases = {lease["id"] for lease in b.get("leases", [])}
@@ -2989,6 +2991,9 @@ def journal_lens_returns(c) -> list[str]:
     roles = seat_roles(c)
     journaled = []
     for key in sorted({e["subject"] for e in doc["journal"] if e.get("kind") == "review.started" and e.get("subject")}):
+        # The integration review runs under the delivery's key, in the lead's checkout, and lead-integrate reduces it.
+        if key not in c.stories:
+            continue
         if roles is not None and not lane_held(roles, c.lane_of(key, doc["state"])):
             continue
         folder = c.lane_checkout(key) / c.work / "review" / key
@@ -5913,6 +5918,14 @@ def lane_start(args) -> None:
     problems += python_problems()
     if problems:
         raise Stop(f"lane-start refuses {key} until each of these is fixed:" + "".join(f"\n  - {p}" for p in problems))
+    # Before anything is made or recorded: a story the record doesn't show on its lane is the lead's to assign.
+    state = c.record_state()
+    if (why := assignment_problem(c, key, state)) is not None:
+        raise Stop(f"lane.unassigned: the record doesn't show {key} assigned to {lane} ({why}), so lane-start made and "
+                   f"recorded nothing. The lead assigns it with: {assign_command(c, key, state)}")
+    # On every run, as soon as the assignment holds and before anything can fail after it: a start that stops at
+    # prepare or a hook still leaves the session seated as the story's lane, and one taking the story over is seated.
+    record_session(c, "lane", key)
     path, branch = c.lane_checkout(key), c.branch(key)
     did = []
     if path.exists():
@@ -5950,8 +5963,6 @@ def lane_start(args) -> None:
     # it is. It comes first, so the stage is moved before the start is recorded.
     if mark_building(c, key, lane):
         did.append(f"{lane} started it: now building")
-    # On every run, so a session that takes the story over is seated as its lane too.
-    record_session(c, "lane", key)
     if not starts:
         # The focus is set only with the start, so running it again never resets what the lane has said since.
         state_tool("focus", "--lane", lane, "--text", f"{key}: started", "--state", "working", "--waiting-on", "")
@@ -8130,6 +8141,13 @@ def plan_goal(text: str) -> str | None:
                  else "") if part.strip() and not part.lstrip().startswith("#")), None)
 
 
+def plan_finish_items(sections: list) -> list[str] | None:
+    """The plan's `## Finish line` section as its top-level list items, in order, or None when it has no such section:
+    the one reader the preview and lead-setup's draft both use, so they draw the same lines."""
+    body = next((body for level, name, body in sections if level == 2 and name == "Finish line"), None)
+    return None if body is None else plan_list_all(body)
+
+
 def build_preview(c, plan: Path, text: str, commit: str, at: str, store: Path, adopted: dict | None) -> tuple[dict, dict]:
     """The preview's delivery-plan/1 and the record's seed (headline, planned, finish), from the plan's text."""
     sections = plan_sections(text)
@@ -8158,10 +8176,9 @@ def build_preview(c, plan: Path, text: str, commit: str, at: str, store: Path, a
         planned.append({"subject": key, "title": unit_title, "lane": order.get("lane") or lane_of.get(key),
                         "stage": "planned", **({"after": order["after"]} if order.get("after") else {}),
                         **({"files": files} if files else {})})
-    finish_body = next((body for level, name, body in sections if level == 2 and name == "Finish line"), "")
     approvals_body = next((body for level, name, body in sections if level == 2 and name == "Approval handoffs"), "")
     decisions_body = next((body for level, name, body in sections if level == 2 and name.startswith("Decisions")), "")
-    lists = {"units": units, "finish": plan_list_all(finish_body), "approvals": plan_list_all(approvals_body),
+    lists = {"units": units, "finish": plan_finish_items(sections) or [], "approvals": plan_list_all(approvals_body),
              "outOfScope": preview_out_of_scope(sections), "decisions": plan_decisions(decisions_body)}
     dropped = []
     for member, (cap, one, many) in PREVIEW_CAPS.items():
@@ -10190,9 +10207,13 @@ def files_ref(c) -> str:
 
 def tracked_at_base(c) -> list[str]:
     """The base's files a story can change: not the installed release, which no lane edits."""
+    return tracked_at(files_ref(c))
+
+
+def tracked_at(ref: str) -> list[str]:
+    """The files at `ref` a story can change: not the installed release, which no lane edits."""
     installed = Path(RECEIPT).parent.as_posix() + "/"
-    return [f for f in git("ls-tree", "-r", "--name-only", files_ref(c), check=False).splitlines()
-            if not f.startswith(installed)]
+    return [f for f in git("ls-tree", "-r", "--name-only", ref, check=False).splitlines() if not f.startswith(installed)]
 
 
 def check_candidate_ownership(c, key: str, base: str, head: str) -> str:
@@ -10225,24 +10246,26 @@ def whole_file_requests(c, lane: str, paths: list[str], state: dict) -> str:
     return f"; the lead clears each whole file before hand-off with:{''.join(requests)}" if requests else ""
 
 
-def story_named_files(c, key: str, tracked: list[str]) -> list[str]:
-    """The files a story's plan section, and the table rows naming it, name in backticks: a full path, a directory
-    (trailing /), a glob, or a bare file name, resolved against the base's files. A bare name that matches several takes
-    the lane's own match when there is one; a path not tracked yet is the new file it names. A row names the story when
-    a cell with no backticked text does, and its files come from its other cells, so a passing mention in a files cell
-    (such as "after" another story's key) doesn't hand that row's files to the story."""
-    text = c.shelf.text(c.plan) or ""
+def story_texts(text: str, key: str, keys: set[str]) -> list[str]:
+    """A story's plan section and, from each table row naming it, the row's other cells. A row names the story when a
+    cell with no backticked text holds one of its keys, so a passing mention in a files cell (such as "after" another
+    story's key) doesn't hand that row's files to the story."""
     own = story_section(plan_sections(text), key) or ""
-    names = {key, c.label(key)}
-    naming = lambda cell: "`" not in cell and any(re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", cell) for n in names)
+    naming = lambda cell: "`" not in cell and any(re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", cell) for n in keys)
     rows = []
     for line in text.splitlines():
         cells = line.strip().strip("|").split("|") if line.startswith("|") else []
         if any(naming(cell) for cell in cells):
             rows += [cell for cell in cells if not naming(cell)]
-    lane = c.lane_of(key)
+    return [own, *rows]
+
+
+def named_paths(texts: list[str], tracked: list[str], mine) -> list[str]:
+    """The files `texts` name in backticks: a full path, a directory (trailing /), a glob, or a bare file name, resolved
+    against the base's files. A bare name that matches several takes the lane's own match (`mine`) when there is one;
+    a path not tracked yet is the new file it names."""
     found: set[str] = set()
-    for token in re.findall(r"`([^`\n]+)`", "\n".join([own, *rows])):
+    for token in re.findall(r"`([^`\n]+)`", "\n".join(texts)):
         token = token.strip().removeprefix("./")
         if not PATH_TOKEN.fullmatch(token) or not ("/" in token or re.search(r"\.[A-Za-z0-9]{1,8}$", token)):
             continue
@@ -10250,16 +10273,79 @@ def story_named_files(c, key: str, tracked: list[str]) -> list[str]:
             found |= {f for f in tracked if f.startswith(token)}
         elif "/" not in token:
             matches = [f for f in tracked if fnmatch.fnmatch(f.rsplit("/", 1)[-1], token)]
-            mine = [f for f in matches if owned_by(c, lane, f)]
-            found |= set(mine or matches)
+            found |= set([f for f in matches if mine(f)] or matches)
         elif re.search(r"[*?\[]", token):
             found |= {f for f in tracked if fnmatch.fnmatch(f, token)}
         elif token in tracked or not (tail := [f for f in tracked if f.endswith("/" + token)]):
             found.add(token)  # a tracked path, or the new file it names
         else:  # the end of a tracked path, such as references/adopting.md
-            mine = [f for f in tail if owned_by(c, lane, f)]
-            found |= set(mine or tail)
+            found |= set([f for f in tail if mine(f)] or tail)
     return sorted(found)
+
+
+def story_named_files(c, key: str, tracked: list[str]) -> list[str]:
+    """The files a story's plan section, and the table rows naming it, name in backticks (story_texts, named_paths)."""
+    lane = c.lane_of(key)
+    return named_paths(story_texts(c.shelf.text(c.plan) or "", key, {key, c.label(key)}), tracked,
+                       lambda f: owned_by(c, lane, f))
+
+
+def plan_reach_problems(rules, own: str) -> list[str]:
+    """What is wrong with a configuration's `planReach`: a list of {when, new?, alsoTouches}."""
+    if not isinstance(rules, list):
+        return [f"{own} planReach must be a list of {{when, new, alsoTouches}}"]
+    problems = []
+    for n, rule in enumerate(rules):
+        ok = (isinstance(rule, dict) and set(rule) <= {"when", "new", "alsoTouches"}
+              and isinstance(rule.get("when"), str) and rule["when"]
+              and isinstance(rule.get("new", False), bool)
+              and isinstance(rule.get("alsoTouches"), list) and rule["alsoTouches"]
+              and all(isinstance(path, str) and path for path in rule["alsoTouches"]))
+        if not ok:
+            problems.append(f"{own} planReach[{n}] must be {{\"when\": PATTERN, \"new\": true|false, \"alsoTouches\": "
+                            "[PATH, ...]}")
+    return problems
+
+
+def reach_gaps(rules: list[dict], named: list[str], tracked: list[str], owns) -> list[tuple[str, list[str]]]:
+    """For each path a story names that a `planReach` rule matches (`new`: only one not tracked at the base), the
+    rule's `alsoTouches` paths the story neither names nor owns (`owns(path)`), in the rule's order. A folder (trailing
+    /) is reached when the story names a file in it or owns it, or every file in it."""
+    present = set(tracked)
+
+    def reached(path: str) -> bool:
+        if path in named or owns(path):
+            return True
+        if not path.endswith("/"):
+            return False
+        under = [f for f in present if f.startswith(path)]
+        return any(n.startswith(path) for n in named) or bool(under) and all(owns(f) for f in under)
+    gaps = []
+    for path in named:
+        missing: list[str] = []
+        for rule in rules:
+            if not fnmatch.fnmatchcase(path, rule["when"]) or (rule.get("new") and path in present):
+                continue
+            missing += [also for also in rule["alsoTouches"] if also != path and also not in missing and not reached(also)]
+        if missing:
+            gaps.append((path, missing))
+    return gaps
+
+
+def reach_phrase(key: str, path: str, missing: list[str], tracked: list[str]) -> str:
+    """"FX-2 names a, which also changes b, c", or "adds" for a path not tracked at the base."""
+    return f"{key} {'names' if path in set(tracked) else 'adds'} {path}, which also changes {', '.join(missing)}"
+
+
+def story_reach_problems(c, keys: list[str], tracked: list[str]) -> list[str]:
+    """One phrase per path a story names whose planReach files it neither names nor owns."""
+    phrases = []
+    for key in keys:
+        lane = c.lane_of(key)
+        for path, missing in reach_gaps(c.plan_reach, story_named_files(c, key, tracked), tracked,
+                                        lambda f, lane=lane: owned_by(c, lane, f)):
+            phrases.append(reach_phrase(key, path, missing, tracked))
+    return phrases
 
 
 def outside_lane(c, key: str, tracked: list[str]) -> list[str]:
@@ -10958,12 +11044,18 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
                      "shows the headline in its place")
     if snapshot is not None:
         tracked = {i["subject"]: i for i in snapshot if i["subject"] != key and i.get("state") != "canceled"}
+        for item in snapshot:
+            # A plan's stories are what it says it will close: one already closed is the plan's to drop, said aloud.
+            if item["subject"] in stories and item.get("state") in ("completed", "canceled"):
+                notes.append(f"plan story {item['subject']}'s tracker item is {item['state']}: the plan says it will "
+                             "close it; take it out of the plan, or reopen the item")
         for subject, item in tracked.items():
             if subject not in stories:
                 notes.append(f"tracker item {subject} ({item.get('title')}) has no plan heading; add it or cancel it")
         for subject, story in stories.items():
             if subject not in tracked:
-                notes.append(f"plan story {subject} has no tracker item")
+                if not any(item["subject"] == subject for item in snapshot):
+                    notes.append(f"plan story {subject} has no tracker item")
             elif tracked[subject].get("criteria"):
                 story["criteria"] = [{"id": f"{subject.lower()}-{n}", "text": criterion}
                                      for n, criterion in enumerate(tracked[subject]["criteria"], start=1)]
@@ -10987,6 +11079,28 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
             drafted[field] = ([{"id": f"approval-{i + 1}", "text": text, "state": "waiting"} for i, text in enumerate(items)]
                             if field == "approvals" else items)
             print(f"drafted {len(items)} {noun} from '{name}'")
+    # Each drafted line covers nothing the record proves, so the supervisor never marks it met on its own: a line
+    # with no covers would cover every criterion and be met once the stories' proofs land, claiming what hasn't run.
+    lines = plan_finish_items(sections)
+    finish = [{"id": f"finish-{n}", "text": text, "covers": {"criteria": [], "proofs": []}}
+              for n, text in enumerate(lines or [], 1)]
+    if lines is None:
+        notes.append("the plan has no 'Finish line' section: drafted no finish lines")
+    elif not lines:
+        notes.append("the plan's 'Finish line' section holds no list: drafted no finish lines")
+    video = any(st.get("evidence") == "video" for st in stories.values())
+    if video:
+        finish.append(EVIDENCE_FINISH)
+    if existing and "finish" in existing:
+        finish = existing["finish"]  # the lead's lines, as they may have narrowed or reworded them
+        # A story that has gained video evidence since still owes its evidence page, whatever the lead kept.
+        if video and not any(isinstance(line, dict) and line.get("id") == EVIDENCE_FINISH["id"] for line in finish):
+            finish = [*finish, EVIDENCE_FINISH]
+            print(f"kept the delivery file's finish lines and added {EVIDENCE_FINISH['id']}: a story has video evidence")
+    elif lines:
+        print(f"drafted {len(lines)} finish line{'s' if len(lines) != 1 else ''} from 'Finish line': each is the "
+              "lead's to mark until its covers name what the record proves; narrow covers on any line the record can "
+              "prove")
     if existing:
         drafted.update({name: existing[name] for name in ("approvals", "outOfScope", "planReview") if name in existing})
         if existing.get("integrationTarget") and not integration_target:
@@ -11012,6 +11126,17 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
     if not base:
         raise Stop("no delivery base: the binding names none here; pass --base")
     base_ref = f"{c.remote}/{base}"
+    if c.plan_reach:
+        # What a path a story names must also reach, by the binding's planReach: a note, never a refusal, since a
+        # plan may still move a file between lanes before its lane starts.
+        at_base = tracked_at(base_ref)
+        for subject, story in stories.items():
+            owns = lanes.get(story["lane"], [])
+            mine = lambda name, owns=owns: any(fnmatch.fnmatchcase(name, pattern) for pattern in owns)
+            named = named_paths(story_texts(text, subject, {subject, story.get("label") or subject}), at_base, mine)
+            for reaching, missing in reach_gaps(c.plan_reach, named, at_base, mine):
+                notes.append(f"plan story {reach_phrase(subject, reaching, missing, at_base)}: list each in its plan "
+                             f"section or give {story['lane']} the files (planReach)")
     tooling = None
     if args.ship_from:
         first = git("rev-list", "--reverse", f"{args.ship_from}..{base_ref}", check=False).splitlines()
@@ -11033,7 +11158,7 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
         "context": {"sections": args.context_section or []},
         "lanes": {lane: {"owns": owns} for lane, owns in lanes.items()},
         "stories": stories,
-        "finish": [EVIDENCE_FINISH] if any(st.get("evidence") == "video" for st in stories.values()) else [],
+        "finish": finish,
         **({"authority": grant} if grant else {}),
         **drafted,
     }
@@ -11670,7 +11795,7 @@ def lead_init(args) -> None:
     target = c.raw.get("integrationTarget")
     integration = {"integration": {"base": c.base_branch, "target": target, "remote": c.remote}} if target else {}
     seed = {"meta": {"trackerParent": c.delivery, "handoffsNeedAcceptance": True, **integration}, "planned": planned,
-            "finish": finish, "laneOwnership": ownership, "regionsSettled": 0}
+            "finish": finish, "lanes": seeded_lanes(c, planned), "laneOwnership": ownership, "regionsSettled": 0}
     for line in replace_record(c) if args.replace else []:
         print(line)
     if planning is not None:
@@ -12063,6 +12188,67 @@ def slot_line(c) -> str:
     return f"{c.base_branch}'s merge slot is free"
 
 
+def seeded_lanes(c, planned: list[dict]) -> list[dict]:
+    """The record's lane rows as lead-init seeds them: one per lane of the delivery file, in its order, shaped as
+    lead-assign writes it, `assigned` with its first planned story as focus, else `idle` as lead-add-lane writes it. No
+    readiness check runs here: the plan already assigns each story, and doctor's readiness row still warns of one the
+    tracker can't start yet."""
+    at, rows = now(), []
+    for lane in c.lanes:
+        first = next((entry["subject"] for entry in planned if entry["lane"] == lane and entry["stage"] == "planned"), None)
+        rows.append({"id": lane, "title": lane, "focus": f"assigned {first}" if first else "",
+                     "state": "assigned" if first else "idle", "waitingOn": None, "since": at})
+    return rows
+
+
+def assignment_problem(c, key: str, state: dict) -> str | None:
+    """Why the record doesn't show ``key`` assigned to the lane it is planned on, or None when it does: its lane has a
+    row, and its planned entry's lane is that lane."""
+    lane = c.lane_of(key, state)
+    entry = next((e for e in state.get("planned", []) if e.get("subject") == key), None)
+    if not any(row.get("id") == lane for row in state.get("lanes") or []):
+        return f"{lane} has no row in the record"
+    if entry is not None and entry.get("lane") != lane:
+        return f"it is planned on {entry.get('lane')}, not {lane}"
+    return None
+
+
+def assign_command(c, key: str, state: dict) -> str:
+    """The lead-assign that records ``key`` on its lane, titled as the lane's row is, else by the lane's name. On a
+    record holding no ownership, lead-assign moves no planned entry, so a planned lane that differs is seeded first."""
+    lane = c.lane_of(key, state)
+    title = next((row.get("title") for row in state.get("lanes") or [] if row.get("id") == lane), None) or lane
+    entry = next((e for e in state.get("planned", []) if e.get("subject") == key), None)
+    seed = (f"{flow_command()} lead-own --seed, then "
+            if "laneOwnership" not in state and entry is not None and entry.get("lane") != lane else "")
+    return f"{seed}{flow_command()} lead-assign {key} --lane {lane} --title {shlex.quote(title)}"
+
+
+def owed_assignments(c, state: dict) -> list[tuple[str, str]]:
+    """Each startable story the record doesn't show assigned, as (key, why): still planned, with every key it is after
+    merged or settled. lane-start refuses each of them until the lead assigns it."""
+    pieces = [*state.get("planned", []), *state.get("queue", [])]
+    settled = {item["subject"] for item in pieces if item.get("stage") in ("merged", "settled")}
+    owed = []
+    for entry in state.get("planned", []):
+        key = entry.get("subject")
+        if key not in c.stories or entry.get("stage") != "planned" or not set(entry.get("after") or []) <= settled:
+            continue
+        if (why := assignment_problem(c, key, state)) is not None:
+            owed.append((key, why))
+    return owed
+
+
+def owed_lines(c, state: dict) -> list[str]:
+    """The owed assignments as lead-brief prints them: nothing when none is owed. lead-init prints none, since a fresh
+    record and a planning takeover both take its seeded rows, and it refuses a record that already exists."""
+    owed = owed_assignments(c, state)
+    if not owed:
+        return []
+    return ["Startable stories the record doesn't show assigned, which lane-start refuses until each is:",
+            *(f"  {key} ({why}): {assign_command(c, key, state)}" for key, why in owed)]
+
+
 def planned_entry(c, key: str, sections: list | None = None) -> dict:
     s = c.stories[key]
     return {"subject": key, "title": f"{c.label(key)}: {s['title']}" if s.get("label") else s["title"],
@@ -12246,6 +12432,8 @@ def lead_brief(args) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(fill(template))
     print(f"wrote {out}")
+    for line in owed_lines(c, state):
+        print(line)
 
 
 def brief_format(c) -> str:
@@ -16830,6 +17018,8 @@ def lead_wait(args) -> None:
         check_replace(held)
     quiet, passed = target_quiet_argument(list(args.wait_args))
     parsed = _validator().wait_arguments(passed)
+    if quiet is not None:
+        require_scope(c, "delivery", "sets the integration target's settle window")
     if replacing:
         print(replace_listener(held), flush=True)
     record_session(c, "lead")
@@ -17027,10 +17217,12 @@ def deepest(path: Path, checkouts: list[Path]) -> Path | None:
 
 
 class Seat:
-    """A session's place in a delivery: `lead` of each delivery open in its checkout, or `lane` on one story."""
+    """A session's place in a delivery: `lead` of each delivery open in its checkout, or `lane` on one story. A lead
+    seated by its cwd alone while its record names another session the lead is `doubted`: it may be a restarted lead,
+    or a lane working in the lead's checkout."""
 
-    def __init__(self, role: str, configs: list[Config], story: str | None = None):
-        self.role, self.configs, self.story = role, configs, story
+    def __init__(self, role: str, configs: list[Config], story: str | None = None, doubted: bool = False):
+        self.role, self.configs, self.story, self.doubted = role, configs, story, doubted
 
 
 def seat_of(payload: dict) -> Seat | None:
@@ -17110,7 +17302,13 @@ def seat_of(payload: dict) -> Seat | None:
         if c is not None:
             return Seat("lane", [c], story)
     found = [c for c in (loaded(owner, key) for key in leads) if c is not None]
-    return Seat("lead", found) if found else None
+    if not found:
+        return None
+    # Nothing prunes sessions.json, so a lead restarted under a new id is seated here too: doubted, never unseated.
+    doubted = isinstance(session, str) and bool(session) and any(
+        name != session and isinstance(entry, dict) and entry.get("role") == "lead"
+        for c in found for name, entry in read_sessions(c.state / SESSIONS_FILE).items())
+    return Seat("lead", found, doubted=doubted)
 
 
 # The host sessions a delivery's commands ran in, beside its record: {"sessions": {<session id>: {"role": "lane",
@@ -17233,11 +17431,20 @@ def lead_may_stop(payload: dict) -> dict:
     if not missing:
         return {"verdict": "allow"}
     shared = len(seat.configs) > 1
-    verdict = "block" if mode == "enforce" and not shared else "warn"
+    # A doubted session is warned, not held: holding a lane with the lead's demand is the wrong answer to its stop.
+    verdict = "block" if mode == "enforce" and not shared and not seat.doubted else "warn"
     reasons = []
     for c, *found in missing:
         as_lead(c)
         reasons.append(stop_reason(c, *found))
+    if seat.doubted:
+        c = seat.configs[0]
+        as_lead(c)
+        reasons.insert(0, f"This session isn't the lead the record names, so whether it leads or works a lane can't "
+                          "be told, and it is warned, not held. If it leads, start the wait below: it is then the "
+                          "recorded lead. If it is a lane, start its story from the lead checkout and work in the "
+                          f"story's own checkout: {flow_command()} --delivery {c.delivery} lane-start <key> --base "
+                          f"{c.base_branch}.")
     if shared:
         reasons.insert(0, f"{len(seat.configs)} open deliveries share this checkout "
                           f"({', '.join(c.delivery for c in seat.configs)}), so which one this session leads can't be "
@@ -17539,6 +17746,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                           + "journalling base.repaired", "kind": "baseHealth" if found else "baseBroken", "who": "lead",
                           "since": events[-1].get("at"), "fields": {"detail": entry_said(events[-1])[:300]}})
     items += lane_needs(doc["state"])
+    items += unrecorded_starts(c, doc["state"])
     items += regrant_needs(doc["state"])
     for item in doc["state"]["queue"]:
         merge = unaccepted_merge(doc, item)
@@ -17575,7 +17783,17 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                           "text": f"Feedback {entry['id']} on {anchor} stops approval: {said}. The holder of its section "
                           f"settles it with {settle}", "clears": settle, "kind": "feedback", "who": "lead",
                           "since": entry.get("at"), "fields": {"entry": entry["id"], "anchor": anchor, "detail": said}})
+        # Feedback that doesn't stop approval is its section holder's to settle too, holding nothing meanwhile.
+        for entry in plan_sync.waiting_feedback(doc["journal"]):
+            anchor, said = entry["data"]["anchor"], entry["data"]["text"][:300]
+            settle = (f"{flow_command()} collab feedback resolve --id {entry['id']} --outcome accepted|declined|answered "
+                      "--reason TEXT")
+            items.append({"holding": False, "source": f"journal entry {entry['id']} (feedback.raised)",
+                          "text": f"Feedback {entry['id']} on {anchor} is open: {said}. The holder of its section "
+                          f"settles it with {settle}", "clears": settle, "kind": "feedbackOpen", "who": "lead",
+                          "since": entry.get("at"), "fields": {"entry": entry["id"], "anchor": anchor, "detail": said}})
         items += seat_needs(c, doc)
+        items += plan_read_needs(c, doc)
     # On a shared record each seat's lead hears only its own lanes, and the pieces in the queue on them.
     heard = held_lanes_view(doc["state"], seat_roles(c))
     needed = listener_needed(heard)
@@ -17690,6 +17908,45 @@ def seat_needs(c, doc: dict) -> list[dict]:
                       "since": entry.get("at"), "fields": {"peer": labels.get(asker, asker), "scope": scope,
                                                             "reason": reason}})
     return items
+
+
+def plan_read_needs(c, doc: dict) -> list[dict]:
+    """For the seat this checkout writes as, on a shared record: the plan commits other seats have read since its own
+    last plan.seen, a seat reading what it pushes, with the feedback settled since; until it reads the plan again. A
+    seat not admitted, or that has never read the plan, has none."""
+    tool = _validator(c.release)
+    key = doc["state"]["meta"]["collab"].get("key")
+    writer = tool.local_seat(Path(c.state), key) if getattr(c, "state", None) and key else None
+    journal = doc["journal"]
+    if writer is None or not (tool.derived_seats(journal).get(writer) or {}).get("admitted"):
+        return []
+    mine = next((entry for entry in reversed(journal) if own_reading(entry, writer)), None)
+    if mine is None:
+        return []
+    seen = mine["data"]["commit"]
+    later = [entry for entry in journal if entry["id"] > mine["id"]]
+    # A reading ingested after this seat's own may name a commit its own already holds, a peer's sync the seat
+    # composed on: that is nothing new. A commit this clone can't place counts as new.
+    read = [entry for entry in later if entry["kind"] == "plan.seen" and entry["data"]["commit"] != seen
+            and not plan_commit_within(c, entry["data"]["commit"], seen)]
+    commits = list(dict.fromkeys(entry["data"]["commit"] for entry in read))
+    if not commits:
+        return []
+    settled = [target for entry in later if entry["kind"] == "feedback.resolved" for target in entry.get("answers", [])]
+    command = f"{flow_command()} collab join --key {key}"
+    return [{"holding": False, "source": f"journal entry {read[-1]['id']} (plan.seen)",
+             "text": f"The plan changed since this seat read it at {seen[:12]}; it is at {commits[-1][:12]} now. Read "
+             f"it with {command}",
+             "clears": command, "kind": "planChanged", "who": "lead", "since": read[-1].get("at"),
+             "fields": {"seen": seen, "now": commits[-1], "commits": commits, "settled": settled, "command": command}}]
+
+
+def plan_commit_within(c, commit: str, seen: str) -> bool:
+    """Whether `commit` is `seen` or one of its ancestors in this checkout's history: False where either is unknown."""
+    root = getattr(c, "root", None)
+    if root is None:
+        return False
+    return run(["git", "merge-base", "--is-ancestor", commit, seen], cwd=root, check=False).returncode == 0
 
 
 COMPOUNDING_SOURCE = "compound-learning"
@@ -17847,8 +18104,9 @@ NEED_SCOPES = {
     "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
     "stale": "queue",
     "unaccepted": "lane:<lane>", "stopped": "lane:<lane>", "laneBlocked": "lane:<lane>", "laneAsks": "lane:<lane>",
-    "feedback": "plan:<anchor>",
+    "feedback": "plan:<anchor>", "feedbackOpen": "plan:<anchor>",
     "flapping": "seat:<writer>", "listener": "seat:<writer>", "laneUnreadable": "seat:<writer>",
+    "startUnrecorded": "seat:<writer>", "planChanged": "seat:<writer>",
     "blocker": "lane:<lane>|seat:<origin.seat>",
     "peerHeld": "seat:<writer>", "generationDiffers": "seat:<writer>", "seatSplit": "seat:<writer>",
     "seatRequest": "delivery", "scopeRequest": "<scope>",
@@ -18388,6 +18646,36 @@ def lane_change_needs(c, state: dict) -> list[dict]:
     return items
 
 
+def unrecorded_starts(c, state: dict) -> list[dict]:
+    """A "Needs you" item for each story still planned whose checkout on this machine is prepared: a lane-start that
+    passed its long step and stopped before the record moved the story. A checkout without the `prepared` marker is a
+    start still preparing, and raises nothing. Only this machine can see the checkout or run that lane-start again,
+    so on a shared record the item is the writing seat's."""
+    checkout = getattr(c, "lane_checkout", None)
+    if checkout is None:  # a reader built without the delivery's settings knows no checkout to look in
+        return []
+    items = []
+    for entry in state.get("planned", []):
+        key = entry.get("subject")
+        if entry.get("stage") != "planned" or not isinstance(key, str):
+            continue
+        path = checkout(key)
+        if not (path / ".git").exists():
+            continue
+        marker = lane_base_file(path)
+        if not marker.with_name("prepared").exists():
+            continue
+        base = (load_json(marker) or {}).get("base") or c.base_branch
+        command = f"{flow_command()} lane-start {key} --base {base}"
+        lane = entry.get("lane")
+        items.append({"holding": False, "source": f"{key}'s checkout {path}", "kind": "startUnrecorded", "who": "lead",
+                      "text": f"{key}'s checkout {path} is prepared, but the record still shows it planned: run "
+                      f"{command} again to record its start", "clears": f"{command} recording the start",
+                      "subject": key, **({"lane": lane} if lane else {}),
+                      "fields": {"path": str(path), "command": command}})
+    return items
+
+
 NEEDS_FILE = "needs-you.json"
 
 
@@ -18484,6 +18772,20 @@ def removed_subjects(c) -> set[str]:
             and not entry.get("criteria") for key in entry.get("subjects", [])}  # a dropped criterion keeps its story
 
 
+def spent_assignment(state: dict, lane: str, removed: set[str]) -> bool:
+    """Whether ``lane`` is only assigned, never started, and none of its stories is still open: each planned one settled
+    and each queued one merged, leaving out what a plan change removed. lead-init seeds a lane `assigned` with its
+    first story, so a lane whose stories were all removed or settled with no change keeps that row; it holds nothing."""
+    row = next((row for row in state.get("lanes", []) if row.get("id") == lane), {})
+    if row.get("state") != "assigned":
+        return False
+    planned = [p for p in state.get("planned", []) if p.get("lane") == lane and p.get("subject") not in removed
+               and p.get("stage") != "settled"]
+    queued = [q for q in state.get("queue", []) if q.get("lane") == lane and q.get("subject") not in removed
+              and q.get("stage") != "merged"]
+    return not planned and not queued
+
+
 def close_holds(c, doc: dict, needs: list[dict]) -> list[str]:
     """What holds the close: the close condition, read as the reasons it doesn't hold yet."""
     state = doc["state"]
@@ -18491,7 +18793,8 @@ def close_holds(c, doc: dict, needs: list[dict]) -> list[str]:
     unmet = [line["id"] for line in state["finish"] if not line.get("met")]
     if unmet:
         holds.append(f"finish lines not met: {', '.join(unmet)}")
-    busy = busy_lanes(state)
+    removed = removed_subjects(c)
+    busy = [lane for lane in busy_lanes(state) if not spent_assignment(state, lane, removed)]
     if busy:
         holds.append(f"lanes not idle or done: {', '.join(busy)}")
     # A merge can land after the pass's cleanup read the record, and the close ends the passes: it waits for the next
@@ -19575,7 +19878,7 @@ def finish_close(c, closed: dict, archive: Path) -> list[str]:
     if not (copy / "state.json").exists():
         return ["marked the close finished in the record"]
     tool = c.release / STATE_TOOL
-    run([sys.executable, "-B", str(tool), "--dir", str(copy), "close-finished", "--entry", str(closed["id"])])
+    run([sys.executable, "-B", str(tool), "--dir", str(copy), "close-finished", "--entry", str(closed["id"]), "--archived"])
     config = binding_state(c)
     if config is not None:
         script = c.release / "skills/orchestrate-work/scripts/render_state.py"
@@ -20723,7 +21026,9 @@ class Supervisor:
         hasn't handled and whose merge changed a file one of this delivery's open stories names: one entry a story,
         naming the peer, its story and the files. How far it has read each peer's journal is kept in the flow log's
         `peers` log, written as soon as each entry is journalled, and shown as the pass's `peerReads`, so a supervisor
-        started again journals nothing twice; a merge whose commit isn't on the base here yet is read again later."""
+        started again journals nothing twice; a merge whose commit isn't on the base here yet is read again later. That
+        log is this machine's alone, so a merge the record already holds as `peer.merged`, for the same peer, commit and
+        story, whatever seat journalled it, is never journalled again: a seat given delivery reads its peers afresh."""
         c = self.c
         reads: dict[str, int] = {}
         for read in read_log("peers", c.delivery):
@@ -20744,6 +21049,8 @@ class Supervisor:
                 | {item["subject"] for item in state.get("planned", []) if item.get("stage") == "settled"})
         tracked = tracked_at_base(c)
         named = {key: set(story_named_files(c, key, tracked)) for key in c.stories if key not in done}
+        recorded = {(entry["data"].get("peer"), entry["data"].get("head"), entry.get("subject")) for entry in journal
+                    if entry["kind"] == "peer.merged" and isinstance(entry.get("data"), dict)}
         said = []
         for peer in peers:
             try:
@@ -20765,7 +21072,8 @@ class Supervisor:
                         hit = sorted(files & names)
                         summary = (f"{peer['key']}, a delivery on {c.base_branch}, merged {merged['subject']} at "
                                    f"{commit[:10]}, changing {', '.join(hit)}, which {key} names")
-                        if hit:
+                        if hit and (peer["key"], commit, key) not in recorded:
+                            recorded.add((peer["key"], commit, key))
                             lane = c.lane_of(key, state)
                             state_tool("journal", "--kind", "peer.merged", "--subject", key,
                                        *(["--lane", lane] if lane else []), "--data",
@@ -20821,12 +21129,17 @@ class Supervisor:
             said.append(f"{target} settles in {max(0, round(settle['due'] - at))}s if it stays quiet")
         else:
             merged = sorted({merge["peer"] for merge in settle["merges"]})
-            state_tool("journal", "--kind", "target.settled", "--subject", c.delivery, "--data", json.dumps(
-                {"target": target, "peers": merged, "stories": [merge["subject"] for merge in settle["merges"]
-                                                                 if isinstance(merge["subject"], str)],
-                 "seconds": window}))
-            # Kept at once, so a supervisor stopped mid-pass doesn't settle these merges again.
-            append_log("targets", c.delivery, {"settled": settle["settled"]})
+            with target_settle_lock(c.state):
+                # Delivery passed on since the pass began: the seat that took it settles, from what was carried.
+                if not step_runs(seat_roles(c), "target"):
+                    said.append(f"delivery passed on during this pass, so {target} isn't settled here")
+                    return "; ".join(said)
+                state_tool("journal", "--kind", "target.settled", "--subject", c.delivery, "--data", json.dumps(
+                    {"target": target, "peers": merged, "stories": [merge["subject"] for merge in settle["merges"]
+                                                                     if isinstance(merge["subject"], str)],
+                     "seconds": window}))
+                # Kept at once, so a supervisor stopped mid-pass doesn't settle these merges again.
+                append_log("targets", c.delivery, {"settled": settle["settled"]})
             said.append(f"{target} settled after {', '.join(merged)} merged")
         return "; ".join(said)
 
@@ -22600,6 +22913,7 @@ class Doctor:
             ("plan-sections", "plan sections", ("delivery",), self.stories_planned),
             ("story-files", "story files", ("plan-sections",), self.story_files),
             ("readiness", "story readiness", ("delivery",), self.story_readiness),
+            ("assignments", "story assignments", ("delivery",), self.story_assignments),
             ("summaries", "story summaries", ("delivery",), self.story_summaries),
             ("headline", "headline and outcome", ("delivery",), self.headline_outcome),
             ("context-sections", "context sections", ("delivery",), self.context_planned),
@@ -23355,12 +23669,17 @@ class Doctor:
 
     def story_files(self):
         d = self.delivery
-        problems = story_file_problems(d, list(d.stories), tracked_at_base(d))
-        if not problems:
+        tracked = tracked_at_base(d)
+        problems = story_file_problems(d, list(d.stories), tracked)
+        reach = story_reach_problems(d, list(d.stories), tracked)
+        if not problems and not reach:
             return "ok", "every file a story's plan section names is its lane's"
         # A warning, not a failure: a plan may move a file between lanes as its stories merge.
-        return "warn", ("; ".join(problems) + "; fix: move each to the story's lane's owns before it starts, or plan the "
-                        "story on the lane that owns it")
+        fixes = [*(["move each to the story's lane's owns before it starts, or plan the story on the lane that owns it"]
+                   if problems else []),
+                 *(["list each file a path reaches in the story's plan section, or give its lane the files"]
+                   if reach else [])]
+        return "warn", "; ".join([*problems, *reach]) + "; fix: " + "; ".join(fixes)
 
     def story_readiness(self):
         d = self.delivery
@@ -23389,6 +23708,18 @@ class Doctor:
             return self.not_applicable("; ".join(unchecked) + said)
         return "ok", (f"each of the {len(found)} stories still planned is ready for its next start move"
                       if found else "no story is still waiting to start") + said
+
+    def story_assignments(self):
+        d = self.delivery
+        if not (d.state / "state.json").exists():
+            return "ok", "no record yet: lead-init records each lane the delivery file names, with its first story"
+        state = d.record_state()
+        owed = owed_assignments(d, state)
+        if owed:
+            # A warning: lane-start refuses each of them, and the lead's assignment is what it waits for.
+            return "warn", ("; ".join(f"{key} is startable and not assigned ({why}): {assign_command(d, key, state)}"
+                                      for key, why in owed) + "; fix: assign each before its lane starts it")
+        return "ok", "the record shows every startable story assigned to its lane"
 
     def story_summaries(self):
         d = self.delivery
@@ -23628,8 +23959,8 @@ def require_scope(c, scope: str, doing: str) -> None:
 
 def take_delivery(c) -> str | None:
     """Where this seat was just given delivery: write what the seat that gave it carried as this machine's own, its
-    hosted identity, how far its tracker ledger had posted and its messaging ledger, before this machine publishes
-    anything, then resume the
+    hosted identity, how far its tracker ledger had posted, its messaging ledger and the integration target's settle,
+    before this machine publishes anything, then resume the
     hosted session with that identity, so the public link stays. None when there is nothing to take."""
     tool = _validator(c.release)
     link = tool._collab()
@@ -23657,11 +23988,94 @@ def take_delivery(c) -> str | None:
             # The giver's ledger, home post and cursor included, becomes this machine's own, before its loop starts.
             messaging.write_ledger(c.state, channel)
         take_evidence(c, transfer, carried)
+        unread = take_target_settle(c, carried.get("targetSettle"))
         link.take_delivery(c.state, transfer)
     # With an identity, its session resumes; without one, this machine's publisher starts its own.
     start_hosted(c, resume=bool(carried.get("hostedIdentity")))
     return (f"took delivery from seat {giver}: {posted} tracker update(s) it had posted, "
-            + ("its hosted identity" if carried.get("hostedIdentity") else "no hosted identity"))
+            + ("its hosted identity" if carried.get("hostedIdentity") else "no hosted identity")
+            + "".join(f"; target peer {key} has no record on this machine, so nothing of it is settled here"
+                      for key in unread))
+
+
+def target_peer_records(c, log: list[dict]) -> dict[str, Path]:
+    """Each target peer this machine reads, by key: those registered on the integration target and those the `targets`
+    log keeps."""
+    found, _ = kept_target_peers(peer_deliveries(c, target=True), log)
+    return {peer["key"]: Path(peer["state"]) for peer in found}
+
+
+def merge_head(entry: dict) -> str | None:
+    """The head a peer's `candidate.merged` names, which journal-kinds requires: the same merge on every machine, where
+    its journal id is only this machine's reading."""
+    head = (entry.get("data") or {}).get("head")
+    return head if isinstance(head, str) and head else None
+
+
+TARGET_SETTLE_LOCK = "target-settle.lock"
+
+
+@contextlib.contextmanager
+def target_settle_lock(state: Path):
+    """Held by a settle from its check that this seat still holds delivery to its `settled` mark, and by a delivery
+    handover from reading what it carries of the settle to journalling the transfer, so the carry never misses a
+    settle and a settle never follows the transfer."""
+    with open(Path(state) / TARGET_SETTLE_LOCK, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def target_settle_carried(c, folder: Path) -> dict:
+    """What delivery carries of the integration target's settle: the record's window, and for each target peer the head
+    of the last merge this machine settled. Heads, not the `targets` log, cross: its journal ids, `busyAt` clock and
+    peer paths are this machine's own readings."""
+    log = tracker_publisher.read_lines(tracker_publisher.flow_file(c.flow_log, c.delivery, "targets"))
+    marks: dict[str, int] = {}
+    for row in log:
+        for key, through in (row.get("settled") or {}).items() if isinstance(row.get("settled"), dict) else ():
+            if type(through) is int:
+                marks[key] = max(through, marks.get(key, 0))
+    tool, records, peers = _validator(c.release), target_peer_records(c, log), {}
+    for key, through in sorted(marks.items()):
+        if key not in records:
+            continue
+        with contextlib.suppress(tool.StateError, OSError, ValueError):
+            entry = next((e for e in tool.read_journal(records[key]) if e["id"] == through), None)
+            head = merge_head(entry) if entry and entry["kind"] == "candidate.merged" else None
+            if head:
+                peers[key] = head
+    return {"seconds": target_quiet_seconds(folder), "peers": peers}
+
+
+def take_target_settle(c, carried: dict | None) -> list[str]:
+    """The giver's settle, written as this machine's own: its window, and for each carried head the `candidate.merged`
+    this machine's reading of that peer's journal gives it, marked settled; a head it can't find is left unsettled.
+    The quiet window starts again at the take, since the giver's clock isn't this one's. Returns the carried peers
+    with no record on this machine, which it settles nothing for. Nothing from a giver that carried no settle."""
+    if not isinstance(carried, dict):
+        return []
+    path = tracker_publisher.flow_file(c.flow_log, c.delivery, "targets")
+    records, tool = target_peer_records(c, tracker_publisher.read_lines(path)), _validator(c.release)
+    marks, unread = {}, []
+    for key, head in sorted((carried.get("peers") or {}).items()):
+        if key not in records:
+            unread.append(key)
+            continue
+        with contextlib.suppress(tool.StateError, OSError, ValueError):
+            found = [e["id"] for e in tool.read_journal(records[key])
+                     if e["kind"] == "candidate.merged" and merge_head(e) == head]
+            if found:
+                marks[key] = max(found)
+    write_target_quiet(c.state, carried["seconds"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a") as log:
+        for row in ({"settled": marks} if marks else None, {"busyAt": settle_clock()}):
+            if row is not None:
+                log.write(json.dumps({**row, "at": now()}) + "\n")
+    return unread
 
 
 def take_evidence(c, transfer: dict, carried: dict) -> None:
@@ -23734,14 +24148,17 @@ def give_delivery(c, key: str, folder: Path, to: str, wait: float) -> dict:
                     hosted_call(c, "stop", folder, key, archive=False)
                     busy = hosted_pending(c, folder)
                     if busy is None:
-                        journal = sorted(tool.read_journal(folder), key=lambda e: e["id"])
-                        friction = friction_stub_path(c)
-                        yield {"hostedIdentity": carried_identity(c, folder),
-                               "trackerThrough": tracker_publisher.through_by_seat(
-                                   journal, tracker_publisher.read_ledger(folder)),
-                               "evidenceNotes": load_json(folder.parent / EVIDENCE_NOTES),
-                               "messaging": messaging.carried_ledger(folder, journal),
-                               "friction": friction.read_text(encoding="utf-8") if friction.is_file() else None}
+                        # Held through the transfer's journal too, so no settle lands after the carry is read.
+                        with target_settle_lock(folder):
+                            journal = sorted(tool.read_journal(folder), key=lambda e: e["id"])
+                            friction = friction_stub_path(c)
+                            yield {"hostedIdentity": carried_identity(c, folder),
+                                   "trackerThrough": tracker_publisher.through_by_seat(
+                                       journal, tracker_publisher.read_ledger(folder)),
+                                   "evidenceNotes": load_json(folder.parent / EVIDENCE_NOTES),
+                                   "messaging": messaging.carried_ledger(folder, journal),
+                                   "friction": friction.read_text(encoding="utf-8") if friction.is_file() else None,
+                                   "targetSettle": target_settle_carried(c, folder)}
                         return
                     with contextlib.suppress(Stop, OSError, ValueError, subprocess.SubprocessError):
                         hosted_call(c, "start", folder, key, archive=False)  # stopped mid-publication: it finishes it first
@@ -23804,6 +24221,7 @@ def plan_sync_command(args) -> None:
             print(line)
     except plan_sync.Refused as error:
         raise Stop(str(error)) from None
+    read_as_pushed(c, plan)
     # The plan as it landed, on the one view the plan has. A view that can't be built never fails the sync.
     try:
         said = rebuild_plan_view(c, plan)
@@ -24126,6 +24544,7 @@ def plan_rekey(args) -> None:
     entry = state_tool_at(c, folder, "journal", "--kind", "plan.rekeyed", "--data", json.dumps(rekeying))
     for line in said:
         print(line)
+    read_as_pushed(c, plan)
     print(f"re-keyed {plan} at {after[:12]} (entry {entry['id']})")
 
 
@@ -24282,6 +24701,23 @@ def collab_join(args) -> None:
         state_tool_at(c, folder, "journal", "--kind", "plan.seen", "--data", json.dumps({"commit": current}))
     git("config", "--local", JOIN_MARK.format(key=key), f"{journal[-1]['id'] if journal else 0} {current or '-'}",
         cwd=c.root)
+
+
+def read_as_pushed(c, plan: Path) -> None:
+    """On a shared record, the plan as this seat's sync left it is the plan it read: journalled as plan.seen once it
+    differs from the seat's last reading, so every other seat's Needs you learns the plan moved past theirs."""
+    shared = shared_record(c, plan)
+    if shared is None:
+        return
+    key, folder = shared
+    tool = _validator()
+    journal = tool.read_journal(folder)
+    seat = tool.local_seat(folder, key)
+    if not (tool.derived_seats(journal).get(seat or "") or {}).get("admitted"):
+        return
+    current = git("rev-list", "-1", "HEAD", "--", plan.as_posix(), cwd=c.root, check=False)
+    if current and current != last_seen(journal, seat):
+        state_tool_at(c, folder, "journal", "--kind", "plan.seen", "--data", json.dumps({"commit": current}))
 
 
 def last_seen(journal: list[dict], seat: str | None) -> str | None:

@@ -190,6 +190,8 @@ def flow_file(flow_log: Path, delivery: str, name: str) -> Path:
 # order); the fields naming journal entries, which travel by origin; and which entries it carries. On a shared record
 # each entry written here is stamped with its seat (`by`) and the local id of the transfer that began its writer's
 # tenure (`tenureId`); peers' carried entries are kept beside each log, in a file ending PEERS, already translated.
+# The `targets` log is not among them: its journal ids, clock and paths are its machine's own, so delivery carries the
+# integration target's settle as heads instead (run_delivery's target_settle_carried).
 CARRIED_LOGS = {
     "acceptance": {"scope": "lane", "key": ("head",), "journal": ()},
     "app-checks": {"scope": "lane", "key": None, "journal": ()},

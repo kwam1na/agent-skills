@@ -1111,8 +1111,9 @@ replaced, by the journal.
 | `friction.md` | carried by `delivery`'s holder |
 | `full-health.lock`, `full-health.log`, `supervisor.blockers.json`, `supervisor.jsonl`, `supervisor.live.log`, `supervisor.log`, `supervisor.{name}.log`, `supervisor.stop`, `wait.json`, `lead-wait.json`, `lead-woke.json`, `wakes.jsonl`, `wakes.read` | local |
 | flow log `resolutions` | carried by the resolving seat, keyed by the resolved entry's origin |
-| flow log `targets`, `target-quiet.json` | local to `delivery`'s holder, whose `target` step alone reads them; what it settles reaches peers as the record's `target.settled` entries |
-| flow logs `finish`, `peers` | replaced: by the record's `finish.met` and `peer.merged` entries, whatever their origin |
+| flow log `targets`, `target-quiet.json`, `target-settle.lock` | local to `delivery`'s holder, whose `target` step alone reads them and who alone sets the window; a settle and a delivery handover hold the lock in turn, so the handover carries every settle made before it and none follows it; what it settles reaches peers as the record's `target.settled` entries. Passing delivery on carries the window and, for each target peer, the head of the last merge it settled: the seat taking it marks the merge its own reading of that peer's journal gives the head, and starts its quiet window at the take |
+| flow log `finish` | replaced: by the record's `finish.met` entries, whatever their origin |
+| flow log `peers` | local to `delivery`'s holder, how far it has read each peer; the record's `peer.merged` entries, whatever their origin, stop a merge being journalled twice |
 | flow log `plan-changes`, `plan.json` | carried by `delivery`'s holder, whose built `plan.json` other seats use |
 | `hosted-identity.json`, `hosted-status.json`, `hosted-owner.json`, `hosted-retry.json`, `hosted-terminal.json` | carried by `delivery`'s holder: the identity; the owner, status, retry and terminal files are rebuilt by the publisher of the seat taking delivery |
 

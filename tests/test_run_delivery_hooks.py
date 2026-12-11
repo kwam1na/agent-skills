@@ -108,7 +108,8 @@ class HookCase(unittest.TestCase):
         self.state_tool(fx, "focus", "--lane", "lane-1", "--text", "building", "--state", "working", key=key)
 
     def queue(self, fx: Fixture) -> None:
-        """FX-2 handed off and queued, and its lane idle: only the candidate needs the lead."""
+        """FX-2 handed off and queued, and every lane idle: only the candidate needs the lead."""
+        self.state_tool(fx, "focus", "--lane", "lane-2", "--text", "nothing yet", "--state", "idle")
         self.assign(fx)
         self.state_tool(fx, "handoff", "--lane", "lane-1", "--subject", "FX-2", "--head", "a" * 40,
                         "--change-request", "https://forge.test/pr/2", "--rounds", "1")
@@ -179,7 +180,14 @@ class HookCase(unittest.TestCase):
 
 
 class LeadMayStopTests(HookCase):
-    """lead.may-stop holds a lead's stop while a lane works or a candidate is queued and no lead-wait listens."""
+    """lead.may-stop holds a lead's stop while a lane works or a candidate is queued and no lead-wait listens. Its cases
+    run as a host whose record names no lead session, so a session in the lead's checkout is seated by its cwd alone,
+    undoubted; SessionSeatTests covers a record that names one."""
+
+    def fixture(self, lane_checkout: str = "lanes/{key}") -> Fixture:
+        fx = super().fixture(lane_checkout)
+        (self.state(fx) / "sessions.json").unlink()
+        return fx
 
     def test_it_blocks_a_lead_with_a_lane_working_naming_the_delivery_and_its_exact_lead_wait(self) -> None:
         fx = self.fixture()
@@ -286,6 +294,9 @@ class LeadMayStopTests(HookCase):
 
     def test_it_allows_when_nothing_waits_on_the_lead(self) -> None:
         fx = self.fixture()
+        # lead-init records each lane assigned its first story, which waits on the lead until the lane goes idle.
+        for lane in ("lane-1", "lane-2"):
+            self.state_tool(fx, "focus", "--lane", lane, "--text", "nothing yet", "--state", "idle")
         self.mode(fx, lead_may_stop="enforce")
         self.assertEqual(self.stop(fx), {"verdict": "allow"})
         self.assertEqual(self.held(fx), [])
@@ -317,13 +328,15 @@ class LeadMayStopTests(HookCase):
         held = self.held(fx)
         self.assertEqual(len(held), 1, held)
         self.assertEqual((held[0]["lane"], held[0]["subject"], held[0]["data"]),
-                         (None, None, {"hook": "lead.may-stop", "verdict": "block", "lanes": ["lane-1"], "pieces": []}))
+                         (None, None, {"hook": "lead.may-stop", "verdict": "block", "lanes": ["lane-1", "lane-2"],
+                                       "pieces": []}))  # lane-2 as lead-init records it: assigned FX-3
         self.assertEqual(self.stop(fx, stop_hook_active=True)["verdict"], "block")
         self.assertEqual(len(self.held(fx)), 1)
         self.mode(fx, lead_may_stop="warn")
         self.assertEqual(self.stop(fx)["verdict"], "warn")
         self.assertEqual(len(self.held(fx)), 2)
-        self.assertEqual(self.held(fx)[-1]["data"], {"hook": "lead.may-stop", "verdict": "warn", "lanes": ["lane-1"], "pieces": []})
+        self.assertEqual(self.held(fx)[-1]["data"], {"hook": "lead.may-stop", "verdict": "warn",
+                                                     "lanes": ["lane-1", "lane-2"], "pieces": []})
         self.lease(fx, os.getpid(), 5)
         self.assertEqual(self.stop(fx), {"verdict": "allow"})
         self.assertEqual(len(self.held(fx)), 2)
@@ -385,7 +398,7 @@ class SessionSeatTests(HookCase):
         before = len(self.held(fx))
         # The same cwd held under the lead's id and an unknown one: only the lane's id is what allows it.
         self.assertEqual(self.stop(fx, session_id=LEAD_SESSION)["verdict"], "block")
-        self.assertEqual(self.stop(fx, session_id="session-1")["verdict"], "block")
+        self.assertEqual(self.stop(fx, session_id="session-1")["verdict"], "warn")  # not the recorded lead: doubted
         held = len(self.held(fx))
         self.assertEqual(held, before + 2)
         for cwd in (fx.main, fx.main / "src", lane):
@@ -452,7 +465,7 @@ class SessionSeatTests(HookCase):
         path.write_text(json.dumps(doc, indent=2) + "\n")
         self.mode(fx, lead_may_stop="enforce")
         self.assertEqual(self.stop(fx, lane, session_id="stale-lane"), {"verdict": "allow"})
-        self.assertEqual(self.stop(fx, session_id="stale-lane")["verdict"], "block")  # by cwd: the lead's checkout
+        self.assertEqual(self.stop(fx, session_id="stale-lane")["verdict"], "warn")  # by cwd, doubted: the lead's checkout
         context = self.hook(fx, "delivery-orient", self.payload(lane, "SessionStart", source="resume",
                                                                 session_id="stale-lane"))["context"]
         self.assertIn("run-delivery: this session is lane-1 of delivery FX-1, on story FX-2.", context)
@@ -478,7 +491,10 @@ class SessionSeatTests(HookCase):
                 payload = self.payload(fx.main, stop_hook_active=True, **extra)
                 if session is None:
                     del payload["session_id"]
-                self.assertEqual(self.hook(fx, "lead-may-stop", payload)["verdict"], "block")
+                # An id the record doesn't hold, beside its recorded lead, is a doubted lead: warned. No usable id is
+                # the lead by cwd, as before.
+                self.assertEqual(self.hook(fx, "lead-may-stop", payload)["verdict"],
+                                 "warn" if session == "session-1" else "block")
                 self.assertEqual(self.hook(fx, "lead-may-stop", {**payload, "cwd": str(lane)}), {"verdict": "allow"})
                 orient = self.hook(fx, "delivery-orient", {**payload, "hook_event_name": "SessionStart",
                                                            "source": "startup"})
@@ -498,6 +514,66 @@ class SessionSeatTests(HookCase):
         context = self.hook(fx, "delivery-orient", self.payload(lane, "SessionStart", source="resume",
                                                                 session_id=LEAD_SESSION))["context"]
         self.assertIn("run-delivery: this session leads delivery FX-1.", context)
+
+    def test_a_session_the_record_doesnt_name_in_the_lead_checkout_is_warned_naming_both_roles_until_it_waits(
+            self) -> None:
+        fx = self.fixture()
+        self.assign(fx)
+        self.mode(fx, lead_may_stop="enforce")
+        after = self.journal(fx)[-1]["id"]
+        # A lane whose lane-start never seated it, or a lead restarted under a new id: either way, warned.
+        verdict = self.stop(fx, session_id="new-session")
+        self.assertEqual(verdict["verdict"], "warn", verdict)
+        self.assertIn("This session isn't the lead the record names, so whether it leads or works a lane can't be "
+                      "told, and it is warned, not held.", verdict["reason"])
+        self.assertIn(f"If it leads, start the wait below: it is then the recorded lead.", verdict["reason"])
+        self.assertIn("If it is a lane, start its story from the lead checkout and work in the story's own checkout: "
+                      "python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery FX-1 "
+                      "lane-start <key> --base feature/FX-1.", verdict["reason"])
+        self.assertIn(self.wait_command(fx, after), verdict["reason"])
+        # The recorded lead is held with the demand alone.
+        verdict = self.stop(fx, session_id=LEAD_SESSION)
+        self.assertEqual(verdict["verdict"], "block", verdict)
+        self.assertNotIn("isn't the lead the record names", verdict["reason"])
+        # A host that names no session is seated by cwd, as before.
+        bare = self.payload(fx.main)
+        del bare["session_id"]
+        self.assertEqual(self.hook(fx, "lead-may-stop", bare)["verdict"], "block")
+        # Once it runs lead-wait it is a recorded lead, and held as one.
+        calm = ("--load-multiple", "1000000000", "--min-free-bytes", "0", "--swap-growth-bytes", str(2 ** 62))
+        fx.flow("lead-wait", "--timeout", "1", "--poll", "0.2", *calm, cwd=fx.main,
+                env={**fx.env, "CLAUDE_CODE_SESSION_ID": "new-session"})
+        self.assertEqual(self.sessions(fx)["new-session"], {"role": "lead"})
+        verdict = self.stop(fx, session_id="new-session")
+        self.assertEqual(verdict["verdict"], "block", verdict)
+        self.assertNotIn("isn't the lead the record names", verdict["reason"])
+        # With no lead recorded, only lanes, a host session in the lead's checkout is the lead, undoubted.
+        (self.state(fx) / "sessions.json").write_text(json.dumps(
+            {"sessions": {LANE_SESSION: {"role": "lane", "story": "FX-2"}}}, indent=2) + "\n")
+        verdict = self.stop(fx, session_id="another-session")
+        self.assertEqual(verdict["verdict"], "block", verdict)
+        self.assertNotIn("isn't the lead the record names", verdict["reason"])
+        # And with no record at all.
+        (self.state(fx) / "sessions.json").unlink()
+        self.assertEqual(self.stop(fx, session_id="another-session")["verdict"], "block")
+
+    def test_a_lane_start_that_fails_at_prepare_still_seats_its_session_as_the_storys_lane(self) -> None:
+        fx = self.fixture()
+        self.assign(fx)
+        path = fx.main / ".agents/run-delivery.json"
+        conf = json.loads(path.read_text())
+        conf["review"] = {**conf.get("review", {}), "prepare": [["sh", "-c", "exit 3"]]}
+        path.write_text(json.dumps(conf, indent=2))
+        commit(fx.main, "FX-1: a prepare step that fails")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+        code, out = fx.flow("lane-start", "FX-2", "--base", "feature/FX-1", cwd=fx.main,
+                            env={**fx.env, "CLAUDE_CODE_SESSION_ID": LANE_SESSION})
+        self.assertNotEqual(code, 0, out)
+        self.assertTrue((fx.main / "lanes/FX-2").is_dir(), out)
+        self.assertEqual(self.sessions(fx)[LANE_SESSION], {"role": "lane", "story": "FX-2"})
+        # Seated by its id, it is that story's lane wherever it stops, and never told to start lead-wait.
+        self.mode(fx, lead_may_stop="enforce")
+        self.assertEqual(self.stop(fx, session_id=LANE_SESSION), {"verdict": "allow"})
 
     def test_lead_init_lead_run_resume_and_lead_wait_each_record_the_leads_session(self) -> None:
         fx = self.fixture()
@@ -828,12 +904,12 @@ class ThroughTheDispatcherTests(HookCase):
         fx = self.fixture()
         self.assign(fx)
         self.mode(fx, lead_may_stop="enforce")
-        first = self.dispatch(fx, self.payload(fx.main))
+        first = self.dispatch(fx, self.payload(fx.main, session_id=LEAD_SESSION))
         self.assertEqual(first.returncode, 0, first.stderr)
         output = json.loads(first.stdout)
         self.assertEqual(output["decision"], "block", first.stdout)
         self.assertIn("Delivery FX-1: the lead isn't listening", output["reason"])
-        second = self.dispatch(fx, self.payload(fx.main, stop_hook_active=True))
+        second = self.dispatch(fx, self.payload(fx.main, session_id=LEAD_SESSION, stop_hook_active=True))
         self.assertEqual(second.returncode, 0, second.stderr)
         output = json.loads(second.stdout)
         self.assertNotIn("decision", output)

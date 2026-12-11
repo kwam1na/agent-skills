@@ -75,6 +75,13 @@ class JoinCase(PlanningRecordCase):
         self.assertEqual(code, 0, out)
         return out
 
+    def needs(self, fx, root: Path, folder: Path) -> list[dict]:
+        """What one supervisor pass over the record at `folder`, run in the checkout at `root`, found needs a person,
+        as its pass log records it."""
+        self.ok(fx, "--delivery", KEY, "lead-run", "--once", cwd=root)
+        log = folder.parent / "flow-log" / f"{KEY}.supervisor.jsonl"
+        return json.loads(log.read_text().splitlines()[-1])["needsYou"]
+
     def woken(self, fx, after: int) -> dict:
         """a's lead-wait started after entry `after`: what it woke on."""
         output = fx.tmp / f"wait-{after}.json"
@@ -109,6 +116,9 @@ class JoinTests(JoinCase):
         self.assertIn("open feedback: none", out)
         self.assertIn("scopes held: none", out)
         self.assertIn(f"collab admit --seat {seat_b}", out)
+        # A seat not yet admitted reads nothing into the record, even by syncing the plan.
+        self.ok(fx, "plan-sync", "--plan", "docs/plan.md", cwd=b_repo)
+        self.assertFalse([entry for entry in journal(b) if entry["kind"] == "plan.seen"])
         # b's join wakes a's lead-wait with the admission request.
         last = journal(a)[-1]["id"]
         self.exchange(b, a)
@@ -123,32 +133,46 @@ class JoinTests(JoinCase):
         self.assertNotIn("The delivery started", story)
         self.assertRegex(again, r"plan: docs/plan\.md unchanged since [0-9a-f]{12}")
         self.assertEqual(len([entry for entry in journal(b) if entry["kind"] == "seat.requested"]), 1)
-        seen = [entry for entry in journal(b) if entry["kind"] == "plan.seen"]
-        self.assertEqual(len(seen), 1, "an admitted seat journals what it read")
+        read = lambda: [entry for entry in journal(b) if entry["kind"] == "plan.seen"
+                        and entry["origin"]["seat"] == seat_b]
+        self.assertEqual(len(read()), 1, "an admitted seat journals what it read")
         # Run a third time, nothing is new, and the plan read is not journalled again.
         third = self.ok(fx, "collab", "join", "--key", KEY, cwd=b_repo)
         self.assertIn("story: nothing new", third)
         self.assertIn("open feedback: none", third)
-        self.assertEqual(len([entry for entry in journal(b) if entry["kind"] == "plan.seen"]), 1)
+        self.assertEqual(len(read()), 1)
         # a changes the plan and raises feedback: b's next join shows the plan's diff and the feedback as new.
         plan = fx.main / "docs/plan.md"
         plan.write_text(plan.read_text().replace("- Scenarios: it loads; it fails.", "- Scenarios: it loads, a says."))
         self.ok(fx, "plan-sync", "--plan", "docs/plan.md", "--message", "a's edit", cwd=fx.main)
+        # A second sync with nothing to push leaves the plan where a read it: no second reading.
+        self.ok(fx, "plan-sync", "--plan", "docs/plan.md", cwd=fx.main)
+        pushed = sh("git", "rev-list", "-1", "HEAD", "--", "docs/plan.md", cwd=fx.main).stdout.strip()
+        # a read what it pushed: its plan.seen names the commit, so b's Needs you knows the plan moved past b's reading.
+        [a_read] = [entry for entry in journal(a) if entry["kind"] == "plan.seen"]
+        self.assertEqual((a_read["origin"]["seat"], a_read["data"]["commit"]), (self.tool.local_seat(a, KEY), pushed))
         self.ok(fx, "collab", "feedback", "add", "--key", KEY, "--anchor", "## Stories", "--text", "Split S2?",
                 cwd=fx.main)
         self.exchange(a, b)
+        [changed] = [item for item in self.needs(fx, b_repo, b) if item.get("kind") == "planChanged"]
+        self.assertFalse(changed["holding"])
+        self.assertEqual(changed["scope"], f"seat:{seat_b}")
+        self.assertIn(f"read it at {read()[-1]['data']['commit'][:12]}; it is at {pushed[:12]} now", changed["text"])
+        self.assertIn(f"collab join --key {KEY}", changed["clears"])
         fourth = self.ok(fx, "collab", "join", "--key", KEY, cwd=b_repo)
         self.assertRegex(fourth, r"plan: docs/plan\.md changed since [0-9a-f]{12}, now at [0-9a-f]{12}:")
         self.assertIn("+- Scenarios: it loads, a says.", fourth)
         self.assertRegex(fourth, r"open feedback:\n  #\d+ on ## Stories, by [^:]+: Split S2\?")
-        self.assertEqual(len([entry for entry in journal(b) if entry["kind"] == "plan.seen"]), 2)
+        self.assertEqual(len(read()), 2)
+        # b's join read the plan as a pushed it, so the item clears.
+        self.assertFalse([item for item in self.needs(fx, b_repo, b) if item.get("kind") == "planChanged"])
         # Once more, the diff and the feedback are no longer new: the feedback stays open, unrepeated.
         fifth = self.ok(fx, "collab", "join", "--key", KEY, cwd=b_repo)
         self.assertRegex(fifth, r"plan: docs/plan\.md unchanged since [0-9a-f]{12}")
         self.assertIn("open feedback: none new (1 still open)", fifth)
         self.assertNotIn("Split S2?", fifth)
         self.assertIn("story: nothing new", fifth)
-        self.assertEqual(len([entry for entry in journal(b) if entry["kind"] == "plan.seen"]), 2)
+        self.assertEqual(len(read()), 2)
         # A relabel reaches the peer's derived seats.
         self.ok(fx, "collab", "label", "--key", KEY, "--label", "Benedict", cwd=b_repo)
         self.exchange(b, a)
@@ -169,12 +193,6 @@ class JoinTests(JoinCase):
 
 
 class FeedbackTests(JoinCase):
-    def needs(self, fx, folder: Path) -> list[dict]:
-        """What one supervisor pass over a's record found needs a person, as its pass log records it."""
-        self.ok(fx, "--delivery", KEY, "lead-run", "--once", cwd=fx.main)
-        log = folder.parent / "flow-log" / f"{KEY}.supervisor.jsonl"
-        return json.loads(log.read_text().splitlines()[-1])["needsYou"]
-
     def test_feedback_wakes_the_peer_holds_approval_and_only_the_anchor_s_holder_settles_it(self) -> None:
         fx, a, b_repo, b = self.shared()
         self.ok(fx, "collab", "join", "--key", KEY, cwd=b_repo)
@@ -201,12 +219,19 @@ class FeedbackTests(JoinCase):
         # Feedback that doesn't stop approval is open too, and holds nothing.
         self.ok(fx, "collab", "feedback", "add", "--key", KEY, "--anchor", "## Stories", "--text", "A thought.",
                 cwd=fx.main)
-        # The blocking one shows in Needs you on a's record, and a's join lists both as open.
-        needs = self.needs(fx, a)
+        thought = [entry for entry in journal(a) if entry["kind"] == "feedback.raised"][-1]
+        # Both show in Needs you on a's record, the holder of both sections; only the blocking one holds. a's join
+        # lists both as open.
+        needs = self.needs(fx, fx.main, a)
         [item] = [item for item in needs if item.get("kind") == "feedback"]
         self.assertTrue(item["holding"])
         self.assertIn("## Decisions", item["text"])
-        self.assertNotIn("A thought.", json.dumps(needs))
+        self.assertNotIn("A thought.", item["text"])
+        [item] = [item for item in needs if item.get("kind") == "feedbackOpen"]
+        self.assertFalse(item["holding"])
+        self.assertEqual((item["scope"], item["source"]), ("plan:## Stories", f"journal entry {thought['id']} "
+                                                                               "(feedback.raised)"))
+        self.assertIn("A thought.", item["text"])
         listed = self.ok(fx, "collab", "join", "--key", KEY, cwd=fx.main)
         self.assertRegex(listed, rf"open feedback:\n  #{raised['id']} on ## Decisions, stopping approval, by Ben: "
                                  r"The copy needs a second look\.\n  #\d+ on ## Stories, by [^:]+: A thought\.")
@@ -241,9 +266,11 @@ class FeedbackTests(JoinCase):
                             "answered", "--reason", "Again.", cwd=fx.main)
         self.assertEqual(code, 2, out)
         self.assertIn("feedback.settled", out)
-        # Released from Needs you once settled.
-        needs = self.needs(fx, a)
-        self.assertFalse([item for item in needs if item.get("kind") == "feedback"])
+        # Released from Needs you once settled: the blocking one, and the open one once a settles it.
+        self.ok(fx, "collab", "feedback", "resolve", "--key", KEY, "--id", thought["id"], "--outcome", "answered",
+                "--reason", "Kept as it is.", cwd=fx.main)
+        needs = self.needs(fx, fx.main, a)
+        self.assertFalse([item for item in needs if item.get("kind") in ("feedback", "feedbackOpen")])
 
 
 class WatchTests(JoinCase):

@@ -307,6 +307,9 @@ class AdoptionTests(PlanningRecordCase):
         self.assertEqual(state["meta"]["collab"]["key"], KEY)
         self.assertEqual(state["meta"]["headline"], "The adopted delivery")
         self.assertEqual([item["subject"] for item in state["planned"]], ["FX-2", "FX-3"])
+        # The same lane rows a plain lead-init seeds: one per lane, assigned its first story.
+        self.assertEqual([(row["id"], row["state"], row["focus"]) for row in state["lanes"]],
+                         [("lane-1", "assigned", "assigned FX-2"), ("lane-2", "assigned", "assigned FX-3")])
         self.assertEqual((folder / "hosted-identity.json").read_text(), '{"publicId": "a fixture\'s"}\n')
         self.assertEqual(sh("git", "rev-parse", ref, cwd=fx.origin).stdout.strip(), partition)
         # meta.phase moves to delivery once: a second lead-init finds a delivery's record, and leaves it.
@@ -418,7 +421,9 @@ class TwoSeatTests(PlanningRecordCase):
         self.exchange(a, b)
         self.assertEqual(state_tool.holder(journal(b), "delivery"), seat_b)
         carried = generation_tools(self.generation)[1].peer_carried(b, seat_a)
-        self.assertEqual(sorted(carried), ["evidenceNotes", "friction", "hostedIdentity", "messaging", "trackerThrough"])
+        # The integration target's settle state rides with delivery too, so the new holder settles nothing twice.
+        self.assertEqual(sorted(carried), ["evidenceNotes", "friction", "hostedIdentity", "messaging", "targetSettle",
+                                           "trackerThrough"])
         self.assertEqual((carried["friction"], carried["evidenceNotes"]), ("# Friction\n\na's notes.\n", notes))
 
     def test_sections_rekeying_and_joint_approval_across_two_seats(self) -> None:
@@ -478,6 +483,10 @@ class TwoSeatTests(PlanningRecordCase):
         rekey = next(entry for entry in journal(a) if entry["kind"] == "plan.rekeyed")
         landed = sh("git", "rev-parse", "lead/FX-1", cwd=fx.origin).stdout.strip()
         self.assertEqual((rekey["data"]["from"], rekey["data"]["to"]), (remote, landed))
+        # a read the plan as its re-keying left it, so the other seats learn it moved.
+        seat_a = journal(a)[0]["origin"]["seat"]
+        read = [entry for entry in journal(a) if entry["kind"] == "plan.seen" and entry["origin"]["seat"] == seat_a]
+        self.assertEqual(read[-1]["data"]["commit"], landed)
         self.assertIn("it renders, b says.", sh("git", "show", "lead/FX-1:docs/plan.md", cwd=fx.origin).stdout)
         self.assertIn("It comes after FX-2.", sh("git", "show", "lead/FX-1:docs/plan.md", cwd=fx.origin).stdout)
         # An ordinary commit to the section the re-keying touched is still checked: a doesn't hold it.
