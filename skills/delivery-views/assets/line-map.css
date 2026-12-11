@@ -179,8 +179,36 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .now-thread.is-done { stroke: var(--ink); stroke-width: 2; stroke-dasharray: none; opacity: 1; }
 .now-thread.is-held { stroke: var(--held); opacity: .8; }
 .now-fact { grid-area: fact; margin: 0; font-size: 13px; line-height: 1.45; color: var(--faint); max-width: 60ch; }
+/* The integration suite under the marks, as the checking sheet draws a running check: its row, a bar under its words
+   that fills with the time so far against the budget's mark, the wait colour past the usual time and the stop colour
+   past the budget; then the last finished run, quiet, on one line. */
+.now-state:has(> .now-runs) { grid-template-areas: "marks said" "marks fact" "runs runs"; }
+.now-runs { grid-area: runs; display: grid; row-gap: 4px; margin-top: 10px; max-width: 520px; }
+.now-run .ck-run-words { row-gap: 6px; }
+.now-run-bar { position: relative; flex: 1 0 100%; height: 4px; border-radius: 2px; background: var(--hair); }
+.now-run-fill { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--ink); }
+.now-run-budget { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--soft); }
+.now-run.over .now-run-fill { background: var(--wait); }
+.now-run.over-budget .now-run-fill { background: var(--held); }
+.now-run.over-budget .now-run-budget { background: var(--ink); }
+.now-run.over-budget .ck-run-time b { color: var(--held); }
+.now-last { margin: 0; font-size: 13px; line-height: 1.45; color: var(--faint); overflow-wrap: anywhere; }
+.now-last a { color: inherit; text-underline-offset: 3px; }
+.now-last code { font: 400 12px/1.45 var(--mono); }
+/* How far the running suite has got: a line of counts, then each failure as it lands, its id and first line in the
+   stop colour, its log quiet beside it. */
+.now-progress { display: grid; row-gap: 4px; font-size: 13px; line-height: 1.45; }
+.now-progress-counts { margin: 0; color: var(--soft); font-variant-numeric: tabular-nums; }
+.now-progress.failing .now-progress-counts { color: var(--held); }
+.now-failures { margin: 0; padding: 0; list-style: none; display: grid; row-gap: 2px; overflow-wrap: anywhere; }
+.now-failures li { color: var(--faint); }
+.now-failure-id { font: 500 12px/1.45 var(--mono); color: var(--held); }
+.now-failure-line { color: var(--ink); }
+.now-failure-log, .now-failures-more { font: 400 12px/1.45 var(--mono); }
+.now-failures a { color: inherit; text-underline-offset: 3px; }
 /* On a narrow page the row stacks: the marks, then the sentence and its fact. */
 @media (max-width: 720px) { .now-state { grid-template-columns: minmax(0, 1fr); grid-template-areas: "marks" "said" "fact"; row-gap: 8px; }
+  .now-state:has(> .now-runs) { grid-template-areas: "marks" "said" "fact" "runs"; }
   .now-state > .now-marks { margin-bottom: 10px; } }
 .now-fact a { color: inherit; text-underline-offset: 3px; }
 /* The fact under a stop stays quiet, so the stop is said once; a stop fact under a calm sentence, such as a page that may
@@ -250,6 +278,9 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .ck-step.running { color: var(--ink); font-weight: 500; }
 .ck-step.running::before { left: 0; top: 7px; width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--hair); border-top-color: var(--ink); }
 .ck-step.passed, .ck-step.reused { color: var(--ink); }
+/* A known failure on the main line: no tick, as it didn't pass, and no cross, as it doesn't hold the piece. */
+.ck-step.known { color: var(--soft); }
+.ck-step.known::before { left: 3px; top: 12px; width: 9px; height: 0; border-top: 1.75px solid var(--soft); }
 .ck-step.passed::before { left: 4px; top: 8px; width: 5px; height: 9px; border-right: 1.75px solid var(--ink); border-bottom: 1.75px solid var(--ink); transform: rotate(40deg); }
 .ck-step.reused::before { left: 4px; top: 8px; width: 5px; height: 9px; border-right: 1.75px solid var(--soft); border-bottom: 1.75px solid var(--soft); transform: rotate(40deg); }
 .ck-step.skipped::before { left: 1px; top: 8px; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--edge); }
@@ -274,6 +305,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .ck-run-time i { font-style: normal; }
 .ck-run.over .ck-run-time b { color: var(--wait); }
 .ck-run.settled.is-failed { color: var(--held); background: var(--held-wash); }
+.ck-run.settled.is-known { color: var(--soft); }
 .ck-run-mark { flex: none; width: 16px; height: 16px; margin-top: 2px; overflow: visible; }
 .rm-track { fill: none; stroke: var(--hair); stroke-width: 1.6; }
 .rm-arc { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 26 100; transform: rotate(-90deg); transform-origin: 8px 8px;
@@ -562,6 +594,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 svg.d-stage-icon.is-merged { width: 16px; height: 16px; border: 0; border-radius: 0; vertical-align: -3px; color: var(--ink); }
 .d-stage-icon.is-stopped { border: 0; border-radius: 0; background: var(--held); clip-path: polygon(50% 6%, 100% 92%, 0 92%); }
 .detail .d3 { color: var(--held); font-size: 14px; overflow-wrap: anywhere; }
+.detail .d3.d-known { color: var(--soft); }
 .tl { margin-top: 16px; display: grid; gap: 10px; max-width: 560px; }
 .tl-bar { display: flex; height: 10px; gap: 3px; }
 .tl-bar span { display: block; min-width: 4px; border-radius: 999px; }
@@ -615,6 +648,7 @@ a.issue-link { color: inherit; cursor: pointer; }
 .rl-seg.passed:hover, .rl-seg.passed.long:hover { opacity: .6; }
 .rl-seg.running { fill: var(--ink); }
 .rl-seg.failed { fill: var(--held); }
+.rl-seg.known { fill: var(--soft); opacity: .6; }
 .rl-now { stroke: var(--edge); stroke-width: 1; stroke-dasharray: 2 3; }
 .rl-wait { fill: none; stroke: var(--edge); stroke-width: 1.5; }
 .rl-time, .rl-tick, .rl-num { font-size: 11px; font-family: var(--mono); }
@@ -632,6 +666,24 @@ a.issue-link { color: inherit; cursor: pointer; }
 .ck-d { color: var(--soft); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
 .ck-k { font-family: var(--text); color: var(--faint); }
 .ck-tests { font: 400 12px/18px var(--mono); color: var(--ink); overflow-wrap: anywhere; margin-top: 4px; }
+/* What a failed check's report found: one row a failure, its title and place, then its message and failed cases, with its
+   id and rerun command to copy. The totals sit on the check's own line. */
+.ck-totals { margin-left: 8px; font: 400 12px/20px var(--text); color: var(--soft); }
+.cf { margin-top: 6px; }
+.cf-unread { color: var(--soft); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.cf-rows { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 8px; }
+.ck-fails .cf-rows li { display: block; padding: 0; margin: 0; background: none; }
+.cf-head { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
+.cf-title { color: var(--ink); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.cf-where, .cf-id, .cf-rerun { font: 400 12px/18px var(--mono); color: var(--faint); overflow-wrap: anywhere; }
+.cf-msg { color: var(--soft); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.cf-cases { font-size: 13px; line-height: 18px; color: var(--ink); overflow-wrap: anywhere; }
+.cf-ids { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; margin-top: 2px; }
+.cf-copy { font: 500 11px/16px var(--text); color: var(--soft); background: none; border: 1px solid var(--hair); border-radius: 4px;
+  padding: 0 6px; cursor: pointer; }
+.cf-copy:hover, .cf-copy:focus-visible { color: var(--ink); border-color: var(--soft); }
+.cf-more { color: var(--faint); font-size: 13px; }
+.detail .d-found .cf { margin: 2px 0 6px; }
 /* What the lane found about the failure, set on the sheet's own surface so it reads as a finding, not more output. */
 .ck-note { display: flex; gap: 8px; align-items: baseline; color: var(--ink); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
 .ck-note .g { flex: none; position: relative; top: 2px; }

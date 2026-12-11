@@ -74,9 +74,10 @@ TABLE = {
     "selection.refused": ("H", "problem", "*detail*", "", "-"),
     "check.started": ("S", "note", "batch?", "", "-"),
     "check.finished": ("S", "note", "batch?", "cause", "-"),
-    "check.failed": ("S", "problem", "check timedOut failing more log", "cause", "-"),
+    "check.failed": ("S", "problem", "check timedOut failing more log found? unshown?", "cause", "-"),
     "check.superseded": ("S", "decision", "base head by phase", "cause", "-"),
-    "check.retried": ("S", "note", "check failing flake onBase", "", "ticket-or-epic: Check retried"),
+    "check.retried": ("S", "note", "check failing flake onBase only?", "", "ticket-or-epic: Check retried"),
+    "check.excused": ("S", "note", "check tests repair onBase", "", "ticket-or-epic: Check excused"),
     "check.reused": ("S", "note", "check head from", "", "-"),
     "check.carried": ("S", "note", "checks ranAgain base commits", "", "-"),
     "candidate.merged": ("H", "landed", "head recovery? acceptanceSkipped?", "", "ticket: Merged"),
@@ -90,13 +91,14 @@ TABLE = {
     "base.verified": ("S", "note", "source head after?", "", "-"),
     "base.flaky": ("S", "problem", "source head after? failing", "", "-"),
     "base.moved": ("S", "note", "from to merged *why*", "", "epic: Delivery base updated"),
+    "base.switched": ("S", "note", "from to head *why*", "", "epic: Delivery moved onto its integration base"),
     "integration.merged": ("S", "note", "target targetHead head conflicts", "", "-"),
-    "integration.suite": ("S", "note", "head result seconds budgetSeconds? stopped?", "", "-"),
+    "integration.suite": ("S", "note", "head result seconds budgetSeconds? stopped? checks?", "", "-"),
     "integration.suite.started": ("S", "note", "head startedAt expectedSeconds? budgetSeconds?", "", "-"),
     "integration.requested": ("S", "ready", "changeRequest head", "", "-"),
     "integration.landed": ("S", "landed", "target head", "", "-"),
     "base.published": ("B", "note", "base from", "", "-"),
-    "base.merge.authorized": ("S", "decision", "reviewed baseCommits token by?", "", "-"),
+    "base.merge.authorized": ("S", "decision", "reviewed baseCommits token by? merge?", "", "-"),
     "ownership.granted": ("B", "note", "path span? base? movedFrom?", "", "-"),
     "ownership.revoked": ("B", "note", "path span? base? movedFrom?", "", "-"),
     "ownership.released": ("B", "note", "path span base merge", "", "-"),
@@ -124,7 +126,7 @@ TABLE = {
     "gap.noted": ("S", "note", "class *text* *why* by release? generation? command? evidence? occurrenceOf?", "", "-"),
     "blocker.resolved": ("H", "landed", "*why*", "answers:blocker.recorded,deferral.breached",
                          "ticket-or-epic: Blocker resolved"),
-    "decision.recorded": ("H", "decision", "*text* *why*", "", "ticket-or-epic: Decision"),
+    "decision.recorded": ("H", "decision", "*text* *why* carries? into?", "", "ticket-or-epic: Decision"),
     "lease.granted": ("S", "note", "lease holder", "", "ticket-or-epic: Lease granted"),
     "lease.released": ("S", "note", "lease holder", "answers:lease.granted", "ticket-or-epic: Lease released"),
     "story.held": ("S", "decision", "*text*", "", "ticket: Waiting"),
@@ -200,7 +202,8 @@ def unreached(described: dict, cases: list[dict]) -> list[str]:
     edges = {(item[2], item[3]) for found in reached.values() for item in found if item[1] == "form"}
     for form, edge in [("count", 0), ("count", 1), ("count", 2), ("list", 0), ("list", 1), ("list", 2), ("list", 3),
                        ("duration", "under a minute"), ("duration", "over an hour"),
-                       ("commit", None), ("lane", None), ("ticket", None)]:
+                       ("commit", None), ("lane", None), ("ticket", None),
+                       ("failures", "listed"), ("failures", "more"), ("failures", "unread")]:
         if (form, edge) not in edges:
             missing.append(f"no vector shows {form} at {edge}")
     return missing
@@ -344,6 +347,10 @@ class RegistryTests(unittest.TestCase):
                 self.assertEqual(instruction.startswith("None: "), kind["tracker"] is None)
                 if kind["tracker"] is not None:
                     self.assertTrue(instruction.startswith("On the "), instruction)
+                # A kind that posts on the ticket or the epic says the epic also takes a subject that isn't a ticket,
+                # as the publisher posts it; no other kind says so.
+                self.assertEqual("the epic, naming a subject that isn't a ticket of this delivery" in instruction,
+                                 (kind["tracker"] or {}).get("posts") == "ticket-or-epic", instruction)
                 self.assertTrue(instruction.endswith("."), instruction)
                 # An update is never a gate: no instruction waits on, blocks or orders anything after itself.
                 self.assertIsNone(re.search(r"\b(?:wait(?:s|ing|ed)?|block(?:s|ing)?|until|till|before|after|gate[sd]?|hold(?:s|ing)?)\b",
@@ -399,7 +406,18 @@ class WordsTests(unittest.TestCase):
         self.assertEqual([show(ticket, "ticket") for ticket in
                           ("APP-12", "https://linear.app/team/issue/APP-40/name-it", "https://example.org/x")],
                          ["APP-12", "APP-40", "https://example.org/x"])
-        for value, form in ((True, None), ({"a": 1}, None), ("2", "count"), (-1, "duration"), ("a", "list"), ("x", "shout")):
+        found = {"failures": [{"id": "src/sum.test.ts.sum > adds", "title": "sum > adds",
+                               "where": {"file": "src/sum.test.ts", "line": 8}},
+                              {"id": "tests.a.B.test_snake_case", "where": {"file": "tests/a.py"}}],
+                 "more": 3, "totals": {"ran": 340, "failed": 5}}
+        self.assertEqual(show(found, "failures"),
+                         "5 of 340 failed: sum > adds (src/sum.test.ts:8), tests.a.B.test_snake_case (tests/a.py) and 3 more")
+        self.assertEqual(show({"failures": found["failures"][1:]}, "failures"), "tests.a.B.test_snake_case (tests/a.py)")
+        self.assertEqual(show({"failures": [], "totals": {"ran": 4, "failed": 0}}, "failures"), "0 of 4 failed")
+        # A report that could not be read says nothing here: the kind's own template says why, from unread.
+        self.assertEqual(show({"failures": [], "unread": "the check wrote no r.xml"}, "failures"), "")
+        for value, form in ((True, None), ({"a": 1}, None), ("2", "count"), (-1, "duration"), ("a", "list"), ("x", "shout"),
+                            (["a"], "failures"), ({"failures": [{"title": "no id"}]}, "failures")):
             with self.subTest(value=value, form=form):
                 with self.assertRaises(words_tool.WordsError):
                     show(value, form, "noun")
@@ -667,13 +685,22 @@ class JournalFactsTests(unittest.TestCase):
         carry = {"from": HEAD, "to": BASE_HEAD, "digest": "a" * 64, "baseCommits": [BASE_HEAD]}
         handed = {"head": BASE_HEAD, "checks": [], "carry": carry}
         recovered = {"head": HEAD, "recovery": {"head": HEAD, "changeRequest": None}}
-        # Each in its right form is accepted.
+        # Each in its right form is accepted, an authorization made after the fact naming its merge, and a carry
+        # naming the paths changed after the merge inside regions granted at a merged-in base.
+        granted = {**handed, "carry": {**carry, "grantedPaths": ["src/a.txt", "src/b.txt"]}}
         for kind, data, fields in (("base.merge.authorized", authorized, {}), ("candidate.handed", handed, {}),
+                                   ("base.merge.authorized", {**authorized, "merge": HEAD}, {}),
+                                   ("candidate.handed", granted, {}),
                                    ("review.granted", {"round": 6, "from": HEAD, "why": "w"}, {}),
                                    ("candidate.merged", recovered, {"occurredAt": None}),
                                    ("review.recorded", {"digest": "a" * 64, "candidateRef": HEAD}, {})):
             with self.subTest(kind=kind):
                 self.assertEqual(state_tool.journal_errors([entry(kind, data, **fields)]), [])
+        described = registry()
+        self.assertEqual(words_tool.words(entry("candidate.handed", granted), described)["line"],
+                         "Ready, its review carried from 4e66a05")
+        self.assertEqual(words_tool.words(entry("base.merge.authorized", {**authorized, "merge": HEAD}), described)["line"],
+                         "9f3c2b1, from 4e66a05")
         for name, wrong, expected in (
                 ("an authorization without its lane", entry("base.merge.authorized", authorized, lane=None),
                  "a base merge authorization names a lane and base commits"),

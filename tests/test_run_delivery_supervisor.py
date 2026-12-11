@@ -13,6 +13,7 @@ import fcntl
 import html
 import io
 import importlib.util
+import inspect
 import json
 import os
 import platform
@@ -835,8 +836,10 @@ class ArchiveNameTests(unittest.TestCase):
         (self.root / "flow-log").mkdir()
         self.c = types.SimpleNamespace(state=self.root / "record", flow_log=self.root / "flow-log",
                                        raw={"lanes": {}, "stories": {}}, delivery_path=Path("FX-1.json"),
-                                       effective_ownership=lambda state: {}, stories={})
-        for name, value in (("archive_root", lambda c: self.root / "archive"), ("archive_plan_review", lambda archive: None)):
+                                       effective_ownership=lambda state: {}, stories={}, main=self.root, delivery="FX-1")
+        for name, value in (("archive_root", lambda c: self.root / "archive"), ("archive_plan_review", lambda archive: None),
+                            ("archive_integration_review", lambda c, archive: None),
+                            ("archive_adopted_pointers", lambda c, archive: None), ("read_resources", lambda root, key: None)):
             patcher = mock.patch.object(self.module, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -1622,7 +1625,7 @@ class LiveViewAddressTests(unittest.TestCase):
 
     def stop_supervisor(self, fx: Fixture, sig: int = signal.SIGTERM) -> int:
         """Signal the supervisor's process group, as a stop does, and wait until it is gone. Returns its pid."""
-        pid = lock_of(fx)["pid"]
+        pid = settled_lock(fx)["pid"]
         os.killpg(pid, sig)
         wait_for(lambda: not alive(pid), f"the supervisor (pid {pid}) to stop", 30)
         return pid
@@ -1639,7 +1642,7 @@ class LiveViewAddressTests(unittest.TestCase):
         m = fx.main
         code, out = fx.flow("lead-init", cwd=m, env=running(fx))
         self.assertEqual(code, 0, out)
-        first, live = lock_of(fx), live_of(fx)
+        first, live = settled_lock(fx), live_of(fx)
         view, address = live["pid"], first["address"]
         self.assertEqual(live["address"], address)
         self.assertEqual(live["port"], port_of(address))
@@ -1678,7 +1681,7 @@ class LiveViewAddressTests(unittest.TestCase):
         code, out = fx.flow("lead-run", "--resume", cwd=m, env=running(fx))
         self.assertEqual(code, 0, out)
         self.assertIn(f"supervisor: running; live view {address}", out)
-        second = lock_of(fx)
+        second = settled_lock(fx)
         self.assertNotEqual(second["pid"], first["pid"])
         self.assertEqual(second["address"], address)
         self.assertEqual(live_of(fx)["pid"], view)
@@ -1697,7 +1700,7 @@ class LiveViewAddressTests(unittest.TestCase):
                 self.assertIn(": they were stopped from outside. The lead restarts them.", banner_of(address))
                 code, out = fx.flow("lead-run", "--resume", cwd=m, env=running(fx))
                 self.assertEqual(code, 0, out)
-                self.assertEqual((live_of(fx)["pid"], lock_of(fx)["address"]), (view, address))
+                self.assertEqual((live_of(fx)["pid"], settled_lock(fx)["address"]), (view, address))
 
     def test_a_supervisor_never_started_reads_not_started(self) -> None:
         fx = self.fixture()
@@ -1715,7 +1718,7 @@ class LiveViewAddressTests(unittest.TestCase):
         m = fx.main
         code, out = fx.flow("lead-init", cwd=m, env=running(fx))
         self.assertEqual(code, 0, out)
-        address, view = lock_of(fx)["address"], live_of(fx)["pid"]
+        address, view = settled_lock(fx)["address"], live_of(fx)["pid"]
         # SIGKILL to the whole group: the supervisor records nothing, and its view still serves the same address.
         self.stop_supervisor(fx, signal.SIGKILL)
         self.assertTrue(alive(view))
@@ -1755,13 +1758,13 @@ class LiveViewAddressTests(unittest.TestCase):
         through = link / "skills/run-delivery/scripts/run_delivery.py"
         code, out = fx.flow("lead-init", cwd=m, tool=through, env=running(fx))
         self.assertEqual(code, 0, out)
-        address, first = lock_of(fx)["address"], live_of(fx)
+        address, first = settled_lock(fx)["address"], live_of(fx)
         # Not retargeted: the resumed supervisor adopts the same view.
         self.stop_supervisor(fx)
         code, out = fx.flow("lead-run", "--resume", cwd=m, tool=through, env=running(fx))
         self.assertEqual(code, 0, out)
         self.assertEqual(live_of(fx)["pid"], first["pid"])
-        self.assertEqual(lock_of(fx)["address"], address)
+        self.assertEqual(settled_lock(fx)["address"], address)
         # Retargeted: the view of the old generation is stopped by its pid and replaced on the same port.
         self.stop_supervisor(fx)
         link.unlink()
@@ -1775,7 +1778,7 @@ class LiveViewAddressTests(unittest.TestCase):
         self.assertEqual(second["port"], first["port"])
         self.assertEqual(second["renderState"], str((other / "skills/orchestrate-work/scripts/render_state.py").resolve()))
         self.assertEqual(listeners(second["port"]), [second["pid"]])
-        self.assertEqual(lock_of(fx)["address"], address)
+        self.assertEqual(settled_lock(fx)["address"], address)
 
     def test_a_recorded_port_is_kept_and_a_held_one_falls_back_to_a_free_port_and_says_who_holds_it(self) -> None:
         fx = self.fixture()
@@ -1792,7 +1795,7 @@ class LiveViewAddressTests(unittest.TestCase):
         code, out = fx.flow("lead-run", "--resume", cwd=m, env=without_live_port(running(fx)))
         self.assertEqual(code, 0, out)
         self.assertEqual(live_of(fx)["port"], recorded)
-        self.assertEqual(lock_of(fx)["address"], f"http://127.0.0.1:{recorded}/")
+        self.assertEqual(settled_lock(fx)["address"], f"http://127.0.0.1:{recorded}/")
         self.assertNotIn("it wanted port", out)
         # That port held by another process: a free port, recorded, and said on its output and the next status line.
         self.stop_supervisor(fx)
@@ -1868,6 +1871,12 @@ class SettledLockTests(unittest.TestCase):
         self.addCleanup(writer.join)
         self.assertEqual(lock_of(fx), {}, "the plain read this guards against no longer finds the race")
         self.assertEqual(settled_lock(fx)["children"], [])
+
+    def test_the_live_view_cases_read_the_lock_only_once_it_is_written(self) -> None:
+        # Each of their reads follows a start or a restart, which rewrites the lock: a bare read there can find it empty.
+        source = inspect.getsource(LiveViewAddressTests)
+        self.assertNotIn("lock_of(", source)
+        self.assertIn("settled_lock(fx)", source)
 
     def test_a_lock_that_stays_empty_fails_within_the_bound(self) -> None:
         fx, lock = self.fixture()
@@ -2868,6 +2877,32 @@ class SupervisorBlockerTests(unittest.TestCase):
             self.assertIn(f"git worktree remove --force {path}", kept[str(path)])
             self.assertIn("the merge queue's serve refuses to run while it is under the work folder", kept[str(path)])
 
+    def test_a_live_run_s_checkout_is_left_with_no_blocker_and_one_its_run_left_is_removed(self) -> None:
+        # The owner files the merge queue's guard reads, each way: a live run's checkout is neither removed nor
+        # recorded, since serve runs beside it; an older run's folder whose pid runs is kept and recorded, as before;
+        # any other is left behind and removed.
+        ended = subprocess.Popen(["true"])
+        ended.wait()
+        values = {"live": os.getpid(), "ended": ended.pid, "started": self.tool.process_started(os.getpid())}
+        cases = json.loads((Path(__file__).resolve().parent / "fixtures/suite-owner/owners.json").read_text())["cases"]
+        made = {}
+        for case in cases:
+            owner = case["owner"] and {key: values.get(value, value) for key, value in case["owner"].items()}
+            made[case["name"]] = self.suite_checkout(owner and {**owner, "commit": self.head})
+            self.assertEqual(self.tool.suite_run_state(made[case["name"]]) == "alive", case["alive"], case["name"])
+        journal: list[dict] = []
+        sup, written, _ = self.supervisor(journal)
+        sup.blockers()
+        recorded = [entry["data"]["text"] for entry in written if entry["kind"] == "blocker.recorded"]
+        for case in cases:
+            checkout = made[case["name"]]
+            with self.subTest(case["name"]):
+                self.assertEqual(checkout.exists(), case["supervisor"] != "removes")
+                self.assertEqual(any(str(checkout) in text for text in recorded), case["supervisor"] == "keeps")
+        [older] = [made[case["name"]] for case in cases if case["supervisor"] == "keeps"]
+        [kept] = [text for text in recorded if str(older) in text]
+        self.assertIn(f"its run (pid {os.getpid()}) is still going", kept)
+
     def supervisor(self, journal: list[dict], flapping=(), children=None, started=0.0):
         """A Supervisor with the record, flow log and state tool stood in for: what it journals is returned."""
         tool = self.tool
@@ -3017,6 +3052,35 @@ class SupervisorBlockerTests(unittest.TestCase):
                                          self.tool.needs_you(c, doc, flapping) if item["kind"] == "blocker"}
             self.assertEqual(blockers(("serve",)), {4: True})
             self.assertEqual(blockers(()), {3: True, 4: True})
+
+    def test_a_suite_checkout_blocker_holds_nothing_while_its_run_is_alive_and_is_listed_once_it_has_ended(self) -> None:
+        # A blocker the supervisor recorded for a lead-suite checkout while its run went on: the run's own checkout is
+        # left out of Needs you and the close while the pid its folder names runs, and listed, holding, once it ends.
+        running = self.suite_checkout({"pid": os.getpid(), "commit": self.head})
+        legacy = self.suite_checkout()  # written before runs marked their folder: judged as any blocker
+        flow = self.tmp / "flow-log"
+        flow.mkdir(exist_ok=True)
+        (flow / "FX-1.supervisor.blockers.json").write_text(json.dumps({f"suite:{running}": 6, f"suite:{legacy}": 7,
+                                                                         "child:serve": 8}))
+        doc = {"journal": [{"id": n, "kind": "blocker.recorded", "data": {"text": f"blocker {n}"}, "at": "t"}
+                           for n in (6, 7, 8)], "state": {"queue": [], "meta": {}}}
+        c = types.SimpleNamespace(**vars(self.c), state=self.tmp, flow_log=flow, forge={})
+        stand_ins = {"tracker_conf": lambda c: {}, "base_head": lambda c: None, "full_health_running": lambda c: None,
+                     "lane_needs": lambda state: [], "listener_needed": lambda state: False,
+                     "record_needs": lambda doc, items: [], "waits_needing": lambda c, doc, items: [],
+                     "say_needs": lambda c, doc, items: items, "read_log": lambda name, delivery: [],
+                     "lead_file": lambda c, name: flow / f"FX-1.{name}"}
+        with mock.patch.multiple(self.tool, **stand_ins), \
+                mock.patch.object(self.tool.tracker_publisher, "needs_you", lambda *a, **k: []):
+            blockers = lambda: {item["fields"]["entry"]: item["holding"] for item in self.tool.needs_you(c, doc)
+                                if item["kind"] == "blocker"}
+            self.assertEqual(self.tool.live_suite_blockers(c), {6})
+            self.assertEqual(blockers(), {7: True, 8: True})
+            gone = subprocess.Popen(["true"])
+            gone.wait()
+            (running.parent / self.tool.SUITE_OWNER).write_text(json.dumps({"pid": gone.pid, "commit": self.head}))
+            self.assertEqual(self.tool.live_suite_blockers(c), set())
+            self.assertEqual(blockers(), {6: True, 7: True, 8: True})
 
     def test_the_supervisor_s_blockers_are_pinned_where_the_lead_reads_them(self) -> None:
         root = Path(__file__).resolve().parents[1]
@@ -3451,6 +3515,22 @@ class SupervisorPassTests(unittest.TestCase):
         self.assertTrue(wt.exists())
         code, out = fx.flow("lead-decide", "--subject", "FX-3", "--text", "About other work", "--why", "FX-3 changed",
                             cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        # A story of the record is its own ticket: nothing more is said. A subject that isn't one posts on the epic,
+        # and lead-decide and lead-block say so; nothing is refused.
+        self.assertNotIn("isn't a ticket of this delivery", out)
+        epic = json.loads((fx.tmp / "record/state.json").read_text())["meta"]["trackerParent"]
+        where = f"main-pr isn't a ticket of this delivery: its tracker update posts on the epic {epic}, naming it"
+        code, out = fx.flow("lead-decide", "--subject", "main-pr", "--text", "Merge it as it stands", "--why",
+                            "its review covers it", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines()[:2], [f"recorded decision {kinds(fx, 'decision.recorded')[-1]['id']}", where])
+        code, out = fx.flow("lead-block", "--subject", "main-pr", "--text", "the PR's check is down", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        blocker = kinds(fx, "blocker.recorded")[-1]
+        self.assertEqual(blocker["subject"], "main-pr")
+        self.assertEqual(out.splitlines()[1], where)
+        code, out = fx.flow("lead-resolve", str(blocker["id"]), "--why", "it answers again", cwd=fx.main)
         self.assertEqual(code, 0, out)
         last = self.once(fx)
         self.assertTrue(wt.exists(), "a decision on other work released this checkout")
@@ -4265,8 +4345,14 @@ class SupervisorPassTests(unittest.TestCase):
         # A broken base holds it until it's repaired; the runner's own blocker clears with base.repaired.
         state_tool(fx, "journal", "--kind", "base.broken", "--data", json.dumps({"source": "lead", "detail": "the base fails its check"}))
         held_by_the_queue(fx, "Serving is held: the base broke.")
-        held = self.holds(fx)
+        broken = self.once(fx)
+        held = broken["closeHeldBy"]
         self.assertTrue(any(h.startswith("The delivery base is broken") for h in held), held)
+        # The break is a Needs you item of its own kind that names both repairs.
+        [item] = [item for item in broken["needsYou"] if item.get("kind") == "baseBroken"]
+        self.assertIn("delivery_state.py repair --subject KEY", item["text"])
+        self.assertIn("journal base.repaired", item["text"])
+        self.assertEqual(item["clears"], "journalling base.repaired")
         state_tool(fx, "journal", "--kind", "base.repaired", "--data", json.dumps({"source": "lead", "head": "a" * 40, "why": "repaired"}))
         held = self.holds(fx)
         self.assertFalse(any("broken" in h or "Serving is held" in h for h in held), held)
@@ -4542,7 +4628,9 @@ class LeadListenerTests(unittest.TestCase):
         # The supervisor it starts may journal as it goes, so the last entry is read on either side of the print.
         self.assertTrue(before <= after <= self.last_id(fx) < before + 5, (before, after, self.last_id(fx)))
         self.assertEqual(words[words.index("lead-wait") + 1:], ["--after", str(after), "--output", str(output)])
-        self.assertIn("the lead isn't listening", out)
+        # That wait woke moments ago, so while the lead starts the next the status line doesn't call it not listening;
+        # the command to start is still printed.
+        self.assertNotIn("the lead isn't listening", out)
         self.assertIn("lead-wait", self.printed(out))
         # While one listens, the commands say so and print no second one to start. Its lease keeps the --after it was
         # given, below the journal's last entry, not that entry.
@@ -4581,8 +4669,10 @@ class LeadListenerTests(unittest.TestCase):
         lease_path = fx.tmp / "record/lead-wait.json"
         wait_for(lease_path.exists, "the lease")
         lease = json.loads(lease_path.read_text())
-        self.assertEqual(set(lease), {"pid", "startedAt", "updatedAt", "after", "checkout"})
-        self.assertEqual((lease["pid"], lease["after"]), (proc.pid, through))
+        self.assertEqual(set(lease), {"pid", "startedAt", "updatedAt", "after", "checkout", "follow", "pidStarted", "parent",
+                                      "session"})
+        self.assertEqual(lease["parent"]["pid"], os.getpid())
+        self.assertEqual((lease["pid"], lease["after"], lease["follow"]), (proc.pid, through, False))
         self.assertEqual(Path(lease["checkout"]).resolve(), fx.main.resolve())
         self.assertEqual(self.flow.lead_listener(fx.tmp / "record"), lease)
         self.shown(fx, False)
@@ -4611,6 +4701,48 @@ class LeadListenerTests(unittest.TestCase):
                                           "updatedAt": self.flow.utc_stamp(time.time() - 180)}))
         self.assertIsNone(self.flow.lead_listener(fx.tmp / "record"))
         self.shown(fx, True)
+        # As is one whose starting process is gone, though its pid lives: the wait runs detached, and nobody hears it.
+        lease_path.write_text(json.dumps({**lease, "pid": os.getpid(), "updatedAt": self.flow.utc_stamp(time.time()),
+                                          "parent": {"pid": dead.pid, "started": None}}))
+        self.assertIsNone(self.flow.lead_listener(fx.tmp / "record"))
+        self.shown(fx, True)
+        # A wake nobody has read is an item of its own, holding nothing, and the status line says it, until lead-wake.
+        fresh()
+        self.shown(fx, False)
+        (fx.tmp / "flow-log/FX-1.wakes.jsonl").write_text(json.dumps({"wake": 1, "ok": True, "woke": "event"}) + "\n")
+
+        def unread():
+            with contextlib.suppress(OSError, ValueError):  # it may be read mid-write
+                items = json.loads((fx.tmp / "record/needs-you.json").read_text())["items"]
+                return [item for item in items if item["text"].startswith("The lead hasn't read")]
+            return None
+
+        [item] = wait_for(unread, "the unread wake in Needs you", 60)
+        self.assertEqual(item["text"], "The lead hasn't read wake 1 of its wait (event). What woke it may need the lead.")
+        self.assertEqual((item["kind"], item["holding"], item["source"], item["clears"]),
+                         ("listener", False, "FX-1.wakes.jsonl beside the flow logs", "the lead has read its wakes"))
+        # Its row is headed and cleared by its own words, never as a listener that isn't there.
+        self.assertEqual((item["said"]["headline"], item["said"]["clears"]),
+                         ("The lead hasn't read its wakes", "Clears when the lead has read its wakes."))
+        code, out = fx.flow("lead-hints", cwd=fx.main)
+        self.assertIn("1 unread wake, the latest wake 1 (event): lead-wake reads them", out)
+        code, out = fx.flow("lead-wake", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        wait_for(lambda: unread() == [], "the read wake gone from Needs you", 60)
+        code, out = fx.flow("lead-hints", cwd=fx.main)
+        self.assertNotIn("unread wake", out)
+        # A wait that just woke left its mark as it dropped its lease: while the lead reads the wake and starts the
+        # next, "Needs you" and the line map count it as listening, until the grace passes. The views first show the
+        # dropped lease, so the mark is what turns them back.
+        lease_path.unlink()
+        self.shown(fx, True)
+        woke = fx.tmp / "record/lead-woke.json"
+        woke.write_text(json.dumps({"pid": os.getpid(), "at": self.flow.utc_stamp(time.time())}))
+        self.shown(fx, False)
+        code, out = fx.flow("lead-hints", cwd=fx.main)
+        self.assertNotIn("isn't listening", out)
+        woke.write_text(json.dumps({"pid": os.getpid(), "at": self.flow.utc_stamp(time.time() - 121)}))
+        self.shown(fx, True)
 
     def test_lead_wait_is_the_wait_and_ends_with_it(self) -> None:
         fx, _ = self.fixture()
@@ -4628,6 +4760,7 @@ class LeadListenerTests(unittest.TestCase):
         code, out = fx.flow("lead-wait", "--timeout", "never", cwd=fx.main)
         self.assertEqual(code, 2, out)
         self.assertFalse((fx.tmp / "record/lead-wait.json").exists())
+        self.assertFalse((fx.tmp / "record/lead-woke.json").exists(), "an expiry or a usage error left a wake's mark")
         # A wake ends it with the wait's own exit, naming the event, and the lease goes with it.
         proc = self.start_lead_wait(fx, "--delivery", "FX-1", "--timeout", "60", "--poll", "0.1")
         wait_for((fx.tmp / "record/lead-wait.json").exists, "the lease")
@@ -4636,6 +4769,8 @@ class LeadListenerTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0)
         self.assertEqual([event["kind"] for event in json.loads(stdout)["events"]], ["blocker.recorded"])
         self.assertFalse((fx.tmp / "record/lead-wait.json").exists())
+        # It woke, so it left its mark as it dropped the lease; the expiries and the usage error above left none.
+        self.assertTrue((fx.tmp / "record/lead-woke.json").exists(), "a wake's drop left no mark")
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
@@ -4692,24 +4827,73 @@ class SupervisorTrackerTests(unittest.TestCase):
            "--binding", fx.main / ".agents/orchestration.json", cwd=fx.main, env=fx.env)
         return wt
 
-    def test_a_failing_publisher_holds_the_close_and_the_fake_jira_gets_delivery_closed_once_it_clears(self) -> None:
+    def closed_listing(self, fx: Fixture) -> tuple[dict, Path]:
+        """closed.json once the close has archived, after checking the archive holds the same object at its top and
+        its friction note names what the tracker lacked with the command that posts it."""
+        closed = closed_of(fx)
+        archive = Path(closed["archive"])
+        self.assertEqual(json.loads((archive / "closed.json").read_text()), closed)
+        if "tracker" in closed:
+            friction = Path(closed["friction"]).read_text()
+            left = friction[friction.index("## What the close-out left to you"):]
+            self.assertIn(f"tracker-retry --archive {archive}", left)
+            self.assertIn(", ".join(map(str, closed["tracker"]["unposted"][:10])), left)
+        return closed, archive
+
+    def retried(self, fx: Fixture, archive: Path) -> tuple[int, str]:
+        return fx.flow("tracker-retry", "--archive", str(archive), cwd=fx.main)
+
+    def test_a_failing_publisher_never_holds_the_close_and_tracker_retry_posts_what_it_lacked_once(self) -> None:
         fx, backend = self.fixture(JiraBackend)
         with backend.edit() as store:
             store["token"] = "revoked"
         self.closable(fx)
-        held = self.once(fx)["closeHeldBy"]
-        self.assertTrue(any(h.startswith("The tracker publisher hasn't posted journal entries") for h in held), held)
-        self.assertEqual(kinds(fx, "delivery.closed"), [])
-        with backend.edit() as store:
-            store["token"] = "good"
         for _ in range(3):
             last = self.once(fx)
             if (fx.tmp / "flow-log/FX-1.closed.json").exists():
                 break
+        # Closed, archived and stopped, with "Needs you" showing the lag as holding nothing.
         self.assertTrue((fx.tmp / "flow-log/FX-1.closed.json").exists(), last)
-        self.assertEqual(len(kinds(fx, "delivery.closed")), 1)
+        self.assertFalse(read_lock_held(fx))
+        lag = [item for each in passes(fx) for item in each.get("needsYou", []) if item["source"] == "tracker publisher"]
+        self.assertTrue(lag, passes(fx))
+        self.assertEqual({item["holding"] for item in lag}, {False}, lag)
+        self.assertTrue(all("unauthorized" in item["text"] for item in lag), lag)
+        self.assertFalse(any(h.startswith("The tracker publisher") for each in passes(fx) for h in each.get("closeHeldBy", [])))
+        [closing] = kinds(fx, "delivery.closed")
+        closed, archive = self.closed_listing(fx)
+        self.assertIn(closing["id"], closed["tracker"]["unposted"])
+        self.assertIn("unauthorized", closed["tracker"]["error"])
+        self.assertEqual(closed["tracker"]["unfiled"], [])
+        self.assertTrue(any(line.startswith("the tracker hasn't had journal entries") for line in last["closeOut"]), last)
+        self.assertFalse([text for text in epic_comments(backend) if "Delivery closed" in text])
+        # From the archive while the tracker still refuses: nothing posted, and it exits 1.
+        code, out = self.retried(fx, archive)
+        self.assertEqual(code, 1, out)
+        self.assertIn("still unposted: journal entries", out)
+        self.assertFalse([text for text in epic_comments(backend) if "Delivery closed" in text])
+        # From the archive afterwards, with the tracker answering: each once, and a second run posts nothing.
+        with backend.edit() as store:
+            store["token"] = "good"
+        code, out = self.retried(fx, archive)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"posted journal entry {closing['id']}: its comment on FX-1", out)
+        code, out = self.retried(fx, archive)
+        self.assertEqual(code, 0, out)
+        self.assertIn("nothing to post", out)
         self.assertEqual(len([text for text in epic_comments(backend) if "Delivery closed" in text]), 1,
                          epic_comments(backend))
+        # A folder with no record, or with two, is refused, naming the folder.
+        empty = fx.tmp / "no-record"
+        empty.mkdir()
+        code, out = self.retried(fx, empty)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn(f"{empty} holds no record", out)
+        for name in ("one", "two"):
+            shutil.copytree(archive / "record", empty / name)
+        code, out = self.retried(fx, empty)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn(f"{empty} holds several records (one, two)", out)
 
     def drawn(self, fx: Fixture) -> None:
         """The binding also renders the line map into the record, as an adopter's live view does."""
@@ -4770,25 +4954,20 @@ class SupervisorTrackerTests(unittest.TestCase):
         for item in last["needsYou"]:
             if item["holding"]:
                 self.assertIn(item["text"], last["closeHeldBy"])
-        # The supervisor's own pass still holds the close on the publisher's lag.
+        # The supervisor's own pass doesn't hold the close on the publisher's lag either: the tracker is a mirror.
         [publisher] = [item for item in last["needsYou"] if item["source"] == "tracker publisher"]
-        self.assertTrue(publisher["holding"], publisher)
-        self.assertIn(publisher["text"], last["closeHeldBy"])
+        self.assertFalse(publisher["holding"], publisher)
+        self.assertNotIn(publisher["text"], last["closeHeldBy"])
         self.assertEqual(kinds(fx, "delivery.closed"), [])
-        # Clearing one removes it on a following pass; the lag still holds the close, and the line map keeps its row
-        # without saying it holds up the finish. The rerun passes, so it repairs the base.
+        # Clearing the holds closes the delivery with the tracker still refusing: the rerun passes, so it repairs the
+        # base, and the supervisor closes, lists what the tracker lacked, and stops.
         (fx.tmp / "health").write_text("pass")
         code, out = fx.flow("lead-resolve", "full-health", "--why", "flaky", cwd=fx.main)
         self.assertEqual(code, 0, out)
-        cleared = wait_for(lambda: (lambda d: d if holding(d) == [] and lagging(d) else None)(
-            self.embedded_needs(page.read_text())), "fullHealth cleared")
-        self.assertEqual([item["holding"] for item in lagging(cleared)], [False], cleared)
-        self.assertTrue(any("tracker publisher" in item["source"] and item["text"] in passes(fx)[-1]["closeHeldBy"]
-                            for item in passes(fx)[-1]["needsYou"]), passes(fx)[-1])
-        self.assertEqual(kinds(fx, "delivery.closed"), [])
+        wait_for(lambda: not alive(pid), "the supervisor to stop once the delivery closed")
+        self.assertEqual(len(kinds(fx, "delivery.closed")), 1)
+        self.assertIn(kinds(fx, "delivery.closed")[0]["id"], closed_of(fx)["tracker"]["unposted"])
         # Stopped, it says so: the list, the line map and `latest` all say it isn't running, and keep no items.
-        os.kill(pid, signal.SIGTERM)
-        wait_for(lambda: not alive(pid), "the supervisor to stop")
         written = json.loads((fx.tmp / "record/needs-you.json").read_text())
         self.assertEqual((written["running"], written["items"]), (False, []), written)
         self.assertFalse(self.embedded_needs(page.read_text())["running"])
@@ -4888,28 +5067,37 @@ class SupervisorTrackerTests(unittest.TestCase):
         self.assertNotIn("failed", "\n".join(line for line in out.splitlines() if "final" in line), out)
         self.assertFalse((fx.tmp / "archive/FX-1/latest/flow-log/detached-run.log").exists())
 
-    def test_a_follow_up_whose_filing_fails_once_holds_the_close_and_is_filed_once(self) -> None:
+    def test_a_follow_up_whose_filing_fails_doesnt_hold_the_close_is_listed_unfiled_and_is_filed_once(self) -> None:
         # `"noDeferrals": false` is a delivery without the key: the deferred finding is filed as a follow-up.
         fx, backend = self.fixture(noDeferrals=False)
         self.closable(fx, deferred=True)
         with backend.edit() as store:
-            store["failures"].append({"op": "create", "ticket": None, "status": 409, "times": 1})
-        last = self.once(fx)
-        self.assertTrue(any(line.startswith("follow-ups: waiting for the tracker publisher") for line in
-                            last.get("closeOut", [])), last)
-        self.assertEqual(kinds(fx, "delivery.closed"), [])
+            store["failures"].append({"op": "create", "ticket": None, "status": 409, "times": -1})
         for _ in range(3):
             last = self.once(fx)
             if (fx.tmp / "flow-log/FX-1.closed.json").exists():
                 break
         self.assertTrue((fx.tmp / "flow-log/FX-1.closed.json").exists(), last)
+        [filed] = kinds(fx, "followup.filed")
+        self.assertIn(f"follow-ups: 1 recorded, 0 filed or refused; the tracker publisher hasn't filed journal entries "
+                      f"{filed['id']} yet", last["closeOut"])
+        closed, archive = self.closed_listing(fx)
+        self.assertEqual(closed["tracker"]["unfiled"], [filed["data"]["followup"]])
+        self.assertIn(filed["id"], closed["tracker"]["unposted"])
+        self.assertTrue(any(line.startswith(f"the tracker hasn't filed follow-ups {filed['data']['followup']}")
+                            for line in last["closeOut"]), last)
+        self.assertEqual([call for call in backend.read()["calls"] if call[0] == "create"], [])
+        with backend.edit() as store:
+            store["failures"].clear()
+        for _ in range(2):
+            code, out = fx.flow("tracker-retry", "--archive", str(archive), cwd=fx.main)
+            self.assertEqual(code, 0, out)
         created = [call for call in backend.read()["calls"] if call[0] == "create"]
         self.assertEqual(len(created), 1, created)
         followups = [f["id"] for f in record(fx)["state"]["followups"]]
         self.assertEqual(len(followups), 1, followups)
         self.assertTrue(followups[0].startswith("FX-2-"), followups)
         # Journalled as the follow-up's own kind, which posts nothing; the publisher files the follow-up from its mark.
-        [filed] = kinds(fx, "followup.filed")
         finding = followups[0][len("FX-2-"):]
         self.assertEqual((filed["subject"], filed["data"]["finding"], filed["data"]["followup"]), ("FX-2", finding, followups[0]))
         self.assertEqual(filed["data"]["title"], record(fx)["state"]["followups"][0]["title"])
@@ -4960,21 +5148,27 @@ class SupervisorTrackerTests(unittest.TestCase):
         friction = Path(json.loads((fx.tmp / "flow-log/FX-1.closed.json").read_text())["friction"]).read_text()
         self.assertIn("was refused", friction)
 
-    def test_the_close_waits_until_the_publisher_has_posted_delivery_closed(self) -> None:
+    def test_the_close_doesnt_wait_for_the_publisher_to_post_delivery_closed(self) -> None:
         fx, backend = self.fixture()
         self.closable(fx)
         state_tool(fx, "focus", "--lane", "lane-1", "--text", "still here", "--state", "working")
         self.once(fx)  # every entry so far is posted, while the lane keeps the close open
         state_tool(fx, "focus", "--lane", "lane-1", "--text", "done", "--state", "done")
+        # Refused at the close's render and at the archive step's one more run: listed, then posted by the stopping
+        # supervisor's last render.
         with backend.edit() as store:
-            store["failures"].append({"op": "comment", "ticket": "FX-1", "status": 409, "times": 1})
+            store["failures"].append({"op": "comment", "ticket": "FX-1", "status": 409, "times": 2})
         last = self.once(fx)
-        self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
-        self.assertTrue(any(line.startswith("waiting for the tracker publisher to cover journal entries")
-                            for line in last.get("closeOut", [])), last)
-        self.assertFalse((fx.tmp / "flow-log/FX-1.closed.json").exists(), "archived before the tracker had it")
-        last = self.once(fx)
+        [closing] = kinds(fx, "delivery.closed")
         self.assertTrue((fx.tmp / "flow-log/FX-1.closed.json").exists(), last)
+        self.assertFalse([line for line in last["closeOut"] if line.startswith("waiting for")], last)
+        closed, archive = self.closed_listing(fx)
+        self.assertEqual(closed["tracker"]["unposted"], [closing["id"]])
+        # The stopping supervisor's last render posts it on the live record, after the archive was taken: the marker
+        # on the tracker keeps tracker-retry from posting it again.
+        code, out = fx.flow("tracker-retry", "--archive", str(archive), cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"found journal entry {closing['id']}'s comment on FX-1 already: not posted again", out)
         self.assertEqual(len([text for text in epic_comments(backend) if "Delivery closed" in text]), 1)
 
     def test_by_hand_the_close_doesnt_wait_on_the_tracker(self) -> None:
@@ -4982,6 +5176,13 @@ class SupervisorTrackerTests(unittest.TestCase):
         self.closable(fx)
         last = self.once(fx)
         self.assertTrue((fx.tmp / "flow-log/FX-1.closed.json").exists(), last)
+        closed, archive = self.closed_listing(fx)
+        self.assertNotIn("tracker", closed)
+        calls = len(backend.read()["calls"])
+        code, out = self.retried(fx, archive)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("tracker-retry has nothing to post", out)
+        self.assertEqual(len(backend.read()["calls"]), calls)
         self.assertFalse([i for i in last["needsYou"] if i["holding"] and i["source"].startswith("tracker")], last)
 
     def test_a_running_supervisor_posts_a_command_s_entry_within_one_pass_and_once_across_a_resume(self) -> None:
@@ -5353,8 +5554,9 @@ class SupervisorPostureTests(unittest.TestCase):
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class SupervisorPostureRestoredTests(unittest.TestCase):
-    """A skip, then `gate`, with the tracker holding the close open between the two passes: a real run starts, and once
-    it passes nothing says skipped."""
+    """A skip, then `gate`, with the close held open between the two passes: a real run starts, and once it passes
+    nothing says skipped. The tracker never holds a close, so the first pass is stopped right after its skip, where a
+    kill would stop it, and the later passes go on from there."""
 
     run_quietly = True
     setUpClass = classmethod(SupervisorTrackerTests.setUpClass.__func__)
@@ -5388,11 +5590,8 @@ class SupervisorPostureRestoredTests(unittest.TestCase):
             with open(fx.tmp / "flow-log/FX-1.full-health.jsonl", "a") as log:
                 log.write(json.dumps({"head": tip, "result": "failed", "output": "boom",
                                       "at": "2026-01-01T00:00:00.000000Z"}) + "\n")
-        with backend.edit() as store:
-            store["failures"].append({"op": "create", "ticket": None, "status": 409, "times": 1})
-        last = self.once(fx)
-        self.assertTrue(last["closeOut"][0].startswith("fullHealth skipped"), last)
-        self.assertTrue(any(line.startswith("follow-ups: waiting") for line in last["closeOut"]), last)
+        CloseStoppedPartwayTests.stopped_at(self, fx, "after the skip")
+        self.assertEqual(len(skips(fx)), 1)
         self.assertEqual(kinds(fx, "delivery.closed"), [])
         self.assertEqual(plan_of(fx)["closeOut"]["fullHealth"], "skipped")
         self.assertEqual(health_runs(fx), 0)
@@ -5583,6 +5782,9 @@ class CloseStoppedPartwayTests(unittest.TestCase):
                  "the resumed supervisor to finish the close")
         wait_for(lambda: not read_lock_held(fx), "the supervisor to stop once the delivery closed")
         archive = self.assert_finished(fx)
+        # A healthy tracker: nothing listed, and the archive holds the same closed.json.
+        self.assertNotIn("tracker", closed_of(fx))
+        self.assertEqual(json.loads((archive / "closed.json").read_text()), closed_of(fx))
         # The tracker has every close, each once.
         self.assertEqual(len([text for text in epic_comments(self.backend) if "Delivery closed" in text]),
                          len(kinds(fx, "delivery.closed")))
@@ -5623,16 +5825,15 @@ class CloseStoppedPartwayTests(unittest.TestCase):
         fx.env = dict(cls.built[0].env)
         return fx
 
-    def test_a_supervisor_stopped_waiting_on_the_tracker_reads_unfinished_and_a_resume_finishes_it(self) -> None:
+    def test_a_supervisor_whose_tracker_refuses_the_close_finishes_it_in_one_pass(self) -> None:
         fx = self.closable_fixture()
         with self.backend.edit() as store:
-            store["failures"].append({"op": "comment", "ticket": "FX-1", "status": 409, "times": 1})
-        # The pass ends waiting on the tracker, and nothing runs another: the supervisor stopped there.
+            store["failures"].append({"op": "comment", "ticket": "FX-1", "status": 409, "times": 50})
+        # The pass doesn't wait on the tracker: it closes, archives and reads finished.
         last = self.once(fx)
-        self.assertTrue(any(line.startswith("waiting for the tracker publisher") for line in last.get("closeOut", [])), last)
-        self.assertFalse((fx.tmp / "flow-log/FX-1.closed.json").exists())
-        self.assert_partway(fx, "lead-run --resume")
-        self.finish_with_resume(fx)
+        self.assertFalse([line for line in last["closeOut"] if line.startswith("waiting for")], last)
+        self.assert_finished(fx)
+        self.assertIn(self.closing_entry(fx), closed_of(fx)["tracker"]["unposted"])
 
     def test_a_supervisor_stopped_in_the_archive_or_before_its_mark_reads_unfinished_and_a_resume_finishes_it(self) -> None:
         for point in ("archive", "closed.json"):
@@ -5688,16 +5889,6 @@ class CloseStoppedPartwayTests(unittest.TestCase):
         self.assertIn(code, (0, 1), out)
         self.assert_finished(fx)
 
-    def test_a_close_held_only_by_the_publishers_lag_still_names_a_resume(self) -> None:
-        """The publisher posts on a later pass by itself, so its lag alone doesn't make the close name lead-close."""
-        fx = self.closable_fixture()
-        with self.backend.edit() as store:
-            store["failures"].append({"op": "comment", "ticket": "FX-1", "status": 409, "times": 50})
-        self.once(fx)
-        self.assert_partway(fx, "lead-run --resume")
-        with self.backend.edit() as store:
-            store["failures"].clear()
-        self.finish_with_resume(fx)
 
     def test_a_close_held_only_by_a_running_full_health_still_names_a_resume(self) -> None:
         """A running fullHealth clears when it ends, on a pass of its own, so it alone doesn't name lead-close."""
@@ -5734,9 +5925,13 @@ class CloseStoppedPartwayTests(unittest.TestCase):
         self.assertNotIn("finished", self.marks(fx.tmp / "record"))
         code, out = fx.flow("lead-close", cwd=fx.main)
         self.assertIn(code, (0, 1), out)
-        self.assertIn("the tracker hasn't had every update", out)
-        self.assertIn("lead-close doesn't wait for the tracker", out)
-        self.assert_finished(fx)
+        archive = self.assert_finished(fx)
+        closed = closed_of(fx)
+        self.assertIn(self.closing_entry(fx), closed["tracker"]["unposted"])
+        self.assertEqual(json.loads((archive / "closed.json").read_text()), closed)
+        self.assertIn("left: the tracker hasn't had journal entries", out)
+        self.assertIn(f"tracker-retry --archive {archive}", out)
+        self.assertIn(f"tracker-retry --archive {archive}", (archive / "flow-log/FX-1.friction.md").read_text())
 
     def test_an_older_closed_json_without_an_entry_is_still_refused_and_still_returns_its_archive(self) -> None:
         fx = self.closable_fixture()
@@ -5823,36 +6018,25 @@ class CloseStoppedPartwayTests(unittest.TestCase):
                 self.assertNotIn("closing", json.loads((fx.tmp / "record/state.json").read_text())["meta"])
                 self.assertTrue(self.status(fx).startswith("supervisor: stopped; the delivery is closed."))
 
-    def test_a_close_waiting_on_the_tracker_publisher_under_a_live_supervisor_is_its_needs_not_a_stop(self) -> None:
+    def test_a_live_supervisor_whose_tracker_refuses_the_close_finishes_it_and_stops(self) -> None:
         fx = self.closable_fixture()
-        # The tracker refuses the close's own update, transiently, until it is cleared: the close is journaled, and
-        # then waits for the publisher to cover its entry.
+        # The tracker refuses the close's own update, transiently, for good: the close is journaled, archived and
+        # finished all the same, and the supervisor stops.
         with self.backend.edit() as store:
             store["failures"].append({"op": "comment", "ticket": None, "status": 503, "times": -1,
                                       "contains": "(delivery.closed)"})
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
-        listed = lambda: json.loads((fx.tmp / "record/needs-you.json").read_text()) if (fx.tmp / "record/needs-you.json").exists() else {}
-        held = lambda: any("tracker publisher hasn't posted" in item["text"] and item["holding"]
-                           for item in listed().get("items", []))
-        wait_for(lambda: bool(kinds(fx, "delivery.closed")), "the supervisor to journal the close")
-        wait_for(lambda: held() and listed().get("at", "") > kinds(fx, "delivery.closed")[-1]["at"],
-                 "the supervisor's list to hold the close on the publisher after it was journaled")
-        needs = json.loads((fx.tmp / "record/needs-you.json").read_text())
-        # What the page reads as a close still running: the list current, its supervisor running, the publisher holding it.
-        self.assertTrue(needs["running"], needs)
-        # The list carries its own words and each row's, said from the table: the page words none of them.
-        self.assertEqual(needs["words"], {"heading": "Waiting on someone", "holding": "Holding up the finish", "age": "for {age}"})
-        [lag] = [item for item in needs["items"] if item.get("kind") == "trackerLag"]
-        self.assertEqual((lag["who"], lag["said"]["headline"], lag["said"]["who"]), ("lead", "The tracker is behind the record", "The lead"))
-        words = run_delivery_module("run_delivery_for_the_lists_words")
-        self.assertEqual(needs["summary"], words.needs_summary(types.SimpleNamespace(release=Path(__file__).resolve().parents[1]), needs["items"]))
-        self.assertTrue(needs["summary"].endswith("holding up the finish."), needs["summary"])
-        self.assertGreater(datetime.datetime.fromisoformat(needs["staleAfter"].replace("Z", "+00:00")),
-                           datetime.datetime.now(datetime.timezone.utc))
-        self.assertEqual(self.marks(fx.tmp / "record").get("finished"), None)
-        self.assertTrue(self.status(fx).startswith("supervisor: running"))
+        wait_for(lambda: (self.marks(fx.tmp / "record").get("finished") or {}).get("entry") is not None,
+                 "the supervisor to finish the close")
+        wait_for(lambda: not read_lock_held(fx), "the supervisor to stop once the delivery closed")
+        self.assert_finished(fx)
         self.assertNotIn("stopped partway", self.status(fx))
+        self.assertIn(self.closing_entry(fx), closed_of(fx)["tracker"]["unposted"])
+        self.assertIn("503", closed_of(fx)["tracker"]["error"])
+        # Each pass showed the publisher's lag, if it saw one, as holding nothing.
+        lag = [item for each in passes(fx) for item in each.get("needsYou", []) if item["source"] == "tracker publisher"]
+        self.assertEqual({item["holding"] for item in lag} - {False}, set(), lag)
         # Only the close's own update was refused: every other entry's reached the tracker.
         texts = [c["text"] for issue in self.backend.read()["issues"].values() for c in issue["comments"]]
         self.assertTrue(texts)
@@ -5887,6 +6071,7 @@ class CloseStoppedPartwayTests(unittest.TestCase):
 
 # Where a row stops a close: (event, run_delivery.py function, the function that called it or None, which time).
 CLOSE_STOPS = {
+    "after the skip": ("call", "followups_step", None, 1),
     "archive": ("return", "archive_delivery", "archive_step", 1),
     "closed.json": ("return", "archive_step", None, 1),
     "friction": ("call", "archived_stub", None, 1),
@@ -6031,7 +6216,7 @@ class SupervisorPostMergeTests(unittest.TestCase):
             return out
 
         setup = ("lead-setup", "FX-1", "--plan", "docs/plan.md", "--integration", "integrate/fixture",
-                 "--pattern", PATTERN, "--authority", "push,draftPullRequests,readyPullRequests",
+                 "--base-chosen-by", "operator", "--pattern", PATTERN, "--authority", "push,draftPullRequests,readyPullRequests",
                  "--granted-by", "operator")
         rejected = list(setup)
         rejected[5] = "unserved/fixture"
@@ -6266,10 +6451,10 @@ class SupervisorPostMergeTests(unittest.TestCase):
         self.assertEqual(self.stage(fx, "FX-3"), "queued")
 
     def test_a_standing_break_is_named_by_every_lead_command_and_lead_accept_names_the_repair(self) -> None:
-        """While a base.broken stands, lead-accept, its --requeue, lead-flake and the status line say the queue runs
-        nothing until a repair is named, with the commands that name one; without one their output is unchanged.
-        lead-accept --repair queues the candidate as the repair, which the queue takes first and alone; its merge
-        journals base.repaired, and the held candidate then goes through."""
+        """While a base.broken stands, lead-accept, its --requeue, lead-flake, lead-known-failure and the status line say
+        the queue runs nothing until a repair is named, with the commands that name one; without one their output is
+        unchanged. lead-accept --repair queues the candidate as the repair, which the queue takes first and alone; its
+        merge journals base.repaired, and the held candidate then goes through."""
         fx = self.fixture()
         hold = "the queue runs no candidate until a repair is named"
         hand_off(fx, "FX-2", "lane-1")
@@ -6287,11 +6472,14 @@ class SupervisorPostMergeTests(unittest.TestCase):
         broken = kinds(fx, "base.broken")[-1]["id"]
         said = f"the base is broken (journal entry {broken}): {hold}"
         repair_commands = ("lead-accept KEY --repair", f"delivery_state.py --dir {fx.tmp / 'record'} repair --subject KEY")
-        code, out = fx.flow("lead-flake", "--check", "lint", "--ref", "https://tracker.test/F-1", cwd=fx.main)
-        self.assertEqual(code, 0, out)
-        self.assertIn(said, out)
-        for command in repair_commands:
-            self.assertIn(command, out)
+        for argv in (["lead-flake", "--check", "lint", "--ref", "https://tracker.test/F-1"],
+                     ["lead-known-failure", "--check", "lint", "--test", "test_known", "--repair", "https://tracker.test/F-2",
+                      "--why", "the base fails it"]):
+            code, out = fx.flow(*argv, cwd=fx.main)
+            self.assertEqual(code, 0, out)
+            self.assertIn(said, out)
+            for command in repair_commands:
+                self.assertIn(command, out)
         state_tool(fx, "patch", "--writer", "runner", "--version", str(record(fx)["state"]["version"]), "--element",
                    "queue[subject=FX-2]", "--set", json.dumps({"/stage": "stopped"}))
         code, out = fx.flow("lead-accept", "--requeue", "FX-2", cwd=fx.main)
@@ -7335,7 +7523,8 @@ mode = mode_file.read_text().strip() if mode_file.exists() else "pass"
 one = pathlib.Path("src/one.txt")
 with open(os.environ["FX_SUITE_LOG"], "a") as log:
     log.write(json.dumps({"cwd": os.getcwd(), "args": sys.argv[1:], "pid": os.getpid(),
-                          "prepared": pathlib.Path("prepared.txt").exists()}) + "\n")
+                          "prepared": pathlib.Path("prepared.txt").exists(),
+                          "progress": os.environ.get("RUN_DELIVERY_SUITE_PROGRESS")}) + "\n")
 if mode == "wait":
     # A worker of its own, as a real suite starts: only a stop of the run's whole group reaches it.
     import subprocess
@@ -7349,6 +7538,28 @@ if mode == "wait":
 if mode == "slow":
     # A run that takes measurable time, so its recorded seconds can be told from a constant.
     time.sleep(0.3)
+if mode in ("vitest", "bun", "direct", "pattern", "missing"):
+    # Three checks, the third failing, writing the reports the mode names into reports/: a recorded Vitest or Bun
+    # report for web and a clean one for api, one check-failures/1 file for both, or none; pattern prints failing ids.
+    reports, source = pathlib.Path("reports"), pathlib.Path(os.environ.get("FX_REPORTS", "."))
+    reports.mkdir(exist_ok=True)
+    print("check one: ok")
+    print("x" * 3000)
+    print("check two: ok")
+    print("check three: FAIL")
+    if mode in ("vitest", "bun"):
+        (reports / "web.xml").write_bytes((source / (mode + ".xml")).read_bytes())
+        (reports / "api.xml").write_text('<testsuite name="api"><testcase classname="api" name="test_fine"/></testsuite>')
+    if mode == "direct":
+        (reports / "all.json").write_text(json.dumps({"version": "check-failures/1", "checks": {
+            "web": {"failures": [{"id": "web.sum.test_negative", "message": "expected -2"}],
+                    "totals": {"ran": 4, "failed": 1, "skipped": 0}},
+            "api": {"failures": []}}}))
+    if mode == "pattern":
+        print("FAIL: tests.test_web.Sum.test_negative boom")
+        print("RERUN tests.test_api.Api.test_slow")
+    print("Error: the last error line")
+    sys.exit(1)
 print("x" * 3000)
 print("src/one.txt reads:", one.read_text().strip() if one.exists() else "(absent)")
 sys.exit({"pass": 0, "fail": 1, "budget": 3, "wait": 0, "slow": 0}[mode])
@@ -7363,6 +7574,10 @@ mode = mode_file.read_text().strip() if mode_file.exists() else ""
 if mode == "fail":
     print("the prepare step fails")
     sys.exit(1)
+if mode == "stale":
+    # A report left at a declared path before the run, which the run must never read as its own.
+    pathlib.Path("reports").mkdir(exist_ok=True)
+    pathlib.Path("reports/web.xml").write_text('<testsuite><testcase classname="stale" name="test_old"><failure/></testcase></testsuite>')
 if mode == "hang":
     # A prepare step that starts a child of its own and is stopped while it waits.
     import subprocess
@@ -7453,8 +7668,17 @@ class LeadSuiteTests(unittest.TestCase):
         wait_for(lambda: (fx.tmp / "suite-gate.started").exists(), "the suite to start")
         # Its folder names the run, so a checkout the run leaves can be told from one still in use.
         [owner] = list((m / ".orchestration/work/suite").glob("*/owner.json"))
-        self.assertEqual({k: v for k, v in json.loads(owner.read_text()).items() if k != "startedAt"},
+        written = json.loads(owner.read_text())
+        self.assertEqual({k: v for k, v in written.items() if k not in ("startedAt", "pidStarted")},
                          {"pid": proc.pid, "commit": at})
+        # And when that pid started, so a pid another process takes later reads as a run that has ended.
+        lstart = sh("ps", "-o", "lstart=", "-p", str(proc.pid), env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
+        self.assertEqual(written["pidStarted"], lstart.stdout.strip())
+        # It names where the suite keeps its progress, beside the record, started for this commit and not final.
+        progress = Path(self.runs(fx)[-1]["progress"])
+        self.assertEqual(progress.name, "suite-progress.json")
+        self.assertTrue((progress.parent / "state.json").exists(), "not beside the record")
+        self.assertEqual(json.loads(progress.read_text()), {"version": "suite-progress/1", "commit": at, "final": False})
         # The lead edits and commits in its own checkout while the run goes on: the run is the commit's.
         (m / "src/one.txt").write_text("edited under the run\n")
         commit(m, "FX-1: an edit under the suite")
@@ -7465,6 +7689,8 @@ class LeadSuiteTests(unittest.TestCase):
         checkout = Path(ran["cwd"])
         self.assertEqual(checkout.parent.parent.resolve(), (m / ".orchestration/work/suite").resolve(), ran)
         self.assertTrue(ran["prepared"], "the prepare steps didn't run in the checkout before the argv")
+        # Its end marks the progress final; a suite that wrote none still has the commit's.
+        self.assertEqual(json.loads(progress.read_text()), {"version": "suite-progress/1", "commit": at, "final": True})
         self.assertFalse(checkout.exists(), "the run's checkout outlived it")
         self.assertEqual(self.suite_checkouts(fx), [])
         [line] = self.lines(fx)
@@ -7582,6 +7808,9 @@ class LeadSuiteTests(unittest.TestCase):
         proc.communicate(timeout=60)
         self.assertNotEqual(proc.returncode, 0)
         wait_for(lambda: not alive(suite_pid) and not alive(worker), "the suite and its worker to stop")
+        # Its progress is left final and stopped, so nothing reads it as a run still going.
+        left = json.loads(Path(self.runs(fx)[-1]["progress"]).read_text())
+        self.assertEqual((left["final"], left["stopped"]), (True, True))
         self.assertEqual(self.suite_checkouts(fx), [])
         self.assertFalse(Path(self.runs(fx)[-1]["cwd"]).exists())
         # Stopped while a prepare step runs: the step's own child stops with it, and no checkout is left.

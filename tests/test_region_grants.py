@@ -232,7 +232,7 @@ class GrantLinesTests(CommandCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.fx, _ = command_fixture(cls, {"FX-5": "lane-1", "FX-7": "lane-2", "FX-8": "lane-3"})
+        cls.fx, _ = command_fixture(cls, {"FX-5": "lane-1", "FX-7": "lane-2", "FX-8": "lane-3", "FX-9": "lane-2"})
 
     def test_a_grant_a_carve_and_a_carry_print_each_span_s_first_and_last_line(self) -> None:
         long = "y" * 130 + "\n"
@@ -358,6 +358,46 @@ class GrantLinesTests(CommandCase):
         self.flow("lead-own", "--revoke-region", "lib/w.txt", "--lane", "lane-2", "--base", base, "--start", 9, "--end", 12)
         self.flow("review-prepare", "FX-8", "--round", "1", cwd=wt)
         self.assertTrue(list(review.glob("brief-*")))
+
+    def test_a_grant_after_the_lane_s_fork_holds_while_its_file_is_unchanged_since(self) -> None:
+        from tests.test_run_delivery_supervisor import hand_off
+        s = numbered(20, "s")
+        fork = self.push_base({"lib/s.txt": s})
+        granted, refusals = {}, {}
+        lane = self.fx.lane
+
+        def forked(key: str) -> Path:
+            # The lane forks, then the lead pushes a commit touching another file and grants at the new base.
+            wt = lane(key)
+            granted["base"] = self.push_base({"lib/elsewhere.txt": ["elsewhere\n"]}, "FX-1: another file")
+            self.grant("lib/s.txt", "lane-2", granted["base"], 8, 13, "--story", "FX-9")
+            return wt
+
+        def claimed_file_changes(wt: Path, url: str) -> None:
+            base = granted["base"]
+            self.assertEqual(self.claims("lib/s.txt"), [claim_of("lane-2", base, 8, 13, "lib/s.txt", "FX-9")])
+            moved = self.push_base({"lib/s.txt": [*s[:17], "s 18 moved\n", *s[18:]]}, "FX-1: the claimed file moves")
+            revoke = ("lead-own", "--revoke-region", "lib/s.txt", "--lane", "lane-2", "--start", 8, "--end", 13)
+            self.flow(*revoke, "--base", base)
+            self.assertEqual(self.claims("lib/s.txt"), [])
+            self.grant("lib/s.txt", "lane-2", moved, 8, 13, "--story", "FX-9")
+            refusals["moved"] = moved
+            refusals["prepare"] = self.flow("review-prepare", "FX-9", "--round", "2", cwd=wt, ok=False)
+            refusals["handoff"] = self.flow("handoff", "FX-9", "--pr", url, cwd=wt, ok=False)
+            self.flow(*revoke, "--base", moved)
+            self.grant("lib/s.txt", "lane-2", base, 8, 13, "--story", "FX-9")
+
+        self.fx.lane = forked
+        self.addCleanup(vars(self.fx).pop, "lane", None)
+        hand_off(self.fx, "FX-9", "lane-2", files={"lib/s.txt": "".join([*s[:9], "s 10 mine\n", *s[10:]])},
+                 before=claimed_file_changes)
+        for step in ("prepare", "handoff"):
+            with self.subTest(step=step):
+                out = " ".join(refusals[step].split())
+                self.assertIn("writer_not_owned", out)
+                self.assertIn(f"the file changed since {fork[:12]} in {refusals['moved'][:12]} (FX-1: the claimed file "
+                              f"moves). Regrant it at {fork[:12]}", out)
+                self.assertNotIn("outside the target base's history", out)
 
     def test_claims_check_asks_by_anchor_and_the_brief_says_to(self) -> None:
         from tests.test_run_delivery import commit

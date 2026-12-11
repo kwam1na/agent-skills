@@ -25,6 +25,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -37,6 +38,8 @@ STATE_TOOL = ROOT / "skills/orchestrate-work/scripts/delivery_state.py"
 RENDER = ROOT / "skills/orchestrate-work/scripts/render_state.py"
 POSIX_ONLY = "run-delivery is POSIX-only"
 EPIC = "EP-1"
+# A story of the record: an update about it posts on its own ticket.
+STORY_EP2 = {"subject": "EP-2", "title": "EP-2", "lane": "lane-1", "stage": "planned"}
 WORKFLOW = [
     {"id": "11", "name": "Start work", "from": ["Backlog"], "to": "In Progress"},
     {"id": "21", "name": "Submit for review", "from": ["In Progress"], "to": "In Review"},
@@ -626,6 +629,7 @@ class Delivery:
                     if not key.startswith(("RUN_DELIVERY", "DELIVERY_FLOW", "FX_TRACKER", "FAKE_TRACKER"))}
         self.env.update(self.backend.env())
         self.clock = 0
+        self.epic: str | None = EPIC
         self.journal: list[dict] = []
         self.planned: list[dict] = []
         self.queue: list[dict] = []
@@ -698,14 +702,15 @@ class Delivery:
         tp.mark(self.flow_log, EPIC, entry["id"], followup)
 
     def doc(self) -> dict:
-        return {"state": {"meta": {"trackerParent": EPIC}, "planned": self.planned, "queue": self.queue},
+        return {"state": {"meta": {"trackerParent": self.epic}, "planned": self.planned, "queue": self.queue},
                 "journal": self.journal}
 
     # The publisher.
 
     def publish(self, env: dict | None = None, wait: bool = True):
         process = subprocess.Popen([sys.executable, "-B", str(PUBLISHER), "--state-dir", str(self.state_dir),
-                                    "--repo", str(self.root)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    "--repo", str(self.root), *(["--delivery", EPIC] if self.epic is None else [])],
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, text=True, env={**self.env, **(env or {})}, cwd=self.root)
         if not wait:
             process.stdin.write(json.dumps(self.doc()))
@@ -805,6 +810,54 @@ class Scenarios:
         self.assertEqual(sum("journal entry 1 " in text for text in d.comments(EPIC)), 1, "the record's start posts to the epic once")
         self.assertFalse(any(f"journal entry {lane_posted['id']} " in text for text in comments))
 
+    def test_an_entry_whose_subject_isnt_a_ticket_posts_on_the_epic_naming_it_and_never_fails(self) -> None:
+        d = self.delivery()
+        d.ticket("EP-2")
+        # A story handed off sits in the queue, not the plan: it is still a ticket of the record.
+        d.ticket("EP-3")
+        d.queue.append({**d.planned.pop(), "stage": "queued"})
+        # A finish line's id, its resolution, and a decision on something that isn't a work item: each on the epic.
+        blocked = d.entry("blocker.recorded", "acs", {"text": "the finish line's check is down"})
+        resolved = d.entry("blocker.resolved", "acs", {"why": "it answers again"}, answers=[blocked["id"]])
+        decided = d.entry("decision.recorded", "main-pr", {"text": "Merge it as it stands", "why": "its review covers it"})
+        # A story of the record, no subject, and the epic itself: where they post today, with no line added.
+        story = d.entry("blocker.recorded", "EP-2", {"text": "the API is down"})
+        queued = d.entry("blocker.recorded", "EP-3", {"text": "its check is down"})
+        bare = d.entry("blocker.recorded", None, {"text": "every lane waits on the operator"})
+        epic = d.entry("blocker.recorded", EPIC, {"text": "the epic's scope is open"})
+        self.published(d)
+        on_epic, on_story, on_queued = d.comments(EPIC), d.comments("EP-2"), d.comments("EP-3")
+
+        def posted(entry: dict, comments: list[str]) -> list[str]:
+            return [text for text in comments if f"journal entry {entry['id']} " in text]
+
+        for entry, subject in ((blocked, "acs"), (resolved, "acs"), (decided, "main-pr")):
+            with self.subTest(entry=entry["kind"], subject=subject):
+                self.assertEqual(d.outcomes(entry["id"]), ["comment"])
+                [text] = posted(entry, on_epic)
+                self.assertIn(f"About {subject}, which isn't a ticket of this delivery.", text)
+                self.assertEqual([line["ticket"] for line in d.lines(entry["id"])], [EPIC])
+        [text] = posted(story, on_story)
+        self.assertEqual(posted(story, on_epic), [])
+        self.assertEqual(posted(queued, on_epic), [])
+        for entry, comments in ((story, on_story), (queued, on_queued), (bare, on_epic), (epic, on_epic)):
+            with self.subTest(entry=entry["id"], subject=entry["subject"]):
+                self.assertEqual(d.outcomes(entry["id"]), ["comment"])
+                [text] = posted(entry, comments)
+                self.assertNotIn("which isn't a ticket of this delivery", text)
+        self.assertEqual([item for item in d.needs_you() if "was refused" in item["text"]], [])
+        # Replayed: the same markers, so a second run posts nothing.
+        self.published(d)
+        self.assertEqual((d.comments(EPIC), d.comments("EP-2"), d.comments("EP-3")), (on_epic, on_story, on_queued))
+        # With no epic to post on, such an entry is skipped with its reason, never failed.
+        d.epic = None
+        orphan = d.entry("decision.recorded", "main-pr", {"text": "Ship it", "why": "nothing is left"})
+        self.published(d)
+        [line] = d.lines(orphan["id"])
+        self.assertEqual(line["outcome"], "skip", line)
+        self.assertEqual(line["reason"], "main-pr isn't a ticket of this delivery, and the record names no epic to post on")
+        self.assertEqual(d.comments(EPIC), on_epic)
+
     def test_a_hold_and_its_clearing_post_under_waiting_and_a_derived_wait_posts_nothing(self) -> None:
         d = self.delivery()
         d.ticket("EP-2")
@@ -893,9 +946,12 @@ class Scenarios:
             store["token"] = "rotated"
         code, out = d.publish()
         self.assertEqual(code, 1, out)
-        holding = [item for item in d.needs_you() if item["holding"]]
-        self.assertEqual(len(holding), 1, d.needs_you())
-        self.assertIn("unauthorized", holding[0]["text"])
+        # Shown, naming the entries and the last error, and holding nothing: the tracker is a mirror.
+        [lag] = [item for item in d.needs_you() if item.get("lag")]
+        self.assertFalse(lag["holding"], lag)
+        self.assertIn("The tracker publisher hasn't posted journal entries 1, 2", lag["text"])
+        self.assertIn("unauthorized", lag["text"])
+        self.assertEqual([item for item in d.needs_you() if item["holding"]], [])
         with d.backend.edit() as store:
             store["token"] = "good"
         self.published(d)
@@ -968,6 +1024,14 @@ class Scenarios:
         d.fail("comment", 403, ticket="EP-3", times=-1)
         self.published(d)
         self.assertEqual(d.outcomes(alone["id"]), ["failed"])
+
+        # A subject that isn't a ticket posts on the epic, and its refusal is judged as the epic's: the project still
+        # answers, so only the epic refuses, and the entry fails rather than holding every later one.
+        outside = d.entry("lease.granted", "main-pr")
+        d.fail("comment", 403, ticket=EPIC, times=-1)
+        d.fail("status", 403, ticket=EPIC, times=-1)
+        self.published(d)
+        self.assertEqual(d.outcomes(outside["id"]), ["failed"])
 
     def test_an_unreadable_epic_asks_the_project_whether_the_site_refuses(self) -> None:
         d = self.delivery()
@@ -1333,6 +1397,23 @@ class Scenarios:
                       f"journal entry {entry['id']}.]", text)
         self.assertEqual(d.outcomes(entry["id"]), ["comment"])
 
+    def test_a_stopped_post_carries_what_its_failed_check_s_report_found(self) -> None:
+        d = self.delivery()
+        d.ticket("EP-2")
+        started = d.entry("check.started", "EP-2", {})
+        found = {"failures": [{"id": "suite.test_alpha", "title": "Alpha", "where": {"file": "tests/a.py", "line": 7},
+                               "message": "1 != 2", "cases": ["x=1"], "rerun": "pytest tests/a.py -k test_alpha"}],
+                 "totals": {"ran": 30, "failed": 1}}
+        failed = d.entry("check.failed", "EP-2", {"check": "suite", "timedOut": False, "failing": [], "more": 0,
+                                                  "log": "logs/x-suite.log", "found": found}, because=[started["id"]])
+        d.entry("candidate.stopped", "EP-2", {"reason": "check_failed", "detail": "failing checks: suite"},
+                because=[failed["id"]])
+        self.published(d)
+        stopped = [text for text in d.comments("EP-2") if "check_failed" in text or "failing checks" in text][-1]
+        self.assertIn("suite failed: 1 of 30 failed: Alpha (tests/a.py:7)", stopped)
+        self.assertIn("- Alpha (tests/a.py:7): 1 != 2. Failed cases: x=1. Id `suite.test_alpha`, rerun "
+                      "`pytest tests/a.py -k test_alpha`", stopped)
+
     def test_a_torn_ledger_line_loses_only_itself(self) -> None:
         d = self.delivery()
         d.ticket("EP-2")
@@ -1415,8 +1496,147 @@ class JiraPublisherTests(Scenarios, unittest.TestCase):
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class ContractOnlyPublisherTests(Scenarios, unittest.TestCase):
-    """The same scenarios against an adapter that implements only `tracker-adapter/1`, with no Jira code."""
+    """The same scenarios against an adapter that implements only `tracker-adapter/1`, with no Jira code, and
+    `tracker-retry --archive`'s run over a closed delivery's archive, which the publisher makes the same through any
+    adapter."""
     BACKEND = FileBackend
+
+    # `tracker-retry --archive`: the publisher over a record the close archived while the tracker refused it.
+
+    def closed_unposted(self) -> tuple[Delivery, Path, list[dict]]:
+        """A delivery whose tracker refused every call at its close: its record and flow log copied into an archive's
+        layout, as the close leaves them, with a handed-off entry, a follow-up and a merge the ledger lacks."""
+        d = self.delivery()
+        d.ticket("EP-2")
+        d.start_posted()
+        owed = [d.entry("candidate.handed", "EP-2"), d.followup("EP-2", "F1", "Tidy the parser"),
+                d.entry("candidate.merged", "EP-2")]
+        with d.backend.edit() as store:
+            store["token"] = "rotated"
+        self.assertEqual(d.publish()[0], 1)
+        archive = d.tmp / "archive"
+        shutil.copytree(d.state_dir, archive / "record")
+        shutil.copytree(d.flow_log, archive / "flow-log")
+        return d, archive, owed
+
+    def retry(self, d: Delivery, archive: Path) -> tuple[int, list[str]]:
+        return tp.retry(d.doc(), archive / "record", archive / "flow-log", EPIC, tp.settings(d.root), d.root, d.env)
+
+    def archived_outcomes(self, d: Delivery, archive: Path, entry: dict) -> list[tuple[str, bool]]:
+        return [(line["outcome"], bool(line.get("found"))) for line in tp.read_ledger(archive / "record")
+                if line["journal"] == entry["id"] and line["init"] == d.init()]
+
+    def created(self, d: Delivery) -> list[list]:
+        return [call for call in d.calls() if call[0] == "create"]
+
+    def test_tracker_retry_posts_what_the_archive_lacks_once_and_a_second_run_posts_nothing(self) -> None:
+        d, archive, (handed, filed, merged) = self.closed_unposted()
+        # The tracker still refusing: nothing is written as posted, and it says what is unposted.
+        code, said = self.retry(d, archive)
+        self.assertEqual(code, 1, said)
+        self.assertEqual([line for line in tp.read_ledger(archive / "record") if line["journal"] != 1], [])
+        self.assertIn(f"still unposted: journal entries {handed['id']}, {filed['id']}, {merged['id']}", said)
+        with d.backend.edit() as store:
+            store["token"] = "good"
+        code, said = self.retry(d, archive)
+        self.assertEqual(code, 0, said)
+        for entry in (handed, merged):
+            self.assertEqual(sum(f"journal entry {entry['id']} " in text for text in d.comments("EP-2")), 1, entry)
+            self.assertIn(f"posted journal entry {entry['id']}: its comment on EP-2", said)
+        [create] = self.created(d)
+        self.assertEqual(d.backend.read()["issues"][create[1]]["labels"], ["agent-followup-ep-2-f1"])
+        self.assertIn(f"filed follow-up {create[1]} for journal entry {filed['id']}", said)
+        self.assertEqual(tp.waiting(d.doc(), archive / "record", archive / "flow-log", EPIC)[0], [])
+        # The live record's ledger is not the archive's: it is left as the close left it.
+        self.assertEqual([line["journal"] for line in d.ledger() if line.get("final")], [1])
+        # Twice is once.
+        comments = d.comments("EP-2")
+        code, said = self.retry(d, archive)
+        self.assertEqual((code, said), (0, ["nothing to post: the tracker has every entry the archive holds"]))
+        self.assertEqual((d.comments("EP-2"), len(self.created(d))), (comments, 1))
+
+    def test_tracker_retry_finds_what_the_tracker_already_has_and_posts_none_of_it_again(self) -> None:
+        d, archive, (handed, filed, merged) = self.closed_unposted()
+        with d.backend.edit() as store:
+            store["token"] = "good"
+        # The live record posts after the archive was taken, as lead-close's last render does: the archive's ledger is
+        # behind the tracker, and the markers say so.
+        self.published(d)
+        comments = d.comments("EP-2")
+        code, said = self.retry(d, archive)
+        self.assertEqual(code, 0, said)
+        self.assertEqual((d.comments("EP-2"), len(self.created(d))), (comments, 1))
+        for entry in (handed, merged):
+            self.assertEqual(self.archived_outcomes(d, archive, entry), [("comment", True)])
+            self.assertIn(f"found journal entry {entry['id']}'s comment on EP-2 already: not posted again", said)
+        self.assertEqual(self.archived_outcomes(d, archive, filed), [("create", True), ("skip", False)])
+
+    def test_tracker_retry_stopped_between_the_trackers_answer_and_its_line_posts_nothing_twice(self) -> None:
+        d, archive, (handed, filed, merged) = self.closed_unposted()
+        with d.backend.edit() as store:
+            store["token"] = "good"
+        stopped = subprocess.run(
+            [sys.executable, "-B", "-c", "import importlib.util, json, sys\n"
+             "spec = importlib.util.spec_from_file_location('tp', sys.argv[1])\n"
+             "tp = importlib.util.module_from_spec(spec); spec.loader.exec_module(tp)\n"
+             "from pathlib import Path\n"
+             "doc, archive, root = json.loads(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4])\n"
+             "tp.retry(doc, archive / 'record', archive / 'flow-log', 'EP-1', tp.settings(root), root)\n",
+             str(PUBLISHER), json.dumps(d.doc()), str(archive), str(d.root)],
+            env={**d.env, "TRACKER_PUBLISHER_EXIT_AFTER": "comment"}, capture_output=True, text=True, timeout=120)
+        self.assertEqual(stopped.returncode, 9, stopped.stderr)
+        self.assertEqual(self.archived_outcomes(d, archive, handed), [], "stopped before its line")
+        code, said = self.retry(d, archive)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(sum(f"journal entry {handed['id']} " in text for text in d.comments("EP-2")), 1)
+        self.assertEqual(self.archived_outcomes(d, archive, handed), [("comment", True)])
+        self.assertEqual(len(self.created(d)), 1)
+
+    def test_what_the_close_lists_is_what_the_ledger_lacks_on_the_seat_that_posts_and_nothing_elsewhere(self) -> None:
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec = importlib.util.spec_from_file_location("run_delivery_tracker_left", SCRIPTS / "run_delivery.py")
+            rd = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(rd)
+        finally:
+            sys.dont_write_bytecode = previous
+        d = self.delivery()
+        d.ticket("EP-2")
+        d.start_posted()
+        filed = d.followup("EP-2", "F1", "Filed before the close")
+        self.published(d)
+        unfiled = d.followup("EP-2", "F2", "Refused at the close")
+        merged = d.entry("candidate.merged", "EP-2")
+        with d.backend.edit() as store:
+            store["token"] = "rotated"
+        self.assertEqual(d.publish()[0], 1)
+        c = types.SimpleNamespace(state=d.state_dir, flow_log=d.flow_log, delivery=EPIC)
+        shown = {**d.doc(), "state": {**d.doc()["state"], "meta": {"trackerParent": EPIC, "collab": True}}}
+        with mock.patch.object(rd, "tracker_conf", return_value={"mode": "publisher"}), \
+                mock.patch.object(rd, "load_state", return_value=shown):
+            with mock.patch.object(rd.tracker_publisher, "posts_here", return_value=True):
+                left = rd.tracker_left(c, shown)
+            # A filed follow-up is not listed; the one refused at the close is, beside every entry the ledger lacks.
+            self.assertEqual((left["unposted"], left["unfiled"]), ([unfiled["id"], merged["id"]], ["EP-2-F2"]), left)
+            self.assertNotIn(filed["id"], left["unposted"])
+            self.assertIn("unauthorized", left["error"])
+            # A seat that doesn't post never wrote this ledger: it lists nothing.
+            with mock.patch.object(rd.tracker_publisher, "posts_here", return_value=False):
+                self.assertIsNone(rd.tracker_left(c, shown))
+        with mock.patch.object(rd, "tracker_conf", return_value={"mode": "manual"}):
+            self.assertIsNone(rd.tracker_left(c, shown))
+
+    def test_tracker_retry_on_a_seat_that_did_not_hold_delivery_posts_nothing_and_says_so(self) -> None:
+        d, archive, _ = self.closed_unposted()
+        with d.backend.edit() as store:
+            store["token"] = "good"
+        with mock.patch.object(tp, "posts_here", return_value=False):
+            code, said = self.retry(d, archive)
+        self.assertEqual(code, 0, said)
+        self.assertIn("this archive's seat didn't hold delivery", said[0])
+        self.assertEqual((d.comments("EP-2"), self.created(d)), ([], []))
+        self.assertEqual([line["journal"] for line in tp.read_ledger(archive / "record")], [1])
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
@@ -1448,6 +1668,44 @@ class AdapterContractTests(unittest.TestCase):
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class StoppedPostTests(unittest.TestCase):
+    """The Stopped post says what each failed check's report found, and reads as before without one."""
+
+    LOG = "logs/x-suite.log"
+
+    def journal(self, found: dict | None) -> list[dict]:
+        data = {"check": "suite", "timedOut": False, "failing": [] if found else ["suite.test_alpha"], "more": 0,
+                "log": self.LOG, **({"found": found} if found is not None else {})}
+        return [{"id": 1, "kind": "check.started", "lane": None, "subject": "EP-2", "data": {}},
+                {"id": 2, "kind": "check.failed", "lane": None, "subject": "EP-2", "data": data, "because": [1]},
+                {"id": 3, "kind": "candidate.stopped", "lane": None, "subject": "EP-2",
+                 "data": {"reason": "check_failed", "detail": "failing checks: suite"}, "because": [2]}]
+
+    def test_a_cause_without_found_adds_nothing_to_the_post(self) -> None:
+        journal = self.journal(None)
+        self.assertEqual(tp.found_notes(journal[2], journal), [])
+        self.assertEqual(tp.found_notes(journal[1], journal), [])
+
+    def test_a_backtick_in_an_id_or_command_never_closes_its_span(self) -> None:
+        self.assertEqual(tp.code("a.b"), "`a.b`")
+        self.assertEqual(tp.code("run `x` now"), "``run `x` now``")
+        self.assertEqual(tp.code("``y``"), "``` ``y`` ```")
+        journal = self.journal({"failures": [{"id": "t`1", "rerun": "echo ``quoted``"}]})
+        [note] = tp.found_notes(journal[2], journal)
+        self.assertIn("Id ``t`1``, rerun ``` echo ``quoted`` ```", note)
+
+    def test_ten_long_failures_stay_inside_the_tracker_s_limit(self) -> None:
+        failures = [{"id": "x" * 2048, "title": "t" * 200, "where": {"file": "f" * 4096, "line": 9},
+                     "message": "m" * 500, "cases": ["c" * 500] * 10, "moreCases": 4, "rerun": "r" * 2048}
+                    for _ in range(10)]
+        journal = self.journal({"failures": failures, "more": 3, "totals": {"ran": 99, "failed": 13}})
+        notes = tp.found_notes(journal[2], journal)
+        text = tp.body_of(journal[2], "Stopped", notes, "EP-1", 32767)
+        self.assertLessEqual(tp.units(text), 32767)
+        self.assertIn("[Cut to the tracker's 32767-character limit", text)
+        self.assertTrue(text.startswith("Stopped: EP-2 was stopped"), text[:80])
+
+
 class TrackerSettingsTests(unittest.TestCase):
     def test_settings_refuse_bad_targets_and_name_the_moves_without_one(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="tracker-targets-"))
@@ -1586,7 +1844,7 @@ class RenderedPublisherTests(unittest.TestCase):
         tool("init", "--headline", "A delivery")
         version = json.loads(tool("show").stdout)["state"]["version"]
         tool("patch", "--writer", "lead", "--version", str(version), "--patch",
-             json.dumps({"meta": {"trackerParent": EPIC}}))
+             json.dumps({"meta": {"trackerParent": EPIC}, "planned": [STORY_EP2]}))
         tool("journal", "--kind", "decision.recorded", "--text", "Record starts", "--why", "a test's record")
         tool("journal", "--kind", "lease.granted", "--subject", "EP-2", "--data", json.dumps({"lease": "app", "holder": "lane-1"}))
         render = lambda: subprocess.Popen([sys.executable, "-B", str(RENDER), "--dir", str(state), "--binding",
@@ -1622,7 +1880,7 @@ class EveryTrackerPostsThroughThePublisherTests(unittest.TestCase):
         tool("init", "--headline", "A delivery")
         version = json.loads(tool("show").stdout)["state"]["version"]
         tool("patch", "--writer", "lead", "--version", str(version), "--patch",
-             json.dumps({"meta": {"trackerParent": EPIC}}))
+             json.dumps({"meta": {"trackerParent": EPIC}, "planned": [STORY_EP2]}))
         tool("journal", "--kind", "decision.recorded", "--text", "Record starts", "--why", "a test's record")
         for kind, subject, data in entries:
             tool("journal", "--kind", kind, "--subject", subject, "--lane", "lane-1", "--data", json.dumps(data))
@@ -2844,7 +3102,8 @@ class LinearPublisherTests(unittest.TestCase):
                 if outcome == "transient":
                     self.assertEqual(code, 1, out)
                     self.assertEqual(d.lines(entry["id"]), [], "no ledger line, success or otherwise")
-                    self.assertTrue([item for item in d.needs_you() if item["holding"]])
+                    lag = [item for item in d.needs_you() if item.get("lag")]
+                    self.assertEqual([item["holding"] for item in lag], [False], d.needs_you())
                     d.reachable()
                     self.published(d)
                     self.assertEqual(d.outcomes(entry["id"])[-1], "comment", "the next run retries from there")
@@ -3183,7 +3442,7 @@ class RegistryUpdateTests(unittest.TestCase):
         (folder / "state").mkdir()
         journal = [{"id": number, "at": f"2026-01-01T00:00:{number:02d}Z", **entry}
                    for number, entry in enumerate(entries, start=1)]
-        doc = {"state": {"meta": {"trackerParent": "EP-1"}, "queue": [], "planned": []}, "journal": journal}
+        doc = {"state": {"meta": {"trackerParent": "EP-1"}, "queue": [], "planned": [STORY_EP2]}, "journal": journal}
         adapter = StubAdapter()
         publisher = tp.Publisher(doc, folder / "state", {"transitions": {}}, adapter, "EP-1", folder / "flow-log")
         for entry in publisher.journal:
@@ -3214,6 +3473,29 @@ class RegistryUpdateTests(unittest.TestCase):
             [(_, merged), (_, stopped)] = self.posted(self.MERGED, self.STOPPED)
         self.assertTrue(merged.startswith(f"Landed, by the copy (lane-1): EP-2 is in\n\nAt {'a' * 7}"), merged)
         self.assertTrue(stopped.startswith("Halted, by the copy: EP-2 was stopped\n\nBecause: unit failed"), stopped)
+
+    def test_lead_block_and_lead_decide_say_where_an_update_about_a_subject_outside_the_record_goes(self) -> None:
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec = importlib.util.spec_from_file_location("run_delivery_where_it_posts", SCRIPTS / "run_delivery.py")
+            rd = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(rd)
+        finally:
+            sys.dont_write_bytecode = previous
+        state = {"meta": {"trackerParent": EPIC}, "planned": [STORY_EP2], "queue": []}
+        said = lambda kind, subject, shown: (mock.patch.object(rd, "load_state", return_value={"state": shown}).start(),
+                                             rd.where_it_posts(kind, subject))[1]
+        self.addCleanup(mock.patch.stopall)
+        # A story of the record, the epic, or no subject: nothing more is said.
+        for subject in ("EP-2", EPIC, None):
+            with self.subTest(subject=subject):
+                self.assertIsNone(said("blocker.recorded", subject, state))
+        self.assertEqual(said("decision.recorded", "main-pr", state),
+                         f"main-pr isn't a ticket of this delivery: its tracker update posts on the epic {EPIC}, naming it")
+        self.assertEqual(said("blocker.recorded", "main-pr", {**state, "meta": {}}),
+                         "main-pr isn't a ticket of this delivery, and the record names no epic: no tracker update "
+                         "posts for it")
 
     def test_each_destination_posts_where_the_registry_says_and_a_kind_with_none_posts_nothing(self) -> None:
         broken = {"kind": "base.broken", "subject": "EP-2", "lane": None, "data": {"source": "lead", "detail": "red"}}

@@ -726,6 +726,10 @@ Test scenarios:
 Every row is a case in `LeadMayStopTests`, `LeaseTests` or `LeadListenerTests`, on the fixtures those classes build,
 and row 13's messaging case joins the `lease_live` tests in `tests/test_run_delivery_messaging.py`.
 
+### V26-4128. Don't call the lead not listening while it restarts its wait after a wake
+
+Lane 2, tier 2, after V26-3646. Added mid-delivery: Filed under epic V26-4118 as a stopgap beside V26-3615 after the operator saw a false 'lead isn't listening' during V26-4119; it edits the same lease code as V26-3615 and V26-3646, so it joins lane 2 after them
+
 ## Tracker changes before setup
 
 `lead-setup` reads each story's Acceptance Criteria from its tracker item, and epic 2 makes it stop on a story that

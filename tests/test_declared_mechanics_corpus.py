@@ -135,6 +135,8 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
         "Stop only processes you started, by the pid you recorded, never by pattern",
     ),
     "skills/orchestrate-work/references/orchestration-guide.md": (
+        "The one other checkout `workRoot` may hold is a run-delivery `lead-suite` checkout at"
+        " `workRoot/suite/<commit>-<random>/checkout` whose run is alive",
         "Stop only processes you started, by the pid you recorded, never by pattern",
         # The lane brief's review step.
         "Ask each lens for its result in review-lens-result/1, on top of the shape `$obtain-review`'s round brief gives",
@@ -302,6 +304,29 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
         " convention and stays `{\"status\": \"unverified\"}`",
         "it builds no realization runtime, and this workflow launches no"
         " subordinate runtime",
+    ),
+    # A running integration suite is a live run on the Now page, and its own
+    # checkout holds nothing while that run is alive.
+    "skills/delivery-views/SKILL.md": (
+        "its mark \"Suite · <n> of ~<m> min\", or \"Suite · <n> min\" with no"
+        " usual time, whatever a round or a request at that head says",
+        "with the Suite mark stopped and no change request said to come next"
+        " until a later run at the integration's head passes or goes over budget",
+        "A screen reader hears it as one sentence, which changes only when the"
+        " run passes its usual time or its budget.",
+        "and only while it is that run's: its commit is the running head and it isn't final.",
+        "The hosted page never carries it: its logs are paths on the lead's machine.",
+    ),
+    "skills/run-delivery/SKILL.md": (
+        "names its path to the fullHealth run in `RUN_DELIVERY_SUITE_PROGRESS`, and marks it `final` when the run ends,"
+        " and `stopped` too when the run is stopped part way.",
+        "a blocker the supervisor recorded for a checkout whose run is still"
+        " alive stays out of \"Needs you\" and holds nothing until that run ends",
+        "and when that pid started, as `pidStarted`: while the process that started then runs, the merge queue's"
+        " `serve` runs beside the checkout and the supervisor records no blocker for it.",
+        "a folder an older run wrote without `pidStarted` is refused by `serve` and kept by the supervisor while its"
+        " pid runs",
+        "A live run's checkout, which `serve` runs beside, it neither removes nor records.",
     ),
 }
 

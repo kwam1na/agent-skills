@@ -178,7 +178,10 @@ A repository that delivers to more than one long-lived base, such as `main` and 
 them in the binding's optional `bases`, beside `base.ref`, which stays the default:
 `"bases": ["main", "integration-*"]`. Each entry is an exact branch name, or a pattern whose `*` matches within one
 segment of the name. A delivery to any base that matches then needs no edit to the binding. `lead-setup` requires
-`--base` once `bases` is declared, so where the work lands is settled before any lane starts. Lanes and the merge queue
+`--base` or `--integration` once `bases` serves more than `base.ref`, so where the work lands is settled before any
+lane starts: without one it refuses with the question to put to the operator, naming each served base once, and with
+one it needs `--base-chosen-by WHO`, which the delivery file records as its approval `base`. A delivery already
+running on `base.ref` moves onto its own integration base with `lead-sync --to-integration BRANCH --reason TEXT`. Lanes and the merge queue
 read the binding from the delivery's own base, so every base it serves carries a binding that lists it: cut a new base
 after the binding gained `bases`, or commit the binding there too. [Base mismatch](#base-mismatch) covers the
 refusals.
@@ -294,6 +297,41 @@ delivery didn't make, lint only the files each candidate changes, so a lane is n
 gate that fails there fails every candidate, and the queue reads it as a broken base. Repair the base first, or
 narrow the gate as above to what candidates change, and say in the plan which old failure is out of scope. Never drop
 the gate.
+
+**Say what a failed check found.** Give a check a `report` naming the file its runner writes what failed to, and the
+queue records each failure's title, place, message and failed cases, with its id and a rerun command to copy, in the
+record, the views and the Stopped post. Most runners write JUnit XML: pytest with `--junitxml`, Jest through
+`jest-junit`, Vitest with `--reporter=junit --outputFile`, Bun with `--reporter=junit --reporter-outfile`. A runner of
+your own can write `check-failures/1`, the record's own shape, directly.
+
+```text example outline
+{"id": "web-unit", "argv": ["npx", "vitest", "run", "--reporter=junit", "--outputFile=reports/web-unit.xml"],
+ "cwd": "web", "reasons": ["web unit tests"], "prerequisites": [],
+ "report": {"path": "reports/web-unit.xml", "format": "junit", "rerun": ["npx", "vitest", "run", "{file}", "-t", "{name}"]}}
+```
+
+The path is relative to the check's `cwd`, stays in the checkout and belongs to that check alone. Ignore it in git,
+or a passing run that leaves it behind stops as `dirty_checkout`. Once a report is read its ids are the ones a
+declared flake is matched against, so check your `flakes` patterns against them. A report that is missing, malformed
+or over 4 MiB changes nothing about the verdict: the failure says the report could not be read.
+
+A check with a report may also say how to run only some of its tests, so a declared flake's retry runs just the
+failing ones: `namedTests`, an argv like `argv` whose one `{ids}` element becomes the failing ids, each an argument
+of its own. Its runner must take back as arguments the ids its report names, and write the same report on a pass as
+well, with the number of tests it ran in `totals.ran`: the retry passes only when its own report shows every id ran
+and passed. Without a complete failure list the retry runs the whole check, and the base re-run always does.
+
+```text example outline
+{"id": "unit", "argv": ["./run-unit-tests", "--report", "reports/unit.json"], "cwd": ".", "reasons": ["unit tests"],
+ "prerequisites": [], "report": {"path": "reports/unit.json", "format": "check-failures/1"},
+ "namedTests": ["./run-unit-tests", "--report", "reports/unit.json", "{ids}"]}
+```
+
+**Say what failed in the lead's full suite.** `fullHealth` is one command, so name the reports its checks write in
+`fullHealthReports`, each `{check, path, format, rerun?}`, and a failed `lead-suite` line names each failing check and
+its failures, with the path of a log of the whole output. A runner of your own can write one `check-failures/1` file
+for several checks, `{"version": "check-failures/1", "checks": {"web": {"failures": [...]}, "api": {"failures": []}}}`,
+named by each check's entry. Without reports, the line names the failures the binding's failure pattern reads.
 
 ### A knowledge library (optional)
 
@@ -746,7 +784,8 @@ accepted it (its checkout stays until you run `lead-accept` or record a decision
 child process that won't stay up, and the tracker publisher's own items. A child that won't stay up, and a checkout an
 interrupted `lead-suite` left where the merge queue refuses to run beside it, are journalled as blockers, so your
 `lead-wait` wakes on them; the supervisor resolves each once the child has stayed up for a pass or the checkout has
-gone, and removes such a checkout itself when no run uses it. The line map's Now chapter shows the same
+gone, and removes such a checkout itself when no run uses it. A live run's own checkout holds nothing: the queue runs
+beside it. The line map's Now chapter shows the same
 "Needs you" from the supervisor's last pass, what holds the close first, each item with where it comes from and what
 clears it. While the supervisor isn't running, or its list is a pass overdue, the chapter says the list is
 unavailable. Record a decision, and why you made it, with `lead-decide`, and a blocker with `lead-block`; each
@@ -792,8 +831,10 @@ lane is idle or done, the decision is recorded, and nothing in "Needs you" holds
 itself, in order: `fullHealth` once per base head (skipped when the
 base declares the `focused` posture, and already run at that head when the delivery merged anything, since the
 supervisor runs it after each merge or batch), a follow-up for
-each deferred finding, `delivery.closed` and then a wait until the tracker has every update, and the archive, which
-holds the friction stub, and then it stops. `closed.json` names the archived stub. There is nothing else to run for the
+each deferred finding, `delivery.closed` without waiting for the tracker, and the archive, which
+holds the friction stub, and then it stops. `closed.json` names the archived stub, and its `tracker` lists the journal
+entries and follow-ups the tracker didn't have at the close: `tracker-retry --archive PATH` posts them from the archive
+afterwards, once each. There is nothing else to run for the
 close. `lead-close` is for closing early, or with the supervisor down. It refuses while no decision stands, and
 `lead-close --without-compounding "<why>"` records the decision as skipped. With the lead's checkout gone, the archived copy still serves the live
 view:
@@ -914,8 +955,8 @@ publisher from its own ledger, and the start move at each `lane-start`. A delive
 setup, which `bases` then requires:
 
 ```text example outline
-run_delivery.py lead-setup <delivery-key> --base integration-2 --plan docs/plans/<delivery-key>.md \
-  --pattern '^### (?P<key>[A-Z]+-[0-9]+)\. (?P<title>.+)$' --review-when pipeline-green \
+run_delivery.py lead-setup <delivery-key> --base integration-2 --base-chosen-by 'the operator' \
+  --plan docs/plans/<delivery-key>.md --pattern '^### (?P<key>[A-Z]+-[0-9]+)\. (?P<title>.+)$' --review-when pipeline-green \
   --authority push,draftPullRequests,readyPullRequests --granted-by 'the operator'
 ```
 
@@ -1009,8 +1050,11 @@ refused, naming Bitbucket as the forge that has them.
   it with that delivery's own delivery file and plan commits only, a clean merge of the base among them: they read the
   worktree's own delivery file, commit it there, and print the `lead-push` command. It waits for the merge queue lock
   and checks the base again before publishing. If the queue or another writer moved the base, update your checkout and
-  run it again. Use `lead-flake --check ID --ref REF --test REGEX` to cover a known failing test during a check.
-  The declaration applies to the exact remote base commit and check id, and the binding takes precedence for that check. A
+  run it again. Use `lead-flake --check ID --ref REF --test REGEX` to cover a flaky test during a check.
+  The declaration applies to the exact remote base commit and check id, and the binding takes precedence for that check.
+  A test the base itself fails every time is no flake: `lead-known-failure --check ID --test REGEX --repair REF --why
+  TEXT` declares it known at the exact remote base commit, and the queue's own landings carry it on until one passes
+  the check. A
   worktree behind the base, diverged from it, ahead with any other commit (another lead's, or a merge that adds a file
   of its own), on any delivery's story branch, or with uncommitted changes is refused, naming the reason.
   `doctor --delivery` reads a lead worktree as it reads the base's checkout.
@@ -1064,7 +1108,11 @@ Where a host offers less otherwise, the workflow takes the path on the right:
 - **The merge queue normally syncs the base into the lane branch.** To direct a base merge before hand-off,
   the lead first runs `lead-authorize-base-merge KEY --reviewed HEAD --base COMMIT` and sends the printed
   merge commands to the lane. A lane that follows them can retain its aligned review if its owned content and story delta are unchanged. It runs its
-  gates and any required in-app and PR checks at the merged head.
+  gates and any required in-app and PR checks at the merged head. A merge the lane already made is authorized after
+  the fact with `--merge MERGE` and one `--base`, when its parents are the reviewed head (or a head carried from it)
+  and that base; it hands off as it is. Lines added after the last authorized merge need no new round when each hunk
+  lies inside a region the lead granted the lane at a merged-in base or later, on a file unchanged since that base;
+  the hand-off names their paths as `grantedPaths`.
 - **Review evidence is captured at hand-off.** `handoff` captures each round's review evidence; without it the line map
   shows no rounds for the story.
 - **Long-running commands restart after an update.** The supervisor, `lead-run`, and the merge queue's `serve` and the
@@ -1134,7 +1182,12 @@ The command parks the supervisor, takes the queue lock, merges history and appli
 through its product lifecycle. It regenerates provenance and publishes a normal fast-forward update. The
 writer pin and recorded base reconcile together. A pending move blocks supervisor processing, including
 an interruption after the remote accepts the new head. `lead-sync --merge --resume` recognizes that head
-and finishes the record once. Existing merged SHAs keep their identities and remain reachable.
+and finishes the record once. Recorded identities are kept. Each merged story must be on the prepared base:
+its `landedSha`, the commit the queue recorded it landed as, must be reachable, which a squash merge
+satisfies. An item recorded without one is placed by its reachable head, or by its change request the
+forge shows merged into the base at exactly its recorded head; anything else refuses, naming the item.
+`lead-sync --abandon` drops a pending move that published nothing, says what it left in the checkout
+with the step that undoes each, and changes neither the record nor the remote.
 
 Resolve named substantive conflicts and stage the resolutions while leaving the merge open, then resume.
 If both sides changed the provenance output listing differently, merge that listing deliberately. After success,

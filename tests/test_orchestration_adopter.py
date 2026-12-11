@@ -987,7 +987,7 @@ class AdopterNeutralityTests(unittest.TestCase):
 
     def test_the_tools_assume_no_adopter_default(self) -> None:
         self.assertEqual([path.name for path in self.tool_sources()],
-                         ["collab.py", "delivery_state.py", "journal_words.py", "machine.py", "merge_queue.py", "narrator.py",
+                         ["check_failures.py", "collab.py", "delivery_state.py", "journal_words.py", "machine.py", "merge_queue.py", "narrator.py",
                           "region_ownership.py", "render_state.py", "journal-kinds.json", "schemas.json"])
         for path in self.tool_sources():
             contents = self.json_fields(path, path.read_text(encoding="utf-8"))

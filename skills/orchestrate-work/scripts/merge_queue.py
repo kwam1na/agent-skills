@@ -47,6 +47,7 @@ from typing import Callable, Iterable, Iterator
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import check_failures  # noqa: E402
 import delivery_state  # noqa: E402
 import machine  # noqa: E402
 import region_ownership  # noqa: E402
@@ -60,6 +61,7 @@ PLACEHOLDERS = frozenset({
     "candidate", "branch", "head", "expectedHead", "base", "baseHead", "treeSha", "ref", "workRoot", "checkMode",
 })
 PLACEHOLDER = re.compile(r"^\{([A-Za-z]+)\}$")
+NAMED_IDS = check_failures.NAMED_IDS
 # The longest wait, in seconds, a process wait takes on every platform the runner supports.
 FULL_HEALTH_TIMEOUT_MOST = 2147483
 # Reasons that stop the whole queue rather than one candidate.
@@ -132,13 +134,48 @@ GIT_OWN_DIRECTORIES = frozenset({
 CHECKOUT_MARKER = "merge-queue-checkout"
 
 
-def suite_checkout_words(path: Path, work: Path) -> str:
-    """What a checkout under workRoot/suite is: one a lead-suite run made and didn't remove, and how to remove it."""
+# The file a lead-suite run writes beside its checkout, naming its pid and when that pid started.
+SUITE_OWNER = "owner.json"
+
+
+def suite_checkout(path: Path, work: Path) -> bool:
+    """Whether ``path`` is where a lead-suite run makes its checkout: workRoot/suite/<commit>-<random>/checkout."""
     try:
         parts = folded(path).relative_to(folded(work)).parts
     except ValueError:
-        return ""
-    if len(parts) != 3 or parts[0] != "suite" or parts[2] != "checkout":
+        return False
+    return len(parts) == 3 and parts[0] == "suite" and parts[2] == "checkout"
+
+
+def process_started(pid: int) -> str | None:
+    """When the process with ``pid`` started, as ps says it in UTC and the C locale, or None when none has it: the words
+    a lead-suite run records as its folder's pidStarted."""
+    try:
+        done = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, check=False,
+                              env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
+    except OSError:
+        return None
+    return done.stdout.strip() or None
+
+
+def suite_run_alive(checkout: Path) -> bool:
+    """Whether the lead-suite run that made ``checkout`` is alive: its folder's owner file names a pid that runs, held
+    by a process that started when the file's pidStarted says. Any other checkout is left behind, as is one an older
+    run's folder names without pidStarted."""
+    try:
+        owner = json.loads((checkout.parent / SUITE_OWNER).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(owner, dict):
+        return False
+    pid, started = owner.get("pid"), owner.get("pidStarted")
+    return (type(pid) is int and pid > 1 and isinstance(started, str) and bool(started)
+            and delivery_state.pid_alive(pid) and process_started(pid) == started)
+
+
+def suite_checkout_words(path: Path, work: Path) -> str:
+    """What a checkout under workRoot/suite is: one a lead-suite run made and didn't remove, and how to remove it."""
+    if not suite_checkout(path, work):
         return ""
     commit = path.parent.name.split("-", 1)[0]
     return (f"; it is a lead-suite checkout of {commit} that its run didn't remove. The supervisor removes it once no "
@@ -601,6 +638,8 @@ def binding_errors(binding: object) -> list[str]:
             continue
         if member == "failurePattern" and not groups:
             errors.append("/fullHealthRerun/failurePattern: needs a group, whose first names a failing test")
+    errors.extend(f"/fullHealthReports: {problem}"
+                  for problem in check_failures.full_health_errors(binding.get("fullHealthReports") or []))
     selection = binding.get("selection") or {}
     if selection.get("refusalStops") and not selection.get("lead"):
         errors.append("/selection/refusalStops: needs selection.lead, since only the lead's selection releases a "
@@ -618,6 +657,11 @@ def binding_errors(binding: object) -> list[str]:
             profile = check.get("environmentProfile")
             if profile is not None and profile not in binding["profiles"]:
                 errors.append(f"/{name}: {check['id']} names unknown environment profile {profile}")
+    # A check listed in more than one place is one check; two checks anywhere in the binding never share a report.
+    declared = {check["id"]: check for check in [*catalogue, *binding["alwaysRun"], *binding["fallback"]]}
+    for problem in check_failures.report_clashes(list(declared.values())):
+        if not any(error.endswith(problem) for error in errors):
+            errors.append(f"/checks: {problem}")
     leases = {lease["id"] for lease in binding["leases"]}
     for index, item in enumerate(binding["leadInputs"]):
         if "lease" in item and item["lease"] not in leases:
@@ -791,6 +835,7 @@ def selection_errors(checks: list[dict], binding: dict, check_cwd: Path | None) 
             problems.append(f"{check['id']}: cwd leaves the checkout")
         if check_cwd is None and (Path(check["cwd"]).is_absolute() or ".." in Path(check["cwd"]).parts):
             problems.append(f"{check['id']}: cwd leaves the checkout")
+    problems += check_failures.declaration_errors(checks)
     if not problems and order_checks(checks) is None:
         problems.append("prerequisites form a cycle")
     return problems
@@ -1548,11 +1593,15 @@ class Runner:
                            track=self._track, untrack=self._untrack)
 
     def run_declared(self, argv: list[str], cwd: Path, context: Context, timeout: float,
-                     profile: dict[str, str] | None = None) -> Completed:
+                     profile: dict[str, str] | None = None, ids: list[str] | None = None) -> Completed:
         """Run a check's or a prepare step's argv in its declared environment. A run that fails says, first in its
         output, which inherited names it was not given, so a check that needs one can have it listed; the tail a stop
-        quotes stays the run's own."""
+        quotes stays the run's own. With ``ids``, the argv is a named-tests template whose ``{ids}`` element becomes
+        the ids, each an element of its own, after the placeholders are filled, so no id is ever read as one."""
         resolved = context.argv(argv)
+        if ids is not None:
+            at = argv.index(NAMED_IDS)
+            resolved[at:at + 1] = ids
         env, _, dropped = self.check_environment(profile, context)
         completed = run_process(resolved, cwd=cwd, env=env, timeout=timeout, track=self._track, untrack=self._untrack,
                                 measure=True)
@@ -1707,20 +1756,23 @@ class Runner:
         Written before a check starts and after it ends, so both views name the
         check that is running and never disagree. Every member of a batch shows
         the batch's checks. A step carries its times and its expected duration;
-        a queue row's check carries its failing tests, its log, and the
-        environment and host facts of its run. A reused check carries the head
-        of the lane's run it was reused from.
+        a queue row's check carries its failing tests, what its report found,
+        its log, and the environment and host facts of its run. A reused check carries the head
+        of the lane's run it was reused from, and an excused one the repair of the known failure it matched.
         """
         steps = [
             {"label": record["id"], "state": record["state"],
-             **{key: record[key] for key in ("title", "startedAt", "finishedAt", "expectedSeconds", "reusedFrom") if key in record}}
+             **{key: record[key] for key in ("title", "startedAt", "finishedAt", "expectedSeconds", "reusedFrom", "known")
+                if key in record}}
             for record in states
         ]
         rows = [
             {"id": record["id"], "state": record["state"], **({"title": record["title"]} if "title" in record else {}),
              **({"failures": [failure["id"] for failure in record["failures"]]} if record.get("failures") else {}),
+             **({"found": record["found"]} if "found" in record else {}),
              **({"log": record["log"]} if "log" in record else {}),
              **({"reusedFrom": record["reusedFrom"]} if "reusedFrom" in record else {}),
+             **({"known": record["known"]} if "known" in record else {}),
              **{key: record[key] for key in ("node", "nodeBelowMinimum", "environment", "host") if key in record}}
             for record in states
         ]
@@ -1779,7 +1831,9 @@ class Runner:
         return said, f"its whole output is in {log} under the state directory"
 
     def failures(self, completed: Completed) -> list[dict]:
-        """The failing tests or steps the binding's failure pattern finds in a check's output, each once."""
+        """The failing tests or steps the binding's failure pattern finds in a check's output, each once.
+
+        A check whose declared report was read takes its failures from the report instead (see ``reported``)."""
         settings = self.binding.get("checkOutput")
         if not settings:
             return []
@@ -1793,6 +1847,34 @@ class Runner:
                     continue
                 found.setdefault(match["id"], (match.groupdict().get("message") or "").strip())
         return [{"id": name, "message": message} for name, message in found.items()]
+
+    @staticmethod
+    def reported(found: dict | None, pattern: list[dict]) -> list[dict]:
+        """One source of ids for one run: a read report's failures, else the failure pattern's."""
+        if found is None or "unread" in found:
+            return pattern
+        return [{"id": failure["id"], "message": failure.get("message", "")} for failure in found["failures"]]
+
+    @staticmethod
+    def narrowed_ids(check: dict, entry: dict) -> list[str] | None:
+        """The failing test ids a declared flake's retry on the candidate runs alone, or None to run it whole.
+
+        Only a check that declares namedTests and a report narrows, and only from a failed run whose report was read
+        and lists every failure: none beyond those listed, and a failed total, when given, that equals them.
+        """
+        found = entry.get("found")
+        if (not check.get("namedTests") or not check.get("report") or entry.get("state") != "failed"
+                or found is None or "unread" in found or not found["failures"] or found.get("more")):
+            return None
+        if found.get("totals", {}).get("failed", len(found["failures"])) != len(found["failures"]):
+            return None
+        return list(dict.fromkeys(failure["id"] for failure in found["failures"]))
+
+    @staticmethod
+    def shown(found: dict | None, ids: list[str]) -> bool:
+        """Whether a narrowed run's own report shows every id ran and passed: read, no failure, and as many ran."""
+        return (found is not None and "unread" not in found and not found["failures"] and not found.get("more")
+                and found.get("totals", {}).get("ran", 0) >= len(ids))
 
     def flake_refs(self, check_id: str, failures: list[dict], base_head: str | None) -> list[str] | None:
         """The references of the declared flakes that cover every failure of this check, or None.
@@ -1817,6 +1899,47 @@ class Runner:
                 return None
             refs += [flake["ref"] for flake in covering if flake["ref"] not in refs]
         return refs
+
+    def known_cover(self, check_id: str, state: str, failures: list[dict], found: dict | None,
+                    base_head: str | None) -> dict | None:
+        """The known failure declared at the base head that covers every failure of this run of the check, or None.
+
+        Only a failed run whose failures are named is covered, and only from a complete list: a read report listing
+        every failure, none in ``more`` and a failed total, when given, equal to those listed; with no report read,
+        the failure pattern's ids, of which a run that names none has none. A timed-out run, a report that is unread
+        or lists no failure, and a failure no declared pattern matches are never excused.
+        """
+        if state != "failed" or not base_head or not failures:
+            return None
+        if found is not None:
+            listed = found.get("failures") or []
+            if "unread" in found or not listed or found.get("more"):
+                return None
+            if found.get("totals", {}).get("failed", len(listed)) != len(listed):
+                return None
+        declared = next((entry for entry in self.state().get("knownFailures", [])
+                         if entry["baseHead"] == base_head and entry["check"] == check_id), None)
+        if declared is None or not all(any(re.fullmatch(pattern, failure["id"]) for pattern in declared["tests"])
+                                       for failure in failures):
+            return None
+        return declared
+
+    @staticmethod
+    def known_after_landing(current: dict, base_head: str, merged: str, landed: dict[str, dict]) -> dict:
+        """The record's known failures once the queue lands a candidate on ``base_head`` as ``merged``.
+
+        Each one declared at ``base_head`` moves to the merged head unless the landed row ran its check and passed it,
+        which is the repair arriving; one declared at a head the base has left lapses. One the lead already declared
+        at the merged head, having read the remote base before this write, stands, and no moved one replaces it.
+        Nothing changes when none is declared."""
+        known = current.get("knownFailures")
+        if not known:
+            return {}
+        standing = [entry for entry in known if entry["baseHead"] == merged]
+        taken = {entry["check"] for entry in standing}
+        return {"knownFailures": standing + [
+            {**entry, "baseHead": merged} for entry in known if entry["baseHead"] == base_head
+            and entry["check"] not in taken and landed.get(entry["check"], {}).get("state") not in ("passed", "reused")]}
 
     def finish_checking(self, subject: str) -> None:
         """Clear the checking panel; a check left running, by a stop mid-check, reads pending again.
@@ -2331,7 +2454,8 @@ class Runner:
         common git directory a linked worktree shares, and every listed
         checkout. Paths are compared without case or Unicode normal form.
         The runner's own leftover checkouts under workRoot/checkouts, which it
-        marks, are the one kind of checkout workRoot may hold.
+        marks, and a lead-suite checkout whose run is alive, which the runner
+        never clears, are the kinds of checkout workRoot may hold.
         """
         work = self.work_root
         git_directories = []
@@ -2342,7 +2466,8 @@ class Runner:
         if not any(folded(path) == folded(self.repository) for path, _, _ in checkouts):
             checkouts.append((self.repository, False, False))
         for path, _, prunable in checkouts:
-            if within(path, work) and not self.own_checkout(path, prunable):
+            if within(path, work) and not self.own_checkout(path, prunable) and not (
+                    suite_checkout(path, work) and suite_run_alive(path)):
                 raise Stop("binding_invalid", f"workRoot must not contain a checkout of the repository: {path}"
                            + suite_checkout_words(path, work))
         for directory in git_directories:
@@ -3363,12 +3488,15 @@ class Runner:
         self.write(build=build)
         raise Stop("provider_refused", f"{detail}; selection.refusalStops holds it until the lead selects its checks")
 
-    def run_one(self, check: dict, checkout: Path, context: Context) -> Completed | None:
+    def run_one(self, check: dict, checkout: Path, context: Context, ids: list[str] | None = None) -> Completed | None:
+        """Run a check whole, or with ``ids`` only those tests, through its namedTests template, in the same
+        environment and with the same timeout."""
         cwd = inside(checkout, check["cwd"])
         if cwd is None:
             return None
         timeout = check.get("timeoutSeconds", self.binding["checkTimeoutSeconds"])
-        return self.run_declared(check["argv"], cwd, context, timeout, profile=self.profile_environment(check))
+        argv = check["argv"] if ids is None else check["namedTests"]
+        return self.run_declared(argv, cwd, context, timeout, profile=self.profile_environment(check), ids=ids)
 
     def run_claimed(self, check: dict, checkout: Path, context: Context) -> Completed | None:
         """run-checks' run of one check, inside a machine claim of its own, waiting while the machine is full unless
@@ -3475,14 +3603,33 @@ class Runner:
         def begin(check: dict) -> None:
             record = records[check["id"]]
             record.update(state="running", startedAt=now())
-            for key in ("finishedAt", "failures", "log", "node", "nodeBelowMinimum", "environment", "host"):
+            for key in ("finishedAt", "failures", "found", "log", "known", "node", "nodeBelowMinimum", "environment", "host"):
                 record.pop(key, None)
+            if check.get("report"):
+                # No run reads a report another run left.
+                check_failures.clear(checkout, check["cwd"], check["report"])
 
-        def finish(check: dict, completed: Completed) -> dict:
-            """Record one finished run of a check; a failed or timed-out run keeps its output and failing tests."""
+        def finish(check: dict, completed: Completed, ids: list[str] | None = None) -> dict:
+            """Record one finished run of a check; a failed or timed-out run keeps its output and failing tests.
+
+            A run of only ``ids`` reads its report whatever its exit, and passes only when that report shows each id
+            ran and passed."""
             state = "timed_out" if completed.timed_out else "passed" if completed.returncode == 0 else "failed"
             # The turn claimed for every check: each one's cost is still kept under its own id.
             self.record_cost(check, completed)
+            found = None
+            if check.get("report") and (state != "passed" or ids is not None):
+                self.seam("before_report_read", subjects[0])
+                ended = next((subject for subject in subjects if self.ending(subject) is not None), None)
+                if ended is not None:
+                    # A run the supersede ended reads no report and journals nothing more.
+                    self.stop_live()
+                    concurrent.futures.wait(running)
+                    raise self.superseded_stop(ended)
+                found = check_failures.read(checkout, check["cwd"], check["report"])
+                check_failures.clear(checkout, check["cwd"], check["report"])
+            if ids is not None and state == "passed" and not self.shown(found, ids):
+                state = "failed"
             record = records[check["id"]]
             record.update(state=state, finishedAt=now())
             node = node_fields(self.check_node(check, checkout, context), minimum)
@@ -3492,14 +3639,22 @@ class Runner:
             record.update(node, **facts)
             entry = {"id": check["id"], "state": state, "exitCode": completed.returncode,
                      "seconds": round(completed.seconds, 3), **node, **facts}
-            record.pop("failures", None)
-            record.pop("log", None)
+            for key in ("failures", "found", "log"):
+                record.pop(key, None)
             if state == "passed":
-                passed[check["id"]] = int(round(completed.seconds))
+                if ids is None:
+                    # Only a whole run says how long the check takes.
+                    passed[check["id"]] = int(round(completed.seconds))
             else:
-                entry["failures"] = self.failures(completed)
+                if found is not None:
+                    entry["found"] = record["found"] = found
+                entry["failures"] = self.reported(found, self.failures(completed))
+                if ids is not None and not entry["failures"]:
+                    # Nothing failed by name, yet the run didn't show each id ran and passed.
+                    entry["unshown"] = ids
                 entry["log"] = self.save_log(check["id"], completed)
-                record["failures"], record["log"] = entry["failures"], entry["log"]
+                record["failures"] = entry["failures"] or [{"id": name} for name in entry.get("unshown", [])]
+                record["log"] = entry["log"]
             return entry
 
         limit = self.binding.get("parallelChecks", 1)
@@ -3518,7 +3673,8 @@ class Runner:
                         # Nothing else starts until every guard, and what it needs, has finished.
                         break
                     # Once a guard fails the run has ended: nothing else starts, another guard included.
-                    if guard_failed or any(outcomes[name] != "passed" for name in check["prerequisites"]):
+                    # An excused check is still a failed one, yet it satisfies the checks that need it.
+                    if guard_failed or any(outcomes[name] not in ("passed", "excused") for name in check["prerequisites"]):
                         pending.pop(0)
                         outcomes[check["id"]] = "skipped"
                         records[check["id"]]["state"] = "skipped"
@@ -3581,20 +3737,25 @@ class Runner:
                     refs = (self.flake_refs(check["id"], entry["failures"], context.values.get("baseHead"))
                             if entry["state"] == "failed" else None)
                     flake = None if refs is None else ", ".join(refs)
+                    known = (self.known_cover(check["id"], entry["state"], entry["failures"], entry.get("found"),
+                                              context.values.get("baseHead"))
+                             if flake is None and entry["state"] == "failed" else None)
                     if flake is not None:
-                        # Every failure is a declared flake: one retry, on the record.
+                        # Every failure is a declared flake: one retry, on the record, of only the failing tests
+                        # where the check says how to run them and its report named every failure.
+                        only = self.narrowed_ids(check, entry)
                         for subject in subjects:
                             # The failure retried is never journaled, so the retry names the run it belongs to.
                             self.journal("check.retried",
                                          subject, data={"check": check["id"], "failing": [failure["id"] for failure in entry["failures"]],
-                                                        "flake": refs, "onBase": False},
+                                                        "flake": refs, "onBase": False, **({"only": only} if only else {})},
                                          because=[self.started.get(subject)])
                         flaked[check["id"]] = flaked.get(check["id"], 0) + 1
                         first = {"flake": flake, "failures": entry["failures"], "log": entry["log"],
-                                 "exitCode": entry["exitCode"]}
+                                 "exitCode": entry["exitCode"], **({"only": only} if only else {})}
                         begin(check)
                         show()
-                        again = self.run_one(check, checkout, context)
+                        again = self.run_one(check, checkout, context, ids=only)
                         assert again is not None
                         ended = next((subject for subject in subjects if self.ending(subject) is not None), None)
                         if ended is not None:
@@ -3602,10 +3763,20 @@ class Runner:
                             self.stop_live()
                             concurrent.futures.wait(running)
                             raise self.superseded_stop(ended)
-                        entry = {**finish(check, again), "retried": first}
-                    outcomes[check["id"]] = entry["state"]
+                        entry = {**finish(check, again, only), "retried": first}
+                    if known is not None:
+                        # Every failure is one the base is known to have: the check stays failed, with the repair on
+                        # its row, and the run goes on as if it passed. No check.failed, so no wait wakes on it.
+                        entry["known"] = records[check["id"]]["known"] = known["repair"]
+                        for subject in subjects:
+                            # The declaring decision is its cause.
+                            self.journal("check.excused", subject,
+                                         data={"check": check["id"], "tests": [failure["id"] for failure in entry["failures"]],
+                                               "repair": known["repair"], "onBase": False},
+                                         because=[known.get("decision")])
+                    outcomes[check["id"]] = "excused" if known is not None else entry["state"]
                     result.checks.append(entry)
-                    if entry["state"] != "passed":
+                    if entry["state"] != "passed" and known is None:
                         failing.append(entry)
                         if check["id"] in guarding:
                             guard_failed.append(check["id"])
@@ -3613,13 +3784,17 @@ class Runner:
                 # Telling a failure from the base's own can take as long as the check, so the lead hears now, once
                 # the row above says the same. A batch's culprit search only re-runs what its whole run already said.
                 for entry in failing if whole_run else []:
-                    failures = [failure["id"] for failure in entry.get("failures") or []]
+                    found = entry.get("found")
+                    # A read report says its failures in found, so failing never says them twice.
+                    failures = [] if found is not None and "unread" not in found else [
+                        failure["id"] for failure in entry.get("failures") or []]
                     for subject in subjects:
                         self.failed.setdefault(subject, {})[entry["id"]] = self.journal(
                             "check.failed", subject,
                             data={"check": entry["id"], "timedOut": entry["state"] == "timed_out",
                                   "failing": failures[:STOP_FAILURES], "more": max(0, len(failures) - STOP_FAILURES),
-                                  "log": entry["log"]},
+                                  "log": entry["log"], **({"found": found} if found is not None else {}),
+                                  **({"unshown": entry["unshown"]} if entry.get("unshown") else {})},
                             because=[self.started.get(subject)])
         # A run that reused a check is not a whole run, so it does not shorten the run estimates.
         whole = checks and whole_run and not reused and not carried
@@ -3646,17 +3821,35 @@ class Runner:
             if unchanged:
                 candidates.append(check)
         if candidates:
-            self.rerun_on_base(subject, candidates, selected, base_head, context)
+            self.rerun_on_base(subject, candidates, selected, base_head, context, absent=self.not_on_base(result))
         raise Stop("check_failed", "failing checks: " + "; ".join(self.failure_text(check["id"], result) for check in failed))
 
-    def rerun_on_base(self, subject: str, candidates: list[dict], selected: list[dict], base_head: str, context: Context) -> None:
+    def not_on_base(self, result: Result) -> set[str]:
+        """The ids of the lead's checks the base's binding has no check of, which a base re-run doesn't run.
+
+        Only a lead's selection can carry a check the base lacks, and only a base binding that keeps a catalogue
+        says which lead checks it has: with none, or under a provider, whose checks are known only once it answers,
+        every check is re-run as before. A lead's check never takes an alwaysRun or fallback id (lead_checks refuses
+        it), so the catalogue alone says whether the base has it.
+        """
+        lead = (result.selection or {}).get("lead")
+        catalogue = (self.binding.get("selection") or {}).get("catalogue") or []
+        if not lead or not catalogue:
+            return set()
+        known = {check["id"] for check in catalogue}
+        return {name for member in lead["members"] for name in member["checks"] if name not in known}
+
+    def rerun_on_base(self, subject: str, candidates: list[dict], selected: list[dict], base_head: str, context: Context,
+                      absent: set[str] = frozenset()) -> None:
         """Re-run the failing checks on the base, on the record: the wait is written before it starts, and its verdict journaled.
 
         The candidate already failed, so the checking panel says it waits on the
         re-run, and the journal reads failure, re-run start, verdict, stop.
         Raises base_broken when a check also fails on the base. A re-run that was
         stopped, or that the runner's own interruption ended, has no verdict and
-        raises base_rerun_stopped instead (see rerun_stopped).
+        raises base_rerun_stopped instead (see rerun_stopped). A check in
+        ``absent``, which the base's binding doesn't have, is recorded as
+        not_on_base and not run; with nothing else to run, no base checkout is made.
         """
         began = time.monotonic()
         waiting = {"startedAt": now(), "checks": [check["id"] for check in candidates]}
@@ -3674,20 +3867,26 @@ class Runner:
             data={"checks": [check["id"] for check in candidates], "base": {"ref": self.base, "head": base_head}},
             because=causes or [self.started.get(subject)])
         # Each check's outcome on the base, as base.rerun.finished lists it.
-        results: list[dict] = []
+        results: list[dict] = [{"check": check["id"], "result": "not_on_base"} for check in candidates
+                               if check["id"] in absent]
+        runnable = [check for check in candidates if check["id"] not in absent]
         broken: Stop | None = None
         stopped: str | None = None
         try:
-            base_checkout = self.checkout(base_head, "base-rerun", context=context.with_values(treeSha=self.tree(base_head)))
-            base_context = context.with_values(head=base_head, treeSha=self.tree(base_head))
+            if runnable:
+                base_checkout = self.checkout(base_head, "base-rerun",
+                                              context=context.with_values(treeSha=self.tree(base_head)))
+                base_context = context.with_values(head=base_head, treeSha=self.tree(base_head))
             by_id = {check["id"]: check for check in selected}
-            for check in candidates:
+            for check in runnable:
                 if self.ending(subject) is not None:
                     break
                 if not self.base_prerequisites_pass(check, by_id, base_checkout, base_context):
                     # The check cannot be judged on the base; the failure stays the candidate's.
                     results.append({"check": check["id"], "result": "not_judged"})
                     continue
+                if check.get("report"):
+                    check_failures.clear(base_checkout, check["cwd"], check["report"])
                 completed = self.run_one(check, base_checkout, base_context)
                 if self.ending(subject) is not None:
                     break
@@ -3695,7 +3894,7 @@ class Runner:
                 if not started_run(completed):
                     results.append({"check": check["id"], "result": "not_started"})
                     continue
-                failures, log = self.rerun_outcome(check["id"], completed)
+                failures, log, found = self.rerun_outcome(check, base_checkout, completed)
                 if stopped_run(completed):
                     self.record_rerun(subject, check["id"], failures, log)
                     stopped = f"{stopped_words(check['id'], completed)} (log {log})"
@@ -3711,6 +3910,8 @@ class Runner:
                                        "flake": refs, "onBase": True},
                                  because=[failures_seen.get(check["id"], self.rerun_started[subject])])
                     self.record_history({}, {check["id"]: 1}, None)
+                    if check.get("report"):
+                        check_failures.clear(base_checkout, check["cwd"], check["report"])
                     completed = self.run_one(check, base_checkout, base_context)
                     retried = True
                     if self.ending(subject) is not None:
@@ -3719,16 +3920,26 @@ class Runner:
                         self.record_rerun(subject, check["id"], failures, log)
                         results.append({"check": check["id"], "result": "not_started", "retried": True, "log": log})
                         continue
-                    failures, log = self.rerun_outcome(check["id"], completed)
+                    failures, log, found = self.rerun_outcome(check, base_checkout, completed)
                     if stopped_run(completed):
                         self.record_rerun(subject, check["id"], failures, log)
                         stopped = f"{stopped_words(check['id'], completed)} on its flake retry (log {log})"
                         break
+                # A base run whose every failure is declared known reads as the base passing: the failure stays the
+                # candidate's, and the queue stays free.
+                known = (self.known_cover(check["id"], "failed", failures, found, base_head)
+                         if failed_run(completed) and not completed.timed_out else None)
+                if known is not None:
+                    self.journal("check.excused", subject,
+                                 data={"check": check["id"], "tests": [failure["id"] for failure in failures],
+                                       "repair": known["repair"], "onBase": True},
+                                 because=[known.get("decision")])
                 self.record_rerun(subject, check["id"], failures, log,
                                   verdict=("failed" if failed_run(completed) else "passed", base_head))
-                results.append({"check": check["id"], "result": "failed" if failed_run(completed) else "passed",
+                results.append({"check": check["id"],
+                                "result": "known" if known is not None else "failed" if failed_run(completed) else "passed",
                                 **({"retried": True} if retried else {}), "log": log})
-                if failed_run(completed):
+                if failed_run(completed) and known is None:
                     named = failure_words(check["id"], [failure["id"] for failure in failures], log)
                     broken = Stop("base_broken", f"{named} also fails on {self.base} at {base_head}; it could also be "
                                                  "cross-talk with another run on the same machine (a shared port, "
@@ -3754,8 +3965,14 @@ class Runner:
             self.flush_judged(subject)
             raise self.rerun_stopped(subject, base_head, began, stopped)
         # The verdict is journaled with the stop it leads to, in one write that re-reads the row (see stopped).
+        # Not on the base when no check was judged there and one wasn't the base's to run. A known failure there is
+        # judged: it reads as the base passing.
+        judged = any(result["result"] in ("passed", "failed", "known") for result in results)
+        lacking = any(result["result"] == "not_on_base" for result in results)
+        verdict_code = ("base_broken" if broken is not None else "not_on_base" if lacking and not judged
+                        else "candidate_failed")
         self.pending_verdicts[subject] = {"base_head": base_head, "began": began, "results": results,
-                                          "verdict_code": "base_broken" if broken is not None else "candidate_failed"}
+                                          "verdict_code": verdict_code}
         if broken is not None:
             raise broken
 
@@ -3783,10 +4000,17 @@ class Runner:
                                           f"of the base; {subject} is queued again, to be checked once more at {pair}",
                     requeued=True)
 
-    def rerun_outcome(self, check_id: str, completed: Completed) -> tuple[list[dict], str]:
-        """A base re-run's failing tests, as the binding's failure pattern finds them, and its kept log."""
+    def rerun_outcome(self, check: dict, checkout: Path, completed: Completed) -> tuple[list[dict], str, dict | None]:
+        """A base re-run's failing tests, from its declared report when it reads, else as the binding's failure pattern
+        finds them, its kept log, and what its report found, which says whether the list is complete. The row's
+        re-run facts keep their shape: no found is recorded there."""
         failures = self.failures(completed) if failed_run(completed) else []
-        return failures, self.save_log(f"{check_id}.base-rerun", completed)
+        found = None
+        if failed_run(completed) and check.get("report"):
+            found = check_failures.read(checkout, check["cwd"], check["report"])
+            check_failures.clear(checkout, check["cwd"], check["report"])
+            failures = self.reported(found, failures)
+        return failures, self.save_log(f"{check['id']}.base-rerun", completed), found
 
     def record_rerun(self, subject: str, check_id: str, failures: list[dict], log: str,
                      verdict: tuple[str, str] | None = None) -> None:
@@ -3878,6 +4102,9 @@ class Runner:
     def failure_text(check_id: str, result: Result) -> str:
         """A failed check as a stop names it: its failing tests and its log."""
         entry = next((item for item in reversed(result.checks) if item["id"] == check_id), {})
+        if entry.get("unshown"):
+            shown = ", ".join(entry["unshown"][:STOP_FAILURES])
+            return f"{check_id} (its retry of only {shown} didn't show they ran and passed; log {entry.get('log')})"
         return failure_words(check_id, [failure["id"] for failure in entry.get("failures") or []], entry.get("log"))
 
     def base_prerequisites_pass(self, check: dict, by_id: dict[str, dict], checkout: Path, context: Context) -> bool:
@@ -3971,8 +4198,12 @@ class Runner:
         parent = self.git("rev-parse", "--verify", "-q", f"{merged}^1", check=False).stdout.strip()
         if self.tree(merged) != self.tree(synced) or parent != base_head:
             raise Stop("merged_unverified", f"{self.base} at {merged} is not {synced}'s tree on top of {base_head}")
-        self.finish_item(subject, "merged")
-        self.write(assignments={"/meta/baseHead": merged})
+        # Read before the row is finished: its checks say which known failures the landing passed.
+        landed = {row["id"]: row for row in item.get("checks") or []}
+        # The commit the story landed as, whichever strategy the forge used: a squash leaves the synced head off the base.
+        self.finish_item(subject, "merged", fields={"landedSha": merged})
+        self.write(build=lambda current: (self.known_after_landing(current, base_head, merged, landed),
+                                          {"/meta/baseHead": merged}))
         self.journal("candidate.merged", subject, data={"head": synced})
         ref = self.queue_ref(subject)
         if self.git("push", "--quiet", f"--force-with-lease={ref}:{synced}", self.remote, f":{ref}",

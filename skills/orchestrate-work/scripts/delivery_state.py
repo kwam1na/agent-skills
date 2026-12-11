@@ -167,7 +167,7 @@ SELECTOR = re.compile(r"^(?P<array>[a-z]+)\[(?P<key>[A-Za-z]+)=(?P<value>[^\]]+)
 # tool itself maintains, belongs to the lead.
 CLOSED_KIND = "delivery.closed"
 RUNNER_META = ("checking", "baseHead", "releasedHead", "checkHistory", "baseReruns", "sources", "sourceReports")
-RUNNER_QUEUE = ("stage", "checks", "syncedHead", "checkSelection", "stoppedRun")
+RUNNER_QUEUE = ("stage", "checks", "syncedHead", "checkSelection", "stoppedRun", "landedSha")
 # Written only by a lane's hand-off, through the tool: no patch, the lead's or the runner's, changes it.
 HANDOFF_QUEUE = ("evidence", "acceptedRegionPaths")
 # Written only by the lead's select command, through the tool, so every selection is validated and journaled.
@@ -180,6 +180,14 @@ EVIDENCE_OPTIONAL = ("where", "environment", "host", "seconds", "at")
 EVIDENCE_COMMIT = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 EVIDENCE_DEFINITION = re.compile(r"^sha256:[0-9a-f]{64}$")
 TOOL_OWNED = ("schemaVersion", "version")
+
+
+def landed_known(before: list[dict], after: list[dict]) -> bool:
+    """Whether a change to the known failures is only what the runner's landing makes: each one kept moved to the one
+    merged head, the rest dropped; none added, and nothing else in one changed. All else of them is the lead's."""
+    rest = [{key: value for key, value in entry.items() if key != "baseHead"} for entry in before]
+    return (len({entry["baseHead"] for entry in after}) <= 1
+            and all({key: value for key, value in entry.items() if key != "baseHead"} in rest for entry in after))
 # A queue element the lead adds starts with the runner's fields empty.
 QUEUE_START = {"stage": "queued", "checks": [], "syncedHead": None}
 
@@ -708,6 +716,17 @@ def state_errors(state: object) -> list[str]:
                     re.compile(pattern)
                 except re.error as error:
                     errors.append(f"/liveFlakes/{index}/tests: {pattern!r} is not a regular expression: {error}")
+    known = state.get("knownFailures", [])
+    if len({(entry["baseHead"], entry["check"]) for entry in known}) != len(known):
+        errors.append("/knownFailures: declare each base head and check only once")
+    for index, entry in enumerate(known):
+        if not entry["tests"]:
+            errors.append(f"/knownFailures/{index}/tests: name at least one failing test; a whole check is never excused")
+        for pattern in entry["tests"]:
+            try:
+                re.compile(pattern)
+            except re.error as error:
+                errors.append(f"/knownFailures/{index}/tests: {pattern!r} is not a regular expression: {error}")
     return errors
 
 
@@ -1019,6 +1038,49 @@ def complete_base_move_locked(directory: Path, *, from_head: str, to_head: str, 
         return updated
 
 
+def complete_base_switch_locked(directory: Path, *, from_branch: str, to_branch: str, head: str, remote: str,
+                                expected_base: str | None, reason: str) -> dict:
+    """Reconcile a delivery's move from the default branch onto its own integration base once: its base head, its
+    integration step, as lead-init writes it for a delivery set up on one, and one base.switched entry. The caller holds
+    the queue lock."""
+    if not reason.strip():
+        raise StateError("base_switch_invalid", "give the base switch's reason")
+    integration = {"base": to_branch, "target": from_branch, "remote": remote}
+    with file_lock(directory / WRITER_LOCK, shared=True), file_lock(directory / STATE_LOCK):
+        current = read_state(directory, for_write=True)
+        require_seat(directory, current)
+        entries = read_journal(directory)
+        facts = {"from": from_branch, "to": to_branch, "head": head, "why": reason}
+        entry = {"id": len(entries) + 1, "at": now(), "kind": "base.switched", "subject": None,
+                 "lane": None, "data": facts}
+        entry = _originate(directory, current, entries, [entry])[0]
+        errors = journal_errors([*entries, entry])
+        if errors:
+            raise StateError("entry_invalid", "; ".join(errors))
+        _require_unicode(entry, "entry_invalid")
+        if current["meta"].get("integration") == integration:
+            if current["meta"]["baseHead"] != head:
+                raise StateError("base_switch_stale", "the reconciled base head changed")
+            updated = current
+        else:
+            if current["meta"].get("integration") is not None:
+                raise StateError("base_switch_stale", "the record already names another integration step")
+            if current["meta"]["baseHead"] != expected_base:
+                raise StateError("base_switch_stale", "the record's base head changed before reconciliation")
+            updated = copy.deepcopy(current)
+            updated["meta"].update(baseHead=head, integration=integration, updatedAt=now())
+            updated["version"] += 1
+            errors = state_errors(updated)
+            if errors:
+                raise StateError("base_switch_invalid", "; ".join(errors))
+            _store_state(directory, updated)
+            _note_change(directory, "base-switch", version=updated["version"])
+        if not any(item["kind"] == "base.switched" and all(item["data"].get(key) == facts[key] for key in
+                                                          ("from", "to", "head")) for item in entries):
+            _append_journal_locked(directory, updated, entries, entry)
+        return updated
+
+
 def _same_move(entry: dict, facts: dict) -> bool:
     """Whether a base.moved entry records this move, by its commits."""
     return all(entry["data"].get(key) == facts[key] for key in ("from", "to", "merged"))
@@ -1177,8 +1239,9 @@ LANE, ANY_LANE = "lane", "lane:*"
 # against every row; the sync filter checks a peer's writes the same way.
 FIELD_MAP = {
     "": {"schemaVersion": "tool", "version": "local", "meta": "meta", "siblings": ("delivery",), "lanes": "lanes",
-         "queue": "queue", "liveFlakes": ("queue",), "laneOwnership": ("delivery",), "laneRegions": ("delivery",),
-         "regionsSettled": ("delivery",), "planned": "planned", "tickets": ("delivery",), "outside": ("delivery",),
+         "queue": "queue", "liveFlakes": ("queue",), "knownFailures": ("queue",), "laneOwnership": ("delivery",),
+         "laneRegions": ("delivery",), "regionsSettled": ("delivery",), "planned": "planned", "tickets": ("delivery",),
+         "outside": ("delivery",),
          "finish": ("delivery",), "followups": ("delivery", ANY_LANE), "leases": ("delivery",),
          "extensions": ("delivery",)},
     "meta": {"updatedAt": "local", "writerGeneration": "local", "closing": "local", "collab": "local",
@@ -1190,7 +1253,7 @@ FIELD_MAP = {
               **{name: (LANE, "queue") for name in ("focus", "state", "waitingOn", "since", "focusAt", "focusBy",
                                                      "waitingBy", "restedFrom", "waitingFrom", "freed")}},
     "queue": {**{name: ("queue",) for name in ("stage", "checks", "syncedHead", "checkSelection", "stoppedRun", "repair",
-                                               "order")},
+                                               "order", "landedSha")},
               **{name: (LANE,) for name in ("subject", "title", "lane", "assignedLane", "after", "files", "head",
                                              "supersededAt", "leadInputs", "reportedRounds", "runId", "changeRequest",
                                              "trackerStarted", "pending", "evidence", "leadSelection",
@@ -1440,6 +1503,10 @@ def carried_value(path: str, value: object, origins_of: dict[int, dict]) -> obje
             value["started"] = origins_of[value["started"]]
             for check in value["checks"]:
                 check["started"] = origins_of[check["started"]]
+    if path == "knownFailures" and isinstance(value, list):
+        value = [{**entry, "decision": origins_of[entry["decision"]]}
+                 if isinstance(entry, dict) and isinstance(entry.get("decision"), int) and entry["decision"] in origins_of
+                 else entry for entry in value]
     return value
 
 
@@ -1777,6 +1844,8 @@ def ownership_violations(before: dict, after: dict, writer: str) -> list[str]:
     if writer == "runner":
         for field in set(before) | set(after):
             if field in TOOL_OWNED or field in ("meta", "queue", "lanes"):
+                continue
+            if field == "knownFailures" and landed_known(before.get(field) or [], after.get(field) or []):
                 continue
             if before.get(field) != after.get(field):
                 violations.append(f"/{field} belongs to the lead")
@@ -3455,6 +3524,8 @@ def append_journal(
                 raise StateError("writer_not_owned", "only the lead, or a lane its own, authorizes a base merge")
             if writer is None and "by" in data:
                 raise StateError("entry_invalid", "by: lane is a lane's own authorization; the lead's carries no by")
+            if writer == "lane" and "merge" in data:
+                raise StateError("writer_not_owned", "only the lead authorizes a base merge after it is made")
             if "token" in data:
                 raise StateError("entry_invalid", "a base merge authorization's token is the tool's own")
             item = next((row for row in [*current["queue"], *current.get("planned", [])]
@@ -3824,19 +3895,26 @@ def aligned_capture(directory: Path, journal: list[dict], subject: str, lane: st
 def base_merge_evidence(
     directory: Path, journal: list[dict], subject: str, lane: str, head: str, rounds: int | None, merge: dict,
 ) -> dict:
-    if not isinstance(merge, dict) or set(merge) != {"reviewed", "baseCommits"}:
-        raise StateError("carry_invalid", "base merge evidence names a reviewed head and base commits")
+    if not isinstance(merge, dict) or not {"reviewed", "baseCommits"} <= set(merge) <= {"reviewed", "baseCommits",
+                                                                                     "grantedPaths"}:
+        raise StateError("carry_invalid", "base merge evidence names a reviewed head and base commits, and may name the "
+                         "paths changed after the merge inside regions granted at a merged-in base")
     reviewed, commits = merge["reviewed"], merge["baseCommits"]
     sha = lambda value: isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", value)
     if not sha(reviewed) or reviewed == head or not isinstance(commits, list) or not commits or not all(map(sha, commits)):
         raise StateError("carry_invalid", "base merge evidence needs exact commit ids and a new head")
+    granted = merge.get("grantedPaths")
+    if "grantedPaths" in merge and (not isinstance(granted, list) or not granted or granted != sorted(set(granted))
+                                    or not all(isinstance(path, str) and path for path in granted)):
+        raise StateError("carry_invalid", "granted paths are a sorted list of distinct paths, never empty")
     capture, count = aligned_capture(directory, journal, subject, lane, reviewed)
     allowed = {commit for entry in journal if entry["id"] > capture["id"] and entry["subject"] == subject
                and entry["lane"] == lane and entry["kind"] == AUTHORIZATION_KIND and entry["data"]["reviewed"] == reviewed
                for commit in entry["data"]["baseCommits"]}
     if rounds != count or not set(commits) <= allowed:
         raise StateError("carry_invalid", "the handed base commits and review rounds must match the lead authorization")
-    return {"from": reviewed, "to": head, "digest": capture["data"]["digest"], "baseCommits": commits}
+    carry = {"from": reviewed, "to": head, "digest": capture["data"]["digest"], "baseCommits": commits}
+    return {**carry, "grantedPaths": granted} if granted else carry
 
 
 def carry_of(entry: dict) -> dict | None:
@@ -6924,6 +7002,11 @@ WAIT_KINDS = frozenset({"candidate.handed", "check.failed", "candidate.merged", 
                         "message.received"})
 # 0 is a wake and 1 an error, so a lead can tell what ended a wait left running in the background.
 WAIT_EXPIRED_EXIT = 3
+# The state tool's two repairs for a standing break, as a wait it ends names them.
+BREAK_REPAIRS = ("delivery_state.py repair --subject KEY: name a queued candidate as the break's repair, which serve "
+                 "takes first and alone",
+                 "land the fix by hand and journal base.repaired; the candidates the break stopped resume on it, with "
+                 "no --requeue")
 WAIT_TIMEOUT_SECONDS = 1800.0
 WAIT_POLL_SECONDS = 15.0
 WAIT_LOAD_MULTIPLE = 2.0
@@ -7086,6 +7169,7 @@ def wait_for_lead(
     quiet_seconds: float = WAIT_QUIET_SECONDS,
     seen_claims: list[str] | None = None,
     claim_wait_seconds: float = WAIT_CLAIM_SECONDS,
+    seen_breaks: list[str] | None = None,
     read_machine: Callable[[Path], dict] = machine_reading,
     read_ledger: Callable[[], dict] = ledger_reading,
     clock: Callable[[], float] = time.monotonic,
@@ -7096,12 +7180,14 @@ def wait_for_lead(
 
     A condition the lead has already seen stays quiet while it holds and is forgotten once it clears, so a restart
     doesn't wake on it again and its return does. The result's ``restart`` carries that across waits, with this
-    wait's own limits. A quiet lane is information: it ends no wait, and rides on whatever does, once a stretch.
+    wait's own limits. A quiet lane is information: it ends no wait, and rides on whatever does, once a stretch. A
+    standing break, a base.broken with no base.repaired after it, is such a condition, named by its entry's id.
     """
     deadline = clock() + timeout
     held_blocked = set(seen_blocked or ())
     held_pressure = set(seen_pressure or ())
     held_claims = set(seen_claims or ())
+    held_breaks = set(seen_breaks or ())
     repository = None
     with contextlib.suppress(Exception):
         repository = _machine_module().repository_identity(directory)
@@ -7120,6 +7206,13 @@ def wait_for_lead(
         lanes = {_blocked_token(lane): lane for lane in state["lanes"] if lane["state"] == "blocked"}
         newly_blocked = sorted(set(lanes) - held_blocked)
         held_blocked = set(lanes)
+
+        # A break that stands wakes a wait that hasn't seen it, however long ago it was journaled.
+        standing = next((entry for entry in reversed(entries) if entry["kind"] == "base.broken"),
+                        None) if base_awaits_repair(entries) else None
+        breaks = {str(standing["id"])} if standing is not None else set()
+        newly_broken = bool(breaks - held_breaks)
+        held_breaks = breaks
 
         reading = read_machine(directory)
         unavailable = _machine_unavailable(reading)
@@ -7158,8 +7251,8 @@ def wait_for_lead(
         held_claims = set(long_claims)
 
         remaining = deadline - clock()
-        if events or newly_blocked or pressure or newly_long or remaining <= 0:
-            woke = ("event" if events or newly_blocked else "pressure" if pressure else "claim" if newly_long
+        if events or newly_blocked or newly_broken or pressure or newly_long or remaining <= 0:
+            woke = ("event" if events or newly_blocked or newly_broken else "pressure" if pressure else "claim" if newly_long
                     else "expired")
             restart = ["--after", str(through), "--timeout", repr(timeout), "--poll", repr(poll),
                        "--load-multiple", repr(load_multiple), "--min-free-bytes", str(min_free_bytes),
@@ -7174,6 +7267,7 @@ def wait_for_lead(
                 restart += ["--swap-baseline", str(baseline)]
             restart += ["--claim-wait-seconds", repr(claim_wait_seconds)]
             restart += [f"--seen-claim={claim}" for claim in sorted(held_claims)]
+            restart += [f"--seen-break={entry}" for entry in sorted(held_breaks)]
             return (WAIT_EXPIRED_EXIT if woke == "expired" else 0), {
                 "ok": True,
                 "woke": woke,
@@ -7182,6 +7276,8 @@ def wait_for_lead(
                 "pressure": pressure,
                 "quietLanes": [quiet[token] for token in sorted(set(quiet) - set(seen_quiet or ()))],
                 "claimWaits": [long_claims[claim] for claim in newly_long],
+                "baseBroken": ({"entry": standing["id"], "data": standing["data"], "repair": list(BREAK_REPAIRS)}
+                               if newly_broken else None),
                 "machine": {**reading, **ledger},
                 "unavailable": unavailable,
                 "through": through,
@@ -7201,6 +7297,7 @@ def _add_wait_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--claim-wait-seconds", type=float, default=WAIT_CLAIM_SECONDS,
                         help="how long one of this delivery's machine claims may wait before the lead is woken for it")
     parser.add_argument("--seen-claim", action="append", metavar="CLAIM", help="a long claim wait the lead already knows of, as restart prints it")
+    parser.add_argument("--seen-break", action="append", metavar="ENTRY", help="a standing break the lead already knows of, by its base.broken entry's id, as restart prints it")
     parser.add_argument("--swap-baseline", type=int, metavar="BYTES", help="swap in use to measure growth from")
     parser.add_argument("--load-multiple", type=float, default=WAIT_LOAD_MULTIPLE, help="five-minute load, as a multiple of the cores")
     parser.add_argument("--min-free-bytes", type=int, default=WAIT_MIN_FREE_BYTES, help="free disk under the state directory")
@@ -7257,6 +7354,7 @@ def _wait_command(args: argparse.Namespace) -> tuple[int, dict]:
         quiet_seconds=args.quiet_seconds,
         seen_claims=args.seen_claim,
         claim_wait_seconds=args.claim_wait_seconds,
+        seen_breaks=args.seen_break,
     )
 
 
@@ -7435,6 +7533,10 @@ def main(argv: list[str] | None = None) -> int:
     moved.add_argument("--writer", choices=WRITERS, required=True)
     for flag in ("from-head", "to-head", "default-head", "expected-base", "expected-writer", "reason"):
         moved.add_argument("--" + flag, required=True)
+    switched = commands.add_parser("base-switch", help="reconcile a delivery published onto its own integration base")
+    switched.add_argument("--writer", choices=WRITERS, required=True)
+    for flag in ("from", "to", "head", "remote", "expected-base", "reason"):
+        switched.add_argument("--" + flag, required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "init":
@@ -7446,6 +7548,14 @@ def main(argv: list[str] | None = None) -> int:
                 state = complete_base_move_locked(args.dir, from_head=args.from_head, to_head=args.to_head,
                     default_head=args.default_head, expected_base=None if args.expected_base == "unrecorded" else args.expected_base,
                     expected_writer=args.expected_writer, reason=args.reason)
+            result = {"ok": True, "state": state}
+        elif args.command == "base-switch":
+            if args.writer != "lead":
+                raise StateError("writer_not_owned", "only the lead reconciles a base switch")
+            with file_lock(args.dir / QUEUE_LOCK):
+                state = complete_base_switch_locked(args.dir, from_branch=getattr(args, "from"), to_branch=args.to,
+                    head=args.head, remote=args.remote,
+                    expected_base=None if args.expected_base == "unrecorded" else args.expected_base, reason=args.reason)
             result = {"ok": True, "state": state}
         elif args.command == "writer-upgrade":
             if args.writer != "lead":

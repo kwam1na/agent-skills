@@ -65,6 +65,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills/run-delivery"
 sys.path.insert(0, str(ROOT / "skills/orchestrate-work/scripts"))
 import machine  # noqa: E402  (the machine ledger the fixtures' commands claim in, read and held from the case)
+import check_failures  # noqa: E402  (the reader a lead-suite line's found is pinned against)
 PROFILE = "run-delivery"
 TOOL_RELATIVE = "skills/run-delivery/scripts/run_delivery.py"
 # The stored runtime this profile's product is rebound from.
@@ -266,11 +267,19 @@ a = sub.add_parser("open"); a.add_argument("--source"); a.add_argument("--destin
 a = sub.add_parser("get"); a.add_argument("--url")
 a = sub.add_parser("reviews"); a.add_argument("--url"); a.add_argument("--head")
 a = sub.add_parser("ready"); a.add_argument("--url")
+if not os.environ.get("FAKE_FORGE_NO_RETARGET"):  # a repository's own forge command need not answer it
+    a = sub.add_parser("retarget"); a.add_argument("--url"); a.add_argument("--destination")
 args = p.parse_args()
 if os.environ.get("FAKE_FORGE_CALLS"):  # what was asked of the forge, in order, for a case that reads it
     open(os.environ["FAKE_FORGE_CALLS"], "a").write(args.c + "\n")
 if args.c == "ready":
     prs[args.url]["draft"] = False; json.dump(prs, open(state, "w")); print(json.dumps({"url": args.url, "draft": False}))
+    sys.exit(0)
+if args.c == "retarget":
+    if prs[args.url]["state"] != "open":
+        sys.exit(args.url + " is " + prs[args.url]["state"] + ", not open; not retargeted")
+    prs[args.url]["destination"] = args.destination; json.dump(prs, open(state, "w"))
+    print(json.dumps({"url": args.url, "destination": args.destination}))
     sys.exit(0)
 if args.c == "reviews":
     path = os.environ.get("FAKE_FORGE_REVIEWS", "")
@@ -914,6 +923,23 @@ def write_results(review: Path, n: int, key: str, lenses, findings=None, resolve
         if i == 0 and resolved:
             result["resolvedFindings"] = resolved
         (review / f"result-r{n}-{short}.json").write_text(json.dumps(result))
+
+
+def ledger_of(m: Path, key: str) -> dict[tuple[str, str], dict]:
+    """The delivery's resource ledger as it stands: each resource made and not removed, by (kind, name), with what was
+    noted of it; empty when it has no ledger."""
+    common = Path(sh("git", "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=m).stdout.strip())
+    path = common / "agent-skills/resources" / f"{key}.jsonl"
+    made: dict[tuple[str, str], dict] = {}
+    for line in (json.loads(text) for text in (path.read_text().splitlines() if path.exists() else []) if text.strip()):
+        ident = (line.get("resource"), line.get("name"))
+        if line.get("removed"):
+            made.pop(ident, None)
+        elif line.get("madeBy"):
+            made[ident] = {**made.get(ident, {}), **line}
+        elif line.get("noted") and ident in made:
+            made[ident] = {**made[ident], **line}
+    return made
 
 
 def remote_has(m: Path, branch: str) -> bool:
@@ -2332,6 +2358,12 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         body.write_text("Summary\n")
         url = "https://forge.test/pr/1"
         flow("open-pr", "FX-2", "--title", "FX-2: one", "--body-file", body, cwd=wt)
+        # The push made the remote branch, so it is recorded, with the change request open-pr noted; the local branch
+        # and the checkout were made by hand here, so they are not.
+        made = ledger_of(m, "FX-1")
+        self.assertEqual(list(made), [("remote-branch", "feature/FX-2")])
+        self.assertEqual((made[("remote-branch", "feature/FX-2")]["madeBy"], made[("remote-branch", "feature/FX-2")]["changeRequest"]),
+                         ("push", url))
 
         def authorize(commit):
             out = flow("lead-authorize-base-merge", "FX-2", "--reviewed", reviewed, "--base", commit)
@@ -2413,9 +2445,14 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         self.assertIn("gates ran at", out)
         flow("gate", "FX-2", cwd=wt)
         flow("handoff", "FX-2", "--pr", url, cwd=wt)
-        # lead-accept checks the carry again: a region claim granted after hand-off, at the current base, can't map
-        # across the merges from the reviewed head's base, so the carry is refused there.
-        claim = ["src/app.txt", "--lane", "lane-1", "--base", second, "--start", 1, "--end", 2]
+        # lead-accept checks the carry again: a region claim granted after hand-off, at a base past the last merged-in
+        # one on a file changed since it, can't map across the last merge, so the carry is refused there.
+        (m / "src/app.txt").write_text("a later base fix\n")
+        sh("git", "add", "src/app.txt", cwd=m)
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "Change the fixed file again", cwd=m)
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        later = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        claim = ["src/app.txt", "--lane", "lane-1", "--base", later, "--start", 1, "--end", 2]
         flow("lead-own", "--region", *claim)
         code, out = fx.flow("lead-accept", "FX-2", cwd=m)
         self.assertEqual(code, 1, out)
@@ -2440,6 +2477,264 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         hand = next(e for e in doc["journal"] if e["kind"] == "candidate.handed")
         self.assertEqual(hand["data"]["carry"], {"from": reviewed, "to": head, "digest": captured["digest"],
                                                  "baseCommits": [upstream, second]})
+
+    def test_a_merge_authorized_after_it_was_made_and_lines_granted_at_its_base_hand_off(self) -> None:
+        """The lead authorizes a merge the lane already made, by its exact commit and parents, and the lane hands it off
+        with no trailer and no forced push of its own. Lines added after it pass hand-off only inside a region granted
+        at the merged-in base or later, where the file is unchanged since that base; the hand-off names their paths,
+        and acceptance takes them from its own rerun, never from the hand-off."""
+        fx = self.assigned_fixture()
+        m = fx.main
+        lines = [f"line {n}\n" for n in range(20)]
+        grants = [f"grant {n}\n" for n in range(30)]
+        file, granted = "src/shared.txt", "src/granted.txt"
+        delivery = m / ".agents/deliveries/FX-1.json"
+        data = json.loads(delivery.read_text())
+        data["stories"]["FX-2"]["inApp"] = "none"
+        delivery.write_text(json.dumps(data, indent=2))
+        (m / granted).write_text("".join(grants))
+        commit(m, "Add granted text")
+        older = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        (m / file).write_text("".join(lines))
+        commit(m, "Add shared text")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        base = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        record = fx.tmp / "record"
+
+        def flow(*args, cwd=m):
+            code, out = fx.flow(*args, cwd=cwd)
+            self.assertEqual(code, 0, out)
+            return out
+
+        def head_of(cwd):
+            return sh("git", "rev-parse", "HEAD", cwd=cwd).stdout.strip()
+
+        flow("lead-own", "--lane", "lane-1", "--region", file, "--base", base, "--start", 8, "--end", 16)
+        # The lane's checkout sits inside the lead's: leave it out of the lead's status, and commit named paths only.
+        exclude = Path(sh("git", "rev-parse", "--path-format=absolute", "--git-path", "info/exclude", cwd=m).stdout.strip())
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        with exclude.open("a") as excluded:
+            excluded.write("/lanes/\n")
+
+        def on_main(message, *paths):
+            sh("git", "add", *paths, cwd=m)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", message, cwd=m)
+
+        wt = fx.lane("FX-2")
+        (wt / "src/one.txt").write_text("one\n")
+        (wt / file).write_text("".join(lines[:10] + ["lane edit\n"] + lines[11:]))
+        commit(wt, "FX-2: reviewed change")
+        reviewed = head_of(wt)
+        review = wt / ".orchestration/review/FX-2"
+        review.mkdir(parents=True)
+        (review / "context.md").write_text("- fixture evidence\n")
+        flow("gate", "FX-2", cwd=wt)
+        flow("review-prepare", "FX-2", "--round", 1, cwd=wt)
+        write_results(review, 1, "FX-2", fx.lenses(wt))
+        flow("review-reduce", "FX-2", "--round", 1, cwd=wt)
+        (m / "src/mid.txt").write_text("mid\n")
+        on_main("Add a commit between the fork and the merged-in base", "src/mid.txt")
+        mid = head_of(m)
+        (m / file).write_text("upstream\n" + "".join(lines))
+        on_main("Add an upstream line above the region", file)
+        flow("lead-push")
+        upstream = head_of(m)
+        flow("push", "FX-2", cwd=wt)
+        body = fx.tmp / "body.md"
+        body.write_text("Summary\n")
+        url = "https://forge.test/pr/1"
+        flow("open-pr", "FX-2", "--title", "FX-2: one", "--body-file", body, cwd=wt)
+
+        def authorizations():
+            return [e["data"] for e in self.shown(record)["journal"] if e["kind"] == "base.merge.authorized"]
+
+        def authorize(merge, base_commit):
+            return flow("lead-authorize-base-merge", "FX-2", "--reviewed", reviewed, "--base", base_commit, "--merge", merge)
+
+        # Authorizing: exactly (the reviewed head or a head carried from it, the base), on the story's branch.
+        tree = sh("git", "rev-parse", f"{reviewed}^{{tree}}", cwd=m).stdout.strip()
+
+        def crafted(*parents):
+            return sh("git", "commit-tree", tree, *[part for parent in parents for part in ("-p", parent)], "-m", "Crafted",
+                      cwd=m).stdout.strip()
+
+        off_base = sh("git", "commit-tree", f"{base}^{{tree}}", "-p", base, "-m", "Off the delivery base", cwd=m).stdout.strip()
+        uncarried = crafted(reviewed)
+        for parents, named, reason in (((upstream, reviewed), upstream, "in that order"),
+                                       ((uncarried, upstream), upstream, "is neither the reviewed head"),
+                                       ((reviewed, upstream, mid), upstream, "in that order"),
+                                       ((reviewed, base), base, "outside the reviewed head's history"),
+                                       ((reviewed, off_base), off_base, "must be on"),
+                                       ((reviewed, upstream), upstream, "is not a commit on feature/FX-2")):
+            with self.subTest(refused=reason):
+                code, out = fx.flow("lead-authorize-base-merge", "FX-2", "--reviewed", reviewed, "--base", named,
+                                    "--merge", crafted(*parents), cwd=m)
+                self.assertEqual(code, 2, out)
+                self.assertIn(reason, out)
+                self.assertEqual(authorizations(), [])
+        code, out = fx.flow("lead-authorize-base-merge", "FX-2", "--reviewed", reviewed, "--base", upstream, "--base", mid,
+                            "--merge", crafted(reviewed, upstream), cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn("--merge names one merge", out)
+        self.assertEqual(authorizations(), [])
+
+        def handed():
+            sh("git", "push", "-q", "--force", "origin", "HEAD:feature/FX-2", cwd=wt)
+            return fx.flow("handoff", "FX-2", "--pr", url, cwd=wt)
+
+        def refused(reason):
+            code, out = handed()
+            self.assertEqual(code, 2, out)
+            self.assertIn("review the new head", out)
+            self.assertIn(reason, out)
+            self.assertFalse(self.shown(record)["state"]["queue"])
+
+        def at(commit_id):
+            sh("git", "reset", "-q", "--hard", commit_id, cwd=wt)
+
+        def merged_by_hand(base_commit, resolve=None):
+            sh("git", "merge", "-q", "--no-ff", "--no-commit", base_commit, cwd=wt)
+            if resolve:
+                resolve()
+                sh("git", "add", "-A", cwd=wt)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--no-edit", cwd=wt)
+            return head_of(wt)
+
+        merged = merged_by_hand(upstream)
+        refused("did not authorize")
+        out = authorize(merged, upstream)
+        self.assertIn(f"authorized the base merge {merged}", out)
+        self.assertIn("beyond what its parents merge to: none", out)
+        self.assertEqual(authorizations()[-1]["merge"], merged)
+        # The same parents, another resolution outside the story's change: no authorization names it.
+        at(reviewed)
+        merged_by_hand(upstream, lambda: (wt / "src/mid.txt").write_text("another resolution\n"))
+        refused(f"did not authorize the base merge {head_of(wt)}")
+        at(reviewed)
+        reworked = merged_by_hand(upstream, lambda: (wt / "src/one.txt").write_text("manual resolution\n"))
+        self.assertIn("beyond what its parents merge to: src/one.txt", authorize(reworked, upstream))
+        refused("changes the story delta for src/one.txt")
+
+        # Regions granted at the fork's history, between the fork and the merged-in base, at that base, and later.
+        (m / "src/later.txt").write_text("later\n")
+        on_main("Add a later base fix", "src/later.txt")
+        flow("lead-push")
+        later = head_of(m)
+        regions = {"older": (older, 2, 4), "fork": (base, 5, 7), "between": (mid, 8, 10), "merged-in": (upstream, 11, 14),
+                   "later": (later, 16, 19)}
+        for at_base, start, end in regions.values():
+            flow("lead-own", "--lane", "lane-1", "--region", granted, "--base", at_base, "--start", start, "--end", end)
+        # And one at the merged-in base on the file it changed, which maps to the fork by no rule.
+        flow("lead-own", "--lane", "lane-1", "--region", file, "--base", upstream, "--start", 18, "--end", 21)
+        at(merged)
+        # A region granted at the merged-in base or later no longer fails the hand-off's check of the merge itself.
+        code, out = handed()
+        self.assertEqual(code, 2, out)
+        self.assertNotIn("review the new head", out)
+        self.assertIn("gates ran at", out)
+
+        def after_merge(*edits, new=None):
+            at(merged)
+            text = list(grants)
+            for line in edits:
+                text[line - 1] = f"granted edit {line}\n"
+            (wt / granted).write_text("".join(text))
+            if new:
+                (wt / new).write_text("new\n")
+            commit(wt, "FX-2: lines after the merge")
+
+        for name, line in (("older", 3), ("fork", 6), ("between", 9), ("outside", 27)):
+            with self.subTest(after_merge=name):
+                after_merge(line)
+                refused(f"{granted} changes after the base merge {merged[:12]} outside the regions granted at "
+                        f"{upstream[:12]} or later")
+        after_merge(12, new="src/new.txt")
+        refused(f"src/new.txt changes after the base merge {merged[:12]} outside any region the lead granted lane-1")
+        # A region granted later on a file changed since the merged-in base reaches the merge only by a regrant there.
+        (m / granted).write_text("".join(grants[:29] + ["changed upstream\n"]))
+        on_main("Change the granted file after the merged-in base", granted)
+        flow("lead-push")
+        changed = ["--lane", "lane-1", "--base", head_of(m), "--start", 22, "--end", 25]
+        flow("lead-own", "--region", granted, *changed)
+        at(merged)
+        refused(f"{granted} [22, 25) at {head_of(m)[:12]} does not map across the base merge {merged[:12]}")
+        after_merge(12)
+        refused(f"the lead regrants it at {upstream[:12]}")
+        flow("lead-own", "--revoke-region", granted, *changed)
+
+        # A second merge authorized after the fact, from the head the first carried, across a sibling's landing that
+        # inserted a line at the edge of the lane's claim: the claim no longer maps, and nothing recorded changes.
+        (m / file).write_text("".join(["upstream\n", *lines[:7], "sibling line\n", *lines[7:]]))
+        on_main("FX-3: a sibling story's landing", file)
+        flow("lead-push")
+        sibling = head_of(m)
+        after_merge(12)
+        over_granted = merged_by_hand(sibling)
+        code, out = fx.flow("lead-authorize-base-merge", "FX-2", "--reviewed", reviewed, "--base", sibling,
+                            "--merge", over_granted, cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"carries lines added after a base merge, in {granted}", out)
+        at(merged)
+        second = merged_by_hand(sibling)
+        authorize(second, sibling)
+        before = self.shown(record)["state"]
+        refused(f"{file} [8, 16) at {base[:12]} does not map across the base merge {second[:12]}")
+        refused(f"the lead regrants it at {sibling[:12]}")
+        self.assertEqual(self.shown(record)["state"]["laneRegions"], before["laneRegions"])
+        # The regrant it names clears it: the first merge leaves a claim granted at the second merge's base to that one.
+        story_claim = ["--lane", "lane-1", "--base", base, "--start", 8, "--end", 16]
+        regranted = ["--lane", "lane-1", "--base", sibling, "--start", 10, "--end", 18]
+        flow("lead-own", "--revoke-region", file, *story_claim)
+        flow("lead-own", "--region", file, *regranted)
+        # Granted lines after a single merge are no later merge: the claim at the sibling base, on a file the lines
+        # leave alone, is still checked against that merge.
+        after_merge(12)
+        refused(f"{file} [10, 18) at {sibling[:12]} does not map across the base merge {merged[:12]}")
+        at(second)
+        code, out = handed()
+        self.assertEqual(code, 2, out)
+        self.assertNotIn("review the new head", out)
+        self.assertIn("gates ran at", out)
+        sh("git", "revert", "--no-edit", sibling, cwd=m)
+        flow("lead-push")
+        flow("lead-own", "--revoke-region", file, *regranted)
+        flow("lead-own", "--region", file, *story_claim)
+
+        # Lines inside regions granted at the merged-in base and later, on a file unchanged since it, hand off.
+        after_merge(12, 17)
+        head = head_of(wt)
+        code, out = handed()
+        self.assertEqual(code, 2, out)
+        self.assertIn("gates ran at", out)
+        flow("gate", "FX-2", cwd=wt)
+        out = flow("handoff", "FX-2", "--pr", url, cwd=wt)
+        self.assertIn(f"lines granted at a merged-in base, after the merge and not reviewed: {granted} (+2 -2)", out)
+        doc = self.shown(record)
+        captured = next(e["data"] for e in doc["journal"] if e["kind"] == "review.recorded" and e["subject"] == "FX-2")
+        carry = {"from": reviewed, "to": head, "digest": captured["digest"], "baseCommits": [upstream],
+                 "grantedPaths": [granted]}
+        self.assertEqual(next(e for e in reversed(doc["journal"]) if e["kind"] == "candidate.handed")["data"]["carry"], carry)
+        # Acceptance finds the granted paths itself: a hand-off naming one fewer or one more is refused.
+        journal = record / "journal.jsonl"
+        kept = journal.read_bytes()
+        rows = kept.decode().splitlines()
+        index = max(n for n, row in enumerate(rows) if json.loads(row)["kind"] == "candidate.handed")
+        for name, paths in (("missing", None), ("extra", ["src/extra.txt", granted])):
+            with self.subTest(granted_paths=name):
+                entry = json.loads(rows[index])
+                if paths is None:
+                    del entry["data"]["carry"]["grantedPaths"]
+                else:
+                    entry["data"]["carry"]["grantedPaths"] = paths
+                journal.write_text("\n".join([*rows[:index], json.dumps(entry, sort_keys=True, separators=(",", ":")),
+                                              *rows[index + 1:]]) + "\n")
+                code, out = fx.flow("lead-accept", "FX-2", cwd=m)
+                self.assertEqual(code, 1, out)
+                self.assertIn("review carry refused: the hand-off names granted paths", out)
+                self.assertTrue(self.shown(record)["state"]["queue"][0]["pending"])
+        journal.write_bytes(kept)
+        flow("lead-accept", "FX-2")
+        self.assertEqual(self.shown(record)["state"]["queue"][0]["head"], head)
 
     def test_a_conflicted_authorized_base_merge_finished_as_printed_carries_the_review(self) -> None:
         """The authorization prints the command that finishes a conflicted merge. The trailer is read with every `#`
@@ -5576,7 +5871,7 @@ class RunDeliveryReleaseAndNamesTests(unittest.TestCase):
                       {"argv": ["true"]}):
             with self.subTest(forge=forge):
                 (m / ".agents/run-delivery.json").write_text(json.dumps({**conf, "forge": forge}))
-                for command in ("reviews", "ready", "merge"):
+                for command in ("reviews", "ready", "retarget", "merge"):
                     self.assertTrue(call(self.tool, "forge_answers", command, cwd=m, env=fx.env, delivery="FX-1"))
 
     # -- shipped text ---------------------------------------------------------------------------------------
@@ -6460,8 +6755,8 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
 
         def setup(key: str, branch: str, plan: str = "docs/plan.md", cwd: Path = m) -> tuple[int, str]:
-            return fx.flow("lead-setup", key, "--plan", plan, "--integration", branch, "--pattern", PATTERN,
-                           "--no-authority", cwd=cwd)
+            return fx.flow("lead-setup", key, "--plan", plan, "--integration", branch, "--base-chosen-by", "the operator",
+                           "--pattern", PATTERN, "--no-authority", cwd=cwd)
 
         def nothing_written(key: str, branch: str) -> None:
             self.assertFalse((m / "lanes" / key).exists())
@@ -6486,6 +6781,11 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         lead = m / "lanes/FX-1"
         self.assertEqual(json.loads((lead / ".agents/deliveries/FX-1.json").read_text())["baseBranch"], "integrate/one")
         self.assertFalse((lead / "docs/delivery/notes.md").exists())
+        # Setup records the lead's checkout and the integration branch it made, here and on the remote its push makes.
+        self.assertEqual({ident: (item["madeBy"], item["role"]) for ident, item in ledger_of(m, "FX-1").items()},
+                         {("checkout", str(lead.resolve())): ("lead-setup", "lead"),
+                          ("branch", "integrate/one"): ("lead-setup", "integration"),
+                          ("remote-branch", "integrate/one"): ("lead-setup", "integration")})
         sh("git", "worktree", "remove", "--force", lead, cwd=m)
 
         with self.subTest("a modified tracked file"):
@@ -6811,7 +7111,8 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
 
         def setup(key: str, branch: str, taken: Path, *extra: str, cwd: Path = m) -> tuple[int, str]:
             return fx.flow("lead-setup", key, "--plan", "docs/plan.md", "--integration", branch, "--pattern", PATTERN,
-                           "--no-authority", "--tracker-snapshot", str(taken), *extra, cwd=cwd)
+                           "--base-chosen-by", "operator", "--no-authority", "--tracker-snapshot", str(taken), *extra,
+                           cwd=cwd)
 
         def cut_nothing(key: str, branch: str, lead_added: bool = False) -> None:
             self.assertEqual((m / "lanes" / key).exists(), lead_added)
@@ -6924,8 +7225,8 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         def setup(key: str, branch: str, *refs: str, plan: str = "docs/merged-plan.md", cwd: Path = m,
                   extra: tuple = ()) -> tuple[int, str]:
             merges = [arg for ref in refs for arg in ("--merge", ref)]
-            return fx.flow("lead-setup", key, "--plan", plan, "--integration", branch, *merges, "--pattern", PATTERN,
-                           "--no-authority", *extra, cwd=cwd)
+            return fx.flow("lead-setup", key, "--plan", plan, "--integration", branch, *merges, "--base-chosen-by",
+                           "the operator", "--pattern", PATTERN, "--no-authority", *extra, cwd=cwd)
 
         def observed() -> list[str]:
             return [sh("git", "rev-parse", "HEAD", cwd=m).stdout,
@@ -7064,8 +7365,14 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
                                             *list(plain)[list(plain).index("integrationTarget") + 1:]])
             # Both plans hold the same text: only the fields naming the key, the base and the plan differ.
             same = lambda d: {k: v for k, v in d.items()
-                              if k not in ("delivery", "headline", "baseBranch", "plan", "laneBrief", "mergedAtSetup")}
+                              if k not in ("delivery", "headline", "baseBranch", "plan", "laneBrief", "mergedAtSetup",
+                                           "approvals")}
             self.assertEqual(same(plain), same(merged))
+            # Each names who chose its own base, beside the authority grant.
+            for drafted_file, base in ((plain, "integrate/twenty-six"), (merged, "integrate/twenty-one")):
+                self.assertEqual(drafted_file["approvals"], [{
+                    "id": "base", "state": "done", "who": "the operator",
+                    "text": f"Base: lands on {base}, its own integration base, reviewed into feature/FX-1 at close-out"}])
             plain_binding = json.loads((lead_of("FX-26") / ".agents/orchestration.json").read_text())
             merged_binding = json.loads((lead_of("FX-21") / ".agents/orchestration.json").read_text())
             self.assertEqual(plain_binding["base"]["ref"], "integrate/twenty-six")
@@ -9919,6 +10226,135 @@ if Path.cwd().name.endswith("-check") and not started.exists():
                     self.assertEqual(checked["stop"]["reason"], "check_failed", checked)
                     self.assertEqual(kinds(fx, "check.retried"), [])
 
+    def test_a_known_failure_declared_during_a_check_lets_only_the_declared_failures_through(self) -> None:
+        from tests.test_run_delivery_supervisor import kinds, record
+
+        for failures in (["test_known"], ["test_known", "test_other"]):
+            with self.subTest(failures=failures):
+                fx, runner, release = self.held_check(failures)
+                m = fx.main
+                remote = sh("git", "ls-remote", "origin", "refs/heads/feature/FX-1", cwd=m).stdout.split()[0]
+                declare = ["lead-known-failure", "--check", "check", "--repair", "FX-18", "--why", "main fails it"]
+                try:
+                    if len(failures) == 1:
+                        for name, argv, cwd, said in (
+                                ("no test pattern", declare, m, "name at least one failing test with --test"),
+                                ("a pattern that is no regular expression", [*declare, "--test", "("], m,
+                                 "'(' is not a regular expression"),
+                                ("a lane's checkout", [*declare, "--test", "test_known"], m / "lanes/FX-2",
+                                 "run this in the lead checkout")):
+                            with self.subTest(name):
+                                code, out = fx.flow(*argv, cwd=cwd)
+                                self.assertEqual(code, 2, out)
+                                self.assertIn(said, out)
+                                self.assertNotIn("knownFailures", record(fx)["state"])
+                    # A second declaration for the same check at the same head replaces the first.
+                    code, out = fx.flow(*declare, "--test", "test_old", cwd=m)
+                    self.assertEqual(code, 0, out)
+                    code, out = fx.flow(*declare, "--test", "test_known", cwd=m)
+                    self.assertEqual(code, 0, out)
+                    self.assertIn("It stands until the base moves, other than by the queue's landing of a candidate "
+                                  "that didn't pass check", out)
+                    decision = kinds(fx, "decision.recorded")[-1]
+                    self.assertEqual(decision["data"], {"text": f"check is known to fail at {remote[:12]} on test_known, "
+                                                                "tracked at FX-18", "why": "main fails it"})
+                    self.assertEqual(record(fx)["state"]["knownFailures"], [
+                        {"baseHead": remote, "check": "check", "tests": ["test_known"], "repair": "FX-18",
+                         "reason": "main fails it", "decision": decision["id"]}])
+                finally:
+                    release.touch()
+                    result, _ = runner.communicate(timeout=30)
+                checked = json.loads(result)
+                # The running check read the declaration as it ended.
+                if len(failures) == 1:
+                    self.assertEqual(checked["outcome"], "checked", checked)
+                    self.assertEqual((checked["checks"][0]["state"], checked["checks"][0]["known"]), ("failed", "FX-18"))
+                    [excused] = kinds(fx, "check.excused")
+                    self.assertEqual(excused["data"], {"check": "check", "tests": ["test_known"], "repair": "FX-18",
+                                                       "onBase": False})
+                    self.assertEqual(excused["because"], [decision["id"]])
+                    self.assertEqual(kinds(fx, "check.failed"), [])
+                else:
+                    self.assertEqual(checked["stop"]["reason"], "check_failed", checked)
+                    self.assertEqual(kinds(fx, "check.excused"), [])
+                self.assertEqual(kinds(fx, "check.retried"), [])
+
+    def test_a_known_failure_is_refused_when_the_base_moves_and_named_when_a_landing_moves_it(self) -> None:
+        from tests.test_run_delivery_supervisor import kinds, record
+
+        fx = Fixture(self.release.generation, self.release.receipt)
+        self.addCleanup(fx.close)
+        setup_delivery(fx)
+        self.assertEqual(fx.flow("lead-init", cwd=fx.main)[0], 0)
+        spec = importlib.util.spec_from_file_location("run_delivery_known", ROOT / "skills/run-delivery/scripts/run_delivery.py")
+        tool = importlib.util.module_from_spec(spec)
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(tool)
+        finally:
+            sys.dont_write_bytecode = previous
+        tool.GENERATION = fx.release
+        # The base is read once to declare at, then again when the write is made: it moved in between.
+        heads = iter(["a" * 40, "b" * 40])
+        out, code = io.StringIO(), 0
+        here = os.getcwd()
+        try:
+            os.chdir(fx.main)
+            with mock.patch.dict(os.environ, fx.env, clear=True), mock.patch.object(tool, "remote_head", lambda *_: next(heads)), \
+                    mock.patch.object(tool.signal, "signal"), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                tool.main(["lead-known-failure", "--check", "check", "--test", "test_known", "--repair", "FX-18",
+                           "--why", "main fails it"])
+        except SystemExit as stopped:
+            code = stopped.code
+        finally:
+            os.chdir(here)
+        self.assertEqual(code, 2, out.getvalue())
+        self.assertIn("moved while declaring the known failure; retry on its current head", out.getvalue())
+        self.assertNotIn("knownFailures", record(fx)["state"])
+        self.assertEqual(kinds(fx, "decision.recorded"), [])
+        # A queue landing between the declaration and the naming of its decision moves it to the merged head: the
+        # decision is still named on it, so each check.excused it causes has its cause.
+        real, merged = tool.state_tool, "c" * 40
+
+        def landing(*args, check=True):
+            done = real(*args, check=check)
+            if args[:1] == ("journal",):
+                state = json.loads(real("show").stdout)["state"]
+                real("patch", "--writer", "runner", "--version", str(state["version"]), "--patch", json.dumps(
+                    {"knownFailures": [{**entry, "baseHead": merged} for entry in state["knownFailures"]]}))
+            return done
+        out = io.StringIO()
+        try:
+            os.chdir(fx.main)
+            with mock.patch.dict(os.environ, fx.env, clear=True), mock.patch.object(tool, "remote_head", lambda *_: "a" * 40), \
+                    mock.patch.object(tool, "state_tool", landing), mock.patch.object(tool.signal, "signal"), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                tool.main(["lead-known-failure", "--check", "check", "--test", "test_known", "--repair", "FX-18",
+                           "--why", "main fails it"])
+        except SystemExit as stopped:
+            self.assertEqual(stopped.code, 0, out.getvalue())
+        finally:
+            os.chdir(here)
+        [decision] = kinds(fx, "decision.recorded")
+        self.assertEqual(record(fx)["state"]["knownFailures"], [
+            {"baseHead": merged, "check": "check", "tests": ["test_known"], "repair": "FX-18", "reason": "main fails it",
+             "decision": decision["id"]}])
+        # A declaration at the current head drops those at any other, for every check.
+        out = io.StringIO()
+        try:
+            os.chdir(fx.main)
+            with mock.patch.dict(os.environ, fx.env, clear=True), mock.patch.object(tool, "remote_head", lambda *_: "a" * 40), \
+                    mock.patch.object(tool.signal, "signal"), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                tool.main(["lead-known-failure", "--check", "other", "--test", "test_other", "--repair", "FX-19",
+                           "--why", "main fails it too"])
+        except SystemExit as stopped:
+            self.assertEqual(stopped.code, 0, out.getvalue())
+        finally:
+            os.chdir(here)
+        self.assertEqual([(entry["baseHead"], entry["check"]) for entry in record(fx)["state"]["knownFailures"]],
+                         [("a" * 40, "other")])
+
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
@@ -9936,7 +10372,7 @@ class BaseMoveTests(unittest.TestCase):
         return kept_fixture(self, self.build_fixture, *args, **settings)
 
     def build_fixture(self, *, conflict: bool = False, derived_record: bool = False, config_change: str = "",
-                list_conflict: bool = False):
+                list_conflict: bool = False, squash: bool = False):
         fx = Fixture(self.release.generation, self.release.receipt)
         self.addCleanup(fx.close)
         fx.env.update(AGENT_SKILLS_EXECUTION_CONTEXT="", GITHUB_EVENT_NAME="")
@@ -10025,6 +10461,17 @@ class BaseMoveTests(unittest.TestCase):
         # Seed historical merged work, whose commit is already on the published integration base.
         prior = sh("git", "rev-parse", f"{old}^", cwd=m).stdout.strip()
         state["queue"] = [merged, {**merged, "order": 2, "subject": "FX-8", "head": prior, "syncedHead": prior}]
+        if squash:
+            # FX-0 landed as `old` by a squash: its handed and synced heads hold the same tree but are not on the base.
+            tree = f"{old}^{{tree}}"
+            fx.lane_head = sh("git", "commit-tree", tree, "-p", prior, "-m", "FX-0 lane work", cwd=m).stdout.strip()
+            fx.synced = sh("git", "commit-tree", tree, "-p", fx.lane_head, "-m", "FX-0 synced", cwd=m).stdout.strip()
+            fx.stray = sh("git", "commit-tree", tree, "-p", prior, "-m", "Landed elsewhere", cwd=m).stdout.strip()
+            for name in ("synced", "stray"):
+                sh("git", "update-ref", f"refs/fixture/{name}", getattr(fx, name), cwd=m)
+            fx.pr = "https://forge.test/pr/fx-0"
+            state["queue"][0].update(head=fx.lane_head, syncedHead=fx.synced, landedSha=old, changeRequest=fx.pr)
+            self.forge_reports(fx, head=fx.synced)
         state["meta"]["baseHead"] = old
         (fx.record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
         sh(sys.executable, "-B", state_script, "--dir", fx.record, "journal", "--kind", "candidate.merged",
@@ -10049,6 +10496,38 @@ class BaseMoveTests(unittest.TestCase):
         commit(default, "Default branch source and new applied archive")
         sh("git", "push", "-q", "origin", "main", cwd=default)
         return fx, old
+
+    def forge_reports(self, fx, *, head: str, state: str = "merged", destination: str = "integrate/fixture") -> None:
+        """What the fixture's forge says of FX-0's change request."""
+        Path(fx.env["FAKE_FORGE_STATE"]).write_text(json.dumps({fx.pr: {
+            "source": "claude/FX-0", "destination": destination, "state": state, "head": head}}) + "\n")
+
+    def set_item(self, fx, subject: str, **fields) -> None:
+        """Rewrite one seeded queue item as a record of another generation left it; None removes a field."""
+        path = fx.record / "state.json"
+        state = json.loads(path.read_text())
+        item = next(entry for entry in state["queue"] if entry["subject"] == subject)
+        for name, value in fields.items():
+            if value is None and name != "syncedHead":
+                item.pop(name, None)
+            else:
+                item[name] = value
+        path.write_text(json.dumps(state, indent=2) + "\n")
+
+    def published(self, fx) -> str:
+        return sh("git", "ls-remote", "origin", "refs/heads/integrate/fixture", cwd=fx.main).stdout.split()[0]
+
+    def record_bytes(self, fx) -> list[bytes]:
+        return [(fx.record / name).read_bytes() for name in ("state.json", "journal.jsonl", "changes.jsonl")]
+
+    def checkout_state(self, fx) -> list[str]:
+        """The lead checkout's HEAD, index and MERGE_HEAD."""
+        return [sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout,
+                sh("git", "ls-files", "--stage", cwd=fx.main).stdout,
+                sh("git", "rev-parse", "-q", "--verify", "MERGE_HEAD", cwd=fx.main, check=False).stdout]
+
+    def abandon(self, fx, cwd=None):
+        return fx.flow("lead-sync", "--abandon", cwd=cwd or fx.main)
 
     def add_output(self, root, name):
         (root / name).write_text(name + "\n")
@@ -10079,6 +10558,249 @@ tool.main(sys.argv[2:])
     def move(self, fx, *extra):
         return fx.flow("lead-sync", "--merge", "--archive", self.new_archive, "--metadata", self.new_metadata,
                        "--no-supervisor", *extra, cwd=fx.main)
+
+    def test_a_squash_merged_item_moves_by_its_landed_commit_without_asking_the_forge(self) -> None:
+        fx, old = self.fixture(squash=True)
+        self.assertNotEqual(sh("git", "merge-base", fx.synced, old, cwd=fx.main).stdout.strip(), fx.synced)
+        calls = fx.tmp / "forge-calls"
+        fx.env["FAKE_FORGE_CALLS"] = str(calls)
+        code, out = self.move(fx)
+        self.assertEqual(code, 0, out)
+        head = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
+        self.assertEqual(self.published(fx), head)
+        state = json.loads((fx.record / "state.json").read_text())
+        self.assertEqual(state["meta"]["baseHead"], head)
+        self.assertEqual((state["queue"][0]["landedSha"], state["queue"][0]["syncedHead"]), (old, fx.synced))
+        self.assertFalse(calls.exists() and "get" in calls.read_text().split())
+
+    def test_a_landed_commit_off_the_prepared_base_is_refused_naming_the_item_then_abandoned(self) -> None:
+        fx, old = self.fixture(squash=True)
+        # The forge would place FX-0 by its change request, so the refusal can only come from its landed commit.
+        self.set_item(fx, "FX-0", landedSha=fx.stray)
+        before = self.record_bytes(fx)
+        code, out = self.move(fx)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"FX-0's landed commit {fx.stray} is not reachable from the prepared base", out)
+        self.assertIn("lead-sync --abandon", out)
+        self.assertEqual(self.published(fx), old)
+        self.assertEqual(self.record_bytes(fx), before)
+        pending = self.pending_path(fx)
+        intent = json.loads(pending.read_text())
+        self.assertEqual(intent["phase"], "prepared")
+        checkout = self.checkout_state(fx)
+        code, out = self.abandon(fx)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"the prepared commit {intent['preparedHead']} on integrate/fixture", out)
+        self.assertIn(f"`git reset --hard {old}`", out)
+        for absent in ("an open merge", "applied generation", "untracked file(s)"):
+            self.assertNotIn(absent, out)
+        self.assertIn("supervisor: parked; resume with", out)
+        self.assertIn("lead-run --resume", out)
+        self.assertFalse(pending.exists())
+        self.assertEqual(self.checkout_state(fx), checkout)
+        self.assertEqual(self.published(fx), old)
+        self.assertEqual(self.record_bytes(fx), before)
+        code, again = self.abandon(fx)
+        self.assertEqual(code, 2, again)
+        self.assertIn("no base move is pending", again)
+        code, out = fx.flow("lead-run", "--once", cwd=fx.main)
+        self.assertNotIn("base move pending", out)
+
+    def test_a_legacy_item_is_placed_only_by_its_change_request_merged_into_the_base_at_its_recorded_head(self) -> None:
+        fx, old = self.fixture(squash=True)
+        # Written before the queue recorded landed commits: FX-0's synced head differs from its handed head.
+        self.set_item(fx, "FX-0", landedSha=None)
+        before = self.record_bytes(fx)
+        no_forge = fx.tmp / "no-forge.json"
+        flow = json.loads((fx.main / ".agents/run-delivery.json").read_text())
+        flow.pop("forge", None)
+        no_forge.write_text(json.dumps(flow, indent=2) + "\n")
+        refusals = [
+            ("merged at the pre-sync head", lambda: self.forge_reports(fx, head=fx.lane_head),
+             f"merged at {fx.lane_head}, not its recorded head {fx.synced}"),
+            ("still open", lambda: self.forge_reports(fx, head=fx.synced, state="open"), "is open, not merged"),
+            ("merged into another base", lambda: self.forge_reports(fx, head=fx.synced, destination="main"),
+             "merged into main, not integrate/fixture"),
+            ("merged at another head", lambda: self.forge_reports(fx, head=fx.stray), f"merged at {fx.stray}"),
+            ("the forge read fails", lambda: Path(fx.env["FAKE_FORGE_STATE"]).unlink(), "couldn't be read"),
+            ("no forge get", lambda: (self.forge_reports(fx, head=fx.synced),
+                                      fx.env.update(RUN_DELIVERY_CONFIG=str(no_forge))), "the forge can't read"),
+            ("no change request", lambda: (fx.env.pop("RUN_DELIVERY_CONFIG"),
+                                           self.set_item(fx, "FX-0", changeRequest=None)), "records no change request"),
+        ]
+        for number, (label, arrange, said) in enumerate(refusals):
+            with self.subTest(refused=label):
+                arrange()
+                code, out = self.move(fx, *(["--resume"] if number else []))
+                self.assertEqual(code, 2, out)
+                self.assertIn("FX-0's", out)
+                self.assertIn(said, out)
+                self.assertEqual(self.published(fx), old)
+                self.assertEqual(json.loads(self.pending_path(fx).read_text())["phase"], "prepared")
+        self.set_item(fx, "FX-0", changeRequest=fx.pr)
+        self.forge_reports(fx, head=fx.synced)
+        # FX-0 now passes: the move goes on to the next item, which this case makes unplaceable.
+        self.set_item(fx, "FX-8", head=fx.stray, syncedHead=fx.stray)
+        code, out = self.move(fx, "--resume")
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"FX-8's merged commit {fx.stray} is not reachable from the prepared base", out)
+        self.assertNotIn("FX-0's", out)
+        prior = sh("git", "rev-parse", f"{old}^", cwd=fx.main).stdout.strip()
+        self.set_item(fx, "FX-8", head=prior, syncedHead=prior)
+        # With no synced head, the handed head is the one the request must have merged at.
+        self.set_item(fx, "FX-0", syncedHead=None)
+        self.assertEqual(self.record_bytes(fx)[1:], before[1:])
+        code, out = self.move(fx, "--resume")
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"merged at {fx.synced}, not its recorded head {fx.lane_head}", out)
+        self.assertEqual(self.published(fx), old)
+        self.forge_reports(fx, head=fx.lane_head)
+        code, out = self.move(fx, "--resume")
+        self.assertEqual(code, 0, out)
+        head = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
+        self.assertEqual(self.published(fx), head)
+        state = json.loads((fx.record / "state.json").read_text())
+        self.assertEqual(state["meta"]["baseHead"], head)
+        self.assertNotIn("landedSha", state["queue"][0])
+        entries = [json.loads(line) for line in (fx.record / "journal.jsonl").read_text().splitlines()]
+        self.assertEqual(len([entry for entry in entries if entry["kind"] == "base.moved"]), 1)
+
+    def test_a_story_landed_before_a_switch_is_placed_by_its_request_merged_into_the_branch_the_move_left(self) -> None:
+        """After lead-sync --to-integration, a story the queue squash-merged into the default branch before the move,
+        recorded without landedSha, is placed by its change request merged there; another branch is still refused."""
+        fx, old = self.fixture(squash=True)
+        self.set_item(fx, "FX-0", landedSha=None)
+        self.forge_reports(fx, head=fx.synced, destination="main")
+        code, out = self.move(fx)
+        self.assertEqual(code, 2, out)
+        self.assertIn("FX-0's https://forge.test/pr/fx-0 merged into main, not integrate/fixture", out)
+        state_script = fx.release / "skills/orchestrate-work/scripts/delivery_state.py"
+        sh(sys.executable, "-B", state_script, "--dir", fx.record, "journal", "--kind", "base.switched", "--data",
+           json.dumps({"from": "main", "to": "integrate/fixture", "head": old, "why": "Moved onto its own base"}),
+           cwd=fx.main)
+        self.forge_reports(fx, head=fx.synced, destination="release/1")
+        code, out = self.move(fx, "--resume")
+        self.assertEqual(code, 2, out)
+        self.assertIn("merged into release/1, not integrate/fixture or main", out)
+        self.forge_reports(fx, head=fx.synced, destination="main")
+        code, out = self.move(fx, "--resume")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.published(fx), sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip())
+
+    def test_a_squash_merged_move_stopped_after_publication_reconciles_once(self) -> None:
+        fx, old = self.fixture(squash=True)
+        before = self.record_bytes(fx)
+        self.interrupt_after_publication(fx)
+        published = self.published(fx)
+        self.assertNotEqual(published, old)
+        self.assertEqual(self.record_bytes(fx), before)
+        code, out = self.abandon(fx)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"published {published}", out)
+        self.assertIn("lead-sync --merge --resume", out)
+        self.assertTrue(self.pending_path(fx).exists())
+        # An item that can't be placed after publication refuses the resume, which no longer offers the abandon.
+        self.set_item(fx, "FX-0", landedSha=fx.stray)
+        stopped = self.record_bytes(fx)
+        code, out = self.move(fx, "--resume")
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"FX-0's landed commit {fx.stray} is not reachable from the prepared base", out)
+        self.assertIn("lead-sync --merge --resume", out)
+        self.assertNotIn("--abandon", out)
+        self.assertEqual(self.record_bytes(fx), stopped)
+        self.assertEqual(self.published(fx), published)
+        self.set_item(fx, "FX-0", landedSha=old)
+        code, out = self.move(fx, "--resume")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(self.pending_path(fx).exists())
+        self.assertEqual(json.loads((fx.record / "state.json").read_text())["meta"]["baseHead"], published)
+        complete = self.record_bytes(fx)
+        self.assertEqual(self.move(fx, "--resume")[0], 0)
+        self.assertEqual(self.record_bytes(fx), complete)
+        entries = [json.loads(line) for line in (fx.record / "journal.jsonl").read_text().splitlines()]
+        self.assertEqual(len([entry for entry in entries if entry["kind"] == "base.moved"]), 1)
+
+    def test_abandon_drops_an_open_merge_and_refuses_from_another_checkout(self) -> None:
+        fx, old = self.fixture(conflict=True)
+        code, out = self.move(fx)
+        self.assertEqual(code, 2, out)
+        pending = self.pending_path(fx)
+        self.assertEqual(json.loads(pending.read_text())["phase"], "merging")
+        before, checkout = self.record_bytes(fx), self.checkout_state(fx)
+        self.assertTrue(checkout[2].strip())
+        saved = pending.read_text()
+        pending.write_text(json.dumps({**json.loads(saved), "checkout": str(fx.tmp / "default")}) + "\n")
+        code, out = self.abandon(fx)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"from its lead checkout {fx.tmp / 'default'}", out)
+        self.assertIn("--resume", out)
+        pending.write_text(saved)
+        code, out = self.abandon(fx)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"an open merge of main at {checkout[2].strip()}", out)
+        self.assertIn(f"`git reset --hard {old}`", out)
+        for absent in ("prepared commit", "applied generation", "untracked file(s)"):
+            self.assertNotIn(absent, out)
+        self.assertFalse(pending.exists())
+        self.assertEqual(self.checkout_state(fx), checkout)
+        self.assertEqual(self.published(fx), old)
+        self.assertEqual(self.record_bytes(fx), before)
+
+    def test_abandon_drops_an_applied_generation_and_says_what_it_left(self) -> None:
+        fx, old = self.fixture()
+        probe = """import importlib.util, sys
+spec = importlib.util.spec_from_file_location("applied_probe", sys.argv[1])
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+def stop(config, intent):
+    raise tool.Stop("fixture after apply interruption")
+tool.check_moved_configuration = stop
+tool.main(sys.argv[2:])
+"""
+        interrupted = sh(sys.executable, "-B", "-c", probe, fx.tool, "lead-sync", "--merge", "--archive", self.new_archive,
+                         "--metadata", self.new_metadata, "--no-supervisor", cwd=fx.main, env=fx.env, check=False)
+        self.assertEqual(interrupted.returncode, 2, interrupted.stdout + interrupted.stderr)
+        self.assertEqual(json.loads(self.pending_path(fx).read_text())["phase"], "applied")
+        before, checkout = self.record_bytes(fx), self.checkout_state(fx)
+        code, out = self.abandon(fx)
+        self.assertEqual(code, 0, out)
+        self.assertIn("an open merge of main", out)
+        self.assertIn("main's applied generation base-move-new, over the base's", out)
+        self.assertIn(f"`git reset --hard {old}`", out)
+        self.assertIn("untracked file(s) the move's apply wrote in the installation: remove them with `git clean -fdq`", out)
+        self.assertFalse(self.pending_path(fx).exists())
+        self.assertEqual(self.checkout_state(fx), checkout)
+        self.assertEqual(self.published(fx), old)
+        self.assertEqual(self.record_bytes(fx), before)
+        # The printed steps put the checkout back, and the base moves from there as if nothing had been tried.
+        undo = re.findall(r"`(git [^`]+)`", out)
+        for step in dict.fromkeys(undo):
+            sh(*shlex.split(step), cwd=fx.main)
+        self.assertEqual(sh("git", "status", "--porcelain", "--untracked-files=all", cwd=fx.main).stdout, "")
+        code, out = self.move(fx)
+        self.assertEqual(code, 0, out)
+
+    def test_abandon_refuses_once_the_remote_base_moved(self) -> None:
+        fx, old = self.fixture(squash=True)
+        self.set_item(fx, "FX-0", landedSha=fx.stray)
+        code, out = self.move(fx)
+        self.assertEqual(code, 2, out)
+        prepared = json.loads(self.pending_path(fx).read_text())["preparedHead"]
+        before = self.record_bytes(fx)
+        for label, head, said in (
+                ("at the prepared head", prepared, f"is at the move's prepared head {prepared}: it was published"),
+                ("elsewhere", fx.stray, f"is at {fx.stray}, neither the move's old head {old} nor its prepared head")):
+            with self.subTest(remote=label):
+                sh("git", "push", "-q", "-f", "origin", f"{head}:refs/heads/integrate/fixture", cwd=fx.main)
+                code, out = self.abandon(fx)
+                self.assertEqual(code, 2, out)
+                self.assertIn(said, out)
+                # A resume refuses a base moved outside the move, so only a published move is sent to it.
+                self.assertEqual("lead-sync --merge --resume" in out, head == prepared)
+                if head != prepared:
+                    self.assertIn(str(self.pending_path(fx)), out)
+                self.assertTrue(self.pending_path(fx).exists())
+                self.assertEqual(self.record_bytes(fx), before)
 
     def test_receipt_paths_cannot_restore_unmanaged_source(self) -> None:
         with self.assertRaises(Stopped) as refused:
@@ -10453,6 +11175,733 @@ tool.main(["lead-run", "--once"])
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class ResourceLedgerTests(unittest.TestCase):
+    """lead-retire removes what the delivery's resource ledger lists, once it is safe, and lists the rest with why and
+    the command that removes it. In-process, over plain git: a bare origin whose main is the integration target, the
+    main checkout, the lead's checkout on the integration branch, one story's checkout and branch, and a lens checkout
+    inside the lead's checkout."""
+
+    KEY = "X-1"
+    FACTS = {"remote": "origin", "base": "integrate/X-1", "target": "main"}
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        spec = importlib.util.spec_from_file_location("run_delivery_resources", ROOT / "skills/run-delivery/scripts/run_delivery.py")
+        cls.rd = importlib.util.module_from_spec(spec)
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(cls.rd)
+        finally:
+            sys.dont_write_bytecode = previous
+
+    def setUp(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="resource-ledger-")).resolve()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.tmp, self.origin, self.main = tmp, tmp / "origin.git", tmp / "main"
+        sh("git", "init", "-q", "--bare", "-b", "main", self.origin)
+        quieten(self.origin)
+        sh("git", "clone", "-q", self.origin, self.main)
+        quieten(self.main)
+        (self.main / "a.txt").write_text("one\n")
+        commit(self.main, "one")
+        sh("git", "push", "-q", "origin", "HEAD:main", cwd=self.main)
+        self.lead, self.lane = tmp / "lead", tmp / "lanes" / "S-1"
+        sh("git", "worktree", "add", "-q", "--no-track", "-b", "integrate/X-1", self.lead, "origin/main", cwd=self.main)
+        self.made("checkout", self.lead, "lead-setup", role="lead")
+        self.made("branch", "integrate/X-1", "lead-setup", role="integration")
+        self.made("remote-branch", "integrate/X-1", "lead-setup", role="integration")
+        (self.lead / "plan.md").write_text("the plan\n")
+        commit(self.lead, "the plan")
+        sh("git", "push", "-q", "origin", "integrate/X-1", cwd=self.lead)
+        sh("git", "worktree", "add", "-q", "--no-track", "-b", "claude/S-1", self.lane, "origin/integrate/X-1", cwd=self.main)
+        self.made("checkout", self.lane, "lane-start", role="lane", story="S-1")
+        self.made("branch", "claude/S-1", "lane-start", role="story", story="S-1")
+        (self.lane / "b.txt").write_text("story\n")
+        commit(self.lane, "S-1: the story")
+        sh("git", "push", "-q", "origin", "claude/S-1", cwd=self.lane)
+        self.made("remote-branch", "claude/S-1", "push", role="story", story="S-1")
+        self.lens = self.lead / ".orchestration/work/lens/X-1-integration-outcome"
+        sh("git", "worktree", "add", "-q", "--detach", self.lens, "HEAD", cwd=self.lead)
+        self.made("checkout", self.lens, "lead-integrate review-prepare", role="lens")
+
+    def made(self, resource: str, name, by: str, **detail) -> None:
+        self.rd.record_resource(self.main, self.KEY, resource, str(name), by, self.FACTS, **detail)
+
+    def land(self) -> None:
+        """The story merges into the integration branch, which merges into main: made on the remote, from a checkout of
+        its own, so it needs neither the lead's checkout nor the lane's."""
+        hand = self.tmp / "hand"
+        sh("git", "clone", "-q", self.origin, hand)
+        sh("git", "checkout", "-q", "-b", "work", "origin/integrate/X-1", cwd=hand)
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "merge", "-q", "--no-ff", "-m", "merge S-1",
+           "origin/claude/S-1", cwd=hand)
+        sh("git", "push", "-q", "origin", "HEAD:integrate/X-1", cwd=hand)
+        sh("git", "checkout", "-q", "main", cwd=hand)
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "merge", "-q", "--no-ff", "-m", "land X-1", "work", cwd=hand)
+        sh("git", "push", "-q", "origin", "HEAD:main", cwd=hand)
+        shutil.rmtree(hand)
+        sh("git", "fetch", "-q", "origin", cwd=self.main)
+
+    def retire(self, delete_remote: bool = True, **kwargs) -> tuple[list[str], list[str]]:
+        return self.rd.retire_resources(self.main, self.KEY, delete_remote=delete_remote, **kwargs)
+
+    def worktrees(self) -> list[Path]:
+        return [Path(line.split(" ", 1)[1]).resolve() for line in
+                sh("git", "worktree", "list", "--porcelain", cwd=self.main).stdout.splitlines() if line.startswith("worktree ")]
+
+    def branches(self) -> set[str]:
+        return set(sh("git", "for-each-ref", "--format=%(refname:short)", "refs/heads", cwd=self.main).stdout.split())
+
+    def test_once_landed_every_checkout_and_branch_goes_in_order_and_the_ledger_with_them(self) -> None:
+        self.land()
+        done, left = self.retire()
+        self.assertEqual(left, [])
+        self.assertEqual(self.worktrees(), [self.main])
+        self.assertEqual(self.branches(), {"main"})
+        self.assertFalse(remote_has(self.main, "integrate/X-1") or remote_has(self.main, "claude/S-1"))
+        # The lens checkout first, from inside the lead's; the lead's checkout after the lane's; branches after checkouts.
+        order = [line.split(" ", 1)[0] + " " + line.rsplit(" ", 1)[-1] for line in done]
+        lens = next(n for n, line in enumerate(done) if str(self.lens) in line)
+        lead = next(n for n, line in enumerate(done) if line.endswith(f"checkout {self.lead}"))
+        lane = next(n for n, line in enumerate(done) if line.endswith(f"checkout {self.lane}"))
+        branch = next(n for n, line in enumerate(done) if "local branch" in line)
+        remote = next(n for n, line in enumerate(done) if line.startswith("deleted origin/"))
+        self.assertLess(lens, lane, order)
+        self.assertLess(lane, lead, order)
+        self.assertLess(lead, branch, order)
+        self.assertLess(branch, remote, order)
+        self.assertFalse(self.rd.resources_path(self.main, self.KEY).exists(), "the ledger outlived what it listed")
+        # Run again with nothing left, it does nothing: there is no ledger.
+        self.assertIsNone(self.retire())
+
+    def test_without_delete_remote_branches_each_remote_branch_is_listed_with_its_delete_command(self) -> None:
+        self.land()
+        done, left = self.retire(delete_remote=False)
+        self.assertTrue(remote_has(self.main, "integrate/X-1") and remote_has(self.main, "claude/S-1"))
+        for name in ("integrate/X-1", "claude/S-1"):
+            [line] = [line for line in left if line.startswith(f"origin/{name} kept")]
+            self.assertIn("cleanup.deleteRemoteBranches is not true", line)
+            self.assertTrue(line.endswith(f"push origin --delete {name}"), line)
+        self.assertEqual(self.branches(), {"main"})
+        self.assertTrue(self.rd.resources_path(self.main, self.KEY).exists(), "the ledger went while it lists branches")
+
+    def test_before_the_landing_the_unmerged_branches_stay_listed_and_a_later_run_from_main_removes_them(self) -> None:
+        done, left = self.retire()
+        # Checkouts whose heads are pushed go; no branch is merged into main yet, so every one stays.
+        self.assertEqual(self.worktrees(), [self.main])
+        self.assertEqual(self.branches(), {"main", "integrate/X-1", "claude/S-1"})
+        for line in ("local integrate/X-1 kept", "local claude/S-1 kept", "origin/integrate/X-1 kept", "origin/claude/S-1 kept"):
+            [said] = [said for said in left if said.startswith(line)]
+            self.assertIn("is not merged into main", said)
+            self.assertIn(f"lead-retire --delivery {self.KEY} from the main checkout", said)
+        self.land()
+        done, left = self.retire()
+        self.assertEqual(left, [])
+        self.assertEqual(self.branches(), {"main"})
+        self.assertFalse(remote_has(self.main, "claude/S-1"))
+
+    def test_a_checkout_that_isnt_safe_to_remove_is_kept_and_named_and_its_lead_checkout_with_it(self) -> None:
+        self.land()
+        (self.lens / "note.txt").write_text("a lens's probe\n")
+        (self.lane / "c.txt").write_text("unsaved\n")
+        done, left = self.retire()
+        self.assertTrue(self.lens.exists() and self.lead.exists() and self.lane.exists())
+        said = "\n".join(left)
+        self.assertIn(f"{self.lens} kept: it has uncommitted or untracked files (?? note.txt)", said)
+        self.assertIn(f"{self.lane} kept: it has uncommitted or untracked files (?? c.txt)", said)
+        self.assertIn(f"{self.lead} kept: other checkouts sit inside it ({self.lens})", said)
+        # A local branch a kept checkout has checked out stays too, and says so.
+        self.assertIn("local claude/S-1 kept", said)
+        self.assertIn("local integrate/X-1 kept", said)
+        (self.lens / "note.txt").unlink()
+        (self.lane / "c.txt").unlink()
+        # A process working inside a checkout keeps it.
+        holder = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=self.lane)
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        done, left = self.retire()
+        self.assertIn(f"{self.lane} kept: a process works inside it (pid {holder.pid})", "\n".join(left))
+        self.assertFalse(self.lead.exists(), "the lead's checkout stayed once the lens checkout had gone")
+        holder.kill()
+        holder.wait()
+        done, left = self.retire()
+        self.assertEqual(left, [])
+
+    def test_a_detached_head_with_an_unpushed_commit_and_a_path_that_is_no_longer_a_checkout_are_kept(self) -> None:
+        self.land()
+        sh("git", "checkout", "-q", "--detach", cwd=self.lane)
+        (self.lane / "d.txt").write_text("local only\n")
+        commit(self.lane, "a local commit")
+        head = sh("git", "rev-parse", "HEAD", cwd=self.lane).stdout.strip()
+        stray = self.tmp / "stray"
+        (stray / "keep").mkdir(parents=True)
+        (stray / "keep/file.txt").write_text("not ours\n")
+        self.made("checkout", stray, "lead-made", role="review")
+        done, left = self.retire()
+        said = "\n".join(left)
+        self.assertIn(f"{self.lane} kept: its head {head[:10]} is on no remote branch and not merged into main", said)
+        self.assertIn(f"{stray} kept: it is no longer a checkout of this repository, so nothing under it was removed", said)
+        self.assertTrue((stray / "keep/file.txt").is_file())
+
+    def test_an_interrupted_retire_finishes_on_its_next_run_and_a_cut_short_last_line_is_read_without_it(self) -> None:
+        self.land()
+        real = self.rd.resource_removed
+        calls = []
+
+        def once(*args, **kwargs):
+            real(*args, **kwargs)
+            calls.append(args)
+            if len(calls) == 1:
+                raise KeyboardInterrupt
+        with mock.patch.object(self.rd, "resource_removed", once), self.assertRaises(KeyboardInterrupt):
+            self.retire()
+        self.assertFalse(self.lens.exists(), "the first removal didn't happen")
+        with open(self.rd.resources_path(self.main, self.KEY), "a") as ledger:
+            ledger.write('{"resource": "branch", "name": "cut')
+        removals = []
+        with mock.patch.object(self.rd, "resource_removed", lambda *a, **k: (removals.append(a[2:4]), real(*a, **k))):
+            done, left = self.retire()
+        self.assertEqual(left, [])
+        self.assertNotIn(("checkout", str(self.lens)), removals, "a removal was made twice")
+        self.assertEqual(len(removals), len(set(removals)))
+        self.assertEqual(self.worktrees(), [self.main])
+
+    def test_a_squash_merged_story_goes_at_or_below_its_merged_head_and_not_past_it_nor_with_a_request_open(self) -> None:
+        # The story's change request merged by squash: its tip is on no branch the target holds.
+        squash = sh("git", "commit-tree", "-p", "HEAD", "-m", "S-1 squashed",
+                    sh("git", "rev-parse", "origin/claude/S-1^{tree}", cwd=self.main).stdout.strip(), cwd=self.main).stdout.strip()
+        sh("git", "push", "-q", "origin", f"{squash}:refs/heads/main", cwd=self.main)
+        tip = sh("git", "rev-parse", "origin/claude/S-1", cwd=self.main).stdout.strip()
+        url = "https://forge.example/pr/1"
+        self.rd.note_resource(self.main, self.KEY, "branch", "claude/S-1", "open-pr", changeRequest=url)
+        self.rd.note_resource(self.main, self.KEY, "remote-branch", "claude/S-1", "open-pr", changeRequest=url)
+        merged = lambda head: (lambda asked: {"state": "merged", "head": head} if asked == url else {})
+        # Its tip past the merged head: kept, and named.
+        (self.lane / "late.txt").write_text("after the merge\n")
+        commit(self.lane, "past the merged head")
+        sh("git", "push", "-q", "origin", "claude/S-1", cwd=self.lane)
+        done, left = self.retire(forge_get=merged(tip), forge_find=lambda name: {})
+        self.assertIn("claude/S-1", self.branches())
+        self.assertTrue(any(line.startswith("local claude/S-1 kept: its tip") and f"past {url}'s merged head {tip[:10]}" in line
+                            for line in left), left)
+        # At the merged head, with a request still open from the remote branch: the local one goes, the remote one stays.
+        sh("git", "push", "-q", "-f", "origin", f"{tip}:refs/heads/claude/S-1", cwd=self.main)
+        self.assertFalse(self.lane.exists(), "the lane's checkout, its head pushed, stayed")
+        sh("git", "branch", "-f", "claude/S-1", tip, cwd=self.main)
+        done, left = self.retire(forge_get=merged(tip), forge_find=lambda name: {"url": "https://forge.example/pr/2"} if name == "claude/S-1" else {})
+        self.assertNotIn("claude/S-1", self.branches())
+        self.assertIn(f"deleted the local branch claude/S-1 ({tip[:10]}, {url} merged at {tip[:10]})", done)
+        [kept] = [line for line in left if line.startswith("origin/claude/S-1 kept")]
+        self.assertIn("its change request https://forge.example/pr/2 is still open", kept)
+        self.assertTrue(kept.endswith("push origin --delete claude/S-1"), kept)
+        # Once that request closes, the remote branch goes too.
+        done, left = self.retire(forge_get=merged(tip), forge_find=lambda name: {})
+        self.assertFalse(remote_has(self.main, "claude/S-1"))
+
+
+    def test_a_branch_merged_into_a_branch_that_landed_by_squash_counts_as_merged(self) -> None:
+        hand = self.tmp / "hand"
+        sh("git", "clone", "-q", self.origin, hand)
+        sh("git", "checkout", "-q", "-b", "work", "origin/integrate/X-1", cwd=hand)
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "merge", "-q", "--no-ff", "-m", "merge S-1",
+           "origin/claude/S-1", cwd=hand)
+        sh("git", "push", "-q", "origin", "HEAD:integrate/X-1", cwd=hand)
+        tip = sh("git", "rev-parse", "HEAD", cwd=hand).stdout.strip()
+        squash = sh("git", "commit-tree", "-p", "origin/main", "-m", "X-1 squashed", f"{tip}^{{tree}}", cwd=hand).stdout.strip()
+        sh("git", "push", "-q", "origin", f"{squash}:refs/heads/main", cwd=hand)
+        sh("git", "fetch", "-q", "origin", cwd=self.main)
+        sh("git", "merge", "-q", "--ff-only", tip, cwd=self.lead)
+        url = "https://forge.example/pr/9"
+        self.rd.note_resource(self.main, self.KEY, "branch", "integrate/X-1", "lead-integrate requested", changeRequest=url)
+        done, left = self.retire(forge_get=lambda asked: {"state": "merged", "head": tip} if asked == url else {},
+                                 forge_find=lambda name: {})
+        self.assertIn(f"deleted the local branch integrate/X-1 ({tip[:10]}, {url} merged at {tip[:10]})", done)
+        story = next(line for line in done if line.startswith("deleted the local branch claude/S-1"))
+        self.assertIn("merged into a branch that merged into the target", story)
+
+    def test_a_lens_checkout_goes_with_an_unpushed_head_and_a_corrupt_middle_line_is_refused_naming_it(self) -> None:
+        (self.lens / "probe.txt").write_text("a lens's probe\n")
+        commit(self.lens, "a probe the lens committed")
+        done, left = self.retire()
+        self.assertFalse(self.lens.exists(), left)
+        path = self.rd.resources_path(self.main, self.KEY)
+        lines = path.read_text().splitlines()
+        path.write_text("\n".join([*lines[:2], "{not json", *lines[2:]]) + "\n")
+        with self.assertRaisesRegex(self.rd.Stop, rf"{re.escape(str(path))} line 3 can't be read"):
+            self.retire()
+
+    def test_a_lane_checkouts_evidence_goes_into_the_archive_before_it_does_and_keeps_it_without_one(self) -> None:
+        self.land()
+        evidence = self.lane / ".orchestration/review/S-1"
+        evidence.mkdir(parents=True)
+        (evidence / "round-1.json").write_text('{"round": 1}\n')
+        (self.lane / ".gitignore").write_text(".orchestration/\n")
+        sh("git", "add", ".gitignore", cwd=self.lane)
+        commit(self.lane, "ignore the work folder")
+        sh("git", "push", "-q", "origin", "claude/S-1", cwd=self.lane)
+        done, left = self.retire()
+        self.assertIn(f"{self.lane} kept: its lane evidence {evidence} has no archive to go to", "\n".join(left))
+        self.assertTrue(self.lane.exists())
+        archive = self.tmp / "archive"
+        archive.mkdir()
+        self.rd.append_resource(self.main, self.KEY, {"archive": str(archive), "work": ".orchestration"})
+        done, left = self.retire()
+        self.assertFalse(self.lane.exists(), left)
+        self.assertEqual((archive / "evidence/S-1/round-1.json").read_text(), '{"round": 1}\n')
+
+    def test_lead_retire_from_the_main_checkout_removes_nothing_before_the_ledger_names_an_archive(self) -> None:
+        c = types.SimpleNamespace(state=self.tmp / "no-record", main=self.main, delivery=self.KEY)
+        done, left, notes = self.rd.retire_all(c)
+        self.assertEqual((done, notes), ([], []))
+        self.assertEqual(left, [f"nothing removed: {self.KEY}'s close hasn't archived the record yet, by its resource ledger"])
+        self.assertTrue(self.lane.exists() and self.lens.exists())
+
+    def test_the_close_removes_the_review_stores_the_archive_holds_and_keeps_one_changed_since(self) -> None:
+        c = types.SimpleNamespace(main=self.main, work=".orchestration", delivery=self.KEY)
+        archive = self.tmp / "archive"
+        review = self.main / ".orchestration/review" / self.KEY
+        pointer = self.main / ".orchestration/plan-review/the-plan"
+
+        def stores() -> None:
+            for folder, copy in ((review / "plan", archive / "plan-review"), (review / "integration", archive / "integration-review")):
+                for where in (folder, copy):
+                    where.mkdir(parents=True, exist_ok=True)
+                    (where / "round-1.json").write_text('{"round": 1}\n')
+            for where in (pointer, archive / "plan-review-adopted/the-plan"):
+                where.mkdir(parents=True, exist_ok=True)
+                (where / "adopted.json").write_text(json.dumps({"delivery": self.KEY}) + "\n")
+        stores()
+        done, left = self.rd.remove_stores(c, archive)
+        self.assertEqual(left, [])
+        self.assertEqual(done, [f"removed {review}: the archive holds every file in it",
+                                f"removed {pointer}: the archive holds every file in it"])
+        self.assertFalse(review.exists() or pointer.exists())
+        # A file changed after the archive keeps its folder, named; a pointer naming another delivery isn't this one's.
+        stores()
+        (review / "integration/round-1.json").write_text('{"round": 1, "late": true}\n')
+        (pointer / "adopted.json").write_text(json.dumps({"delivery": "OTHER-1"}) + "\n")
+        done, left = self.rd.remove_stores(c, archive)
+        self.assertEqual(done, [])
+        self.assertEqual(left, [f"{review} kept: the archive lacks integration/round-1.json, or holds it differently; "
+                                f"it is in {archive}"])
+        self.assertTrue((review / "plan/round-1.json").is_file() and (pointer / "adopted.json").is_file())
+
+
+class BaseSwitchTests(unittest.TestCase):
+    """lead-sync --to-integration: a running delivery on the default branch moves onto its own integration base,
+    keeping its key, record, landed stories and review evidence."""
+
+    BRANCH = "integrate/one"
+    REASON = "Another delivery's landings keep stopping ours"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        for name, value in vars(installed_release()).items():
+            setattr(cls, name, value)
+
+    def fixture(self):
+        return kept_fixture(self, self.build_fixture)
+
+    def build_fixture(self):
+        """A delivery on the default branch feature/FX-1, whose binding also serves integrate/*: FX-2 merged there,
+        FX-3 handed off from its own lane checkout with an open PR, queued."""
+        fx = Fixture(self.generation, self.receipt)
+        self.addCleanup(fx.close)
+        m = fx.main
+        setup_delivery(fx)
+        binding = doctor_binding()
+        binding["bases"] = ["integrate/*"]
+        del binding["state"]["trackerSnapshot"]
+        (m / ".agents/orchestration.json").write_text(json.dumps(binding, indent=2) + "\n")
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        del conf["gates"]  # the binding's fallback checks are the gates
+        (m / ".agents/run-delivery.json").write_text(json.dumps(conf, indent=2) + "\n")
+        path = m / ".agents/deliveries/FX-1.json"
+        d = json.loads(path.read_text())
+        for key in d["stories"]:
+            d["stories"][key].update(inApp="none", criteria=[{"id": f"{key.lower()}-1", "text": f"{key} works"}])
+        path.write_text(json.dumps(d, indent=2) + "\n")
+        (m / ".gitignore").write_text(".orchestration/\nout/\nlanes/\n")
+        commit(m, "FX-1: the binding serves integration bases")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        code, out = fx.flow("lead-init", cwd=m)
+        self.assertEqual(code, 0, out)
+        merged_at = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        lane = fx.lane("FX-3")
+        fx.call("record_lane_base", lane, "feature/FX-1", cwd=lane)
+        (lane / "src/two.txt").write_text("two\n")
+        commit(lane, "FX-3: two")
+        sh("git", "push", "-q", "origin", "feature/FX-3", cwd=lane)
+        fx.lane_head = sh("git", "rev-parse", "HEAD", cwd=lane).stdout.strip()
+        fx.pr = "https://forge.test/pr/1"
+        fx.landed_pr = "https://forge.test/pr/0"
+        (fx.tmp / "forge.json").write_text(json.dumps({
+            fx.landed_pr: {"source": "feature/FX-2", "destination": "feature/FX-1", "state": "merged", "title": "FX-2: one"},
+            fx.pr: {"source": "feature/FX-3", "destination": "feature/FX-1", "state": "open", "title": "FX-3: two"}}) + "\n")
+        fx.record = fx.tmp / "record"
+        state = json.loads((fx.record / "state.json").read_text())
+        item = {"order": 1, "subject": "FX-2", "title": "One", "lane": "lane-1", "stage": "merged", "head": merged_at,
+                "syncedHead": merged_at, "landedSha": merged_at, "leadInputs": [], "reportedRounds": 1, "runId": None,
+                "checks": [], "changeRequest": "https://forge.test/pr/0"}
+        state["queue"] = [item, {**item, "order": 2, "subject": "FX-3", "title": "Two", "lane": "lane-2",
+                                 "stage": "queued", "head": fx.lane_head, "syncedHead": None, "changeRequest": fx.pr}]
+        del state["queue"][1]["landedSha"]
+        state["planned"] = [p for p in state.get("planned", []) if p["subject"] not in ("FX-2", "FX-3")]
+        (fx.record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+        fx.start = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        return fx
+
+    def switch(self, fx, *extra, branch: str | None = None, reason: str | None = REASON):
+        return fx.flow("lead-sync", "--to-integration", branch or self.BRANCH,
+                       *(["--reason", reason] if reason else []), "--no-supervisor", *extra, cwd=fx.main)
+
+    def state(self, fx) -> dict:
+        return json.loads((fx.record / "state.json").read_text())
+
+    def journal(self, fx, kind: str) -> list[dict]:
+        lines = (fx.record / "journal.jsonl").read_text().splitlines()
+        return [entry for entry in map(json.loads, lines) if entry["kind"] == kind]
+
+    def unmoved(self, fx, branch: str | None = None) -> list:
+        """Everything a refused move must leave as it was."""
+        branch = branch or self.BRANCH
+        return [sh("git", "rev-parse", "--abbrev-ref", "HEAD", cwd=fx.main).stdout,
+                sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout,
+                sh("git", "branch", "--list", branch, cwd=fx.main).stdout,
+                sh("git", "ls-remote", "origin", f"refs/heads/{branch}", cwd=fx.main).stdout,
+                (fx.record / "state.json").read_bytes(), (fx.record / "journal.jsonl").read_bytes(),
+                (fx.tmp / "forge.json").read_bytes(), (fx.main / ".agents/deliveries/FX-1.json").read_bytes()]
+
+    def pending(self, fx) -> Path:
+        common = sh("git", "rev-parse", "--git-common-dir", cwd=fx.main).stdout.strip()
+        return (fx.main / common).resolve() / "run-delivery/base-move-FX-1.json"
+
+    def interrupted(self, fx, phase: str) -> str:
+        """The move stopped just after it saved `phase`: the process dies there, as an interruption would."""
+        probe = """import importlib.util, sys
+spec = importlib.util.spec_from_file_location("switch_probe", sys.argv[1])
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+real = tool.save_base_move
+def stop_after(path, intent):
+    real(path, intent)
+    if intent["phase"] == sys.argv[2]:
+        raise tool.Stop("fixture interruption after " + sys.argv[2])
+tool.save_base_move = stop_after
+tool.main(sys.argv[3:])
+"""
+        done = sh(sys.executable, "-B", "-c", probe, fx.tool, phase, "lead-sync", "--to-integration", self.BRANCH,
+                  "--reason", self.REASON, "--no-supervisor", cwd=fx.main, env=fx.env, check=False)
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn(f"fixture interruption after {phase}", done.stderr)
+        return done.stderr
+
+    def assert_moved(self, fx, out: str) -> None:
+        m, branch = fx.main, self.BRANCH
+        head = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        self.assertEqual(sh("git", "rev-parse", "--abbrev-ref", "HEAD", cwd=m).stdout.strip(), branch)
+        self.assertEqual(sh("git", "rev-parse", "HEAD^", cwd=m).stdout.strip(), fx.start)
+        self.assertEqual(sh("git", "ls-remote", "origin", f"refs/heads/{branch}", cwd=m).stdout.split()[0], head)
+        self.assertEqual(sh("git", "ls-remote", "origin", "refs/heads/feature/FX-1", cwd=m).stdout.split()[0], fx.start)
+        delivery = json.loads((m / ".agents/deliveries/FX-1.json").read_text())
+        self.assertEqual((delivery["baseBranch"], delivery["integrationTarget"]), (branch, "feature/FX-1"))
+        self.assertEqual(json.loads((m / ".agents/orchestration.json").read_text())["base"]["ref"], branch)
+        self.assertEqual(sorted(sh("git", "diff", "--name-only", "HEAD^", "HEAD", cwd=m).stdout.split()),
+                         [".agents/deliveries/FX-1.json", ".agents/orchestration.json"])
+        state = self.state(fx)
+        self.assertEqual(state["meta"]["baseHead"], head)
+        self.assertEqual(state["meta"]["integration"], {"base": branch, "target": "feature/FX-1", "remote": "origin"})
+        [entry] = self.journal(fx, "base.switched")
+        self.assertEqual(entry["data"], {"from": "feature/FX-1", "to": branch, "head": head, "why": self.REASON})
+        # The landed story stays where it landed; the open one follows.
+        self.assertEqual([(q["subject"], q["stage"]) for q in state["queue"]], [("FX-2", "merged"), ("FX-3", "queued")])
+        forge_state = json.loads((fx.tmp / "forge.json").read_text())
+        self.assertEqual(forge_state[fx.pr]["destination"], branch)
+        self.assertEqual(forge_state[fx.landed_pr]["destination"], "feature/FX-1")
+        self.assertNotIn("FX-2:", out)
+        lane = m / "lanes/FX-3"
+        self.assertEqual(fx.call("lane_base", lane, cwd=lane), branch)
+        self.assertIn(f"FX-3: {fx.pr} now targets {branch}", out)
+        self.assertIn("the lane does nothing", out)
+        self.assertFalse(self.pending(fx).exists())
+        # Its merge base and delta are unchanged: the new base is the story's own base plus the move's one commit.
+        self.assertEqual(sh("git", "merge-base", fx.lane_head, f"origin/{branch}", cwd=m).stdout.strip(), fx.start)
+
+    def test_characterization_where_a_default_branch_delivery_says_its_base_is(self) -> None:
+        """Before any move: the record, doctor --delivery, the lead checkout and the lane's lane.json all name the
+        default branch, and the record names no integration step."""
+        fx = self.fixture()
+        m = fx.main
+        state = self.state(fx)
+        self.assertNotIn("integration", state["meta"])
+        [started] = self.journal(fx, "record.started")
+        self.assertEqual(started["data"]["base"]["ref"], "origin/feature/FX-1")
+        self.assertEqual(sh("git", "rev-parse", "--abbrev-ref", "HEAD", cwd=m).stdout.strip(), "feature/FX-1")
+        lane = m / "lanes/FX-3"
+        self.assertEqual(json.loads((Path(sh("git", "rev-parse", "--path-format=absolute", "--git-dir", cwd=lane)
+                                          .stdout.strip()) / "run-delivery/lane.json").read_text()), {"base": "feature/FX-1"})
+        c = fx.call("Config", m, "FX-1", cwd=m, attrs=["base_branch"])
+        self.assertEqual(c["base_branch"], "feature/FX-1")
+        _, out = fx.flow("doctor", "--delivery", "FX-1", "--offline", cwd=m)
+        self.assertIn("origin/feature/FX-1", out)
+        self.assertNotIn(self.BRANCH, out)
+        code, out = fx.flow("lead-integrate", "merged", "--head", "HEAD", cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn("the record has no integration step", out)
+
+    def test_a_delivery_moves_onto_its_own_integration_base_with_one_command(self) -> None:
+        fx = self.fixture()
+        reviews = [e for e in json.loads(sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py",
+                                            "--dir", fx.record, "show", cwd=fx.main).stdout)["journal"]]
+        code, out = self.switch(fx)
+        self.assertEqual(code, 0, out)
+        self.assert_moved(fx, out)
+        self.assertIn(f"moved FX-1 from feature/FX-1 onto its own integration base {self.BRANCH}", out)
+        self.assertIn("supervisor: parked; resume with", out)
+        # The key, the record and its evidence are kept: every entry before the move is still there, in order.
+        after = json.loads(sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py",
+                              "--dir", fx.record, "show", cwd=fx.main).stdout)
+        self.assertEqual(after["journal"][:len(reviews)], reviews)
+        # The plan chapter shows the move as a change naming no story, with its reason.
+        changes = [json.loads(line) for line in (fx.tmp / "flow-log/plan-changes.jsonl").read_text().splitlines()]
+        [change] = [entry for entry in changes if entry.get("source") == "lead-sync"]
+        self.assertEqual((change["kind"], change["subjects"], change["why"]), ("changed", [], self.REASON))
+        self.assertEqual(change["before"], "lands on feature/FX-1")
+        plan = json.loads((fx.record / "plan.json").read_text())
+        self.assertIn(change["id"], [entry["id"] for entry in plan["changes"]])
+        # The moved delivery is an integration delivery: its base and target are what the close-out reads.
+        c = fx.call("Config", fx.main, "FX-1", cwd=fx.main, attrs=["base_branch"])
+        self.assertEqual(c["base_branch"], self.BRANCH)
+        _, out = fx.flow("doctor", "--delivery", "FX-1", "--offline", cwd=fx.main)
+        self.assertIn(f"origin/{self.BRANCH}", out)
+        # The close-out's integration step takes its first fact, as for a delivery set up on its base.
+        merge = sh("git", "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-p", "origin/feature/FX-1", "-m",
+                   "Merge feature/FX-1", cwd=fx.main).stdout.strip()
+        code, out = fx.flow("lead-integrate", "merged", "--head", merge, cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        [merged] = self.journal(fx, "integration.merged")
+        self.assertEqual((merged["data"]["target"], merged["data"]["head"]), ("feature/FX-1", merge))
+        # A second move refuses: the delivery already lands on its integration base.
+        code, again = self.switch(fx, branch="integrate/two")
+        self.assertEqual(code, 2, again)
+        self.assertIn(f"already lands on its integration base {self.BRANCH}", again)
+
+    def test_each_refusal_names_what_blocks_the_move_and_writes_nothing(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        before = self.unmoved(fx)
+        cases = [
+            ("a base the binding doesn't serve", "release/one", self.REASON, "doesn't serve the base release/one"),
+            ("the default branch", "feature/FX-1", self.REASON, "is the default branch feature/FX-1"),
+            ("no reason", self.BRANCH, "", "--to-integration needs --reason"),
+        ]
+        for name, branch, reason, said in cases:
+            with self.subTest(name):
+                code, out = self.switch(fx, branch=branch, reason=reason)
+                self.assertEqual(code, 2, out)
+                self.assertIn(said, out)
+                self.assertEqual(self.unmoved(fx), before)
+        with self.subTest("a branch that exists here"):
+            sh("git", "branch", self.BRANCH, cwd=m)
+            code, out = self.switch(fx)
+            self.assertEqual(code, 2, out)
+            self.assertIn(f"{self.BRANCH} already exists in this repository", out)
+            sh("git", "branch", "-D", self.BRANCH, cwd=m)
+            self.assertEqual(self.unmoved(fx), before)
+        with self.subTest("a branch that exists on the remote"):
+            sh("git", "push", "-q", "origin", f"HEAD:refs/heads/{self.BRANCH}", cwd=m)
+            code, out = self.switch(fx)
+            self.assertEqual(code, 2, out)
+            self.assertIn(f"{self.BRANCH} already exists on origin", out)
+            sh("git", "push", "-q", "origin", f":refs/heads/{self.BRANCH}", cwd=m)
+            self.assertEqual(self.unmoved(fx), before)
+        for stage in ("syncing", "synced", "checking", "checked", "merging"):
+            with self.subTest(f"a candidate {stage}"):
+                saved = (fx.record / "state.json").read_bytes()
+                state = self.state(fx)
+                state["queue"][1]["stage"] = stage
+                (fx.record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+                checked = self.unmoved(fx)
+                code, out = self.switch(fx)
+                self.assertEqual(code, 2, out)
+                self.assertIn(f"the merge queue is checking or merging FX-3 ({stage})", out)
+                self.assertEqual(self.unmoved(fx), checked)
+                (fx.record / "state.json").write_bytes(saved)
+        with self.subTest("a check the queue records running"):
+            saved = (fx.record / "state.json").read_bytes()
+            state = self.state(fx)
+            state["meta"]["checking"] = {**state["meta"].get("checking", {}), "now": {
+                "subject": "FX-3", "title": "Two", "startedAt": "2026-01-01T00:00:00Z", "steps": []}}
+            (fx.record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+            try:
+                checked = self.unmoved(fx)
+                code, out = self.switch(fx)
+                self.assertEqual(code, 2, out)
+                self.assertIn("the merge queue is checking or merging FX-3 (checking)", out)
+                self.assertEqual(self.unmoved(fx), checked)
+            finally:
+                (fx.record / "state.json").write_bytes(saved)
+        with self.subTest("a pending base move"):
+            self.pending(fx).parent.mkdir(parents=True, exist_ok=True)
+            self.pending(fx).write_text("{}\n")
+            code, out = self.switch(fx)
+            self.assertEqual(code, 2, out)
+            self.assertIn("a base move is pending at", out)
+            self.pending(fx).unlink()
+            self.assertEqual(self.unmoved(fx), before)
+        with self.subTest("a lead checkout not at the published base"):
+            (m / "src/app.txt").write_text("changed\n")
+            code, out = self.switch(fx)
+            self.assertEqual(code, 2, out)
+            self.assertIn("uncommitted changes", out)
+            sh("git", "checkout", "-q", "--", "src/app.txt", cwd=m)
+            self.assertEqual(self.unmoved(fx), before)
+        with self.subTest("a delivery already on an integration base"):
+            path = m / ".agents/deliveries/FX-1.json"
+            saved = path.read_text()
+            path.write_text(json.dumps({**json.loads(saved), "baseBranch": "integrate/old",
+                                        "integrationTarget": "feature/FX-1"}, indent=2) + "\n")
+            sh("git", "checkout", "-q", "-b", "integrate/old", cwd=m)
+            code, out = self.switch(fx)
+            self.assertEqual(code, 2, out)
+            self.assertIn("already lands on its integration base integrate/old", out)
+            sh("git", "checkout", "-q", "feature/FX-1", cwd=m)
+            sh("git", "branch", "-q", "-D", "integrate/old", cwd=m)
+            path.write_text(saved)
+            self.assertEqual(self.unmoved(fx), before)
+
+    def test_an_interrupted_move_resumes_from_each_step_to_one_switched_entry(self) -> None:
+        for phase in ("committing", "publishing", "reconciling", "retargeting"):
+            with self.subTest(stopped_after=phase):
+                fx = self.fixture()
+                self.interrupted(fx, phase)
+                self.assertTrue(self.pending(fx).exists())
+                # Every other lead command waits for it, naming the resume.
+                code, out = fx.flow("lead-run", "--once", cwd=fx.main)
+                self.assertIn(f"lead-sync --to-integration {self.BRANCH} --resume", out)
+                code, out = self.switch(fx)
+                self.assertEqual(code, 2, out)
+                self.assertIn("an interrupted base switch exists; use --resume", out)
+                code, out = self.switch(fx, "--resume", reason=None)
+                self.assertEqual(code, 0, out)
+                self.assert_moved(fx, out)
+                code, out = self.switch(fx, "--resume", reason=None)
+                self.assertEqual(code, 2, out)
+                self.assertIn("no interrupted base switch exists", out)
+                self.assertEqual(len(self.journal(fx, "base.switched")), 1)
+
+    def test_a_move_that_published_nothing_is_abandoned_and_the_delivery_runs_on_as_before(self) -> None:
+        for phase in ("creating", "committing", "publishing"):
+            with self.subTest(stopped_after=phase):
+                fx = self.fixture()
+                before = self.unmoved(fx)
+                self.interrupted(fx, phase)
+                code, out = fx.flow("lead-sync", "--abandon", cwd=fx.main)
+                self.assertEqual(code, 0, out)
+                self.assertIn(f"abandoned the pending switch of FX-1 onto {self.BRANCH}", out)
+                self.assertIn("supervisor: parked; resume with", out)
+                self.assertFalse(self.pending(fx).exists())
+                self.assertEqual(self.unmoved(fx), before)
+                code, out = fx.flow("lead-sync", "--abandon", cwd=fx.main)
+                self.assertEqual(code, 2, out)
+                self.assertIn("no base move is pending", out)
+                # The delivery runs on as before: the move can be made again from the start.
+                code, out = self.switch(fx)
+                self.assertEqual(code, 0, out)
+                self.assert_moved(fx, out)
+        for left in ("lead/FX-1",):
+            with self.subTest(started_on=left):
+                fx = self.fixture()
+                sh("git", "switch", "-q", "-c", left, cwd=fx.main)
+                before = self.unmoved(fx)
+                self.interrupted(fx, "publishing")
+                code, out = fx.flow("lead-sync", "--abandon", cwd=fx.main)
+                self.assertEqual(code, 0, out)
+                self.assertIn(f"the lead checkout is back on {left}", out)
+                self.assertEqual(self.unmoved(fx), before)
+        with self.subTest("published while the phase still read publishing"):
+            fx = self.fixture()
+            self.interrupted(fx, "publishing")
+            intent = json.loads(self.pending(fx).read_text())
+            sh("git", "push", "-q", "origin", f"{intent['head']}:refs/heads/{self.BRANCH}", cwd=fx.main)
+            code, out = fx.flow("lead-sync", "--abandon", cwd=fx.main)
+            self.assertEqual(code, 2, out)
+            self.assertIn(f"published {self.BRANCH}; finish it with", out)
+            self.assertTrue(self.pending(fx).exists())
+            code, out = self.switch(fx, "--resume", reason=None)
+            self.assertEqual(code, 0, out)
+            self.assert_moved(fx, out)
+        with self.subTest("published"):
+            fx = self.fixture()
+            self.interrupted(fx, "reconciling")
+            code, out = fx.flow("lead-sync", "--abandon", cwd=fx.main)
+            self.assertEqual(code, 2, out)
+            self.assertIn(f"published {self.BRANCH}; finish it with", out)
+            self.assertTrue(self.pending(fx).exists())
+
+    def test_a_forge_command_without_retarget_gets_the_manual_step_and_the_move_completes(self) -> None:
+        fx = self.fixture()
+        fx.env["FAKE_FORGE_NO_RETARGET"] = "1"
+        # An untracked file the start rule leaves alone stays alone through the whole move.
+        (fx.main / "notes.txt").write_text("the lead's own notes\n")
+        code, out = self.switch(fx)
+        self.assertEqual(code, 0, out)
+        self.assertIn("left alone: untracked files setup doesn't read:\n  notes.txt", out)
+        self.assertEqual((fx.main / "notes.txt").read_text(), "the lead's own notes\n")
+        self.assertIn(f"FX-3: its checkout {(fx.main / 'lanes/FX-3').resolve()} records {self.BRANCH}; stays queued", out)
+        self.assertIn(f"the lane does retarget {fx.pr} to {self.BRANCH} by hand", out)
+        self.assertEqual(json.loads((fx.tmp / "forge.json").read_text())[fx.pr]["destination"], "feature/FX-1")
+        self.assertEqual(len(self.journal(fx, "base.switched")), 1)
+        self.assertFalse(self.pending(fx).exists())
+
+    def test_a_pushed_branch_with_no_recorded_change_request_follows_by_the_forge_s_find(self) -> None:
+        fx = self.fixture()
+        state = self.state(fx)
+        del state["queue"][1]["changeRequest"]
+        (fx.record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+        code, out = self.switch(fx)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"FX-3: {fx.pr} now targets {self.BRANCH}", out)
+        self.assertEqual(json.loads((fx.tmp / "forge.json").read_text())[fx.pr]["destination"], self.BRANCH)
+
+    def test_a_switch_stopped_between_moving_the_checkout_and_its_commit_resumes_or_abandons(self) -> None:
+        """Stopped after the lead checkout is on the new branch but before the delivery file there names it: the lead
+        checkout is the intent's, so lead-sync still runs there, to resume or to abandon."""
+        probe = """import importlib.util, sys
+spec = importlib.util.spec_from_file_location("switch_probe", sys.argv[1])
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+def stop(*args, **kwargs):
+    raise tool.Stop("fixture interruption before the commit")
+setattr(tool, sys.argv[2], stop)
+tool.main(sys.argv[3:])
+"""
+        # Stopped where the files are written but not committed, and before they are written at all: there the
+        # delivery file still names the default branch while the checkout is on BRANCH.
+        for stopped, written, then in [(stopped, written, then) for stopped, written in
+                                       (("tool_commit", True), ("switched_files", False)) for then in ("resume", "abandon")]:
+            with self.subTest(stopped_at=stopped, then=then):
+                fx = self.fixture()
+                before = self.unmoved(fx)
+                done = sh(sys.executable, "-B", "-c", probe, fx.tool, stopped, "lead-sync", "--to-integration",
+                          self.BRANCH, "--reason", self.REASON, "--no-supervisor", cwd=fx.main, env=fx.env, check=False)
+                self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+                self.assertIn("fixture interruption before the commit", done.stderr)
+                self.assertEqual(sh("git", "rev-parse", "--abbrev-ref", "HEAD", cwd=fx.main).stdout.strip(), self.BRANCH)
+                self.assertEqual(bool(sh("git", "status", "--porcelain", "--untracked-files=no", cwd=fx.main).stdout),
+                                 written)
+                if then == "resume":
+                    code, out = self.switch(fx, "--resume", reason=None)
+                    self.assertEqual(code, 0, out)
+                    self.assert_moved(fx, out)
+                else:
+                    code, out = fx.flow("lead-sync", "--abandon", cwd=fx.main)
+                    self.assertEqual(code, 0, out)
+                    self.assertEqual(self.unmoved(fx), before)
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class RunDeliveryLeadWorktreeTests(unittest.TestCase):
     """lead-plan from a lead's own worktree on its own branch, as when several deliveries share one machine and the
     operator's checkout already holds the base: its HEAD at the base's tip, or ahead with this delivery's own plan
@@ -10505,21 +11954,41 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
         state_tool = fx.release / "skills/orchestrate-work/scripts/delivery_state.py"
         sh(sys.executable, "-B", state_tool, "--dir", fx.tmp / "record", "journal", "--kind", "delivery.closed",
            "--data", "{}", cwd=m)
+        # The integration review's store and a plan-review pointer the adoption left, in the main checkout.
+        store = m / ".orchestration/review/FX-1/integration"
+        store.mkdir(parents=True)
+        (store / "round-1.json").write_text('{"round": 1}\n')
+        pointer = m / ".orchestration/plan-review/the-plan"
+        pointer.mkdir(parents=True)
+        (pointer / "adopted.json").write_text(json.dumps({"delivery": "FX-1"}) + "\n")
         # A file only the lead's checkout holds keeps it; the close says so, and leaves the sessions to the lead.
         (lead / "stray.txt").write_text("kept\n")
         code, out = fx.flow("lead-close", "--without-compounding", "an early close in the fixture", cwd=m)
         self.assertEqual(code, 1, out)
         self.assertIn(f"{lead.name} kept: it has uncommitted or untracked files", out)
         self.assertIn("stray.txt", out)
+        # The archive holds both stores, so the close removes them; what lead-retire kept is in the archived note.
+        first = Path(re.search(r"and the lanes' evidence in (\S+)", out).group(1))
+        self.assertEqual((first / "integration-review/round-1.json").read_text(), '{"round": 1}\n')
+        self.assertTrue((first / "plan-review-adopted/the-plan/adopted.json").is_file())
+        self.assertFalse(store.parent.exists() or pointer.exists(), out)
+        note = (first / "flow-log/FX-1.friction.md").read_text()
+        self.assertIn("## What the close-out left to you", note)
+        self.assertIn(f"{lead.name} kept: it has uncommitted or untracked files", note)
         self.assertIn("lead: end or archive each lane session you started", out)
         self.assertTrue(lead.exists())
         (lead / "stray.txt").unlink()
+        # With no resource ledger, the close says the delivery's other branches and checkouts are unlisted.
+        self.assertIn("note: FX-1 has no resource ledger, since it started before lead-retire kept one", out)
+        # The integration step's facts come after the close and hold nothing: kept in at-retire with the record.
+        landed = sh(sys.executable, "-B", state_tool, "--dir", fx.tmp / "record", "journal", "--kind",
+                    "integration.landed", "--data", json.dumps({"target": "main", "head": "a" * 40}), cwd=m)
         # An entry journalled after the archive keeps it too, until a close archives it.
-        sh(sys.executable, "-B", state_tool, "--dir", fx.tmp / "record", "journal", "--kind", "compounding.recorded",
-           "--data", json.dumps({"outcome": "skipped", "why": "after the close"}), cwd=m)
+        later = sh(sys.executable, "-B", state_tool, "--dir", fx.tmp / "record", "journal", "--kind", "compounding.recorded",
+                   "--data", json.dumps({"outcome": "skipped", "why": "after the close"}), cwd=m)
         code, out = fx.flow("lead-retire", cwd=m)
         self.assertEqual(code, 1, out)
-        self.assertIn("journal entry the archive lacks", out)
+        self.assertIn(f"has 1 journal entry the archive lacks ({json.loads(later.stdout)['entry']['id']})", out)
         self.assertTrue(lead.exists())
         # Run from inside the lead's checkout, as a lead runs it: the close still says all it did once its folder is gone,
         # and what it wrote beside the record after the archive is kept in the archive.
@@ -10535,6 +12004,91 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
         code, out = fx.flow("lead-retire", cwd=m)
         self.assertEqual(code, 0, out)
         self.assertIn("the lead has no checkout of its own to remove", out)
+
+    def test_lead_made_records_a_hand_made_branch_and_checkout_for_lead_retire_and_refuses_what_isnt_the_deliverys(self) -> None:
+        fx, _, _ = self.fixture()
+        m = fx.main
+        # FX-3's lane is assigned before the delivery keeps a ledger: its branch is cleaned up by its pattern, as before.
+        code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-1", "--title", "Lane 1", cwd=m)
+        self.assertEqual(code, 0, out)
+        sh("git", "branch", "feature/FX-3", "origin/feature/FX-1", cwd=m)
+        ledger = Path(sh("git", "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=m).stdout.strip()) / "agent-skills/resources"
+        # Another delivery's ledger lists a branch of its own.
+        ledger.mkdir(parents=True, exist_ok=True)
+        (ledger / "OTHER-1.jsonl").write_text(json.dumps({"resource": "branch", "name": "review/other", "madeBy": "lead-made",
+                                                          "at": "2026-01-01T00:00:00Z"}) + "\n")
+        sh("git", "branch", "review/other", cwd=m)
+        sh("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main", cwd=m)
+        for argv, said in ((["--branch", "feature/FX-1"], "feature/FX-1 is the delivery's base"),
+                           (["--branch", "main"], "main is the default branch"),
+                           (["--branch", "review/other"], "review/other is listed by delivery OTHER-1's ledger"),
+                           (["--branch", "nowhere"], "there is no branch nowhere here or on origin"),
+                           (["--checkout", str(m)], "is the main checkout"),
+                           (["--checkout", str(fx.tmp)], "is no checkout of this repository")):
+            with self.subTest(argv=argv):
+                code, out = fx.flow("lead-made", *argv, "--why", "the integration review", cwd=m)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn(said, out)
+        self.assertFalse((ledger / "FX-1.jsonl").exists(), "a refusal wrote the ledger")
+        # The review branch and its checkout, made by hand, then recorded.
+        review = fx.tmp / "review-FX-1"
+        sh("git", "worktree", "add", "-q", "--no-track", "-b", "review/FX-1", review, "origin/feature/FX-1", cwd=m)
+        (review / "r.txt").write_text("the review's change\n")
+        commit(review, "the integration review's change")
+        sh("git", "push", "-q", "origin", "review/FX-1", cwd=review)
+        code, out = fx.flow("lead-made", "--branch", "review/FX-1", "--why", "the integration review", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn("recorded the local review/FX-1 and origin/review/FX-1 in FX-1's resource ledger", out)
+        code, out = fx.flow("lead-made", "--checkout", str(review), "--why", "the integration review", cwd=m)
+        self.assertEqual(code, 0, out)
+        # A branch of a story's pattern that no command recorded: left, and named with its command.
+        sh("git", "branch", "feature/FX-2", "origin/feature/FX-1", cwd=m)
+        code, out = fx.flow("lead-cleanup", "FX-2", cwd=m)
+        self.assertIn("feature/FX-2 kept: no command of this delivery recorded making it", out)
+        self.assertIn("git branch -D feature/FX-2", out)
+        self.assertIn("feature/FX-2", sh("git", "branch", "--list", "feature/FX-2", cwd=m).stdout)
+        code, out = fx.flow("lead-cleanup", "FX-3", cwd=m)
+        self.assertIn("deleted the local branch feature/FX-3", out)
+        # Before the close has archived the record, nothing goes: a lane or a lens may still work from it.
+        code, out = fx.flow("lead-retire", cwd=m)
+        self.assertEqual(code, 1, out)
+        self.assertIn("nothing removed: the delivery's close hasn't archived the record yet", out)
+        self.assertTrue(review.exists())
+        # The close: the checkout, its head pushed, goes; its branch isn't merged yet, so it stays, listed.
+        state_tool = fx.release / "skills/orchestrate-work/scripts/delivery_state.py"
+        sh(sys.executable, "-B", state_tool, "--dir", fx.tmp / "record", "journal", "--kind", "delivery.closed",
+           "--data", "{}", cwd=m)
+        code, out = fx.flow("lead-close", "--without-compounding", "an early close in the fixture", cwd=m)
+        self.assertFalse(review.exists(), out)
+        self.assertIn("local review/FX-1 kept: its tip", out)
+        # Once the base holds the review, the local branch goes; the remote one is listed, as
+        # cleanup.deleteRemoteBranches isn't true.
+        sh("git", "push", "-q", "origin", "review/FX-1:feature/FX-1", cwd=m)
+        code, out = fx.flow("lead-retire", cwd=m)
+        self.assertIn("deleted the local branch review/FX-1", out)
+        self.assertIn("origin/review/FX-1 kept: cleanup.deleteRemoteBranches is not true; delete it with: ", out)
+        self.assertTrue(remote_has(m, "review/FX-1"))
+        self.assertIn("feature/FX-2", sh("git", "branch", "--list", "feature/FX-2", cwd=m).stdout,
+                      "lead-retire removed a branch the ledger doesn't list")
+        # The integration target and the branch the delivery is stacked on, as its delivery file names them, and a
+        # checkout another delivery's ledger lists: each refused.
+        theirs = fx.tmp / "theirs"
+        sh("git", "worktree", "add", "-q", "--detach", theirs, "origin/feature/FX-1", cwd=m)
+        with (ledger / "OTHER-1.jsonl").open("a") as other:
+            other.write(json.dumps({"resource": "checkout", "name": str(theirs.resolve()), "madeBy": "lane-start",
+                                    "at": "2026-01-01T00:00:00Z"}) + "\n")
+        path = m / ".agents/deliveries/FX-1.json"
+        original = path.read_text()
+        self.addCleanup(path.write_text, original)
+        path.write_text(json.dumps({**json.loads(original), "integrationTarget": "release/next",
+                                    "stackedOn": {"branch": "epic/under", "head": "b" * 40}}, indent=2))
+        for argv, said in ((["--branch", "release/next"], "release/next is the integration target"),
+                           (["--branch", "epic/under"], "epic/under is the branch the delivery is stacked on"),
+                           (["--checkout", str(theirs)], "is listed by delivery OTHER-1's ledger")):
+            with self.subTest(argv=argv):
+                code, out = fx.flow("lead-made", *argv, "--why", "the integration review", cwd=m)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn(said, out)
 
     def test_the_close_fast_forwards_an_operator_checkout_on_the_integration_target(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="run-delivery-align-"))
@@ -11348,6 +12902,76 @@ class RunDeliverySetupTests(unittest.TestCase):
         # Reaped as soon as it exits, as the supervisor's own parent would, so a stopped one leaves no zombie.
         threading.Thread(target=proc.wait, daemon=True).start()
         return proc
+
+    def test_setup_asks_which_served_base_and_records_who_chose_it(self) -> None:
+        """On a binding that serves several bases, lead-setup puts the choice to the operator, naming each served base
+        once, and drafts the answer and who gave it as the approval `base`; a binding with one base asks for nothing."""
+        fx = self.fixture()
+        m = fx.main
+        path = m / ".agents/deliveries/FX-1.json"
+
+        def bind(bases: list[str]) -> None:
+            binding = doctor_binding()
+            binding["bases"] = bases
+            del binding["state"]["trackerSnapshot"]
+            (m / ".agents/orchestration.json").write_text(json.dumps(binding, indent=2) + "\n")
+
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        del conf["gates"]  # the binding's fallback checks are the gates
+        (m / ".agents/run-delivery.json").write_text(json.dumps(conf, indent=2) + "\n")
+
+        def setup(*extra: str) -> tuple[int, str]:
+            return fx.flow("lead-setup", "FX-1", "--plan", "docs/plan.md", "--pattern", PATTERN, "--no-authority",
+                           *extra, cwd=m)
+
+        bind(["feature/FX-1", "integrate/*"])
+        code, out = setup()
+        self.assertEqual(code, 2, out)
+        self.assertIn("which base does this delivery land on? Ask the operator, offering only what the binding serves:",
+                      out)
+        offers = [line for line in out.splitlines() if line.startswith("  - ")]
+        self.assertEqual(len(offers), 2, out)
+        self.assertTrue(offers[0].startswith("  - feature/FX-1, the default branch (--base feature/FX-1): stories land "
+                                             "on it one at a time"), offers)
+        self.assertTrue(offers[1].startswith("  - a new branch matching integrate/*, the delivery's own integration base "
+                                             "(--integration BRANCH)"), offers)
+        self.assertIn("reviewed into feature/FX-1 at close-out", offers[1])
+        self.assertIn("never pass a base the operator did not name", out)
+        self.assertFalse(path.exists())
+        code, out = setup("--base", "feature/FX-1")
+        self.assertEqual(code, 2, out)
+        self.assertIn("the binding serves several bases (feature/FX-1, integrate/*): say who chose feature/FX-1 with "
+                      "--base-chosen-by WHO", out)
+        self.assertFalse(path.exists())
+        code, out = setup("--integration", "integrate/one")
+        self.assertEqual(code, 2, out)
+        self.assertIn("say who chose integrate/one with --base-chosen-by WHO", out)
+        self.assertFalse((m / "lanes/FX-1").exists())
+        self.assertEqual(sh("git", "branch", "--list", "integrate/one", cwd=m).stdout.strip(), "")
+        code, out = setup("--integration", "release/one", "--base-chosen-by", "the operator")
+        self.assertEqual(code, 2, out)
+        self.assertIn("integration branch release/one must differ from feature/FX-1 and match a served base", out)
+        code, out = setup("--base", "feature/FX-1", "--base-chosen-by", "the operator")
+        self.assertEqual(code, 0, out)
+        chosen = {"id": "base", "text": "Base: lands on feature/FX-1", "state": "done", "who": "the operator"}
+        self.assertEqual(json.loads(path.read_text())["approvals"], [chosen])
+        # Drafted again, the file keeps the approval it has.
+        code, out = setup("--base", "feature/FX-1", "--base-chosen-by", "someone else", "--force")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(path.read_text())["approvals"], [chosen])
+        path.unlink()
+        # A delivery file naming a base the binding doesn't serve lists the served bases once each.
+        path.write_text(json.dumps({"schemaVersion": "delivery-flow-delivery/1", "delivery": "FX-1", "plan": "docs/plan.md",
+                                    "baseBranch": "release/1", "lanes": {}, "stories": {}}, indent=2) + "\n")
+        code, out = fx.flow("config", cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn("names base release/1, but the binding here serves feature/FX-1, integrate/*;", out)
+        path.unlink()
+        # base.ref and an equal entry in bases are one base: nothing to ask.
+        bind(["feature/FX-1"])
+        code, out = setup()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("approvals", json.loads(path.read_text()))
 
     def test_lead_init_over_a_record_refuses_and_names_it(self) -> None:
         fx = self.fixture()
@@ -12250,10 +13874,10 @@ class RunDeliveryDoctorTests(unittest.TestCase):
             self.assertIn("adopting.md#base-mismatch", out)
         code, out = fx.flow("lead-setup", "FX-9", "--plan", "docs/plan.md", "--pattern", PATTERN, "--no-authority", cwd=m)
         self.assertEqual(code, 2, out)
-        self.assertIn("pass --base", out)
+        self.assertIn("which base does this delivery land on?", out)
         self.assertFalse((m / ".agents/deliveries/FX-9.json").exists())
         code, out = fx.flow("lead-setup", "FX-9", "--plan", "docs/plan.md", "--base", "integration-2",
-                            "--pattern", PATTERN, "--no-authority", cwd=m)
+                            "--base-chosen-by", "the operator", "--pattern", PATTERN, "--no-authority", cwd=m)
         self.assertEqual(code, 0, out)
         self.assertEqual(json.loads((m / ".agents/deliveries/FX-9.json").read_text())["baseBranch"], "integration-2")
         (m / ".agents/deliveries/FX-9.json").unlink()
@@ -13975,7 +15599,7 @@ class SupervisorLineFallbackTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             state = Path(folder)
             (state / "state.json").write_text(json.dumps({"queue": queue}))
-            c = types.SimpleNamespace(state=state)
+            c = types.SimpleNamespace(state=state, flow_log=state / "flow-log", delivery="FX-1")  # no wake to read
             with mock.patch.object(self.tool, "read_lock", lambda _: (True, {"pid": 42, "address": "http://127.0.0.1:1"})), \
                     mock.patch.object(self.tool, "supervisor_lock_path", lambda _: state / "lock"), \
                     mock.patch.object(self.tool, "waits_on", lambda _: ""), \
@@ -14079,7 +15703,7 @@ class SupervisorLineListenerTests(unittest.TestCase):
             sys.dont_write_bytecode = previous
         with tempfile.TemporaryDirectory() as folder:
             state = Path(folder)
-            c = types.SimpleNamespace(state=state)
+            c = types.SimpleNamespace(state=state, flow_log=state / "flow-log", delivery="FX-1")  # no wake to read
             (state / "state.json").write_text(json.dumps({"lanes": [{"id": "lane-9", "state": "working"}], "queue": []}))
             with mock.patch.object(tool, "load_state", side_effect=AssertionError("read another record")):
                 self.assertEqual(tool.listener_words(c), "; the lead isn't listening: no lead-wait runs while lane-9 (working)")
@@ -14706,6 +16330,11 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-1", "--title", "Lane 1", cwd=fx.main)
         self.assertEqual(code, 0, out)
         self.assertIn("lane-1 started it: now building", self.started(fx))
+        # lane-start records the checkout and the branch it made in the delivery's resource ledger.
+        made = ledger_of(fx.main, "FX-1")
+        self.assertEqual({ident: (item["madeBy"], item.get("story")) for ident, item in made.items()},
+                         {("checkout", str((fx.main / "lanes/FX-3").resolve())): ("lane-start", "FX-3"),
+                          ("branch", "feature/FX-3"): ("lane-start", "FX-3")})
         state = self.record(fx)["state"]
         self.assertEqual(state["laneOwnership"], {"lane-1": ["src/one*", "src/two*"], "lane-2": []})
         self.assertEqual(next(p["lane"] for p in state["planned"] if p["subject"] == "FX-3"), "lane-1")
@@ -14926,7 +16555,11 @@ class LaneStartAndReadinessTests(unittest.TestCase):
     def test_in_manual_mode_a_new_start_prints_the_move_and_post_and_moves_the_story_to_building(self) -> None:
         fx = self.delivery("manual")
         self.assertEqual(self.stage(fx), "planned")
+        # The story's branch already exists: lane-start records the checkout it makes, and never a branch it didn't.
+        sh("git", "branch", "feature/FX-3", "origin/feature/FX-1", cwd=fx.main)
         out = self.started(fx)
+        self.assertIn("on the existing branch feature/FX-3", out)
+        self.assertEqual(list(ledger_of(fx.main, "FX-1")), [("checkout", str((fx.main / "lanes/FX-3").resolve()))])
         self.assertIn('Tracker move (your story FX-3): "Start work", with your tracker tools.', out)
         self.assertIn("Tracker post (your story FX-3): Started (lane-2): S2: Thing two", out)
         self.assertIn("lane-2 started it: now building", out)
@@ -16995,7 +18628,9 @@ class FactReaderTests(unittest.TestCase):
     def test_the_skill_names_lead_decide_and_lead_block_as_the_way_to_record_a_decision_or_a_blocker(self) -> None:
         normal = lambda path: " ".join((ROOT / path).read_text(encoding="utf-8").split())
         skill = normal("skills/run-delivery/SKILL.md")
-        for phrase in ("| Lead | `lead-decide --text T --why W [--because N] [--subject KEY]` |",
+        for phrase in ("| Lead | `lead-decide --text T --why W [--because N] [--subject KEY] [--carries FINDING --into KEY]` |",
+                       "once `KEY` merges, the close files no follow-up for it, and the friction note lists it under "
+                       "\"Carried, not filed\"",
                        "It is the way to record a decision. It refuses a reason that is absent, empty or only spaces",
                        "| Lead | `lead-block --text T [--because N] [--subject KEY]` |",
                        "It is the way to record a blocker"):
@@ -17579,6 +19214,7 @@ class IntegrationStepTests(unittest.TestCase):
                 checkout = m.resolve() / ".orchestration/lens" / f"FX-1-integration-{short}"
                 self.assertIn(f"Your private checkout: `{checkout}`", brief)
                 self.assertEqual((checkout / "prepared.txt").read_text(), "prepared\n", "the prepare step ran")
+                self.assertEqual(ledger_of(m, "FX-1")[("checkout", str(checkout))]["madeBy"], "lead-integrate review-prepare")
         findings = [{"id": f"{short_a}-r1-1", "severity": "P1", "summary": "the merge drops a line"},
                     {"id": f"{short_a}-r1-2", "severity": "P3", "summary": "a name could be clearer", "state": "deferred",
                      "deferredIssue": "rename it"}]
@@ -17627,6 +19263,8 @@ class IntegrationStepTests(unittest.TestCase):
         code, out = self.integration(fx, "reduce", 2)
         self.assertEqual(code, 0, out)
         self.assertIn("FX-1 round 2: aligned", out)
+        self.assertEqual([ident for ident in ledger_of(m, "FX-1") if ident[0] == "checkout"], [],
+                         "an aligned review removed its lens checkouts and left them in the ledger")
         self.assertNotIn("Tracker post (your story)", out)
         rounds = self.journal(fx, "review.round")
         self.assertEqual([(e["subject"], e["lane"], e["data"]["round"], e["data"]["head"]) for e in rounds],
@@ -18017,6 +19655,103 @@ class IntegrationStepTests(unittest.TestCase):
         self.assertEqual(sorted(line), sorted(["commit", "result", "exit", "argv", "seconds", "output", "platform",
                                                "interpreter", "at"]))
         self.assertEqual(line["result"], "over-budget")
+
+    def test_a_failed_lead_suite_names_its_failing_checks_their_failures_and_a_log_of_the_whole_output(self) -> None:
+        fx = self.fixture()
+        fx.env["FX_REPORTS"] = str(ROOT / "tests/fixtures/check-failures")
+        bound = fx.main / ".agents/orchestration.json"
+        plain = {key: value for key, value in json.loads(bound.read_text()).items()
+                 if key not in ("checkOutput", "fullHealthRerun", "fullHealthReports")}
+
+        def bind(**changes: object) -> None:
+            bound.write_text(json.dumps({**plain, **changes}, indent=2))
+
+        def read(name: str) -> dict:
+            return check_failures.parse((ROOT / "tests/fixtures/check-failures" / name).read_bytes(),
+                                        {"path": "reports/web.xml", "format": "junit"})
+
+        def failed_run(mode: str) -> tuple[dict, dict, str]:
+            code, out = self.suite(fx, mode)
+            # What a report says never changes the run's result or its exit.
+            self.assertEqual(code, 1, out)
+            line, entry = self.lines(fx)[-1], self.journal(fx, "integration.suite")[-1]
+            self.assertEqual((line["result"], line["exit"], entry["data"]["result"]), ("failed", 1, "failed"), line)
+            # The whole output is kept in a log beside the flow log, which the line and the printout name.
+            log = Path(line["log"])
+            self.assertEqual(log.parent, fx.tmp / "flow-log/FX-1.suite-logs")
+            whole = log.read_text()
+            for said in ("check one: ok", "x" * 3000, "check three: FAIL", "Error: the last error line"):
+                self.assertIn(said, whole)
+            self.assertIn(str(log), out)
+            self.validates(fx, entry)
+            return line, entry, out
+
+        # Two JUnit reports, the third check's failing and the other clean: only the failing check is named, with its
+        # failing tests and their files, from a recorded Vitest and a recorded Bun report alike.
+        bind(fullHealthReports=[{"check": "api", "path": "reports/api.xml", "format": "junit"},
+                                {"check": "web", "path": "reports/web.xml", "format": "junit"}])
+        for mode in ("vitest", "bun"):
+            with self.subTest(mode=mode):
+                line, entry, out = failed_run(mode)
+                self.assertEqual(line["failed"], [{"check": "web", "found": read(f"{mode}.xml")}])
+                self.assertEqual(entry["data"]["checks"], ["web"])
+                # The failures are printed in place of the tail.
+                self.assertIn("web: 1 of 3 failed", out)
+                self.assertNotIn("Error: the last error line", out)
+                self.assertIn(read(f"{mode}.xml")["failures"][0]["title"], out)
+        # One check-failures/1 file holding two checks, read once: only the check whose part lists a failure is named.
+        bind(fullHealthReports=[{"check": "web", "path": "reports/all.json", "format": "check-failures/1"},
+                                {"check": "api", "path": "reports/all.json", "format": "check-failures/1"}])
+        line, entry, _ = failed_run("direct")
+        self.assertEqual(line["failed"], [{"check": "web", "found": {
+            "failures": [{"id": "web.sum.test_negative", "title": "Negative", "message": "expected -2"}],
+            "totals": {"ran": 4, "failed": 1, "skipped": 0}}}])
+        self.assertEqual(entry["data"]["checks"], ["web"])
+        # A declared report that is missing says so, and names no failing check; one a prepare step left before the
+        # run is removed first, never read as the run's own.
+        bind(fullHealthReports=[{"check": "web", "path": "reports/web.xml", "format": "junit"}])
+        (fx.tmp / "prep-mode").write_text("stale")
+        line, entry, out = failed_run("missing")
+        (fx.tmp / "prep-mode").unlink()
+        self.assertEqual(line["failed"], [{"check": "web", "found": {"failures": [],
+                                                                     "unread": "the check wrote no reports/web.xml"}}])
+        self.assertNotIn("checks", entry["data"])
+        self.assertIn("web: its report could not be read: the check wrote no reports/web.xml", out)
+        self.assertIn("Error: the last error line", out)
+        # No report: the binding's failure pattern over the whole output names the failures, and no check; the rerun's
+        # pattern comes first. Either way the tail is kept as the last error lines.
+        checks = {"failurePattern": r"^FAIL: (?P<id>\S+)"}
+        rerun = {"argv": ["gen/python", "{tests}"], "failurePattern": r"RERUN (\S+)", "ranPattern": "OK"}
+        # A pattern anchored at the start reads only the start of the whole output, as the rerun reads it.
+        anchored = {**rerun, "failurePattern": r"^RERUN (\S+)"}
+        for changes, ids in (({"checkOutput": checks}, ["tests.test_web.Sum.test_negative"]),
+                             ({"checkOutput": checks, "fullHealthRerun": rerun}, ["tests.test_api.Api.test_slow"]),
+                             ({"checkOutput": checks, "fullHealthRerun": anchored}, None),
+                             ({}, None)):
+            with self.subTest(changes=sorted(changes)):
+                bind(**changes)
+                line, entry, out = failed_run("pattern")
+                self.assertEqual(line["failed"], [] if ids is None else [{"found": {"failures": [{"id": i} for i in ids]}}])
+                self.assertNotIn("checks", entry["data"])
+                self.assertIn("Error: the last error line", line["output"])
+                # Named under no check, the failures are printed beside the tail, which names their check.
+                self.assertIn("Error: the last error line", out)
+                if ids is not None:
+                    self.assertIn(f"failing: {ids[0]}", out)
+        # A passing run's line is as it was, and keeps no log.
+        logs = sorted((fx.tmp / "flow-log/FX-1.suite-logs").iterdir())
+        code, out = self.suite(fx, "pass")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sorted(self.lines(fx)[-1]), sorted(["commit", "result", "exit", "argv", "seconds", "output",
+                                                              "platform", "interpreter", "at"]))
+        self.assertNotIn("checks", self.journal(fx, "integration.suite")[-1]["data"])
+        self.assertEqual(sorted((fx.tmp / "flow-log/FX-1.suite-logs").iterdir()), logs)
+        # Nor does a run over its budget.
+        code, out = self.suite(fx, "budget", "--", "--budget", "budget.json")
+        self.assertEqual((code, self.lines(fx)[-1]["result"]), (3, "over-budget"), out)
+        self.assertNotIn("failed", self.lines(fx)[-1])
+        self.assertNotIn("whole output is in", out)
+        self.assertEqual(sorted((fx.tmp / "flow-log/FX-1.suite-logs").iterdir()), logs)
 
     def stops(self, document: dict) -> list[list[str]]:
         """The integration stops the live page draws for a record, rendered by this source's line_map_data and opened

@@ -252,11 +252,12 @@ the lead and the lanes make them instead, as the commands print them.
 | `check.finished` | None: its outcome posts with `candidate.merged` or `candidate.stopped`. | nowhere | - |
 | `check.failed` | None: its outcome posts with `candidate.stopped` once the failure is classified. | nowhere | - |
 | `check.superseded` | None: the acceptance or the broken main line that ended the run posts on its own. | nowhere | - |
-| `check.retried` | On the flake's tracking reference: one more retry, naming the candidate and the failing tests, as evidence for fixing the flake. | the ticket, or the epic | Check retried |
+| `check.retried` | On the flake's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: one more retry, naming the candidate and the failing tests, as evidence for fixing the flake. | the ticket, or the epic | Check retried |
+| `check.excused` | On the repair's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: a known failure on the main line let work through, naming the candidate, the check and the tests, as evidence for the repair. | the ticket, or the epic | Check excused |
 | `check.reused` | None: the candidate's work item already says it was handed off and is being checked; the reused check shows in the record and the views. | nowhere | - |
 | `check.carried` | None: the candidate's work item already says it was handed off and is being checked; the carried checks and the base commits they were not run on show in the record and the views. | nowhere | - |
 | `candidate.merged` | On the ticket: the merge commit, the checks run, and any check reported but not awaited; the ticket moves to its review or completed state. | the ticket | Merged |
-| `candidate.stopped` | On the ticket: the stop code and what happens next, whether returned to the lane, re-queued or pending a decision. | the ticket | Stopped |
+| `candidate.stopped` | On the ticket: the stop code and what happens next, whether returned to the lane, re-queued or pending a decision, and what each failed check's report found, with each failure's id and rerun command to copy. | the ticket | Stopped |
 | `base.rerun.started` | None: the candidate's failure already reached the lead as `check.failed`, and the record and the views show the re-run in progress. | nowhere | - |
 | `base.rerun.finished` | None: its verdict posts with `candidate.stopped`, or with `base.broken` when the base fails the check too. | nowhere | - |
 | `base.rerun.stopped` | None: a stopped re-run has no verdict, the candidate is queued again and checked once more, and a second stop at the same heads posts with `candidate.stopped`. | nowhere | - |
@@ -265,6 +266,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `base.verified` | None: the post-merge `fullHealth` passed at the base head the named merge reached, and the result shows in the record and the views. | nowhere | - |
 | `base.flaky` | None: the post-merge `fullHealth` failed and its failing tests passed when re-run alone, so the base isn't broken; the flaky tests show in the record, the views and "Needs you". | nowhere | - |
 | `base.moved` | On the epic, record the previous and published base heads and the default branch commit. | the epic | Delivery base updated |
+| `base.switched` | On the epic, record the branch the delivery left, its new integration base, the base's first commit and why. | the epic | Delivery moved onto its integration base |
 | `integration.merged` | None: the integration step shows in the record and the live view. | nowhere | - |
 | `integration.suite` | None: the integration step shows in the record and the live view. | nowhere | - |
 | `integration.suite.started` | None: the integration step shows in the record and the live view. | nowhere | - |
@@ -295,12 +297,12 @@ the lead and the lanes make them instead, as the commands print them.
 | `posture.changed` | On the epic: the posture it left and the one it took, what set it, and why. | the epic | Posture changed |
 | `serving.held` | On the epic: the queue is held while its setup is fixed, and why. | the epic | Serving is held |
 | `deferral.breached` | On the ticket: the deferred review note still open past its due point, with its follow-up. | the ticket | Deferred note still open |
-| `blocker.recorded` | On the blocked ticket, or the epic when every ticket is blocked: the blocker, and whose answer or work unblocks it. | the ticket, or the epic | Blocked |
+| `blocker.recorded` | On the blocked ticket, or the epic when every ticket is blocked; on the epic, naming a subject that isn't a ticket of this delivery: the blocker, and whose answer or work unblocks it. | the ticket, or the epic | Blocked |
 | `gap.noted` | None: a repo gap is filed as its own follow-up at close-out, and workflow and host gaps stay in the delivery's own reports. | nowhere | - |
-| `blocker.resolved` | On the blocked ticket, or the epic: what unblocked it, and why. | the ticket, or the epic | Blocker resolved |
-| `decision.recorded` | On the ticket the decision concerns, or the epic: what, why, and who decided, the operator or the lead. A deferred finding links its follow-up item. | the ticket, or the epic | Decision |
-| `lease.granted` | On the ticket whose work needs the lease: the lease, its holder and when it will be released. | the ticket, or the epic | Lease granted |
-| `lease.released` | On the same ticket: the lease is released. | the ticket, or the epic | Lease released |
+| `blocker.resolved` | On the blocked ticket, or the epic, naming a subject that isn't a ticket of this delivery: what unblocked it, and why. | the ticket, or the epic | Blocker resolved |
+| `decision.recorded` | On the ticket the decision concerns, or the epic, naming a subject that isn't a ticket of this delivery: what, why, and who decided, the operator or the lead. A deferred finding links its follow-up item. | the ticket, or the epic | Decision |
+| `lease.granted` | On the ticket whose work needs the lease, or the epic, naming a subject that isn't a ticket of this delivery: the lease, its holder and when it will be released. | the ticket, or the epic | Lease granted |
+| `lease.released` | On the same ticket, or the epic, naming a subject that isn't a ticket of this delivery: the lease is released. | the ticket, or the epic | Lease released |
 | `story.held` | On the ticket: the lead's reason, in the lead's words. | the ticket | Waiting |
 | `story.unheld` | On the ticket: the lead has cleared its reason, and the story is free to go on. | the ticket | Waiting |
 | `release.started` | None: the release posts once it finishes. | nowhere | - |
@@ -713,10 +715,18 @@ the close, the supervisor runs
 `fullHealth` at the final head only when no run at that head has happened, as
 in a delivery that merged nothing, then files a follow-up for each finding
 still deferred at its story's last captured round, journals `delivery.closed`
-and waits until the tracker has every
-update, archives the record with the friction stub, writing the stub first if
+without waiting for the tracker, which mirrors the record and never holds the
+close, archives the record with the friction stub, writing the stub first if
 no pass did, and aligns the operator's checkout when it is clean, in that order.
-`closed.json` names the archived stub. A `delivery.closed` journalled by hand
+`closed.json` names the archived stub, and its `tracker` lists the journal
+entries and follow-ups the tracker didn't have at the close, which run-delivery's
+`tracker-retry --archive PATH` posts afterwards from the archive, once each. A deferred finding the lead carried
+into a later story with `lead-decide --carries FINDING --into KEY` is filed only if that story doesn't merge; the
+friction note lists one it carried into a story that merged, under "Carried, not filed". Once the archive is
+written, the close removes the main checkout's review store for the delivery and the plan-review pointer its
+adoption left, when the archive holds every file in them, and run-delivery's `lead-retire`, run last, removes each
+checkout and branch the delivery's resource ledger lists once it is safe, naming what it leaves and the command that
+removes it. A `delivery.closed` journalled by hand
 with no decision holds before the archive. The lead's part is what holds the
 close, which every lead command names from the supervisor's last pass, the
 friction stub and the decision. The steps below are for a delivery without it.
@@ -857,7 +867,9 @@ the epic is their durable trace.
 
 Use the delivery's recorded `integrationTarget`. Fetch the remote target and
 integration base, and create a separate integration-review branch from the
-integration tip. Merge the fetched target into it with normal Git ancestry.
+integration tip. Record that branch, and the checkout made for it, with
+run-delivery's `lead-made` when they are made, so the close removes them once
+they have landed. Merge the fetched target into it with normal Git ancestry.
 Review each substantive conflict and its resolution. Resolve a provenance
 conflict with the repository's digest writer.
 
@@ -1315,11 +1327,41 @@ python3 -B <run-delivery skill>/scripts/run_delivery.py --delivery <key> lead-wa
 
 It passes its arguments to `wait` and keeps the wait's output and exit. Without `--after` it starts after the
 journal's last entry, and without `--output` it writes the result to the flow log's `<delivery>.wait.json`. While it
-runs it keeps a lease in the record, `<state>/lead-wait.json`, holding its `pid`, `startedAt`, `updatedAt`, `after`
-and `checkout`, rewritten through a temporary file every 60 seconds and removed when it ends or is stopped. A lease is
+runs it keeps a lease in the record, `<state>/lead-wait.json`, holding its `pid`, `startedAt`, `updatedAt`, `after`,
+`checkout`, `follow`, `pidStarted`, `parent` and `session`, rewritten through a temporary file every 60 seconds and removed when it ends or is stopped. A lease is
 live while its pid is alive and its `updatedAt` is under 180 seconds old; a lease whose pid has died, or one 180
 seconds old, is no listener. The supervisor, the live view and the lead commands read it through one function, so they
-never disagree:
+never disagree.
+
+The lease also says who listens: `pidStarted` is the listener's own start time, `parent` the pid and start time of
+the process that started it, and `session` the host's session id when the host exports one. A listener whose starting
+process is gone, its pid ended or naming a process that started at another time, has nobody to tell: either form ends
+itself at its next check, and until then its lease counts as no listener, for the supervisor, the views and the
+messaging loop alike. A lease another session started is no listener for this session's stop, when both ids are
+known. A lease from an older generation, without these fields, is read by its pid and age alone.
+
+A second `lead-wait`, in either form, that finds another process's live lease refuses, naming its pid, when the lease
+is this session's own or either session id is unknown. When both are known and differ, it takes the lease: it stops
+the old listener by its pid only while that pid's start time still matches `pidStarted`, and otherwise takes the lease
+as stale without a signal, saying which it did.
+
+Each result that is a wake goes into a wake log beside the flow logs, `<delivery>.wakes.jsonl`, one document a line
+with its wake number: an event, a blocked lane, pressure or a long claim wait, an expiry that carries a newly quiet
+lane, or a failed wait with its error. An expiry with nothing to say is no wake and is not logged. `lead-wake` prints
+each wake not yet read, oldest first, in the lead's words, or as documents with `--json`, and marks the last one shown
+read in `<delivery>.wakes.read`; for a one-shot wait it ends with the exact `lead-wait` to start next. Only `lead-wake`
+reads a wake: until it has, the wake is unread, and every lead command's status line and the supervisor's "Needs you"
+say so, the item holding nothing.
+
+`lead-wait --follow` keeps one process and one lease across wakes and timeouts. Each time its wait ends it starts the
+next one itself, with the arguments the result's `restart` names, so a held signal stays marked seen and the lease's
+`after` moves with each restart. Each wake is logged and printed as one line of JSON naming its number, what woke it
+and the wake log; an expiry with nothing to say restarts silently. A failed wait is logged and ends the listener with
+its exit code. It ends, removing its lease, when it is stopped by a signal, when the process that started it is gone,
+when the delivery's close has finished, or when its record is gone. `--follow` suits a host that passes a running
+background command's lines to its session as they come; a host that tells its session only when a background command
+ends keeps the one-shot form, which the commands print. Start either as the host's own background command, never with
+a shell `&`: the host does not track a command its shell backgrounded, so its wake reaches nobody.
 
 - `lead-init`, `lead-assign`, `lead-accept` and `lead-run --resume` end, while a lane works or a candidate is queued,
   with the exact `lead-wait` to start in the background: the last wait's `restart`, so nothing journalled since that
@@ -1328,10 +1370,17 @@ never disagree:
 - The supervisor's "Needs you", and so the live view, says which lanes the lead won't hear, in the table of wait
   sentences' words and with no command, while a lane works or a candidate is queued and no lease is live, and every
   lead command's status line says the lead isn't listening, with that command. A running `lead-wait` clears both.
+- A one-shot `lead-wait` that ends on a wake leaves a mark in the record as it drops its lease,
+  `<state>/lead-woke.json`, stamped when it woke. For `leadWait.graceSeconds` after that stamp, 120 seconds by
+  default, the status line and "Needs you" count the lead as listening while it reads the wake and starts the next
+  wait; a lease written in that time removes the mark, so a later wake starts a fresh grace. A wait that ended on its
+  timeout, failed or was stopped leaves no mark, and the item shows at once. The `lead.may-stop` hook ignores the
+  mark: a lead that ends its turn after a wake without starting the next wait is still held.
 
 Where this generation installs host hooks, run-delivery's `lead.may-stop` hook also holds a lead's stop while a lane
-works or a candidate is queued and no `lead-wait` listens, and journals `hook.held`, which never wakes a `wait`; its
-settings and when it holds are in run-delivery's configuration reference, "Host hooks". On a host whose own hooks
+works or a candidate is queued and no `lead-wait` this session can hear listens, and while a wake is unread, and
+journals `hook.held`, which never wakes a `wait`; its settings and when it holds are in run-delivery's configuration
+reference, "Host hooks". On a host whose own hooks
 this generation doesn't install, the printed command, the status line and "Needs you" are what keep the rule.
 
 `wait` reads the record and the machine only, writes nothing but its own `--output`
@@ -1349,6 +1398,11 @@ file, and reads no CI or forge. It returns on the first thing needing the lead:
   peer's too on a shared record, for the lead to act on by recording what it decided;
 - a lane in the `blocked` state. A lane in the `waiting` state waits on a story, which goes on by itself when it
   lands: it wakes no wait, is never reported quiet, isn't in "Needs you" and doesn't hold the close;
+- a standing break: a `base.broken` with no `base.repaired` after it, which this wait hasn't seen, however long before
+  `--after` it was journaled. It wakes the wait once: `baseBroken` names the break's entry, its facts and the state
+  tool's two repairs, naming a queued candidate as its repair with `repair --subject KEY` or landing the fix by hand
+  and journalling `base.repaired`. `restart` marks it seen with `--seen-break`, so it stays quiet while the same break
+  stands, and a break after a repair wakes it again;
 - machine pressure: five-minute load above `--load-multiple` times the cores
   (2 by default), free disk under `--min-free-bytes` (20 GiB), or swap grown by
   more than `--swap-growth-bytes` (4 GiB);
@@ -1361,7 +1415,8 @@ It exits 0 on a wake, 1 on an error, such as a malformed journal or a missing
 state directory, 2 on a usage error, and exits 3 when `--timeout` passes, 30
 minutes by default. It
 prints what it found: `woke` (`event`, `pressure`, `claim` or `expired`), `events`, `blockedLanes`, `pressure`,
-`quietLanes`, `claimWaits`, `machine`, `unavailable`, `through` and `restart`. `machine` holds the pressure counters,
+`quietLanes`, `claimWaits`, `baseBroken` (null unless a break woke it), `machine`, `unavailable`, `through` and
+`restart`. `machine` holds the pressure counters,
 `cores`, `load5`, `diskFreeBytes` and `swapUsedBytes`, and the ledger as any agent reads it: `capacity`, `used`,
 `running`, `waiting` in order and the last five `overrides`; with a ledger that can't be read, `unavailable` and the
 reason take the ledger's place. `claimWaits` names each long claim wait that woke it. Without `--after` it starts after the
@@ -1381,7 +1436,8 @@ One run prints one JSON document, an error included. A lead that runs the wait i
 `--output <file>` and reads that file, not the host's capture of the command's output, which may add lines of its own,
 such as an exit trailer after the document, that a JSON reader refuses. The file is outside the state directory,
 holds the same one document, and is replaced whole by each run, a failed one too. `restart` carries `--output`, so the
-next wait writes there again.
+next wait writes there again. With run-delivery, the lead reads each wake with `lead-wake`, from the wake log both forms
+of `lead-wait` write.
 
 Whenever a wait names pressure, whatever else woke it, the lead finds what is
 loading the machine before taking more work, and reduces this delivery's own
@@ -1577,7 +1633,7 @@ it is not a freshness proof or permission to skip any admission check.
 | `schemaVersion` | `orchestration-binding/1`. |
 | `base` | `{remote, ref}`: the default branch candidates merge into. `remote` must match the runner's `--remote`, and `--base` must be `ref` or match `bases`. |
 | `bases` | Optional: the other long-lived branches this binding serves, such as `["main", "integration-*"]`. Each entry is an exact branch name, or a pattern whose `*` matches any run of characters within one segment of the name, never a `/`. The runner reads the binding from the base it merges into, so each base it serves carries a binding that lists it. Without `bases`, the binding serves `ref` alone. |
-| `workRoot` | The directory for the runner's temporary checkouts, relative to the checkout's top level unless absolute. The runner deletes what it finds there, so it checks the path against git's own view, never the current directory: `--repo` must be a checkout's top level; `workRoot` must not contain any checkout git lists, the git directory or the common git directory; inside a git directory it sits beside git's own folders there (`objects`, `refs`, `reftable`, `worktrees`, `hooks`, `info`, `logs`, `modules`, `lfs`, `rr-cache`, `branches`, `remotes`, `rebase-merge`, `rebase-apply`, `sequencer`), never in one; inside any checkout it holds no tracked file, sits in no submodule, and is ignored there; `checkouts` and `empty-hooks` under it are never symlinks or junctions. Paths are compared without case or Unicode normal form. The runner marks each checkout it adds, so a killed run's leftovers under `workRoot/checkouts` are pruned at the next start; an unmarked worktree there is refused until its owner removes it with `git worktree remove`. Each refusal is `binding_invalid`, naming the rule. |
+| `workRoot` | The directory for the runner's temporary checkouts, relative to the checkout's top level unless absolute. The runner deletes what it finds there, so it checks the path against git's own view, never the current directory: `--repo` must be a checkout's top level; `workRoot` must not contain any checkout git lists, the git directory or the common git directory; inside a git directory it sits beside git's own folders there (`objects`, `refs`, `reftable`, `worktrees`, `hooks`, `info`, `logs`, `modules`, `lfs`, `rr-cache`, `branches`, `remotes`, `rebase-merge`, `rebase-apply`, `sequencer`), never in one; inside any checkout it holds no tracked file, sits in no submodule, and is ignored there; `checkouts` and `empty-hooks` under it are never symlinks or junctions. Paths are compared without case or Unicode normal form. The runner marks each checkout it adds, so a killed run's leftovers under `workRoot/checkouts` are pruned at the next start; an unmarked worktree there is refused until its owner removes it with `git worktree remove`. The one other checkout `workRoot` may hold is a run-delivery `lead-suite` checkout at `workRoot/suite/<commit>-<random>/checkout` whose run is alive: its folder's `owner.json` names the run's `pid` and, as `pidStarted`, when that process started as `ps -o lstart=` says it in UTC and the C locale, and the pid still runs with that start time. One whose pid has ended or now belongs to another process, or whose folder names no `pidStarted`, is refused, naming it as a `lead-suite` checkout of its commit with the command that removes it. Each refusal is `binding_invalid`, naming the rule. |
 | `candidate` | An argv that resolves a candidate reference to `{branch, head}` as JSON. |
 | `prepare` | An argv list run in every fresh checkout, such as installing dependencies or creating a ref the checks need from `{baseHead}`. |
 | `hooks` | `bypass` or `run`. See "Git hooks" below. |
@@ -1590,7 +1646,7 @@ it is not a freshness proof or permission to skip any admission check.
 | `fallback` | Checks in the affected-check entry shape, added when impact is unknown. |
 | `checkTimeoutSeconds` | The default check timeout. |
 | `checkTimeoutCeiling` | The maximum any check may ask for. |
-| `checkOutput` | Optional. `{failurePattern}`: a regular expression with a named group `id` and an optional named group `message`, matched line by line against a failed check's output. Each match is a failing test or step, shown in the record, the journal and the views. |
+| `checkOutput` | Optional. `{failurePattern}`: a regular expression with a named group `id` and an optional named group `message`, matched line by line against a failed check's output. Each match is a failing test or step, shown in the record, the journal and the views. A check whose declared `report` was read takes its failing tests from the report instead; see "A check's report". |
 | `flakes` | Optional. Known flakes, each `{check, tests?, ref}`: the check's id, the regular expressions its flaky failure ids match in full (leave `tests` out when the whole check is flaky), and the reference that tracks the flake. See "Flakes and retries". |
 | `parallelChecks` | Optional. How many checks marked `parallelSafe` may run at once; 1 when absent. A check without `parallelSafe` always runs alone. |
 | `selection` | Optional. `{lead, refusalStops?, catalogue?, guards?, readers?, unread?}`: `lead: true` lets the lead choose a candidate's checks with the state tool's `select` command, in place of the provider's answer and `fallback`. `refusalStops: true`, which needs `lead: true`, makes a provider that exits non-zero stop the candidate with `provider_refused` instead of widening to `fallback`. `catalogue` names checks the lead selects by id, `guards` lists catalogue ids added to every lead selection, `readers` maps paths to the catalogue checks that read them, and `unread` names paths no check reads. Each is off when absent, so every candidate is checked as before. See "Lead-selected checks" and "The check catalogue". |
@@ -1602,6 +1658,7 @@ it is not a freshness proof or permission to skip any admission check.
 | `merge` | An argv that must use `{expectedHead}`. A binding whose `merge` lacks it is invalid. |
 | `release` | Ordered targets, each with an `id`, `argv`, `stopsOnFailure` and `requiresApproval`, and an optional `timeoutSeconds`. |
 | `fullHealth` | The argv for the post-merge tier: run by the supervisor after each merge or batch, and at close-out only when no run at the final head has happened. Required, and not run while the base declares the `focused` posture. |
+| `fullHealthReports` | Optional. The reports `fullHealth`'s run writes, each `{check, path, format, rerun?}` for one of its checks, with `path` relative to the run's checkout and checked as a check's `report` is. A failed run of run-delivery's `lead-suite` reads them in its checkout and names each check whose report lists a failure, with what it found, or that its report could not be read. A `"check-failures/1"` file may hold several checks' parts, `checks: {<id>: {failures, more?, totals?}}`, each read by the entry that names its check, and only that format may be named by several entries; a check's own `report` holds one check. They change what is recorded, never the run's result or exit. |
 | `fullHealthTimeoutSeconds` | Optional. The seconds one `fullHealth` run may take, a positive integer of at most 2147483; `checkTimeoutSeconds` when absent. `checkTimeoutCeiling` doesn't bound it, since it bounds the queue's checks and the post-merge tier is not one of them. |
 | `leases` | Each lease's `id`, `description` and `defaultHolder`, plus optional `materialize` and `withdraw` argv. |
 | `state` | `{directory, renderers, publishers, snapshotMaxAgeSeconds?, trackerSnapshot?, forgeSnapshot?, siblingSnapshot?, refreshSeconds?, workHints?, liveHome?}`. `liveHome` is the id of a declared argv renderer whose HTML view the live server serves at its front page, with the live store injected as at `/view/<output>`; the view must carry `<meta name="delivery-state-live">`. Without it the front page is the built-in static page. A `liveHome` that names a built-in renderer, an unknown id, or a view whose output is not an HTML file is refused. `trackerSnapshot`, `{argv, timeoutSeconds?}`, is the repository's command that prints the delivery's `work-snapshot/1` tracker snapshot; `{parent}` in its argv is the record's `meta.trackerParent`, and `{stateDirectory}` in it, or in a renderer's, a publisher's or `workHints` argv, is the resolved state directory the command runs for, so a repository that keeps several records reads the one being served rather than the one its binding names; the command owns whatever access it needs. `forgeSnapshot`, the same shape, prints the forge snapshot of the delivery's change requests; this workflow ships no forge or tracker client, so both are the repository's own, or the ready-made commands described below. `siblingSnapshot`, the same shape, prints a `sibling-snapshot/1` read of each sibling delivery the record names, as described under sibling deliveries below. `serve` runs them from the repository's checkout every `refreshSeconds`, 180 when absent and at most 86400, and 0 turns that off; it does not start on a block or interval it cannot use. Each command's stdout is read until it exits, plus a two-second drain: output that a process it leaves behind writes later is not read, and output written during the drain can spoil the snapshot. Each runs in its own process group with a per-run marker in its environment; afterwards, interrupted or not, the state tool stops what is left in that group or carries the marker, never the caller or its parents, pid 1, another user's process or one that started before the run, and stops nothing when it cannot read the process table. A child that clears its environment, or whose environment the system hides, such as some system binaries on macOS, survives. On Windows only the command itself is stopped, and only when it overran or was interrupted. `directory` is relative to the repository root unless absolute. Each renderer is `{id, builtin, output}` or `{id, argv, output}`, never both, with an optional `timeoutSeconds`; `output` is a relative path inside the state directory. Each publisher is `{id, argv}`, with an optional `timeoutSeconds`; one with a `kind` and no `argv` runs nothing, and the binding is refused, naming the fix: name the tracker publisher instead. `workHints`, `{argv, timeoutSeconds?}`, is the repository's command that prints a `work-hints/1` document of each item's files, priority and `blockers` (the subjects it comes after in the plan's order, read beside the tracker's `blockedBy`) for `next`, run the same way; run-delivery's `lead-hints` is one. `snapshotMaxAgeSeconds`, a whole number of seconds, is how old a forge or tracker snapshot may be before `reconcile` refuses it, 900 when absent. After each of its state writes the runner passes this member to the render wrapper; when it is valid and declares no renderer and no publisher, the runner starts no wrapper, and reads the record itself instead, noting a failure as the wrapper would. |
@@ -2094,6 +2151,41 @@ authorized merge of the base, pushes as a fast-forward, with no forced push.
   message, and the log. The queue row names the same tests and log, and so
   does the `check_failed` stop, a batch culprit's included, up to ten tests
   and then how many more; the journal entry and the views carry the same.
+- **A check's report.** A check in any list, a provider's answer or a lead's
+  selection may declare `report: {path, format, rerun?}`: where its runner
+  writes what failed. `format` is `"junit"`, JUnit XML as pytest, Jest, Vitest,
+  Bun and most runners write it, or `"check-failures/1"`, the record's `found`
+  shape written directly as JSON with `"version": "check-failures/1"`.
+  `path` is relative to the check's `cwd`, must stay in the checkout, and
+  belongs to that check alone: the runner refuses two checks whose reports
+  resolve to one file, in a binding, a provider's answer or a lead's selection
+  with `alwaysRun`. The file must be ignored by git, or a passing run that
+  leaves it stops as `dirty_checkout`. `rerun`, for a `junit` report only, is
+  an argv template filled per failure from `{id}`, `{file}`, `{name}` and
+  `{classname}` into the command the views offer to copy; without it a JUnit
+  failure is offered by its id alone. The runner removes the file before every
+  run of the check, its retry and its base re-run among them, so no run reads
+  a file another left, and reads it only after a failed or timed-out run, then
+  removes it. It opens it without trusting it: a path whose real folder leaves
+  the checkout, a link at the path, anything but a regular file, or more than
+  4 MiB reads as `unread`, and so does a file that is not its format or
+  declares an XML document type. What it reads is `found`: at most 10
+  `failures`, each with an `id` and, when the report gives them, a `title`,
+  `where` (`file` and `line`), a one-line `message`, the failed sub-cases as
+  `cases` (at most 10, with `moreCases`) and `rerun`; `more` past the list;
+  `totals` (`ran`, `failed`, `skipped`); or `unread`, one sentence saying why
+  the report gave nothing. A JUnit test case's name is its title when it holds
+  a space; otherwise the reader splits the identifier's last part into words,
+  once, so no view holds a rule about any language's test naming. A test's
+  parameters, pytest's `test_x[1-2]`, are its cases. The queue row's check,
+  the result's check and `check.failed` carry `found` beside their other facts.
+  A report never passes or fails a check. With a report read, the run's failing
+  tests, the row's `failures` and what a flake is matched against are the
+  report's ids, and `check.failed` leaves `failing` empty, since `found` says
+  them; with a report `unread`, they are the failure pattern's, as without one.
+  Declaring a report changes those ids, so check the binding's `flakes`
+  patterns against the report's ids when you add one. `report` is not part of
+  a check's definition digest: adding one leaves reuse evidence standing.
 - **Hearing of a failure.** The runner journals `check.failed` as soon as a check
   fails or times out, naming the same tests and log, once for each candidate
   being checked. A declared flake journals it only if its retry fails too, and a
@@ -2119,6 +2211,17 @@ authorized merge of the base, pushes as a fast-forward, with no forced push.
   `base_broken` stop and its `base.broken` entry name the check, its failing
   tests and the re-run's log, in the words `check.failed` uses for the
   candidate's run, and `base.rerun.finished` links each re-run's log.
+- **A check the base doesn't have.** A lead's selection carries whole checks, so
+  it can run one only the candidate's binding catalogues. Under a lead's
+  selection, a failed check whose id the base's binding has nowhere, in its
+  catalogue, `alwaysRun` or `fallback`, is not run on the base: the re-run lists
+  it as `not_on_base`, and makes no base checkout when nothing else is left to
+  run. With no check judged there (a pass, a failure or a known failure), the
+  verdict is `not_on_base`, the candidate stops as `check_failed`, no `base.broken` is journaled and the queue stays
+  free. Only a base binding that keeps a catalogue says which lead checks it
+  has, so without one, or under a provider, every failed check is re-run as
+  before. A re-run that runs no test although the base has the check is judged
+  as any other.
 - **A stopped base re-run.** A re-run whose check was stopped is no verdict on
   the base: one that died by a signal, one that exited 129 up to 128 plus the
   platform's highest signal number (130 or 143 from a runner that was
@@ -2185,6 +2288,66 @@ patterns can only vouch for failures they can name. A declaration without
 `tests` covers the whole check, whatever its output says. The same rule holds
 on the base re-run: a flake failing there is retried once there, journaled as
 `check.retried` and counted, before the queue stops with `base_broken`.
+
+A check may say how to run only some of its tests: `namedTests`, an argv run
+in place of `argv`, with the same `cwd`, environment and timeout, whose one
+`{ids}` element becomes the failing test ids, each an element of its own,
+after the other placeholders are filled. It needs a `report`, and the runner
+refuses one without it, naming the check, or without exactly one `{ids}`. A
+declared flake's retry on the candidate then runs only the failing tests, when
+the first run's report was read and named every failure: no `more`, and a
+`totals.failed`, when given, equal to the failures listed. `check.retried`
+names them in `only`, and the result's `retried` does too. The narrowed run's
+report is read whatever its exit, and the retry passes only when the run exits
+0 and its report lists no failure and counts at least as many tests run as ids
+retried. A narrowed run with no readable report, or one that ran fewer, fails
+the check as a failed retry does, and `check.failed` names the ids it didn't
+show in `unshown`. Otherwise the retry runs the whole check. The base re-run,
+and a flake's retry on the base, always run `argv`, so a test a candidate adds
+to an existing module is never asked of a base that lacks it. `namedTests` is
+not part of how the check runs, so it changes no reuse evidence.
+
+### Known failures on the main line
+
+A check the base itself fails, deterministically, is no flake: a retry fails
+again. When a candidate's diff doesn't touch that failure, the lead declares it
+known at the base head with `lead-known-failure --check ID --test REGEX...
+--repair REF --why TEXT`, from the lead checkout. At least one `--test` is
+required: a whole check is never excused. The declaration goes in the record's
+`knownFailures` with the repair and the reason, replacing one for the same
+check at that head, and the lead's choice is journaled as `decision.recorded`.
+`lead-flake` keeps its meaning: a failure that passes on its retry.
+
+A failed run of that check whose every failing id matches one of the declared
+patterns in full is excused. Its row keeps `state: failed` and gains `known`,
+naming the repair, and the runner journals `check.excused` with the check, the
+failing ids and the repair, the declaring decision as its cause. An excused
+check is not retried, journals no `check.failed` and wakes no wait. It satisfies
+the checks that need it and doesn't end a guard's run, so the candidate merges
+when nothing else failed, and a stopped run never keeps it as passed. Never
+excused: a run that timed out; a run whose failures the queue can't name; a mix
+of known failures and anything else, a declared flake included. Failures are
+named only by a complete list: from a declared report, one that was read, lists
+at least one failure, has no `more`, and a `totals.failed`, when given, equal to
+the failures listed; with no report read, the failure pattern's ids, of which a
+run that names none has none. A report that is `unread`, or that lists no
+failure, names nothing, whatever the pattern reads. The ids matched are the
+report's when it was read, so a declaration names those.
+
+The base re-run honours the same declaration. When a candidate fails a declared
+test and a new one, the check is re-run on the base, and a base run whose every
+failure is declared records `known` in `base.rerun.finished`'s results and
+journals `check.excused` with `onBase`. It reads as the base passing: the
+candidate stops as `check_failed` and the queue stays free. A failure on the
+base beyond the declared ones still stops the queue as `base_broken`.
+
+A declaration stands at one base head. On the queue's own landing, in the write
+that moves `/meta/baseHead`, each declaration at the base head moves to the
+merged head, unless the landed candidate ran its check and passed it, which is
+the repair arriving: then it lapses. A landing that excused the check, or didn't
+run it, carries the declaration on. Any base move the queue didn't make leaves
+every declaration at a head the base has left, read by nothing, so declare it
+again at the new head if it still holds.
 
 ### Reused checks
 
@@ -2327,8 +2490,38 @@ merge open, then run `lead-sync --merge --resume`.
 The pending move records the original base, default commit, prepared tree and published head. Publication
 uses a normal fast-forward push. The applied writer and record base head reconcile together, and `base.moved`
 records the result once. A retry recognizes an already published head and finishes reconciliation without
-another commit. The supervisor refuses processing while the pending move remains. Existing merged SHAs
-stay reachable through the merge parents, and their recorded identities are retained.
+another commit. The supervisor refuses processing while the pending move remains. Recorded identities
+are retained.
+
+Before publishing, every merged queue item must be on the prepared base. The queue records the commit each
+story landed as, `landedSha`, whichever strategy the forge merged with, and that commit must be reachable.
+A squash lands a story as a new commit, so its synced head is never reachable; its `landedSha` is. An item
+without `landedSha`, from a record written before the queue recorded it or a merge the reconcile pass
+recovered, is placed when its head is reachable, as a merge commit leaves it, or when the forge's `get`
+shows its change request merged into the delivery base at exactly its `syncedHead` (its `head` when it has
+none), or into the branch a `base.switched` entry says the delivery left. Anything else refuses, naming the item,
+and publishes nothing.
+
+A delivery set up on the default branch moves onto its own integration base with `run-delivery lead-sync
+--to-integration BRANCH --reason TEXT`, keeping its key, record, landed stories and review evidence. It refuses,
+writing nothing, a delivery already on an integration base, a branch the binding doesn't serve, the default branch, a
+branch that exists, a candidate the queue is checking or merging, and a pending move. It creates BRANCH at the default
+branch's published tip and commits there the delivery file with `baseBranch` and `integrationTarget` and the binding
+with `base.ref` set to BRANCH, as an integration setup writes them, then publishes it. The record reconciles once:
+`meta.baseHead`, `meta.integration` and one `base.switched` entry; the plan log gets a `changed` entry with the
+reason. Each open story then follows: its change request is retargeted, its lane checkout records the new base, and its aligned
+review carries, since the new base is its own base plus one commit no lane owns. Landed stories stay on the default
+branch until a later `lead-sync --merge`, and the close-out integrates BRANCH as for a delivery set up on one. A
+switch interrupted at any step resumes with `lead-sync --to-integration BRANCH --resume`; one that published nothing
+is dropped with `lead-sync --abandon`, which puts the lead checkout back.
+
+A move that published nothing can be dropped with `lead-sync --abandon` from the same checkout. It takes the
+same locks, removes the pending move and lists what the move left in the checkout (an open merge, an
+applied generation, a prepared commit, files the apply wrote), each with the git step that undoes it. It
+changes neither the record nor the remote, journals nothing, and leaves the supervisor parked with its
+resume command. Once the move has published, it refuses and names `lead-sync --merge --resume`. When the
+remote base moved to a commit that is neither the move's old head nor its prepared head, a resume refuses too,
+so the abandon refuses and names the pending move's file to inspect.
 
 Lanes start newly assigned stories from the moved remote base. Existing branches follow the lead's
 base-merge authorization and review rules. Review and gate the integration candidate on its current head.
@@ -2347,4 +2540,4 @@ window from the handover before its first settle.
 When a flake affects both the integration base and the default branch, land the shared fix on the default
 branch too. Record a `decision.recorded` entry on the delivery naming the fix, the upstream change request
 and its pending-upstream status. A temporary `lead-flake` declaration still names the exact current base,
-check and failing test. Record the upstream landing when it occurs, and bring it in through the base move.
+check and failing test. A failure the base has every time is no flake: declare it with `lead-known-failure`. Record the upstream landing when it occurs, and bring it in through the base move.

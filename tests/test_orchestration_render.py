@@ -1902,6 +1902,17 @@ class LiveInProcessTests(DeliveryStateFixture):
             render_state.LiveView(self.state_dir, None, common=None).refresh()
         self.assertEqual(drawn, [None])
 
+    def test_a_running_suite_s_progress_beside_the_record_moves_the_watch_key(self) -> None:
+        # lead-suite's fullHealth replaces it as each unit finishes, and the line map draws it: each write redraws.
+        view = render_state.LiveView(self.state_dir, None)
+        before = view.watch_key()
+        progress = self.state_dir / "suite-progress.json"
+        progress.write_text(json.dumps({"version": "suite-progress/1", "commit": "0123456789ab", "final": False}))
+        moved = view.watch_key()
+        self.assertNotEqual(moved, before)
+        progress.write_text(json.dumps({"version": "suite-progress/1", "commit": "0123456789ab", "final": True}))
+        self.assertNotEqual(view.watch_key(), moved)
+
     def test_a_jump_of_several_generations_sends_the_latest_once(self) -> None:
         view = render_state.LiveView(self.state_dir, None)
         view.refresh()

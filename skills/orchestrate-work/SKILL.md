@@ -6,7 +6,9 @@ description: Deliver a decomposed epic with one lead session coordinating lane s
 # Orchestrate Work
 
 The merge queue holds the same lock as lead publication. A temporary flake declared in the record applies to its
-base commit and check id. The runner reads it at the retry decision, with precedence given to the binding.
+base commit and check id. The runner reads it at the retry decision, with precedence given to the binding. A known
+failure declared in the record, a check the base itself fails on named tests, applies to its base commit and check
+id too, and the queue's own landing carries it to the merged head until a landing runs the check and passes it.
 
 A record initialized by run-delivery can hold lead-owned lane claims. The planned row holds the current story
 lane. A handed candidate keeps the lane that supplied its evidence, and its optional assigned lane tells the
@@ -359,7 +361,12 @@ python3 -B <skill>/scripts/merge_queue.py [--repo <checkout top level>] --state 
   candidate back to `queued`, once for each pair of candidate and base heads;
   a second stop at the same pair stops it as `base_rerun_stopped`. A failure made only of the binding's
   declared flakes is retried once and journaled as `check.retried`; any other
-  failure is never retried. A lane's recorded pass of a check is
+  failure is never retried. A failure made only of tests the lead declared the
+  base known to fail, at the base head, is excused: the check stays failed, its
+  row names the repair in `known`, `check.excused` is journaled in place of
+  `check.failed`, and the candidate merges when nothing else failed. Only a
+  complete list of named failures is excused, never a timeout, and the base
+  re-run reads the same declaration as the base passing. A lane's recorded pass of a check is
   not run again when `applies` says it stands for the queue's own run: same
   definition and facts, its head here, and only unread paths, or none the
   check reads, differing. It is recorded as reused, with the head of the
@@ -729,6 +736,12 @@ the supervisor runs the queue, publishes, meets each finish line the record
 proves, and closes out, as each checklist step says. A lead reading the
 checklist does none of those twice.
 
+Which base a delivery lands on is the operator's choice, asked at setup: the default branch, where stories land one at
+a time, or a named integration branch, reviewed into the default branch at close-out, offering only the bases the
+binding serves. The lead records the answer and who gave it with the delivery, and never picks a base the operator did
+not name. A delivery already running on the default branch moves onto its own integration base with run-delivery's
+`lead-sync --to-integration`, keeping its key, record, landed stories and review evidence.
+
 ## Telemetry and tracker updates
 
 Telemetry is best-effort. Each existing run emission is attempted at most
@@ -919,7 +932,9 @@ A published integration-base move uses the applied generation's `base-move` tran
 writer and state locks it reconciles `meta.baseHead`, `meta.baseMove` and `meta.writerGeneration` together.
 The `base.moved` journal event is idempotent, including retry after the state write succeeds and the journal
 append is interrupted. Ordinary patches cannot replace `meta.baseMove`. Use `run-delivery lead-sync --merge`
-to coordinate merge, publication, the writer transition and supervisor recovery.
+to coordinate merge, publication, the writer transition and supervisor recovery. The queue records on each item
+it merges the commit the item landed as, `landedSha`, in the write that marks it merged; only the runner writes
+it. A base move checks that commit's ancestry, so a squash-merged story stays placed on the moved base.
 
 ## Shared records
 
@@ -1094,7 +1109,7 @@ replaced, by the journal.
 | `closed.json` | local to the closer, whose partition carries the closing entry's origin once its archive lands; a peer counts the delivery closed only then |
 | `evidence-page.json`, `evidence-notes.json` | written only by `delivery`'s holder, which carries the notes when it passes delivery on; the seat taking it sets its own earlier page and merged-base recordings aside |
 | `friction.md` | carried by `delivery`'s holder |
-| `full-health.lock`, `full-health.log`, `supervisor.blockers.json`, `supervisor.jsonl`, `supervisor.live.log`, `supervisor.log`, `supervisor.{name}.log`, `supervisor.stop`, `wait.json`, `lead-wait.json` | local |
+| `full-health.lock`, `full-health.log`, `supervisor.blockers.json`, `supervisor.jsonl`, `supervisor.live.log`, `supervisor.log`, `supervisor.{name}.log`, `supervisor.stop`, `wait.json`, `lead-wait.json`, `lead-woke.json`, `wakes.jsonl`, `wakes.read` | local |
 | flow log `resolutions` | carried by the resolving seat, keyed by the resolved entry's origin |
 | flow log `targets`, `target-quiet.json`, `target-settle.lock` | local to `delivery`'s holder, whose `target` step alone reads them and who alone sets the window; a settle and a delivery handover hold the lock in turn, so the handover carries every settle made before it and none follows it; what it settles reaches peers as the record's `target.settled` entries. Passing delivery on carries the window and, for each target peer, the head of the last merge it settled: the seat taking it marks the merge its own reading of that peer's journal gives the head, and starts its quiet window at the take |
 | flow log `finish` | replaced: by the record's `finish.met` entries, whatever their origin |

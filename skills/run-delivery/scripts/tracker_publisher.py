@@ -68,6 +68,27 @@ def kind_updates(registry: dict | None = None) -> dict[str, tuple[str, str] | No
             for kind, described in kinds.items()}
 
 
+def posts_on(state: dict, kind: str, subject: str | None, updates: dict | None = None) -> tuple[str | None, str | None]:
+    """Where an update of ``kind`` about ``subject`` posts: (ticket, outside). A kind that posts on the ticket or the
+    epic takes its subject as the ticket when the subject is the epic or a story the record holds, and otherwise posts
+    on the epic, naming the subject as ``outside``. ticket is None where there is nowhere to post."""
+    update = (kind_updates() if updates is None else updates).get(kind)
+    if update is None:
+        return None, None
+    epic = (state.get("meta") or {}).get("trackerParent") or None
+    if update[0] == "epic":
+        return epic, None
+    if update[0] == "ticket" or not subject or subject == epic:
+        return subject or (epic if update[0] != "ticket" else None), None
+    held = {item["subject"] for item in [*state.get("queue", []), *state.get("planned", [])]}
+    return (subject, None) if subject in held else (epic, subject)
+
+
+def outside_words(subject: str) -> str:
+    """The line an update posted on the epic carries about a subject that isn't a ticket."""
+    return f"About {subject}, which isn't a ticket of this delivery."
+
+
 # Kinds the guide gives a move to; with no `lead` moves for one, its update says the move belongs to people.
 MOVING = ("candidate.merged", "delivery.closed")
 # The kinds whose mark may carry a follow-up to file: the follow-up's own entry.
@@ -574,6 +595,43 @@ def said(entry: dict, registry: dict | None = None) -> str:
     return made["head"] + (f"\n\n{made['line']}" if made["line"] else "")
 
 
+def code(text: str) -> str:
+    """``text`` as one inline code span, fenced with one backtick more than its longest run, so nothing in it closes
+    the span early; padded where it starts or ends with a backtick or a space, as CommonMark strips one of each."""
+    runs = [len(run) for run in re.findall(r"`+", text)]
+    fence = "`" * (max(runs, default=0) + 1)
+    padded = f" {text} " if text[:1] in ("`", " ") or text[-1:] in ("`", " ") else text
+    return f"{fence}{padded}{fence}"
+
+
+def found_notes(entry: dict, journal: list[dict], registry: dict | None = None) -> list[str]:
+    """What a candidate.stopped post adds for each check.failed it names as a cause that holds a found: that failure's
+    words, then each failure with its place, message and failed sub-cases, and its id and rerun command to copy.
+    A cause without a found adds nothing, so its post reads as before."""
+    if entry["kind"] != "candidate.stopped":
+        return []
+    by_id = {item["id"]: item for item in journal}
+    notes = []
+    for cause in (by_id.get(number) for number in entry.get("because") or []):
+        if cause is None or cause["kind"] != "check.failed" or "found" not in (cause.get("data") or {}):
+            continue
+        lines = [said(cause, registry).replace("\n\n", ": ", 1)]
+        for failure in cause["data"]["found"].get("failures", []):
+            where = failure.get("where") or {}
+            place = where.get("file", "") + (f":{where['line']}" if where.get("file") and where.get("line") else "")
+            text = f"- {failure.get('title') or failure['id']}" + (f" ({place})" if place else "")
+            if failure.get("message"):
+                text += f": {failure['message']}"
+            cases = failure.get("cases") or []
+            if cases:
+                more = f" and {failure['moreCases']} more" if failure.get("moreCases") else ""
+                text += f". Failed cases: {', '.join(cases)}{more}"
+            text += f". Id {code(failure['id'])}" + (f", rerun {code(failure['rerun'])}" if failure.get("rerun") else "")
+            lines.append(text)
+        notes.append("\n".join(lines))
+    return notes
+
+
 def body_of(entry: dict, heading: str, notes: list[str], delivery: str, limit: int | None,
             registry: dict | None = None) -> str:
     who = f" ({entry['lane']})" if entry.get("lane") else ""
@@ -676,10 +734,10 @@ class Publisher:
             reason = self.start_decision(entry)
             if reason is not None:
                 return None, reason
-        where = update[0]
-        ticket = entry.get("subject") if where in ("ticket", "ticket-or-epic") else None
-        ticket = ticket or (self.epic if where != "ticket" else None)
+        ticket, outside = posts_on(self.state, entry["kind"], entry.get("subject"), self.updates)
         if ticket is None:
+            if outside:
+                return None, f"{outside} isn't a ticket of this delivery, and the record names no epic to post on"
             return None, "no ticket or epic to post on"
         return ticket, None
 
@@ -795,6 +853,9 @@ class Publisher:
             return
         if wanted:
             self.followup(entry, wanted, notes)
+        outside = posts_on(self.state, entry["kind"], entry.get("subject"), self.updates)[1]
+        if outside:
+            notes.append(outside_words(outside))
         move, names = self.moves(entry)
         markers = self.adapter.markers(ticket)
         if entry["kind"] == "lane.assigned" and names and self.started_before(entry, names, markers):
@@ -814,6 +875,7 @@ class Publisher:
         limit = self.adapter.limits.get("comment")
         if limit is None:
             limit = self.adapter.status(ticket).get("commentLimit")
+        notes = [*found_notes(entry, self.journal, self.registry), *notes]
         text = body_of(entry, self.updates[entry["kind"]][1], notes, self.delivery,
                        limit if isinstance(limit, int) else None, self.registry)
         with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as body:
@@ -898,7 +960,9 @@ class Publisher:
                 try:
                     self.publish(entry)
                 except AdapterFailure as failure:
-                    raise self.classify(failure, entry.get("subject") or self.epic) from None
+                    # Classified against the ticket the post went to: an outside subject's is the epic.
+                    ticket = posts_on(self.state, entry["kind"], entry.get("subject"), self.updates)[0]
+                    raise self.classify(failure, ticket or entry.get("subject") or self.epic) from None
             except Transient as failure:
                 return 1, f"journal entry {entry['id']} ({entry['kind']}): {failure}"
             except (Permanent, Stop) as failure:
@@ -960,17 +1024,18 @@ def waiting(doc: dict, state_dir: Path, flow_log: Path, delivery: str) -> tuple[
 
 
 def needs_you(doc: dict, state_dir: Path, flow_log: Path, delivery: str, conf: dict, closing: bool = False) -> list[dict]:
-    """The tracker's "Needs you" items: {holding, text}. A publisher whose ledger lags the journal holds, naming its
-    last error; `failed` and `handled` lines are shown. A start that waits holds nothing, except while closing,
-    when it is shown. On a shared record only the seat that posts, holding delivery and having taken it, judges what
-    the ledger owes: no other seat writes this ledger, so on any other it would owe everything."""
+    """The tracker's "Needs you" items: {holding, text}. Nothing here holds: the tracker mirrors the record, and a
+    mirror never holds the close. A publisher whose ledger lags the journal is shown, marked `lag`, naming the entries
+    and its last error; `failed` and `handled` lines are shown. A start that waits is shown only while closing. On a
+    shared record only the seat that posts, holding delivery and having taken it, judges what the ledger owes: no
+    other seat writes this ledger, so on any other it would owe everything."""
     items: list[dict] = []
     if conf.get("mode") == "publisher":
         lagging, starts = waiting(doc, state_dir, flow_log, delivery) if posts_here(doc, state_dir) else ([], [])
         if lagging:
             error = (read_error(state_dir) or {}).get("error")
             ids = ", ".join(str(e["id"]) for e in lagging[:10]) + (" and more" if len(lagging) > 10 else "")
-            items.append({"holding": True, "text": f"The tracker publisher hasn't posted journal entries {ids}"
+            items.append({"holding": False, "lag": True, "text": f"The tracker publisher hasn't posted journal entries {ids}"
                           + (f"; its last error: {error}" if error else "")})
         if closing:
             for entry in starts:
@@ -991,6 +1056,45 @@ def needs_you(doc: dict, state_dir: Path, flow_log: Path, delivery: str, conf: d
                 items.append({"holding": False, "text": f"{line.get('ticket')}: the move \"{line.get('transition')}\" "
                               f"isn't offered from {line.get('status')}; make it by hand if it still applies"})
     return items
+
+
+def retry(doc: dict, state_dir: Path, flow_log: Path, delivery: str, conf: dict, root: Path,
+          environ: dict | None = None) -> tuple[int, list[str]]:
+    """Post what a closed delivery's archived ledger doesn't cover, from the archive (`tracker-retry --archive`): the
+    same run the live publisher makes, over the archive's own ledger and marks. The markers on the tracker keep it from
+    posting twice: an entry the tracker already holds is written as found. Returns (1 while an entry is still unposted,
+    else 0; what it did). On a shared record it posts only where the archive's seat held delivery, as the live
+    publisher does."""
+    if not posts_here(doc, state_dir):
+        return 0, ["posted nothing: this archive's seat didn't hold delivery, and only the holder's ledger posts; run "
+                   "it on the archive the delivery's holder made"]
+    with ledger_lock(state_dir, wait=False) as taken:
+        if not taken:
+            return 1, [f"posted nothing: another run holds {state_dir / LOCK}; run it again once that one ends"]
+        before = len(read_ledger(state_dir))
+        publisher = Publisher(doc, state_dir, conf, Adapter(conf, root, environ), delivery, flow_log)
+        code, error = publisher.run()
+        write_error(state_dir, error)
+    lines = []
+    for line in read_ledger(state_dir)[before:]:
+        entry, ticket = line["journal"], line.get("ticket")
+        if line["outcome"] == "create":
+            lines.append(f"{'found' if line.get('found') else 'filed'} follow-up {ticket} for journal entry {entry}"
+                         + (": the tracker already had it, so it wasn't filed again" if line.get("found") else ""))
+        elif line["outcome"] in ("comment", "transition"):
+            what = "comment" if line["outcome"] == "comment" else f"move \"{line.get('transition')}\""
+            lines.append(f"found journal entry {entry}'s {what} on {ticket} already: not posted again"
+                         if line.get("found") else f"posted journal entry {entry}: its {what} on {ticket}")
+        elif line["outcome"] == "failed":
+            lines.append(f"journal entry {entry} was refused: {line.get('error')}")
+    lagging, _ = waiting(doc, state_dir, flow_log, delivery)
+    if error:
+        lines.append(f"stopped at {error}; run it again once the tracker answers")
+    if lagging:
+        lines.append("still unposted: journal entries " + ", ".join(str(e["id"]) for e in lagging))
+    elif not lines:
+        lines.append("nothing to post: the tracker has every entry the archive holds")
+    return (1 if error or lagging else 0), lines
 
 
 def main(argv: list[str] | None = None) -> int:

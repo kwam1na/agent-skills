@@ -18,7 +18,7 @@ TOOL = ".agent-skills/current/skills/run-delivery/scripts/run_delivery.py"
 # Every test module, by its module name: the lead selects checks by these ids. A story that adds a module adds its
 # entry here and in the binding in the same diff, and both its hand-off and its acceptance can name it from its head.
 CATALOGUE_MODULES = (
-    "adoption", "bootstrap_qualification", "catalog", "collab_colead", "collab_colead_runtime", "collab_partitions", "collab_scopes", "compound_learning_corpus", "core_boundary", "corpus_copy",
+    "adoption", "bootstrap_qualification", "catalog", "check_failures", "collab_colead", "collab_colead_runtime", "collab_partitions", "collab_scopes", "compound_learning_corpus", "core_boundary", "corpus_copy",
     "cut_release", "declared_mechanics_corpus", "delivery_key_collision", "delivery_posture_vectors", "delivery_provider",
     "delivery_provider_rails_contract", "delivery_views", "delivery_views_adopter", "delivery_views_history",
     "delivery_views_hosted", "delivery_views_hosted_projection", "delivery_views_page", "delivery_views_plan", "delivery_views_plan_fixtures", "delivery_views_render",
@@ -206,6 +206,8 @@ ATTESTED_ARCHIVES = {
     "linear-v4.8.2": "a0f980dd73e31cac1ccc95f15ecf87712ba4a7eafe610614816fb7c8abbf4719",
     "linear-v4.9.0-rc.1": "ba2b46b0d89bc21a0ea3b56db61de297cdebd584d73a8b184585059de17a113b",
     "linear-v4.9.0": "9d2c141058e8db4c0902613bdd028e069405d1f88a6fb700f59ba52f6c3d47da",
+    "linear-v4.10.0-rc.1": "6e28ec41df939758cad1bfcbfb6a8049c2185a953bfa3879bb9928cca8d293fe",
+    "linear-v4.10.0": "96de31a222290c4006924c1667908024e533c981ae7732cf523d414b1a1a327b",
 }
 HOOK_COMMAND = 'python3 -B "${CLAUDE_PROJECT_DIR}/.agent-skills/current/__main__.py" hook claude-code %s || exit 1'
 

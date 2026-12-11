@@ -1,0 +1,207 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4113",
+  "headline": "Move a base without losing reviewed work",
+  "baseBranch": "integrate/base-moves",
+  "integrationTarget": "main",
+  "plan": "docs/plans/delivery-commands/base-moves.md",
+  "laneBrief": "docs/plans/delivery-commands/base-moves.lane-brief.md",
+  "brief": {
+    "notes": "Lane 1 runs V26-3839, then V26-3629 once V26-3839 and V26-3949 have merged. Lane 2 runs V26-3951, then V26-3949. Six files are shared by region while both lanes run and owned whole by neither: run_delivery.py, delivery_state.py, tests/test_run_delivery.py, tests/test_orchestration_state.py, skills/run-delivery/SKILL.md and adopting.md. Before your first review round run claims-check and send the lead its requests; the lead grants each span with --story, one line wider than the edit, and gives a file back whole once the story that held spans of it lands (decision 15). Once V26-3949 merges, lane 1 takes all six whole for V26-3629. A story forked before a regrant may plain-merge the base before its round 1 (base-merge refuses before an aligned round). Epic 6 (V26-4116, integrate/check-failures) runs beside this delivery in merge_queue.py, run_delivery.py, delivery_state.py, journal-kinds.json, schemas.json and the guide, in different functions; the second epic to integrate takes the first's merge at its integration step. Epic 2 still runs on integrate/setup-content; V26-3629 reads its setup functions as that branch has them and names what it assumed in its hand-off. Every story refreshes provenance.lock.json with scripts/update-provenance.py. No story raises a number in tests/suite-budget.json. Run modules with run_delivery.py check, which records results the queue reuses; lanes never run the full suite. The plan's finish line 9 release candidate belongs to the program's closing release, not this delivery's close."
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/orchestrate-work/scripts/merge_queue.py",
+        "skills/orchestrate-work/references/schemas.json",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/orchestrate-work/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "docs/own-deliveries.md",
+        "tests/test_merge_queue.py"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        "skills/orchestrate-work/scripts/region_ownership.py",
+        "tests/test_region_claims.py",
+        "tests/test_region_grants.py",
+        "skills/orchestrate-work/references/journal-kinds.json",
+        "tests/test_journal_kinds.py"
+      ]
+    }
+  },
+  "stories": {
+    "V26-3839": {
+      "title": "Let lead-sync move a base whose stories the merge queue squash-merged",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-3839-1",
+          "text": "A merged queue item records the base commit it landed as, landedSha, for a squash and for a merge-commit landing, single or batched. Only the queue can write it."
+        },
+        {
+          "id": "v26-3839-2",
+          "text": "lead-sync --merge completes on a base whose merged items were squash-merged, and refuses, naming the item, when an item's landedSha is not reachable from the prepared base."
+        },
+        {
+          "id": "v26-3839-3",
+          "text": "For a merged item with no landedSha, lead-sync --merge accepts a head that is reachable, as today, or a recorded change request the forge shows merged into the base at exactly the recorded head (its syncedHead, or its head when it has none). Anything else is refused, naming the item."
+        },
+        {
+          "id": "v26-3839-4",
+          "text": "A base whose stories landed by merge commits behaves as today."
+        },
+        {
+          "id": "v26-3839-5",
+          "text": "lead-sync --abandon removes a pending move that has published nothing, says what it leaves in the checkout, no longer blocks the supervisor, and prints its resume command. A move that has published is refused, naming --resume."
+        },
+        {
+          "id": "v26-3839-6",
+          "text": "An interruption at each phase of a move on a squash-merged base resumes to one base.moved entry, and a prepared generation over a record without landedSha completes through the fallback."
+        },
+        {
+          "id": "v26-3839-7",
+          "text": "The guides' \"Updating an integration base\" say what the rule accepts for a squash-merged story and how to abandon a prepared move."
+        },
+        {
+          "id": "v26-3839-8",
+          "text": "The hand-off lists each other reader of a merged head against the base, with what was found."
+        }
+      ]
+    },
+    "V26-3951": {
+      "title": "Grant a region at the lane's fork point when the file hasn't changed since",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-3951-1",
+          "text": "A grant made at a base that adds only unrelated commits after a lane's fork passes that lane's review-prepare and handoff."
+        },
+        {
+          "id": "v26-3951-2",
+          "text": "A grant at a base where the claimed path changed since the lane's fork is still refused, naming the change."
+        },
+        {
+          "id": "v26-3951-3",
+          "text": "A claim whose base and the lane's fork have diverged is refused as today."
+        },
+        {
+          "id": "v26-3951-4",
+          "text": "The recorded claim, and the coordinates a revocation matches it by, are unchanged."
+        }
+      ]
+    },
+    "V26-3949": {
+      "title": "Let a lane bring a story onto a new base after review without reworking the merge",
+      "lane": "lane-2",
+      "after": [
+        "V26-3951"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3949-1",
+          "text": "lead-authorize-base-merge KEY --reviewed R --base B --merge M accepts an existing merge M whose parents are R and B, and records it. A merge with other parents, or parents in the other order, is refused."
+        },
+        {
+          "id": "v26-3949-2",
+          "text": "A hand-off whose only commit after review is that merge carries the review, with no trailer and no forced push, when the story's own change reads the same after it. A merge no authorization names is refused as today."
+        },
+        {
+          "id": "v26-3949-3",
+          "text": "After an authorized merge, a change inside a region granted at B, or at a later base where the file is unchanged since B, passes handoff with no new review round, and the hand-off names the paths. A change outside such a region still needs a round."
+        },
+        {
+          "id": "v26-3949-4",
+          "text": "A region granted at B no longer fails the hand-off's check of the merge itself."
+        }
+      ]
+    },
+    "V26-3629": {
+      "title": "Let the lead move a running delivery onto its own integration base",
+      "lane": "lane-1",
+      "after": [
+        "V26-3839",
+        "V26-3949"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3629-1",
+          "text": "A running delivery on the default branch moves its unlanded stories onto a new integration base with one command, keeping its key, record, landed stories and review evidence."
+        },
+        {
+          "id": "v26-3629-2",
+          "text": "An open story's branch and PR follow the move, and an aligned review carries when the story's delta is unchanged."
+        },
+        {
+          "id": "v26-3629-3",
+          "text": "The move is shown in the record and the plan, with its reason, and the close-out integrates the base into the default branch as for a delivery set up on one."
+        },
+        {
+          "id": "v26-3629-4",
+          "text": "The move refuses, naming what blocks it: a candidate checking or merging, a pending base move, a branch that exists, a base the binding doesn't serve, a delivery already on an integration base."
+        },
+        {
+          "id": "v26-3629-5",
+          "text": "An interrupted move resumes to one base.switched entry, and a move that has published nothing can be abandoned."
+        },
+        {
+          "id": "v26-3629-6",
+          "text": "Setup asks the operator which base the delivery targets, the default branch or an integration branch, with what each means, and records the answer and who gave it with the delivery. With several served bases, lead-setup refuses a base given without who chose it."
+        },
+        {
+          "id": "v26-3629-7",
+          "text": "The choices offered are exactly the binding's served bases (base.ref and bases), each named once, in the question and in lead-setup's refusal."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "stories",
+      "label": "The stories",
+      "text": "V26-3839, V26-3951, V26-3949 and V26-3629 land on integrate/base-moves through its merge queue, each with every criterion met",
+      "covers": {
+        "criteria": "all",
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "local-suite",
+      "label": "Local suite",
+      "text": "Catalog, profiles and provenance are current, and the full local suite passes on macOS with Python 3.11 at the integration head, with --workers 4 --budget tests/suite-budget.json and no number in the budget raised",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "integration-review",
+      "label": "Into main",
+      "text": "The integration base is reviewed for main, as the orchestrate-work guide's integration review says, merged into main, and CI's cut-release passes on the change request",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "kwamina",
+    "grantedOn": "2026-12-09"
+  },
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}

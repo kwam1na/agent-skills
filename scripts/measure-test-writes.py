@@ -292,7 +292,7 @@ def measure(args: argparse.Namespace) -> int:
             if not settle():
                 print("measure-test-writes: file events never arrived", file=sys.stderr)
                 return 2
-            units = runner.discover_units(os.path.abspath(args.start_directory), args.top_level_dir, args.pattern)
+            units, _ = runner.discover_units(os.path.abspath(args.start_directory), args.top_level_dir, args.pattern)
             # The test loader takes an interrupt during an import for that module's failure.
             if _terminated.is_set():
                 raise KeyboardInterrupt

@@ -356,8 +356,8 @@ class LifecycleTests(unittest.TestCase):
         self.assertFalse((latest/'.hosted-unreferenced').exists());self.assertTrue((latest/'state.json').exists())
         self.assertEqual(flow.finalize_hosted(self.c,self.archive.parent,{'id':1},seconds=0)['state'],'final-publication-pending')
         self.c.raw={'lanes':{},'stories':{}};self.c.stories={};self.c.effective_ownership=lambda _:{}
-        self.c.delivery_path=self.root/'APP-1.json'
-        with mock.patch.object(flow,'archive_plan_review',return_value=False):
+        self.c.delivery_path=self.root/'APP-1.json';self.c.work='.orchestration'
+        with mock.patch.object(flow,'archive_plan_review',return_value=False),mock.patch.object(flow,'read_resources',return_value=None):
             archive,_=flow.archive_delivery(self.c)
         self.assertTrue((archive/'state/state.json').exists());self.assertFalse((archive/'state/.hosted-unreferenced').exists())
         self.assertEqual(hosted.read_json(archive/'state'/hosted.IDENTITY)['publicId'],publisher.identity['publicId'])

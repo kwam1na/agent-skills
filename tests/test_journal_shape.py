@@ -44,6 +44,7 @@ def _key(function: str, kinds: set[str]) -> tuple[str, str]:
 INVENTORY = {
     "delivery_state.py": Counter({
         _key("complete_base_move_locked", {"base.moved"}): 1,
+        _key("complete_base_switch_locked", {"base.switched"}): 1,
         _key("handoff", {"candidate.handed"}): 1,
         _key("no_change_handoff", {"candidate.handed"}): 1,
         _key("accept_handoff", {"handoff.accepted"}): 1,
@@ -68,9 +69,11 @@ INVENTORY = {
         _key("Runner.carry", {"check.carried"}): 1,
         _key("Runner.run_checks", {"check.reused"}): 1,
         _key("Runner.run_checks", {"check.retried"}): 1,
+        _key("Runner.run_checks", {"check.excused"}): 1,
         _key("Runner.run_checks", {"check.failed"}): 1,
         _key("Runner.rerun_on_base", {"base.rerun.started"}): 1,
         _key("Runner.rerun_on_base", {"check.retried"}): 1,
+        _key("Runner.rerun_on_base", {"check.excused"}): 1,
         _key("Runner.rerun_on_base", {"base.rerun.finished"}): 1,
         _key("Runner.rerun_on_base", {"base.rerun.stopped"}): 1,
         _key("Runner.rerun_stopped", {"base.rerun.stopped"}): 1,
@@ -122,6 +125,7 @@ INVENTORY = {
         _key("lead_push", {"base.published"}): 1,
         _key("lead_push", {"decision.recorded"}): 1,
         _key("lead_flake", {"flake.declared"}): 1,
+        _key("lead_known_failure", {"decision.recorded"}): 1,
         _key("lead_ask", {"question.asked"}): 1,
         _key("lead_answer", {"question.answered"}): 1,
         _key("lead_reply", {"message.sent"}): 1,
@@ -154,7 +158,7 @@ INVENTORY = {
         _key("Supervisor.target_settles", {"target.settled"}): 1,
         _key("Supervisor.blockers", {"blocker.recorded"}): 1,
         _key("Supervisor.blockers", {"blocker.resolved"}): 1,
-        _key("lead_decide", {"decision.recorded"}): 1,
+        _key("lead_decide", {"decision.recorded"}): 2,
         # A decision held before the record existed, journalled by lead-init or by the next lead command after it.
         _key("journal_held_decisions", {"decision.recorded"}): 1,
         _key("lead_grant_round", {"review.granted"}): 1,
