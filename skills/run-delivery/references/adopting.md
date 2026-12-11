@@ -109,12 +109,26 @@ out/
 
 **Formatter and hook ignores.** A formatter or a commit hook that rewrites files must leave the delivery's generated
 files alone, or each lane's checkout shows changes no lane made: the record's folder, and the lane brief `lead-brief`
-writes beside the plan. List them in each tool's ignore file:
+writes beside the plan. It must also leave alone what the tool digests or keeps byte for byte: the plan, whose review
+record `<plan stem>.review.json` holds its digest, that review record, the delivery files and the installed release.
+List them in each tool's ignore file:
 
 ```text example file .prettierignore
 .orchestration/
 docs/plans/*.lane-brief.md
+docs/plans/<delivery-key>.md
+docs/plans/*.review.json
+.agents/deliveries/
+.agent-skills/
 ```
+
+**Formatting through the delivery** (optional). A repository with a formatter lets the delivery check it, so no
+checkout needs a git hook for a candidate to arrive formatted. Its check over the whole tree is a binding check listed
+in `selection.guards`, which needs `selection.lead`; `format` in the run-delivery configuration names that check and
+the formatter's write command, and `run_delivery.py format <story-key>` then runs that command over a lane's changed
+files. A failed format check reads as formatting at `gate`, hand-off, acceptance, `lead-push` and in "Needs you", each
+naming the command. Format the base once before declaring it: `doctor --run-gates` runs the check there. The
+configuration reference's "Formatting" has every rule, and the worked adopter below declares one.
 
 **The orchestrate-work binding** says what the merge queue runs: the base, the checks every candidate must pass, and
 how a candidate is found, made ready and merged. This one checks every candidate for whitespace errors against the
@@ -164,7 +178,10 @@ A repository that delivers to more than one long-lived base, such as `main` and 
 them in the binding's optional `bases`, beside `base.ref`, which stays the default:
 `"bases": ["main", "integration-*"]`. Each entry is an exact branch name, or a pattern whose `*` matches within one
 segment of the name. A delivery to any base that matches then needs no edit to the binding. `lead-setup` requires
-`--base` once `bases` is declared, so where the work lands is settled before any lane starts. Lanes and the merge queue
+`--base` or `--integration` once `bases` serves more than `base.ref`, so where the work lands is settled before any
+lane starts: without one it refuses with the question to put to the operator, naming each served base once, and with
+one it needs `--base-chosen-by WHO`, which the delivery file records as its approval `base`. A delivery already
+running on `base.ref` moves onto its own integration base with `lead-sync --to-integration BRANCH --reason TEXT`. Lanes and the merge queue
 read the binding from the delivery's own base, so every base it serves carries a binding that lists it: cut a new base
 after the binding gained `bases`, or commit the binding there too. [Base mismatch](#base-mismatch) covers the
 refusals.
@@ -535,9 +552,14 @@ the file, mark each approval that blocks work `"blocking": true`; the plan chapt
 work", naming it, until `lead-plan approval <id> --state done` records it done and commits the delivery file. One that
 is merely ahead stays in the chapter's "Approvals ahead" fold.
 
-Commit it, check the delivery, create the record and write the lane brief. `lead-init` refuses each setup gap
-`doctor --delivery` reports, then starts the supervisor and prints the live view's address; every lead command
-repeats it.
+Commit it, publish it, check the delivery, create the record and write the lane brief. `lead-push` publishes before
+the record exists as it does after: under the base's merge slot, which every delivery on the base shares, so it waits
+for another delivery's merge or push, and after the binding's guards and the checks of its setup readers pass at the
+commit. It takes the delivery's queue lock and journals only once the record exists; a guard skipped with
+`--skip-guards --why` before then is held, and `lead-init` journals it. When the remote has no base branch yet and
+the delivery file names an `integrationTarget`, as an integration setup's does, `lead-push` creates the base at the
+commit, refusing if the branch appears while it waits. `lead-init` refuses each setup gap `doctor --delivery`
+reports, then starts the supervisor and prints the live view's address; every lead command repeats it.
 
 A command with no `--delivery` finds its delivery once `.agents/deliveries/` holds more than one file: the delivery
 whose record is open in this checkout (not in a checkout nested inside it, such as a lead's under the lanes folder);
@@ -550,8 +572,8 @@ naming the open delivery, and saying when the key is one of a delivery's stories
 ```sh example repo
 git add -A
 git commit -q -m "<delivery-key>: the delivery"
-# On an unprotected base: push it. On a protected one, open a pull request (section 8).
-git push -q origin main
+# On an unprotected base: publish it. On a protected one, open a pull request (section 8).
+python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery <delivery-key> lead-push
 python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py doctor --delivery <delivery-key>
 python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py lead-init
 python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py lead-brief
@@ -809,8 +831,10 @@ lane is idle or done, the decision is recorded, and nothing in "Needs you" holds
 itself, in order: `fullHealth` once per base head (skipped when the
 base declares the `focused` posture, and already run at that head when the delivery merged anything, since the
 supervisor runs it after each merge or batch), a follow-up for
-each deferred finding, `delivery.closed` and then a wait until the tracker has every update, and the archive, which
-holds the friction stub, and then it stops. `closed.json` names the archived stub. There is nothing else to run for the
+each deferred finding, `delivery.closed` without waiting for the tracker, and the archive, which
+holds the friction stub, and then it stops. `closed.json` names the archived stub, and its `tracker` lists the journal
+entries and follow-ups the tracker didn't have at the close: `tracker-retry --archive PATH` posts them from the archive
+afterwards, once each. There is nothing else to run for the
 close. `lead-close` is for closing early, or with the supervisor down. It refuses while no decision stands, and
 `lead-close --without-compounding "<why>"` records the decision as skipped. With the lead's checkout gone, the archived copy still serves the live
 view:
@@ -860,6 +884,7 @@ one this repository changes from the walk-through above; everything else stays a
 | The binding's `reviewGate`, `checkTimeoutCeiling` | none, `1200` | run-delivery's `pr-review-current`, `1920` |
 | `reviewWhen` | none: lanes make the review move by hand | `pipeline-green` |
 | `authority` | `push`, `draftPullRequests` | adds `readyPullRequests` |
+| `format`, `selection.guards` | none | Prettier's check as a guard, and its write command as the fix |
 
 The binding finds each story's `feature/<key>` branch and merges it through the forge adapter, by branch and checked
 head, so neither a candidate script nor a merge script of its own is needed and nothing pushes to `main`. Because it serves several bases, it passes `--destination {base}` too, so a pull request
@@ -930,10 +955,27 @@ publisher from its own ledger, and the start move at each `lane-start`. A delive
 setup, which `bases` then requires:
 
 ```text example outline
-run_delivery.py lead-setup <delivery-key> --base integration-2 --plan docs/plans/<delivery-key>.md \
-  --pattern '^### (?P<key>[A-Z]+-[0-9]+)\. (?P<title>.+)$' --review-when pipeline-green \
+run_delivery.py lead-setup <delivery-key> --base integration-2 --base-chosen-by 'the operator' \
+  --plan docs/plans/<delivery-key>.md --pattern '^### (?P<key>[A-Z]+-[0-9]+)\. (?P<title>.+)$' --review-when pipeline-green \
   --authority push,draftPullRequests,readyPullRequests --granted-by 'the operator'
 ```
+
+The repository formats with Prettier, installed by its prepare step. Its binding adds the check to
+`selection.catalogue` and `selection.guards`, with `selection.lead` on, and the run-delivery configuration says which
+check is formatting and how to fix it; the ignore file is the one under "Formatter and hook ignores":
+
+```json example outline
+{
+  "selection": {"lead": true, "guards": ["format"], "catalogue": [
+    {"id": "format", "title": "formatting", "argv": ["node_modules/.bin/prettier", "--check", "."], "cwd": ".",
+     "reasons": ["every candidate arrives formatted"], "prerequisites": []}]},
+  "format": {"check": "format", "fix": ["node_modules/.bin/prettier", "--write", "--ignore-unknown", "{files}"],
+             "ignoreFile": ".prettierignore"}
+}
+```
+
+The first two keys are the binding's and `format` is the run-delivery configuration's; each goes in its own file. A
+lane runs `format <story-key>` before it commits, and a gate that fails on `format` names that command.
 
 The grant includes `readyPullRequests`, since the merge step refuses drafts. Every settings
 change and the delivery file reach `main`, and each integration base, through a reviewed pull request (section 8).
@@ -1023,10 +1065,14 @@ refused, naming Bitbucket as the forge that has them.
 
 No command calls a host's own interface. What the workflow can't do for you:
 
-- **Starting lane sessions.** A lane is always a session of its own, never a subagent and never the lead working in its
-  own session. The lead starts each with what `lead-assign` prints. When the host can't start or message sessions, no
-  lane starts: the lead records the blocker and brings it to the operator, who may choose to deliver the stories one at a time
-  through `$execute-work`.
+- **Starting lane sessions.** A lane is a session of its own by default, and runs as a subagent of the lead only when
+  the host can't start or message sessions; never the lead working in its own session. The lead starts every lane up
+  front with what `lead-assign` prints, so a host that starts sessions only in a turn the operator began still runs
+  session lanes. A subagent lane ends its run with `<KEY> NEEDS: <what>` and the lead resumes it; the lead starts its
+  reviewers where it can start none, and signs the shared browser in and serves its checkout for an in-app check. It
+  never acts on an approval passed on in an agent's message, the lead's included, and never signs in. On a host that
+  can start neither sessions nor subagents, no lane starts: the lead records the blocker and brings it to the
+  operator, who may choose to deliver the stories one at a time through `$execute-work`.
 - **Archiving lane sessions.** The close-out archives the record, never a session. The lead ends or archives each lane
   session it started, where its host lets it, and names any it can't to the operator; `lead-close` and the friction note
   say so.
@@ -1055,13 +1101,18 @@ Where a host offers less otherwise, the workflow takes the path on the right:
 
 ## 10. Operating rules
 
-- **Lanes are sessions of their own.** Each lane runs as its own session the operator can open, watch and steer, never
-  as a subagent and never as the lead working in its own session. A host that can't start or message sessions stops, as
-  the host notes say. Lens reviewers stay subagents of the lane.
+- **Lanes are sessions of their own.** A lane is a session of its own by default, and runs as a subagent of the lead
+  only when the host can't start or message sessions; never the lead working in its own session. A session lane is
+  one the operator can open, watch and steer. A host that can start neither sessions nor subagents stops, as the host
+  notes say. Lens reviewers stay subagents of the lane.
 - **The merge queue normally syncs the base into the lane branch.** To direct a base merge before hand-off,
   the lead first runs `lead-authorize-base-merge KEY --reviewed HEAD --base COMMIT` and sends the printed
   merge commands to the lane. A lane that follows them can retain its aligned review if its owned content and story delta are unchanged. It runs its
-  gates and any required in-app and PR checks at the merged head.
+  gates and any required in-app and PR checks at the merged head. A merge the lane already made is authorized after
+  the fact with `--merge MERGE` and one `--base`, when its parents are the reviewed head (or a head carried from it)
+  and that base; it hands off as it is. Lines added after the last authorized merge need no new round when each hunk
+  lies inside a region the lead granted the lane at a merged-in base or later, on a file unchanged since that base;
+  the hand-off names their paths as `grantedPaths`.
 - **Review evidence is captured at hand-off.** `handoff` captures each round's review evidence; without it the line map
   shows no rounds for the story.
 - **Long-running commands restart after an update.** The supervisor, `lead-run`, and the merge queue's `serve` and the
@@ -1131,7 +1182,12 @@ The command parks the supervisor, takes the queue lock, merges history and appli
 through its product lifecycle. It regenerates provenance and publishes a normal fast-forward update. The
 writer pin and recorded base reconcile together. A pending move blocks supervisor processing, including
 an interruption after the remote accepts the new head. `lead-sync --merge --resume` recognizes that head
-and finishes the record once. Existing merged SHAs keep their identities and remain reachable.
+and finishes the record once. Recorded identities are kept. Each merged story must be on the prepared base:
+its `landedSha`, the commit the queue recorded it landed as, must be reachable, which a squash merge
+satisfies. An item recorded without one is placed by its reachable head, or by its change request the
+forge shows merged into the base at exactly its recorded head; anything else refuses, naming the item.
+`lead-sync --abandon` drops a pending move that published nothing, says what it left in the checkout
+with the step that undoes each, and changes neither the record nor the remote.
 
 Resolve named substantive conflicts and stage the resolutions while leaving the merge open, then resume.
 If both sides changed the provenance output listing differently, merge that listing deliberately. After success,
@@ -1264,6 +1320,14 @@ do. A line marked `skipped` names the check it waits on: fix that one first.
   the delivery gives the lead no grant to mark one ready. Add `"readyPullRequests": true` to the delivery file's
   `authority`, or draft it again with `lead-setup --force --authority push,draftPullRequests,readyPullRequests`;
   `lead-accept` then marks each draft ready before the queue takes it.
+- **`format.check`**: the `format` row's check isn't usable as formatting. Name a check the binding defines, list it
+  in `selection.guards`, so every candidate runs it, and set `selection.lead`, so the queue adds it to each selection.
+- **`the format check`**: it uses a placeholder a run at a commit can't fill (only `{treeSha}` and `{workRoot}` have a
+  value there), or, with `--run-gates`, it fails on the base. Check the whole tree with the formatter's own ignore file
+  rather than a changed-files list; format the base once, or narrow the check, before declaring `format`.
+- **`format.fix's program`**: install the formatter, or correct `format.fix`; an untracked relative program counts as
+  one the prepare steps make.
+- **`the binding's selection.lead is off`**: with `format` declared, set `selection.lead`, or remove `format`.
 - **`the supervisor is down`**: the supervisor stopped, was killed, or was never started. `lead-run --resume` stops
   whatever it left running and starts it again, and it skips what is already done. Meanwhile every lead command still
   works by hand.
@@ -1284,8 +1348,9 @@ do. A line marked `skipped` names the check it waits on: fix that one first.
 --delivery` reports the same. It also refuses when the state directory already holds a record, or the flow log holds
 a plan snapshot or a supervisor's lock: the line names the delivery, its base and when it started. A `lead-plan change`
 made before `lead-init` doesn't count. `lead-init --replace` stops that supervisor, confirms its process is gone, moves
-the record and the flow log into the archive (`cleanup.archive`), and starts afresh, carrying nothing over: the plan
-it approves is the delivery file as it stands.
+the record and the flow log into the archive (`cleanup.archive`), and starts afresh. It carries over only the
+decisions held at setup, such as `lead-setup --why` and a `lead-push --skip-guards --why` before the record, which the
+fresh record journals once each; the plan it approves is the delivery file as it stands.
 
 ### Base mismatch
 

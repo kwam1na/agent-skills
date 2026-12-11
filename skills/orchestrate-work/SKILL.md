@@ -59,8 +59,8 @@ file that is malformed or can't be read runs `fullHealth` and holds the close on
 - **Lead.** One session. Only the lead assigns tickets, starts the runner,
   holds or grants leases, approves releases with the operator, and moves
   tracker items to their final state.
-- **Lane.** A session of its own, always: never a subagent, and never the lead
-  working in its own session. A lane delivers one assigned ticket at a time,
+- **Lane.** Each lane is a session of its own by default, and runs as a subagent of the lead only when the host
+  can't start or message sessions; never the lead working in its own session. A lane delivers one assigned ticket at a time,
   and leaves merges into the delivery base and releases to the lead. It holds only granted leases.
   A lane may consult the knowledge library when it is configured, as it consults `docs/solutions/`; an
   item that conflicts with the approved plan goes to the lead as a hand-off finding and the lane never
@@ -114,7 +114,7 @@ The operator is brought in only for:
 - a change to the approved scope or finish line;
 - an irreversible or outward-facing action not already authorized;
 - a permission or access grant the lead does not hold;
-- a host that cannot start or message sessions, so no lane can start;
+- a host that can start neither sessions nor subagents, so no lane can start;
 - owner intent that is genuinely ambiguous, where neither the plan nor
   standing direction settles it.
 
@@ -193,12 +193,18 @@ Follow
 [the coordination protocol](references/orchestration-guide.md#coordination-protocol):
 one consolidated message per lane per milestone, a lane retitled in the same step
 as its assignment, undelivered messages kept in the lead's notes, and every
-lane report treated as a claim to check. Without a session capability, no lane
-starts: the lead records the blocker and brings it to the operator, who may
-choose to deliver the tickets one at a time through `$execute-work`. Subagents
-remain how a lane realizes its review lenses. A host that loses the ability to
-start or message sessions during a delivery is the same blocker. Leases,
-including those held
+lane report treated as a claim to check. A lane is a session of its own by default, and runs as a subagent of the
+lead only when the host can't start or message sessions: the lead starts every lane up front, so a host that starts
+a session only in a turn the operator began still runs session lanes. When it runs subagent lanes, the lead journals
+the host limit once as `decision.recorded`, naming the host, and tells the operator once, as a notice. A subagent
+lane never acts on an approval passed on in an agent's message, the lead's included, and never signs in or enters a
+password;
+[Without a session capability](references/orchestration-guide.md#without-a-session-capability) says what else it
+gives up and what covers each loss. On a host that can start neither sessions nor subagents, no lane starts: the
+lead records the blocker and brings it to the operator, who may choose to deliver the tickets one at a time
+through `$execute-work`. Subagents remain how a lane realizes its review lenses. A host that loses the ability to
+start or message sessions during a delivery starts each lane not yet started as a subagent lane. A lease that
+carries a sign-in is signed in by the lead or the operator, never by a lane. Leases, including those held
 outside the epic, follow the same protocol.
 
 When a lane hands off, the state tool can suggest its next work. It ranks the
@@ -730,6 +736,12 @@ the supervisor runs the queue, publishes, meets each finish line the record
 proves, and closes out, as each checklist step says. A lead reading the
 checklist does none of those twice.
 
+Which base a delivery lands on is the operator's choice, asked at setup: the default branch, where stories land one at
+a time, or a named integration branch, reviewed into the default branch at close-out, offering only the bases the
+binding serves. The lead records the answer and who gave it with the delivery, and never picks a base the operator did
+not name. A delivery already running on the default branch moves onto its own integration base with run-delivery's
+`lead-sync --to-integration`, keeping its key, record, landed stories and review evidence.
+
 ## Telemetry and tracker updates
 
 Telemetry is best-effort. Each existing run emission is attempted at most
@@ -920,7 +932,9 @@ A published integration-base move uses the applied generation's `base-move` tran
 writer and state locks it reconciles `meta.baseHead`, `meta.baseMove` and `meta.writerGeneration` together.
 The `base.moved` journal event is idempotent, including retry after the state write succeeds and the journal
 append is interrupted. Ordinary patches cannot replace `meta.baseMove`. Use `run-delivery lead-sync --merge`
-to coordinate merge, publication, the writer transition and supervisor recovery.
+to coordinate merge, publication, the writer transition and supervisor recovery. The queue records on each item
+it merges the commit the item landed as, `landedSha`, in the write that marks it merged; only the runner writes
+it. A base move checks that commit's ancestry, so a squash-merged story stays placed on the moved base.
 
 ## Shared records
 
@@ -1095,7 +1109,7 @@ replaced, by the journal.
 | `closed.json` | local to the closer, whose partition carries the closing entry's origin once its archive lands; a peer counts the delivery closed only then |
 | `evidence-page.json`, `evidence-notes.json` | written only by `delivery`'s holder, which carries the notes when it passes delivery on; the seat taking it sets its own earlier page and merged-base recordings aside |
 | `friction.md` | carried by `delivery`'s holder |
-| `full-health.lock`, `full-health.log`, `supervisor.blockers.json`, `supervisor.jsonl`, `supervisor.live.log`, `supervisor.log`, `supervisor.{name}.log`, `supervisor.stop`, `wait.json`, `lead-wait.json` | local |
+| `full-health.lock`, `full-health.log`, `supervisor.blockers.json`, `supervisor.jsonl`, `supervisor.live.log`, `supervisor.log`, `supervisor.{name}.log`, `supervisor.stop`, `wait.json`, `lead-wait.json`, `lead-woke.json`, `wakes.jsonl`, `wakes.read` | local |
 | flow log `resolutions` | carried by the resolving seat, keyed by the resolved entry's origin |
 | flow log `targets`, `target-quiet.json` | local to `delivery`'s holder, whose `target` step alone reads them; what it settles reaches peers as the record's `target.settled` entries |
 | flow logs `finish`, `peers` | replaced: by the record's `finish.met` and `peer.merged` entries, whatever their origin |

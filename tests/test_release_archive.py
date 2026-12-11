@@ -292,6 +292,18 @@ class ReleaseArchiveTests(unittest.TestCase):
             with self.assertRaisesRegex(ReleaseError, "release.entry_limit"):
                 verify_release(archive, metadata)
 
+    def test_total_limit_accepts_up_to_the_limit_and_refuses_beyond_it(self) -> None:
+        self.assertEqual(release.MAX_TOTAL_BYTES, 16 * 1024 * 1024)
+        with tempfile.TemporaryDirectory() as temporary:
+            archive, metadata = self.build(Path(temporary))
+            with zipfile.ZipFile(archive) as opened:
+                total = sum(info.file_size for info in opened.infolist())
+            with mock.patch.object(release, "MAX_TOTAL_BYTES", total):
+                verify_release(archive, metadata)
+            with mock.patch.object(release, "MAX_TOTAL_BYTES", total - 1):
+                with self.assertRaisesRegex(ReleaseError, "release.total_limit"):
+                    verify_release(archive, metadata)
+
     def test_duplicate_entries_reject(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             archive, metadata = self.build(Path(temporary))

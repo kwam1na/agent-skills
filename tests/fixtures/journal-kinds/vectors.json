@@ -2193,8 +2193,8 @@
         "source": "origin/main",
         "why": "The guide named a file the skill does not ship."
       },
-      "head": "The full run was skipped",
-      "line": "At 4e66a05. The guide named a file the skill does not ship."
+      "head": "The full run was skipped under the focused posture declared on origin/main",
+      "line": "At 4e66a05. The declaration's reason: The guide named a file the skill does not ship."
     },
     {
       "kind": "fullhealth.skipped",
@@ -2206,8 +2206,8 @@
         "source": "origin/main",
         "why": "The guide named a file the skill does not ship."
       },
-      "head": "The full run was skipped",
-      "line": "At 4e66a05. The guide named a file the skill does not ship."
+      "head": "The full run was skipped under the focused posture declared on origin/main",
+      "line": "At 4e66a05. The declaration's reason: The guide named a file the skill does not ship."
     },
     {
       "kind": "fullhealth.rerun",
@@ -2440,6 +2440,19 @@
       },
       "head": "Carry the review across the base merge",
       "line": "The guide named a file the skill does not ship."
+    },
+    {
+      "kind": "decision.recorded",
+      "lane": null,
+      "subject": "APP-12",
+      "data": {
+        "text": "Carry the flaky-wait finding into APP-13",
+        "why": "APP-13 rewrites that wait.",
+        "carries": "adversarial-testing-r2-1",
+        "into": "APP-13"
+      },
+      "head": "Carry the flaky-wait finding into APP-13",
+      "line": "APP-13 rewrites that wait. It carries the deferred finding adversarial-testing-r2-1 into APP-13."
     },
     {
       "kind": "story.held",

@@ -215,7 +215,12 @@ journal kind to the one skill that owns it. A change to any of the four scripts
 that write the journal, `delivery_state.py`, `merge_queue.py`, `run_delivery.py` and
 `collab.py`, or to `skills/orchestrate-work/references/journal-kinds.json` brings
 `tests.test_journal_shape`, which holds every journal write to the kinds that
-registry lists. A change to any `tests/test_*.py` module
+registry lists. A change to the delivery's setup, `.agents/run-delivery.json`,
+`.agents/orchestration.json` or the `prepare` script `scripts/bootstrap-test-environment.py`,
+brings `tests.test_own_deliveries`, whose `FreshClone` runs the setup check in a fresh
+clone. That entry names the configuration file and the binding, so it is a setup reader:
+`lead-push` runs its check with the guards when the lead's own commits change a path it
+names, and publishes nothing when it fails. A change to any `tests/test_*.py` module
 brings `tests.test_own_deliveries`, so a module added without its entry fails in the
 queue. Corpus validation stays in `alwaysRun`.
 The acceptance's decision names every check it selected, those added with them.
@@ -252,6 +257,7 @@ base from any clean checkout at the target's tip: its HEAD must be the fetched
 ```bash
 python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py \
   lead-setup <delivery> --plan <approved-plan> --integration integrate/<name> \
+  --base-chosen-by "<operator>" \
   --authority push,draftPullRequests,readyPullRequests --granted-by "<operator>"
 ```
 
@@ -301,7 +307,10 @@ The command parks the supervisor, merges `main`, applies its generation through 
 refreshes provenance and publishes under the queue lock. Resolve named conflicts and stage the resolutions, then run
 `lead-sync --merge --resume` while keeping the merge open. Its pending intent also recovers a publication whose record
 update was interrupted. Keep the intent until reconciliation succeeds. Newly assigned lanes start from the
-moved remote base, and recorded merged SHAs remain reachable. Record shared flake fixes as pending upstream
+moved remote base. This repository squash-merges, so a merged story's head is not on the base: the move places
+it by the `landedSha` the queue recorded, or, for an item recorded without one, by its change request merged into
+the base at its recorded head. `lead-sync --abandon` drops a move that published nothing and prints what it left
+in the checkout with the step that undoes each. Record shared flake fixes as pending upstream
 in a delivery decision and land the fix on `main` too.
 
 For final integration, follow the orchestration guide's **Reviewing an

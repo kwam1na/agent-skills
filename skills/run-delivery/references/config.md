@@ -138,6 +138,15 @@ checks may need no file at all.
   "harness": "ignore",                        // only to skip an unreadable harness.config.ts on purpose
   "gates": "none",                            // only if the repository truly has no gates (otherwise a hand-off needs a gate run)
   "neverTouch": [".agents", "scripts/"],      // shown in the lane brief
+  "format": {                                 // optional: formatting through the delivery ("Formatting" below)
+    "check": "format",                        // the binding check that is formatting: one of selection.guards
+    "fix": ["node_modules/.bin/prettier", "--write", "--ignore-unknown", "{files}"],
+                                              // the formatter's write command; {files} is one whole element
+    "exclude": ["vendor/"],                   // optional: patterns left out of {files}, beyond its ignore file
+    "ignoreFile": ".prettierignore",          // optional: the formatter's ignore file, which doctor reads
+    "laneHooks": "run"                        // optional: run (the default) or bypass, the repository's git hooks
+                                              // on lane checkouts' plain-git commits
+  },
   // Fallbacks, used only where the binding and delivery-views.json declare nothing: "remote", "workDirectory",
   // "tracker": {"issueUrl"}, "forge": {"adapter"|"argv", "repository", "tokenEnv"}, "review.prepare",
   // "gates": [{"id", "argv", "timeoutSeconds"}] (argv placeholders {base}, {key}, {delivery}).
@@ -151,12 +160,14 @@ checks may need no file at all.
   // A failed gate stops the run; `gate --keep-going` runs the rest still, recording each, and a hand-off may then
   // block a failed gate with `--blocked gate:<id>=<reason>`, which the lead accepts with `--accept-blocked gate:<id>`.
   "cleanup": {                                // optional
-    "deleteRemoteBranches": false,            // lead-cleanup deletes a merged story's remote branch only if true
+    "deleteRemoteBranches": false,            // lead-cleanup and lead-retire delete a merged remote branch only if true
     "archive": "~/.local/share/run-delivery/archive/{repo}/{delivery}"  // where the record is archived, and where
                                               // the supervisor keeps its current copy, `latest`
   },
   "forge": { "mergeNeedsReady": true },       // optional: the binding's merge step refuses a draft pull request
   "supervisor": { "passSeconds": 60 },        // optional: how long the supervisor waits between passes
+  "leadWait": { "graceSeconds": 120 },        // optional: how long after a one-shot lead-wait wakes the views still
+                                              // count the lead as listening, until its next lease (default 120)
   "collab": {                                 // optional: co-authoring ("Co-authored plans" below)
     "pollSeconds": 5,                         // how often plan-watch fetches the plan's branch; at least 2
     "autoGrant": false                        // true: the delivery holder's supervisor grants a requested
@@ -356,7 +367,11 @@ changes: the branch comes down by an explicit refspec into its remote-tracking r
 {
   "schemaVersion": "delivery-flow-delivery/1",
   "delivery": "EPIC-1",                       // the parent tracker item: the record's tracker parent
-  "headline": "EPIC-1: what the delivery does",
+  "headline": "Greet returning visitors",     // what the delivery delivers, never only its key: see below
+  "outcome": {                                // optional, drafted by lead-setup: see below
+    "summary": "Greet returning visitors",
+    "text": "Visitors are greeted on the front page, by name once they return."
+  },
   // "baseBranch" and "stateDirectory" are optional overrides: the binding names the base (baseBranch must be its
   // base.ref or match its bases), and the record lives in the lead's checkout (laneCheckout with the delivery key)
   // under the binding's state.directory. Integration setup writes baseBranch and integrationTarget, the standing
@@ -455,6 +470,23 @@ are blocking work" until `run_delivery.py lead-plan approval <id> --state done` 
 blocking stays in the chapter's "Approvals ahead" fold. `lead-plan approval` commits the delivery file in the lead's
 clean checkout, as `lead-plan change` does, and never pushes; an approval without an `id` is changed by hand.
 
+### The headline and the outcome
+
+`headline` names what the delivery delivers. The record's `meta.headline` starts as it, and the live view's title, the
+delivery history and the program hub show it. `lead-setup` drafts it from `--headline`, else the plan's front matter
+`title`, else its first `# ` heading, each without a trailing " - Plan". It refuses, with `setup.no_headline` and before
+anything is written, when there is none or it is only the delivery key. `lead-init` refuses a delivery file whose
+`headline` is missing, empty or the key, and `doctor --delivery` reports the same as `wrong`. A delivery already
+started keeps the headline it started with, and `lead-plan headline --text T` changes it in the delivery file and the
+record together.
+
+`outcome`, `{summary, text}`, is what the delivery is for: the live view's plan chapter shows its summary as the outcome
+line and its text beneath it, and shows the headline in its place when there is none. `lead-setup` drafts it with the
+headline as the summary, at most 600 characters, and as the text, at most 2000, the first paragraph of the epic's
+`## Outcome` when the tracker snapshot's `parent` gives one, else the first paragraph of the plan's `## Goal`. With
+neither it drafts none and says so, and `doctor --delivery` warns, without failing. A redraft with `--force` keeps the
+`outcome` the delivery file holds.
+
 ## The forge contract
 
 The command is called with one of:
@@ -473,6 +505,10 @@ The command is called with one of:
 - `ready --url URL` marks a draft ready and prints `{"url", "draft": false}`. `lead-accept` calls it, before the queue
   may take the candidate, when the delivery's `authority` grants `readyPullRequests`. A refusal leaves the hand-off
   pending.
+- `retarget --url URL --destination D` moves an open PR to the base `D` and prints `{"url", "destination"}`. It
+  refuses a PR that is not open, and leaves one already on `D` as it is. `lead-sync --to-integration` calls it for each
+  open story. A repository's own forge command need not answer it: where it doesn't, the move names the PR and the base
+  to move it to, and goes on.
 - `merge --url URL --strategy merge|squash [--head SHA]` merges the PR through the forge and prints `{"url", "state":
   "merged"}`, refusing a PR whose head moved from `--head`.
 - `merge --source BRANCH --head SHA --strategy merge|squash [--destination D]` merges the branch's one open PR, at
@@ -609,8 +645,8 @@ the change, or once the lead grants the file or the lines.
 
 The close-out runs in order, each step succeeding before the next: `fullHealth`, once per base head, in a fresh
 checkout of the base, or skipped under the `focused` posture, which after a merge has already run at that head, so
-it starts a run only for a delivery that merged nothing or a head that moved since; a follow-up for each deferred finding, keyed `<story>-<finding id>`; `delivery.closed`, then
-waiting for the tracker to have it; releasing the lead's leases, archiving the record and fast-forwarding the
+it starts a run only for a delivery that merged nothing or a head that moved since; a follow-up for each deferred finding, keyed `<story>-<finding id>`; `delivery.closed`, never
+waiting for the tracker, which mirrors the record and holds nothing; releasing the lead's leases, archiving the record and fast-forwarding the
 operator's checkout if it is clean and on the base; a friction note stub beside the archive; then the supervisor
 stops. Each pass writes what it did to the flow log's `<delivery>.supervisor.jsonl`.
 
@@ -678,12 +714,14 @@ mode, naming the fix.
 
 | Id | Event | Default | What it does |
 | --- | --- | --- | --- |
-| `lead.may-stop` | stop | `warn` | Holds a lead's stop while a lane works or a candidate is queued and no `lead-wait` listens, naming the delivery and its exact `lead-wait` command. `enforce` holds it; `warn` says the same without holding; `off` says nothing. |
+| `lead.may-stop` | stop | `warn` | Holds a lead's stop while a lane works or a candidate is queued and no `lead-wait` this session can hear listens, naming the delivery and its exact `lead-wait` command, and while a wake of `lead-wait` is unread, naming `lead-wake`. `enforce` holds it; `warn` says the same without holding; `off` says nothing. |
 | `delivery.orient` | session start | `enforce` | Tells a session in a delivery its role and next command, on every start: a new, resumed, cleared, compacted or forked session. It only ever allows, so `warn` and `enforce` are alike; `off` says nothing. |
 
 A hook seats a session by its id first: `lane-start` records the session it runs in, from `CLAUDE_CODE_SESSION_ID`
 when the host sets it, as its story's lane in the record's `sessions.json`, and `lead-init`, `lead-run --resume` and
-`lead-wait` record the lead's. A payload's `session_id` that file holds seats the session by the recorded role,
+`lead-wait` record the lead's.
+A session the record holds as the lead stays the lead when `lane-start` runs in it, since the lead never works a lane.
+A payload's `session_id` that file holds seats the session by the recorded role,
 whatever folder its last command ran in, so a lane that ran a command from the lead's checkout is still a lane and is
 never told to start `lead-wait`. An unknown id, or a payload with none, is seated by its working folder as below.
 
@@ -693,7 +731,13 @@ so a lane checkout nested in the lead's is a lane. The checkout holding an open 
 lead. Any other session, and a closed delivery, is neither, and both hooks allow it.
 
 - **When a stop is held.** With one open delivery in the lead's checkout, a lane not idle or done, or a candidate not
-  merged, and no live `lead-wait` lease, `lead.may-stop` returns `block` under `enforce` and `warn` under `warn`. When
+  merged, and no live `lead-wait` lease whose listener can tell this session, `lead.may-stop` returns `block` under
+  `enforce` and `warn` under `warn`. A live lease can't tell the session when the process that started its listener is
+  gone, so the wait runs detached, or when the lease names another session and the payload's `session_id` is known and
+  differs; the reason says which, with the listener's pid. A lease with no `parent` or `session` is judged by its pid
+  and age alone. A wake in the wake log that `lead-wake` hasn't shown holds the stop too, whether or not anything still
+  needs a listener: the reason counts the unread wakes, names the latest and what woke it, and names `lead-wake`, which
+  reads them all at once. When
   two or more open deliveries share the checkout, which one the session leads can't be told, so it returns `warn`
   even under `enforce`, naming each delivery without a listener: lead each from its own checkout. The host holds a
   stop at most once in a row: the next stop, which the host marks as following a hold, is a warn.
@@ -710,13 +754,50 @@ lead. Any other session, and a closed delivery, is neither, and both hooks allow
 
 These are not the host hooks above. run-delivery's own commits run none of the repository's git hooks: `lead-plan
 change` and `lead-plan approval`, which commit the delivery file and the plan, and `lead-sync --merge`, which merges
-the default branch and commits the prepared merge. Each runs git with `core.hooksPath` set to an empty folder,
+the default branch and commits the prepared merge, and `lead-sync --to-integration`, which commits the delivery file
+and the binding on the new integration base. Each runs git with `core.hooksPath` set to an empty folder,
 `run-delivery/empty-hooks` under the git common directory, as the merge queue does under `hooks: "bypass"`, and does so
 whatever the binding's `hooks` says. Every hook is skipped, `pre-commit`, `commit-msg` and a secret scanner's included,
 not only a formatter: the tool wrote the files it commits, and a merge brings in commits that already passed their
-authors' hooks. The setting is passed on the command line and never written to the repository's configuration. A
-commit a lane or the lead makes with plain git still runs every hook, and so does the operator checkout's fast-forward
-at close.
+authors' hooks. The setting is passed on the command line and never written to the repository's shared configuration.
+A commit the lead makes with plain git still runs every hook, and so does the operator checkout's fast-forward at
+close. So does a lane's, unless `format.laneHooks` is `bypass`: then `lane-start` turns on git's
+`extensions.worktreeConfig` and sets `core.hooksPath` to the same empty folder in the lane worktree's own
+configuration, and says so, so that worktree's plain-git commits run no hook while the main checkout and every other
+worktree keep theirs. It does this on every run, so a lane checkout made before the setting gets it on its next
+`lane-start`, and run again once the setting goes, `lane-start` removes it. The bypass skips every hook on a lane's
+commits, a secret scanner's included, which `doctor` warns of; a delivery formats through `format` and its guard
+instead ("Formatting" below).
+
+### Formatting
+
+A repository formats through the delivery, so no checkout needs a git hook installed for a candidate to arrive
+formatted. Its formatter's check is an ordinary binding check, listed in `selection.guards`, so it runs wherever guards
+run: first at `gate`, at `lead-push`, and in every queue selection, which is why `format` needs `selection.lead`. The
+check covers the whole tree, scoped by the formatter's own ignore file: a check over changed files would need the base,
+and could neither run at `gate` nor have its record reused. `format` in `.agents/run-delivery.json` says which check is
+formatting and how to fix it:
+
+- `format [<key>]` runs `fix` in the current checkout over its changed files and prints each file it changed. It stages
+  and commits nothing. `{files}` is every file that differs from the merge base with the delivery's base, committed or
+  not, and every untracked file git doesn't ignore. It never passes a deleted file, a symlink, a submodule, the
+  installed release, the work and record folders, the delivery files, the plan with its lane brief, notes and review
+  record (`<plan stem>.review.json`, whose `planSha256` digests the plan), or anything `exclude` matches. With no file
+  left, the fix doesn't run; a long list is passed in several runs. Where the fix program doesn't resolve, as in a
+  checkout no prepare step ran in, it says so, names the binding's prepare step and changes nothing.
+- When the format check is the one that failed, `gate`, `handoff`, `lead-accept` and `lead-push` say the head isn't
+  formatted and name the fix: `format <key>`, then a commit and `gate <key>` again. A stopped candidate's "Needs you"
+  line says the same, and a lane whose story stopped on it gets that as its next command. Another guard's failure never
+  reads as formatting, and a gate run with the guards skipped is shown as a skip, with its reason.
+- The lane brief names `format <key>` in its gate step.
+- `exclude` and `ignoreFile` take gitignore-style patterns: a trailing `/` is a folder, a pattern with a `/` is
+  anchored at the root, and one without matches any part of a path.
+- `doctor` reports the `format` row as wrong when `check` names no binding check or one that isn't a guard, when
+  `selection.lead` is off, when the check uses a placeholder other than `{treeSha}` and `{workRoot}`, which a run at a
+  commit can't fill, or when `fix`'s program doesn't resolve (an untracked relative program counts as one the prepare
+  steps make). It warns for each tracked path the tool writes or digests that `ignoreFile` leaves unexcluded, or names
+  them all when there is no `ignoreFile`, and warns of `laneHooks: "bypass"`. With `--run-gates` it runs the format check
+  on the base too: an unformatted base would stop every candidate, so format it once, or narrow the check, first.
 
 ## The delivery posture
 
@@ -833,6 +914,18 @@ journal write, the post and the line; when the tracker refuses it, the hand-off 
 later. With `tracker.updates` manual, the commands print each move and post for the lane to make; with the
 publisher, they print none. `lead-setup --review-when` records `reviewWhen`;
 it is never inferred from `review.pr`.
+
+**The close never waits on the tracker.** A publisher whose ledger lags the journal is shown in "Needs you" as the
+`trackerLag` item, naming the unposted entries and its last error, and it holds nothing; the close-out files its
+follow-ups into the record and journals `delivery.closed` without waiting for the publisher. What the ledger didn't
+cover when the close archived the record goes into `closed.json` as `tracker`: `{"unposted": [journal ids],
+"unfiled": [follow-up ids], "error"}`, absent when the tracker had everything. The same `closed.json` is written at the
+archive's top, and the close-out summary and the archived friction note's "What the close-out left to you" list them
+with the command that posts them: `tracker-retry --archive PATH`. It runs the publisher over the archived record, its
+ledger, its marks and its delivery, with the tracker settings of the checkout it runs in, and needs no lead checkout.
+It prints what it posted, what the tracker already had, which it writes to the archive's ledger as found and doesn't
+post again, and what still fails, and exits 1 while an entry is unposted. A second run posts nothing. On a shared
+record it posts only from the archive of the seat that held delivery.
 
 ### A Jira parent shared across repositories
 
@@ -1063,4 +1156,24 @@ The delivery's `integrationTarget` names the default branch. The command takes `
 files whose digests equal that branch's applied receipt. It uses the supported product apply and recovery
 lifecycle. Its pending intent is in the repository's common Git metadata at `run-delivery/base-move-<delivery>.json`.
 It remains discoverable when a merged binding changes configuration. Keep it through an interrupted publication and run `lead-sync --merge --resume` from the same checkout. The supervisor stays parked until
-record reconciliation finishes. `--no-supervisor` also leaves it parked after success.
+record reconciliation finishes. `--no-supervisor` also leaves it parked after success. A move that published
+nothing can be dropped with `lead-sync --abandon`, which removes the intent and changes neither the record nor
+the remote. Before publishing, each merged queue item must be on the prepared base by its `landedSha`, or, for an
+item without one, by its head or by its change request the forge's `get` shows merged into the base at that head,
+or into the branch a `base.switched` entry says the delivery left.
+
+`lead-sync --to-integration BRANCH --reason TEXT` moves a running delivery from the default branch onto its own
+integration base, keeping its key, record, landed stories and review evidence. Run it in the lead checkout, clean and
+at the default branch's published tip. It refuses, before writing anything, a delivery that already has an
+`integrationTarget`, a branch the binding doesn't serve, the default branch itself, a branch that exists here or on the
+remote, a candidate the queue is checking or merging, and a pending base move. Under the supervisor lock, the default
+branch's merge slot and the queue lock, it creates BRANCH at that tip, commits the delivery file with `baseBranch` and
+`integrationTarget` and the binding with `base.ref` set to BRANCH, puts the lead checkout on BRANCH and publishes it.
+The record then reconciles once: `meta.baseHead`, `meta.integration` and one `base.switched` entry with the reason; the
+plan log gets a `changed` entry. Last, each open story follows: its PR is retargeted, its lane checkout here records the
+new base, and a queued candidate stays queued, for the queue's next sync to bring the new base in. BRANCH starts at the stories' own
+base plus that one commit, so their merge bases and deltas are unchanged and their aligned reviews carry. Landed stories
+stay on the default branch, which a later `lead-sync --merge` brings in, and the close-out integrates BRANCH as for a
+delivery set up on one. Its pending intent shares the base move's path; an interrupted switch resumes with
+`lead-sync --to-integration BRANCH --resume`, and one that published nothing is dropped with `lead-sync --abandon`,
+which puts the lead checkout back where the switch started and deletes BRANCH here.

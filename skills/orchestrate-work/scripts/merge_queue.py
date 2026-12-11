@@ -4200,7 +4200,8 @@ class Runner:
             raise Stop("merged_unverified", f"{self.base} at {merged} is not {synced}'s tree on top of {base_head}")
         # Read before the row is finished: its checks say which known failures the landing passed.
         landed = {row["id"]: row for row in item.get("checks") or []}
-        self.finish_item(subject, "merged")
+        # The commit the story landed as, whichever strategy the forge used: a squash leaves the synced head off the base.
+        self.finish_item(subject, "merged", fields={"landedSha": merged})
         self.write(build=lambda current: (self.known_after_landing(current, base_head, merged, landed),
                                           {"/meta/baseHead": merged}))
         self.journal("candidate.merged", subject, data={"head": synced})

@@ -441,6 +441,51 @@ class StateToolTests(unittest.TestCase):
         self.assertEqual(shown["journal"], [])
         self.assertEqual(run_tool(fresh, "validate"), (0, {"ok": True}))
 
+    def test_a_base_switch_reconciles_its_base_and_integration_step_once(self) -> None:
+        """lead-sync --to-integration's record write: the new base head, meta.integration as lead-init writes it for a
+        delivery set up on one, and one base.switched entry, recovered once after an interrupted journal append."""
+        state_tool.patch(self.directory, writer="runner", version=1, changes={"meta": {"baseHead": HEAD_A}})
+        moved = {"from_branch": "main", "to_branch": "integrate/one", "head": HEAD_B, "remote": "origin",
+                 "expected_base": HEAD_A, "reason": "Moved onto its own base"}
+        with state_tool.file_lock(self.directory / state_tool.QUEUE_LOCK):
+            with mock.patch.object(state_tool, "_append_journal_locked", side_effect=OSError("disk interrupted")):
+                with self.assertRaises(OSError):
+                    state_tool.complete_base_switch_locked(self.directory, **moved)
+            first = state_tool.read_state(self.directory)
+            self.assertEqual(first["meta"]["baseHead"], HEAD_B)
+            self.assertEqual(first["meta"]["integration"], {"base": "integrate/one", "target": "main", "remote": "origin"})
+            self.assertEqual(state_tool.read_journal(self.directory), [])
+            self.assertEqual(state_tool.complete_base_switch_locked(self.directory, **moved), first)
+            self.assertEqual(state_tool.complete_base_switch_locked(self.directory, **moved), first)
+            with self.assertRaises(state_tool.StateError) as refused:
+                state_tool.complete_base_switch_locked(self.directory, **{**moved, "to_branch": "integrate/two"})
+            self.assertEqual(refused.exception.code, "base_switch_stale")
+        [entry] = state_tool.read_journal(self.directory)
+        self.assertEqual((entry["kind"], entry["data"]), ("base.switched", {"from": "main", "to": "integrate/one",
+                                                                            "head": HEAD_B, "why": "Moved onto its own base"}))
+        changes = [json.loads(line)["change"] for line in (self.directory / "changes.jsonl").read_text().splitlines()]
+        self.assertEqual(changes.count("base-switch"), 1)
+        argv = ["base-switch", "--from", "main", "--to", "integrate/one", "--head", HEAD_B, "--remote", "origin",
+                "--expected-base", HEAD_A, "--reason", "Moved onto its own base"]
+        self.assertEqual(run_tool(self.directory, *argv[:1], "--writer", "lane", *argv[1:])[1]["code"], "writer_not_owned")
+        code, shown = run_tool(self.directory, *argv[:1], "--writer", "lead", *argv[1:])
+        self.assertEqual((code, shown["state"]), (0, first))
+        self.assertEqual(len(state_tool.read_journal(self.directory)), 1)
+        # A record whose base head moved first is refused before anything is written.
+        fresh = self.directory.parent / "stale"
+        state_tool.init(fresh, "Stale")
+        with self.assertRaises(state_tool.StateError) as refused:
+            state_tool.complete_base_switch_locked(fresh, **moved)
+        self.assertEqual(refused.exception.code, "base_switch_stale")
+        self.assertEqual(state_tool.read_journal(fresh), [])
+        # Reconciled, then the base moved on: the same switch again is stale, not a second reconciliation.
+        state_tool.patch(self.directory, writer="runner", version=first["version"], changes={"meta": {"baseHead": HEAD_A}})
+        with state_tool.file_lock(self.directory / state_tool.QUEUE_LOCK):
+            with self.assertRaises(state_tool.StateError) as refused:
+                state_tool.complete_base_switch_locked(self.directory, **moved)
+        self.assertEqual(refused.exception.code, "base_switch_stale")
+        self.assertEqual(len(state_tool.read_journal(self.directory)), 1)
+
     def test_an_invalid_hold_names_the_required_shape(self) -> None:
         before = self.state_bytes()
         with self.assertRaises(state_tool.StateError) as refused:
@@ -1764,6 +1809,8 @@ class ReconcileTests(unittest.TestCase):
         item = state_tool.show(self.directory)["state"]["queue"][0]
         self.assertEqual((item["stage"], item["syncedHead"]), ("merged", HEAD_B))
         self.assertNotIn("pending", item)
+        # The forge snapshot names the merged head, not the commit it landed as: a base move asks the forge instead.
+        self.assertNotIn("landedSha", item)
         code, result = run_tool(self.directory, "reconcile", "--snapshot", forge)
         self.assertEqual((code, result["drift"]), (0, False), result)
 
@@ -5953,6 +6000,42 @@ class SchemaAgreementTests(unittest.TestCase):
                 with self.subTest(schema=name):
                     self.assertNotEqual(schema_module.validate(document, schema), [])
 
+    def test_a_landed_commit_is_optional_and_only_the_runner_records_it(self) -> None:
+        schema = schema_module.load_schema("delivery-state/1")
+        reference = Draft202012Validator(schema)
+        state = with_change(valid_state(), ("queue", 0, "stage"), "merged")
+        for label, document, valid in (("without", state, True),
+                                       ("with", with_change(state, ("queue", 0, "landedSha"), HEAD_B), True),
+                                       ("abbreviated", with_change(state, ("queue", 0, "landedSha"), "abc123"), False),
+                                       ("null", with_change(state, ("queue", 0, "landedSha"), None), False)):
+            with self.subTest(landed=label):
+                self.assertEqual(not schema_module.validate(document, schema), valid)
+                self.assertEqual(reference.is_valid(document), valid)
+        self.assertEqual(state_tool.FIELD_MAP["queue"]["landedSha"], ("queue",))
+        self.assertIn("landedSha", state_tool.RUNNER_QUEUE)
+        self.assertEqual(state_tool.field_map_gaps(schema), [])
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder) / "state"
+            state_tool.init(directory, "Epic underway")
+            version = state_tool.read_state(directory)["version"]
+            state_tool.patch(directory, writer="lead", version=version,
+                             changes={"lanes": [lane("lane-1")], "queue": [queue_item("work-m")]})
+            version = state_tool.read_state(directory)["version"]
+            state_tool.patch(directory, writer="runner", version=version, selector="queue[subject=work-m]",
+                             changes={"stage": "merged"})
+            before = (directory / state_tool.STATE_FILE).read_bytes()
+            version = state_tool.read_state(directory)["version"]
+            for writer, lane_id, code in (("lead", None, "field_not_owned"), ("lane", "lane-1", "writer_not_owned")):
+                with self.subTest(writer=writer):
+                    with self.assertRaises(state_tool.StateError) as caught:
+                        state_tool.patch(directory, writer=writer, lane=lane_id, version=version,
+                                         selector="queue[subject=work-m]", changes={"landedSha": HEAD_B})
+                    self.assertEqual(caught.exception.code, code)
+                    self.assertEqual((directory / state_tool.STATE_FILE).read_bytes(), before)
+            written = state_tool.patch(directory, writer="runner", version=version, selector="queue[subject=work-m]",
+                                       changes={"landedSha": HEAD_B})
+            self.assertEqual(written["queue"][0]["landedSha"], HEAD_B)
+
     def test_bundled_validator_agrees_with_the_reference_validator(self) -> None:
         for name, cases in self.fixtures().items():
             schema = schema_module.load_schema(name)
@@ -6045,7 +6128,7 @@ OPERATOR_ESCALATIONS = [
     "a change to the approved scope or finish line;",
     "an irreversible or outward-facing action not already authorized;",
     "a permission or access grant the lead does not hold;",
-    "a host that cannot start or message sessions, so no lane can start;",
+    "a host that can start neither sessions nor subagents, so no lane can start;",
     "owner intent that is genuinely ambiguous, where neither the plan nor standing direction settles it.",
 ]
 
@@ -6091,7 +6174,9 @@ def bullets_after(text: str, lead_in: str) -> list[str]:
 ADOPTER_FILES = frozenset({".agents/orchestration.json", ".agents/delivery-posture.json", "delivery.md", "delivery.html",
                            "published.json", "recovery.json", "changes.jsonl", "plan.json", "closed.json",
                            # run-delivery's lead-wait: its lease in the record and its default output beside the flow logs
-                           "<state>/lead-wait.json", "<delivery>.wait.json",
+                           "<state>/lead-wait.json", "<delivery>.wait.json", "<delivery>.wakes.jsonl",
+                           # and the mark a one-shot lead-wait leaves in the record when it drops its lease on a wake
+                           "<state>/lead-woke.json",
                            # run-delivery's lead-suite: the flow log it appends each run of the lead's suite to
                            "<delivery>.suite.jsonl",
                            # and the owner file beside each of its checkouts, which the merge queue's guard reads
@@ -6102,7 +6187,7 @@ ADOPTER_FILES = frozenset({".agents/orchestration.json", ".agents/delivery-postu
                            "state.json", "journal.jsonl", "sessions.json", "needs-you.json", "lane-changes.json",
                            "peer-waits.json", "live.json", "supervisor.json", "evidence-page.json",
                            "evidence-notes.json", "friction.md", "supervisor.blockers.json", "supervisor.jsonl",
-                           "wait.json", "lead-wait.json", "target-quiet.json", "hosted-identity.json", "hosted-status.json",
+                           "wait.json", "lead-wait.json", "lead-woke.json", "wakes.jsonl", "target-quiet.json", "hosted-identity.json", "hosted-status.json",
                            "hosted-owner.json", "hosted-retry.json", "hosted-terminal.json"})
 
 
@@ -6804,6 +6889,44 @@ class FactsReviewReaderTests(unittest.TestCase):
                              {"from": HEAD_B, "to": HEAD_C, "digest": carry["digest"], "note": ""})
         found = self.evidence()
         self.assertEqual((found["evidence"], found["carriedFrom"], found["carriedTo"]), ("captured", HEAD_B, HEAD_C))
+
+    def test_a_merge_authorized_after_the_fact_and_a_carry_with_granted_paths_are_recorded(self) -> None:
+        """The lead's authorization of a merge already made names it, which a lane's own never does; a hand-off's carry
+        may name the paths changed after the merge inside regions granted at a merged-in base, sorted and distinct."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.directory = self.root / "state"
+        state_tool.init(self.directory, "A merge authorized after it was made")
+        state_tool.patch(self.directory, writer="lead", version=1, changes={
+            "lanes": [lane("lane-1")], "planned": [{"subject": "work-a", "title": "A", "lane": "lane-1", "stage": "review"}]})
+        self.facts_round(1)
+        self.facts_round(2)
+        capture = self.capture([review_round(1, HEAD_A, finding=True), review_round(2, HEAD_B, resolved=True)])
+        merge = {"reviewed": HEAD_B, "baseCommits": [HEAD_D]}
+        with self.assertRaises(state_tool.StateError) as refused:
+            state_tool.append_journal(self.directory, kind="base.merge.authorized", subject="work-a", lane="lane-1",
+                                      writer="lane", data={**merge, "by": "lane", "merge": HEAD_C})
+        self.assertEqual(refused.exception.code, "writer_not_owned")
+        authorized = state_tool.append_journal(self.directory, kind="base.merge.authorized", subject="work-a",
+                                               lane="lane-1", data={**merge, "merge": HEAD_C})
+        self.assertEqual(authorized["data"]["merge"], HEAD_C)
+        self.assertEqual(state_tool.journal_errors(state_tool.read_journal(self.directory)), [])
+        before = (self.directory / state_tool.STATE_FILE).read_bytes()
+        for granted in ([], ["b.txt", "a.txt"], ["a.txt", "a.txt"], [""], "a.txt"):
+            with self.subTest(granted=granted), self.assertRaises(state_tool.StateError) as refused:
+                state_tool.handoff(self.directory, lane="lane-1", subject="work-a", head=HEAD_C, change_request="cr",
+                                   rounds=2, base_merge={**merge, "grantedPaths": granted})
+            self.assertEqual(refused.exception.code, "carry_invalid")
+        self.assertEqual((self.directory / state_tool.STATE_FILE).read_bytes(), before)
+        state_tool.handoff(self.directory, lane="lane-1", subject="work-a", head=HEAD_C, change_request="cr", rounds=2,
+                           base_merge={**merge, "grantedPaths": ["a.txt", "src/b.txt"]})
+        handed = state_tool.read_journal(self.directory)[-1]
+        self.assertEqual(handed["data"]["carry"], {"from": HEAD_B, "to": HEAD_C, "digest": capture["data"]["digest"],
+                                                   "baseCommits": [HEAD_D], "grantedPaths": ["a.txt", "src/b.txt"]})
+        self.assertEqual(state_tool.journal_errors(state_tool.read_journal(self.directory)), [])
+        self.assertEqual(state_tool.carry_of(handed)["note"], f"Ready after 2 review rounds, its review carried from {HEAD_B[:7]}")
+        self.assertEqual(self.evidence()["evidence"], "captured")
 
     def test_a_lane_authorizes_its_own_base_merge_only_with_by_lane(self) -> None:
         """A lane journals base.merge.authorized for its own assigned story, with `by: lane`, and nothing else; its words

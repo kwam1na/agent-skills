@@ -1,0 +1,160 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/delivery-commands/lane-checks.md",
+  "planSha256": "bf92e972477aa0fc643517c801d5bff9d53d9429d8251d6f49201e1a0cf58cb6",
+  "planCommit": "c2bf684f3395ff353d890dd1753975e036a1e0bf",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "3209516e2debeeb58a59230f768355fa4a9e0f61",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-09T23:45:38.528351Z",
+      "finishedAt": "2026-12-09T23:51:50.040770Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6",
+        "adversarial-testing-r1-7",
+        "adversarial-testing-r1-8",
+        "adversarial-testing-r1-9",
+        "adversarial-testing-r1-10"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "c2bf684f3395ff353d890dd1753975e036a1e0bf",
+      "outcome": "aligned",
+      "startedAt": "2026-12-09T23:57:24.675099Z",
+      "finishedAt": "2026-12-10T00:00:59.261435Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "delivery-commands-lane-checks.plan",
+        "candidateRef": "c2bf684f3395ff353d890dd1753975e036a1e0bf",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "outcome-correctness-r1-1",
+            "state": "fixed",
+            "resolution": "Adopted as written. The `doctor` warn set is now every tracked path the tool writes or digests that `format` never passes: the delivery files folder, the plan, its lane brief, its review record `<plan stem>.review.json` and the installed release (docs/plans/delivery-commands/lane-checks.md:453-456). V26-3652 acceptance criterion 7 says the same (docs/plans/delivery-commands/lane-checks.md:780-783). The adoption guide's `.prettierignore` example gains the plan and `docs/plans/*.review.json` (docs/plans/delivery-commands/lane-checks.md:473-475). A `RunDeliveryDoctorTests` case covers an `ignoreFile` that leaves the review record unexcluded (docs/plans/delivery-commands/lane-checks.md:527-528). `{files}`, finish line 3 and acceptance criterion 2 also leave out the review record now."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA 2ba28278a684e2b0e14a9b2d6a8fb38cc2ba49d6. Start identity checks passed: `git rev-parse HEAD^{tree}` equalled it and `git status --porcelain` was empty in the private checkout. End identity checks passed with the same results. No probe was planted.",
+          "Delta derived with `git diff 3209516e2debeeb58a59230f768355fa4a9e0f61..c2bf684f3395ff353d890dd1753975e036a1e0bf`. It also touches `docs/plans/delivery-commands/close-and-wait.md`, another epic's plan outside this subject, which this lens did not review. The `lane-checks.md` delta was reviewed in full.",
+          "Carried finding re-checked: outcome-correctness-r1-1 is fixed as its approval condition stated; see resolvedFindings.",
+          "Round 1's P2 and P3 notes re-checked. The lock is now an `flock`, with a real SIGKILL case (decision 20). `lane_next` now gives `format <key>`, then commit and `gate <key>`. An empty `FILE` is a usage error, exit 2. A lens-checkout case with `--out` was added. The finish-line-7 note stands as before at P2: decision 19's fixture case proves the mechanism by outcome, not this repository's own run.",
+          "Delta reviewed. Decision 19 tells a real kill from a false one by outcome: a fixture mutant the assertion misses survives with regenerators and is killed under `--no-regenerate`. Decision 20 uses an `flock` that the kernel releases on process death. 'A run whose HEAD has moved' rests on `ready_lens_checkout`'s force-checkout to the candidate (skills/run-delivery/scripts/run_delivery.py:1650-1651). The ignored-files scope note is consistent with `git clean -ffd` keeping ignored files. The new file-list cases (merge base, submodule, unignored work and record folders), reading-`format` refusals, the second-guard no-formatting-line cases, and the record_session case (a lane session moving to its next story) are consistent with `record_session` and decision 14. The named fixtures exist at the candidate: `LiveLeadChangesTests.test_guards_run_where_a_change_is_checked_and_the_lead_sees_what_applies` (tests/test_run_delivery.py:8443) and `LANE_SESSION` and FX-2 (tests/test_run_delivery_hooks.py:31,104).",
+          "The new presence pin on the narrow reading checked against `tests/test_live_address_corpus.py`. `LANES_UP_FRONT` (tests/test_live_address_corpus.py:46-53) is read from \"## Running lanes\" to \"## Host behaviour\". `HOST_NAMES` (tests/test_live_address_corpus.py:74-78) does not match \"Remote Control\", so naming that host in \"Running lanes\" doesn't trip it. Two pinned sentences say a lane is a session ('one session for every lane', 'never as a new session'), and lane 2 must keep them whole. They can stand as the session-lane statement before the subagent exception, which is the order the new pin asks for, so no concrete failure follows.",
+          "P3 (not filed): the lens-checkout case asserts the lens's checkout is 'byte-identical afterwards' (docs/plans/delivery-commands/lane-checks.md:622-623). The copy lands under that checkout's own git-ignored work folder, so the assertion holds only in round-1 scenario 1's sense (HEAD, index, tracked and untracked files), not for ignored files.",
+          "P3 (not filed): `doctor` warns on 'the plan', but `doctor` can run with no delivery and so no plan path. The implementer must choose a plan-folder pattern there. No concrete failure follows.",
+          "No checks were run: the brief scopes none for a plan review.",
+          "Model class: Claude Opus 5.5 (claude-opus-5-5), run as a native subagent. Realization basis: host-convention. The host exposes no progress or permission signals to this lens. Run ID: none. activityId review-delivery-commands-lane-checks.plan, attemptId 1, roundId delivery-commands-lane-checks.plan-r2.",
+          "Approval conditions: this round raises no finding. outcome-correctness-r1-1's proposed change was adopted as written and resolves it."
+        ]
+      },
+      "resultSha256": "ec8dd71c0b04f6537f0ec435909fb92a6215c3099a396d0a4c0ddcf332b6e79d"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "delivery-commands-lane-checks.plan",
+        "candidateRef": "c2bf684f3395ff353d890dd1753975e036a1e0bf",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r1-1",
+            "state": "fixed",
+            "resolution": "Adopted as written. A second guard fails while the format check passes: at `gate`, the output holds neither the formatting line nor `format <key>` (docs/plans/delivery-commands/lane-checks.md:502-503). At `lead-push`, the refusal holds neither (docs/plans/delivery-commands/lane-checks.md:512-513). The mutation that calls the helper on any failed guard now fails both."
+          },
+          {
+            "id": "adversarial-testing-r1-2",
+            "state": "fixed",
+            "resolution": "Adopted as written. The file list now covers a change committed on the story branch (passed) and one committed on the base after the fork (not passed) (docs/plans/delivery-commands/lane-checks.md:486-487). It also covers a submodule entry, the plan's notes and review record, and the work and record folders in a fixture that does not git-ignore them (docs/plans/delivery-commands/lane-checks.md:488-492). Mutations A and B now fail."
+          },
+          {
+            "id": "adversarial-testing-r1-3",
+            "state": "fixed",
+            "resolution": "Adopted as written. `tests/test_run_delivery_format.py` reads a minimal valid `format`, and refuses an unknown member, a `fix` with no `{files}`, `{files}` inside a larger element, two `{files}` elements, and `laneHooks: \"skip\"`, each as a configuration conflict naming the field (docs/plans/delivery-commands/lane-checks.md:481-484)."
+          },
+          {
+            "id": "adversarial-testing-r1-4",
+            "state": "fixed",
+            "resolution": "Adopted as written. With `format` declared, the rendered-brief tests assert that step 2 holds `run_delivery.py format <key>` (docs/plans/delivery-commands/lane-checks.md:532-533). The byte-identical no-`format` case remains the other side, so an always-empty `{{format}}` now fails."
+          },
+          {
+            "id": "adversarial-testing-r1-5",
+            "state": "fixed",
+            "resolution": "Adopted as written. `RunDeliveryDoctorTests` adds `doctor --run-gates` on a base the format check fails, which must say the base isn't formatted and that every candidate would stop. It also adds an untracked relative `fix` program made by a prepare step, which must read `ok`, not `wrong` (docs/plans/delivery-commands/lane-checks.md:525-531)."
+          },
+          {
+            "id": "adversarial-testing-r1-6",
+            "state": "fixed",
+            "resolution": "Adopted as written. Exit 1 is asserted for a not-applied-only run, a timeout run and a failing-regenerator run, each with no survivor (docs/plans/delivery-commands/lane-checks.md:603-607, 614). A `FILE` holding `[]` is a usage error: exit 2, with no copy or record written (docs/plans/delivery-commands/lane-checks.md:581-583, 602). The `counts[\"survived\"]`-only mutation now fails."
+          },
+          {
+            "id": "adversarial-testing-r1-7",
+            "state": "fixed",
+            "resolution": "Adopted through the first alternative, as decision 19 (docs/plans/delivery-commands/lane-checks.md:343-349). The fixture's mutant is one the assertion doesn't catch. It must be `survived` with regenerators and `killed` under `--no-regenerate`, and the case asserts that the checkout's lock is byte-identical (docs/plans/delivery-commands/lane-checks.md:611-613). Running the regenerators before the mutant, or outside the copy, now ends `killed` with regenerators, and the case fails."
+          },
+          {
+            "id": "adversarial-testing-r1-8",
+            "state": "fixed",
+            "resolution": "Adopted through the first alternative, plus a design choice, decision 20: the lock is an `flock` that the kernel releases however the process ends (docs/plans/delivery-commands/lane-checks.md:350-354, 564-566). The after-kill case kills a real run with SIGKILL by its recorded pid while a mutant is applied, and asserts that the next run takes the lock, resets the copy and judges correctly (docs/plans/delivery-commands/lane-checks.md:617-618). A presence-only pid-file lock now fails that case."
+          },
+          {
+            "id": "adversarial-testing-r1-9",
+            "state": "fixed",
+            "resolution": "Adopted as written. `SessionSeatTests` gains `lane-start FX-2`, then a second story, both under the same `LANE_SESSION`. It asserts that the entry names the second story and that `delivery.orient` names it (docs/plans/delivery-commands/lane-checks.md:742-743). The mutation that leaves the entry alone under any role now fails."
+          },
+          {
+            "id": "adversarial-testing-r1-10",
+            "state": "fixed",
+            "resolution": "Adopted as written. The first absence pin's planted sentences include the operator-turn host sentence and a sentence allowing Remote Control subagent lanes without starting lanes up front, and the pin must fail on each (docs/plans/delivery-commands/lane-checks.md:711-713). A presence pin holds that up front comes before the subagent exception in \"Without a session capability\" and \"Running lanes\" (docs/plans/delivery-commands/lane-checks.md:719-723). `tests/test_live_address_corpus.py` joins V26-4064's expected sensors and its Sensors line (docs/plans/delivery-commands/lane-checks.md:865-867, 940-942)."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA 2ba28278a684e2b0e14a9b2d6a8fb38cc2ba49d6 at candidateRef c2bf684f3395ff353d890dd1753975e036a1e0bf. Start identity check passed: `git rev-parse HEAD^{tree}` equalled it and `git status --porcelain` was empty. End identity check passed the same way, after the review.",
+          "Delta derived: `git diff 3209516e2debeeb58a59230f768355fa4a9e0f61..c2bf684f3395ff353d890dd1753975e036a1e0bf`. It touches docs/plans/delivery-commands/lane-checks.md, the subject, and docs/plans/delivery-commands/close-and-wait.md, another epic's plan that is outside this subject and was not reviewed.",
+          "Re-check of carried findings: I re-checked all ten round-1 findings against the revised plan, and each is resolved. Eight were adopted as written (r1-1 to r1-6, r1-9 and r1-10). r1-7 was adopted through its first alternative, with the lock byte-identity assertion (decision 19). r1-8 was adopted through its first alternative together with an `flock` design (decision 20). For each, I re-ran the named mutation against the new scenario and it now fails a planned row.",
+          "Delta review: I checked each new design line against a row that would fail if the line were wrong. `lane_next`'s `format <key>`, then commit and `gate <key>` wording is asserted (docs/plans/delivery-commands/lane-checks.md:514-516). The review-record exclusion is in the file list, and its `doctor` warn has its own case (docs/plans/delivery-commands/lane-checks.md:526-527). The copy follows a new HEAD, and `--out` writes elsewhere (docs/plans/delivery-commands/lane-checks.md:620-621). The made-afresh branch is covered by a check that commits in the copy (docs/plans/delivery-commands/lane-checks.md:609-610). SIGTERM sits beside SIGINT (docs/plans/delivery-commands/lane-checks.md:615-616). A run from a lens checkout leaves it byte-identical (docs/plans/delivery-commands/lane-checks.md:622-623). Ignored files are now stated out of scope (docs/plans/delivery-commands/lane-checks.md:570-572), which answers my round-1 P2 note. I found no new surviving mutation in the delta.",
+          "P3 note (not filed): in the after-kill case, SIGKILL reaches only the `mutants` process. The check it started runs in its own process group, so it can outlive the parent and race the next run's reset. With a check that is one short Python command, this is unlikely to bite. Still, the test should stop that group by the pid it can read from the record or the lock, rather than leave it running. This is test hygiene, not a surviving mutation.",
+          "Model class: Opus (claude-opus-5-5). Realization basis: host-convention. Host: a native subagent; no progress or permission signals were exposed to me.",
+          "Scoped check set: none, as the brief names for a plan review. I ran no tests, planted no mutants and wrote nothing in the checkout. Every mutation I reasoned about stays on lines the plan's stories change, or on the code that calls them.",
+          "No late findings: this round raises no new finding.",
+          "Approval conditions: this round raises no findings, so there are none to state. All ten round-1 findings are fixed."
+        ]
+      },
+      "resultSha256": "44d63f0ad7f38d66d89b7f6136a54d8a8412cc3b2b5dec6aa14d190bcf5209cc"
+    }
+  ],
+  "residualRisks": [
+    "2 review rounds; findings open after each round: 11, 0."
+  ]
+}

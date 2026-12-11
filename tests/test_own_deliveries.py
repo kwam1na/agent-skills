@@ -40,8 +40,8 @@ CATALOGUE_MODULES = (
     "release_archive", "release_channel", "release_entry_budget", "release_integration", "review_and_compounding",
     "review_base_reopening", "review_bound_corpus", "review_grace", "review_orchestration", "round_brief_template_corpus",
     "router", "run_delivery", "run_delivery_compounding", "run_delivery_finish", "run_delivery_hooks", "run_delivery_hosted", "run_delivery_peers", "run_delivery_plan_preview", "run_delivery_plan_review",
-    "run_delivery_gaps", "run_delivery_lens_request", "run_delivery_pr_review",
-    "run_delivery_messaging",
+    "run_delivery_format", "run_delivery_gaps", "run_delivery_lens_request", "run_delivery_pr_review",
+    "run_delivery_messaging", "run_delivery_mutants",
     "run_delivery_pr_review_gates", "run_delivery_questions", "run_delivery_review_wait", "run_delivery_supervisor", "run_delivery_tracker", "run_delivery_tool_commits", "run_event_acceptance",
     "run_event_emission_corpus",
     "run_tests", "runless_reviews", "shared_outputs", "suite_budget", "test_dependency_guard", "test_environment", "tracker_contract", "update_provenance",
@@ -643,6 +643,36 @@ class StandingBinding(unittest.TestCase):
         self.assertIn("A change to any of the four scripts that write the journal, `delivery_state.py`, "
                       "`merge_queue.py`, `run_delivery.py` and `collab.py`, or to "
                       "`skills/orchestrate-work/references/journal-kinds.json` brings `tests.test_journal_shape`,", text)
+
+    def test_the_delivery_s_setup_brings_the_fresh_clone_check(self) -> None:
+        # A lead's gate whose argv only resolved in a prepared checkout broke the setup check on the base; lead-push now
+        # runs a setup reader's check when the lead's own commits change what it names.
+        import importlib.util
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec = importlib.util.spec_from_file_location("own_delivery_state", ROOT / STATE_TOOL)
+            tool = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(tool)
+        finally:
+            sys.dont_write_bytecode = previous
+        binding = json.loads((ROOT / ".agents/orchestration.json").read_text(encoding="utf-8"))
+        readers = binding["selection"]["readers"]
+        setup = [".agents/run-delivery.json", ".agents/orchestration.json", "scripts/bootstrap-test-environment.py"]
+        # Fifth: after the journal-shape entry and before the test-module and hosted readers the position pins name.
+        self.assertEqual(readers[4], {"paths": setup, "checks": ["tests.test_own_deliveries"]})
+        self.assertEqual((readers[3]["checks"], readers[-2], readers[-1]["checks"][0], len(readers)),
+                         (["tests.test_journal_shape"], TEST_MODULE_READER, "hosted.install", 7))
+        self.assertEqual(binding["prepare"], [["python3", "-B", setup[2]]])
+        for changed, brought in (*(([path], True) for path in setup), (["docs/plan.md", "README.md"], False)):
+            with self.subTest(changed=changed):
+                checks, added = tool.resolve_selection([], binding, lambda: changed)
+                self.assertEqual("tests.test_own_deliveries" in [check["id"] for check in checks], brought)
+                if brought:
+                    self.assertIn({"id": "tests.test_own_deliveries", "why": f"reads {changed[0]}"}, added)
+        text = " ".join((ROOT / "docs/own-deliveries.md").read_text(encoding="utf-8").split())
+        self.assertIn("`lead-push` runs its check with the guards when the lead's own commits change a path it names, "
+                      "and publishes nothing when it fails.", text)
 
     def test_the_checks_section_names_the_binding_s_guards_and_readers(self) -> None:
         binding = json.loads((ROOT / ".agents/orchestration.json").read_text(encoding="utf-8"))

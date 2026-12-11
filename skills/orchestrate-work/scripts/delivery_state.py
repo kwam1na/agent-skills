@@ -167,7 +167,7 @@ SELECTOR = re.compile(r"^(?P<array>[a-z]+)\[(?P<key>[A-Za-z]+)=(?P<value>[^\]]+)
 # tool itself maintains, belongs to the lead.
 CLOSED_KIND = "delivery.closed"
 RUNNER_META = ("checking", "baseHead", "releasedHead", "checkHistory", "baseReruns", "sources", "sourceReports")
-RUNNER_QUEUE = ("stage", "checks", "syncedHead", "checkSelection", "stoppedRun")
+RUNNER_QUEUE = ("stage", "checks", "syncedHead", "checkSelection", "stoppedRun", "landedSha")
 # Written only by a lane's hand-off, through the tool: no patch, the lead's or the runner's, changes it.
 HANDOFF_QUEUE = ("evidence", "acceptedRegionPaths")
 # Written only by the lead's select command, through the tool, so every selection is validated and journaled.
@@ -1038,6 +1038,49 @@ def complete_base_move_locked(directory: Path, *, from_head: str, to_head: str, 
         return updated
 
 
+def complete_base_switch_locked(directory: Path, *, from_branch: str, to_branch: str, head: str, remote: str,
+                                expected_base: str | None, reason: str) -> dict:
+    """Reconcile a delivery's move from the default branch onto its own integration base once: its base head, its
+    integration step, as lead-init writes it for a delivery set up on one, and one base.switched entry. The caller holds
+    the queue lock."""
+    if not reason.strip():
+        raise StateError("base_switch_invalid", "give the base switch's reason")
+    integration = {"base": to_branch, "target": from_branch, "remote": remote}
+    with file_lock(directory / WRITER_LOCK, shared=True), file_lock(directory / STATE_LOCK):
+        current = read_state(directory, for_write=True)
+        require_seat(directory, current)
+        entries = read_journal(directory)
+        facts = {"from": from_branch, "to": to_branch, "head": head, "why": reason}
+        entry = {"id": len(entries) + 1, "at": now(), "kind": "base.switched", "subject": None,
+                 "lane": None, "data": facts}
+        entry = _originate(directory, current, entries, [entry])[0]
+        errors = journal_errors([*entries, entry])
+        if errors:
+            raise StateError("entry_invalid", "; ".join(errors))
+        _require_unicode(entry, "entry_invalid")
+        if current["meta"].get("integration") == integration:
+            if current["meta"]["baseHead"] != head:
+                raise StateError("base_switch_stale", "the reconciled base head changed")
+            updated = current
+        else:
+            if current["meta"].get("integration") is not None:
+                raise StateError("base_switch_stale", "the record already names another integration step")
+            if current["meta"]["baseHead"] != expected_base:
+                raise StateError("base_switch_stale", "the record's base head changed before reconciliation")
+            updated = copy.deepcopy(current)
+            updated["meta"].update(baseHead=head, integration=integration, updatedAt=now())
+            updated["version"] += 1
+            errors = state_errors(updated)
+            if errors:
+                raise StateError("base_switch_invalid", "; ".join(errors))
+            _store_state(directory, updated)
+            _note_change(directory, "base-switch", version=updated["version"])
+        if not any(item["kind"] == "base.switched" and all(item["data"].get(key) == facts[key] for key in
+                                                          ("from", "to", "head")) for item in entries):
+            _append_journal_locked(directory, updated, entries, entry)
+        return updated
+
+
 def _same_move(entry: dict, facts: dict) -> bool:
     """Whether a base.moved entry records this move, by its commits."""
     return all(entry["data"].get(key) == facts[key] for key in ("from", "to", "merged"))
@@ -1210,7 +1253,7 @@ FIELD_MAP = {
               **{name: (LANE, "queue") for name in ("focus", "state", "waitingOn", "since", "focusAt", "focusBy",
                                                      "waitingBy", "restedFrom", "waitingFrom", "freed")}},
     "queue": {**{name: ("queue",) for name in ("stage", "checks", "syncedHead", "checkSelection", "stoppedRun", "repair",
-                                               "order")},
+                                               "order", "landedSha")},
               **{name: (LANE,) for name in ("subject", "title", "lane", "assignedLane", "after", "files", "head",
                                              "supersededAt", "leadInputs", "reportedRounds", "runId", "changeRequest",
                                              "trackerStarted", "pending", "evidence", "leadSelection",
@@ -3477,6 +3520,8 @@ def append_journal(
                 raise StateError("writer_not_owned", "only the lead, or a lane its own, authorizes a base merge")
             if writer is None and "by" in data:
                 raise StateError("entry_invalid", "by: lane is a lane's own authorization; the lead's carries no by")
+            if writer == "lane" and "merge" in data:
+                raise StateError("writer_not_owned", "only the lead authorizes a base merge after it is made")
             if "token" in data:
                 raise StateError("entry_invalid", "a base merge authorization's token is the tool's own")
             item = next((row for row in [*current["queue"], *current.get("planned", [])]
@@ -3846,19 +3891,26 @@ def aligned_capture(directory: Path, journal: list[dict], subject: str, lane: st
 def base_merge_evidence(
     directory: Path, journal: list[dict], subject: str, lane: str, head: str, rounds: int | None, merge: dict,
 ) -> dict:
-    if not isinstance(merge, dict) or set(merge) != {"reviewed", "baseCommits"}:
-        raise StateError("carry_invalid", "base merge evidence names a reviewed head and base commits")
+    if not isinstance(merge, dict) or not {"reviewed", "baseCommits"} <= set(merge) <= {"reviewed", "baseCommits",
+                                                                                     "grantedPaths"}:
+        raise StateError("carry_invalid", "base merge evidence names a reviewed head and base commits, and may name the "
+                         "paths changed after the merge inside regions granted at a merged-in base")
     reviewed, commits = merge["reviewed"], merge["baseCommits"]
     sha = lambda value: isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", value)
     if not sha(reviewed) or reviewed == head or not isinstance(commits, list) or not commits or not all(map(sha, commits)):
         raise StateError("carry_invalid", "base merge evidence needs exact commit ids and a new head")
+    granted = merge.get("grantedPaths")
+    if "grantedPaths" in merge and (not isinstance(granted, list) or not granted or granted != sorted(set(granted))
+                                    or not all(isinstance(path, str) and path for path in granted)):
+        raise StateError("carry_invalid", "granted paths are a sorted list of distinct paths, never empty")
     capture, count = aligned_capture(directory, journal, subject, lane, reviewed)
     allowed = {commit for entry in journal if entry["id"] > capture["id"] and entry["subject"] == subject
                and entry["lane"] == lane and entry["kind"] == AUTHORIZATION_KIND and entry["data"]["reviewed"] == reviewed
                for commit in entry["data"]["baseCommits"]}
     if rounds != count or not set(commits) <= allowed:
         raise StateError("carry_invalid", "the handed base commits and review rounds must match the lead authorization")
-    return {"from": reviewed, "to": head, "digest": capture["data"]["digest"], "baseCommits": commits}
+    carry = {"from": reviewed, "to": head, "digest": capture["data"]["digest"], "baseCommits": commits}
+    return {**carry, "grantedPaths": granted} if granted else carry
 
 
 def carry_of(entry: dict) -> dict | None:
@@ -7477,6 +7529,10 @@ def main(argv: list[str] | None = None) -> int:
     moved.add_argument("--writer", choices=WRITERS, required=True)
     for flag in ("from-head", "to-head", "default-head", "expected-base", "expected-writer", "reason"):
         moved.add_argument("--" + flag, required=True)
+    switched = commands.add_parser("base-switch", help="reconcile a delivery published onto its own integration base")
+    switched.add_argument("--writer", choices=WRITERS, required=True)
+    for flag in ("from", "to", "head", "remote", "expected-base", "reason"):
+        switched.add_argument("--" + flag, required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "init":
@@ -7488,6 +7544,14 @@ def main(argv: list[str] | None = None) -> int:
                 state = complete_base_move_locked(args.dir, from_head=args.from_head, to_head=args.to_head,
                     default_head=args.default_head, expected_base=None if args.expected_base == "unrecorded" else args.expected_base,
                     expected_writer=args.expected_writer, reason=args.reason)
+            result = {"ok": True, "state": state}
+        elif args.command == "base-switch":
+            if args.writer != "lead":
+                raise StateError("writer_not_owned", "only the lead reconciles a base switch")
+            with file_lock(args.dir / QUEUE_LOCK):
+                state = complete_base_switch_locked(args.dir, from_branch=getattr(args, "from"), to_branch=args.to,
+                    head=args.head, remote=args.remote,
+                    expected_base=None if args.expected_base == "unrecorded" else args.expected_base, reason=args.reason)
             result = {"ok": True, "state": state}
         elif args.command == "writer-upgrade":
             if args.writer != "lead":
