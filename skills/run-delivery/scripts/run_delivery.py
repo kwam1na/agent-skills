@@ -18772,6 +18772,20 @@ def removed_subjects(c) -> set[str]:
             and not entry.get("criteria") for key in entry.get("subjects", [])}  # a dropped criterion keeps its story
 
 
+def spent_assignment(state: dict, lane: str, removed: set[str]) -> bool:
+    """Whether ``lane`` is only assigned, never started, and none of its stories is still open: each planned one settled
+    and each queued one merged, leaving out what a plan change removed. lead-init seeds a lane `assigned` with its
+    first story, so a lane whose stories were all removed or settled with no change keeps that row; it holds nothing."""
+    row = next((row for row in state.get("lanes", []) if row.get("id") == lane), {})
+    if row.get("state") != "assigned":
+        return False
+    planned = [p for p in state.get("planned", []) if p.get("lane") == lane and p.get("subject") not in removed
+               and p.get("stage") != "settled"]
+    queued = [q for q in state.get("queue", []) if q.get("lane") == lane and q.get("subject") not in removed
+              and q.get("stage") != "merged"]
+    return not planned and not queued
+
+
 def close_holds(c, doc: dict, needs: list[dict]) -> list[str]:
     """What holds the close: the close condition, read as the reasons it doesn't hold yet."""
     state = doc["state"]
@@ -18779,7 +18793,8 @@ def close_holds(c, doc: dict, needs: list[dict]) -> list[str]:
     unmet = [line["id"] for line in state["finish"] if not line.get("met")]
     if unmet:
         holds.append(f"finish lines not met: {', '.join(unmet)}")
-    busy = busy_lanes(state)
+    removed = removed_subjects(c)
+    busy = [lane for lane in busy_lanes(state) if not spent_assignment(state, lane, removed)]
     if busy:
         holds.append(f"lanes not idle or done: {', '.join(busy)}")
     # A merge can land after the pass's cleanup read the record, and the close ends the passes: it waits for the next
