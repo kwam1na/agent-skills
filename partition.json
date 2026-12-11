@@ -37,70 +37,6 @@
       "origin": {
         "seat": "s-7f43c28fd54c",
         "seen": {
-          "s-478b5e34829a": 91
-        },
-        "seq": 23
-      },
-      "path": "lanes[id=lane-2]/focus",
-      "replaces": {
-        "digest": "b4907ae376d249b4",
-        "seat": "s-478b5e34829a",
-        "seq": 41
-      },
-      "value": "V26-3930 review round 3"
-    },
-    {
-      "origin": {
-        "seat": "s-7f43c28fd54c",
-        "seen": {
-          "s-478b5e34829a": 91
-        },
-        "seq": 23
-      },
-      "path": "lanes[id=lane-2]/focusAt",
-      "replaces": {
-        "digest": "ff29c4f3600c99a3",
-        "seat": "s-478b5e34829a",
-        "seq": 41
-      },
-      "value": "2026-12-10T20:07:18.163479Z"
-    },
-    {
-      "origin": {
-        "seat": "s-7f43c28fd54c",
-        "seen": {
-          "s-478b5e34829a": 96
-        },
-        "seq": 27
-      },
-      "path": "lanes[id=lane-2]/since",
-      "replaces": {
-        "digest": "c9ec3a048621f4b2",
-        "seat": "s-478b5e34829a",
-        "seq": 41
-      },
-      "value": "2026-12-10T20:13:31.277302Z"
-    },
-    {
-      "origin": {
-        "seat": "s-7f43c28fd54c",
-        "seen": {
-          "s-478b5e34829a": 96
-        },
-        "seq": 27
-      },
-      "path": "lanes[id=lane-2]/state",
-      "replaces": {
-        "digest": "80a4660097dd3364",
-        "seat": "s-478b5e34829a",
-        "seq": 41
-      },
-      "value": "handed"
-    },
-    {
-      "origin": {
-        "seat": "s-7f43c28fd54c",
-        "seen": {
           "s-478b5e34829a": 96
         },
         "seq": 27
@@ -605,28 +541,6 @@
         "seq": 27
       },
       "path": "queue[subject=V26-3930]/runId",
-      "value": null
-    },
-    {
-      "origin": {
-        "seat": "s-7f43c28fd54c",
-        "seen": {
-          "s-478b5e34829a": 96
-        },
-        "seq": 27
-      },
-      "path": "queue[subject=V26-3930]/stage",
-      "value": "queued"
-    },
-    {
-      "origin": {
-        "seat": "s-7f43c28fd54c",
-        "seen": {
-          "s-478b5e34829a": 96
-        },
-        "seq": 27
-      },
-      "path": "queue[subject=V26-3930]/syncedHead",
       "value": null
     },
     {
