@@ -2532,7 +2532,10 @@ started before it. `doctor --delivery`, `lead-integrate` and the supervisor's st
 delivery registered on the integration target, with what its queue is checking and has queued. Once a
 target peer has merged and every target peer's queue has been empty for the window, 600 seconds unless
 `lead-wait --target-quiet SECONDS` sets the record's own, the supervisor journals `target.settled`,
-which wakes the lead's wait. Merge the target in then, and start the round or the run.
+which wakes the lead's wait. Merge the target in then, and start the round or the run. On a shared
+record only the seat holding `delivery` sets the window. Passing `delivery` on carries the window and
+each target peer's last settled merge, so the new holder settles nothing twice, and it waits a full
+window from the handover before its first settle.
 
 When a flake affects both the integration base and the default branch, land the shared fix on the default
 branch too. Record a `decision.recorded` entry on the delivery naming the fix, the upstream change request

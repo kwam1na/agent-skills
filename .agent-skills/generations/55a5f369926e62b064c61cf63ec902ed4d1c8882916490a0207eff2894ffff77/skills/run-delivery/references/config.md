@@ -138,6 +138,15 @@ checks may need no file at all.
   "harness": "ignore",                        // only to skip an unreadable harness.config.ts on purpose
   "gates": "none",                            // only if the repository truly has no gates (otherwise a hand-off needs a gate run)
   "neverTouch": [".agents", "scripts/"],      // shown in the lane brief
+  "planReach": [                              // optional: the files a path a story names must also reach
+    { "when": "src/registry.json", "alsoTouches": ["tests/test_registry.py", "docs/registry.md"] },
+    { "when": "tests/test_*.py", "new": true, "alsoTouches": ["tests/catalogue.py"] }
+  ],                                          // `when` is a path pattern; `new` (default false) matches only a path
+                                              // not tracked at the base; a folder in alsoTouches ends in `/`. For
+                                              // each path a story's plan section (or a table row naming it) names
+                                              // that a rule matches, lead-setup notes, and doctor's story files row
+                                              // warns of, each alsoTouches path the story neither names nor its lane
+                                              // owns. Neither refuses; without the key nothing is reached
   "format": {                                 // optional: formatting through the delivery ("Formatting" below)
     "check": "format",                        // the binding check that is formatting: one of selection.guards
     "fix": ["node_modules/.bin/prettier", "--write", "--ignore-unknown", "{files}"],
@@ -353,10 +362,13 @@ changes: the branch comes down by an explicit refspec into its remote-tracking r
   `stateDirectory` points elsewhere is refused with `collab.record_elsewhere`.
 - **Joining and feedback.** `collab join` builds a clone's record only from partitions, so every seat's journal starts
   with the first seat's `record.started` and the tracker's init id agrees across machines. A seat that isn't admitted
-  writes only its own `seat.requested`; once admitted, each join journals `plan.seen` for the commit it showed. Where
-  its last join left off is kept in the clone's own git config, as `agent-skills.joined.<key>`. Feedback is on a
-  section, settled by the holder of that section's `plan:` scope, and blocking feedback is a Needs you item that holds
-  until it is.
+  writes only its own `seat.requested`; once admitted, each join journals `plan.seen` for the commit it showed, and
+  so does each `plan-sync` and `plan-rekey` for the commit it left. Where its last join left off is kept in the
+  clone's own git config, as `agent-skills.joined.<key>`. Feedback is on a section, settled by the holder of that
+  section's `plan:` scope. Blocking feedback is a Needs you item that holds until it is; feedback that doesn't block
+  is an item for the same holder that holds nothing (`feedbackOpen`). A seat that has read the plan, once another seat
+  journals reading a later commit, has an item of its own naming the commits and the feedback settled since
+  (`planChanged`), holding nothing, until its next `plan.seen`.
 - **Settings.** `collab.pollSeconds` is a number of seconds, at least 2, default 5; `collab.autoGrant` is true or false,
   default false: when true, on a shared record the `delivery` holder's supervisor grants a requested plan section
   nobody holds on its next pass. Any other value is refused by both commands, naming the setting.
@@ -409,6 +421,12 @@ changes: the branch comes down by an explicit refspec into its remote-tracking r
     }
   },
   "finish": [ { "id": "acs", "text": "Every acceptance criterion met on the delivery base" } ],
+                                              // lead-setup drafts one line per top-level item of the plan's
+                                              // `## Finish line`, `finish-N` with `covers: {criteria: [],
+                                              // proofs: []}`: the lead's to mark (lead-finish) until it narrows
+                                              // covers to what the record proves. A line with no `covers` covers
+                                              // every criterion. --force keeps the file's finish lines,
+                                              // adding evidence-page when a story has video evidence
   "planReview": { "lenses": ["lens.outcome-correctness", "lens.adversarial-testing"] }, // the plan's own review
   "noDeferrals": true,                        // optional: the delivery takes no deferrals. A finding still deferred
                                               // when its story merges is a deferral.breached the lead resolves with
@@ -739,7 +757,11 @@ lead. Any other session, and a closed delivery, is neither, and both hooks allow
   needs a listener: the reason counts the unread wakes, names the latest and what woke it, and names `lead-wake`, which
   reads them all at once. When
   two or more open deliveries share the checkout, which one the session leads can't be told, so it returns `warn`
-  even under `enforce`, naming each delivery without a listener: lead each from its own checkout. The host holds a
+  even under `enforce`, naming each delivery without a listener: lead each from its own checkout. A session seated as
+  the lead by its folder alone while `sessions.json` records another session as the lead is doubted: it may be a lead
+  restarted under a new id, or a lane working in the lead's checkout. It gets `warn`, not `block`, saying it isn't the
+  recorded lead and naming both roles' commands: the `lead-wait` that makes it the recorded lead, and the
+  `lane-start` a lane runs. A payload with no id, or a record naming no lead, is seated as before. The host holds a
   stop at most once in a row: the next stop, which the host marks as following a hold, is a warn.
 - **What a hold records.** A hold or warn that doesn't follow another appends one `hook.held` entry to each named
   delivery's journal, naming the hook, its verdict and what needed the listener. `hook.held` never wakes a `wait`.
