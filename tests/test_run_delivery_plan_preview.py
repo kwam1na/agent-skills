@@ -9,14 +9,19 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import hashlib
+import importlib.util
 import json
 import os
 import subprocess
 import sys
 import threading
 import time
+import tempfile
 import types
 import unittest
+import unittest.mock
+import shutil
 from pathlib import Path
 
 import re
@@ -639,6 +644,102 @@ def ship(key: str, state: str, destination: str, source: str | None = None) -> d
             "destinationBranch": destination}
 
 
+ROOT = Path(__file__).resolve().parents[1]
+# The fixture repository's name, as program-view reads it from its remote's address.
+REPOSITORY_NAME = "origin"
+
+
+class HostedMemberTests(unittest.TestCase):
+    """`program_hosted`: a member from another repository, copied from its hosted page into the hub's folder, with the
+    page's two answers stood in for."""
+
+    PAGE = "https://views.example/d/" + "a" * 64
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec = importlib.util.spec_from_file_location("run_delivery_hosted_member",
+                                                          ROOT / "skills/run-delivery/scripts/run_delivery.py")
+            cls.flow = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(cls.flow)
+        finally:
+            sys.dont_write_bytecode = previous
+
+    def serve(self, answers: dict[str, bytes]) -> list[str]:
+        asked: list[str] = []
+
+        def read(url: str, limit: int) -> bytes:
+            asked.append(url)
+            if url not in answers:
+                raise OSError("unreachable")
+            if len(answers[url]) > limit:
+                raise ValueError(f"answered more than {limit} bytes")
+            return answers[url]
+        patch = unittest.mock.patch.object(self.flow, "hosted_read", read)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return asked
+
+    def cut(self, **change) -> bytes:
+        value = {"schemaVersion": "hosted-delivery-snapshot/3", "sourceFingerprint": "c" * 64,
+                 "document": {"state": {"planned": [{"subject": "PH-1", "stage": "settled"}]},
+                              "journal": [{"kind": "lane.assigned", "at": "2026-12-03T12:00:00Z"}, "not an entry"]},
+                 "needs": {"spec": "delivery-needs-you/1", "running": True, "items": [{"text": "Approve"}]}, **change}
+        return json.dumps(value).encode()
+
+    def answers(self, body: bytes, digest: str | None = None) -> dict[str, bytes]:
+        digest = digest or hashlib.sha256(body).hexdigest()
+        return {f"{self.PAGE}/current": json.dumps({"digest": digest}).encode(),
+                f"{self.PAGE}/snapshots/{digest}": body}
+
+    def test_a_page_s_cut_becomes_a_copy_beside_the_hub_read_as_a_record_s_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            hub = Path(temporary)
+            asked = self.serve(self.answers(self.cut()))
+            found, warning = self.flow.program_hosted(hub, "PH-9", self.PAGE)
+            folder = hub / "members/PH-9"
+            self.assertEqual((found, warning), ({"source": "hosted", "path": str(folder)}, None))
+            self.assertEqual(asked[0], f"{self.PAGE}/current")
+            self.assertEqual(json.loads((folder / "state.json").read_text()),
+                             {"planned": [{"subject": "PH-1", "stage": "settled"}]})
+            self.assertEqual([json.loads(line) for line in (folder / "journal.jsonl").read_text().splitlines()],
+                             [{"kind": "lane.assigned", "at": "2026-12-03T12:00:00Z"}])
+            self.assertEqual(json.loads((folder / "needs-you.json").read_text())["items"], [{"text": "Approve"}])
+            # A later cut without a Needs you list takes the old one away.
+            self.serve(self.answers(self.cut(needs=None)))
+            self.flow.program_hosted(hub, "PH-9", self.PAGE)
+            self.assertFalse((folder / "needs-you.json").exists())
+
+    def test_a_cut_it_cannot_trust_keeps_the_last_copy_or_leaves_the_member_plan_side(self) -> None:
+        body = self.cut()
+        cases = {"served a cut that isn't the digest it named": self.answers(body, "d" * 64) | {
+                     f"{self.PAGE}/snapshots/{'d' * 64}": body},
+                 "named no digest": {f"{self.PAGE}/current": b'{"digest": "short"}'},
+                 "served no delivery cut": self.answers(self.cut(schemaVersion="hosted-program-snapshot/1")),
+                 "OSError": {}}
+        for said, answers in cases.items():
+            with self.subTest(said=said), tempfile.TemporaryDirectory() as temporary:
+                hub = Path(temporary)
+                self.serve(answers)
+                found, warning = self.flow.program_hosted(hub, "PH-9", self.PAGE)
+                self.assertIsNone(found)
+                self.assertEqual(warning, f"PH-9's hosted page couldn't be read ({said}), so its line stays plan-side")
+                (hub / "members/PH-9").mkdir(parents=True)
+                (hub / "members/PH-9/state.json").write_text("{}")
+                found, warning = self.flow.program_hosted(hub, "PH-9", self.PAGE)
+                self.assertEqual(found["source"], "hosted")
+                self.assertTrue(warning.endswith("so its line keeps what it last read"))
+                self.assertEqual((hub / "members/PH-9/state.json").read_text(), "{}")
+
+    def test_without_fetching_it_reads_only_the_copy_it_holds(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            asked = self.serve({})
+            self.assertEqual(self.flow.program_hosted(Path(temporary), "PH-9", self.PAGE, fetch=False), (None, None))
+            self.assertEqual(asked, [])
+
+
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class ProgramViewTests(unittest.TestCase):
     """`program-view --plan`: the hub's document from a program plan and what the repository holds for each member.
@@ -768,10 +869,12 @@ class ProgramViewTests(unittest.TestCase):
         target = self.fx.main.resolve() / ".orchestration/program/hub/program.json"
         self.assertIn(f"program-view: A hub of epics: 8 lines, 7 members; ", out)
         self.assertIn(str(target), out)
-        self.assertIn("program-view: warning: row 6 names PH-6 with a plan outside docs/plans/hub/, so it is no "
-                      "member of this program", out)
+        self.assertIn("program-view: warning: row 6 names PH-6 with a plan outside docs/plans/hub/ and names no "
+                      "repository, so it is no member of this program: give its repository after its title, as "
+                      "`Title (repository)`", out)
         self.assertEqual(doc["program"], {
-            "name": "A hub of epics", "plan": self.PLAN, "folder": "hub", "default": "main", "state": "Needs you",
+            "name": "A hub of epics", "plan": self.PLAN, "folder": "hub", "default": "main",
+            "repository": REPOSITORY_NAME, "state": "Needs you",
             "headline": "Line 8 needs you: Accept PH-8's hand-off.",
             "note": "Lines 7 and 9 are out of date: nothing new from them for over an hour."})
         self.assertIn("program-view: Needs you: Line 8 needs you: Accept PH-8's hand-off.\n", out)
@@ -809,6 +912,45 @@ class ProgramViewTests(unittest.TestCase):
         # Built again with nothing changed, the document is left as it was.
         self.assertIn("; unchanged ", self.program_view())
         self.assertEqual(self.document(), doc)
+
+    def test_a_member_from_another_repository_is_read_from_its_hosted_copy_and_a_page_it_cannot_read_is_said(self):
+        """A program whose rows name the repository each delivers from: PH-31 links its hosted page, which can't be read
+        here, so it keeps the copy an earlier read left beside the hub; PH-32 names its repository by a forge link and
+        links its plan there, so it is Planning; PH-33 links a hosted page never read, so it is plan-side."""
+        folder = self.fx.main / "docs/plans/cross"
+        folder.mkdir()
+        self.addCleanup(shutil.rmtree, folder)
+        unread = "https://127.0.0.1:9/d/" + "a" * 64
+        (folder / "plan.md").write_text(
+            "# Across repositories\n\n## Epics\n\n| # | Epic | Scope | Depends on | Group |\n"
+            "| --- | --- | --- | --- | --- |\n"
+            f"| 1 | [PH-31]({unread}): Payroll export (payroll) | a | none | Money |\n"
+            "| 2 | [PH-32](https://github.com/acme/billing/blob/main/docs/plan.md): Invoices | b | 1 | Money |\n"
+            f"| 3 | [PH-33](../../../payroll/plan.md): Tax tables ([payroll]({unread.replace('a' * 64, 'b' * 64)})) "
+            "| c | 1 and 2 | |\n")
+        hub = self.fx.main.resolve() / ".orchestration/program/cross"
+        self.addCleanup(shutil.rmtree, hub, True)
+        kept = hub / "members/PH-31"
+        kept.mkdir(parents=True)
+        (kept / "state.json").write_text(json.dumps({"planned": [{"subject": "PH-41", "stage": "settled"},
+                                                                 {"subject": "PH-42", "stage": "planned"}]}))
+        (kept / "journal.jsonl").write_text(json.dumps({"kind": "lane.assigned", "at": time.strftime(
+            "%Y-%m-%dT%H:%M:%SZ", time.gmtime())}) + "\n")
+        out = self.program_view("docs/plans/cross/plan.md")
+        doc = json.loads((hub / "program.json").read_text())
+        self.model.validate(doc)
+        self.assertEqual(doc["warnings"], [])
+        lines = {line["row"]: line for line in doc["lines"]}
+        self.assertEqual({n: (line["key"], line["member"], line["found"], line["state"], line["repository"],
+                              line["group"]) for n, line in lines.items()}, {
+            1: ("PH-31", True, {"source": "hosted", "path": str(kept)}, "Running", "payroll", "Money"),
+            2: ("PH-32", True, {"source": "plan"}, "Planning", "billing", "Money"),
+            3: ("PH-33", True, {"source": "plan"}, "Planning", "payroll", None)})
+        self.assertEqual((lines[1]["stops"], lines[3]["dependsOn"]), ([1, 2], [1, 2]))
+        self.assertIn("program-view: warning: PH-31's hosted page couldn't be read (URLError), so its line keeps "
+                      "what it last read", out)
+        self.assertIn("program-view: warning: PH-33's hosted page couldn't be read (URLError), so its line stays "
+                      "plan-side", out)
 
     def test_it_reads_the_working_tree_that_holds_the_plan_wherever_it_is_run(self) -> None:
         tree = self.fx.tmp / "other-tree"

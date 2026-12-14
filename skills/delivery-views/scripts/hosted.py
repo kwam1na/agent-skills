@@ -1079,14 +1079,14 @@ def monitor_liveness(alive,stop):
 
 
 def program_members(directory):
-    """The files a hub's cut is drawn from: its program.json, and each record and archive line's state.json, journal
-    and Needs you list. Read only for the folders it names, so a change to any of them is seen without collecting."""
+    """The files a hub's cut is drawn from: its program.json, and each record, archive and hosted line's state.json,
+    journal and Needs you list. Read only for the folders it names, so a change to any of them is seen without collecting."""
     names=[directory/PROGRAM_DOCUMENT]
     try:doc=json.loads(regular(directory/PROGRAM_DOCUMENT,16*1024*1024) or b'null')
     except ValueError:doc=None
     for line in (doc or {}).get('lines') or [] if isinstance(doc,dict) else []:
         found=line.get('found') if isinstance(line,dict) else None
-        if isinstance(found,dict) and found.get('source') in ('record','archive') and isinstance(found.get('path'),str):
+        if isinstance(found,dict) and found.get('source') in ('record','archive','hosted') and isinstance(found.get('path'),str):
             names.extend(Path(found['path'])/name for name in ('state.json','journal.jsonl',render.NEEDS_FILE))
     return names
 

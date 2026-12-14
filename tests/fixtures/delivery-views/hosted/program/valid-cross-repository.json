@@ -1,0 +1,244 @@
+{
+  "schemaVersion": "hosted-program-snapshot/1",
+  "sourceFingerprint": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "program": {
+    "name": "Admin platform: one release across three repositories",
+    "folder": "data-layer",
+    "default": "main",
+    "state": "Underway",
+    "headline": "Line 1 is running: 3 of 5 stops.",
+    "note": null,
+    "updated": "2026-12-03T12:00:00Z",
+    "repository": "admin"
+  },
+  "lines": [
+    {
+      "row": 1,
+      "key": "PH-1",
+      "title": "Lists show skeleton rows",
+      "scope": "a",
+      "dependsOn": [],
+      "cutFrom": null,
+      "member": true,
+      "source": "record",
+      "state": "Running",
+      "flags": [],
+      "stops": [
+        3,
+        5
+      ],
+      "release": null,
+      "from": null,
+      "dashed": true,
+      "repository": null,
+      "group": "Foundations",
+      "waitingOn": null,
+      "asks": null,
+      "stories": [
+        {
+          "subject": "PH-1-1",
+          "title": "Story PH-1-1",
+          "lane": "lane-1",
+          "landed": true,
+          "landedAt": "2026-12-02T10:00:00Z",
+          "handed": false
+        },
+        {
+          "subject": "PH-1-2",
+          "title": "Story PH-1-2",
+          "lane": "lane-1",
+          "landed": true,
+          "landedAt": "2026-12-02T10:00:00Z",
+          "handed": false
+        },
+        {
+          "subject": "PH-1-3",
+          "title": "Story PH-1-3",
+          "lane": "lane-1",
+          "landed": true,
+          "landedAt": "2026-12-02T10:00:00Z",
+          "handed": false
+        },
+        {
+          "subject": "PH-1-4",
+          "title": "Story PH-1-4",
+          "lane": "lane-1",
+          "landed": false,
+          "landedAt": null,
+          "handed": true
+        },
+        {
+          "subject": "PH-1-5",
+          "title": "Story PH-1-5",
+          "lane": "lane-1",
+          "landed": false,
+          "landedAt": null,
+          "handed": false
+        }
+      ],
+      "href": null
+    },
+    {
+      "row": 2,
+      "key": "PH-11",
+      "title": "Invoices on the cache",
+      "scope": "b",
+      "dependsOn": [
+        1
+      ],
+      "cutFrom": null,
+      "member": true,
+      "source": "plan",
+      "state": "Planning",
+      "flags": [],
+      "stops": null,
+      "release": null,
+      "from": 1,
+      "dashed": true,
+      "repository": "billing",
+      "group": "Foundations",
+      "waitingOn": null,
+      "asks": null,
+      "stories": [],
+      "href": null
+    },
+    {
+      "row": 3,
+      "key": "PH-12",
+      "title": "Payroll export",
+      "scope": "c",
+      "dependsOn": [
+        1
+      ],
+      "cutFrom": null,
+      "member": true,
+      "source": "hosted",
+      "state": "Running",
+      "flags": [
+        "Waiting"
+      ],
+      "stops": [
+        2,
+        4
+      ],
+      "release": null,
+      "from": 1,
+      "dashed": true,
+      "repository": "payroll",
+      "group": "Money",
+      "waitingOn": [
+        "lead"
+      ],
+      "asks": null,
+      "stories": [
+        {
+          "subject": "PH-12-1",
+          "title": "Story PH-12-1",
+          "lane": "lane-1",
+          "landed": true,
+          "landedAt": "2026-12-02T10:00:00Z",
+          "handed": false
+        },
+        {
+          "subject": "PH-12-2",
+          "title": "Story PH-12-2",
+          "lane": "lane-1",
+          "landed": true,
+          "landedAt": "2026-12-02T10:00:00Z",
+          "handed": false
+        },
+        {
+          "subject": "PH-12-3",
+          "title": "Story PH-12-3",
+          "lane": "lane-1",
+          "landed": false,
+          "landedAt": null,
+          "handed": false
+        },
+        {
+          "subject": "PH-12-4",
+          "title": "Story PH-12-4",
+          "lane": "lane-1",
+          "landed": false,
+          "landedAt": null,
+          "handed": false
+        }
+      ],
+      "href": "https://views.example/d/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "row": 4,
+      "key": "PH-13",
+      "title": "Tax tables",
+      "scope": "d",
+      "dependsOn": [
+        3
+      ],
+      "cutFrom": null,
+      "member": true,
+      "source": "plan",
+      "state": "Planning",
+      "flags": [],
+      "stops": null,
+      "release": null,
+      "from": 3,
+      "dashed": true,
+      "repository": "payroll",
+      "group": "Money",
+      "waitingOn": null,
+      "asks": null,
+      "stories": [],
+      "href": "https://views.example/d/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "row": 5,
+      "key": "PH-14",
+      "title": "Refunds",
+      "scope": "e",
+      "dependsOn": [
+        2,
+        4
+      ],
+      "cutFrom": null,
+      "member": true,
+      "source": "plan",
+      "state": "Planning",
+      "flags": [],
+      "stops": null,
+      "release": null,
+      "from": 4,
+      "dashed": true,
+      "repository": "acme/billing",
+      "group": "Money",
+      "waitingOn": null,
+      "asks": null,
+      "stories": [],
+      "href": null
+    },
+    {
+      "row": 6,
+      "key": null,
+      "title": "Reports",
+      "scope": "f",
+      "dependsOn": [
+        5
+      ],
+      "cutFrom": null,
+      "member": false,
+      "source": "none",
+      "state": "Proposed",
+      "flags": [],
+      "stops": null,
+      "release": null,
+      "from": 5,
+      "dashed": true,
+      "repository": "analytics",
+      "group": null,
+      "waitingOn": null,
+      "asks": null,
+      "stories": [],
+      "href": null
+    }
+  ],
+  "warnings": []
+}

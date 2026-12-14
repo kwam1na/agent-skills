@@ -1,8 +1,8 @@
 // The program hub: every delivery under a program plan as one network map. Each member is a line in its lane colour
 // with its stories as stops; a line cut from another branches off it; lines converge on each QA station and then main.
 // A mark's shape is its line's state, and colour is spent only on trouble: Needs you and Waiting. Above the map the
-// program's headline; under it a strip (deliveries closed, where it is, what needs you) and the Lines list, each row
-// opening that delivery's live view or its plan preview. Built on the page controller: location, focus and redraws
+// program's headline; under it a strip (deliveries closed, where it is, what needs you) and the Lines list, grouped as
+// the plan declares, each row opening that delivery's live view, its plan preview or its hosted page. Built on the page controller: location, focus and redraws
 // are page.js's, as are the corner's theme switch and Go to.
 (function () {
   "use strict";
@@ -67,8 +67,8 @@
   var shown = { doc: readable(read("delivery-program")), lines: read("program-lines") || {} };
   if (!isObject(shown.lines)) { shown.lines = {}; }
 
-  /** A line's colour is its row's lane colour, so no line moving changes another's colour. */
-  function colour(row) { return "var(--l" + (((Number(row) || 1) - 1) % 6 + 1) + ")"; }
+  /** A line's colour is its row's lane colour, ten of them, so no line moving changes another's colour. */
+  function colour(row) { return "var(--l" + (((Number(row) || 1) - 1) % 10 + 1) + ")"; }
   /** A started line takes its lane colour; a plan-side line, not yet started, stays in the edge colour. */
   function lineColour(line) { return PLAN_STATES[line.state] === true ? "var(--edge)" : colour(line.row); }
   function drawnOf(line) { return isObject(shown.lines[String(line.row)]) ? shown.lines[String(line.row)] : {}; }
@@ -221,7 +221,7 @@
   function storyWords(story, line) {
     var said = [story.title || story.subject || "A story"];
     if (story.lane) { said.push(story.lane); }
-    said.push(story.landed ? (story.landedAt ? "landed " + when(story.landedAt) : "landed") : "not landed");
+    said.push(story.landed ? (story.landedAt ? "landed " + when(story.landedAt) : "landed") : story.handed === true ? "handed off" : "not landed");
     return said.join(" · ") + (line ? " (" + (line.key || "line " + line.row) + ")" : "");
   }
   function when(stamp) {
@@ -313,9 +313,10 @@
     }
     held.stops.forEach(function (story, index) {
       var p = at(held.spots[index], held.across);
-      var half = story.landed ? TICK : TICK_TODO;
-      var dot = down() ? svg("line", { "class": "map-stop " + (story.landed ? "done" : "todo"), x1: p.x - half, y1: p.y, x2: p.x + half, y2: p.y })
-        : svg("line", { "class": "map-stop " + (story.landed ? "done" : "todo"), x1: p.x, y1: p.y - half, x2: p.x, y2: p.y + half });
+      var kind = story.landed ? "done" : story.handed === true ? "handed" : "todo";
+      var half = kind === "todo" ? TICK_TODO : TICK;
+      var dot = down() ? svg("line", { "class": "map-stop " + kind, x1: p.x - half, y1: p.y, x2: p.x + half, y2: p.y })
+        : svg("line", { "class": "map-stop " + kind, x1: p.x, y1: p.y - half, x2: p.x, y2: p.y + half });
       var href = story.subject ? storyHref(line, story.subject) : null;
       var holder = href ? svg("a", { href: href }) : svg("g", { tabindex: story.subject ? 0 : null });
       holder.setAttribute("class", "map-stop-at");
@@ -474,80 +475,177 @@
     return mark;
   }
 
-  function flagWords(line) {
-    var flags = list(line.flags);
-    return flags.length ? flags.join(" · ") : null;
+  /** Rows as a reader says them: "1", "1 and 8", "1, 3 and 8". */
+  function rowsSaid(rows) {
+    var said = rows.map(String);
+    return said.length < 2 ? said.join("") : said.slice(0, -1).join(", ") + " and " + said[said.length - 1];
   }
-  function stopWords(line) {
-    if (!Array.isArray(line.stops)) { return null; }
-    return line.stops[0] + " of " + plural(line.stops[1], "stop", "stops");
+  /** The repository a line delivers from: its own, for a member from another repository, else the program's. */
+  function repositoryOf(doc, line) {
+    return typeof line.repository === "string" && line.repository ? line.repository
+      : typeof doc.program.repository === "string" && doc.program.repository ? doc.program.repository : null;
+  }
+  /**
+   * A row's mark in the Lines list: an ink dot when closed (a square when ended), a ring with a halo when running, in
+   * the wait colour while waiting and the held colour while it needs you, and a dashed edge ring while plan-side.
+   */
+  function markOf(line) {
+    var held = rowTrouble(line);
+    if (held) { return held; }
+    if (line.state === "Running") { return "live"; }
+    if (PLAN_STATES[line.state] === true) { return "plan"; }
+    return line.state === "Ended" ? "ended" : "closed";
+  }
+  function listMark(shape) {
+    var mark = svg("svg", { "class": "line-mark " + shape, width: 16, height: 16, viewBox: "-8 -8 16 16",
+      "aria-hidden": "true", "data-shape": shape });
+    if (shape === "closed") { add(mark, svg("circle", { "class": "fill", r: 5 })); }
+    else if (shape === "ended") { add(mark, svg("rect", { "class": "fill", x: -4.5, y: -4.5, width: 9, height: 9, rx: 1.5 })); }
+    else if (shape === "plan") { add(mark, svg("circle", { "class": "ring", r: 5 })); }
+    else { add(mark, svg("circle", { "class": "halo", r: 7.5 }), svg("circle", { "class": "ring", r: 4.5 })); }
+    return mark;
+  }
+  /**
+   * Whom a waiting line waits on, as recorded: what the document says, else its open ship pull request. None for a
+   * line whose only wait is a candidate in review: the list shows it by its state.
+   */
+  function waitsOn(line) {
+    if (list(line.flags).indexOf("Waiting") < 0) { return []; }
+    var named = list(line.waitingOn).filter(function (who) { return typeof who === "string" && who; });
+    if (named.length) { return named; }
+    return isObject(line.release) && line.release.waiting ? ["its ship pull request"] : [];
+  }
+  /** A row's trouble in the list: Needs you, else a recorded wait. */
+  function rowTrouble(line) {
+    return list(line.flags).indexOf("Needs you") >= 0 ? "held" : waitsOn(line).length ? "wait" : null;
+  }
+  /** How many lines not yet closed name this one in their Depends on. */
+  function behind(doc, line) {
+    return doc.lines.filter(function (other) {
+      return list(other.dependsOn).indexOf(line.row) >= 0 && CLOSED_STATES.indexOf(other.state) < 0;
+    }).length;
+  }
+  /** A row's one state, its tone, and the mono reason under it, if any. */
+  function stateOf(doc, line) {
+    var held = rowTrouble(line);
+    if (held === "held") { return { words: "Needs you", tone: "held", reason: typeof line.asks === "string" && line.asks ? line.asks : null }; }
+    if (held === "wait") {
+      var whom = waitsOn(line);
+      var blocked = behind(doc, line);
+      return whom.length === 1 ? { words: "Waiting on " + whom[0], tone: "wait", reason: blocked ? blocked + " blocked behind it" : null }
+        : { words: "Waiting on " + whom.length, tone: "wait", reason: whom.join(", ") };
+    }
+    var stories = stopsOf(line);
+    if (line.state === "Running") {
+      var review = stories.filter(function (story) { return !story.landed && story.handed === true; }).length;
+      var flags = list(line.flags).filter(function (flag) { return flag === "Quiet" || flag === "Out of date"; });
+      return { words: "Running", tone: "run", reason: review ? review + " in review" : flags.length ? flags.join(" · ").toLowerCase() : null };
+    }
+    var span = spanOf(stories);
+    if (line.state === "Closed") { return { words: "Closed", tone: "off", reason: span ? "in " + span : null }; }
+    if (line.state === "In QA") { return { words: "Closed", tone: "off", reason: "in QA" + (isObject(line.release) && line.release.branch ? " at " + line.release.branch : "") }; }
+    if (line.state === "On main") { return { words: "Closed", tone: "off", reason: "on main" }; }
+    if (line.state === "Ended") { return { words: "Ended", tone: "off", reason: "not every finish line met" }; }
+    return { words: { Proposed: "Not planned" }[line.state] || STATE_WORDS[line.state] || line.state, tone: "off", reason: null };
+  }
+  /**
+   * A row's stories as thick ticks in its line's colour, as the map draws them: solid once merged, faint while handed
+   * off, a short edge tick while still to come; and one mono count under them. A plan-side line says what it comes
+   * after instead.
+   */
+  function storiesOf(line) {
+    var cell = el("div", "line-stories");
+    if (PLAN_STATES[line.state] === true) {
+      var after = list(line.dependsOn);
+      add(cell, el("span", "line-count", after.length ? "After " + rowsSaid(after) : ""));
+      return cell;
+    }
+    var stories = stopsOf(line);
+    var ticks = el("span", "line-ticks");
+    ticks.setAttribute("aria-hidden", "true");
+    stories.forEach(function (story) {
+      ticks.appendChild(el("span", "tick " + (story.landed ? "merged" : story.handed === true ? "handed" : "todo")));
+    });
+    var merged = stories.filter(function (story) { return story.landed; }).length;
+    var handed = stories.filter(function (story) { return !story.landed && story.handed === true; }).length;
+    var count = handed ? (merged ? merged + " merged · " : "") + handed + " handed off" : merged + " merged";
+    add(cell, ticks, el("span", "line-count", count));
+    return cell;
   }
 
   /**
-   * The Lines list, as direction A sets it: a row per line, its dot in its lane colour (a dashed ring while it hasn't
-   * started), its number and title over its key, how far it has come, its state, and a link to open it. Picking the
-   * title traces that line alone on the map.
+   * The Lines list: a row per line, in plan order, under each group's quiet label when the plan declares groups. A row
+   * is its mark, which picks the line to trace it alone on the map; its number and title, with its key and repository
+   * under them; its stories; and its state, with a reason under it. The whole row opens the line's page.
    */
   function drawLines(doc) {
     var section = el("section", "chapter program-lines-chapter");
     section.id = "lines";
+    var repositories = doc.lines.map(function (line) { return repositoryOf(doc, line); })
+      .filter(function (name, at, all) { return name && all.indexOf(name) === at; }).length;
     var head = add(el("div", "program-lines-head"), el("h2", "program-section-title", "Lines"),
-      el("span", "program-lines-hint", "Pick a line to trace it; open it for its live view"));
+      el("span", "program-lines-count", plural(doc.lines.length, "epic", "epics") +
+        (repositories ? " · " + plural(repositories, "repository", "repositories") : "")));
     var inner = add(el("div", "inner"), head);
-    var rows = el("ol", "program-lines");
     var now = picked.get();
+    var grouped = doc.lines.some(function (line) { return typeof line.group === "string" && line.group; });
+    // The plan's groups in the order it first names them, each holding its rows in plan order.
+    var groups = [], byName = {};
     doc.lines.forEach(function (line) {
-      var planned = PLAN_STATES[line.state] === true;
-      var row = el("li", "program-line" + (trouble(line) ? " " + trouble(line) : "") + (now === line.row ? " picked" : ""));
-      row.id = "line-" + line.row;
-      row.setAttribute("data-row", String(line.row));
-      row.setAttribute("data-state", line.state);
-      row.style.setProperty("--line", lineColour(line));
-      var dot = svg("svg", { "class": "line-dot" + (planned ? " plan" : ""), width: 16, height: 16, viewBox: "0 0 16 16", "aria-hidden": "true" });
-      dot.appendChild(svg("circle", { cx: 8, cy: 8, r: 6 }));
-      var pick = el("button", "line-pick");
-      pick.type = "button";
-      pick.setAttribute("data-key", page.key("pick", line.key || "row-" + line.row));
-      pick.setAttribute("aria-pressed", String(now === line.row));
-      pick.setAttribute("aria-label", (now === line.row ? "Show every line" : "Show line " + line.row + " alone") + ": " + nameOf(line));
-      add(pick, add(el("span", "line-name"), el("span", "line-number", String(line.row)), " · ", el("span", "line-title", line.title)),
-        line.key ? el("span", "line-key", line.key) : el("span", "line-note", "No key yet"));
-      pick.addEventListener("click", function () {
-        picked.set(picked.get() === line.row ? null : line.row);
-        page.redraw(draw, "reader");
-      });
-      // The board's columns: stories and lanes; when, or what the line waits on; and its state in a word or two.
-      var stories = stopsOf(line);
-      var lanes = stories.map(function (story) { return story.lane; }).filter(function (lane, at, all) { return lane && all.indexOf(lane) === at; }).length;
-      var count = Array.isArray(line.stops) ? (line.state === "Running" ? line.stops[0] + " of " + plural(line.stops[1], "story", "stories")
-        : plural(line.stops[1], "story", "stories")) : null;
-      var span = planned ? (list(line.dependsOn).length ? "Depends on " + line.dependsOn.join(", ") : null) : spanOf(stories);
-      var progress = el("span", "line-progress");
-      if (count) { add(progress, el("span", "line-stops", count + (lanes ? " · " + plural(lanes, "lane", "lanes") : ""))); }
-      var when = el("span", "line-span", span || "");
-      var words = { "In QA": "Closed · in QA", "On main": "Closed · on main", Proposed: "Not planned" }[line.state] || STATE_WORDS[line.state] || line.state;
-      var state = add(el("span", "line-facts"), el("span", "line-state", words),
-        isObject(line.release) && line.release.branch ? el("span", "line-release", "at " + line.release.branch) : null,
-        flagWords(line) ? el("span", "line-flags", flagWords(line)) : null);
-      var link = linkOf(line);
-      var opens = drawnOf(line).opens;
-      var open = link ? el("a", "line-open", { live: "Live view", preview: "Plan preview", hosted: "Hosted page" }[opens] || "Open")
-        : el("span", "line-closed", "");
-      if (link) {
-        open.setAttribute("href", link);
-        open.setAttribute("data-key", page.key("open", line.key || "row-" + line.row));
-        open.setAttribute("title", { live: "Open its live view", preview: "Open its plan preview", hosted: "Open its hosted page" }[opens] || "Open it");
-      }
-      add(row, dot, pick, progress, when, state, open);
-      rows.appendChild(row);
+      var name = grouped && typeof line.group === "string" && line.group ? line.group : "";
+      if (!Object.prototype.hasOwnProperty.call(byName, name)) { byName[name] = { name: name, lines: [] }; groups.push(byName[name]); }
+      byName[name].lines.push(line);
     });
-    add(inner, rows);
+    groups.forEach(function (group) {
+      var rows = el("ol", "program-lines");
+      group.lines.forEach(function (line) { rows.appendChild(drawRow(doc, line, now)); });
+      if (!grouped) { add(inner, rows); return; }
+      var block = el("div", "program-group");
+      block.setAttribute("data-group", group.name);
+      add(inner, add(block, group.name ? el("p", "program-group-label", group.name) : null, rows));
+    });
     if (list(doc.warnings).length) {
       var warned = el("ul", "program-warnings");
       doc.warnings.forEach(function (warning) { warned.appendChild(el("li", null, warning)); });
       add(inner, warned);
     }
     return add(section, inner);
+  }
+  function drawRow(doc, line, now) {
+    var row = el("li", "program-line" + (rowTrouble(line) ? " " + rowTrouble(line) : "") + (now === line.row ? " picked" : "") +
+      (PLAN_STATES[line.state] === true ? " plan" : ""));
+    row.id = "line-" + line.row;
+    row.setAttribute("data-row", String(line.row));
+    row.setAttribute("data-state", line.state);
+    row.style.setProperty("--line", lineColour(line));
+    var pick = el("button", "line-pick");
+    pick.type = "button";
+    pick.setAttribute("data-key", page.key("pick", line.key || "row-" + line.row));
+    pick.setAttribute("aria-pressed", String(now === line.row));
+    pick.setAttribute("aria-label", (now === line.row ? "Show every line" : "Show line " + line.row + " alone") + ": " + nameOf(line));
+    pick.appendChild(listMark(markOf(line)));
+    pick.addEventListener("click", function () {
+      picked.set(picked.get() === line.row ? null : line.row);
+      page.redraw(draw, "reader");
+    });
+    var link = linkOf(line);
+    var opens = drawnOf(line).opens;
+    var title = link ? el("a", "line-open line-title", line.title) : el("span", "line-title", line.title);
+    if (link) {
+      title.setAttribute("href", link);
+      title.setAttribute("data-key", page.key("open", line.key || "row-" + line.row));
+      title.setAttribute("title", { live: "Open its live view", preview: "Open its plan preview", hosted: "Open its hosted page" }[opens] || "Open it");
+      row.classList.add("opens");
+    }
+    var repository = repositoryOf(doc, line);
+    var who = [line.key || "No key yet"].concat(repository ? [repository] : []).join(" · ");
+    var name = add(el("div", "line-name-cell"), add(el("span", "line-name"), el("span", "line-number", String(line.row)), "\u00a0 ", title),
+      el("span", line.key ? "line-key" : "line-key line-note", who));
+    var state = stateOf(doc, line);
+    var facts = add(el("div", "line-facts " + state.tone), el("span", "line-state", state.words),
+      state.reason ? el("span", "line-reason", state.reason) : null);
+    add(row, pick, name, storiesOf(line), facts);
+    return row;
   }
 
   function drawSkeleton() {

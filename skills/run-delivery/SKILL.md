@@ -243,6 +243,14 @@ command. The hub reads members only from this machine's records and archives, so
 shows only once its record or archive reaches this checkout. Until then its line shows what its plan says. A member
 record that can't be read still counts as a delivery under way: its line reads Running and Out of date.
 
+A member from another repository, whose row names that repository, is read from the hosted page its row links:
+`program-view` asks the page's `/current` for its cut's digest, reads `/snapshots/<digest>`, checks it against that
+digest, and keeps its record, journal and "Needs you" list in `members/<KEY>/` beside `program.json`, read as an archive
+is. A page that can't be read is said as a warning, never failing the command, and the line keeps the copy from its last
+read, or stays plan-side without one. The hub's watcher reads each such page again when it takes the program's forge
+snapshot, at most every 5 minutes; the local page shows the copy as last read. Its hosted page opens from its line, on
+the local hub and the hosted one.
+
 Every live view this repository runs serves the hub locally at `/program/<folder>`, drawn on request from
 `program.json`. Each member's state is read afresh from its record. The page asks again every 3 seconds, and the server
 answers 304 while `program.json`, every member's record and the minute stand still.

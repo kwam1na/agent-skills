@@ -29,8 +29,9 @@ focus to is tinted instead, since nothing was typed.
 ## Colour
 
 - **Lanes.** `--l1` to `--l6` are the lane hues. A lane's thread, stops and
-  owner take its hue. On the program hub, a line takes its row's hue, so moving
-  one line never recolours another.
+  owner take its hue. On the program hub, a line takes its row's hue from
+  `--l1` to `--l10`, the ten in turn, so moving one line never recolours
+  another and ten lines never share one.
 - **Trouble.** `--held` is a stop, a failure or "Needs you", with
   `--held-wash` behind a standing setback. `--wait` is waiting: a candidate
   with a reviewer or a pipeline, or an open ship pull request. These two are
@@ -75,8 +76,9 @@ line in a 7px ring in `--edge`:
 | Ring | Ready |
 | Dashed ring | Planning or Proposed |
 
-Each line that has started is drawn in its row's lane hue, `--l1` to `--l6`, and
-its stories are thick ticks across it in that hue, faint while not yet landed.
+Each line that has started is drawn in its row's lane hue, `--l1` to `--l10`, and
+its stories are thick ticks across it in that hue: solid once merged, at 40%
+while handed off, and short in `--edge` while still to come.
 A Proposed, Planning or Ready line is drawn dashed in `--edge`, never a lane hue;
 a started line with no integration branch yet is dashed in its own hue. A line's mark takes `--held` while
 it needs you and `--wait` while it is waiting, over its lane hue.
@@ -97,6 +99,25 @@ wide page, line-height 1.02 and letter-spacing -0.02em. The plan title's rest,
 after its first `: `, sits under it as a 17px tagline in `--soft`, and a meta line
 above it, in `--mono` at 12px in `--faint`, names the plan and how many
 deliveries have closed. A title with no `: ` is the heading whole.
+
+The Lines list under the map draws each line as a row of four columns, its mark
+at 16px, its number and title over its key and repository in `--mono`, its
+stories as the same ticks over one count in `--mono`, and one state over its
+reason in `--mono`:
+
+| Mark | Line |
+| --- | --- |
+| Filled ink dot | Closed, In QA or On main |
+| Ink square | Ended |
+| Ring with a halo, in ink | Running |
+| Ring with a halo, in `--wait` | Waiting on someone |
+| Ring with a halo, in `--held` | Needs you |
+| Dashed ring in `--edge` | Planning, Ready or Proposed |
+
+The state is in `--soft` while running, `--faint` once closed or while
+plan-side, and in `--wait` or `--held` for its trouble. A group the plan
+declares is a label in `--mono` at 11px in `--faint`, in line with the titles
+over its rows. The whole row opens the line's page; its mark picks the line.
 
 A page served under a policy that refuses style attributes, as the hosted viewer
 is, gets a line's hue only through its style object (`style.setProperty`), never

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 
 import { expect, openPage } from "./support.mjs";
-import { BOARDS, line, program, record, renderProgram, renderProgramRaw } from "./program-fixtures.mjs";
+import { BOARDS, HOSTED, HOSTED_TWO, line, program, record, renderProgram, renderProgramRaw } from "./program-fixtures.mjs";
 
 const ADDRESS = "http://localhost/program/program";
 async function open(page, scenario = {}) {
@@ -21,10 +21,11 @@ function dashed(app) {
   return [...app.querySelectorAll(".map-line")].filter((group) => group.querySelector(".map-track").classList.contains("dashed"))
     .map((group) => Number(group.getAttribute("data-row")));
 }
+/** Each row of the Lines list: its number, title, state and the reason under it. */
 function rows(app) {
-  return [...app.querySelectorAll(".program-line")].map((row) => [row.querySelector(".line-pick .line-number").textContent,
+  return [...app.querySelectorAll(".program-line")].map((row) => [row.querySelector(".line-number").textContent,
     row.querySelector(".line-title").textContent, row.querySelector(".line-state").textContent,
-    row.querySelector(".line-flags")?.textContent ?? null]);
+    row.querySelector(".line-reason")?.textContent ?? null]);
 }
 function strip(app) {
   return Object.fromEntries([...app.querySelectorAll(".strip-part")].map((part) => [part.getAttribute("data-part"),
@@ -67,7 +68,8 @@ test("the Underway-needs-you board: colour only on Needs you (held) and Waiting 
   const [shown] = await open(renderProgram(BOARDS.needsYou()));
   expect(sentence(shown.app)).toBe("Line 2 needs you: Approve the base merge.");
   expect(marks(shown.app)).toEqual([[1, "closed", "wait"], [2, "live", "held"], [3, "proposed", ""], [4, "proposed", ""]]);
-  expect(rows(shown.app).slice(0, 2)).toEqual([["1", "Epic 1", "Closed", "Waiting"], ["2", "Epic 2", "Running", "Needs you"]]);
+  expect(rows(shown.app).slice(0, 2)).toEqual([["1", "Epic 1", "Waiting on its ship pull request", null],
+    ["2", "Epic 2", "Needs you", "Approve the base merge"]]);
   // While a line needs you the strip leads with it, then the running line's stops, then what waits.
   expect(strip(shown.app)).toEqual({ needs: "Approve the base merge.", running: "5 of 7 stops on line 2 · 1 lane",
     waiting: "Its ship pull request is open" });
@@ -77,7 +79,7 @@ test("the Underway-needs-you board: colour only on Needs you (held) and Waiting 
   // Running 5 of 7: its record holds five landed stories and two being built.
   expect([...shown.app.querySelectorAll('.map-line[data-row="2"] .map-stop')].map((stop) => stop.getAttribute("class")))
     .toEqual(["map-stop done", "map-stop done", "map-stop done", "map-stop done", "map-stop done", "map-stop todo", "map-stop todo"]);
-  expect(shown.app.querySelector('.program-line[data-row="2"] .line-stops').textContent).toBe("5 of 7 stories · 1 lane");
+  expect(shown.app.querySelector('.program-line[data-row="2"] .line-count').textContent).toBe("5 merged");
 });
 
 test("the Releasing board: each line branches off the one it was cut from, and the QA lines converge on dev-alt-8, then main", async () => {
@@ -102,8 +104,8 @@ test("the Releasing board: each line branches off the one it was cut from, and t
   for (const row of [1, 2, 3]) expect(runEnd(shown.app, row)).toEqual([station[0] - 11, station[1]]);
   expect(shown.app.querySelectorAll('.map-line[data-row="4"] .map-run')).toHaveLength(0);
   expect(shown.app.querySelectorAll(".map-trunk")).toHaveLength(1);
-  expect(rows(shown.app).map((row) => row[2])).toEqual(["Closed · in QA", "Closed · in QA", "Closed · in QA", "Ready"]);
-  expect(shown.app.querySelector('.program-line[data-row="1"] .line-release').textContent).toBe("at dev-alt-8");
+  expect(rows(shown.app).map((row) => row.slice(2))).toEqual([["Closed", "in QA at dev-alt-8"], ["Closed", "in QA at dev-alt-8"],
+    ["Closed", "in QA at dev-alt-8"], ["Ready", null]]);
 });
 
 test("the Complete board: every line runs into main, with no QA station", async () => {
@@ -419,7 +421,7 @@ test("a started line with no integration branch yet keeps its lane colour, dashe
   expect(groups.map((group) => group.style.getPropertyValue("--line"))).toEqual(["var(--l1)", "var(--edge)"]);
   expect(groups[0].querySelector(".map-track").getAttribute("class")).toBe("map-track dashed");
   expect(groups[0].querySelector(".map-label").getAttribute("class")).toBe("map-label");
-  expect(shown.app.querySelector('.program-line[data-row="1"] .line-dot').getAttribute("class")).toBe("line-dot");
+  expect(shown.app.querySelector('.program-line[data-row="1"] .line-mark').getAttribute("data-shape")).toBe("live");
 });
 
 test("a line's stops spread evenly over it, and a running line's mark sits halfway between landed and to come", async () => {
@@ -524,17 +526,24 @@ test("a running line's mark sits at its start before anything has landed and at 
   expect(shown.app.querySelector('.strip-part[data-part="running"] .strip-note').textContent).toMatch(/^last landed \d+ \w{3} \d\d:\d\d UTC · PH-1-2$/);
 });
 
-test("the Lines list's words: a closed line's stories and lanes, its state with where it was merged, and a plan-side line's dependency", async () => {
+test("the Lines list's words: a closed line's stories, its state with where it was merged, and a plan-side line's dependencies", async () => {
   const [done] = await open(renderProgram(BOARDS.complete()));
-  expect(rows(done.app).map((row) => row[2])).toEqual(["Closed · on main", "Closed · on main", "Closed · on main", "Closed · on main"]);
-  expect(done.app.querySelector('.program-line[data-row="1"] .line-stops').textContent).toBe("2 stories · 1 lane");
-  const doc = program([line(1, "Closed", { stops: [1, 1], dashed: false }), line(2, "Proposed", { dependsOn: [1] })],
-    { state: "Releasing", headline: "1 line closed; 0 in QA." });
+  expect(rows(done.app).map((row) => row.slice(2))).toEqual(Array(4).fill(["Closed", "on main"]));
+  expect(done.app.querySelector('.program-line[data-row="1"] .line-count').textContent).toBe("2 merged");
+  const doc = program([line(1, "Closed", { stops: [1, 1], dashed: false }), line(2, "Ended", { stops: [1, 2], dashed: false }),
+    line(3, "Proposed", { dependsOn: [1] }), line(4, "Planning", { dependsOn: [1, 2, 3] }), line(5, "Ready")],
+    { state: "Releasing", headline: "2 lines closed; 0 in QA." });
   const [shown] = await open(renderProgram(doc));
-  expect(shown.app.querySelector('.program-line[data-row="2"] .line-span').textContent).toBe("Depends on 1");
-  expect(shown.app.querySelector('.program-line[data-row="2"] .line-stops')).toBeNull();
-  // Six cells per row, as the board lays them out.
-  expect(shown.app.querySelector('.program-line[data-row="1"]').children).toHaveLength(6);
+  const count = (row) => shown.app.querySelector(`.program-line[data-row="${row}"] .line-count`).textContent;
+  expect([1, 2, 3, 4, 5].map(count)).toEqual(["1 merged", "1 merged", "After 1", "After 1, 2 and 3", ""]);
+  expect(rows(shown.app).map((row) => row.slice(2))).toEqual([["Closed", null], ["Ended", "not every finish line met"],
+    ["Not planned", null], ["Planning", null], ["Ready", null]]);
+  // A plan-side line draws no ticks: what it comes after stands in their place.
+  expect(shown.app.querySelectorAll('.program-line[data-row="3"] .tick')).toHaveLength(0);
+  // Four cells per row: the mark, the name, the stories and the state.
+  expect(shown.app.querySelector('.program-line[data-row="1"]').children).toHaveLength(4);
+  expect([1, 2, 3].map((row) => shown.app.querySelector(`.program-line[data-row="${row}"] .line-mark`).getAttribute("data-shape")))
+    .toEqual(["closed", "ended", "plan"]);
 });
 
 test("the fallbacks: a station not yet started with nothing running stands on the last waiting line's row; with every line plan-side, main stands on the first row; a plan-side note that would run off the map stays under its line", async () => {
@@ -548,4 +557,90 @@ test("the fallbacks: a station not yet started with nothing running stands on th
   const width = Number(calm.app.querySelector(".program-map").getAttribute("viewBox").split(" ")[2]);
   const note = calm.app.querySelector('.map-line[data-row="4"] .map-note');
   expect(Number(note.getAttribute("x")) + note.textContent.length * 6.7).toBeLessThan(width);
+});
+
+/** Line 3's hosted copy: two stories merged, two planned, a lane blocked waiting on the lead. */
+function heldOnLead() {
+  const made = record([["PH-3-1", "merged", "lane-1"], ["PH-3-2", "merged", "lane-1"], ["PH-3-3", "planned", "lane-2"], ["PH-3-4", "planned", "lane-2"]]);
+  made.state.lanes = [{ id: "lane-2", state: "blocked", waitingOn: "lead" }];
+  return made;
+}
+
+test("a cross-repository program with groups: each group's quiet label over its rows in plan order, every line drawn, and a row from another repository opening its hosted page", async () => {
+  const [shown] = await open(renderProgram(BOARDS.crossGrouped(), { records: { 3: heldOnLead() } }));
+  const app = shown.app;
+  // Every member is a line, on the map and in the list, and nothing is warned about.
+  expect([...app.querySelectorAll(".map-line")].map((group) => Number(group.getAttribute("data-row")))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  expect(app.querySelector(".program-warnings")).toBeNull();
+  // The plan's groups in the order it first names them, each with its rows in plan order; a row in no group stands
+  // unlabelled where the plan first puts one.
+  const groups = [...app.querySelectorAll(".program-group")].map((block) => [block.querySelector(".program-group-label")?.textContent ?? null,
+    [...block.querySelectorAll(".program-line")].map((row) => Number(row.getAttribute("data-row")))]);
+  expect(groups).toEqual([["Foundations", [1, 2, 6]], ["Money", [3, 4, 5]], ["Reports", [7, 8, 9]], [null, [10]]]);
+  // Under each title, its key and the repository it delivers from: the program's own, or the row's.
+  const who = (row) => app.querySelector(`.program-line[data-row="${row}"] .line-key`).textContent;
+  expect([1, 2, 3, 8].map(who)).toEqual(["PH-1 · admin", "PH-2 · billing", "PH-3 · payroll", "PH-8 · analytics"]);
+  // A member from another repository opens the hosted page its row links, whether or not that page has been read.
+  const open3 = app.querySelector('.program-line[data-row="3"] a.line-open');
+  expect([open3.getAttribute("href"), open3.getAttribute("title")]).toEqual([HOSTED, "Open its hosted page"]);
+  expect(app.querySelector('.program-line[data-row="4"] a.line-open').getAttribute("href")).toBe(HOSTED_TWO);
+  expect(app.querySelector('.program-line[data-row="2"] a.line-open')).toBeNull();
+  // Its state is read from its hosted copy: two of four merged, waiting on the lead its blocked lane names.
+  // Line 4 comes after it and hasn't closed, so one line is blocked behind it.
+  expect(rows(app).find((row) => row[0] === "3").slice(2)).toEqual(["Waiting on lead", "1 blocked behind it"]);
+  expect(app.querySelector('.program-line[data-row="3"] .line-mark').getAttribute("data-shape")).toBe("wait");
+  expect(app.querySelector('.program-line[data-row="3"] .line-count').textContent).toBe("2 merged");
+  // Over the list, how many epics and from how many repositories.
+  expect(app.querySelector(".program-lines-count").textContent).toBe("10 epics · 4 repositories");
+  // Dependencies across repositories still draw: line 2 leaves line 1, and line 5 says what it comes after.
+  expect(points(app, 2)[1]).toBe(70);
+  expect(app.querySelector('.program-line[data-row="5"] .line-count').textContent).toBe("After 2 and 4");
+  // Ten lane colours, one per row, so no two of the ten started lines share one.
+  const started = [1, 3, 6, 7, 8, 9, 10];
+  expect(started.map((row) => app.querySelector(`.map-line[data-row="${row}"]`).style.getPropertyValue("--line")))
+    .toEqual(started.map((row) => `var(--l${row})`));
+});
+
+test("the same program with no groups is one flat list in plan order", async () => {
+  const [shown] = await open(renderProgram(BOARDS.crossFlat(), { records: { 3: heldOnLead() } }));
+  expect(shown.app.querySelectorAll(".program-group, .program-group-label")).toHaveLength(0);
+  expect(shown.app.querySelectorAll("ol.program-lines")).toHaveLength(1);
+  expect(rows(shown.app).map((row) => Number(row[0]))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+});
+
+test("a line's stories are ticks in its colour, as the map draws them: merged solid, handed off faint, to come short, under one count", async () => {
+  const records = { 1: record([["PH-1-1", "merged", "lane-1"], ["PH-1-2", "queued", "lane-1"], ["PH-1-3", "planned", "lane-2"]]) };
+  const doc = program([line(1, "Running", { stops: [1, 3], dashed: false })], { state: "Underway", headline: "Line 1 is running: 1 of 3 stops." });
+  const [shown] = await open(renderProgram(doc, { records }));
+  const row = shown.app.querySelector('.program-line[data-row="1"]');
+  expect([...row.querySelectorAll(".tick")].map((tick) => tick.className)).toEqual(["tick merged", "tick handed", "tick todo"]);
+  expect(row.querySelector(".line-count").textContent).toBe("1 merged · 1 handed off");
+  // A running line's reason is what it has in review: the stories handed off and not yet merged.
+  expect(row.querySelector(".line-reason").textContent).toBe("1 in review");
+  expect([...shown.app.querySelectorAll('.map-line[data-row="1"] .map-stop')].map((stop) => stop.getAttribute("class")))
+    .toEqual(["map-stop done", "map-stop handed", "map-stop todo"]);
+  expect(shown.app.querySelector('.map-line[data-row="1"] [data-subject="PH-1-2"]').getAttribute("aria-label"))
+    .toBe("Story PH-1-2 · lane-1 · handed off (PH-1)");
+  // The whole row opens nothing without a page to open; its mark still picks the line.
+  expect(row.classList.contains("opens")).toBe(false);
+  expect(row.querySelector("button.line-pick .line-mark")).not.toBeNull();
+});
+
+test("a line waiting on more than one says how many, and names them under it; a closed line says how long it took", async () => {
+  const held = record([["PH-1-1", "merged", "lane-1"], ["PH-1-2", "planned", "lane-2"]]);
+  held.state.lanes = [{ id: "lane-1", state: "blocked", waitingOn: "Reviewer A" }, { id: "lane-2", state: "waiting", waitingOn: "finance" },
+    { id: "lane-3", state: "blocked", waitingOn: "Reviewer A" }];
+  const closed = record([["PH-2-1", "merged", "lane-1"], ["PH-2-2", "merged", "lane-1"]]);
+  closed.journal.push({ id: 9, at: "2026-12-02T00:00:00Z", kind: "delivery.closed", subject: null });
+  const doc = program([line(1, "Running", { stops: [1, 2], dashed: false, flags: ["Waiting"] }), line(2, "Closed", { stops: [2, 2], dashed: false })],
+    { state: "Underway", headline: "Line 1 is running: 1 of 2 stops." });
+  const [shown] = await open(renderProgram(doc, { records: { 1: held, 2: closed } }));
+  expect(rows(shown.app).map((row) => row.slice(2))).toEqual([["Waiting on 2", "Reviewer A, finance"], ["Closed", "in 25 h 0 min"]]);
+  expect(shown.app.querySelector('.program-line[data-row="1"] .line-facts').classList.contains("wait")).toBe(true);
+  expect(shown.app.querySelector('.program-line[data-row="2"] .line-facts').classList.contains("off")).toBe(true);
+  // Running, waiting and held marks are a ring with a halo in their colour; a closed one an ink dot.
+  expect([...shown.app.querySelectorAll('.program-line[data-row="1"] .line-mark circle')].map((c) => c.getAttribute("class"))).toEqual(["halo", "ring"]);
+  expect(shown.app.querySelector('.program-line[data-row="1"] .line-mark').getAttribute("data-shape")).toBe("wait");
+  // With no repository named anywhere, the count over the list names the epics alone.
+  expect(shown.app.querySelector(".program-lines-count").textContent).toBe("2 epics");
 });
