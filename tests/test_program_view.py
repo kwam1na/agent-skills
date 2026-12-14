@@ -423,15 +423,20 @@ class CrossRepositoryTests(unittest.TestCase):
         text = table("| 1 | [PH-1](PH-1-lists.md): Lists (v2) | s | none |",
                      "| 2 | [PH-5](../elsewhere/PH-5.md): Close and wait (and keep it heard) | s | none |",
                      "| 3 | [PH-6](https://example.com/docs/PH-6.md): A plain link | s | none |",
-                     "| 4 | [PH-7](https://gitlab.example/acme/payroll/-/blob/main/plan.md): Forged | s | none |")
+                     "| 4 | [PH-7](https://gitlab.example/acme/payroll/-/blob/main/plan.md): Forged | s | none |",
+                     "| 5 | [ACME-2](https://acme.atlassian.net/browse/ACME-2): A tracker's page | s | none |",
+                     "| 6 | [PH-8](https://www.notion.so/team/Plan-abc123): A document's page | s | none |",
+                     "| 7 | [PH-9](https://github.com/acme/billing): A repository's own page | s | none |")
         rows = program.program_rows(PLAN, text)
         self.assertEqual([(row["title"], row["repository"]) for row in rows],
                          [("Lists (v2)", None), ("Close and wait (and keep it heard)", None), ("A plain link", None),
-                          ("Forged", "payroll")])
+                          ("Forged", "payroll"), ("A tracker's page", None), ("A document's page", None),
+                          ("A repository's own page", None)])
         doc = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}).build(text)
         self.assertEqual([line["key"] for line in doc["lines"]], ["PH-1", "PH-7"])
-        self.assertEqual([warning.split(" with ")[0] for warning in doc["warnings"]], ["row 2 names PH-5",
-                                                                                       "row 3 names PH-6"])
+        # Only a page under a forge's repository routes names a repository: every other link is a real problem.
+        self.assertEqual([warning.split(" with ")[0] for warning in doc["warnings"]], [
+            "row 2 names PH-5", "row 3 names PH-6", "row 5 names ACME-2", "row 6 names PH-8", "row 7 names PH-9"])
 
     def test_members_from_other_repositories_are_lines_read_from_their_hosted_page_or_plan_side(self) -> None:
         repo = self.repository()
@@ -464,10 +469,10 @@ class CrossRepositoryTests(unittest.TestCase):
         repo = self.repository()
         repo.records["PH-12"] = facts(closed=True, stops=[5, 5])
         text = CROSS.replace("[PH-11](https://github.com/acme/billing/blob/main/docs/plans/invoices.md)",
-                             "[PH-11](https://github.com/acme/billing)")
+                             "[PH-11](https://github.com/acme/billing/issues/7)")
         lines = by_row(repo.build(text))
         self.assertEqual((lines[3]["state"], lines[3]["stops"]), ("Closed", [5, 5]))
-        # A forge link to the repository alone names it, and links no plan.
+        # A forge link under a route that isn't one of the repository's files names it, and links no plan.
         self.assertEqual((lines[2]["state"], lines[2]["found"], lines[2]["planFile"]),
                          ("Proposed", {"source": "none"}, False))
 

@@ -225,8 +225,9 @@ alone, with each member's record or archive.
   repository names it in parentheses after its title, as `Title (repository)`,
   where `repository` is a name or `owner/name`. That name may itself be a link
   to the delivery's hosted page, or the key may link the hosted page instead of
-  the plan. A key linking a forge's page for the repository, such as its plan's
-  `/blob/` address, names the repository without the parentheses.
+  the plan. A key linking a page under one of a forge's repository routes, such
+  as its plan's `/blob/` address, names the repository without the parentheses;
+  any other link, such as a tracker's or a document's page, names none.
 - `Scope` is the epic's scope in a sentence or a short HTML list.
 - `Depends on` is row numbers, separated by commas, spaces or `and`, or `none`.
   A row number the table doesn't have is refused.

@@ -9,8 +9,8 @@ in, and empty, or a missing column, puts it in none. The hub never names a group
 
 A delivery is a member when the table names its key and its plan file sits in the program plan's folder. An epic that
 delivers from another repository is a member too when its row names that repository: a trailing `(repository)` in the
-Epic cell, which may link the delivery's hosted page as `([repository](https://host/d/<publicId>))`, or a forge link,
-`[KEY](https://forge/owner/repository/...)`. Its state is read from its hosted page when the row links one, and is
+Epic cell, which may link the delivery's hosted page as `([repository](https://host/d/<publicId>))`, or a forge link
+under one of the repository's routes, `[KEY](https://forge/owner/repository/blob/...)`. Its state is read from its hosted page when the row links one, and is
 plan-side otherwise. A keyed row whose plan sits elsewhere and that names no repository is no member, and a warning says
 so. A delivery two program plans name belongs to neither, and a build of either is refused, naming both.
 
@@ -49,10 +49,12 @@ TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$")
 REPOSITORY = r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,99})?"
 NAMED = re.compile(rf"^(?P<title>.*?)\s*\((?:\[(?P<linked>{REPOSITORY})\]\((?P<href>[^()\s]+)\)|(?P<name>{REPOSITORY}))\)$")
 HOSTED_PAGE = re.compile(r"^https://[^/?#@:\s]+(?::[0-9]{1,5})?/d/[a-f0-9]{64}$")
-# A forge link: a repository's own page, or a path under one of a forge's repository routes. A file's link with no such
-# route, `https://host/docs/plan.md`, names no repository.
+# A forge link: a path under one of a forge's repository routes, `https://host/owner/name/<route>/...`. A link with no
+# such route names no repository, so a tracker's or a document's page, `https://host/browse/KEY-1` or
+# `https://host/team/Plan`, is never read as one. The file routes also say the link names the epic's plan.
 FORGE = re.compile(r"^https://[^/?#@\s]+/[A-Za-z0-9._-]+/(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*?)(?:\.git)?"
-                   r"(?P<route>/(?:blob|tree|src|raw|-|browse|pull|pulls|issues|commits?)(?:[/?#].*)?)?/?$")
+                   r"/(?P<route>blob|tree|src|raw|-|browse|pull|pulls|issues|commits?)(?:[/?#].*)?$")
+FILE_ROUTES = ("blob", "tree", "src", "raw", "-", "browse")
 FILE_NAME = re.compile(r"\.(?:md|markdown|html?|txt|json)$", re.I)
 MAX_GROUP = 100
 MAX_WHO = 200
@@ -209,8 +211,8 @@ def repository_of(title: str, link: str | None) -> tuple[str, str | None, str | 
     """(title, repository, hosted page, plan linked) of a row that isn't a member in the program's folder: the
     repository a trailing `(name)` or `([name](hosted page))` gives, else the one a forge link names; the hosted page the
     row links, by its key or its repository; and whether its key links its plan: a link that is neither its hosted page
-    nor a forge's page for the repository itself. The title loses the trailing name; it keeps a parenthesis that names
-    no repository."""
+    nor a forge's page of the repository that isn't one of its files. The title loses the trailing name; it keeps a
+    parenthesis that names no repository."""
     found = NAMED.match(title)
     repository = hosted = None
     if found is not None:
@@ -225,7 +227,7 @@ def repository_of(title: str, link: str | None) -> tuple[str, str | None, str | 
         hosted = link
     elif repository is None and forge is not None:
         repository = forge.group("name")
-    planned = bool(link) and link != hosted and not (forge is not None and forge.group("route") is None)
+    planned = bool(link) and link != hosted and not (forge is not None and forge.group("route") not in FILE_ROUTES)
     return title, repository, hosted, planned
 
 
@@ -533,12 +535,12 @@ def validate(value: object) -> dict:
         _need(waits is None or isinstance(waits, list) and 0 < len(waits) <= MAX_WAITING and all(
             isinstance(who, str) and 0 < len(who) <= MAX_WHO for who in waits) and len(set(waits)) == len(waits),
               f"{where}.waitingOn", "must be null or whom it waits on, each once")
-        _need(line.get("waitingOn") is None or "Waiting" in line["flags"], f"{where}.waitingOn",
-              "names who a line flagged Waiting waits on")
+        _need(line.get("waitingOn") is None or isinstance(line["flags"], list) and "Waiting" in line["flags"],
+              f"{where}.waitingOn", "names who a line flagged Waiting waits on")
         _need(line.get("asks") is None or isinstance(line["asks"], str) and 0 < len(line["asks"]) <= MAX_TEXT,
               f"{where}.asks", "must be null or what the line needs")
-        _need(line.get("asks") is None or "Needs you" in line["flags"], f"{where}.asks",
-              "says what a line flagged Needs you needs")
+        _need(line.get("asks") is None or isinstance(line["flags"], list) and "Needs you" in line["flags"],
+              f"{where}.asks", "says what a line flagged Needs you needs")
         _need(line["state"] in program_state.STATES, f"{where}.state",
               f"must be one of {', '.join(program_state.STATES)}")
         flags = line["flags"]

@@ -8739,8 +8739,8 @@ def hosted_cut(page: str) -> dict:
         raise ValueError("served a cut that isn't the digest it named")
     cut = json.loads(body)
     document = cut.get("document") if isinstance(cut, dict) else None
-    if not str(cut.get("schemaVersion", "")).startswith("hosted-delivery-snapshot/") or not isinstance(
-            document, dict) or not isinstance(document.get("state"), dict):
+    if not isinstance(document, dict) or not str(cut.get("schemaVersion", "")).startswith("hosted-delivery-snapshot/") \
+            or not isinstance(document.get("state"), dict) or not isinstance(document.get("journal", []), list):
         raise ValueError("served no delivery cut")
     return cut
 
@@ -8762,7 +8762,7 @@ def program_hosted(hub: Path, key: str, page: str, *, fetch: bool = True) -> tup
                        + ("keeps what it last read" if kept else "stays plan-side"))
         else:
             document = cut["document"]
-            journal = [entry for entry in document.get("journal") or [] if isinstance(entry, dict)]
+            journal = [entry for entry in document.get("journal", []) if isinstance(entry, dict)]
             needs = cut.get("needs") if isinstance(cut.get("needs"), dict) else None
             folder.mkdir(parents=True, exist_ok=True)
             written = {"state.json": json.dumps(document["state"], indent=2) + "\n",

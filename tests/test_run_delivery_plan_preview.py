@@ -645,6 +645,7 @@ def ship(key: str, state: str, destination: str, source: str | None = None) -> d
 
 
 ROOT = Path(__file__).resolve().parents[1]
+HOSTED_FLOW: dict = {}
 # The fixture repository's name, as program-view reads it from its remote's address.
 REPOSITORY_NAME = "origin"
 
@@ -655,17 +656,24 @@ class HostedMemberTests(unittest.TestCase):
 
     PAGE = "https://views.example/d/" + "a" * 64
 
+    @staticmethod
+    def load():
+        """The source tree's run_delivery.py, loaded once as a module, without writing bytecode beside it."""
+        if "flow" not in HOSTED_FLOW:
+            previous = sys.dont_write_bytecode
+            sys.dont_write_bytecode = True
+            try:
+                spec = importlib.util.spec_from_file_location("run_delivery_hosted_member",
+                                                              ROOT / "skills/run-delivery/scripts/run_delivery.py")
+                HOSTED_FLOW["flow"] = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(HOSTED_FLOW["flow"])
+            finally:
+                sys.dont_write_bytecode = previous
+        return HOSTED_FLOW["flow"]
+
     @classmethod
     def setUpClass(cls) -> None:
-        previous = sys.dont_write_bytecode
-        sys.dont_write_bytecode = True
-        try:
-            spec = importlib.util.spec_from_file_location("run_delivery_hosted_member",
-                                                          ROOT / "skills/run-delivery/scripts/run_delivery.py")
-            cls.flow = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(cls.flow)
-        finally:
-            sys.dont_write_bytecode = previous
+        cls.flow = cls.load()
 
     def serve(self, answers: dict[str, bytes]) -> list[str]:
         asked: list[str] = []
@@ -719,7 +727,11 @@ class HostedMemberTests(unittest.TestCase):
                  "named no digest": {f"{self.PAGE}/current": b'{"digest": "short"}'},
                  "served no delivery cut": self.answers(self.cut(schemaVersion="hosted-program-snapshot/1")),
                  "OSError": {}}
-        for said, answers in cases.items():
+        # A cut that matches its digest but isn't a delivery cut's shape: a list, or a journal that isn't a list.
+        shapes = {"a list": b"[]", "a journal that is a number": json.dumps({
+            "schemaVersion": "hosted-delivery-snapshot/3", "document": {"state": {}, "journal": 5}}).encode()}
+        cases = [*cases.items(), *(("served no delivery cut", self.answers(body)) for body in shapes.values())]
+        for said, answers in cases:
             with self.subTest(said=said), tempfile.TemporaryDirectory() as temporary:
                 hub = Path(temporary)
                 self.serve(answers)
@@ -738,6 +750,61 @@ class HostedMemberTests(unittest.TestCase):
             asked = self.serve({})
             self.assertEqual(self.flow.program_hosted(Path(temporary), "PH-9", self.PAGE, fetch=False), (None, None))
             self.assertEqual(asked, [])
+
+
+class HostedReadTests(unittest.TestCase):
+    """`hosted_read` against a real server on this machine: it follows no redirect, takes a 200 alone, and reads no more
+    than its bound; `program_hosted` says each as a page it couldn't read."""
+
+    LIMIT = 64
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.flow = HostedMemberTests.load()
+        import http.server
+
+        class Answer(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                if self.path.startswith("/moved"):
+                    self.send_response(302)
+                    self.send_header("Location", "/ok")
+                    self.end_headers()
+                elif self.path.startswith("/empty"):
+                    self.send_response(204)
+                    self.end_headers()
+                else:
+                    body = b"x" * (cls.LIMIT + 1 if self.path.startswith("/big") else cls.LIMIT)
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+            def log_message(self, *args) -> None:
+                pass
+        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+        cls.addClassCleanup(cls.server.server_close)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.addClassCleanup(cls.server.shutdown)
+        cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}"
+
+    def test_it_reads_a_200_within_its_bound_and_refuses_a_redirect_another_status_or_more(self) -> None:
+        self.assertEqual(self.flow.hosted_read(f"{self.base}/ok", self.LIMIT), b"x" * self.LIMIT)
+        with self.assertRaises(OSError):
+            self.flow.hosted_read(f"{self.base}/moved", self.LIMIT)
+        with self.assertRaisesRegex(ValueError, "answered 204"):
+            self.flow.hosted_read(f"{self.base}/empty", self.LIMIT)
+        with self.assertRaisesRegex(ValueError, f"answered more than {self.LIMIT} bytes"):
+            self.flow.hosted_read(f"{self.base}/big", self.LIMIT)
+
+    def test_a_page_it_cannot_read_this_way_is_a_warning_and_the_member_stays_plan_side(self) -> None:
+        for path, said in (("/moved", "HTTPError"), ("/empty", "answered 204")):
+            page = self.base + path
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as temporary, \
+                    unittest.mock.patch.object(self.flow, "HOSTED_CURRENT_BYTES", self.LIMIT):
+                found, warning = self.flow.program_hosted(Path(temporary), "PH-9", page)
+                self.assertIsNone(found)
+                self.assertEqual(warning, f"PH-9's hosted page couldn't be read ({said}), so its line stays plan-side")
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
