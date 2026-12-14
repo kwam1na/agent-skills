@@ -103,7 +103,11 @@ class RecordFactsTests(unittest.TestCase):
         self.assertEqual(found, {"live": True, "closed": False, "finishMet": True,
                                  "needsYou": ["Accept PH-4's hand-off.", "Second."], "lastEntry": ago(hours=2),
                                  "lastHeard": ago(minutes=2), "stops": [2, 4], "queued": True,
-                                 "integration": "integration-PH-1"})
+                                 "waitingOn": [], "integration": "integration-PH-1"})
+        # A lane blocked on the lead is a hold the line waits on; one waiting on its own story is the plan's order.
+        state["lanes"] = [{"id": "lane-1", "state": "waiting", "waitingOn": "PH-5"},
+                          {"id": "lane-2", "state": "blocked", "waitingOn": "lead"}]
+        self.assertEqual(ps.record_facts(state, journal, needs, live=True)["waitingOn"], ["lead"])
 
     def test_a_queue_holding_only_landed_or_stopped_candidates_is_not_waiting(self) -> None:
         state = {"planned": [{"subject": "PH-1", "stage": "building"}],
