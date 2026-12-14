@@ -31,7 +31,7 @@ export function line(row, state, extra = {}) {
 }
 
 /** A program document: its state and headline as the state sheet words them, and the repository its plan sits in. */
-export function program(lines, { state, headline, note = null, name = "Admin data layer", warnings = [], repository }) {
+export function program(lines, { state, headline, note = null, name = "Admin data layer", warnings = [], repository = null }) {
   return { schemaVersion: "delivery-program/1", updated: NOW,
     program: { name, plan: "docs/plans/program/plan.md", folder: "program", default: "main",
       ...(repository ? { repository } : {}), state, headline, note },
