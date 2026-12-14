@@ -9,8 +9,8 @@ in, and empty, or a missing column, puts it in none. The hub never names a group
 
 A delivery is a member when the table names its key and its plan file sits in the program plan's folder. An epic that
 delivers from another repository is a member too when its row names that repository: a trailing `(repository)` in the
-Epic cell, which may link the delivery's hosted page as `([repository](https://host/d/<publicId>))`, or a forge link
-under one of the repository's routes, `[KEY](https://forge/owner/repository/blob/...)`. Its state is read from its hosted page when the row links one, and is
+Epic cell, which may link the delivery's hosted page as `([repository](https://host/d/<publicId>))`, or a link to the
+plan's file on a forge, `[KEY](https://forge/owner/repository/blob/...)`. Its state is read from its hosted page when the row links one, and is
 plan-side otherwise. A keyed row whose plan sits elsewhere and that names no repository is no member, and a warning says
 so. A delivery two program plans name belongs to neither, and a build of either is refused, naming both.
 
@@ -49,12 +49,11 @@ TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$")
 REPOSITORY = r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,99})?"
 NAMED = re.compile(rf"^(?P<title>.*?)\s*\((?:\[(?P<linked>{REPOSITORY})\]\((?P<href>[^()\s]+)\)|(?P<name>{REPOSITORY}))\)$")
 HOSTED_PAGE = re.compile(r"^https://[^/?#@:\s]+(?::[0-9]{1,5})?/d/[a-f0-9]{64}$")
-# A forge link: a path under one of a forge's repository routes, `https://host/owner/name/<route>/...`. A link with no
-# such route names no repository, so a tracker's or a document's page, `https://host/browse/KEY-1` or
-# `https://host/team/Plan`, is never read as one. The file routes also say the link names the epic's plan.
+# A forge link: a file in a forge's repository, `https://host/owner/name/<file route>/...`, which names the repository
+# and links the epic's plan. Any other link names no repository, so a tracker's, an issue's or a document's page,
+# `https://host/browse/KEY-1`, `https://host/projects/KEY/issues/KEY-1` or `https://host/team/Plan`, is never read as one.
 FORGE = re.compile(r"^https://[^/?#@\s]+/[A-Za-z0-9._-]+/(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*?)(?:\.git)?"
-                   r"/(?P<route>blob|tree|src|raw|-|browse|pull|pulls|issues|commits?)(?:[/?#].*)?$")
-FILE_ROUTES = ("blob", "tree", "src", "raw", "-", "browse")
+                   r"/(?:blob|tree|src|raw|browse|-/(?:blob|tree|raw))(?:[/?#].*)?$")
 FILE_NAME = re.compile(r"\.(?:md|markdown|html?|txt|json)$", re.I)
 MAX_GROUP = 100
 MAX_WHO = 200
@@ -210,9 +209,9 @@ def epic_cell(cell: str) -> tuple[str | None, str | None, str]:
 def repository_of(title: str, link: str | None) -> tuple[str, str | None, str | None, bool]:
     """(title, repository, hosted page, plan linked) of a row that isn't a member in the program's folder: the
     repository a trailing `(name)` or `([name](hosted page))` gives, else the one a forge link names; the hosted page the
-    row links, by its key or its repository; and whether its key links its plan: a link that is neither its hosted page
-    nor a forge's page of the repository that isn't one of its files. The title loses the trailing name; it keeps a
-    parenthesis that names no repository."""
+    row links, by its key or its repository; and whether its key links its plan: a path, or the plan's file on a forge.
+    An issue's or a tracker's page is no plan. The title loses the trailing name; it keeps a parenthesis that names no
+    repository."""
     found = NAMED.match(title)
     repository = hosted = None
     if found is not None:
@@ -227,7 +226,7 @@ def repository_of(title: str, link: str | None) -> tuple[str, str | None, str | 
         hosted = link
     elif repository is None and forge is not None:
         repository = forge.group("name")
-    planned = bool(link) and link != hosted and not (forge is not None and forge.group("route") not in FILE_ROUTES)
+    planned = bool(link) and link != hosted and (forge is not None or "://" not in link)
     return title, repository, hosted, planned
 
 

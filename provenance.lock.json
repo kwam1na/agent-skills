@@ -270,7 +270,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/program.py",
-          "sha256": "bab38016a549fe043bceddea601a70ddec7ac780d1a04765589485f4ea560b2c"
+          "sha256": "cf761d91c9d3e9803aca41f233c4ec82af41734dcebe586cf7f645ca284ae563"
         },
         {
           "path": "skills/delivery-views/scripts/program_state.py",
@@ -1085,7 +1085,7 @@
       "outputs": [
         {
           "path": "skills/plan-work/SKILL.md",
-          "sha256": "8a634b032f8d9619ecdc8b054b8aab18f909dc623ab66b0f4dd96055c34dbd51"
+          "sha256": "d52afa54391ad608d3f95c8ae6138877ac48c8435e5fa316759474cd0785c008"
         }
       ],
       "owner": "agent-skills-corpus",

@@ -225,9 +225,9 @@ alone, with each member's record or archive.
   repository names it in parentheses after its title, as `Title (repository)`,
   where `repository` is a name or `owner/name`. That name may itself be a link
   to the delivery's hosted page, or the key may link the hosted page instead of
-  the plan. A key linking a page under one of a forge's repository routes, such
-  as its plan's `/blob/` address, names the repository without the parentheses;
-  any other link, such as a tracker's or a document's page, names none.
+  the plan. A key linking its plan's file on a forge, such as its `/blob/`
+  address, names the repository without the parentheses; any other link, such
+  as a tracker's, an issue's or a document's page, names none.
 - `Scope` is the epic's scope in a sentence or a short HTML list.
 - `Depends on` is row numbers, separated by commas, spaces or `and`, or `none`.
   A row number the table doesn't have is refused.
@@ -250,7 +250,8 @@ Membership:
 - An epic from another repository is a member when its row names the
   repository. Its state is read from the hosted page its row links, when that
   page can be read, or from the copy the hub kept from its last read. Without
-  one it is plan-side: Planning when its key links its plan, else Proposed. Its
+  one it is plan-side: Planning when its key links its plan, by a path or its
+  file on a forge, else Proposed. Its
   dependencies draw like any other line's.
 - A keyed row whose plan sits elsewhere and that names no repository is no
   member: the hub leaves it out and says so in a warning.
