@@ -59,9 +59,15 @@ class ProgramHubDocsTests(unittest.TestCase):
             PLAN_WORK,
             "## Plan Format for a Program",
             "A plan is a program plan when it has a `## Epics` section holding a table with the columns `#`, `Epic`, "
-            "`Scope` and `Depends on`, and optionally `Cut from`",
+            "`Scope` and `Depends on`, and optionally `Cut from` and `Group`",
             "A delivery is a member when the table names its key and its link names a plan file in the program "
             "plan's own folder, not a subfolder or another folder.",
+            "An epic that delivers from another repository names it in parentheses after its title, as `Title "
+            "(repository)`",
+            "An epic from another repository is a member when its row names the repository.",
+            "A keyed row whose plan sits elsewhere and that names no repository is no member",
+            "with no `Group` column, or every cell empty, the list is flat in plan order. The hub never makes up a "
+            "group.",
             "When a line's integration branch shares no work with the branch its `Cut from` names, the hub warns and "
             "still draws the line as written. When `Cut from` names no line's branch, the line's own, or a cycle, the "
             "hub warns and draws the line from the default branch.",
@@ -84,6 +90,9 @@ class ProgramHubDocsTests(unittest.TestCase):
             # An unreadable record (decision 175).
             "A member record that can't be read still counts as a delivery under way: its line reads Running and Out "
             "of date.",
+            # A member from another repository, from its hosted page.
+            "A page that can't be read is said as a warning, never failing the command, and the line keeps the copy "
+            "from its last read, or stays plan-side without one.",
             # The local page's poll (decision 141).
             f"The page asks again every {poll_seconds()} seconds, and the server answers 304 while `program.json`, "
             "every member's record and the minute stand still.",
@@ -124,6 +133,10 @@ class ProgramHubDocsTests(unittest.TestCase):
             "refuses the renderer with `unsupported_renderer`, so redeploy the viewer before any publisher at this "
             "release sends a hub",
             "Anyone with the hub's link can open the hosted page of every member it links to",
+            "The Lines list has a row per line in plan order, under a quiet label for each group the program plan "
+            "declares, in the order it first names them; with no groups declared the list is flat.",
+            "The whole row opens the delivery's live view, its plan preview, or the hosted page of a member from "
+            "another repository.",
             "`--program <program.json>` reads a program hub's `delivery-program/1` in place of a record. It needs no "
             "`--binding`, and it refuses `--state-dir` and `--ship-key`.",
         )
@@ -150,8 +163,11 @@ class ProgramHubDocsTests(unittest.TestCase):
             "| Ring with a halo | Running |",
             "| Filled circle | Closed, In QA or On main |",
             "| Dashed ring | Planning or Proposed |",
-            "Each line that has started is drawn in its row's lane hue, `--l1` to `--l6`, and its stories are thick "
-            "ticks across it in that hue, faint while not yet landed.",
+            "Each line that has started is drawn in its row's lane hue, `--l1` to `--l10`, and its stories are thick "
+            "ticks across it in that hue: solid once merged, at 40% while handed off, and short in `--edge` while "
+            "still to come.",
+            "| Ring with a halo, in `--wait` | Waiting on someone |",
+            "| Dashed ring in `--edge` | Planning, Ready or Proposed |",
             "A Proposed, Planning or Ready line is drawn dashed in `--edge`, never a lane hue; a started line with no "
             "integration branch yet is dashed in its own hue.",
             "The hub's heading is the program's name in `--display` at weight 300, 76px on a wide page, line-height "

@@ -160,11 +160,11 @@ for (const theme of ["dark", "light"] as const) {
     expect([states.lead, states.note, states.panel]).toEqual([states.held, states.held, states.wash]);
     expect(states.todo).toBe(states.edge);
     expect(states.dash).not.toBe("none");
-    // The QA station nothing has merged into yet is a ring in the edge colour; the Lines list has the board's six columns.
+    // The QA station nothing has merged into yet is a ring in the edge colour; the Lines list has its four columns.
     const plain = await page.evaluate(() => ({ ring: getComputedStyle(document.querySelector(".map-station.qa.idle .plate")!).stroke,
       columns: getComputedStyle(document.querySelector(".program-line")!).gridTemplateColumns.split(" ").length }));
     expect(plain.ring).toBe(states.edge);
-    if (info.project.name === "desktop") expect(plain.columns).toBe(6);
+    if (info.project.name === "desktop") expect(plain.columns).toBe(4);
 
     // A started line with no integration branch yet is dashed in its own lane colour, never the edge colour.
     await openLocal(page, String(renderProgram(program([line(1, "Running", { stops: [1, 3], dashed: true })],

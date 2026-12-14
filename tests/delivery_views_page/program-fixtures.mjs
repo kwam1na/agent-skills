@@ -30,11 +30,47 @@ export function line(row, state, extra = {}) {
   return { ...base, ...extra };
 }
 
-/** A program document: its state and headline as the state sheet words them. */
-export function program(lines, { state, headline, note = null, name = "Admin data layer", warnings = [] }) {
+/** A program document: its state and headline as the state sheet words them, and the repository its plan sits in. */
+export function program(lines, { state, headline, note = null, name = "Admin data layer", warnings = [], repository = null }) {
   return { schemaVersion: "delivery-program/1", updated: NOW,
-    program: { name, plan: "docs/plans/program/plan.md", folder: "program", default: "main", state, headline, note },
+    program: { name, plan: "docs/plans/program/plan.md", folder: "program", default: "main",
+      ...(repository ? { repository } : {}), state, headline, note },
     lines, warnings };
+}
+
+export const HOSTED = `https://views.example/d/${"a".repeat(64)}`;
+export const HOSTED_TWO = `https://views.example/d/${"b".repeat(64)}`;
+
+/**
+ * A member from another repository, as program-view builds one: no plan here, its repository, and the hosted page its
+ * row links. With `copy`, its state is read from its hosted copy; without, it is plan-side.
+ */
+export function crossLine(row, state, repository, extra = {}) {
+  const delivered = ["Running", "On main", "In QA", "Ended", "Closed"].includes(state);
+  return line(row, state, { plan: null, repository, reviewAligned: false, planFile: state !== "Proposed",
+    found: delivered ? { source: "hosted", path: `/nowhere/${row}` } : state === "Proposed" ? { source: "none" } : { source: "plan" },
+    ...extra });
+}
+
+/**
+ * Ten lines across three repositories, as program-view builds the plan's Epics table with a Group column: the program
+ * fixture with groups. `groups: false` builds the same table without the column.
+ */
+export function crossProgram({ groups = true } = {}) {
+  const group = (name) => (groups ? { group: name } : {});
+  return program([
+    line(1, "Running", { stops: [3, 5], dashed: false, ...group("Foundations") }),
+    crossLine(2, "Planning", "billing", { dependsOn: [1], from: 1, ...group("Foundations") }),
+    crossLine(3, "Running", "payroll", { hosted: HOSTED, stops: [2, 4], flags: ["Waiting"], waitingOn: ["lead"], dashed: false, ...group("Money") }),
+    crossLine(4, "Planning", "payroll", { hosted: HOSTED_TWO, dependsOn: [3], ...group("Money") }),
+    crossLine(5, "Proposed", "billing", { dependsOn: [2, 4], ...group("Money") }),
+    line(6, "Closed", { stops: [2, 2], dashed: false, ...group("Foundations") }),
+    line(7, "Closed", { stops: [3, 3], dashed: false, ...group("Reports") }),
+    crossLine(8, "Closed", "analytics", { hosted: `https://views.example/d/${"c".repeat(64)}`, stops: [4, 4], dashed: false, ...group("Reports") }),
+    line(9, "Running", { stops: [1, 2], dashed: false, ...group("Reports") }),
+    line(10, "Running", { stops: [0, 3], dashed: false }),
+  ], { state: "Underway", headline: "Line 1 is running: 3 of 5 stops.", name: "Admin platform: one release across three repositories",
+    repository: "admin" });
 }
 
 /** The plan's four boards, as program-view builds them. */
@@ -47,6 +83,8 @@ export const BOARDS = {
     line(2, "Running", { flags: ["Needs you"], stops: [5, 7], from: 1, dashed: false }),
     line(3, "Proposed"), line(4, "Proposed")],
     { state: "Needs you", headline: "Line 2 needs you: Approve the base merge." }),
+  crossGrouped: () => crossProgram(),
+  crossFlat: () => crossProgram({ groups: false }),
   releasing: () => program([
     line(1, "In QA", { stops: [4, 4], dashed: false }),
     line(2, "In QA", { stops: [6, 6], from: 1, dashed: false, cutFrom: "ship/PH-1-main" }),
@@ -64,12 +102,20 @@ export const BOARDS = {
     { state: "Complete", headline: "Delivered: 4 lines on main." }),
 };
 
-/** A member record's state.json and journal: `stories` as [subject, stage, lane, title?], merged ones landing in turn. */
+// The queue's stages: a story at one of them has been handed off; any other stage is planned work still to come.
+const QUEUE_STAGES = ["queued", "syncing", "synced", "checking", "checked", "merging", "merged", "stopped"];
+
+/**
+ * A member record's state.json and journal: `stories` as [subject, stage, lane, title?], merged ones landing in turn.
+ * A story at a queue stage sits in the queue, handed off; any other is planned work.
+ */
 export function record(stories) {
-  const queue = stories.map(([subject, stage, lane, title], order) => ({ order, subject, stage, lane, title: title ?? `Story ${subject}` }));
+  const made = stories.map(([subject, stage, lane, title], order) => ({ order, subject, stage, lane, title: title ?? `Story ${subject}` }));
+  const queue = made.filter((story) => QUEUE_STAGES.includes(story.stage));
+  const planned = made.filter((story) => !QUEUE_STAGES.includes(story.stage)).map(({ order, ...story }) => story);
   const journal = stories.filter(([, stage]) => stage === "merged")
     .map(([subject], index) => ({ id: index + 1, at: `2026-12-0${1 + (index % 2)}T0${index}:30:00Z`, kind: "candidate.merged", subject }));
-  return { state: { queue, planned: [], finish: [] }, journal };
+  return { state: { queue, planned, finish: [] }, journal };
 }
 
 const DELIVERED = ["Running", "On main", "In QA", "Ended", "Closed"];

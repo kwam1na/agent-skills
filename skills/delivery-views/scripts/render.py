@@ -2106,9 +2106,10 @@ def _short_text(value: object, limit: int = PROGRAM_TEXT) -> str | None:
 
 
 def member_stories(folder: Path) -> list[dict]:
-    """A member's stories, as the hub's stops draw them, from its record or archived copy at `folder`: each story in
-    the order it lands (the queue by its order, then the planned work), less a candidate the queue stopped, with its
-    title, lane, whether it landed and when. Empty when the record can't be read."""
+    """A member's stories, as the hub's stops draw them, from its record or archived or hosted copy at `folder`: each
+    story in the order it lands (the queue by its order, then the planned work), less a candidate the queue stopped,
+    with its title, lane, whether it landed and when, and whether it is handed off: in the queue, not yet merged. Empty
+    when the record can't be read."""
     text = _bounded_text(folder / "state.json", PROGRAM_RECORD_BYTES)
     try:
         state = json.loads(text) if text is not None else None
@@ -2142,7 +2143,8 @@ def member_stories(folder: Path) -> list[dict]:
         stories.append({"subject": _short_text(subject, ISSUE_LENGTH), "title": _short_text(item.get("title"))
                         or _short_text(ticket.get("title")) or _short_text(subject, ISSUE_LENGTH),
                         "lane": _short_text(item.get("lane"), ISSUE_LENGTH), "landed": landed,
-                        "landedAt": landed_at.get(subject) if landed else None})
+                        "landedAt": landed_at.get(subject) if landed else None,
+                        "handed": not is_planned and not landed})
         if len(stories) == PROGRAM_STORIES:
             break
     return stories
@@ -2163,18 +2165,21 @@ def live_servers(given: str | None) -> dict[str, str]:
 
 
 def program_lines(doc: dict, servers: dict[str, str]) -> dict[str, dict]:
-    """What the hub draws for each line beyond program.json: its stories, from its record or archive, and the
-    address of the live server showing it (its live view, or its plan preview), when one serves it."""
+    """What the hub draws for each line beyond program.json: its stories, from its record, archive or hosted copy, and
+    where it opens: the live server showing it (its live view, or its plan preview), when one serves it, else the
+    hosted page a member from another repository links."""
     lines = {}
     for line in doc["lines"]:
         found = line["found"]
         path = found.get("path")
-        delivered = found["source"] in ("record", "archive")
+        delivered = found["source"] in ("record", "archive", "hosted")
         live = servers.get(str(Path(path).resolve())) if isinstance(path, str) and found["source"] in (
             "record", "preview") else None
+        page = line.get("hosted")
         lines[str(line["row"])] = {"stories": member_stories(Path(path)) if delivered and isinstance(path, str) else [],
-                                   "live": f"http://{live}/" if live else None,
-                                   "opens": ("live" if found["source"] == "record" else "preview") if live else None}
+                                   "live": f"http://{live}/" if live else page,
+                                   "opens": ("live" if found["source"] == "record" else "preview") if live
+                                   else "hosted" if page else None}
     return lines
 
 
@@ -2261,16 +2266,16 @@ PROGRAM_DOCUMENT = "program.json"
 
 
 def refreshed_program(doc: dict, now: datetime) -> dict:
-    """The hub's document with each record and archive line read again: its state, flags and stops from what its
-    folder holds now, and the program's state, headline and note from the lines. Where each member was found, its
-    release from its ship pull requests (its state, branch and whether one is open) and how the lines stack stay as
-    program-view built them."""
+    """The hub's document with each record, archive and hosted line read again: its state, flags, stops, who it waits
+    on and what it asks from what its folder holds now, and the program's state, headline and note from the lines.
+    Where each member was found, its release from its ship pull requests (its state, branch and whether one is open)
+    and how the lines stack stay as program-view built them; a hosted copy is as fresh as program-view last read it."""
     model = _program_model()
     sheet = model.program_state
     lines, read = [], []
     for line in doc["lines"]:
         found = line["found"]
-        if found["source"] not in ("record", "archive"):
+        if found["source"] not in ("record", "archive", "hosted"):
             lines.append(line)
             read.append({"row": line["row"], "state": line["state"], "flags": list(line["flags"]), "stops": [0, 0],
                          "needsYou": []})
@@ -2279,7 +2284,9 @@ def refreshed_program(doc: dict, now: datetime) -> dict:
         facts = sheet.folder_facts(Path(found["path"]), live=live) or sheet.record_facts({}, [], None, live=live)
         release = line["release"] if _is_object(line["release"]) else None
         drawn = sheet.line(line["row"], line["state"], facts, release, now)
-        lines.append({**line, "state": drawn["state"], "flags": drawn["flags"], "stops": drawn["stops"]})
+        lines.append({**line, "state": drawn["state"], "flags": drawn["flags"], "stops": drawn["stops"],
+                      "waitingOn": model.whom(drawn["waitingOn"]),
+                      "asks": model.sheet_words(drawn["asks"], model.MAX_TEXT)})
         read.append(drawn)
     return model.validate({**doc, "program": {**doc["program"], **sheet.program_state(read)}, "lines": lines})
 
@@ -2308,9 +2315,9 @@ PROGRAM_MEMBER_FILES = ("state.json", "journal.jsonl", "needs-you.json")
 
 
 def hub_stamp(path: Path, doc: dict | None, servers: str | None, now: datetime) -> str:
-    """What the hub's page is drawn from, as one tag: program.json's and each record and archive line's files, by size
-    and mtime, the live servers the server named, and the minute, since Quiet and Out of date move with the clock. The
-    live server answers a page's check with 304 while it stands."""
+    """What the hub's page is drawn from, as one tag: program.json's and each record, archive and hosted line's files,
+    by size and mtime, the live servers the server named, and the minute, since Quiet and Out of date move with the
+    clock. The live server answers a page's check with 304 while it stands."""
     def seen(file: Path) -> list:
         try:
             stat = file.stat()
@@ -2320,7 +2327,8 @@ def hub_stamp(path: Path, doc: dict | None, servers: str | None, now: datetime) 
     parts: list = [seen(path), servers or "", int(now.timestamp() // 60)]
     for line in (doc or {}).get("lines") or []:
         found = line.get("found") if _is_object(line) else None
-        if _is_object(found) and found.get("source") in ("record", "archive") and isinstance(found.get("path"), str):
+        if _is_object(found) and found.get("source") in ("record", "archive", "hosted") \
+                and isinstance(found.get("path"), str):
             parts.extend(seen(Path(found["path"]) / name) for name in PROGRAM_MEMBER_FILES)
     return hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()[:32]
 

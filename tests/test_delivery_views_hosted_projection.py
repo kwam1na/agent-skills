@@ -592,6 +592,9 @@ class WithdrawnRuleTests(unittest.TestCase):
                 self.assertIn(sentence, text)
 
 
+CROSS_FIXTURE = FIXTURES / 'program/valid-cross-repository.json'
+
+
 class ProgramProjectionTests(unittest.TestCase):
     """A program hub's public cut: its closed contract, no local path or address, and member links only as hosted
     delivery pages the publisher holds."""
@@ -627,8 +630,37 @@ class ProgramProjectionTests(unittest.TestCase):
         self.assertEqual([(line['source'], line['href']) for line in cut['lines']],
                          [('record', 'https://views.example/d/' + 'a' * 64), ('preview', None), ('none', None)])
         self.assertEqual(cut['lines'][0]['stories'], [{'subject': 'PH-11', 'title': 'Read', 'lane': 'lane-1',
-                                                       'landed': True, 'landedAt': None}])
+                                                       'landed': True, 'landedAt': None, 'handed': False}])
         self.assertEqual(cut['program']['updated'], '2026-12-03T12:00:00Z')
+
+    def test_a_member_from_another_repository_opens_the_hosted_page_its_row_links_and_carries_its_group(self) -> None:
+        """The cross-repository fixture holds to the schema; a projected line keeps its repository, group, who it waits
+        on and what it asks, its stories say which are handed off, and it links the hosted page the plan gives it,
+        while a page this publisher holds wins over it."""
+        Draft202012Validator(self.SCHEMA).validate(json.loads(CROSS_FIXTURE.read_text()))
+        public.validate_program(json.loads(CROSS_FIXTURE.read_text()))
+        page = 'https://views.example/d/' + 'b' * 64
+        doc = self.doc()
+        doc['program']['repository'] = 'admin'
+        doc['lines'][0].update(group='Foundations', flags=['Needs you'], asks='Approve the base merge')
+        doc['lines'][1] = {**doc['lines'][1], 'plan': None, 'repository': 'payroll', 'hosted': page, 'group': 'Money',
+                           'found': {'source': 'hosted', 'path': '/Users/operator/hub/members/PH-2'}, 'state': 'Running',
+                           'flags': ['Waiting'], 'waitingOn': ['lead'], 'stops': [1, 2], 'reviewAligned': False,
+                           'dashed': False}
+        drawn = {'2': {'stories': [{'subject': 'PH-21', 'title': 'Queued', 'lane': 'lane-1', 'landed': False,
+                                    'landedAt': None, 'handed': True}], 'live': page, 'opens': 'hosted'}}
+        cut = public.project_program(doc, drawn, {}, source_fingerprint='c' * 64)
+        Draft202012Validator(self.SCHEMA).validate(cut)
+        self.assertNotIn('/Users/', json.dumps(cut))
+        two = cut['lines'][1]
+        self.assertEqual((two['source'], two['href'], two['repository'], two['group'], two['waitingOn'], two['asks']),
+                         ('hosted', page, 'payroll', 'Money', ['lead'], None))
+        self.assertEqual(two['stories'][0]['handed'], True)
+        self.assertEqual((cut['lines'][0]['group'], cut['lines'][0]['asks'], cut['program']['repository']),
+                         ('Foundations', 'Approve the base merge', 'admin'))
+        held = 'https://views.example/d/' + 'd' * 64
+        self.assertEqual(public.project_program(doc, drawn, {'PH-2': held}, source_fingerprint='c' * 64)['lines'][1]
+                         ['href'], held)
 
     def test_a_member_link_is_a_hosted_delivery_page_or_nothing(self) -> None:
         held = {'PH-1': 'https://views.example/d/' + 'a' * 64}

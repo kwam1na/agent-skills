@@ -203,8 +203,9 @@ def validate_program(value: object, *, secret_values=()) -> None:
 def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint: str, secret_values=()) -> dict:
     """A program hub's public cut from its document as the hub reads it (`render.refreshed_program`), what each line
     draws (`render.program_lines`), and `hosted`, {member key: its hosted delivery page}, holding only the members
-    whose hosted identity this publisher holds. Where each member was found stays as its kind alone, and no local
-    address reaches the cut: a line opens a member's hosted page or nothing."""
+    whose hosted identity this publisher holds. A member from another repository opens the hosted page its row in the
+    program plan links. Where each member was found stays as its kind alone, and no local address reaches the cut: a
+    line opens a member's hosted page or nothing."""
     lines = []
     for line in doc['lines']:
         stories = (drawn.get(str(line['row'])) or {}).get('stories') or []
@@ -212,14 +213,16 @@ def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint:
                       'dependsOn': list(line['dependsOn']), 'cutFrom': line['cutFrom'], 'member': line['member'],
                       'source': line['found']['source'], 'state': line['state'], 'flags': list(line['flags']),
                       'stops': line['stops'], 'release': line['release'], 'from': line['from'], 'dashed': line['dashed'],
-                      'stories': [{name: story[name] for name in ('subject', 'title', 'lane', 'landed', 'landedAt')}
-                                  for story in stories],
-                      'href': hosted.get(line['key']) if line['key'] else None})
+                      'repository': line.get('repository'), 'group': line.get('group'),
+                      'waitingOn': line.get('waitingOn'), 'asks': line.get('asks'),
+                      'stories': [{**{name: story[name] for name in ('subject', 'title', 'lane', 'landed', 'landedAt')},
+                                   'handed': story.get('handed') is True} for story in stories],
+                      'href': (hosted.get(line['key']) or line.get('hosted')) if line['key'] else None})
     program = doc['program']
     value = copy.deepcopy({'schemaVersion': PROGRAM_SCHEMA['properties']['schemaVersion']['const'],
                            'sourceFingerprint': source_fingerprint,
                            'program': {name: program[name] for name in ('name', 'folder', 'default', 'state', 'headline', 'note')}
-                           | {'updated': doc['updated']},
+                           | {'updated': doc['updated'], 'repository': program.get('repository')},
                            'lines': lines, 'warnings': list(doc['warnings'])})
     validate_program(value, secret_values=secret_values)
     return value

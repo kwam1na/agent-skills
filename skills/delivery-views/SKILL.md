@@ -475,9 +475,26 @@ network map: each member is a line in its row's lane colour, with its stories as
 stops. A line cut from another branch branches off it, and the lines converge on
 each QA station and then on the default branch. Above the map are the program's
 state and headline. Under it are a strip (deliveries closed, where the program
-is, what needs you) and the Lines list. Each row opens that delivery's live view
-or its plan preview. The page's marks, colour and motion follow the line map's
-(`references/quiet-signal.md`).
+is, what needs you) and the Lines list. The page's marks, colour and motion
+follow the line map's (`references/quiet-signal.md`).
+
+The Lines list has a row per line in plan order, under a quiet label for each
+group the program plan declares, in the order it first names them; with no
+groups declared the list is flat. Over it is how many epics the program holds
+and from how many repositories. A row has four columns:
+
+- its mark, which picks the line to trace it alone on the map;
+- its number and title, with its key and the repository it delivers from under
+  them;
+- its stories as ticks in its colour, as the map draws them, with one count
+  under them, or, for a plan-side line, what it comes after;
+- one state, with a reason under it: Running (what it has in review), Closed
+  (how long it took), Not planned, Planning, Ready, "Waiting on" whom a held
+  lane or an open ship pull request names (the lines blocked behind it, or the
+  names when there are several), or Needs you (what it needs).
+
+The whole row opens the delivery's live view, its plan preview, or the hosted
+page of a member from another repository.
 
 `render.py program --folder <name>` prints the hub from the `delivery-program/1`
 that run-delivery's `program-view` keeps at `<main checkout>/<work
@@ -490,13 +507,15 @@ release and how the lines stack stay as `program-view` built them.
 
 The hub reads its members from this machine's records and archives only. A
 member led from another machine shows only once its record or archive reaches
-this checkout; until then its line shows what its plan says.
+this checkout; until then its line shows what its plan says. A member from
+another repository is read from the copy `program-view` keeps of the hosted page
+its row links, and is plan-side without one.
 
 A line's state is the first that holds:
 
 | State | When |
 | --- | --- |
-| Running | It has a record or archive that hasn't closed. A record that can't be read counts as one. |
+| Running | It has a record, archive or hosted copy that hasn't closed. A record that can't be read counts as one. |
 | On main | It closed, and a ship pull request merged into the default branch. |
 | In QA | It closed, and a ship pull request merged into a `dev-alt-*` branch, named with the line. |
 | Ended | It closed without every finish line met. |
@@ -509,8 +528,10 @@ A Ready, Planning or Proposed line is dashed, and so is any line whose
 integration branch doesn't exist yet. A line also carries flags:
 
 - **Needs you:** its "Needs you" list isn't empty.
-- **Waiting:** a ship pull request is open, or a candidate is with a reviewer or
-  a pipeline.
+- **Waiting:** a ship pull request is open, a candidate is with a reviewer or a
+  pipeline, or a lane is blocked or waiting on someone other than one of its
+  delivery's own stories. The line names whom it waits on, except for a
+  candidate in review.
 - **Quiet:** it is Running with no journal entry for 6 hours.
 - **Out of date:** it is Running and nothing new has been heard from it for
   over an hour. A member record that can't be read reads as Running and Out of
@@ -1485,7 +1506,8 @@ confirming reads as stale on the hosted page, with when it was last heard from.
 The cut holds the program's state, headline and lines, each line's stories, and
 where each member was found as its kind alone: no local path or local address.
 A line links its member's hosted delivery page only when this publisher holds
-that member's hosted identity, in its record or archive. Anyone with the hub's
+that member's hosted identity, in its record or archive, or, for a member from
+another repository, when the program plan's row links that page. Anyone with the hub's
 link can open the hosted page of every member it links to; `program-view` says
 so beside the link it prints.
 

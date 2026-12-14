@@ -1793,6 +1793,7 @@ class ProgramHubTests(unittest.TestCase):
         return folder
 
     def test_a_members_stories_are_its_queue_by_order_then_its_planned_work_less_a_stopped_candidate(self) -> None:
+        """A story in the queue that hasn't merged is handed off; planned work is still to come."""
         with tempfile.TemporaryDirectory() as temporary:
             for wrapped in (False, True):
                 folder = self.member(Path(temporary) / str(wrapped), [
@@ -1806,10 +1807,13 @@ class ProgramHubTests(unittest.TestCase):
                     wrapped=wrapped)
                 self.assertEqual(render.member_stories(folder), [
                     {"subject": "PH-1", "title": "First story", "lane": "lane-1", "landed": True,
-                     "landedAt": "2026-12-01T00:30:00Z"},
-                    {"subject": "PH-2", "title": "Second", "lane": "lane-2", "landed": False, "landedAt": None},
-                    {"subject": "PH-9", "title": "From the ticket", "lane": "lane-3", "landed": True, "landedAt": None},
-                    {"subject": "PH-8", "title": "PH-8", "lane": None, "landed": False, "landedAt": None},
+                     "landedAt": "2026-12-01T00:30:00Z", "handed": False},
+                    {"subject": "PH-2", "title": "Second", "lane": "lane-2", "landed": False, "landedAt": None,
+                     "handed": True},
+                    {"subject": "PH-9", "title": "From the ticket", "lane": "lane-3", "landed": True, "landedAt": None,
+                     "handed": False},
+                    {"subject": "PH-8", "title": "PH-8", "lane": None, "landed": False, "landedAt": None,
+                     "handed": False},
                 ])
 
     def test_a_record_that_cannot_be_read_or_is_over_its_bound_draws_no_stories(self) -> None:

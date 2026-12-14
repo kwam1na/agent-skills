@@ -72,6 +72,7 @@ import threading
 import time
 import traceback
 import types
+import urllib.request
 import warnings
 import zipfile
 from collections.abc import Callable
@@ -8699,6 +8700,96 @@ def program_found(c, root: Path, key: str, plan: str | None) -> dict:
     return {"source": "plan"}
 
 
+# A member from another repository is read from its hosted page: the viewer's `/current` names the cut's digest, and
+# `/snapshots/<digest>` serves the cut, checked against that digest. Its record, journal and "Needs you" list are kept
+# beside the hub, in `members/<KEY>/`, as a record's folder holds them, and read there as an archived copy is.
+HOSTED_MEMBERS = "members"
+HOSTED_SECONDS = 15
+HOSTED_CURRENT_BYTES = 4096
+HOSTED_CUT_BYTES = 16 * 1024 * 1024
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):  # a hosted page answers itself, or not at all
+        return None
+
+
+def hosted_read(url: str, limit: int) -> bytes:
+    """A hosted page's answer, at most `limit` bytes, with no redirect, cookie or credential; raises on anything
+    else."""
+    opener = urllib.request.build_opener(_NoRedirect)
+    request = urllib.request.Request(url, headers={"Accept": "application/json", "Cache-Control": "no-cache"})
+    with opener.open(request, timeout=HOSTED_SECONDS) as answer:
+        if answer.status != 200:
+            raise ValueError(f"answered {answer.status}")
+        body = answer.read(limit + 1)
+    if len(body) > limit:
+        raise ValueError(f"answered more than {limit} bytes")
+    return body
+
+
+def hosted_cut(page: str) -> dict:
+    """The delivery cut a hosted page publishes now, checked against the digest its `/current` names."""
+    current = json.loads(hosted_read(f"{page}/current", HOSTED_CURRENT_BYTES))
+    digest = current.get("digest") if isinstance(current, dict) else None
+    if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+        raise ValueError("named no digest")
+    body = hosted_read(f"{page}/snapshots/{digest}", HOSTED_CUT_BYTES)
+    if hashlib.sha256(body).hexdigest() != digest:
+        raise ValueError("served a cut that isn't the digest it named")
+    cut = json.loads(body)
+    document = cut.get("document") if isinstance(cut, dict) else None
+    if not isinstance(document, dict) or not str(cut.get("schemaVersion", "")).startswith("hosted-delivery-snapshot/") \
+            or not isinstance(document.get("state"), dict) or not isinstance(document.get("journal", []), list):
+        raise ValueError("served no delivery cut")
+    return cut
+
+
+def program_hosted(hub: Path, key: str, page: str, *, fetch: bool = True) -> tuple[dict | None, str | None]:
+    """A member from another repository, from the hosted page its row links: its copy in the hub's folder, made fresh
+    from the page when `fetch`, and a warning when the page couldn't be read. A copy kept from an earlier read stands
+    while the page can't be read; with none, the member isn't found."""
+    folder = hub / HOSTED_MEMBERS / key
+    warning = None
+    if fetch and not OFFLINE:
+        try:
+            cut = hosted_cut(page)
+        except (OSError, ValueError, UnicodeError, RecursionError) as error:
+            said = str(error) if isinstance(error, ValueError) and not isinstance(error, UnicodeError) \
+                else type(error).__name__
+            kept = (folder / "state.json").is_file()
+            warning = (f"{key}'s hosted page couldn't be read ({said[:200]}), so its line "
+                       + ("keeps what it last read" if kept else "stays plan-side"))
+        else:
+            document = cut["document"]
+            journal = [entry for entry in document.get("journal", []) if isinstance(entry, dict)]
+            needs = cut.get("needs") if isinstance(cut.get("needs"), dict) else None
+            folder.mkdir(parents=True, exist_ok=True)
+            written = {"state.json": json.dumps(document["state"], indent=2) + "\n",
+                       "journal.jsonl": "".join(json.dumps(entry, separators=(",", ":")) + "\n" for entry in journal)}
+            if needs is not None:
+                written[NEEDS_FILE] = json.dumps(needs, indent=2) + "\n"
+            else:
+                with contextlib.suppress(FileNotFoundError):
+                    (folder / NEEDS_FILE).unlink()
+            for name, text in written.items():
+                temporary = folder / f".{name}.{os.getpid()}"
+                temporary.write_text(text, encoding="utf-8")
+                os.replace(temporary, folder / name)
+    if (folder / "state.json").is_file():
+        return {"source": "hosted", "path": str(folder)}, warning
+    return None, warning
+
+
+def program_repository(c) -> str | None:
+    """The repository's name, as the hub names it beside a member's key: the remote's last path part, else the main
+    checkout's folder."""
+    shown = run(["git", "remote", "get-url", c.remote], cwd=c.root, check=False)
+    url = shown.stdout.strip() if shown.returncode == 0 else ""
+    name = re.sub(r"\.git$", "", re.split(r"[/:]", url.rstrip("/"))[-1]) if url else c.main.name
+    return name if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", name or "") else None
+
+
 def program_facts(model, found: dict) -> dict | None:
     """What a member's record or archived copy holds, as the state sheet reads it: its state.json, its journal and its
     "Needs you" list. None when its state.json can't be read."""
@@ -8746,7 +8837,8 @@ def program_read(root: Path, path: str) -> str | None:
 def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
                        fetch: bool = True) -> tuple[dict, Path, bool]:
     """Build the hub's document, with each member's release by key, write it when anything but `updated` changed, and
-    return it, where it is, and whether this build wrote it."""
+    return it, where it is, and whether this build wrote it. A member from another repository is read afresh from its
+    hosted page when `fetch`; a page that can't be read is said on stderr and never fails the build."""
     model = program_model(c)
     root = c.root
     text = program_read(root, plan)
@@ -8762,6 +8854,13 @@ def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
         with contextlib.suppress(subprocess.TimeoutExpired, OSError):
             run(["git", "fetch", "-q", c.remote], cwd=root, check=False, timeout=120)
     default = program_default(c)
+    hub = hub_folder(c, plan)
+
+    def hosted(key: str, page: str) -> dict | None:
+        found, warning = program_hosted(hub, key, page, fetch=fetch)
+        if warning:
+            print(f"program-view: warning: {warning}", file=sys.stderr, flush=True)
+        return found
     try:
         doc = model.build(plan, text, others=others, updated=now(),
                           find=lambda key, member: program_found(c, root, key, member),
@@ -8769,7 +8868,8 @@ def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
                           facts=lambda key, found: program_facts(model, found), releases=releases or {},
                           now=datetime.datetime.now(datetime.timezone.utc), default=default,
                           check=model.program_state.git_check(root, c.remote, default),
-                          branch=lambda key: program_branch(c, key))
+                          branch=lambda key: program_branch(c, key), hosted=hosted,
+                          repository=program_repository(c))
     except model.ProgramError as error:
         raise Stop(f"{plan}: {error}")
     target = c.main / c.work / PROGRAM_FOLDER / doc["program"]["folder"] / PROGRAM_FILE
