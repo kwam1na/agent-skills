@@ -265,6 +265,10 @@
         {
           "id": "v26-4223-1",
           "text": "A ticket whose summary is 'X in three ways:' followed by a three-item list gives a summary carrying the list's items, not a sentence that stops at the colon."
+        },
+        {
+          "id": "v26-4223-2",
+          "text": "A ticket whose first paragraph is complete keeps today's summary, byte for byte."
         }
       ],
       "after": [
