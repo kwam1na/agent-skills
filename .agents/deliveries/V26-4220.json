@@ -1,0 +1,418 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4220",
+  "headline": "A program hub that gives each line one state and lists only what needs the operator",
+  "outcome": {
+    "summary": "A program hub that gives each line one state and lists only what needs the operator",
+    "text": "The program hub tells the operator, at a glance, which lines need a decision only they can make, and who every waiting line is waiting on. It never shows a closed line as live, never puts the lead's own chores on the operator's list, and never reads a quiet line as broken."
+  },
+  "baseBranch": "integrate/program-hub-attention",
+  "integrationTarget": "main",
+  "mergedAtSetup": [
+    {
+      "ref": "plan/program-hub-attention",
+      "head": "c18f9f17a18f163b14e1bdd2d6cc932e9c53088a",
+      "commit": "d87b83ab2bc81ab84cfd544f71a6640b07eb61f6"
+    }
+  ],
+  "plan": "docs/plans/2026-12-15-program-hub-attention.md",
+  "laneBrief": "docs/plans/2026-12-15-program-hub-attention.lane-brief.md",
+  "brief": {
+    "notes": "Two lanes. Lane 1 delivers the program hub (V26-4219, V26-4221, V26-4079, V26-4089, in order) in delivery-views and the hosted viewer. Lane 2 delivers the record side (V26-4222, V26-4205, V26-3952, V26-4005, in order) in run-delivery and orchestrate-work. Lane 1 asks the lead for a region of skills/run-delivery/SKILL.md's '## Program hubs' section before V26-4079, and for a region of run_delivery.py's program-view functions only if a story needs one. Lanes run the plan's sensors and every module a grep of tests/ and hosted/delivery-viewer/test/ finds for each changed symbol, never the full suite. Nothing is deployed in a lane."
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/delivery-views/scripts/program_state.py",
+        "skills/delivery-views/scripts/program.py",
+        "skills/delivery-views/assets/program.js",
+        "skills/delivery-views/assets/program.css",
+        "skills/delivery-views/references/program.schema.json",
+        "skills/delivery-views/references/hosted-program-snapshot.schema.json",
+        "skills/delivery-views/SKILL.md",
+        "hosted/delivery-viewer/src/program-store.ts",
+        "hosted/delivery-viewer/src/program-viewer.ts",
+        "hosted/delivery-viewer/test/program-store.test.ts",
+        "hosted/delivery-viewer/test/program-ingestion.test.ts",
+        "hosted/delivery-viewer/test/browser/program-hub.spec.ts",
+        "tests/test_program_state.py",
+        "tests/test_program_view.py",
+        "tests/test_program_hub_docs.py",
+        "tests/delivery_views_page/program-page.test.mjs",
+        "tests/delivery_views_page/program-fixtures.mjs",
+        "tests/delivery_views_page/program-crumb.test.mjs",
+        "tests/fixtures/delivery-views/hosted/program/*"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/orchestrate-work/references/journal-kinds.json",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/orchestrate-work/references/wait-words.json",
+        "tests/test_run_delivery.py",
+        "tests/test_run_delivery_supervisor.py",
+        "tests/test_run_delivery_hooks.py",
+        "tests/test_lead_wait.py",
+        "tests/test_waits.py",
+        "tests/test_orchestration_state.py",
+        "tests/test_journal_kinds.py",
+        "tests/fixtures/journal-kinds/vectors.json",
+        "tests/test_journal_shape.py",
+        "tests/test_needs_kinds_docs.py",
+        "tests/test_own_deliveries.py",
+        "catalog.json",
+        "profiles/*",
+        "tests/test_release_integration.py",
+        ".agents/orchestration.json"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4219": {
+      "title": "Give each program hub line one state, keep health marks apart, and list what needs the operator",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4219-1",
+          "text": "A closed member's line has no needs, waits or marks, even when its last cut's list carried an operator item and a listener item."
+        },
+        {
+          "id": "v26-4219-2",
+          "text": "A running member whose stories are all handed off and merged or held, with a lane waiting on \"Finance\", is Waiting, has waitingOn: [\"Finance\"] and is under Finance in attention.waiting."
+        },
+        {
+          "id": "v26-4219-3",
+          "text": "A listener item gives the listener mark and no need. A question item gives Needs you and an attention.needs row."
+        },
+        {
+          "id": "v26-4219-4",
+          "text": "A live record with a journal entry 7 hours old and no wait has the quiet mark. One waiting on a party doesn't."
+        },
+        {
+          "id": "v26-4219-5",
+          "text": "program.json validates against its schema, and the hosted viewer accepts both the new cut and an older one."
+        }
+      ]
+    },
+    "V26-4221": {
+      "title": "Program hub page: an attention list of decisions and named waits, one phrase per line, closed lines folded",
+      "lane": "lane-1",
+      "after": [
+        "V26-4219"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4221-1",
+          "text": "The page shows the attention list from program.json: every Needs you row, then at most 5 party rows and \"N more people\"."
+        },
+        {
+          "id": "v26-4221-2",
+          "text": "Clicking a row highlights its lines, opens a fold that holds one, and a second click clears."
+        },
+        {
+          "id": "v26-4221-3",
+          "text": "Each line shows one phrase for its state, its health marks as faint words, and one stories count."
+        },
+        {
+          "id": "v26-4221-4",
+          "text": "Closed lines fold within each group, and in the flat list when there are no groups."
+        },
+        {
+          "id": "v26-4221-5",
+          "text": "A re-read that changes only the program-lines block redraws the hub."
+        },
+        {
+          "id": "v26-4221-6",
+          "text": "Page tests cover 30 lines and 10 parties, grouped and flat, and the hosted viewer's typecheck and program-hub spec pass."
+        }
+      ]
+    },
+    "V26-4079": {
+      "title": "Keep a member's built line when its record folder can no longer be read",
+      "lane": "lane-1",
+      "after": [
+        "V26-4221"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4079-1",
+          "text": "A member whose folder was removed after a build keeps that build's state and stops, with the stale mark."
+        },
+        {
+          "id": "v26-4079-2",
+          "text": "With no earlier build, it shows its plan-side state with the stale mark."
+        },
+        {
+          "id": "v26-4079-3",
+          "text": "The run-delivery page says so, and tests/test_program_hub_docs.py pins the sentence."
+        }
+      ]
+    },
+    "V26-4089": {
+      "title": "Pin program.json's schema and validator on a line's release",
+      "lane": "lane-1",
+      "after": [
+        "V26-4079"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4089-1",
+          "text": "The parity test fails when the schema and program.validate disagree on release."
+        },
+        {
+          "id": "v26-4089-2",
+          "text": "A mutant accepting branch is None for In QA fails a contract row."
+        }
+      ]
+    },
+    "V26-4222": {
+      "title": "Name whom a held story or lane waits on, and pin the waits the program hub reads",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-4222-1",
+          "text": "lead-hold KEY --text T --on Finance journals story.held with on: \"Finance\". Without --on, the entry is as today."
+        },
+        {
+          "id": "v26-4222-2",
+          "text": "holds gives each standing hold's party."
+        },
+        {
+          "id": "v26-4222-3",
+          "text": "Each of the three findings is pinned by a test that fails on its mutant, or recorded as already pinned with the test's name."
+        }
+      ]
+    },
+    "V26-4205": {
+      "title": "Ask nothing of a lane seeded assigned whose stories are all closed",
+      "lane": "lane-2",
+      "after": [
+        "V26-4222"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4205-1",
+          "text": "A lane whose only story was removed by a plan change is not named by the stop hook, Needs you or the status line as needing a listener."
+        },
+        {
+          "id": "v26-4205-2",
+          "text": "close_holds leaves out an assigned lane whose only story is settled, or queued and merged, and keeps one whose story is still open."
+        },
+        {
+          "id": "v26-4205-3",
+          "text": "The new tests kill mutants that drop the stage != \"settled\" and the stage != \"merged\" clauses of spent_assignment."
+        }
+      ]
+    },
+    "V26-3952": {
+      "title": "Stop waking the lead for load it has seen, and for its own suite run's checkout",
+      "lane": "lane-2",
+      "after": [
+        "V26-4205"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3952-1",
+          "text": "lead-wait --seen-pressure=load, with load staying high and new journal entries arriving, wakes only on those entries' kinds, not on load. Load that clears and returns wakes it."
+        },
+        {
+          "id": "v26-3952-2",
+          "text": "A lead-suite run journals no blocker.recorded for its own checkout. Needs you shows the run while it runs, and nothing once it ends."
+        }
+      ]
+    },
+    "V26-4005": {
+      "title": "Pin that every Needs you kind a standing doc names is one the supervisor emits",
+      "lane": "lane-2",
+      "after": [
+        "V26-3952"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4005-1",
+          "text": "Removing one emitted kind that a doc names turns the check red, naming the kind and the doc."
+        },
+        {
+          "id": "v26-4005-2",
+          "text": "Today's corpus passes."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "A closed member's line is Closed, Ended, In QA or On main, with no need, wait or health mark, whatever its last cut carried.",
+      "covers": {
+        "criteria": [
+          "v26-4219-1"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Closed is final"
+    },
+    {
+      "id": "finish-2",
+      "text": "A running member with no story building, in review or merging, and with a story or lane held on a named party, reads \"Waiting on <party>\" and is listed under that party in the attention list.",
+      "covers": {
+        "criteria": [
+          "v26-4219-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Named waits"
+    },
+    {
+      "id": "finish-3",
+      "text": "Only items addressed to the operator are a line's needs and reach the attention list. The lead not listening shows only as the \"lead not listening\" mark.",
+      "covers": {
+        "criteria": [
+          "v26-4219-3",
+          "v26-4219-4"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Operator only"
+    },
+    {
+      "id": "finish-4",
+      "text": "The hub page shows the attention list (every operator decision, then at most 5 parties and \"N more people\"), one phrase per line, health marks, folded closed lines and one stories count, with no headline sentence. Clicking a row highlights its lines. This works flat and grouped, and is tested with 30 lines and 10 parties.",
+      "covers": {
+        "criteria": [
+          "v26-4221-1",
+          "v26-4221-2",
+          "v26-4221-3",
+          "v26-4221-4",
+          "v26-4221-5",
+          "v26-4221-6"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Hub page"
+    },
+    {
+      "id": "finish-5",
+      "text": "The hosted viewer accepts and draws the new hub shape, and its typecheck and program tests pass.",
+      "covers": {
+        "criteria": [
+          "v26-4219-5"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Hosted viewer"
+    },
+    {
+      "id": "finish-6",
+      "text": "A member whose folder can no longer be read keeps its built line.",
+      "covers": {
+        "criteria": [
+          "v26-4079-1",
+          "v26-4079-2",
+          "v26-4079-3",
+          "v26-4089-1",
+          "v26-4089-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Unreadable member"
+    },
+    {
+      "id": "finish-7",
+      "text": "`lead-hold --on` names a hold's party, and the record-side fixes hold: no listener for a spent lane, no wake for a seen load signal, no blocker for the lead's own suite run, and a check ties documented Needs you kinds to their producers.",
+      "covers": {
+        "criteria": [
+          "v26-4222-1",
+          "v26-4222-2",
+          "v26-4222-3",
+          "v26-4205-1",
+          "v26-4205-2",
+          "v26-4205-3",
+          "v26-3952-1",
+          "v26-3952-2",
+          "v26-4005-1",
+          "v26-4005-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Record side"
+    },
+    {
+      "id": "finish-8",
+      "text": "Every story merged with its lenses aligned. Catalog, profiles and provenance are refreshed. The full suite passes on macOS with Python 3.11 inside `tests/suite-budget.json`, with no number in the budget raised.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "Local suite"
+    },
+    {
+      "id": "finish-9",
+      "text": "A release carrying the epic is cut, published and applied in this repository, and the hosted viewer is deployed from it.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "Release applied"
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "kwamina",
+    "grantedOn": "2026-12-15"
+  },
+  "approvals": [
+    {
+      "id": "approval-1",
+      "text": "The operator approved this epic's scope and finish line, and granted the lead every judgement call to land it (2026-12-15). That covers the plan approval, the delivery base (its own integration branch), lane authority, the integration merge into `main`, the release candidate and its final, and the viewer deploy.",
+      "state": "done",
+      "who": "kwamina"
+    },
+    {
+      "id": "approval-2",
+      "text": "The lead records each such call with `lead-decide`.",
+      "state": "done",
+      "who": "lead"
+    },
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/program-hub-attention, its own integration base, reviewed into main at close-out",
+      "state": "done",
+      "who": "lead, under the operator's grant of every judgement call (2026-12-15)"
+    }
+  ],
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}
