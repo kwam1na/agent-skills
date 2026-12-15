@@ -62,7 +62,27 @@
 
   /** The program document, or null when it can't be read as one: the page then shows its skeleton. */
   function readable(doc) {
-    return isObject(doc) && doc.schemaVersion === "delivery-program/1" && isObject(doc.program) && Array.isArray(doc.lines) ? doc : null;
+    return isObject(doc) && doc.schemaVersion === "delivery-program/1" && isObject(doc.program) && Array.isArray(doc.lines) ? drawnAsBefore(doc) : null;
+  }
+  // A stopgap until the page draws one state per line: a running line's state reads as Running, and its flags and what
+  // it asks come back from its state, its marks, its parties and the attention list. A document an earlier build wrote
+  // keeps its own.
+  var RUNNING_NOW = { "Needs you": true, Waiting: true, Merging: true, "In review": true, Building: true, Idle: true };
+  function drawnAsBefore(doc) {
+    var needs = isObject(doc.program.attention) ? list(doc.program.attention.needs) : [];
+    return Object.assign({}, doc, { lines: doc.lines.map(function (line) {
+      if (!isObject(line) || Array.isArray(line.flags)) { return line; }
+      var kinds = list(line.marks).map(function (mark) { return isObject(mark) ? mark.kind : null; });
+      var running = RUNNING_NOW[line.state] === true;
+      var asked = needs.filter(function (need) { return isObject(need) && list(need.rows).indexOf(line.row) >= 0; })[0];
+      var flags = [];
+      if (line.state === "Needs you") { flags.push("Needs you"); }
+      if (line.state === "Waiting" || line.state === "Merging" || list(line.waitingOn).length || (isObject(line.release) && line.release.waiting)) { flags.push("Waiting"); }
+      if (running && kinds.indexOf("quiet") >= 0) { flags.push("Quiet"); }
+      if (running && kinds.indexOf("stale") >= 0) { flags.push("Out of date"); }
+      return Object.assign({}, line, { state: running ? "Running" : line.state, flags: flags,
+        asks: line.state === "Needs you" && asked ? asked.text : null });
+    }) });
   }
   var shown = { doc: readable(read("delivery-program")), lines: read("program-lines") || {} };
   if (!isObject(shown.lines)) { shown.lines = {}; }

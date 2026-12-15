@@ -111,7 +111,7 @@ class ProgramHubDocsTests(unittest.TestCase):
         )
 
     def test_delivery_views_documents_the_hub_page(self) -> None:
-        quiet_hours, stale_seconds = program_state.QUIET_SECONDS // 3600, program_state.OUT_OF_DATE_SECONDS
+        quiet_hours, stale_seconds = program_state.QUIET_SECONDS // 3600, program_state.STALE_SECONDS
         self.assertEqual(stale_seconds, 3600, "the guide says 'over an hour'; reword it with the threshold")
         self.assertPinned(
             DELIVERY_VIEWS,
@@ -119,9 +119,16 @@ class ProgramHubDocsTests(unittest.TestCase):
             f"The page asks again every {poll_seconds()} seconds, and the server answers 304 while `program.json`, "
             "every member's record and the minute stand still.",
             "A member led from another machine shows only once its record or archive reaches this checkout",
-            f"**Quiet:** it is Running with no journal entry for {quiet_hours} hours.",
-            "**Out of date:** it is Running and nothing new has been heard from it for over an hour. A member record "
-            "that can't be read reads as Running and Out of date.",
+            f"**quiet:** no journal entry for {quiet_hours} hours, and the line waits on nobody.",
+            "**stale:** the hub's copy is over an hour behind: a live record whose list wasn't rewritten for over an "
+            "hour, or a hosted copy last read over an hour ago. A member record that can't be read is stale.",
+            "**listener:** the lead isn't listening: its not-listening item is on the line's list.",
+            "A running line also carries health marks, which never change its state or reach the attention list",
+            "A closed line is final: it needs nothing, waits on nobody and carries no mark. Its open ship pull request "
+            "is the one thing it still adds, as a need to merge it.",
+            "Only an item addressed to the operator (`who: operator`) is a line's need. An item for the lead or a "
+            "lane, or one with no `who`, is not.",
+            "The hub never infers a wait.",
             "A Ready, Planning or Proposed line is dashed, and so is any line whose integration branch doesn't exist "
             "yet.",
             # An open local page's crumb.
@@ -146,6 +153,7 @@ class ProgramHubDocsTests(unittest.TestCase):
         table = text[text.index("\n| State | When |\n"):].split("\n\n", 1)[0].splitlines()[3:]
         listed = [row.split("|")[1].strip() for row in table]
         self.assertEqual(listed, list(program_state.STATES))
+        self.assertNotIn("Running", listed)
         hub = section(DELIVERY_VIEWS, "## The program hub")
         said = "The program's state is the first that holds: " + ", ".join(
             f"{state} ({why})" for state, why in zip(program_state.PROGRAM_STATES[:4], (

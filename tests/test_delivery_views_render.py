@@ -1875,7 +1875,7 @@ class ProgramHubTests(unittest.TestCase):
                            "state": "Drafting", "headline": "Planning line 1.", "note": None},
                "lines": [{"row": 1, "key": None, "title": "Reports", "plan": None, "scope": "", "dependsOn": [],
                           "cutFrom": None, "member": False, "found": {"source": "none"}, "state": "Proposed",
-                          "flags": [], "stops": None, "release": None, "from": None, "dashed": True}],
+                          "marks": [], "stops": None, "release": None, "from": None, "dashed": True}],
                "warnings": []}
         with tempfile.TemporaryDirectory() as temporary:
             target = Path(temporary) / "program" / "p" / "program.json"
@@ -1887,7 +1887,9 @@ class ProgramHubTests(unittest.TestCase):
             page = done.stdout
             # The name reaches the page escaped everywhere: no text in it closes a script element.
             self.assertNotIn("A </script> plan", page)
-            self.assertEqual(block(page, "delivery-program"), doc)
+            # The page's document is the hub's as read now: its closed count and an attention list beside it.
+            self.assertEqual(block(page, "delivery-program"), {**doc, "program": {
+                **doc["program"], "closed": [0, 1], "attention": {"needs": [], "waiting": []}}})
             self.assertEqual(block(page, "program-lines"), {"1": {"stories": [], "live": None, "opens": None}})
             self.assertEqual(block(page, "delivery-view"), {"title": "A </script> plan",
                                                             "themeKey": views_common.theme_key(target.parent)})
@@ -1934,7 +1936,7 @@ class ProgramHubRedrawTests(unittest.TestCase):
         return {"row": row, "key": f"PH-{row}", "title": f"Epic {row}", "plan": f"docs/plans/p/epic-{row}.md",
                 "scope": "", "dependsOn": [], "cutFrom": None, "member": True,
                 "found": {"source": "record", "path": str(folder)} if delivered else {"source": "plan"},
-                "planFile": True, "reviewAligned": True, "state": state, "flags": [],
+                "planFile": True, "reviewAligned": True, "state": state,
                 "stops": [0, 0] if delivered else None, "release": None, "from": None, "dashed": not delivered, **extra}
 
     def keyless(self, row: int) -> dict:
@@ -1973,6 +1975,10 @@ class ProgramHubRedrawTests(unittest.TestCase):
         self.assertEqual(sheet.folder_facts(folder, live=True), sheet.record_facts(
             json.loads((folder / "state.json").read_text()), [{"kind": "lane.assigned", "at": "2026-12-03T11:00:00Z"}],
             {"running": True, "at": "2026-12-03T11:59:00Z", "items": [{"text": "Approve it"}]}, live=True))
+        # A hosted copy was read when its state.json was last written; a record or an archive says no read.
+        os.utime(folder / "state.json", (1_764_763_200, 1_764_763_200))
+        self.assertEqual(sheet.folder_facts(folder, live=False, copied=True)["readAt"], "2025-12-03T12:00:00Z")
+        self.assertIsNone(sheet.folder_facts(folder, live=False)["readAt"])
         (folder / "state.json").write_text("{", encoding="utf-8")
         self.assertIsNone(sheet.folder_facts(folder, live=True))
         self.assertIsNone(sheet.folder_facts(folder / "absent", live=False))
@@ -1980,10 +1986,11 @@ class ProgramHubRedrawTests(unittest.TestCase):
     def test_the_hub_reads_every_record_line_afresh_and_keeps_program_views_releases_and_stacking(self) -> None:
         one = self.record("one", [{"subject": "PH-11", "stage": "merged"}, {"subject": "PH-12", "stage": "review"}],
                           journal=[{"kind": "lane.assigned", "at": "2026-12-03T12:10:00Z"}],
-                          needs={"running": True, "at": "2026-12-03T12:20:00Z", "items": [{"text": "Approve the base merge"}]})
+                          needs={"running": True, "at": "2026-12-03T12:20:00Z",
+                                 "items": [{"text": "Approve the base merge", "kind": "question", "who": "operator"}]})
         two = self.record("two", [{"subject": "PH-21", "stage": "merged"}],
                           journal=[{"kind": "delivery.closed", "at": "2026-12-02T10:00:00Z"}])
-        # As program-view last built it: line 1 Running with nothing flagged, line 2 still Running.
+        # As an earlier program-view last built it: line 1 Running with nothing flagged, line 2 still Running.
         target = self.program("p", [self.line(1, "Running", one),
                                     self.line(2, "Running", two, **{"from": 1, "cutFrom": "integration-PH-1"}),
                                     self.line(3, "Ready")])
@@ -1991,8 +1998,11 @@ class ProgramHubRedrawTests(unittest.TestCase):
         done = self.draw("p")
         self.assertEqual(done.returncode, 0, done.stderr)
         doc = block(done.stdout, "delivery-program")
-        self.assertEqual([(line["state"], line["flags"], line["stops"], line["from"]) for line in doc["lines"]], [
-            ("Running", ["Needs you"], [1, 2], None), ("Closed", [], [1, 1], 1), ("Ready", [], None, None)])
+        self.assertEqual([(line["state"], line["marks"], line["stops"], line["from"]) for line in doc["lines"]], [
+            ("Needs you", [], [1, 2], None), ("Closed", [], [1, 1], 1), ("Ready", [], None, None)])
+        self.assertFalse({"flags", "asks"} & {name for line in doc["lines"] for name in line})
+        self.assertEqual(doc["program"]["attention"]["needs"], [
+            {"rows": [1], "text": "Approve the base merge", "kind": "question", "since": None}])
         self.assertEqual((doc["program"]["state"], doc["program"]["headline"]),
                          ("Needs you", "Line 1 needs you: Approve the base merge."))
         self.assertEqual(block(done.stdout, "program-lines")["1"]["stories"][0]["subject"], "PH-11")
@@ -2005,12 +2015,37 @@ class ProgramHubRedrawTests(unittest.TestCase):
                                             encoding="utf-8")
         again = block(self.draw("p").stdout, "delivery-program")
         self.assertEqual([(line["state"], line["release"]) for line in again["lines"][:2]],
-                         [("Running", None), ("In QA", {"state": "In QA", "branch": "dev-alt-8", "waiting": False})])
+                         [("Idle", None), ("In QA", {"state": "In QA", "branch": "dev-alt-8", "waiting": False})])
         self.assertEqual(again["program"]["state"], "Underway")
         # Read, never written: nothing new beside it.
         self.assertEqual(sorted(path.name for path in target.parent.iterdir()), ["program.json"])
 
-    def test_an_archive_line_is_read_afresh_too_and_a_record_it_cannot_read_reads_as_running(self) -> None:
+    def test_a_hosted_copy_read_over_an_hour_ago_is_stale_and_a_lane_now_waiting_moves_its_line_to_waiting(self):
+        copy = self.record("copy", [])
+        page = "https://views.example/d/" + "a" * 64
+
+        def held(lane: dict) -> None:
+            (copy / "state.json").write_text(json.dumps({"queue": [], "planned": [], "finish": [], "lanes": [lane]}),
+                                             encoding="utf-8")
+            read = render.datetime(2026, 12, 3, 10, 30, tzinfo=render.timezone.utc).timestamp()  # two hours before the draw
+            os.utime(copy / "state.json", (read, read))
+        held({"id": "lane-1", "state": "working", "since": "2026-12-03T09:00:00Z"})
+        target = self.program("p", [self.line(1, "Building", copy)])
+        doc = json.loads(target.read_text())
+        doc["lines"][0].update(found={"source": "hosted", "path": str(copy)}, plan=None, repository="payroll",
+                               hosted=page, reviewAligned=False)
+        target.write_text(json.dumps(doc), encoding="utf-8")
+        drawn = block(self.draw("p").stdout, "delivery-program")
+        self.assertEqual((drawn["lines"][0]["state"], drawn["lines"][0]["marks"]),
+                         ("Building", [{"kind": "stale", "since": "2026-12-03T10:30:00Z"}]))
+        self.assertEqual(drawn["program"]["attention"]["waiting"], [])
+        held({"id": "lane-1", "state": "waiting", "waitingOn": "Finance", "since": "2026-12-03T09:00:00Z"})
+        drawn = block(self.draw("p").stdout, "delivery-program")
+        self.assertEqual((drawn["lines"][0]["state"], drawn["lines"][0]["waitingOn"]), ("Waiting", ["Finance"]))
+        self.assertEqual(drawn["program"]["attention"]["waiting"],
+                         [{"party": "Finance", "rows": [1], "since": "2026-12-03T09:00:00Z"}])
+
+    def test_an_archive_line_is_read_afresh_too_and_a_record_it_cannot_read_reads_as_under_way(self) -> None:
         archived = self.record("archived", [{"subject": "PH-11", "stage": "merged"}],
                                journal=[{"kind": "delivery.closed", "at": "2026-12-02T10:00:00Z"}])
         broken = self.record("broken", [])
@@ -2020,9 +2055,9 @@ class ProgramHubRedrawTests(unittest.TestCase):
         archive_line["found"] = {"source": "archive", "path": str(archived)}
         self.program("p", [archive_line, self.line(2, "Closed", broken)], state="Underway")
         doc = block(self.draw("p").stdout, "delivery-program")
-        self.assertEqual([(line["state"], line["stops"]) for line in doc["lines"]], [("Closed", [1, 1]), ("Running", [0, 0])])
-        # As program-view reads a record it can't read: still a delivery under way, heard from never.
-        self.assertEqual(doc["lines"][1]["flags"], ["Out of date"])
+        self.assertEqual([(line["state"], line["stops"]) for line in doc["lines"]], [("Closed", [1, 1]), ("Idle", [0, 0])])
+        # As program-view reads a record it can't read: still a delivery under way, its list never heard.
+        self.assertEqual(doc["lines"][1]["marks"], [{"kind": "stale"}])
         before = self.draw("p", "--stamp").stdout
         stat = (archived / "state.json").stat()
         os.utime(archived / "state.json", ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
@@ -2190,7 +2225,7 @@ class ProgramHubRedrawTests(unittest.TestCase):
                                     theme_key="t", history=None)
         self.assertNotIn("program", data["view"])
 
-    def test_an_open_ship_pull_request_keeps_a_closed_line_waiting_and_a_merged_one_keeps_it_on_main(self) -> None:
+    def test_an_open_ship_pull_request_asks_the_operator_to_merge_and_a_merged_one_keeps_it_on_main(self) -> None:
         closed = self.record("closed", [{"subject": "PH-11", "stage": "merged"}],
                              journal=[{"kind": "delivery.closed", "at": "2026-12-02T10:00:00Z"}])
         shipped = self.record("shipped", [{"subject": "PH-21", "stage": "merged"}],
@@ -2202,23 +2237,28 @@ class ProgramHubRedrawTests(unittest.TestCase):
         done = self.draw("p")
         self.assertEqual(done.returncode, 0, done.stderr)
         doc = block(done.stdout, "delivery-program")
-        self.assertEqual([(line["state"], line["flags"], line["release"]) for line in doc["lines"]], [
-            ("Closed", ["Waiting"], {"state": None, "branch": None, "waiting": True}),
+        self.assertEqual([(line["state"], line["marks"], line["release"]) for line in doc["lines"]], [
+            ("Closed", [], {"state": None, "branch": None, "waiting": True}),
             ("On main", [], {"state": "On main", "branch": None, "waiting": False})])
+        self.assertEqual(doc["program"]["attention"], {"needs": [
+            {"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None}],
+            "waiting": []})
+        self.assertEqual(doc["program"]["closed"], [2, 2])
         self.assertEqual(doc["program"]["headline"], "2 lines closed; 0 in QA.")
 
 class NeedsHeadlineTests(unittest.TestCase):
     def test_the_programs_needs_you_headline_says_the_items_own_headline_and_its_text_without_one(self) -> None:
         sheet = render._program_model().program_state
         repeated = "lane-1 waits on you: SHFT-7809 review round 3 1 piece waits on it. 1 piece waits on it."
-        worded = {"running": True, "items": [{"text": repeated, "said": {"headline": "Review round 3 of SHFT-7809"}}]}
-        plain = {"running": True, "items": [{"text": "Approve the base merge."}]}
+        mine = {"kind": "question", "who": "operator"}
+        worded = {"running": True, "items": [{**mine, "text": repeated, "said": {"headline": "Review round 3 of SHFT-7809"}}]}
+        plain = {"running": True, "items": [{**mine, "text": "Approve the base merge."}]}
         worded["items"][0]["said"]["headline"] = "  Review round 3 of SHFT-7809 \n"
-        blank = {"running": True, "items": [{"text": "Approve it.", "said": {"headline": "  "}}]}
+        blank = {"running": True, "items": [{**mine, "text": "Approve it.", "said": {"headline": "  "}}]}
         heard = []
         for needs in (worded, plain, blank):
             facts = sheet.record_facts({}, [], needs, live=True)
-            heard.append(sheet.program_state([sheet.line(4, "Running", facts, None, render.datetime.now(render.timezone.utc))])["headline"])
+            heard.append(sheet.program_state([sheet.line(4, "Ready", facts, None, render.datetime.now(render.timezone.utc))])["headline"])
         self.assertEqual(heard, ["Line 4 needs you: Review round 3 of SHFT-7809.", "Line 4 needs you: Approve the base merge.",
                                  "Line 4 needs you: Approve it."])
 

@@ -511,36 +511,59 @@ this checkout; until then its line shows what its plan says. A member from
 another repository is read from the copy `program-view` keeps of the hosted page
 its row links, and is plan-side without one.
 
-A line's state is the first that holds:
+A line has exactly one state, the first that holds:
 
 | State | When |
 | --- | --- |
-| Running | It has a record, archive or hosted copy that hasn't closed. A record that can't be read counts as one. |
 | On main | It closed, and a ship pull request merged into the default branch. |
 | In QA | It closed, and a ship pull request merged into a `dev-alt-*` branch, named with the line. |
 | Ended | It closed without every finish line met. |
 | Closed | It closed with every finish line met. |
+| Needs you | It hasn't closed, and its "Needs you" list holds an item for the operator. |
+| Waiting | No story is building, in review or merging, and a lane or a story hold names a party it waits on. |
+| Merging | A candidate is in the merge queue's flight, not waiting on the lead's acceptance. |
+| In review | A lane is reviewing, a planned story is at review, or a hand-off waits on the lead. |
+| Building | A lane is working, or a planned story is building. |
+| Idle | It hasn't closed, and none of the above holds. A record that can't be read counts as one. |
 | Ready | Its plan file's review record says every lens aligned. |
 | Planning | It has a plan file. |
-| Proposed | It has no plan file yet, or no key. |
+| Proposed | It has no plan file yet, or no key. The page words it "Not planned". |
+
+A closed line is final: it needs nothing, waits on nobody and carries no mark.
+Its open ship pull request is the one thing it still adds, as a need to merge
+it. A program document an earlier build wrote may still say Running, and carry
+flags beside a state; it reads, and the next draw replaces them.
 
 A Ready, Planning or Proposed line is dashed, and so is any line whose
-integration branch doesn't exist yet. A line also carries flags:
+integration branch doesn't exist yet.
 
-- **Needs you:** its "Needs you" list isn't empty.
-- **Waiting:** a ship pull request is open, a candidate is with a reviewer or a
-  pipeline, or a lane is blocked or waiting on someone other than one of its
-  delivery's own stories. The line names whom it waits on, except for a
-  candidate in review.
-- **Quiet:** it is Running with no journal entry for 6 hours.
-- **Out of date:** it is Running and nothing new has been heard from it for
-  over an hour. A member record that can't be read reads as Running and Out of
-  date.
+Only an item addressed to the operator (`who: operator`) is a line's need. An
+item for the lead or a lane, or one with no `who`, is not. A party is what the
+record names: a lane `waiting` or `blocked` on someone who isn't one of the
+delivery's own stories or lanes, the lead or the operator, and a standing
+story hold whose `on` names one. A party is named once, with the earliest time
+it was named. The hub never infers a wait.
+
+A running line also carries health marks, which never change its state or reach
+the attention list:
+
+- **listener:** the lead isn't listening: its not-listening item is on the
+  line's list.
+- **stale:** the hub's copy is over an hour behind: a live record whose list
+  wasn't rewritten for over an hour, or a hosted copy last read over an hour
+  ago. A member record that can't be read is stale.
+- **quiet:** no journal entry for 6 hours, and the line waits on nobody.
 
 The program's state is the first that holds: Needs you (a line needs you),
 Underway (a line is running), Releasing (a line is Closed or In QA), Drafting
-(no lines, or a line not started), then Complete. An Out of date line adds a
-note under the headline.
+(no lines, or a line not started), then Complete. A line is running while its
+record hasn't closed. The program's headline, and the note a stale line adds
+under it, stay in the document for older readers.
+
+The program also holds `closed`, `[closed lines, lines]`, and its attention
+list, `attention`: `needs`, every operator item of a running line in line order
+and each closed line's open ship pull request, and `waiting`, one row per named
+party across the lines with the rows it holds, longest wait first.
 
 The hosted hub is described under **The hosted program hub**.
 
@@ -1503,7 +1526,8 @@ published its Complete cut: that cut is its last, its watcher stops for good,
 and the hosted page reads it as retained, never stale. A hub that stops
 confirming reads as stale on the hosted page, with when it was last heard from.
 
-The cut holds the program's state, headline and lines, each line's stories, and
+The cut holds the program's state, headline, closed count, attention list and
+lines, each line's marks and stories, and
 where each member was found as its kind alone: no local path or local address.
 A line links its member's hosted delivery page only when this publisher holds
 that member's hosted identity, in its record or archive, or, for a member from

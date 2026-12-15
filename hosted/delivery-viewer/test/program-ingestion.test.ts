@@ -2,6 +2,7 @@
 // from a delivery's in both directions.
 import { describe, it, expect } from 'vitest';
 import programFixture from '../../../tests/fixtures/delivery-views/hosted/program/valid-releasing.json';
+import olderFixture from '../../../tests/fixtures/delivery-views/hosted/program/valid-cross-repository.json';
 import { id, session, request, route, upload, fixture, TOKEN } from './helpers';
 import { PROGRAM_RENDERER, RENDERER, digest } from '../src/protocol';
 import { programShell, programShellRenderer, shell, speculationRules } from '../src/generated-assets';
@@ -43,6 +44,24 @@ describe('program hub ingestion', () => {
     for (const path of [`/d/${publicId}`, `/d/${publicId}/current`, `/d/${publicId}/snapshots/${current.digest}`])
       expect((await request(path, {}, null)).status).toBe(404);
   });
+  it('takes the new cut, with one state per line, health marks and an attention list, and an older cut without them', async () => {
+    const current = program();
+    current.lines[0].state = 'Building';
+    current.lines[0].marks = [{ kind: 'quiet', since: '2026-12-03T05:00:00Z' }];
+    current.lines[0].waitingOn = ['Finance'];
+    current.program.attention = { needs: [{ rows: [1], text: 'Answer the question', kind: 'question', since: null }],
+      waiting: [{ party: 'Finance', rows: [1], since: '2026-12-03T09:00:00Z' }] };
+    const older = structuredClone(olderFixture) as Loose;
+    expect(older.program.closed).toBeUndefined();
+    for (const body of [current, older]) {
+      const publicId = id();
+      await session(publicId, { deliveryKey: 'program.admin' });
+      expect((await send(publicId, body, PROGRAM_RENDERER)).status).toBe(200);
+      const answer = await request(`/p/${publicId}/current`, {}, null);
+      const digestOf = ((await answer.json()) as Loose).digest;
+      expect(JSON.parse(await (await request(`/p/${publicId}/snapshots/${digestOf}`, {}, null)).text())).toEqual(body);
+    }
+  });
   it('never serves a delivery at /p/', async () => {
     const publicId = id();
     await session(publicId);
@@ -60,6 +79,9 @@ describe('program hub ingestion', () => {
     ['a local path where a line was found', () => { const body = program(); body.lines[0].found = { source: 'record', path: '/Users/operator/state' }; return body; }, PROGRAM_RENDERER],
     ['a credential-named field', () => { const body = program(); body.lines[0].stories[0].token = 'x'; return body; }, PROGRAM_RENDERER],
     ['an older or unknown version', () => { const body = program(); body.schemaVersion = 'hosted-program-snapshot/0'; return body; }, PROGRAM_RENDERER],
+    ['a line state the contract does not know', () => { const body = program(); body.lines[0].state = 'Finished'; return body; }, PROGRAM_RENDERER],
+    ['a health mark the contract does not know', () => { const body = program(); body.lines[0].marks = [{ kind: 'late' }]; return body; }, PROGRAM_RENDERER],
+    ['an attention row naming no line', () => { const body = program(); body.program.attention.needs = [{ rows: [], text: 'x', kind: null, since: null }]; return body; }, PROGRAM_RENDERER],
   ])('refuses %s as an invalid projection', async (_name, make, renderer) => {
     const publicId = id();
     await session(publicId, { deliveryKey: 'program.admin' });

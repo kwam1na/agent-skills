@@ -64,7 +64,9 @@ SOURCES = ("record", "archive", "hosted", "preview", "plan", "none")
 DELIVERED_SOURCES = ("record", "archive", "hosted")
 # The states a member with no record or archive is in; one with either takes its state from what that holds.
 PLAN_STATES = ("Proposed", "Planning", "Ready")
-DELIVERED_STATES = ("Running", "On main", "In QA", "Ended", "Closed")
+DELIVERED_STATES = program_state.CLOSED_STATES + program_state.RUNNING_STATES + program_state.LEGACY_STATES
+MAX_KIND = 100
+MAX_SINCE = 64
 ALIGNED = "unanimous-alignment"
 COLUMNS = {"#": "row", "epic": "epic", "scope": "scope", "depends on": "dependsOn", "cut from": "cutFrom",
            "group": "group"}
@@ -431,12 +433,10 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
         if delivered and held is None:  # a record that can't be read is still a delivery under way
             held = program_state.record_facts({}, [], None, live=entry["found"]["source"] == "record")
         release = (releases or {}).get(entry["key"]) if entry["key"] else None
+        release = ({"state": release.get("state"), "branch": release.get("branch"),
+                    "waiting": release.get("waiting") is True} if release else None)
         read_line = program_state.line(entry["row"], entry["state"], held, release, now)
-        entry.update(state=read_line["state"], flags=read_line["flags"],
-                     stops=read_line["stops"] if delivered else None,
-                     waitingOn=whom(read_line["waitingOn"]), asks=sheet_words(read_line["asks"], MAX_TEXT),
-                     release=({"state": release.get("state"), "branch": release.get("branch"),
-                               "waiting": release.get("waiting") is True} if release else None))
+        entry.update(sheet_line(read_line, delivered), release=release)
         sheet.append(read_line)
         members.append({"row": entry["row"], "key": entry["key"], "cutFrom": entry["cutFrom"],
                         "dependsOn": entry["dependsOn"], "state": entry["state"],
@@ -450,10 +450,30 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
            "program": {"name": program_name(plan, text), "plan": plan,
                        "folder": posixpath.basename(posixpath.dirname(plan)) or ".", "default": default,
                        "repository": repository if repository and re.fullmatch(REPOSITORY, repository) else None,
-                       **program_state.program_state(sheet)},
+                       **program_state.program_state(sheet), **attention(sheet)},
            "lines": lines, "warnings": warnings[:MAX_WARNINGS]}
     validate(doc)
     return doc
+
+
+def sheet_line(read: dict, delivered: bool) -> dict:
+    """What a line takes from the state sheet's reading of it: its state, health marks, stops (a delivered line's
+    alone) and the parties it waits on."""
+    return {"state": read["state"], "marks": [dict(mark) for mark in read["marks"]],
+            "stops": read["stops"] if delivered else None, "waitingOn": whom(read["waitingOn"])}
+
+
+def attention(sheet: list[dict]) -> dict:
+    """The program's closed count and attention list from the sheet's lines, each word cut to what the contract
+    holds."""
+    found = program_state.attention(sheet)
+    return {"closed": program_state.closed_count(sheet),
+            "attention": {"needs": [{"rows": need["rows"], "text": sheet_words(need["text"], MAX_TEXT) or "",
+                                     "kind": sheet_words(need["kind"], MAX_KIND),
+                                     "since": sheet_words(need["since"], MAX_SINCE)} for need in found["needs"]
+                                    if sheet_words(need["text"], MAX_TEXT)],
+                          "waiting": [{"party": party, "rows": row["rows"], "since": sheet_words(row["since"], MAX_SINCE)}
+                                      for row in found["waiting"] if (party := sheet_words(row["party"], MAX_WHO))]}}
 
 
 def sheet_words(value: object, limit: int) -> str | None:
@@ -500,7 +520,7 @@ def validate(value: object) -> dict:
     _need(isinstance(doc["updated"], str) and bool(TIMESTAMP.match(doc["updated"])), "$.updated",
           "must be a UTC timestamp")
     program = _keys(doc["program"], "$.program", ("name", "plan", "folder", "default", "state", "headline", "note"),
-                    ("repository",))
+                    ("repository", "closed", "attention"))
     _text(program["name"], "$.program.name", 200)
     _text(program["plan"], "$.program.plan", 600)
     _text(program["folder"], "$.program.folder", 200)
@@ -519,8 +539,8 @@ def validate(value: object) -> dict:
     for i, line in enumerate(lines):
         where = f"$.lines[{i}]"
         _keys(line, where, ("row", "key", "title", "plan", "scope", "dependsOn", "cutFrom", "member", "found", "state",
-                            "flags", "stops", "release", "from", "dashed"),
-              ("planFile", "reviewAligned", "repository", "hosted", "group", "waitingOn", "asks"))
+                            "stops", "release", "from", "dashed"),
+              ("planFile", "reviewAligned", "repository", "hosted", "group", "waitingOn", "marks", "flags", "asks"))
         repository, page = line.get("repository"), line.get("hosted")
         _need(repository is None or isinstance(repository, str) and bool(re.fullmatch(REPOSITORY, repository)),
               f"{where}.repository", "must be null or a repository's name")
@@ -534,20 +554,27 @@ def validate(value: object) -> dict:
         _need(waits is None or isinstance(waits, list) and 0 < len(waits) <= MAX_WAITING and all(
             isinstance(who, str) and 0 < len(who) <= MAX_WHO for who in waits) and len(set(waits)) == len(waits),
               f"{where}.waitingOn", "must be null or whom it waits on, each once")
-        _need(line.get("waitingOn") is None or isinstance(line["flags"], list) and "Waiting" in line["flags"],
-              f"{where}.waitingOn", "names who a line flagged Waiting waits on")
+        states = program_state.STATES + program_state.LEGACY_STATES
+        _need(line["state"] in states, f"{where}.state", f"must be one of {', '.join(states)}")
+        _need(line.get("waitingOn") is None or line["state"] not in program_state.CLOSED_STATES,
+              f"{where}.waitingOn", "a closed line waits on nobody")
+        marks = line.get("marks")
+        _need(marks is None or isinstance(marks, list) and all(
+            isinstance(mark, dict) and mark.get("kind") in program_state.MARKS and set(mark) <= {"kind", "since"}
+            and (mark.get("since") is None and "since" not in mark or isinstance(mark.get("since"), str)
+                 and 0 < len(mark["since"]) <= MAX_SINCE) for mark in marks)
+              and [mark["kind"] for mark in marks] == sorted({mark["kind"] for mark in marks},
+                                                             key=program_state.MARKS.index),
+              f"{where}.marks", "must list marks from listener, stale and quiet, each once, in that order")
+        _need(not marks or line["state"] in program_state.RUNNING_STATES, f"{where}.marks",
+              "only a running line carries health marks")
+        # What an earlier build wrote beside a line's state, read and never written.
+        flags = line.get("flags")
+        _need(flags is None or isinstance(flags, list) and all(flag in program_state.LEGACY_FLAGS for flag in flags)
+              and len(set(flags)) == len(flags), f"{where}.flags",
+              "must list flags from Needs you, Waiting, Quiet and Out of date, each once")
         _need(line.get("asks") is None or isinstance(line["asks"], str) and 0 < len(line["asks"]) <= MAX_TEXT,
               f"{where}.asks", "must be null or what the line needs")
-        _need(line.get("asks") is None or isinstance(line["flags"], list) and "Needs you" in line["flags"],
-              f"{where}.asks", "says what a line flagged Needs you needs")
-        _need(line["state"] in program_state.STATES, f"{where}.state",
-              f"must be one of {', '.join(program_state.STATES)}")
-        flags = line["flags"]
-        _need(isinstance(flags, list) and all(flag in program_state.FLAGS for flag in flags)
-              and flags == sorted(set(flags), key=program_state.FLAGS.index), f"{where}.flags",
-              "must list flags from Needs you, Waiting, Quiet and Out of date, each once, in that order")
-        _need(line["state"] == "Running" or not {"Quiet", "Out of date"} & set(flags), f"{where}.flags",
-              "Quiet and Out of date flag only a Running line")
         _need(line["from"] is None or isinstance(line["from"], int) and not isinstance(line["from"], bool)
               and line["from"] != line["row"], f"{where}.from", "must be null or another line's row")
         _need(isinstance(line["dashed"], bool), f"{where}.dashed", "must be a boolean")
@@ -564,8 +591,6 @@ def validate(value: object) -> dict:
                   isinstance(release["branch"], str) and 0 < len(release["branch"]) <= 255,
                   f"{where}.release.branch", "names the dev-alt branch of an In QA release, and is null otherwise")
             _need(isinstance(release["waiting"], bool), f"{where}.release.waiting", "must be a boolean")
-            _need(not release["waiting"] or "Waiting" in flags, f"{where}.flags",
-                  "an open ship pull request (release.waiting) flags the line Waiting")
         if line["state"] in ("On main", "In QA"):
             _need(release is not None, f"{where}.release", "an On main or In QA line holds the release that says so")
             _need(release["state"] == line["state"], f"{where}.release.state", "must be the line's state")
@@ -624,6 +649,11 @@ def validate(value: object) -> dict:
     for i, line in enumerate(lines):
         _need(all(n in rows for n in line["dependsOn"]), f"$.lines[{i}].dependsOn", "must name rows among the lines")
         _need(line["from"] is None or line["from"] in rows, f"$.lines[{i}].from", "must name a row among the lines")
+    closed = program.get("closed")
+    _need(closed is None or closed == [sum(1 for line in lines if line["state"] in program_state.CLOSED_STATES),
+                                       len(lines)], "$.program.closed", "must be [closed lines, lines]")
+    if "attention" in program:
+        _attention(program["attention"], rows)
     warnings = doc["warnings"]
     _need(isinstance(warnings, list) and len(warnings) <= MAX_WARNINGS, "$.warnings",
           f"must be a list of at most {MAX_WARNINGS}")
@@ -632,6 +662,44 @@ def validate(value: object) -> dict:
     size = len((json.dumps(doc, indent=2) + "\n").encode("utf-8"))
     _need(size <= PROGRAM_LIMIT_BYTES, "$", f"holds {size} bytes, over the 1 MiB a program document may hold")
     return doc
+
+
+def _rows_named(value: object, where: str, rows: set) -> None:
+    _need(isinstance(value, list) and 0 < len(value) <= MAX_LINES and len(set(value)) == len(value) and all(
+        isinstance(n, int) and not isinstance(n, bool) and n in rows for n in value), where,
+          "must name rows among the lines, each once")
+
+
+def _since(value: object, where: str) -> None:
+    _need(value is None or isinstance(value, str) and 0 < len(value) <= MAX_SINCE, where, "must be null or a time")
+
+
+def _attention(value: object, rows: set) -> None:
+    """The program's attention list: the operator's needs, then the named parties lines wait on."""
+    attention = _keys(value, "$.program.attention", ("needs", "waiting"))
+    needs, waiting = attention["needs"], attention["waiting"]
+    limit = program_state.MAX_ATTENTION
+    _need(isinstance(needs, list) and len(needs) <= limit, "$.program.attention.needs",
+          f"must be a list of at most {limit}")
+    for i, need in enumerate(needs):
+        where = f"$.program.attention.needs[{i}]"
+        _keys(need, where, ("rows", "text", "kind", "since"))
+        _rows_named(need["rows"], f"{where}.rows", rows)
+        _text(need["text"], f"{where}.text", MAX_TEXT)
+        _need(need["kind"] is None or isinstance(need["kind"], str) and 0 < len(need["kind"]) <= MAX_KIND,
+              f"{where}.kind", "must be null or the item's kind")
+        _since(need["since"], f"{where}.since")
+    _need(isinstance(waiting, list) and len(waiting) <= limit, "$.program.attention.waiting",
+          f"must be a list of at most {limit}")
+    parties = set()
+    for i, row in enumerate(waiting):
+        where = f"$.program.attention.waiting[{i}]"
+        _keys(row, where, ("party", "rows", "since"))
+        _text(row["party"], f"{where}.party", MAX_WHO)
+        _need(row["party"] not in parties, f"{where}.party", "names a party once")
+        parties.add(row["party"])
+        _rows_named(row["rows"], f"{where}.rows", rows)
+        _since(row["since"], f"{where}.since")
 
 
 def main(argv: list[str] | None = None) -> int:
