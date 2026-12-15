@@ -438,6 +438,15 @@ class MembershipTests(unittest.TestCase):
         # With no release from the forge now, it keeps the one it was built with.
         repo.releases = {}
         self.assertEqual(by_row(repo.build(text, previous=doc))[1]["state"], "On main")
+        # A line built Ended stays Ended when the forge's release now says neither On main nor In QA.
+        ended = copy.deepcopy(first)
+        ended["lines"][0].update(state="Ended", release=None)
+        ended["program"]["closed"] = [1, 3]
+        program.validate(copy.deepcopy(ended))
+        repo.releases = {"PH-1": {"state": None, "branch": None, "waiting": True}}
+        kept = by_row(repo.build(text, previous=ended))[1]
+        self.assertEqual((kept["state"], kept["release"], kept["marks"]),
+                         ("Ended", {"state": None, "branch": None, "waiting": True}, []))
 
     def test_a_kept_line_keeps_its_needs_from_the_last_build_and_never_a_ship_pull_request_s(self) -> None:
         repo, first = self.built_then_gone()
