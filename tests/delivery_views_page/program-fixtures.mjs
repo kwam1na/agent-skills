@@ -141,7 +141,7 @@ export function recordFor(line, needs = "Approve the base merge") {
   made.journal.push({ id: made.journal.length + 1, at: minutesBefore(10), kind: "lane.assigned", subject: null });
   if (line.state !== "Running") made.journal.push({ id: made.journal.length + 1, at: minutesBefore(5), kind: "delivery.closed", subject: null });
   made.state.finish = [{ met: line.state !== "Ended" }];
-  if (flags.includes("Needs you")) made.needs = { running: true, at: minutesBefore(2), items: [{ text: needs }] };
+  if (flags.includes("Needs you")) made.needs = { running: true, at: minutesBefore(2), items: [{ text: needs, kind: "question", who: "operator" }] };
   return made;
 }
 

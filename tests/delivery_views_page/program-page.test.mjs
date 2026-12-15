@@ -559,10 +559,10 @@ test("the fallbacks: a station not yet started with nothing running stands on th
   expect(Number(note.getAttribute("x")) + note.textContent.length * 6.7).toBeLessThan(width);
 });
 
-/** Line 3's hosted copy: two stories merged, two planned, a lane blocked waiting on the lead. */
+/** Line 3's hosted copy: two stories merged, two planned, a lane blocked waiting on Payroll. */
 function heldOnLead() {
   const made = record([["PH-3-1", "merged", "lane-1"], ["PH-3-2", "merged", "lane-1"], ["PH-3-3", "planned", "lane-2"], ["PH-3-4", "planned", "lane-2"]]);
-  made.state.lanes = [{ id: "lane-2", state: "blocked", waitingOn: "lead" }];
+  made.state.lanes = [{ id: "lane-2", state: "blocked", waitingOn: "Payroll" }];
   return made;
 }
 
@@ -585,9 +585,9 @@ test("a cross-repository program with groups: each group's quiet label over its 
   expect([open3.getAttribute("href"), open3.getAttribute("title")]).toEqual([HOSTED, "Open its hosted page"]);
   expect(app.querySelector('.program-line[data-row="4"] a.line-open').getAttribute("href")).toBe(HOSTED_TWO);
   expect(app.querySelector('.program-line[data-row="2"] a.line-open')).toBeNull();
-  // Its state is read from its hosted copy: two of four merged, waiting on the lead its blocked lane names.
+  // Its state is read from its hosted copy: two of four merged, waiting on the party its blocked lane names.
   // Line 4 comes after it and hasn't closed, so one line is blocked behind it.
-  expect(rows(app).find((row) => row[0] === "3").slice(2)).toEqual(["Waiting on lead", "1 blocked behind it"]);
+  expect(rows(app).find((row) => row[0] === "3").slice(2)).toEqual(["Waiting on Payroll", "1 blocked behind it"]);
   expect(app.querySelector('.program-line[data-row="3"] .line-mark').getAttribute("data-shape")).toBe("wait");
   expect(app.querySelector('.program-line[data-row="3"] .line-count').textContent).toBe("2 merged");
   // Over the list, how many epics and from how many repositories.

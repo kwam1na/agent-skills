@@ -155,7 +155,10 @@ class StatesFromRecordsTests(unittest.TestCase):
             ("In review", {"lanes": [lane("lane-1", "reviewing"), lane("lane-2", "working")]}, None),
             ("Merging", {"queue": [flight], "lanes": [held]}, None),
             ("In review", {"lanes": [lane("lane-1", "reviewing"), held]}, None),
-            ("Idle", {"queue": [{"subject": "PH-1", "stage": "queued", "pending": True}]}, None),
+            # A hand-off waiting on the lead's acceptance is in review, never in the queue's flight.
+            ("In review", {"queue": [{"subject": "PH-1", "stage": "queued", "pending": True}]}, None),
+            ("In review", {"queue": [{"subject": "PH-1", "stage": "queued", "pending": True}],
+                           "lanes": [lane("lane-2", "working")]}, None),
         ]
         for want, state, needs in cases:
             with self.subTest(want=want, state=state):
