@@ -187,15 +187,15 @@ class ProgramHubDocsTests(unittest.TestCase):
             "| Ring with a halo | Running |",
             "| Filled circle | Closed, In QA or On main |",
             "| Dashed ring | Planning or Proposed |",
-            "Each line that has started is drawn in its row's lane hue, `--l1` to `--l10`, and its stories are thick "
+            "Each line that has started is drawn in its row's lane hue, `--l1` to `--l6`, and its stories are thick "
             "ticks across it in that hue: solid once merged, at 40% while handed off, and short in `--edge` while "
             "still to come.",
-            "| Ring with a halo, in `--wait` | Waiting on someone |",
             "| Dashed ring in `--edge` | Planning, Ready or Proposed |",
             "A Proposed, Planning or Ready line is drawn dashed in `--edge`, never a lane hue; a started line with no "
             "integration branch yet is dashed in its own hue.",
-            "The hub's heading is the program's name in `--display` at weight 300, 76px on a wide page, line-height "
-            "1.02 and letter-spacing -0.02em.",
+            "The hub's heading is the program's name in `--display` at weight 400, 44px, line-height 1.1 and "
+            "letter-spacing -0.01em.",
+            "| Ring, in `--wait` | Waiting on someone |",
             "gets a line's hue only through its style object (`style.setProperty`), never a `style` attribute.",
             "A closed line runs on as a thin stroke in its hue into its QA station or into main: solid once merged, "
             "dotted while its ship pull request is open.",

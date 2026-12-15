@@ -111,10 +111,10 @@ for (const theme of ["dark", "light"] as const) {
     const head = await heading(page);
     expect([head.name?.text, head.tagline?.text]).toEqual(["Admin data layer", "One way to load, cache and show server data"]);
     expect(head.name?.family).toContain("Newsreader");
-    expect(head.name?.weight).toBe("300");
+    expect(head.name?.weight).toBe("400");
     if (info.project.name === "desktop") {
-      expect([head.name?.size, head.name?.lineHeight]).toEqual(["76px", `${(76 * 1.02).toFixed(2).replace(/0$/, "")}px`]);
-      expect(head.name?.spacing).toBe("-1.52px");
+      expect([head.name?.size, head.name?.lineHeight]).toEqual(["44px", "48.4px"]);
+      expect(head.name?.spacing).toBe("-0.44px");
     }
     expect([head.tagline?.size, head.tagline?.colour]).toEqual(["17px", await page.evaluate((v) => {
       const probe = document.createElement("span"); probe.style.color = v; (document.body as unknown as { appendChild(node: unknown): void }).appendChild(probe);
@@ -135,7 +135,7 @@ for (const theme of ["dark", "light"] as const) {
     expect(lines.map((line) => line.track)).toEqual([LANES[theme][0], LANES[theme][1], LANES[theme][2], EDGE[theme]]);
     for (const line of lines.slice(0, 3)) for (const tick of line.ticks) expect(tick).toBe(line.track);
     const head = await heading(page);
-    expect([head.name?.text, head.name?.weight, head.tagline]).toEqual(["Admin data layer", "300", null]);
+    expect([head.name?.text, head.name?.weight, head.tagline]).toEqual(["Admin data layer", "400", null]);
     if (info.project.name === "desktop") expect(await stationsInView(page)).toEqual([true, true]);
     // A merged line's run into its station is solid.
     expect(await page.evaluate(() => getComputedStyle(document.querySelector('.map-line[data-row="1"] .map-run')!).strokeDasharray)).toBe("none");

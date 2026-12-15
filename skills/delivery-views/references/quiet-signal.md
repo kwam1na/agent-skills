@@ -30,8 +30,8 @@ focus to is tinted instead, since nothing was typed.
 
 - **Lanes.** `--l1` to `--l6` are the lane hues. A lane's thread, stops and
   owner take its hue. On the program hub, a line takes its row's hue from
-  `--l1` to `--l10`, the ten in turn, so moving one line never recolours
-  another and ten lines never share one.
+  `--l1` to `--l6`, the six in turn, so moving one line never recolours
+  another; the line's number, not its hue, identifies it.
 - **Trouble.** `--held` is a stop, a failure or "Needs you", with
   `--held-wash` behind a standing setback. `--wait` is waiting: a candidate
   with a reviewer or a pipeline, or an open ship pull request. These two are
@@ -76,7 +76,7 @@ line in a 7px ring in `--edge`:
 | Ring | Ready |
 | Dashed ring | Planning or Proposed |
 
-Each line that has started is drawn in its row's lane hue, `--l1` to `--l10`, and
+Each line that has started is drawn in its row's lane hue, `--l1` to `--l6`, and
 its stories are thick ticks across it in that hue: solid once merged, at 40%
 while handed off, and short in `--edge` while still to come.
 A Proposed, Planning or Ready line is drawn dashed in `--edge`, never a lane hue;
@@ -94,30 +94,33 @@ an ink core once work has merged into it, or a ring in `--edge` before; main is
 a ring in `--edge` on the first station's row. The map fills its holder from its
 viewBox, never narrower than the boards' 1080 units, so its stations stay in view.
 
-The hub's heading is the program's name in `--display` at weight 300, 76px on a
-wide page, line-height 1.02 and letter-spacing -0.02em. The plan title's rest,
-after its first `: `, sits under it as a 17px tagline in `--soft`, and a meta line
-above it, in `--mono` at 12px in `--faint`, names the plan and how many
-deliveries have closed. A title with no `: ` is the heading whole.
+The hub's heading is the program's name in `--display` at weight 400, 44px,
+line-height 1.1 and letter-spacing -0.01em. The plan title's rest, after its
+first `: `, sits under it as a 17px tagline in `--soft`, and an eyebrow above it,
+in `--mono` at 11.5px in `--faint`, says how many lines have closed ("8 of 30
+closed"). A title with no `: ` is the heading whole. Under the heading, the
+attention list's rows say their kind once in `--mono`, in `--held` or `--wait`,
+and name each line as a numbered chip ringed in its lane hue.
 
 The Lines list under the map draws each line as a row of four columns, its mark
-at 16px, its number and title over its key and repository in `--mono`, its
-stories as the same ticks over one count in `--mono`, and one state over its
-reason in `--mono`:
+at 16px, its number and title over its key, repository and faint health marks in
+`--mono`, its stories as the same ticks over one count in `--mono`, and one
+phrase for its state:
 
 | Mark | Line |
 | --- | --- |
 | Filled ink dot | Closed, In QA or On main |
 | Ink square | Ended |
-| Ring with a halo, in ink | Running |
-| Ring with a halo, in `--wait` | Waiting on someone |
-| Ring with a halo, in `--held` | Needs you |
+| Ring, in ink | Merging, In review, Building or Idle |
+| Ring, in `--wait` | Waiting on someone |
+| Ring, in `--held` | Needs you |
 | Dashed ring in `--edge` | Planning, Ready or Proposed |
 
-The state is in `--soft` while running, `--faint` once closed or while
+The phrase is in `--soft` while running, `--faint` once closed or while
 plan-side, and in `--wait` or `--held` for its trouble. A group the plan
 declares is a label in `--mono` at 11px in `--faint`, in line with the titles
-over its rows. The whole row opens the line's page; its mark picks the line.
+over its rows, with how many of its lines have closed at its right. Two or more
+closed lines fold into one quiet row in `--faint`. The whole row opens the line's page; its mark picks the line.
 
 A page served under a policy that refuses style attributes, as the hosted viewer
 is, gets a line's hue only through its style object (`style.setProperty`), never

@@ -222,7 +222,7 @@
         },
         {
           "path": "skills/delivery-views/assets/program.css",
-          "sha256": "ad8da8572a50842f4d22965068c3fa0f928412a33e2200ab0b352402c3524518"
+          "sha256": "10706ef35eeb2ec704cab72f44b14d6eb7078639bb79b16de5c7757859f8ff2a"
         },
         {
           "path": "skills/delivery-views/assets/program.js",
@@ -262,7 +262,7 @@
         },
         {
           "path": "skills/delivery-views/references/quiet-signal.md",
-          "sha256": "f2e4c8e9b8fcc4a5fcaed7398fb5ea2d7e28ba1e3e899d0ac898c556818db022"
+          "sha256": "802e6d801686f59363673ba3c3e7c0a5073c9ccf2bc89a90c7fc3ca5473e256f"
         },
         {
           "path": "skills/delivery-views/scripts/hosted.py",

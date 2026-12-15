@@ -6,8 +6,8 @@
 /* The heading: how many lines have closed, quiet in the mono face, the program's name in the display face at its
    lightest, and its tagline. */
 .program-eyebrow { margin: 0; font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
-.title.program-name { margin: 0; font-family: var(--display); font-weight: 300; font-size: clamp(44px, 8vw, 76px);
-  line-height: 1.02; letter-spacing: -0.02em; max-width: 14ch; }
+.title.program-name { margin: 0; font-family: var(--display); font-weight: 400; font-size: 44px;
+  line-height: 1.1; letter-spacing: -0.01em; max-width: 20ch; }
 .program-tagline { margin: 0; max-width: 60ch; font-size: 17px; color: var(--soft); text-wrap: pretty; }
 
 /* The attention list: one list, two kinds, the operator's decisions first, then whom lines wait on. A row's kind is said
