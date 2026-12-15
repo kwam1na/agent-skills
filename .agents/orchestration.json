@@ -2,7 +2,7 @@
   "schemaVersion": "orchestration-binding/1",
   "base": {
     "remote": "origin",
-    "ref": "main"
+    "ref": "integrate/program-hub-attention"
   },
   "bases": [
     "main",
@@ -1218,6 +1218,24 @@
         "cwd": ".",
         "reasons": [
           "The tests in tests/test_narrator.py."
+        ],
+        "prerequisites": [],
+        "timeoutSeconds": 3600
+      },
+      {
+        "id": "tests.test_needs_kinds_docs",
+        "argv": [
+          ".venv/bin/python",
+          "-B",
+          "scripts/run-tests.py",
+          "--workers",
+          "4",
+          "-p",
+          "test_needs_kinds_docs.py"
+        ],
+        "cwd": ".",
+        "reasons": [
+          "The tests in tests/test_needs_kinds_docs.py."
         ],
         "prerequisites": [],
         "timeoutSeconds": 3600
@@ -2697,6 +2715,17 @@
         ],
         "checks": [
           "tests.test_own_deliveries"
+        ]
+      },
+      {
+        "paths": [
+          "skills/**/*.md",
+          "skills/orchestrate-work/references/journal-kinds.json",
+          "skills/run-delivery/scripts/run_delivery.py",
+          "skills/run-delivery/scripts/tracker_publisher.py"
+        ],
+        "checks": [
+          "tests.test_needs_kinds_docs"
         ]
       },
       {

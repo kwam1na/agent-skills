@@ -1,7 +1,7 @@
 ---
 title: "Grant line spans one line wider than the edit, and grant the registry-pinned tests with them"
 date: 2026-11-19
-last_updated: 2026-12-10
+last_updated: 2026-12-15
 category: best-practices
 module: run-delivery
 problem_type: best_practice
@@ -49,6 +49,17 @@ When granting a span:
   of its reviewed head, not at the current base. Hand-off checks the carried review against that older commit, so a
   span granted at a newer base is refused ("the claim's base is outside the target base's history") even when the
   story's hunks are unchanged across the merge, and the lane then needs a verification round to hand off.
+- A carve has one base, and it re-dates every lane's spans on the file to that base, not only the spans it gives.
+  Carving a few lines out for one lane at the current base therefore moves the other lane's spans past its fork, and
+  that lane's hand-off is refused (`writer_not_owned`, "the file changed since <fork> in <base>"), even when no
+  base hunk since its fork touches its lines. Before carving a file another lane is mid-story in, check its fork
+  (`git merge-base` of its branch and the base): carve at that fork when no base hunk since it falls in the spans
+  you give, or wait for that story to land.
+- When one lane's earlier story lands while its next story in the same file is under review, the landing re-dates the
+  lane's spans to the landing commit. A base merge the lane already made at an older base then no longer maps, and
+  neither `lead-authorize-base-merge` nor a regrant at the older base brings the review across (the regrant is
+  refused because the landed story's own edits intersect it). The way through is a plain merge of the current base
+  and one more review round. To avoid it, have the lane merge the base only after its earlier story has landed.
 
 When a story does one of the following, grant these with its files:
 

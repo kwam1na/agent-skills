@@ -882,6 +882,37 @@ class PressureTests(MachineCase):
         self.assertEqual(code, 0)
         self.assertEqual(result["pressure"][0]["signal"], "swap")
 
+    def test_a_seen_load_held_high_across_journal_entries_wakes_only_on_their_kinds(self) -> None:
+        """With --seen-pressure=load and load staying high, each new entry wakes the wait as an event of its kind,
+        never as load, and its restart keeps load seen; nothing new keeps it asleep until it expires."""
+        high = _reading(load5=40.0)
+        _, woken = self.run_wait([high])
+        self.assertEqual((woken["woke"], [p["signal"] for p in woken["pressure"]]), ("pressure", ["load"]))
+        for kind in ("candidate.handed", "candidate.merged"):
+            with self.subTest(kind=kind):
+                identifier = self.record.journal(kind)
+                code, woken = self.restart([high], woken)
+                self.assertEqual((code, woken["woke"], woken["pressure"]), (0, "event", []))
+                self.assertEqual([(e["id"], e["kind"]) for e in woken["events"]], [(identifier, kind)])
+                self.assertIn("--seen-pressure=load", woken["restart"])
+        code, woken = self.restart([high], woken)
+        self.assertEqual((code, woken["woke"], woken["pressure"]), (state_tool.WAIT_EXPIRED_EXIT, "expired", []))
+        # An entry of a kind that wakes nobody wakes nothing, load included.
+        self.record.journal("decision.recorded")
+        code, woken = self.restart([high], woken)
+        self.assertEqual((code, woken["woke"], woken["pressure"]), (state_tool.WAIT_EXPIRED_EXIT, "expired", []))
+
+    def test_a_seen_load_that_clears_and_returns_wakes_once_as_load(self) -> None:
+        high, low = _reading(load5=40.0), _reading(load5=1.0)
+        _, woken = self.run_wait([high])
+        self.record.journal("candidate.handed")
+        code, woken = self.restart([high], woken)
+        self.assertEqual((code, woken["woke"], woken["pressure"]), (0, "event", []))
+        code, woken = self.restart([high, low, high], woken)
+        self.assertEqual((code, woken["woke"], [p["signal"] for p in woken["pressure"]]), (0, "pressure", ["load"]))
+        code, woken = self.restart([high], woken)
+        self.assertEqual((code, woken["woke"]), (state_tool.WAIT_EXPIRED_EXIT, "expired"))
+
     def test_an_event_and_pressure_are_both_named(self) -> None:
         identifier = self.record.journal("candidate.merged")
         code, result = self.run_wait([_reading(load5=40.0)], after=identifier - 1)
@@ -1328,15 +1359,49 @@ class LeaseTests(unittest.TestCase):
 
     def test_what_needs_a_listener_is_a_lane_at_work_or_a_candidate_not_merged(self) -> None:
         lane = lambda name, state: {"id": name, "state": state}
-        state = {"lanes": [lane("lane-1", "idle"), lane("lane-2", "done")], "queue": [{"subject": "A", "stage": "merged"}]}
+        state = {"lanes": [lane("lane-1", "idle"), lane("lane-2", "done")], "queue": [{"subject": "A", "stage": "merged"}],
+                 "planned": [{"subject": "B", "lane": "lane-1", "stage": "planned"}]}
         self.assertEqual(flow.listener_needed(state), [])
         for name in ("assigned", "working", "reviewing", "handed", "blocked"):
             with self.subTest(lane=name):
                 self.assertEqual(flow.listener_needed({**state, "lanes": [lane("lane-1", name)]}), [f"lane-1 ({name})"])
+                self.assertEqual(flow.listener_facts({**state, "lanes": [lane("lane-1", name)]})["lanes"], ["lane-1"])
         for stage in ("queued", "syncing", "synced", "checking", "checked", "merging", "stopped"):
             with self.subTest(stage=stage):
                 self.assertEqual(flow.listener_needed({**state, "queue": [{"subject": "A", "stage": stage}]}),
                                  [f"A ({stage})"])
+
+    def test_a_lane_seeded_assigned_whose_stories_are_all_closed_needs_no_listener(self) -> None:
+        """lead-init seeds a lane assigned to its first story. Once every story of the lane is removed by a plan change,
+        settled, or queued and merged, the lane will never act: nothing waits on the lead for it. A story still open
+        keeps it, and a lane that started keeps it whatever its stories."""
+        lane = lambda state: {"id": "lane-2", "state": state}
+        planned = lambda stage: {"subject": "FX-3", "lane": "lane-2", "stage": stage}
+        queued = lambda stage: {"subject": "FX-3", "lane": "lane-2", "stage": stage}
+        rows = (
+            # (lane state, planned, queue, removed, needs a listener for lane-2)
+            ("assigned", [planned("planned")], [], set(), True),
+            ("assigned", [planned("planned")], [], {"FX-3"}, False),
+            ("assigned", [planned("settled")], [], set(), False),
+            ("assigned", [], [queued("merged")], set(), False),
+            ("assigned", [], [queued("queued")], {"FX-3"}, False),
+            ("assigned", [planned("building")], [], set(), True),
+            ("working", [planned("settled")], [], {"FX-3"}, True),
+            ("blocked", [], [queued("merged")], set(), True),
+        )
+        for state_of, plan, queue, removed, needed in rows:
+            with self.subTest(lane=state_of, planned=plan, queue=queue, removed=removed):
+                state = {"lanes": [lane(state_of)], "planned": plan, "queue": queue}
+                names = [name for name in flow.listener_needed(state, removed=removed) if name.startswith("lane-")]
+                self.assertEqual(names, [f"lane-2 ({state_of})"] if needed else [])
+                self.assertEqual(flow.listener_facts(state, removed=removed)["lanes"], ["lane-2"] if needed else [])
+        # A removed story's candidate still in the queue needs the listener as a piece, though its lane is spent.
+        state = {"lanes": [lane("assigned")], "planned": [], "queue": [queued("queued")]}
+        self.assertEqual(flow.listener_needed(state, removed={"FX-3"}), ["FX-3 (queued)"])
+        self.assertEqual(flow.listener_facts(state, removed={"FX-3"}), {"lanes": [], "pieces": ["FX-3"]})
+        # Without the removed subjects a removed story is still open, as on a record no plan change touched.
+        state = {"lanes": [lane("assigned")], "planned": [planned("planned")], "queue": []}
+        self.assertEqual(flow.listener_needed(state), ["lane-2 (assigned)"])
 
     def test_a_held_stop_names_the_same_lanes_and_pieces_as_its_facts(self) -> None:
         lane = lambda name, state: {"id": name, "state": state}

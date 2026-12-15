@@ -112,9 +112,7 @@ class Repository:
         self.copies: dict[str, dict] = {}
 
     def facts(self, key: str, found: dict) -> dict:
-        return self.records.get(key) or {
-            "live": found["source"] == "record", "closed": False, "finishMet": True, "needsYou": [],
-            "lastEntry": AT, "lastHeard": AT, "stops": [0, 1], "queued": False, "integration": None}
+        return self.records.get(key) or facts(live=found["source"] == "record", stops=[0, 1])
 
     def read(self, path: str) -> str | None:
         return self.files.get(path)
@@ -128,10 +126,11 @@ class Repository:
         return self.copies.get(key)
 
     def build(self, text: str = ADMIN, plan: str = PLAN, others: dict[str, str] | None = None,
-              repository: str | None = None) -> dict:
-        return program.build(plan, text, others=others or {}, updated=AT, find=self.find, read=self.read,
+              repository: str | None = None, previous: dict | None = None, updated: str = AT) -> dict:
+        return program.build(plan, text, others=others or {}, updated=updated, find=self.find, read=self.read,
                              facts=self.facts, releases=self.releases, now=NOW, default="main",
-                             check=lambda cut, branch: True, hosted=self.hosted, repository=repository)
+                             check=lambda cut, branch: True, hosted=self.hosted, repository=repository,
+                             previous=previous)
 
 
 def by_row(doc: dict) -> dict[int, dict]:
@@ -267,8 +266,8 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual(lines[4], {"row": 4, "key": None, "title": "Detail and form reads", "plan": None,
                                     "scope": "Single-record pages", "dependsOn": [1, 3], "cutFrom": None,
                                     "repository": None, "hosted": None, "group": None,
-                                    "member": False, "found": {"source": "none"}, "state": "Proposed", "flags": [],
-                                    "stops": None, "release": None, "waitingOn": None, "asks": None, "from": 3,
+                                    "member": False, "found": {"source": "none"}, "state": "Proposed", "marks": [],
+                                    "stops": None, "release": None, "waitingOn": None, "from": 3,
                                     "dashed": True})
         self.assertEqual((lines[1]["state"], lines[1]["found"], lines[1]["reviewAligned"]),
                          ("Ready", {"source": "plan"}, True))
@@ -290,10 +289,10 @@ class MembershipTests(unittest.TestCase):
                            "PH-3": {"source": "archive", "path": "/a/PH-3/latest/state"}})
         lines = by_row(repo.build())
         self.assertEqual(lines[1]["found"], {"source": "record", "path": "/r/PH-1/state"})
-        self.assertEqual((lines[1]["state"], lines[1]["stops"]), ("Running", [0, 1]))
+        self.assertEqual((lines[1]["state"], lines[1]["stops"]), ("Idle", [0, 1]))
         self.assertEqual((lines[2]["found"]["source"], lines[2]["state"]), ("preview", "Ready"))
         self.assertEqual(lines[3]["found"], {"source": "archive", "path": "/a/PH-3/latest/state"})
-        self.assertEqual(lines[3]["state"], "Running")  # an archived copy that never closed
+        self.assertEqual(lines[3]["state"], "Idle")  # an archived copy that never closed
         self.assertIsNone(lines[2]["stops"])
         # A record found for a key whose plan file is gone still decides it.
         repo.files.pop(f"{FOLDER}/PH-1-lists.md")
@@ -303,33 +302,37 @@ class MembershipTests(unittest.TestCase):
         repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n"},
                           {"PH-1": {"source": "archive", "path": "/a/PH-1/latest/state"},
                            "PH-2": {"source": "archive", "path": "/a/PH-2/latest/state"}})
-        closed = {"live": False, "closed": True, "finishMet": True, "needsYou": [], "lastEntry": AT,
-                  "lastHeard": AT, "stops": [3, 3], "queued": False, "integration": None}
+        closed = facts(closed=True, stops=[3, 3])
         repo.records = {"PH-1": closed, "PH-2": dict(closed)}
         repo.releases = {"PH-1": {"state": "In QA", "branch": "dev-alt-8", "waiting": True},
                          "PH-2": {"state": "On main", "branch": None, "waiting": False}}
         doc = repo.build()
         program.validate(copy.deepcopy(doc))
         lines = by_row(doc)
-        self.assertEqual((lines[1]["state"], lines[1]["release"], lines[1]["flags"]),
-                         ("In QA", {"state": "In QA", "branch": "dev-alt-8", "waiting": True}, ["Waiting"]))
+        self.assertEqual((lines[1]["state"], lines[1]["release"], lines[1]["marks"], lines[1]["waitingOn"]),
+                         ("In QA", {"state": "In QA", "branch": "dev-alt-8", "waiting": True}, [], None))
+        self.assertEqual(doc["program"]["attention"]["needs"], [
+            {"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None}])
+        self.assertEqual(doc["program"]["closed"], [2, 4])
         self.assertEqual((lines[2]["state"], lines[2]["release"]),
                          ("On main", {"state": "On main", "branch": None, "waiting": False}))
         self.assertEqual((doc["program"]["state"], doc["program"]["headline"]), ("Releasing", "2 lines closed; 1 in QA."))
         # A member with no release from its ship pull requests: no release, whatever its state.
         self.assertIsNone(lines[3]["release"])
 
-    def test_a_closed_member_with_only_an_open_ship_pull_request_is_closed_and_waiting(self) -> None:
+    def test_a_closed_member_with_only_an_open_ship_pull_request_is_closed_and_asks_the_operator_to_merge(self):
         repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"},
                           {"PH-1": {"source": "archive", "path": "/a/PH-1/latest/state"}})
-        repo.records = {"PH-1": {"live": False, "closed": True, "finishMet": True, "needsYou": [], "lastEntry": AT,
-                                 "lastHeard": AT, "stops": [3, 3], "queued": False, "integration": None}}
+        repo.records = {"PH-1": facts(closed=True, stops=[3, 3])}
         repo.releases = {"PH-1": {"state": None, "branch": None, "waiting": True}}
         doc = repo.build()
         program.validate(copy.deepcopy(doc))
         line = by_row(doc)[1]
-        self.assertEqual((line["state"], line["flags"], line["release"]),
-                         ("Closed", ["Waiting"], {"state": None, "branch": None, "waiting": True}))
+        self.assertEqual((line["state"], line["marks"], line["waitingOn"], line["release"]),
+                         ("Closed", [], None, {"state": None, "branch": None, "waiting": True}))
+        self.assertEqual(doc["program"]["attention"], {"needs": [
+            {"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None}],
+            "waiting": []})
 
     def test_a_delivery_named_by_two_program_plans_belongs_to_neither(self) -> None:
         second = f"{FOLDER}/plan-next.md"
@@ -358,43 +361,258 @@ class MembershipTests(unittest.TestCase):
         elsewhere = table("| 1 | [PH-3](../other/PH-3-infinite.md): Three | s | none |")
         self.assertEqual(Repository().build(others={second: elsewhere})["program"]["plan"], PLAN)
 
-    def test_a_record_or_archive_that_cannot_be_read_is_a_delivery_under_way_and_out_of_date(self) -> None:
-        """A member whose record or archive gives no facts is still a delivery under way: Running, out of date, with
-        no stops counted, and the program Underway with the out-of-date note. Never read as a closed delivery."""
+    def test_a_record_or_archive_that_cannot_be_read_and_was_never_built_is_plan_side_and_stale(self) -> None:
+        """A member whose record or archive gives no facts, with no earlier build to keep, is drawn plan-side as its
+        plan file says, with the `stale` mark: never a delivery under way, never Running."""
         text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |")
-        repository = Repository(found={"PH-1": {"source": "record", "path": ".orchestration/state"},
-                                       "PH-2": {"source": "archive", "path": "archives/PH-2/state"}})
+        repository = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"},
+                                {"PH-1": {"source": "record", "path": ".orchestration/state"},
+                                 "PH-2": {"source": "archive", "path": "archives/PH-2/state"}})
         repository.facts = lambda key, found: None
         doc = repository.build(text)
-        for row in (1, 2):
-            with self.subTest(row=row):
-                line = by_row(doc)[row]
-                self.assertEqual((line["state"], line["flags"], line["stops"]), ("Running", ["Out of date"], [0, 0]))
-        self.assertEqual(doc["program"]["state"], "Underway")
+        lines = by_row(doc)
+        self.assertEqual({n: (line["state"], line["found"], line["marks"], line["stops"]) for n, line in lines.items()}, {
+            1: ("Planning", {"source": "plan"}, [{"kind": "stale"}], None),
+            2: ("Proposed", {"source": "none"}, [{"kind": "stale"}], None)})
+        self.assertEqual(doc["program"]["state"], "Drafting")
         self.assertEqual(doc["program"]["note"], "Lines 1 and 2 are out of date: nothing new from them for over an hour.")
+
+    def built_then_gone(self) -> tuple[Repository, dict]:
+        """A program built while PH-1's archive held a closed delivery and PH-2's record one waiting on Finance."""
+        text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |",
+                     "| 3 | [PH-3](PH-3-infinite.md): Three | s | none |")
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n",
+                           f"{FOLDER}/PH-3-infinite.md": "# Three\n"},
+                          {"PH-1": {"source": "archive", "path": "/a/PH-1/state"},
+                           "PH-2": {"source": "record", "path": "/r/PH-2/state"}})
+        repo.records = {"PH-1": facts(closed=True, stops=[3, 3]),
+                        "PH-2": facts(live=True, stops=[1, 4], waits=[{"party": "Finance", "since": "2026-12-03T08:00:00Z"}])}
+        repo.releases = {"PH-1": {"state": "In QA", "branch": "dev-alt-8", "waiting": False}}
+        first = repo.build(text)
+        self.assertEqual([(line["state"], line["marks"]) for line in first["lines"]],
+                         [("In QA", []), ("Waiting", []), ("Planning", [])])
+        return repo, first
+
+    def test_a_member_whose_folder_was_removed_keeps_its_built_line(self) -> None:
+        repo, first = self.built_then_gone()
+        text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |",
+                     "| 3 | [PH-3](PH-3-infinite.md): Three | s | none |")
+        # Both folders are gone: find falls to the plan, and the forge no longer reports PH-1's release.
+        repo.found, repo.records, repo.releases = {}, {}, {}
+        doc = repo.build(text, previous=first, updated="2026-12-03T13:00:00Z")
+        program.validate(copy.deepcopy(doc))
+        lines = by_row(doc)
+        # The closed line stays final: its state, stops and release as built, with no marks.
+        self.assertEqual((lines[1]["state"], lines[1]["found"], lines[1]["stops"], lines[1]["release"], lines[1]["marks"]),
+                         ("In QA", {"source": "archive", "path": "/a/PH-1/state"}, [3, 3],
+                          {"state": "In QA", "branch": "dev-alt-8", "waiting": False}, []))
+        # The running line keeps its state, stops and party, stale since it was built.
+        self.assertEqual((lines[2]["state"], lines[2]["stops"], lines[2]["waitingOn"], lines[2]["marks"]),
+                         ("Waiting", [1, 4], ["Finance"], [{"kind": "stale", "since": AT}]))
+        self.assertEqual(doc["program"]["attention"]["waiting"],
+                         [{"party": "Finance", "rows": [2], "since": "2026-12-03T08:00:00Z"}])
+        self.assertEqual(doc["program"]["closed"], [1, 3])
+        # Built again from that, it is kept the same way.
+        again = repo.build(text, previous=doc, updated="2026-12-03T14:00:00Z")
+        self.assertEqual(by_row(again)[2]["marks"], [{"kind": "stale", "since": "2026-12-03T13:00:00Z"}])
+        self.assertEqual(by_row(again)[1]["state"], "In QA")
+
+    def test_a_kept_closed_line_takes_its_release_from_the_forge_now(self) -> None:
+        """PH-1 closed into QA with its ship pull request open; its archive goes, and the pull request is merged into
+        main: the kept line reads On main, and asks nothing."""
+        repo, first = self.built_then_gone()
+        text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |",
+                     "| 3 | [PH-3](PH-3-infinite.md): Three | s | none |")
+        repo.releases = {"PH-1": {"state": "In QA", "branch": "dev-alt-8", "waiting": True}}
+        open_pr = repo.build(text, previous=first)
+        self.assertIn({"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None},
+                      open_pr["program"]["attention"]["needs"])
+        repo.found, repo.records = {}, {}
+        repo.releases = {"PH-1": {"state": "On main", "branch": None, "waiting": False}}
+        doc = repo.build(text, previous=open_pr)
+        program.validate(copy.deepcopy(doc))
+        one = by_row(doc)[1]
+        self.assertEqual((one["state"], one["release"], one["marks"]),
+                         ("On main", {"state": "On main", "branch": None, "waiting": False}, []))
+        self.assertEqual([need["kind"] for need in doc["program"]["attention"]["needs"]], [])
+        # With no release from the forge now, it keeps the one it was built with.
+        repo.releases = {}
+        self.assertEqual(by_row(repo.build(text, previous=doc))[1]["state"], "On main")
+        # A line built Ended stays Ended when the forge's release now says neither On main nor In QA.
+        ended = copy.deepcopy(first)
+        ended["lines"][0].update(state="Ended", release=None)
+        ended["program"]["closed"] = [1, 3]
+        program.validate(copy.deepcopy(ended))
+        repo.releases = {"PH-1": {"state": None, "branch": None, "waiting": True}}
+        kept = by_row(repo.build(text, previous=ended))[1]
+        self.assertEqual((kept["state"], kept["release"], kept["marks"]),
+                         ("Ended", {"state": None, "branch": None, "waiting": True}, []))
+
+    def test_a_kept_line_keeps_its_needs_from_the_last_build_and_never_a_ship_pull_request_s(self) -> None:
+        repo, first = self.built_then_gone()
+        text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |",
+                     "| 3 | [PH-3](PH-3-infinite.md): Three | s | none |")
+        repo.records["PH-2"] = facts(live=True, stops=[1, 4], needs=[{"text": "Answer.", "kind": "question",
+                                                                     "since": "2026-12-03T09:00:00Z"}])
+        built = repo.build(text)
+        self.assertEqual(by_row(built)[2]["state"], "Needs you")
+        # A ship pull request need for the row, as no build writes it for a running line, is never kept.
+        built["program"]["attention"]["needs"].append({"rows": [2], "text": "Merge its ship pull request",
+                                                       "kind": "shipPullRequest", "since": None})
+        repo.found, repo.records, repo.releases = {}, {}, {}
+        doc = repo.build(text, previous=built)
+        self.assertEqual(by_row(doc)[2]["state"], "Needs you")
+        self.assertEqual(doc["program"]["attention"]["needs"],
+                         [{"rows": [2], "text": "Answer.", "kind": "question", "since": "2026-12-03T09:00:00Z"}])
+
+    def test_a_kept_line_an_earlier_release_built_as_running_reads_idle_and_stale(self) -> None:
+        repo, first = self.built_then_gone()
+        text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |",
+                     "| 3 | [PH-3](PH-3-infinite.md): Three | s | none |")
+        older = copy.deepcopy(first)
+        older["lines"][1].update(state="Running", flags=["Waiting"], waitingOn=None)
+        older["lines"][1].pop("marks")
+        older["program"].pop("attention")
+        program.validate(copy.deepcopy(older))
+        repo.found, repo.records, repo.releases = {}, {}, {}
+        doc = repo.build(text, previous=older)
+        program.validate(copy.deepcopy(doc))
+        self.assertEqual((by_row(doc)[2]["state"], by_row(doc)[2]["marks"], by_row(doc)[2]["stops"]),
+                         ("Idle", [{"kind": "stale", "since": AT}], [1, 4]))
+
+    def test_a_record_that_can_no_longer_be_read_keeps_its_built_line(self) -> None:
+        repo, first = self.built_then_gone()
+        repo.facts = lambda key, found: None
+        lines = by_row(repo.build(previous=first, text=table("| 1 | [PH-1](PH-1-lists.md): One | s | none |",
+                                                              "| 2 | [PH-2](PH-2-rest.md): Two | s | none |",
+                                                              "| 3 | [PH-3](PH-3-infinite.md): Three | s | none |")))
+        self.assertEqual([(lines[n]["state"], lines[n]["marks"]) for n in (1, 2)],
+                         [("In QA", []), ("Waiting", [{"kind": "stale", "since": AT}])])
+
+    def test_only_a_line_once_found_in_a_record_or_archive_is_kept(self) -> None:
+        """PH-3 was plan-side, Planning; its plan's review now aligns, still with no record or archive: Ready, with no
+        marks, as its plan says now."""
+        repo, first = self.built_then_gone()
+        repo.files[f"{FOLDER}/PH-3-infinite.review.json"] = ALIGNED
+        text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |",
+                     "| 3 | [PH-3](PH-3-infinite.md): Three | s | none |")
+        three = by_row(repo.build(text, previous=first))[3]
+        self.assertEqual((three["state"], three["found"], three["marks"]), ("Ready", {"source": "plan"}, []))
+        # A member still found where it was is read afresh, never kept: PH-2 now builds.
+        repo.records["PH-2"] = facts(live=True, stops=[2, 4], building=True)
+        self.assertEqual(by_row(repo.build(text, previous=first))[2]["state"], "Building")
+
+    def test_a_previous_document_that_is_no_document_keeps_nothing(self) -> None:
+        repo, first = self.built_then_gone()
+        repo.found, repo.records = {}, {}
+        for previous in (None, {}, {"program": [], "lines": []}, {"program": {}, "lines": [5, {"key": "PH-1"}]}):
+            with self.subTest(previous=previous):
+                self.assertEqual(by_row(repo.build(table("| 1 | [PH-1](PH-1-lists.md): One | s | none |"),
+                                                   previous=previous))[1]["state"], "Planning")
 
     def test_the_document_is_what_the_contract_and_the_schema_name(self) -> None:
         doc = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}).build(STACKED)
         self.assertEqual(program.validate(copy.deepcopy(doc)), doc)
         self.assertEqual(doc["program"], {"name": "Stacked program", "plan": PLAN, "folder": "data-layer",
                                           "default": "main", "repository": None, "state": "Drafting",
-                                          "headline": "Planning line 1.", "note": None})
+                                          "headline": "Planning line 1.", "note": None, "closed": [0, 3],
+                                          "attention": {"needs": [], "waiting": []}})
         schema = json.loads(SCHEMA.read_text())
         self.assertEqual(schema["properties"]["schemaVersion"]["const"], program.SCHEMA_VERSION)
+        self.assertEqual(set(schema["properties"]["program"]["properties"]), set(doc["program"]))
         line = schema["properties"]["lines"]["items"]
+        # Every member a line holds, and what an earlier build wrote beside its state, which no new document writes.
         self.assertEqual(set(line["required"]) | set(line["properties"]),
-                         {key for entry in doc["lines"] for key in entry})
+                         {key for entry in doc["lines"] for key in entry} | {"flags", "asks"})
+        self.assertFalse({"flags", "asks"} & {key for entry in doc["lines"] for key in entry})
         self.assertEqual(line["properties"]["found"]["properties"]["source"]["enum"], list(program.SOURCES))
-        self.assertEqual(line["properties"]["state"]["enum"], list(program.program_state.STATES))
-        self.assertEqual(line["properties"]["flags"]["items"]["enum"], list(program.program_state.FLAGS))
+        self.assertEqual(line["properties"]["state"]["enum"],
+                         list(program.program_state.STATES + program.program_state.LEGACY_STATES))
+        self.assertEqual(line["properties"]["marks"]["items"]["properties"]["kind"]["enum"],
+                         list(program.program_state.MARKS))
+        self.assertEqual(line["properties"]["flags"]["items"]["enum"], list(program.program_state.LEGACY_FLAGS))
         self.assertEqual(schema["properties"]["program"]["properties"]["state"]["enum"],
                          list(program.program_state.PROGRAM_STATES))
 
 
+class ReleaseContractTests(unittest.TestCase):
+    """A line's `release` as program.schema.json and program.validate both read it: the same keys, the same states,
+    and an In QA release naming its dev-alt branch."""
+
+    def setUp(self) -> None:
+        self.doc = Repository({f"{FOLDER}/PH-2-rest.md": "# Two\n"},
+                              {"PH-2": {"source": "record", "path": "/r/PH-2/state"}}).build()
+        self.release = json.loads(SCHEMA.read_text())["properties"]["lines"]["items"]["properties"]["release"]["anyOf"][1]
+
+    def accepted(self, release: object, state: str = "Closed") -> bool:
+        """Whether program.validate takes `release` on line 2, a delivered line whose state is `state`."""
+        doc = copy.deepcopy(self.doc)
+        doc["lines"][1].update(state=state, release=release, waitingOn=None, marks=[])
+        doc["program"]["closed"] = [1, len(doc["lines"])]
+        try:
+            program.validate(doc)
+        except program.ProgramError:
+            return False
+        return True
+
+    def test_the_schema_and_the_validator_agree_on_a_release_s_keys_and_states(self) -> None:
+        from jsonschema import Draft202012Validator
+        schema = Draft202012Validator(self.release)
+        self.assertEqual(sorted(self.release["required"]), ["branch", "state", "waiting"])
+        self.assertIn(None, self.release["properties"]["state"]["enum"])
+        candidates = ["On main", "In QA", None, "Closed", "Ended", "Running", "", "in qa", 5]
+        for state in candidates:
+            release = {"state": state, "branch": "dev-alt-8" if state == "In QA" else None, "waiting": False}
+            line_state = state if state in ("On main", "In QA") else "Closed"
+            with self.subTest(state=state):
+                self.assertEqual(self.accepted(release, line_state), schema.is_valid(release))
+        # The states both take are the schema's enum, null among them.
+        taken = [state for state in candidates if schema.is_valid({"state": state, "branch": "dev-alt-8" if state == "In QA"
+                                                                    else None, "waiting": False})]
+        self.assertEqual(taken, list(self.release["properties"]["state"]["enum"]))
+        # Each required key, left out, is refused by both; an unknown key is refused by both.
+        whole = {"state": None, "branch": None, "waiting": True}
+        for key in self.release["required"]:
+            partial = {name: value for name, value in whole.items() if name != key}
+            with self.subTest(missing=key):
+                self.assertEqual((self.accepted(partial), schema.is_valid(partial)), (False, False))
+        self.assertEqual((self.accepted({**whole, "extra": 1}), schema.is_valid({**whole, "extra": 1})), (False, False))
+        self.assertEqual((self.accepted(whole), schema.is_valid(whole)), (True, True))
+        # A branch belongs to an In QA release alone, one of 1 to 255 characters: both say so for every pairing.
+        for state, branch in [("In QA", branch) for branch in ("dev-alt-8", None, "", "d" * 255, "d" * 256, 5)] + [
+                (state, branch) for state in ("On main", None) for branch in (None, "dev-alt-8", "")]:
+            release = {"state": state, "branch": branch, "waiting": False}
+            line_state = state if state in ("On main", "In QA") else "Closed"
+            with self.subTest(state=state, branch=branch):
+                self.assertEqual(self.accepted(release, line_state), schema.is_valid(release))
+        for waiting in ("yes", None, 1):
+            with self.subTest(waiting=waiting):
+                self.assertEqual((self.accepted({**whole, "waiting": waiting}), schema.is_valid({**whole, "waiting": waiting})),
+                                 (False, False))
+
+    def test_an_in_qa_release_names_its_branch_and_no_other_release_does(self) -> None:
+        for branch in (None, "", 5):
+            with self.subTest(branch=branch):
+                self.assertFalse(self.accepted({"state": "In QA", "branch": branch, "waiting": False}, "In QA"))
+        self.assertTrue(self.accepted({"state": "In QA", "branch": "dev-alt-8", "waiting": False}, "In QA"))
+        self.assertFalse(self.accepted({"state": "In QA", "branch": "d" * 256, "waiting": False}, "In QA"))
+        for state, line_state in (("On main", "On main"), (None, "Closed")):
+            with self.subTest(state=state):
+                self.assertFalse(self.accepted({"state": state, "branch": "dev-alt-8", "waiting": False}, line_state))
+        doc = copy.deepcopy(self.doc)
+        doc["lines"][1].update(state="In QA", release={"state": "In QA", "branch": None, "waiting": False}, waitingOn=None,
+                               marks=[])
+        doc["program"]["closed"] = [1, len(doc["lines"])]
+        with self.assertRaisesRegex(program.ProgramError, r"\$\.lines\[1\]\.release\.branch: names the dev-alt branch"):
+            program.validate(doc)
+
+
 def facts(**given) -> dict:
-    """A record's facts as the sheet reads them: a delivery under way, heard from now, unless `given` says otherwise."""
-    return {"live": False, "closed": False, "finishMet": True, "needsYou": [], "lastEntry": AT, "lastHeard": AT,
-            "stops": [1, 3], "queued": False, "integration": None, "waitingOn": [], **given}
+    """A record's facts as the sheet reads them: an idle delivery under way, heard from now, unless `given` says
+    otherwise."""
+    return {"live": False, "closed": False, "finishMet": True, "needs": [], "listener": False, "lastEntry": AT,
+            "listAt": AT, "readAt": None, "stops": [1, 3], "queued": False, "review": False, "building": False,
+            "waits": [], "integration": None, **given}
 
 
 class CrossRepositoryTests(unittest.TestCase):
@@ -402,7 +620,8 @@ class CrossRepositoryTests(unittest.TestCase):
         repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"},
                           {"PH-1": {"source": "record", "path": "/r/PH-1/state"}})
         repo.copies = {"PH-12": {"source": "hosted", "path": "/hub/members/PH-12"}}
-        repo.records = {"PH-1": facts(live=True), "PH-12": facts(stops=[2, 5], waitingOn=["lead"])}
+        repo.records = {"PH-1": facts(live=True), "PH-12": facts(stops=[2, 5],
+                                                                 waits=[{"party": "Payroll", "since": AT}])}
         return repo
 
     def test_a_row_names_its_repository_by_its_title_a_forge_link_or_its_hosted_page(self) -> None:
@@ -452,9 +671,9 @@ class CrossRepositoryTests(unittest.TestCase):
         lines = by_row(doc)
         self.assertEqual({n: (line["member"], line["found"], line["state"], line["repository"], line["hosted"])
                           for n, line in lines.items()}, {
-            1: (True, {"source": "record", "path": "/r/PH-1/state"}, "Running", None, None),
+            1: (True, {"source": "record", "path": "/r/PH-1/state"}, "Idle", None, None),
             2: (True, {"source": "plan"}, "Planning", "billing", None),
-            3: (True, {"source": "hosted", "path": "/hub/members/PH-12"}, "Running", "payroll", HOSTED),
+            3: (True, {"source": "hosted", "path": "/hub/members/PH-12"}, "Waiting", "payroll", HOSTED),
             4: (True, {"source": "plan"}, "Planning", "payroll", HOSTED_TWO),
             5: (True, {"source": "plan"}, "Planning", "acme/billing", None),
             6: (False, {"source": "none"}, "Proposed", "analytics", None)})
@@ -511,53 +730,86 @@ class CrossRepositoryTests(unittest.TestCase):
         refused(lambda d: line(d, 1).update(found={"source": "hosted", "path": "/h"}), "$.lines[0].found")
         refused(lambda d: line(d, 6).update(hosted=HOSTED), "$.lines[5]: a row without a key")
         refused(lambda d: line(d, 1).update(group=" padded "), "$.lines[0].group")
-        refused(lambda d: line(d, 1).update(waitingOn=["lead"]), "$.lines[0].waitingOn: names who a line flagged")
         refused(lambda d: line(d, 3).update(waitingOn="lead"), "$.lines[2].waitingOn: must be null or whom")
         refused(lambda d: line(d, 3).update(waitingOn=["lead", "lead"]), "$.lines[2].waitingOn: must be null or whom")
         refused(lambda d: line(d, 3).update(waitingOn=[]), "$.lines[2].waitingOn: must be null or whom")
-        refused(lambda d: line(d, 3).update(flags=5), "$.lines[2].waitingOn: names who a line flagged")
-        refused(lambda d: line(d, 1).update(asks="Approve", flags=5), "$.lines[0].asks: says what a line flagged")
-        refused(lambda d: line(d, 1).update(asks="Approve"), "$.lines[0].asks: says what a line flagged")
+        refused(lambda d: line(d, 3).update(flags=5), "$.lines[2].flags")
+        refused(lambda d: line(d, 1).update(asks=5), "$.lines[0].asks: must be null or what the line needs")
         refused(lambda d: d["program"].update(repository="two words"), "$.program.repository")
         # A document an earlier build wrote, without the members added since, still reads.
-        earlier = copy.deepcopy(Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}).build())
+        earlier = copy.deepcopy(Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"},
+                                           {"PH-1": {"source": "record", "path": "/r/PH-1/state"}}).build())
         earlier["program"].pop("repository")
+        for name in ("closed", "attention"):
+            earlier["program"].pop(name)
         for entry in earlier["lines"]:
-            for name in ("repository", "hosted", "group", "waitingOn", "asks"):
+            for name in ("repository", "hosted", "group", "waitingOn", "marks"):
                 entry.pop(name)
+        program.validate(earlier)
+        # Its Running state, and the flags and asks it wrote beside a state, still read.
+        earlier["lines"][0].update(state="Running", flags=["Needs you", "Waiting", "Quiet"], asks="Approve")
         program.validate(earlier)
 
 
-class WaitsAndAsksTests(unittest.TestCase):
-    def test_a_held_lane_flags_its_line_waiting_on_whom_and_a_needs_you_item_is_what_it_asks(self) -> None:
-        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n",
+class WaitsAndNeedsTests(unittest.TestCase):
+    def repository(self) -> Repository:
+        return Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n",
                            f"{FOLDER}/PH-3-infinite.md": "# Three\n"},
                           {key: {"source": "record", "path": f"/r/{key}"} for key in ("PH-1", "PH-2", "PH-3")})
-        repo.records = {"PH-1": facts(waitingOn=["lead", "PH-77"]), "PH-2": facts(needsYou=["Approve the base merge"]),
-                        "PH-3": facts(queued=True)}
+
+    def test_a_held_party_makes_its_line_waiting_and_an_operator_item_is_a_need(self) -> None:
+        repo = self.repository()
+        finance = {"party": "Finance", "since": "2026-12-03T09:00:00Z"}
+        repo.records = {"PH-1": facts(waits=[finance]),
+                        "PH-2": facts(needs=[{"text": "Approve the base merge", "kind": "question", "since": None}]),
+                        "PH-3": facts(queued=True, waits=[{"party": "Legal", "since": "2026-12-03T10:00:00Z"},
+                                                          {"party": "Finance", "since": "2026-12-03T11:00:00Z"}])}
         doc = repo.build()
         program.validate(copy.deepcopy(doc))
         lines = by_row(doc)
-        self.assertEqual({n: (line["flags"], line["waitingOn"], line["asks"]) for n, line in lines.items() if n < 4}, {
-            1: (["Waiting"], ["lead", "PH-77"], None), 2: (["Needs you"], None, "Approve the base merge"),
-            3: (["Waiting"], None, None)})
-        repo.records["PH-1"] = facts(closed=True, stops=[3, 3])
-        repo.releases = {"PH-1": {"state": None, "branch": None, "waiting": True}}
-        self.assertEqual(by_row(repo.build())[1]["waitingOn"], ["its ship pull request"])
+        self.assertEqual({n: (line["state"], line["waitingOn"]) for n, line in lines.items() if n < 4}, {
+            1: ("Waiting", ["Finance"]), 2: ("Needs you", None), 3: ("Merging", ["Legal", "Finance"])})
+        self.assertEqual(doc["program"]["attention"], {
+            "needs": [{"rows": [2], "text": "Approve the base merge", "kind": "question", "since": None}],
+            "waiting": [{"party": "Finance", "rows": [1, 3], "since": "2026-12-03T09:00:00Z"},
+                        {"party": "Legal", "rows": [3], "since": "2026-12-03T10:00:00Z"}]})
+        self.assertEqual(doc["program"]["state"], "Needs you")
 
-    def test_a_record_holds_lanes_blocked_or_waiting_on_someone_not_a_story_of_its_own_each_named_once(self) -> None:
-        def held(*lanes, closed=False):
-            state = {"planned": [{"subject": "PH-9", "stage": "planned"}], "queue": [], "lanes": list(lanes)}
-            journal = [{"kind": "delivery.closed", "at": AT}] if closed else []
-            return program.program_state.record_facts(state, journal, None, live=True)["waitingOn"]
-        self.assertEqual(held({"id": "l1", "state": "waiting", "waitingOn": "PH-9"}), [])
-        self.assertEqual(held({"id": "l1", "state": "waiting", "waitingOn": "PH-9"},
-                              {"id": "l2", "state": "blocked", "waitingOn": "lead"},
-                              {"id": "l3", "state": "waiting", "waitingOn": " Reviewer  A "},
-                              {"id": "l4", "state": "blocked", "waitingOn": "lead"}), ["lead", "Reviewer A"])
-        self.assertEqual(held({"id": "l1", "state": "blocked", "waitingOn": None}), ["a blocker"])
-        self.assertEqual(held({"id": "l1", "state": "working", "waitingOn": "lead"}), [])
-        self.assertEqual(held({"id": "l1", "state": "blocked", "waitingOn": "lead"}, closed=True), [])
+    def test_a_running_member_whose_work_is_all_held_waits_on_its_party(self) -> None:
+        """Stories handed off and merged or held, a lane waiting on Finance: Waiting, under Finance."""
+        state = {"planned": [{"subject": "PH-7", "stage": "planned"}],
+                 "queue": [{"subject": "PH-5", "stage": "merged"}, {"subject": "PH-6", "stage": "merged"}],
+                 "lanes": [{"id": "lane-1", "state": "handed"},
+                           {"id": "lane-2", "state": "waiting", "waitingOn": "Finance", "since": AT}]}
+        repo = self.repository()
+        repo.records = {"PH-1": program.program_state.record_facts(state, [], None, live=True)}
+        doc = repo.build()
+        line = by_row(doc)[1]
+        self.assertEqual((line["state"], line["waitingOn"]), ("Waiting", ["Finance"]))
+        self.assertEqual(doc["program"]["attention"]["waiting"], [{"party": "Finance", "rows": [1], "since": AT}])
+
+    def test_a_listener_item_is_a_health_mark_and_never_a_need(self) -> None:
+        needs = {"spec": "delivery-needs-you/1", "running": True, "at": AT,
+                 "items": [{"text": "The lead isn't listening.", "kind": "listener", "who": "lead"}]}
+        repo = self.repository()
+        repo.records = {"PH-1": program.program_state.record_facts({}, [], needs, live=True)}
+        doc = repo.build()
+        line = by_row(doc)[1]
+        self.assertEqual((line["state"], line["marks"]), ("Idle", [{"kind": "listener"}]))
+        self.assertEqual(doc["program"]["attention"]["needs"], [])
+
+    def test_a_closed_member_carries_nothing_from_its_last_cut(self) -> None:
+        state = {"lanes": [{"id": "lane-1", "state": "waiting", "waitingOn": "Finance", "since": AT}]}
+        needs = {"spec": "delivery-needs-you/1", "running": True, "at": "2026-12-03T09:00:00Z",
+                 "items": [{"text": "Answer.", "kind": "question", "who": "operator"},
+                           {"text": "Not listening.", "kind": "listener", "who": "lead"}]}
+        repo = self.repository()
+        repo.records = {"PH-1": program.program_state.record_facts(
+            state, [{"kind": "delivery.closed", "at": "2026-12-03T02:00:00Z"}], needs, live=True)}
+        doc = repo.build()
+        line = by_row(doc)[1]
+        self.assertEqual((line["state"], line["marks"], line["waitingOn"]), ("Closed", [], None))
+        self.assertEqual(doc["program"]["attention"], {"needs": [], "waiting": []})
 
 
 class ContractTests(unittest.TestCase):
@@ -592,9 +844,20 @@ class ContractTests(unittest.TestCase):
             (lambda d: line(1)(d).update(stops=[0, 1]), "$.lines[0].state: a record, an archive or a hosted copy decides"),
             (lambda d: line(2)(d).update(stops=[2, 1]), "$.lines[1].stops"),
             (lambda d: line(1)(d).pop("state"), "$.lines[0]: is missing state"),
-            (lambda d: line(2)(d).update(flags=["Waiting", "Needs you"]), "$.lines[1].flags: must list"),
-            (lambda d: line(1)(d).update(flags=["Quiet"]), "$.lines[0].flags: Quiet and Out of date"),
+            (lambda d: line(2)(d).update(flags=["Waiting", "Waiting"]), "$.lines[1].flags: must list"),
             (lambda d: line(2)(d).update(flags=[SECRET]), "$.lines[1].flags"),
+            (lambda d: line(2)(d).update(marks=[{"kind": SECRET}]), "$.lines[1].marks: must list"),
+            (lambda d: line(2)(d).update(marks=[{"kind": "quiet"}, {"kind": "stale"}]), "$.lines[1].marks: must list"),
+            (lambda d: line(2)(d).update(marks=[{"kind": "stale", "since": None}]), "$.lines[1].marks: must list"),
+            (lambda d: line(1)(d).update(marks=[{"kind": "quiet"}]), "$.lines[0].marks: only a running line"),
+            (lambda d: line(1)(d).update(marks=[{"kind": "listener"}, {"kind": "stale"}]), "$.lines[0].marks: only a running line"),
+            (lambda d: line(2)(d).update(state="Closed", marks=[{"kind": "stale"}]), "$.lines[1].marks: only a running line"),
+            (lambda d: d["program"].update(closed=[1, 4]), "$.program.closed"),
+            (lambda d: d["program"].update(attention={"needs": []}), "$.program.attention: is missing waiting"),
+            (lambda d: d["program"]["attention"]["needs"].append({"rows": [9], "text": "x", "kind": None,
+                                                                  "since": None}), "$.program.attention.needs[0].rows"),
+            (lambda d: d["program"]["attention"]["waiting"].extend([{"party": "A", "rows": [2], "since": None}] * 2),
+             "$.program.attention.waiting[1].party: names a party once"),
             (lambda d: line(2)(d).update({"from": 2}), "$.lines[1].from"),
             (lambda d: line(2)(d).update({"from": 9}), "$.lines[1].from: must name a row"),
             (lambda d: line(2)(d).update(dashed=SECRET), "$.lines[1].dashed"),
@@ -608,8 +871,6 @@ class ContractTests(unittest.TestCase):
              "$.lines[1].release.branch"),
             (lambda d: line(2)(d).update(release={"state": None, "branch": None, "waiting": SECRET}),
              "$.lines[1].release.waiting"),
-            (lambda d: line(2)(d).update(release={"state": None, "branch": None, "waiting": True}),
-             "$.lines[1].flags: an open ship pull request"),
             (lambda d: line(4)(d).update(release={"state": None, "branch": None, "waiting": False}),
              "$.lines[3]: a row without a key"),
             (lambda d: d["program"].update(state=SECRET), "$.program.state"),
@@ -622,6 +883,17 @@ class ContractTests(unittest.TestCase):
         for change, said in cases:
             with self.subTest(said=said):
                 self.refused(change, said)
+
+    def test_only_a_line_that_has_not_closed_waits_on_a_party(self) -> None:
+        for state, release in (("Closed", None), ("Ended", None),
+                               ("In QA", {"state": "In QA", "branch": "dev-alt-8", "waiting": False}),
+                               ("On main", {"state": "On main", "branch": None, "waiting": False})):
+            with self.subTest(state=state):
+                self.refused(lambda d: d["lines"][1].update(state=state, release=release, waitingOn=["Finance"]),
+                             "$.lines[1].waitingOn: a closed line waits on nobody")
+        doc = copy.deepcopy(self.doc)
+        doc["lines"][1].update(state="Building", waitingOn=["Finance"])
+        program.validate(doc)
 
 
 if __name__ == "__main__":

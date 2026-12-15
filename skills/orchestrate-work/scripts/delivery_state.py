@@ -5648,7 +5648,9 @@ def _landed_subjects(state: dict) -> set[str]:
 
 
 def _holds(journal: list[dict]) -> dict[str, dict]:
-    """The lead's standing holds, by story: its latest ``story.held`` that no ``story.unheld`` or assignment ended."""
+    """The lead's standing holds, by story: its latest ``story.held`` that no ``story.unheld`` or assignment ended,
+    whole, so a hold that names whom it waits on gives that party as its ``data["on"]``; one that names nobody has no
+    ``on``."""
     held: dict[str, dict] = {}
     for entry in journal:
         if entry["kind"] == "story.held" and entry.get("subject"):

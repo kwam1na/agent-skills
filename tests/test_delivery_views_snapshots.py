@@ -902,6 +902,64 @@ class LinearTests(SnapshotCase):
         long = "\U0001F600" * 60 + ". " + "y" * 1100
         self.assertEqual(snapshot.summary_of("## Summary\n" + long), "\U0001F600" * 60 + ".")
 
+    def test_a_summary_that_leads_in_to_a_list_goes_on_with_its_items(self) -> None:
+        lead_in = "The program hub labels lines wrongly in three general ways:"
+        cases = (
+            # A lead-in and a bulleted list: the items carry on the summary, not a sentence that stops at the colon.
+            (f"## Summary\n\n{lead_in}\n\n- A closed line reads waiting.\n- Health marks read as states.\n"
+             "- The lead's wakes reach the operator.\n\n## Scope\n\n1. Something else.",
+             f"{lead_in} A closed line reads waiting; Health marks read as states; The lead's wakes reach the operator."),
+            # A numbered list, a loose one with a wrapped item, and markup in the items.
+            (f"## Summary\n{lead_in}\n\n1. A `closed` line\n   reads waiting;\n\n2) **Health** marks read as states\n"
+             "3. The [lead's](https://example.com/x) wakes",
+             f"{lead_in} A closed line reads waiting; Health marks read as states; The lead's wakes."),
+            # A lead-in with prose after it, not a list: the next paragraph is the summary.
+            (f"## Summary\n{lead_in}\n\nThe hub gives each line one state.", "The hub gives each line one state."),
+            # A lead-in with nothing after it stands, as it is.
+            (f"## Summary\n{lead_in}\n\n## Scope\n- A list under another heading.", lead_in),
+            # A lead-in whose colon sits inside markup still leads in.
+            ("## Summary\n**Two ways:**\n- One.\n- Two.", "Two ways: One; Two."),
+            # The list ends at the first paragraph that isn't an item: a later list beyond prose is no part of it.
+            (f"## Summary\n{lead_in}\n\n- One.\n\nProse after.\n\n- Two.", f"{lead_in} One."),
+            # An item's indented continuation paragraph goes on with it, and the items after it still count.
+            (f"## Summary\n{lead_in}\n- One\n\n  goes on here.\n- Two.", f"{lead_in} One goes on here; Two."),
+            # An item that is only punctuation says nothing, and is left out.
+            (f"## Summary\n{lead_in}\n- One\n- .\n- Two", f"{lead_in} One; Two."),
+            # Code, a table or a quote after a lead-in is no summary: the lead-in stands, for lead-setup to name.
+            (f"## Summary\n{lead_in}\n\n```\nmake all\n```", lead_in),
+            (f"## Summary\n{lead_in}\n\n| a | b |\n|---|---|", lead_in),
+            (f"## Summary\n{lead_in}\n\n> quoted", lead_in),
+            (f"## Summary\n{lead_in}\n\n~~~\nmake all\n~~~", lead_in),
+            (f"## Summary\n{lead_in}\n\n    make all", lead_in),
+            (f"## Summary\n{lead_in}\n\n\tmake all", lead_in),
+            (f"## Summary\n{lead_in}\n\n<details>make all</details>", lead_in),
+            (f"## Summary\n{lead_in}\n\n<!-- a note -->", lead_in),
+            (f"## Summary\n{lead_in}\n\n</div>", lead_in),
+            # An indented paragraph right after a lead-in, with no item before it, is prose: it is the summary.
+            (f"## Summary\n{lead_in}\n\n  The hub gives each line one state.", "The hub gives each line one state."),
+        )
+        for description, expected in cases:
+            with self.subTest(description=description[:60]):
+                self.assertEqual(snapshot.summary_of(description), expected)
+        # The items count toward the summary's bound like any text.
+        many = "## Summary\nIt fails in these ways:\n" + "".join(f"- Way number {n} is a long description here.\n"
+                                                                   for n in range(40))
+        bounded = snapshot.summary_of(many)
+        self.assertTrue(bounded.startswith("It fails in these ways: Way number 0 is a long description here; Way"))
+        self.assertLessEqual(len(bounded), snapshot.SUMMARY_LIMIT)
+
+    def test_a_complete_first_paragraph_keeps_its_summary_as_it_was(self) -> None:
+        cases = (
+            ("## Summary\nThe hub gives each line one state.\n\n- A list after a complete paragraph.",
+             "The hub gives each line one state."),
+            ("## Summary\n- An item first.\n- And another:\n\n- A second list.", "An item first. And another:"),
+            ("## Summary\nA sentence with a colon: in its middle.\n\n- A list.", "A sentence with a colon: in its middle."),
+            ("## Summary\n\n\nWrapped\nacross lines.\n\nSecond paragraph.", "Wrapped across lines."),
+        )
+        for description, expected in cases:
+            with self.subTest(description=description[:60]):
+                self.assertEqual(snapshot.summary_of(description), expected)
+
     def test_a_child_s_acceptance_criteria_section_is_its_criteria(self) -> None:
         pages = copy.deepcopy(LINEAR)
         nodes = pages["page-1"]["data"]["issue"]["children"]["nodes"]
@@ -1954,7 +2012,10 @@ class ProgramSnapshotCase(SnapshotCase):
         document = snapshot.program_model.build(
             ADL_PLAN, ADL_TEXT, others={}, updated="2026-10-22T11:00:00Z",
             find=lambda key, plan: self.found.get(key, {"source": "plan" if plan else "none"}),
-            read=files.get, facts=lambda key, found: None,
+            # Each member's facts as its folder holds them: an unreadable record would be drawn plan-side, with no
+            # start for the since time.
+            read=files.get, facts=lambda key, found: snapshot.program_model.program_state.folder_facts(
+                Path(found["path"]), live=found["source"] == "record"),
             now=datetime.datetime(2026, 10, 22, 11, tzinfo=datetime.timezone.utc), default="main",
             check=lambda cut, branch: True)
         folder = self.root / ".orchestration/program/adl"
@@ -2051,9 +2112,11 @@ class GithubShipTests(ProgramSnapshotCase):
         self.assertNotIn("defaultBranch", document)
 
     def test_a_program_document_that_is_not_one_or_an_unreadable_journal_is_refused(self) -> None:
-        self.found["SHFT-7691"] = {"source": "record", "path": str(Path(self.temporary.name) / "gone")}
-        self.write_program()
-        cases = [("journal", (self.root / ".orchestration/program/adl/program.json").read_text(encoding="utf-8"))]
+        # A record line built while its folder read, whose folder has since gone: its journal can't be read.
+        built = json.loads((self.root / ".orchestration/program/adl/program.json").read_text(encoding="utf-8"))
+        line = next(line for line in built["lines"] if line["key"] == "SHFT-7691")
+        line["found"]["path"] = str(Path(self.temporary.name) / "gone")
+        cases = [("journal", json.dumps(built))]
         cases.append(("program", json.dumps({"schemaVersion": "delivery-program/1"})))
         cases.append(("program", "{"))
         for needle, text in cases:

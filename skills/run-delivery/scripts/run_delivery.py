@@ -26,7 +26,7 @@ Lead:
   lead-carry-review <key> --from HEAD --to HEAD --reason TEXT
   lead-grant-round <key> --from HEAD --why TEXT [--answer N]   (one review round past the grace round)
   lead-decide --text T --why W [--because N] [--subject KEY] | lead-block --text T [--because N] [--subject KEY]
-  lead-hold <key> --text T | lead-hold <key> --clear
+  lead-hold <key> --text T [--on PARTY] | lead-hold <key> --clear
   lead-push [--wait-seconds N] | lead-flake --check ID [--test REGEX ...] --ref REF
   lead-sync --merge | --abandon | --to-integration BRANCH --reason TEXT   [--resume]
   lead-known-failure --check ID --test REGEX [--test REGEX ...] --repair REF --why TEXT
@@ -8791,23 +8791,11 @@ def program_repository(c) -> str | None:
 
 
 def program_facts(model, found: dict) -> dict | None:
-    """What a member's record or archived copy holds, as the state sheet reads it: its state.json, its journal and its
-    "Needs you" list. None when its state.json can't be read."""
-    folder = Path(found["path"])
-    try:
-        state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    journal = []
-    with contextlib.suppress(OSError):
-        for text in (folder / "journal.jsonl").read_text(encoding="utf-8").splitlines():
-            with contextlib.suppress(ValueError):
-                journal.append(json.loads(text))
-    try:
-        needs = json.loads((folder / NEEDS_FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        needs = None
-    return model.program_state.record_facts(state, journal, needs, live=found["source"] == "record")
+    """What a member's record, archived copy or hosted copy holds, as the state sheet reads it (its folder_facts): its
+    state.json, its journal and its "Needs you" list, and for a hosted copy when it was last read. None when its
+    state.json can't be read."""
+    return model.program_state.folder_facts(Path(found["path"]), live=found["source"] == "record",
+                                            copied=found["source"] == "hosted")
 
 
 def program_default(c) -> str:
@@ -8855,6 +8843,12 @@ def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
             run(["git", "fetch", "-q", c.remote], cwd=root, check=False, timeout=120)
     default = program_default(c)
     hub = hub_folder(c, plan)
+    # The hub as last built: a member whose folder now gives nothing keeps the line it drew there.
+    target = hub / PROGRAM_FILE
+    try:
+        before = load_json(target) if target.is_file() else None
+    except ValueError:
+        before = None
 
     def hosted(key: str, page: str) -> dict | None:
         found, warning = program_hosted(hub, key, page, fetch=fetch)
@@ -8869,14 +8863,11 @@ def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
                           now=datetime.datetime.now(datetime.timezone.utc), default=default,
                           check=model.program_state.git_check(root, c.remote, default),
                           branch=lambda key: program_branch(c, key), hosted=hosted,
-                          repository=program_repository(c))
+                          repository=program_repository(c),
+                          previous=before if isinstance(before, dict) and (before.get("program") or {}).get("plan") == plan
+                          else None)
     except model.ProgramError as error:
         raise Stop(f"{plan}: {error}")
-    target = c.main / c.work / PROGRAM_FOLDER / doc["program"]["folder"] / PROGRAM_FILE
-    try:
-        before = load_json(target) if target.is_file() else None
-    except ValueError:
-        before = None
     held = ((before or {}).get("program") or {}).get("plan") if isinstance(before, dict) else None
     if isinstance(held, str) and held != plan and model.is_program(program_read(root, held) or ""):
         # The hub is kept, and served, by its folder's name: never overwrite the hub of a program plan the tree still
@@ -11162,8 +11153,8 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
             else:
                 notes.append(f"plan story {subject}'s tracker item has no Acceptance Criteria section: drafted no "
                              "criteria for it")
-            if subject in tracked and not tracked[subject].get("summary"):
-                notes.append(no_summary(subject))
+            if subject in tracked and (said := no_summary(subject, tracked[subject].get("summary"))):
+                notes.append(said)
     drafted = {}
     for field, name, noun in (("approvals", args.approvals_section, "approvals"),
                             ("outOfScope", args.out_of_scope_section, "out-of-scope items")):
@@ -12584,10 +12575,16 @@ def tracker_snapshot_items(c) -> dict | None:
     return {item["subject"]: item for item in newest["items"] if isinstance(item, dict) and "subject" in item}
 
 
-def no_summary(key: str) -> str:
-    """The note for a story whose tracker item carries no summary: the live view's card reads one only from the
-    first paragraph under the ticket's `## Summary` heading, so it would show none."""
-    return f"{key}'s ticket has no `## Summary`; its card will show none"
+def no_summary(key: str, summary: object = None) -> str | None:
+    """The note for a story whose tracker item's summary would read badly on its card: none at all (the live view's
+    card reads one only from the first paragraph under the ticket's `## Summary` heading, so it would show none), or a
+    lead-in that ends at a colon with no list after it to carry on with. None for a summary that stands alone."""
+    if not summary:
+        return f"{key}'s ticket has no `## Summary`; its card will show none"
+    if isinstance(summary, str) and summary.rstrip().endswith(":"):
+        return (f"{key}'s ticket summary ends in a lead-in to a list ({summary.strip()[:80]!r}); its card will show a "
+                "sentence that stops at the colon")
+    return None
 
 
 def story_readiness(c, key: str) -> tuple[str, str | None]:
@@ -16833,9 +16830,16 @@ def hold_lease(state: Path, proc, *, after: int, checkout: Path, follow: bool = 
         drop_lease(state, pid)
 
 
-def listener_needed(state: dict) -> list[str]:
-    """What needs the lead to listen: each lane that isn't idle or done, and each candidate not yet merged."""
-    return ([f"{lane['id']} ({lane.get('state')})" for lane in state.get("lanes", []) if lane.get("state") not in LANE_DONE]
+def listening_lanes(state: dict, removed: set[str] | frozenset[str]) -> list[dict]:
+    """The lanes that need the lead to listen: each that isn't idle or done, but one `spent_assignment` judges spent,
+    which will never act, as the close leaves it out. ``removed`` is what a plan change removed (`removed_subjects`)."""
+    return [lane for lane in state.get("lanes", []) if lane.get("state") not in LANE_DONE
+            and not spent_assignment(state, lane.get("id"), removed)]
+
+
+def listener_needed(state: dict, removed: set[str] | frozenset[str] = frozenset()) -> list[str]:
+    """What needs the lead to listen: each lane that isn't idle, done or spent, and each candidate not yet merged."""
+    return ([f"{lane['id']} ({lane.get('state')})" for lane in listening_lanes(state, removed)]
             + [f"{item['subject']} ({item.get('stage')})" for item in state.get("queue", []) if item.get("stage") != "merged"])
 
 
@@ -16851,9 +16855,9 @@ def held_lanes_view(state: dict, roles: dict | None) -> dict:
                       or not lane_of(item) and roles["queue"]]}
 
 
-def listener_facts(state: dict) -> dict:
+def listener_facts(state: dict, removed: set[str] | frozenset[str] = frozenset()) -> dict:
     """The same, as a held stop's facts: the lanes still working and the pieces still to land, by name."""
-    return {"lanes": [lane["id"] for lane in state.get("lanes", []) if lane.get("state") not in LANE_DONE],
+    return {"lanes": [lane["id"] for lane in listening_lanes(state, removed)],
             "pieces": [item["subject"] for item in state.get("queue", []) if item.get("stage") != "merged"]}
 
 
@@ -17051,7 +17055,7 @@ def listener_lines(c) -> list[str]:
     if not (c.state / "state.json").exists():
         return []
     doc = shown_record(c.release, c.state)
-    needed = listener_needed(doc["state"])
+    needed = listener_needed(doc["state"], removed_subjects(c))
     if not needed:
         return []
     lease = lead_listener(c.state)
@@ -17096,11 +17100,11 @@ def listener_words(c) -> str:
     said = f"; {unread_words(unread)}: lead-wake reads them" if unread else ""
     if lead_listener(c.state) is not None or woke_recently(c):
         return said
-    try:  # read as the record holds it, as on_fallback reads it: a status line never refuses over it
+    try:  # read as the record and the plan log hold them, as on_fallback reads it: a status line never refuses over it
         state = load_json(c.state / "state.json") or {}
+        needed = listener_needed(state, removed_subjects(c)) if isinstance(state, dict) else []
     except (OSError, ValueError):
         return said
-    needed = listener_needed(state) if isinstance(state, dict) else []
     return said + (f"; the lead isn't listening: no lead-wait runs while {', '.join(needed)}" if needed else "")
 
 
@@ -17241,7 +17245,7 @@ def lead_wake(args) -> None:
     lease = lead_listener(c.state)
     if lease is not None and lease.get("follow"):
         print(f"lead-wait --follow keeps listening (pid {lease['pid']}): run lead-wake again at its next line.")
-    elif lease is None and listener_needed((doc := shown_record(c.release, c.state))["state"]):
+    elif lease is None and listener_needed((doc := shown_record(c.release, c.state))["state"], removed_subjects(c)):
         print(f"Start the next lead-wait: {lead_wait_command(c, doc)}")
 
 
@@ -17482,7 +17486,7 @@ def missing_listener(c, session: object = None) -> tuple[dict, list[str], dict |
     None when nothing holds it. An unread wake holds whether or not anything still needs a listener."""
     unread = unread_wakes(c)
     doc = record_of(c)
-    needed = listener_needed(doc["state"])
+    needed = listener_needed(doc["state"], removed_subjects(c))
     lease, why = lease_reach(c.state, session)
     absent = bool(needed) and (lease is None or why is not None)
     if not absent and not unread:
@@ -17553,7 +17557,8 @@ def lead_may_stop(payload: dict) -> dict:
         for c, doc, *_ in missing:
             tool = c.release / "skills/orchestrate-work/scripts/delivery_state.py"
             done = run([sys.executable, "-B", str(tool), "--dir", str(c.state), "journal", "--kind", HOOK_HELD,
-                        "--data", json.dumps({"hook": "lead.may-stop", "verdict": verdict, **listener_facts(doc["state"])})],
+                        "--data", json.dumps({"hook": "lead.may-stop", "verdict": verdict,
+                                              **listener_facts(doc["state"], removed_subjects(c))})],
                        check=False, timeout=10)
             if done.returncode != 0:
                 print(f"run-delivery: {HOOK_HELD} not journalled in {c.delivery}: "
@@ -17622,7 +17627,7 @@ def orientation(seat: Seat) -> str:
             continue
         lines += [f"run-delivery: this session leads delivery {c.delivery}.", f"- delivery: {c.delivery}",
                   f"- stage: {delivery_stage(doc['state'])}", f"- Needs you: {needs_count(c)}"]
-        needed = listener_needed(doc["state"])
+        needed = listener_needed(doc["state"], removed_subjects(c))
         lease = lead_listener(c.state)
         if needed and lease is None:
             lines.append(f"- lead-wait: none listens while {', '.join(needed)}; start this in the background before "
@@ -17790,6 +17795,18 @@ def suite_run_state(checkout: Path) -> str:
     return "alive" if process_started(pid) == started else "ended"
 
 
+def suite_runs(c) -> list[tuple[Path, dict]]:
+    """The lead's own lead-suite runs still going, each as its folder's owner file and what it holds: a run that marked
+    its folder (`suite_run_state` alive), which the merge queue runs beside and the supervisor records no blocker for.
+    None for a configuration that doesn't name the work folder's place (its root, binding and record folder)."""
+    if any(getattr(c, name, None) is None for name in ("shelf", "root", "work")):
+        return []
+    folder = suite_folder(c)
+    return [(checkout.parent / SUITE_OWNER, json_object(checkout.parent / SUITE_OWNER))
+            for checkout in (sorted(folder.glob("*/checkout")) if folder.is_dir() else [])
+            if suite_run_state(checkout) == "alive"]
+
+
 def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = False) -> list[dict]:
     """What waits on the lead or the operator, each {holding, source, text, clears}: holding items hold the close;
     shown ones are listed in the friction note. The close condition, the supervisor's pass log and the line map read
@@ -17804,6 +17821,15 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
         items.append({"holding": True, "source": "fullHealth", "text": f"{running_words(running)}; the close waits "
                       "for its result", "clears": FULL_HEALTH_RUNNING_CLEARS, "kind": "healthRunning", "who": "lead",
                       "since": running.get("startedAt"), "fields": {"head": str(running.get("head", ""))}})
+    # The lead's own suite run holds nothing: it is listed while it runs, so the lead sees it, and goes when it ends.
+    for owner_file, owner in suite_runs(c):
+        commit = str(owner.get("commit") or "")
+        items.append({"holding": False, "source": str(owner_file),
+                      "text": f"lead-suite running at {commit[:10]} since {owner.get('startedAt', 'its start')} (pid "
+                      f"{owner.get('pid')}); it holds nothing, and the merge queue runs beside its checkout",
+                      "clears": "the run ends", "kind": "suiteRunning", "who": "lead",
+                      **({"since": owner["startedAt"]} if isinstance(owner.get("startedAt"), str) else {}),
+                      "fields": {"head": commit}})
     last, rerun = full_health_results(c, head) if head else (None, False)
     if last and last["result"] == "failed" and not rerun and delivery_posture(c)["posture"] != "focused":
         items.append({"holding": True, "source": "fullHealth",
@@ -17896,9 +17922,10 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
         items += plan_read_needs(c, doc)
     # On a shared record each seat's lead hears only its own lanes, and the pieces in the queue on them.
     heard = held_lanes_view(doc["state"], seat_roles(c))
-    needed = listener_needed(heard)
+    removed = removed_subjects(c)
+    needed = listener_needed(heard, removed)
     if needed and lead_listener(c.state) is None and not woke_recently(c):
-        listening = listening_words(c, heard)
+        listening = listening_words(c, heard, removed)
         items.append({"holding": False, "source": f"{LEAD_WAIT_LEASE} in the record", **listening, "kind": "listener",
                       "who": "lead", "fields": {"detail": listening["text"], "head": listening_said(c, "head"),
                                                 "until": listening["clears"]}})
@@ -18058,15 +18085,16 @@ def lane_named(lane: str) -> str:
     return f"lane {numbered.group(1)}" if numbered else lane
 
 
-def listening_words(c, state: dict) -> dict:
+def listening_words(c, state: dict, removed: set[str] | frozenset[str] = frozenset()) -> dict:
     """The "Needs you" item's text and what clears it while no lead-wait runs, from the table of wait sentences: the
-    lanes still at work, by name. The lead's own status line keeps the command that starts one."""
+    lanes still at work, by name, leaving out a spent one (``removed`` as `listener_needed` takes it). The lead's own
+    status line keeps the command that starts one."""
     scripts = str(c.release / "skills/orchestrate-work/scripts")
     if scripts not in sys.path:
         sys.path.insert(0, scripts)
     import delivery_state
     table = delivery_state.load_wait_words()
-    lanes = [lane_named(lane) for lane in listener_facts(state)["lanes"]]
+    lanes = [lane_named(lane) for lane in listener_facts(state, removed)["lanes"]]
     # The first lane starts the sentence.
     lanes = [lane[:1].upper() + lane[1:] for lane in lanes[:1]] + lanes[1:]
     return {"text": delivery_state.wait_said(table, "listening", "text", {"lanes": lanes, "count": len(lanes)}),
@@ -18202,7 +18230,7 @@ NEED_SCOPES = {
     "laneOutside": "delivery", "sibling": "delivery", "free": "delivery", "paused": "delivery",
     "healthRunning": "queue", "healthFailed": "queue", "healthFlaky": "queue", "baseHealth": "queue",
     "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
-    "stale": "queue",
+    "stale": "queue", "suiteRunning": "queue",
     "unaccepted": "lane:<lane>", "stopped": "lane:<lane>", "laneBlocked": "lane:<lane>", "laneAsks": "lane:<lane>",
     "feedback": "plan:<anchor>", "feedbackOpen": "plan:<anchor>",
     "flapping": "seat:<writer>", "listener": "seat:<writer>", "laneUnreadable": "seat:<writer>",
@@ -22340,11 +22368,22 @@ def lead_reply(args) -> None:
     print(f"recorded the reply to entry {target['id']} (journal entry {journal_id(done)})")
 
 
+# A hold's party, `lead-hold --on`: the program hub names it as the one the story waits on.
+HOLD_PARTY = 120
+
+
 def lead_hold(args) -> None:
     """Record why the lead holds a planned story, as story.held, or clear the hold, as story.unheld. A hold also ends
-    when the story is assigned, with nothing more journalled. Refused, with nothing written, for a story the record
-    doesn't hold or that has landed or settled, a hold on a story already started, and an empty or space-only
-    reason."""
+    when the story is assigned, with nothing more journalled. ``--on`` names whom the hold waits on, kept as the
+    entry's ``on``. Refused, with nothing written, for a story the record doesn't hold or that has landed or settled,
+    a hold on a story already started, an empty or space-only reason, a party that isn't one line of 1 to
+    HOLD_PARTY characters, and a party given with ``--clear``."""
+    if args.clear and args.on is not None:
+        raise Stop("--on names whom a hold waits on: it goes with --text, not --clear")
+    party = None if args.on is None else args.on.strip()
+    if party is not None and (not party or len(party) > HOLD_PARTY
+                              or re.search(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", party)):
+        raise Stop(f"--on must be one line of 1 to {HOLD_PARTY} characters")
     c = cfg()
     doc = load_state()
     state = doc["state"]
@@ -22372,7 +22411,8 @@ def lead_hold(args) -> None:
         # Only a story not yet started waits on the lead's reason, so a hold is shown only there; a clear is still taken.
         raise Stop(f"{args.key} has started: there is nothing to hold back")
     text = worded(args.text, "--text")
-    done = state_tool("journal", "--kind", "story.held", "--subject", args.key, "--data", json.dumps({"text": text}))
+    data = {"text": text, **({"on": party} if party is not None else {})}
+    done = state_tool("journal", "--kind", "story.held", "--subject", args.key, "--data", json.dumps(data))
     print(f"recorded the hold on {args.key} (journal entry {journal_id(done)}); it ends when {args.key} is assigned, "
           f"or with {flow_command()} lead-hold {args.key} --clear")
 
@@ -23826,11 +23866,10 @@ class Doctor:
         items = tracker_snapshot_items(d)
         if items is None:
             return self.not_applicable("there is no tracker snapshot")
-        bare = [key for key in d.stories if key in items and not items[key].get("summary")]
-        if bare:
-            # A warning, not a failure: a story with no summary still delivers; only its card shows none.
-            return "warn", ("; ".join(no_summary(key) for key in bare)
-                            + "; fix: add a one-paragraph `## Summary` to each ticket")
+        said = [note for key in d.stories if key in items and (note := no_summary(key, items[key].get("summary")))]
+        if said:
+            # A warning, not a failure: a story with no summary, or a lead-in, still delivers; only its card reads badly.
+            return "warn", "; ".join(said) + "; fix: add a one-paragraph `## Summary` to each ticket"
         listed = sum(1 for key in d.stories if key in items)
         return "ok", f"each of the {listed} stories the tracker snapshot lists has a summary"
 
@@ -25465,6 +25504,8 @@ def main(argv: list[str] | None = None) -> None:
     held = p.add_mutually_exclusive_group(required=True)
     held.add_argument("--text", help="why the story waits, in the lead's words")
     held.add_argument("--clear", action="store_true", help="clear the lead's hold, which story.unheld records")
+    p.add_argument("--on", help=f"whom the hold waits on, one line of at most {HOLD_PARTY} characters, which the "
+                                "program hub names")
     p.set_defaults(fn=lead_hold)
     p = command(sub, "lead-sibling", help="name a sibling delivery of the same epic by its hosted link, or remove one")
     sibling = p.add_subparsers(dest="action", required=True)

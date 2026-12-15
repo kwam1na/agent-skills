@@ -3307,6 +3307,10 @@
       "data": {
         "text": {
           "type": "prose"
+        },
+        "on": {
+          "type": "name",
+          "optional": true
         }
       },
       "because": {
@@ -3318,7 +3322,7 @@
         "head": "The lead held {subject}",
         "line": "{text}"
       },
-      "explain": "The lead holds a planned story back for a reason of its own; the hold ends when the story is assigned, or when the lead clears it.",
+      "explain": "The lead holds a planned story back for a reason of its own, perhaps naming whom it waits on; the hold ends when the story is assigned or the lead clears it.",
       "tracker": {
         "posts": "ticket",
         "heading": "Waiting"

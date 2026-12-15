@@ -87,9 +87,11 @@ class ProgramHubDocsTests(unittest.TestCase):
             # Members are read from this machine only (decision 234).
             "The hub reads members only from this machine's records and archives, so a member led from another "
             "machine shows only once its record or archive reaches this checkout.",
-            # An unreadable record (decision 175).
-            "A member record that can't be read still counts as a delivery under way: its line reads Running and Out "
-            "of date.",
+            # A member whose folder can no longer be read keeps its built line.
+            "A member whose record or archive folder can no longer be read, or is gone, keeps the line the hub last "
+            "built from it: a closed line stays as it closed, with no marks, and any other line keeps its state with "
+            "the `stale` mark. With no earlier build, its line shows what its plan says, with the `stale` mark; it "
+            "never reads as a delivery under way.",
             # A member from another repository, from its hosted page.
             "A page that can't be read is said as a warning, never failing the command, and the line keeps the copy "
             "from its last read, or stays plan-side without one.",
@@ -111,7 +113,7 @@ class ProgramHubDocsTests(unittest.TestCase):
         )
 
     def test_delivery_views_documents_the_hub_page(self) -> None:
-        quiet_hours, stale_seconds = program_state.QUIET_SECONDS // 3600, program_state.OUT_OF_DATE_SECONDS
+        quiet_hours, stale_seconds = program_state.QUIET_SECONDS // 3600, program_state.STALE_SECONDS
         self.assertEqual(stale_seconds, 3600, "the guide says 'over an hour'; reword it with the threshold")
         self.assertPinned(
             DELIVERY_VIEWS,
@@ -119,9 +121,17 @@ class ProgramHubDocsTests(unittest.TestCase):
             f"The page asks again every {poll_seconds()} seconds, and the server answers 304 while `program.json`, "
             "every member's record and the minute stand still.",
             "A member led from another machine shows only once its record or archive reaches this checkout",
-            f"**Quiet:** it is Running with no journal entry for {quiet_hours} hours.",
-            "**Out of date:** it is Running and nothing new has been heard from it for over an hour. A member record "
-            "that can't be read reads as Running and Out of date.",
+            f"**quiet:** no journal entry for {quiet_hours} hours, and the line waits on nobody.",
+            "**stale:** the hub's copy is over an hour behind: a live record whose list wasn't rewritten for over an "
+            "hour, or a hosted copy last read over an hour ago. A member whose folder can no longer be read keeps the line "
+            "last built from it, stale unless it closed; one never built is plan-side and stale.",
+            "**listener:** the lead isn't listening: its not-listening item is on the line's list.",
+            "A running line also carries health marks, which never change its state or reach the attention list",
+            "A closed line is final: it needs nothing, waits on nobody and carries no mark. Its open ship pull request "
+            "is the one thing it still adds, as a need to merge it.",
+            "Only an item addressed to the operator (`who: operator`) is a line's need. An item for the lead or a "
+            "lane, or one with no `who`, is not.",
+            "The hub never infers a wait.",
             "A Ready, Planning or Proposed line is dashed, and so is any line whose integration branch doesn't exist "
             "yet.",
             # An open local page's crumb.
@@ -134,18 +144,35 @@ class ProgramHubDocsTests(unittest.TestCase):
             "release sends a hub",
             "Anyone with the hub's link can open the hosted page of every member it links to",
             "The Lines list has a row per line in plan order, under a quiet label for each group the program plan "
-            "declares, in the order it first names them; with no groups declared the list is flat.",
+            "declares, in the order it first names them, with how many of its lines have closed; with no groups "
+            "declared the list is flat.",
+            "two or more closed lines fold into one row after the others (\"4 closed · 1, 4, 5, 7\"), whose show button "
+            "lists them; one closed line stays a line.",
+            "The attention list holds every decision only the operator makes, first, then one row per party lines wait "
+            "on, longest wait first: at most five, then \"N more people\", which shows the rest",
+            "Clicking a row brings its lines forward on the map and in the list and fades the rest, opening a fold that "
+            "holds one of them; clicking it again clears that.",
+            "The page draws no headline.",
             "The whole row opens the delivery's live view, its plan preview, or the hosted page of a member from "
             "another repository.",
             "`--program <program.json>` reads a program hub's `delivery-program/1` in place of a record. It needs no "
             "`--binding`, and it refuses `--state-dir` and `--ship-key`.",
         )
 
+    def test_the_attention_list_s_numbers_are_the_page_s(self) -> None:
+        found = re.search(r"var PEOPLE = (\d+), CHIPS = (\d+);", PROGRAM_JS.read_text(encoding="utf-8"))
+        self.assertIsNotNone(found, "program.js names how many parties and line chips an attention list shows")
+        self.assertEqual((int(found.group(1)), int(found.group(2))), (5, 3),
+                         "the guide says five parties and three chips; reword it with the numbers")
+        self.assertPinned(DELIVERY_VIEWS, "longest wait first: at most five, then \"N more people\"",
+                          "then up to three of its lines as numbered chips in their colours and \"+N\"")
+
     def test_the_line_states_are_listed_in_the_state_sheets_order(self) -> None:
         text = DELIVERY_VIEWS.read_text(encoding="utf-8")
         table = text[text.index("\n| State | When |\n"):].split("\n\n", 1)[0].splitlines()[3:]
         listed = [row.split("|")[1].strip() for row in table]
         self.assertEqual(listed, list(program_state.STATES))
+        self.assertNotIn("Running", listed)
         hub = section(DELIVERY_VIEWS, "## The program hub")
         said = "The program's state is the first that holds: " + ", ".join(
             f"{state} ({why})" for state, why in zip(program_state.PROGRAM_STATES[:4], (
@@ -163,15 +190,15 @@ class ProgramHubDocsTests(unittest.TestCase):
             "| Ring with a halo | Running |",
             "| Filled circle | Closed, In QA or On main |",
             "| Dashed ring | Planning or Proposed |",
-            "Each line that has started is drawn in its row's lane hue, `--l1` to `--l10`, and its stories are thick "
+            "Each line that has started is drawn in its row's lane hue, `--l1` to `--l6`, and its stories are thick "
             "ticks across it in that hue: solid once merged, at 40% while handed off, and short in `--edge` while "
             "still to come.",
-            "| Ring with a halo, in `--wait` | Waiting on someone |",
             "| Dashed ring in `--edge` | Planning, Ready or Proposed |",
             "A Proposed, Planning or Ready line is drawn dashed in `--edge`, never a lane hue; a started line with no "
             "integration branch yet is dashed in its own hue.",
-            "The hub's heading is the program's name in `--display` at weight 300, 76px on a wide page, line-height "
-            "1.02 and letter-spacing -0.02em.",
+            "The hub's heading is the program's name in `--display` at weight 400, 44px, line-height 1.1 and "
+            "letter-spacing -0.01em.",
+            "| Ring, in `--wait` | Waiting on someone |",
             "gets a line's hue only through its style object (`style.setProperty`), never a `style` attribute.",
             "A closed line runs on as a thin stroke in its hue into its QA station or into main: solid once merged, "
             "dotted while its ship pull request is open.",
