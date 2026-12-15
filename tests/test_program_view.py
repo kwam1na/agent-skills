@@ -126,10 +126,11 @@ class Repository:
         return self.copies.get(key)
 
     def build(self, text: str = ADMIN, plan: str = PLAN, others: dict[str, str] | None = None,
-              repository: str | None = None) -> dict:
-        return program.build(plan, text, others=others or {}, updated=AT, find=self.find, read=self.read,
+              repository: str | None = None, previous: dict | None = None, updated: str = AT) -> dict:
+        return program.build(plan, text, others=others or {}, updated=updated, find=self.find, read=self.read,
                              facts=self.facts, releases=self.releases, now=NOW, default="main",
-                             check=lambda cut, branch: True, hosted=self.hosted, repository=repository)
+                             check=lambda cut, branch: True, hosted=self.hosted, repository=repository,
+                             previous=previous)
 
 
 def by_row(doc: dict) -> dict[int, dict]:
@@ -360,20 +361,91 @@ class MembershipTests(unittest.TestCase):
         elsewhere = table("| 1 | [PH-3](../other/PH-3-infinite.md): Three | s | none |")
         self.assertEqual(Repository().build(others={second: elsewhere})["program"]["plan"], PLAN)
 
-    def test_a_record_or_archive_that_cannot_be_read_is_a_delivery_under_way(self) -> None:
-        """A member whose record or archive gives no facts is still a delivery under way: Idle with no stops counted,
-        and the program Underway. Never read as a closed delivery. A live record with no list is stale, and the note
-        says so."""
+    def test_a_record_or_archive_that_cannot_be_read_and_was_never_built_is_plan_side_and_stale(self) -> None:
+        """A member whose record or archive gives no facts, with no earlier build to keep, is drawn plan-side as its
+        plan file says, with the `stale` mark: never a delivery under way, never Running."""
         text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |")
-        repository = Repository(found={"PH-1": {"source": "record", "path": ".orchestration/state"},
-                                       "PH-2": {"source": "archive", "path": "archives/PH-2/state"}})
+        repository = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"},
+                                {"PH-1": {"source": "record", "path": ".orchestration/state"},
+                                 "PH-2": {"source": "archive", "path": "archives/PH-2/state"}})
         repository.facts = lambda key, found: None
         doc = repository.build(text)
         lines = by_row(doc)
-        self.assertEqual((lines[1]["state"], lines[1]["marks"], lines[1]["stops"]), ("Idle", [{"kind": "stale"}], [0, 0]))
-        self.assertEqual((lines[2]["state"], lines[2]["marks"], lines[2]["stops"]), ("Idle", [], [0, 0]))
-        self.assertEqual(doc["program"]["state"], "Underway")
-        self.assertEqual(doc["program"]["note"], "Line 1 is out of date: nothing new from it for over an hour.")
+        self.assertEqual({n: (line["state"], line["found"], line["marks"], line["stops"]) for n, line in lines.items()}, {
+            1: ("Planning", {"source": "plan"}, [{"kind": "stale"}], None),
+            2: ("Proposed", {"source": "none"}, [{"kind": "stale"}], None)})
+        self.assertEqual(doc["program"]["state"], "Drafting")
+        self.assertEqual(doc["program"]["note"], "Lines 1 and 2 are out of date: nothing new from them for over an hour.")
+
+    def built_then_gone(self) -> tuple[Repository, dict]:
+        """A program built while PH-1's archive held a closed delivery and PH-2's record one waiting on Finance."""
+        text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |",
+                     "| 3 | [PH-3](PH-3-infinite.md): Three | s | none |")
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n",
+                           f"{FOLDER}/PH-3-infinite.md": "# Three\n"},
+                          {"PH-1": {"source": "archive", "path": "/a/PH-1/state"},
+                           "PH-2": {"source": "record", "path": "/r/PH-2/state"}})
+        repo.records = {"PH-1": facts(closed=True, stops=[3, 3]),
+                        "PH-2": facts(live=True, stops=[1, 4], waits=[{"party": "Finance", "since": "2026-12-03T08:00:00Z"}])}
+        repo.releases = {"PH-1": {"state": "In QA", "branch": "dev-alt-8", "waiting": False}}
+        first = repo.build(text)
+        self.assertEqual([(line["state"], line["marks"]) for line in first["lines"]],
+                         [("In QA", []), ("Waiting", []), ("Planning", [])])
+        return repo, first
+
+    def test_a_member_whose_folder_was_removed_keeps_its_built_line(self) -> None:
+        repo, first = self.built_then_gone()
+        text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |",
+                     "| 3 | [PH-3](PH-3-infinite.md): Three | s | none |")
+        # Both folders are gone: find falls to the plan, and the forge no longer reports PH-1's release.
+        repo.found, repo.records, repo.releases = {}, {}, {}
+        doc = repo.build(text, previous=first, updated="2026-12-03T13:00:00Z")
+        program.validate(copy.deepcopy(doc))
+        lines = by_row(doc)
+        # The closed line stays final: its state, stops and release as built, with no marks.
+        self.assertEqual((lines[1]["state"], lines[1]["found"], lines[1]["stops"], lines[1]["release"], lines[1]["marks"]),
+                         ("In QA", {"source": "archive", "path": "/a/PH-1/state"}, [3, 3],
+                          {"state": "In QA", "branch": "dev-alt-8", "waiting": False}, []))
+        # The running line keeps its state, stops and party, stale since it was built.
+        self.assertEqual((lines[2]["state"], lines[2]["stops"], lines[2]["waitingOn"], lines[2]["marks"]),
+                         ("Waiting", [1, 4], ["Finance"], [{"kind": "stale", "since": AT}]))
+        self.assertEqual(doc["program"]["attention"]["waiting"],
+                         [{"party": "Finance", "rows": [2], "since": "2026-12-03T08:00:00Z"}])
+        self.assertEqual(doc["program"]["closed"], [1, 3])
+        # Built again from that, it is kept the same way.
+        again = repo.build(text, previous=doc, updated="2026-12-03T14:00:00Z")
+        self.assertEqual(by_row(again)[2]["marks"], [{"kind": "stale", "since": "2026-12-03T13:00:00Z"}])
+        self.assertEqual(by_row(again)[1]["state"], "In QA")
+
+    def test_a_record_that_can_no_longer_be_read_keeps_its_built_line(self) -> None:
+        repo, first = self.built_then_gone()
+        repo.facts = lambda key, found: None
+        lines = by_row(repo.build(previous=first, text=table("| 1 | [PH-1](PH-1-lists.md): One | s | none |",
+                                                              "| 2 | [PH-2](PH-2-rest.md): Two | s | none |",
+                                                              "| 3 | [PH-3](PH-3-infinite.md): Three | s | none |")))
+        self.assertEqual([(lines[n]["state"], lines[n]["marks"]) for n in (1, 2)],
+                         [("In QA", []), ("Waiting", [{"kind": "stale", "since": AT}])])
+
+    def test_only_a_line_once_found_in_a_record_or_archive_is_kept(self) -> None:
+        """PH-3 was plan-side, Planning; its plan's review now aligns, still with no record or archive: Ready, with no
+        marks, as its plan says now."""
+        repo, first = self.built_then_gone()
+        repo.files[f"{FOLDER}/PH-3-infinite.review.json"] = ALIGNED
+        text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |",
+                     "| 3 | [PH-3](PH-3-infinite.md): Three | s | none |")
+        three = by_row(repo.build(text, previous=first))[3]
+        self.assertEqual((three["state"], three["found"], three["marks"]), ("Ready", {"source": "plan"}, []))
+        # A member still found where it was is read afresh, never kept: PH-2 now builds.
+        repo.records["PH-2"] = facts(live=True, stops=[2, 4], building=True)
+        self.assertEqual(by_row(repo.build(text, previous=first))[2]["state"], "Building")
+
+    def test_a_previous_document_that_is_no_document_keeps_nothing(self) -> None:
+        repo, first = self.built_then_gone()
+        repo.found, repo.records = {}, {}
+        for previous in (None, {}, {"program": [], "lines": []}, {"program": {}, "lines": [5, {"key": "PH-1"}]}):
+            with self.subTest(previous=previous):
+                self.assertEqual(by_row(repo.build(table("| 1 | [PH-1](PH-1-lists.md): One | s | none |"),
+                                                   previous=previous))[1]["state"], "Planning")
 
     def test_the_document_is_what_the_contract_and_the_schema_name(self) -> None:
         doc = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}).build(STACKED)
@@ -642,7 +714,8 @@ class ContractTests(unittest.TestCase):
             (lambda d: line(2)(d).update(marks=[{"kind": SECRET}]), "$.lines[1].marks: must list"),
             (lambda d: line(2)(d).update(marks=[{"kind": "quiet"}, {"kind": "stale"}]), "$.lines[1].marks: must list"),
             (lambda d: line(2)(d).update(marks=[{"kind": "stale", "since": None}]), "$.lines[1].marks: must list"),
-            (lambda d: line(1)(d).update(marks=[{"kind": "stale"}]), "$.lines[0].marks: only a running line"),
+            (lambda d: line(1)(d).update(marks=[{"kind": "quiet"}]), "$.lines[0].marks: only a running line"),
+            (lambda d: line(1)(d).update(marks=[{"kind": "listener"}, {"kind": "stale"}]), "$.lines[0].marks: only a running line"),
             (lambda d: d["program"].update(closed=[1, 4]), "$.program.closed"),
             (lambda d: d["program"].update(attention={"needs": []}), "$.program.attention: is missing waiting"),
             (lambda d: d["program"]["attention"]["needs"].append({"rows": [9], "text": "x", "kind": None,

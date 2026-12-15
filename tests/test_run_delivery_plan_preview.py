@@ -1168,6 +1168,31 @@ class ProgramViewTests(unittest.TestCase):
         self.assertIn({"rows": [9], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None},
                       doc["program"]["attention"]["needs"])
 
+    def test_a_member_whose_folder_is_removed_after_a_build_keeps_its_built_line(self) -> None:
+        """PH-10's archive closed and PH-7's record, kept apart and running, are built; then both folders go. The next
+        build keeps each line as the last one drew it: the closed one final with no marks, the other stale since that
+        build."""
+        self.closed(self.archives["PH-10"])
+        self.program_view()
+        first = self.document()
+        built = {line["row"]: line for line in first["lines"]}
+        self.assertEqual((built[9]["state"], built[7]["state"]), ("Closed", "Idle"))
+        aside = self.fx.tmp / "aside"
+        aside.mkdir(exist_ok=True)
+        for name, folder in (("PH-10", self.archives["PH-10"]), ("PH-7", self.records["PH-7"])):
+            moved = aside / name
+            shutil.move(str(folder), str(moved))
+            self.addCleanup(shutil.move, str(moved), str(folder))
+        self.program_view()
+        doc = self.document()
+        lines = {line["row"]: line for line in doc["lines"]}
+        self.assertEqual((lines[9]["state"], lines[9]["found"], lines[9]["stops"], lines[9]["marks"]),
+                         ("Closed", built[9]["found"], built[9]["stops"], []))
+        self.assertEqual((lines[7]["state"], lines[7]["found"], lines[7]["stops"], lines[7]["marks"]),
+                         ("Idle", built[7]["found"], built[7]["stops"], [{"kind": "stale", "since": first["updated"]}]))
+        # PH-8, whose record still reads, is read afresh as before.
+        self.assertEqual(lines[8]["state"], "Needs you")
+
     def test_a_snapshot_that_fails_keeps_the_last_one_and_the_program_still_builds(self) -> None:
         self.closed(self.archives["PH-10"])
         self.answer([ship("PH-10", "merged", "dev-alt-8")])

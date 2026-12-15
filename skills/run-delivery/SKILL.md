@@ -241,7 +241,9 @@ snapshot: the binding's `state.forgeSnapshot`, a `github` or `bitbucket` one, ru
 beside `program.json`. A snapshot that fails keeps the last `forge.json` and is said as a warning, never failing the
 command. The hub reads members only from this machine's records and archives, so a member led from another machine
 shows only once its record or archive reaches this checkout. Until then its line shows what its plan says. A member
-record that can't be read still counts as a delivery under way: its line reads Running and Out of date.
+whose record or archive folder can no longer be read, or is gone, keeps the line the hub last built from it: a closed
+line stays as it closed, with no marks, and any other line keeps its state with the `stale` mark. With no earlier build,
+its line shows what its plan says, with the `stale` mark; it never reads as a delivery under way.
 
 A member from another repository, whose row names that repository, is read from the hosted page its row links:
 `program-view` asks the page's `/current` for its cut's digest, reads `/snapshots/<digest>`, checks it against that
