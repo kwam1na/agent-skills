@@ -295,9 +295,23 @@ class LeadMayStopTests(HookCase):
     def test_it_allows_when_nothing_waits_on_the_lead(self) -> None:
         fx = self.fixture()
         # lead-init records each lane assigned its first story, which waits on the lead until the lane goes idle.
-        for lane in ("lane-1", "lane-2"):
-            self.state_tool(fx, "focus", "--lane", lane, "--text", "nothing yet", "--state", "idle")
+        self.state_tool(fx, "focus", "--lane", "lane-1", "--text", "nothing yet", "--state", "idle")
         self.mode(fx, lead_may_stop="enforce")
+        held = self.stop(fx, stop_hook_active=True)  # held already: journals nothing
+        self.assertEqual(held["verdict"], "block", held)
+        self.assertIn("no lead-wait runs while lane-2 (assigned)", held["reason"])
+        # A plan change removes FX-3, lane-2's only story: the lane will never act, so its row holds no stop, and the
+        # status line asks for no lead-wait on its behalf.
+        log = fx.main / ".orchestration/flow-log/plan-changes.jsonl"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with open(log, "a") as changes:
+            changes.write(json.dumps({"type": "change", "id": "c1", "kind": "removed", "subjects": ["FX-3"], "by": "lead",
+                                      "why": "Out of scope.", "at": "2026-01-01T00:00:00Z"}) + "\n")
+        self.assertEqual(self.stop(fx), {"verdict": "allow"})
+        code, out = fx.flow("lead-hints", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("isn't listening", out)
+        self.state_tool(fx, "focus", "--lane", "lane-2", "--text", "nothing yet", "--state", "idle")
         self.assertEqual(self.stop(fx), {"verdict": "allow"})
         self.assertEqual(self.held(fx), [])
 

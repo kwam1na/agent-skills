@@ -2823,6 +2823,56 @@ class FormatNeedsTests(unittest.TestCase):
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class SpentLaneCloseTests(unittest.TestCase):
+    """A lane lead-init seeded assigned to its first story holds the close only while one of its stories is open: one
+    whose stories are all settled, queued and merged, or removed by a plan change, holds nothing. A lane that started
+    holds it whatever its stories."""
+
+    def setUp(self) -> None:
+        self.tool = loaded_run_delivery(self, "run_delivery_spent_lanes")
+        flow_log = Path(tempfile.mkdtemp(prefix="spent-lanes-"))
+        self.addCleanup(shutil.rmtree, flow_log, True)
+        self.c = types.SimpleNamespace(flow_log=flow_log, stories={}, delivery="FX-1",
+                                       lane_checkout=lambda key: flow_log / "lanes" / key)
+        for name, value in {"open_work": lambda c, doc: [], "peer_checkouts_left": lambda c: [],
+                            "decision_owed": lambda c, doc: False}.items():
+            patcher = mock.patch.object(self.tool, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def holds(self, lane: str, planned: list[dict], queue: list[dict]) -> list[str]:
+        state = {"finish": [], "lanes": [{"id": "lane-2", "state": lane}], "planned": planned, "queue": queue}
+        return self.tool.close_holds(self.c, {"state": state, "journal": []}, [])
+
+    def test_an_assigned_lane_holds_the_close_only_while_one_of_its_stories_is_open(self) -> None:
+        story = lambda stage: {"subject": "FX-3", "lane": "lane-2", "stage": stage}
+        held = ["lanes not idle or done: lane-2"]
+        for lane, planned, queue, holds in (
+                ("assigned", [story("settled")], [], []),
+                ("assigned", [], [story("merged")], []),
+                ("assigned", [story("planned")], [], held),
+                ("assigned", [story("building")], [], held),
+                ("assigned", [], [story("queued")], held),
+                ("assigned", [], [story("stopped")], held),
+                ("working", [story("settled")], [], held),
+                ("working", [], [story("merged")], held)):
+            with self.subTest(lane=lane, planned=planned, queue=queue):
+                self.assertEqual(self.holds(lane, planned, queue), holds)
+
+    def test_a_story_a_plan_change_removed_is_closed_and_a_dropped_criterion_keeps_its_story(self) -> None:
+        planned = [{"subject": "FX-3", "lane": "lane-2", "stage": "planned"}]
+        log = self.c.flow_log / "plan-changes.jsonl"
+        log.write_text(json.dumps({"type": "change", "id": "c1", "kind": "removed", "subjects": ["FX-3"],
+                                   "criteria": ["fx-3-works"], "by": "lead", "why": "One criterion dropped."}) + "\n")
+        self.assertEqual(self.holds("assigned", planned, []), ["lanes not idle or done: lane-2"])
+        with open(log, "a") as changes:
+            changes.write(json.dumps({"type": "change", "id": "c2", "kind": "removed", "subjects": ["FX-3"], "by": "lead",
+                                      "why": "Out of scope."}) + "\n")
+        self.assertEqual(self.holds("assigned", planned, []), [])
+        self.assertEqual(self.tool.listener_needed({"lanes": [{"id": "lane-2", "state": "assigned"}], "planned": planned,
+                                                    "queue": []}, removed=self.tool.removed_subjects(self.c)), [])
+
+
 class SupervisorBlockerTests(unittest.TestCase):
     """The supervisor journals what holds the delivery so the lead's wait hears it: a child that won't stay up, once,
     resolved once it has stayed up for a pass; and a lead-suite checkout left under the work folder, removed when its
@@ -3046,7 +3096,7 @@ class SupervisorBlockerTests(unittest.TestCase):
                            for n in (3, 4)], "state": {"queue": [], "meta": {}}}
         c = types.SimpleNamespace(**vars(self.c), state=self.tmp, flow_log=flow, forge={})
         stand_ins = {"tracker_conf": lambda c: {}, "base_head": lambda c: None, "full_health_running": lambda c: None,
-                     "lane_needs": lambda state: [], "listener_needed": lambda state: False,
+                     "lane_needs": lambda state: [], "listener_needed": lambda state, removed=frozenset(): False,
                      "record_needs": lambda doc, items: [], "waits_needing": lambda c, doc, items: [],
                      "say_needs": lambda c, doc, items: items, "read_log": lambda name, delivery: [],
                      "lead_file": lambda c, name: flow / f"FX-1.{name}"}
@@ -3070,7 +3120,7 @@ class SupervisorBlockerTests(unittest.TestCase):
                            for n in (6, 7, 8)], "state": {"queue": [], "meta": {}}}
         c = types.SimpleNamespace(**vars(self.c), state=self.tmp, flow_log=flow, forge={})
         stand_ins = {"tracker_conf": lambda c: {}, "base_head": lambda c: None, "full_health_running": lambda c: None,
-                     "lane_needs": lambda state: [], "listener_needed": lambda state: False,
+                     "lane_needs": lambda state: [], "listener_needed": lambda state, removed=frozenset(): False,
                      "record_needs": lambda doc, items: [], "waits_needing": lambda c, doc, items: [],
                      "say_needs": lambda c, doc, items: items, "read_log": lambda name, delivery: [],
                      "lead_file": lambda c, name: flow / f"FX-1.{name}"}
@@ -4656,12 +4706,21 @@ class LeadListenerTests(unittest.TestCase):
 
     def test_needs_you_and_the_live_view_name_a_missing_listener_until_lead_wait_runs(self) -> None:
         fx, _ = self.fixture()
-        self.idle_lanes(fx)
+        # lane-2 keeps the row lead-init seeded, assigned to FX-3, but a plan change removed FX-3: the lane will never
+        # act, so nothing waits on the lead for it, in Needs you, the line map or the status line.
+        state_tool(fx, "focus", "--lane", "lane-1", "--text", "", "--state", "idle")
+        with open(fx.tmp / "flow-log/plan-changes.jsonl", "a") as changes:
+            changes.write(json.dumps({"type": "change", "id": "c1", "kind": "removed", "subjects": ["FX-3"], "by": "lead",
+                                      "why": "Out of scope.", "at": "2026-01-01T00:00:00Z"}) + "\n")
+        self.assertEqual([(row["id"], row["state"]) for row in record(fx)["state"]["lanes"]],
+                         [("lane-1", "idle"), ("lane-2", "assigned")])
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
         pid = wait_for(lambda: lock_of(fx).get("pid"), "a running supervisor")
         self.addCleanup(lambda: alive(pid) and os.kill(pid, signal.SIGTERM))
         self.shown(fx, False)
+        code, out = fx.flow("lead-hints", cwd=fx.main)
+        self.assertNotIn("isn't listening", out)
         code, out = fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "lane-1", cwd=fx.main)
         self.assertEqual(code, 0, out)
         state_tool(fx, "focus", "--lane", "lane-1", "--text", "x", "--state", "working")
