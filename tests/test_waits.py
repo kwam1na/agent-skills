@@ -313,6 +313,28 @@ class HeldTests(unittest.TestCase):
         journal(document, "story.held", "APP-2", {"text": "the budget"})
         self.assertEqual(shape(of(document, "APP-2")), [("order", "APP-1"), ("held", "lead")])
 
+    def test_the_standing_holds_each_name_their_party_held_cleared_and_held_again(self) -> None:
+        """A hold names whom it waits on in `on`; the latest hold of a story is the one that stands, so a story held
+        again carries the new hold's party, or none, and a cleared story stands on no hold."""
+        document = record()
+        journal(document, "story.held", "APP-4", {"text": "the budget", "on": "Legal"})
+        journal(document, "story.held", "APP-3", {"text": "the budget", "on": "Legal"})
+        journal(document, "story.unheld", "APP-3")
+        journal(document, "story.held", "APP-2", {"text": "the budget"})
+        again = journal(document, "story.held", "APP-4", {"text": "the budget, again", "on": "Finance"})
+        holds = state_tool._holds(document["journal"])
+        self.assertEqual({key: hold["data"].get("on") for key, hold in holds.items()}, {"APP-4": "Finance", "APP-2": None})
+        self.assertEqual(holds["APP-4"]["id"], again["id"])
+        journal(document, "story.held", "APP-4", {"text": "no one named"})
+        self.assertNotIn("on", state_tool._holds(document["journal"])["APP-4"]["data"])
+
+    def test_a_hold_naming_its_party_keeps_the_delivery_views_words(self) -> None:
+        document = record()
+        held = journal(document, "story.held", "APP-4", {"text": "the budget", "on": "Finance"})
+        [wait] = of(document, "APP-4")
+        self.assertEqual(wait, {"subject": "APP-4", "on": "lead", "cause": "held", "stage": "held", "frees": "assigned",
+                                "since": held["at"], "needsSomeone": False, "words": "Held by the lead: the budget"})
+
 
 class NeedsSomeoneTests(unittest.TestCase):
     """A wait needs someone only when what frees it does: it is stopped, blocked on the lead, or in "Needs you"."""

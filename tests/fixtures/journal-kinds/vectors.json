@@ -2465,6 +2465,17 @@
       "line": "Waits for the operator's call on the budget"
     },
     {
+      "kind": "story.held",
+      "lane": null,
+      "subject": "APP-14",
+      "data": {
+        "text": "Waits for Finance to sign off the budget",
+        "on": "Finance"
+      },
+      "head": "The lead held APP-14",
+      "line": "Waits for Finance to sign off the budget"
+    },
+    {
       "kind": "story.unheld",
       "lane": null,
       "subject": "APP-13",

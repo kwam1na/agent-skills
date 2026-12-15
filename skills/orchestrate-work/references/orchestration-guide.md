@@ -424,6 +424,10 @@ decision. Lanes post on their own tickets at the points the lane brief names.
 - For a reason only the lead knows, hold the story: `story.held` with the
   reason in `data.text`, answered by `story.unheld` when the lead clears it. A
   hold also ends when the story is assigned, and nothing more is journalled.
+  When the hold waits on someone, name them in `data.on`, one line of at most
+  120 characters: the program hub lists the story under that party, and the
+  delivery views keep their words for the hold. A hold without `on` waits on
+  no named party.
 - A wait reaches "Needs you" only when someone must act: what it waits on is
   stopped, blocked on the lead, or in "Needs you" itself, whose item then says
   how many pieces wait on it; or nothing holds a planned story any more and its
