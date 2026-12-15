@@ -882,6 +882,37 @@ class PressureTests(MachineCase):
         self.assertEqual(code, 0)
         self.assertEqual(result["pressure"][0]["signal"], "swap")
 
+    def test_a_seen_load_held_high_across_journal_entries_wakes_only_on_their_kinds(self) -> None:
+        """With --seen-pressure=load and load staying high, each new entry wakes the wait as an event of its kind,
+        never as load, and its restart keeps load seen; nothing new keeps it asleep until it expires."""
+        high = _reading(load5=40.0)
+        _, woken = self.run_wait([high])
+        self.assertEqual((woken["woke"], [p["signal"] for p in woken["pressure"]]), ("pressure", ["load"]))
+        for kind in ("candidate.handed", "candidate.merged"):
+            with self.subTest(kind=kind):
+                identifier = self.record.journal(kind)
+                code, woken = self.restart([high], woken)
+                self.assertEqual((code, woken["woke"], woken["pressure"]), (0, "event", []))
+                self.assertEqual([(e["id"], e["kind"]) for e in woken["events"]], [(identifier, kind)])
+                self.assertIn("--seen-pressure=load", woken["restart"])
+        code, woken = self.restart([high], woken)
+        self.assertEqual((code, woken["woke"], woken["pressure"]), (state_tool.WAIT_EXPIRED_EXIT, "expired", []))
+        # An entry of a kind that wakes nobody wakes nothing, load included.
+        self.record.journal("decision.recorded")
+        code, woken = self.restart([high], woken)
+        self.assertEqual((code, woken["woke"], woken["pressure"]), (state_tool.WAIT_EXPIRED_EXIT, "expired", []))
+
+    def test_a_seen_load_that_clears_and_returns_wakes_once_as_load(self) -> None:
+        high, low = _reading(load5=40.0), _reading(load5=1.0)
+        _, woken = self.run_wait([high])
+        self.record.journal("candidate.handed")
+        code, woken = self.restart([high], woken)
+        self.assertEqual((code, woken["woke"], woken["pressure"]), (0, "event", []))
+        code, woken = self.restart([high, low, high], woken)
+        self.assertEqual((code, woken["woke"], [p["signal"] for p in woken["pressure"]]), (0, "pressure", ["load"]))
+        code, woken = self.restart([high], woken)
+        self.assertEqual((code, woken["woke"]), (state_tool.WAIT_EXPIRED_EXIT, "expired"))
+
     def test_an_event_and_pressure_are_both_named(self) -> None:
         identifier = self.record.journal("candidate.merged")
         code, result = self.run_wait([_reading(load5=40.0)], after=identifier - 1)

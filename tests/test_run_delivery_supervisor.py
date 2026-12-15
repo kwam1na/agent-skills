@@ -3136,6 +3136,56 @@ class SupervisorBlockerTests(unittest.TestCase):
             self.assertEqual(self.tool.live_suite_blockers(c), set())
             self.assertEqual(blockers(), {6: True, 7: True, 8: True})
 
+    def test_the_lead_s_own_suite_run_is_a_suite_running_item_and_no_blocker_until_it_ends(self) -> None:
+        """While a lead-suite run that marked its folder goes on, its checkout journals no blocker and Needs you lists
+        one suiteRunning item for the lead, holding nothing. Once the run ends the item goes, and the checkout it left
+        is handled as any other: removed here, since nothing uses it. A checkout without the mark whose pid runs still
+        journals one blocker."""
+        started = self.tool.process_started(os.getpid())
+        self.assertTrue(started, "this system can't tell when a process started")
+        marked = self.suite_checkout({"pid": os.getpid(), "pidStarted": started, "commit": self.head,
+                                      "startedAt": "2026-12-15T01:00:00Z"})
+        unmarked = self.suite_checkout({"pid": os.getpid(), "commit": self.head})
+        journal: list[dict] = []
+        sup, written, _ = self.supervisor(journal)
+        sup.blockers()
+        recorded = [entry["data"]["text"] for entry in written if entry["kind"] == "blocker.recorded"]
+        self.assertEqual([str(unmarked) in text for text in recorded], [True])
+        self.assertTrue(marked.exists())
+        flow = self.tmp / "flow-log"
+        c = types.SimpleNamespace(**vars(self.c), state=self.tmp, flow_log=flow, forge={})
+        stand_ins = {"tracker_conf": lambda c: {}, "base_head": lambda c: None, "full_health_running": lambda c: None,
+                     "lane_needs": lambda state: [], "listener_needed": lambda state, removed=frozenset(): False,
+                     "record_needs": lambda doc, items: [], "waits_needing": lambda c, doc, items: [],
+                     "say_needs": lambda c, doc, items: items, "read_log": lambda name, delivery: []}
+        doc = {"journal": [], "state": {"queue": [], "meta": {}}}
+        with mock.patch.multiple(self.tool, **stand_ins), \
+                mock.patch.object(self.tool.tracker_publisher, "needs_you", lambda *a, **k: []):
+            running = lambda: [item for item in self.tool.needs_you(c, doc) if item["kind"] == "suiteRunning"]
+            [item] = running()
+            self.assertEqual((item["holding"], item["who"], item["since"], item["fields"]),
+                             (False, "lead", "2026-12-15T01:00:00Z", {"head": self.head}))
+            self.assertIn(str(marked.parent / self.tool.SUITE_OWNER), item["source"])
+            self.assertNotIn("blocker", [entry["kind"] for entry in self.tool.needs_you(c, doc)])
+            ended = subprocess.Popen(["true"])
+            ended.wait()
+            (marked.parent / self.tool.SUITE_OWNER).write_text(json.dumps(
+                {"pid": ended.pid, "pidStarted": started, "commit": self.head, "startedAt": "2026-12-15T01:00:00Z"}))
+            self.assertEqual(running(), [])
+        sup.blockers()
+        self.assertFalse(marked.exists(), "the checkout an ended run left was not handled as any other")
+
+    def test_suite_runs_looks_only_where_a_configuration_names_the_work_folder_s_place(self) -> None:
+        # A live, marked run is there to find: a configuration missing any one of the three names finds nothing and
+        # raises nothing, and the whole one finds it.
+        self.suite_checkout({"pid": os.getpid(), "pidStarted": self.tool.process_started(os.getpid()),
+                             "commit": self.head})
+        self.assertEqual(len(self.tool.suite_runs(self.c)), 1)
+        for name in ("shelf", "root", "work"):
+            with self.subTest(missing=name):
+                given = types.SimpleNamespace(**{key: value for key, value in vars(self.c).items() if key != name})
+                self.assertEqual(self.tool.suite_runs(given), [])
+
     def test_the_supervisor_s_blockers_are_pinned_where_the_lead_reads_them(self) -> None:
         root = Path(__file__).resolve().parents[1]
         normal = lambda path: " ".join((root / path).read_text(encoding="utf-8").split())
