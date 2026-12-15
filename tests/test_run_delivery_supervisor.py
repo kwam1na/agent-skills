@@ -3125,6 +3125,17 @@ class SupervisorBlockerTests(unittest.TestCase):
         sup.blockers()
         self.assertFalse(marked.exists(), "the checkout an ended run left was not handled as any other")
 
+    def test_suite_runs_looks_only_where_a_configuration_names_the_work_folder_s_place(self) -> None:
+        # A live, marked run is there to find: a configuration missing any one of the three names finds nothing and
+        # raises nothing, and the whole one finds it.
+        self.suite_checkout({"pid": os.getpid(), "pidStarted": self.tool.process_started(os.getpid()),
+                             "commit": self.head})
+        self.assertEqual(len(self.tool.suite_runs(self.c)), 1)
+        for name in ("shelf", "root", "work"):
+            with self.subTest(missing=name):
+                given = types.SimpleNamespace(**{key: value for key, value in vars(self.c).items() if key != name})
+                self.assertEqual(self.tool.suite_runs(given), [])
+
     def test_the_supervisor_s_blockers_are_pinned_where_the_lead_reads_them(self) -> None:
         root = Path(__file__).resolve().parents[1]
         normal = lambda path: " ".join((root / path).read_text(encoding="utf-8").split())
