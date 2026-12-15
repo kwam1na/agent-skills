@@ -269,6 +269,10 @@
         {
           "id": "v26-4223-2",
           "text": "A ticket whose first paragraph is complete keeps today's summary, byte for byte."
+        },
+        {
+          "id": "v26-4223-3",
+          "text": "lead-setup and doctor --delivery note a story whose summary reads as a lead-in, and say nothing for a complete one."
         }
       ],
       "after": [
