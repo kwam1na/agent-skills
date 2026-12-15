@@ -11153,8 +11153,8 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
             else:
                 notes.append(f"plan story {subject}'s tracker item has no Acceptance Criteria section: drafted no "
                              "criteria for it")
-            if subject in tracked and not tracked[subject].get("summary"):
-                notes.append(no_summary(subject))
+            if subject in tracked and (said := summary_note(subject, tracked[subject].get("summary"))):
+                notes.append(said)
     drafted = {}
     for field, name, noun in (("approvals", args.approvals_section, "approvals"),
                             ("outOfScope", args.out_of_scope_section, "out-of-scope items")):
@@ -12579,6 +12579,17 @@ def no_summary(key: str) -> str:
     """The note for a story whose tracker item carries no summary: the live view's card reads one only from the
     first paragraph under the ticket's `## Summary` heading, so it would show none."""
     return f"{key}'s ticket has no `## Summary`; its card will show none"
+
+
+def summary_note(key: str, summary: object) -> str | None:
+    """The note for a story whose tracker item's summary would read badly on its card: none at all, or a lead-in that
+    ends at a colon with no list after it to carry on with. None for a summary that stands alone."""
+    if not summary:
+        return no_summary(key)
+    if isinstance(summary, str) and summary.rstrip().endswith(":"):
+        return (f"{key}'s ticket summary ends in a lead-in to a list ({summary.strip()[:80]!r}); its card will show a "
+                "sentence that stops at the colon")
+    return None
 
 
 def story_readiness(c, key: str) -> tuple[str, str | None]:
@@ -23829,11 +23840,10 @@ class Doctor:
         items = tracker_snapshot_items(d)
         if items is None:
             return self.not_applicable("there is no tracker snapshot")
-        bare = [key for key in d.stories if key in items and not items[key].get("summary")]
-        if bare:
-            # A warning, not a failure: a story with no summary still delivers; only its card shows none.
-            return "warn", ("; ".join(no_summary(key) for key in bare)
-                            + "; fix: add a one-paragraph `## Summary` to each ticket")
+        said = [note for key in d.stories if key in items and (note := summary_note(key, items[key].get("summary")))]
+        if said:
+            # A warning, not a failure: a story with no summary, or a lead-in, still delivers; only its card reads badly.
+            return "warn", "; ".join(said) + "; fix: add a one-paragraph `## Summary` to each ticket"
         listed = sum(1 for key in d.stories if key in items)
         return "ok", f"each of the {listed} stories the tracker snapshot lists has a summary"
 

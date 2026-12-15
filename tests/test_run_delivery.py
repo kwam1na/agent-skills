@@ -6414,6 +6414,19 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertNotIn("comes after EX-9", out)
 
+    def test_lead_setup_names_a_story_whose_ticket_summary_ends_in_a_lead_in(self) -> None:
+        fx = self.fixture()
+        snapshot = fx.tmp / "tracker.json"
+        snapshot.write_text(json.dumps({"takenAt": "2026-11-09T00:00:00Z", "source": "tracker", "items": [
+            {"subject": "EX-2", "state": "backlog", "summary": "The API fails in three ways:", "criteria": ["It works"]},
+            {"subject": "EX-3", "state": "backlog", "summary": "The API is described: fully.", "criteria": ["It works"]},
+            {"subject": "EX-4", "state": "backlog", "summary": "The API is served.", "criteria": ["It works"]}]}))
+        code, out, _ = self.setup(fx, plan_format_example(), "--tracker-snapshot", str(snapshot))
+        self.assertEqual(code, 0, out)
+        notes = [line.strip() for line in out.splitlines() if "summary ends in a lead-in" in line]
+        self.assertEqual(notes, ["note: EX-2's ticket summary ends in a lead-in to a list ('The API fails in three "
+                                 "ways:'); its card will show a sentence that stops at the colon"])
+
     def test_criteria_come_from_the_tracker_snapshot_and_a_story_without_any_is_named(self) -> None:
         fx = self.fixture()
         snapshot = fx.tmp / "tracker.json"
@@ -16788,6 +16801,18 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertIn("FX-3 is in To Be Refined: \"Start work\" isn't offered; refine it first", detail)
         self.assertEqual(fx.doctor_lines["story summaries"],
                          ("ok", "each of the 1 stories the tracker snapshot lists has a summary"))
+
+    def test_doctor_names_a_story_whose_summary_ends_in_a_lead_in(self) -> None:
+        fx = self.delivery(init=False)
+        self.snapshot(fx, state="backlog", summary="Thing two fails in three ways:",
+                      others=({"subject": "FX-2", "state": "backlog", "summary": "Thing one is served."},))
+        self.doctor(fx)
+        status, detail = fx.doctor_lines["story summaries"]
+        self.assertEqual(status, "warn", detail)
+        self.assertEqual(detail, "FX-3's ticket summary ends in a lead-in to a list ('Thing two fails in three ways:'); "
+                                 "its card will show a sentence that stops at the colon; fix: add a one-paragraph "
+                                 "`## Summary` to each ticket")
+        self.assertNotIn("FX-2", detail)
 
     def test_with_no_start_move_there_is_no_readiness_to_check(self) -> None:
         fx = self.delivery(transitions={}, assign=False)
