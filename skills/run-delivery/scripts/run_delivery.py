@@ -17781,8 +17781,8 @@ def suite_run_state(checkout: Path) -> str:
 def suite_runs(c) -> list[tuple[Path, dict]]:
     """The lead's own lead-suite runs still going, each as its folder's owner file and what it holds: a run that marked
     its folder (`suite_run_state` alive), which the merge queue runs beside and the supervisor records no blocker for.
-    None for a configuration that names no repository to look in."""
-    if getattr(c, "shelf", None) is None or getattr(c, "root", None) is None:
+    None for a configuration that doesn't name the work folder's place (its root, binding and record folder)."""
+    if any(getattr(c, name, None) is None for name in ("shelf", "root", "work")):
         return []
     folder = suite_folder(c)
     return [(checkout.parent / SUITE_OWNER, json_object(checkout.parent / SUITE_OWNER))
