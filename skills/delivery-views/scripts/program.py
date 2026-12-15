@@ -437,9 +437,13 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
         delivered = entry["found"]["source"] in DELIVERED_SOURCES
         held = facts(entry["key"], entry["found"]) if delivered else None
         before = built.get(entry["key"]) if entry["key"] and entry["plan"] is not None else None
+        release = (releases or {}).get(entry["key"]) if entry["key"] else None
+        release = ({"state": release.get("state"), "branch": release.get("branch"),
+                    "waiting": release.get("waiting") is True} if release else None)
         if before is not None and (not delivered or held is None):
-            # Its folder gives nothing now: it keeps the line its last build drew.
-            kept, read_line = kept_line(before, previous["program"].get("attention"), since, row=entry["row"])
+            # Its folder gives nothing now: it keeps the line its last build drew, with its release as the forge says.
+            kept, read_line = kept_line(before, previous["program"].get("attention"), since, row=entry["row"],
+                                        release=release)
             entry.update(kept)
             sheet.append(read_line)
             members.append({"row": entry["row"], "key": entry["key"], "cutFrom": entry["cutFrom"],
@@ -450,9 +454,6 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
         if unread:  # a record that can't be read, never built: plan-side, and behind
             entry.update(found={"source": "plan"} if entry.get("planFile") else {"source": "none"})
             delivered = False
-        release = (releases or {}).get(entry["key"]) if entry["key"] else None
-        release = ({"state": release.get("state"), "branch": release.get("branch"),
-                    "waiting": release.get("waiting") is True} if release else None)
         read_line = program_state.line(entry["row"], entry["state"], held, release, now)
         if unread:
             read_line["marks"] = [{"kind": "stale"}]
@@ -492,13 +493,19 @@ def previous_lines(previous: object) -> tuple[dict[str, dict], str | None]:
     return built, since
 
 
-def kept_line(line: dict, attention: object, since: str | None, *, row: int) -> tuple[dict, dict]:
+def kept_line(line: dict, attention: object, since: str | None, *, row: int,
+              release: dict | None = None) -> tuple[dict, dict]:
     """A line kept as it was last built, since its folder gives nothing now, and the sheet's reading of it: its found,
-    state, stops, release and parties as built. A closed line stays final, with no marks; any other is `stale` since it
-    was built. Its needs and parties' times are the ones the last build's attention list held for its row. An earlier
-    build's Running reads Idle."""
+    state, stops, release and parties as built. A closed line stays final, with no marks, but takes `release`, the
+    forge's reading now, when there is one: On main or In QA as it says, else Closed or Ended as built. Any other line
+    is `stale` since it was built. Its needs and parties' times are the ones the last build's attention list held for
+    its row. An earlier build's Running reads Idle."""
     state = "Idle" if line["state"] in program_state.LEGACY_STATES else line["state"]
     closed = state in program_state.CLOSED_STATES
+    if closed and release is not None:
+        state = release["state"] if release.get("state") in ("On main", "In QA") else (
+            "Ended" if line["state"] == "Ended" else "Closed")
+        line = {**line, "release": release}
     marks = [] if closed else [{"kind": "stale", **({"since": since} if since else {})}]
     said = attention if isinstance(attention, dict) else {}
     parties = [] if closed else [who for who in line.get("waitingOn") or [] if isinstance(who, str)]

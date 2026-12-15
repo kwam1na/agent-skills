@@ -2064,6 +2064,14 @@ class ProgramHubRedrawTests(unittest.TestCase):
         self.assertEqual([(line["state"], line["stops"], line["marks"]) for line in drawn["lines"]],
                          [("Closed", [1, 1], []), ("Closed", [2, 2], []),
                           ("Waiting", [1, 3], [{"kind": "stale", "since": self.NOW}])])
+        # A plan-side line keeps the stale mark program-view gave it for a record it couldn't read.
+        doc = json.loads(target.read_text())
+        doc["lines"].append({**self.line(4, "Planning"), "plan": "docs/plans/p/epic-4.md", "reviewAligned": False, "marks": [{"kind": "stale"}]})
+        target.write_text(json.dumps(doc), encoding="utf-8")
+        redrawn = self.draw("p")
+        self.assertEqual(redrawn.returncode, 0, redrawn.stderr)
+        again = block(redrawn.stdout, "delivery-program")
+        self.assertEqual((again["lines"][3]["state"], again["lines"][3]["marks"]), ("Planning", [{"kind": "stale"}]))
         # The kept line keeps its party, with the time the last build named it.
         self.assertEqual(drawn["lines"][2]["waitingOn"], ["Finance"])
         self.assertEqual(drawn["program"]["attention"]["waiting"],

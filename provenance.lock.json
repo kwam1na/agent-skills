@@ -270,7 +270,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/program.py",
-          "sha256": "21aad6192f83caa6aae9c4a3f7e0fa912254f38e3b2e1665222d65a99e4cc719"
+          "sha256": "379b2b68289198afc1b8e498256c4845f75faa69e55cafbf4825d8bdb8cab60e"
         },
         {
           "path": "skills/delivery-views/scripts/program_state.py",

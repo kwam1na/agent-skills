@@ -417,6 +417,60 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual(by_row(again)[2]["marks"], [{"kind": "stale", "since": "2026-12-03T13:00:00Z"}])
         self.assertEqual(by_row(again)[1]["state"], "In QA")
 
+    def test_a_kept_closed_line_takes_its_release_from_the_forge_now(self) -> None:
+        """PH-1 closed into QA with its ship pull request open; its archive goes, and the pull request is merged into
+        main: the kept line reads On main, and asks nothing."""
+        repo, first = self.built_then_gone()
+        text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |",
+                     "| 3 | [PH-3](PH-3-infinite.md): Three | s | none |")
+        repo.releases = {"PH-1": {"state": "In QA", "branch": "dev-alt-8", "waiting": True}}
+        open_pr = repo.build(text, previous=first)
+        self.assertIn({"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None},
+                      open_pr["program"]["attention"]["needs"])
+        repo.found, repo.records = {}, {}
+        repo.releases = {"PH-1": {"state": "On main", "branch": None, "waiting": False}}
+        doc = repo.build(text, previous=open_pr)
+        program.validate(copy.deepcopy(doc))
+        one = by_row(doc)[1]
+        self.assertEqual((one["state"], one["release"], one["marks"]),
+                         ("On main", {"state": "On main", "branch": None, "waiting": False}, []))
+        self.assertEqual([need["kind"] for need in doc["program"]["attention"]["needs"]], [])
+        # With no release from the forge now, it keeps the one it was built with.
+        repo.releases = {}
+        self.assertEqual(by_row(repo.build(text, previous=doc))[1]["state"], "On main")
+
+    def test_a_kept_line_keeps_its_needs_from_the_last_build_and_never_a_ship_pull_request_s(self) -> None:
+        repo, first = self.built_then_gone()
+        text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |",
+                     "| 3 | [PH-3](PH-3-infinite.md): Three | s | none |")
+        repo.records["PH-2"] = facts(live=True, stops=[1, 4], needs=[{"text": "Answer.", "kind": "question",
+                                                                     "since": "2026-12-03T09:00:00Z"}])
+        built = repo.build(text)
+        self.assertEqual(by_row(built)[2]["state"], "Needs you")
+        # A ship pull request need for the row, as no build writes it for a running line, is never kept.
+        built["program"]["attention"]["needs"].append({"rows": [2], "text": "Merge its ship pull request",
+                                                       "kind": "shipPullRequest", "since": None})
+        repo.found, repo.records, repo.releases = {}, {}, {}
+        doc = repo.build(text, previous=built)
+        self.assertEqual(by_row(doc)[2]["state"], "Needs you")
+        self.assertEqual(doc["program"]["attention"]["needs"],
+                         [{"rows": [2], "text": "Answer.", "kind": "question", "since": "2026-12-03T09:00:00Z"}])
+
+    def test_a_kept_line_an_earlier_release_built_as_running_reads_idle_and_stale(self) -> None:
+        repo, first = self.built_then_gone()
+        text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |",
+                     "| 3 | [PH-3](PH-3-infinite.md): Three | s | none |")
+        older = copy.deepcopy(first)
+        older["lines"][1].update(state="Running", flags=["Waiting"], waitingOn=None)
+        older["lines"][1].pop("marks")
+        older["program"].pop("attention")
+        program.validate(copy.deepcopy(older))
+        repo.found, repo.records, repo.releases = {}, {}, {}
+        doc = repo.build(text, previous=older)
+        program.validate(copy.deepcopy(doc))
+        self.assertEqual((by_row(doc)[2]["state"], by_row(doc)[2]["marks"], by_row(doc)[2]["stops"]),
+                         ("Idle", [{"kind": "stale", "since": AT}], [1, 4]))
+
     def test_a_record_that_can_no_longer_be_read_keeps_its_built_line(self) -> None:
         repo, first = self.built_then_gone()
         repo.facts = lambda key, found: None
@@ -716,6 +770,7 @@ class ContractTests(unittest.TestCase):
             (lambda d: line(2)(d).update(marks=[{"kind": "stale", "since": None}]), "$.lines[1].marks: must list"),
             (lambda d: line(1)(d).update(marks=[{"kind": "quiet"}]), "$.lines[0].marks: only a running line"),
             (lambda d: line(1)(d).update(marks=[{"kind": "listener"}, {"kind": "stale"}]), "$.lines[0].marks: only a running line"),
+            (lambda d: line(2)(d).update(state="Closed", marks=[{"kind": "stale"}]), "$.lines[1].marks: only a running line"),
             (lambda d: d["program"].update(closed=[1, 4]), "$.program.closed"),
             (lambda d: d["program"].update(attention={"needs": []}), "$.program.attention: is missing waiting"),
             (lambda d: d["program"]["attention"]["needs"].append({"rows": [9], "text": "x", "kind": None,
