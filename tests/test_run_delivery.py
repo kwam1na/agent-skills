@@ -8758,10 +8758,12 @@ class RunDeliveryPlanTests(unittest.TestCase):
         refused("FX-4", "--clear", said="holds no hold on FX-4")
 
         # --on names whom the hold waits on: one line of at most 120 characters, kept in the entry's data as `on`.
-        for party in ("F" * 121, "Fin\nance", "Fin\tance", "", "   "):
+        for party in ("F" * 121, "Fin\nance", "Fin\tance", "Fin\rance", "Fin\x7fance", "Fin\x85ance", "Fin\u2028ance",
+                      "Fin\u2029ance", "", "   "):
             refused("FX-4", "--text", "a reason", "--on", party, said="--on must be one line of 1 to 120 characters")
         refused("FX-4", "--clear", "--on", "Finance", said="--on names whom a hold waits on")
-        flow("lead-hold", "FX-4", "--text", "a long name", "--on", "F" * 120)
+        # The party is measured once stripped: 120 characters between spaces are taken, and kept stripped.
+        flow("lead-hold", "FX-4", "--text", "a long name", "--on", " " + "F" * 120 + " ")
         long = [e for e in read()["journal"] if e["kind"] == "story.held"][-1]
         self.assertEqual(long["data"], {"text": "a long name", "on": "F" * 120})
         flow("lead-hold", "FX-4", "--clear")
