@@ -17778,6 +17778,18 @@ def suite_run_state(checkout: Path) -> str:
     return "alive" if process_started(pid) == started else "ended"
 
 
+def suite_runs(c) -> list[tuple[Path, dict]]:
+    """The lead's own lead-suite runs still going, each as its folder's owner file and what it holds: a run that marked
+    its folder (`suite_run_state` alive), which the merge queue runs beside and the supervisor records no blocker for.
+    None for a configuration that names no repository to look in."""
+    if getattr(c, "shelf", None) is None or getattr(c, "root", None) is None:
+        return []
+    folder = suite_folder(c)
+    return [(checkout.parent / SUITE_OWNER, json_object(checkout.parent / SUITE_OWNER))
+            for checkout in (sorted(folder.glob("*/checkout")) if folder.is_dir() else [])
+            if suite_run_state(checkout) == "alive"]
+
+
 def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = False) -> list[dict]:
     """What waits on the lead or the operator, each {holding, source, text, clears}: holding items hold the close;
     shown ones are listed in the friction note. The close condition, the supervisor's pass log and the line map read
@@ -17792,6 +17804,15 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
         items.append({"holding": True, "source": "fullHealth", "text": f"{running_words(running)}; the close waits "
                       "for its result", "clears": FULL_HEALTH_RUNNING_CLEARS, "kind": "healthRunning", "who": "lead",
                       "since": running.get("startedAt"), "fields": {"head": str(running.get("head", ""))}})
+    # The lead's own suite run holds nothing: it is listed while it runs, so the lead sees it, and goes when it ends.
+    for owner_file, owner in suite_runs(c):
+        commit = str(owner.get("commit") or "")
+        items.append({"holding": False, "source": str(owner_file),
+                      "text": f"lead-suite running at {commit[:10]} since {owner.get('startedAt', 'its start')} (pid "
+                      f"{owner.get('pid')}); it holds nothing, and the merge queue runs beside its checkout",
+                      "clears": "the run ends", "kind": "suiteRunning", "who": "lead",
+                      **({"since": owner["startedAt"]} if isinstance(owner.get("startedAt"), str) else {}),
+                      "fields": {"head": commit}})
     last, rerun = full_health_results(c, head) if head else (None, False)
     if last and last["result"] == "failed" and not rerun and delivery_posture(c)["posture"] != "focused":
         items.append({"holding": True, "source": "fullHealth",
@@ -18190,7 +18211,7 @@ NEED_SCOPES = {
     "laneOutside": "delivery", "sibling": "delivery", "free": "delivery", "paused": "delivery",
     "healthRunning": "queue", "healthFailed": "queue", "healthFlaky": "queue", "baseHealth": "queue",
     "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
-    "stale": "queue",
+    "stale": "queue", "suiteRunning": "queue",
     "unaccepted": "lane:<lane>", "stopped": "lane:<lane>", "laneBlocked": "lane:<lane>", "laneAsks": "lane:<lane>",
     "feedback": "plan:<anchor>", "feedbackOpen": "plan:<anchor>",
     "flapping": "seat:<writer>", "listener": "seat:<writer>", "laneUnreadable": "seat:<writer>",

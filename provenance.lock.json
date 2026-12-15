@@ -570,7 +570,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/wait-words.json",
-          "sha256": "e446e08c3f41c4e24c68faaa5e01445d962df9ff6802400b37f08e0720257dd2"
+          "sha256": "4d4be60c96423ddcd616a7d4c3aa9fdeec87111e5ed5c88d2aa3d98790fa5cdf"
         },
         {
           "path": "skills/orchestrate-work/scripts/check_failures.py",
@@ -1135,7 +1135,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "1a7c4fa897c36d000606a0ff6f8889c21403f9c68b15e2b4ba7ee73fb8c46062"
+          "sha256": "b99ab17b9670b0be9239e1f1b963b8409c3fa4eef7e1ee6a1169804ca510cea5"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1191,7 +1191,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "161f017fc1a4c02cd2891bc623f4e87b110df3dfa8c6b2e08c3d44c22bed894a"
+          "sha256": "5b3a2e6bd4e515fd7df4ef6f97ffebc3341f7caed74ad45dd2b7b0a442fb702e"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
