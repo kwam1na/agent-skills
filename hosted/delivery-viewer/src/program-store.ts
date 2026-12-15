@@ -3,23 +3,42 @@
 // with when it was last heard; a Complete hub is terminal and reads as retained, never stale.
 import { API_VERSION, ID, PROGRAM_RENDERER, STALE_MS, parse, programProjection } from "./protocol";
 
+/** A running line's health mark: the lead isn't listening, the hub's copy is behind, or the line has gone quiet. */
+export interface ProgramMark {
+  kind: "listener" | "stale" | "quiet";
+  since?: string;
+}
 export interface ProgramLine {
   row: number;
   key: string | null;
   title: string;
   source: string;
+  /** Its one state. A cut an older watcher published may say Running, and carry flags beside it. */
   state: string;
-  flags: string[];
+  marks?: ProgramMark[];
+  flags?: string[];
+  waitingOn?: string[] | null;
   href: string | null;
   stories: unknown[];
   [field: string]: unknown;
 }
+/** What needs the operator: their decisions in line order, then one row per named party, longest wait first. */
+export interface ProgramAttention {
+  needs: { rows: number[]; text: string; kind: string | null; since: string | null }[];
+  waiting: { party: string; rows: number[]; since: string | null }[];
+}
 export interface ProgramCut {
   schemaVersion: "hosted-program-snapshot/1";
   sourceFingerprint: string;
-  program: { name: string; folder: string; default: string; state: string; headline: string; note: string | null; updated: string };
+  program: { name: string; folder: string; default: string; state: string; headline: string; note: string | null; updated: string;
+    /** [closed lines, lines], and the attention list: absent from a cut an older watcher published. */
+    closed?: [number, number]; attention?: ProgramAttention };
   lines: ProgramLine[];
   warnings: string[];
+}
+/** A cut's attention list, empty for a cut an older watcher published without one. */
+export function attentionOf(cut: ProgramCut): ProgramAttention {
+  return cut.program.attention ?? { needs: [], waiting: [] };
 }
 interface Metadata {
   digest: string;

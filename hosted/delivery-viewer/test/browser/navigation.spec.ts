@@ -111,6 +111,8 @@ test("under reduced motion, moving between the hub and a delivery runs no view t
   const { hub, delivery } = await publishPair();
   await page.goto(hub);
   await drawn(page);
+  // The hub's closed lines fold into one row: show them, then follow line 1's.
+  await page.locator(".fold-show").click();
   await follow(page, "#line-1 .line-open", delivery);
   expect(await revealed(page)).toEqual({ transition: false, ready: null, moved: [], captured: [] });
   await follow(page, ".crumb a.crumb-program", hub);
@@ -136,6 +138,8 @@ test.describe("with motion allowed", () => {
     // (a page drawn from the cut it was served with has), and the rest cross-fades as the root.
     const moved = { transition: true, ready: true, moved: expect.arrayContaining(["page-corner", "root"]),
       captured: ["page-corner", "page-title", "root"] };
+    // The hub's closed lines fold into one row: show them, then follow line 1's.
+    await page.locator(".fold-show").click();
     await follow(page, "#line-1 .line-open", delivery);
     await expect.poll(() => revealed(page)).toEqual(moved);
     // The crumb back up to the hub, and the browser's own back, move the same way.

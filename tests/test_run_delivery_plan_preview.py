@@ -862,8 +862,8 @@ class ProgramViewTests(unittest.TestCase):
             folder.mkdir(parents=True)
             (folder / "preview.json").write_text("{}\n")
         # What the state sheet reads: PH-1 running and heard from just now, 1 of 2 stories landed; PH-2 closed with
-        # every finish line met; PH-8 running with something for the operator. PH-7's and PH-10's empty records were
-        # never heard from, so they are out of date.
+        # every finish line met; PH-8 running with something for the operator. PH-7's empty record never wrote its list,
+        # so the hub's copy of it is stale; PH-10's empty archive is no live record, so it isn't.
         stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         (cls.record / "state.json").write_text(json.dumps({
             "planned": [{"subject": "PH-11", "stage": "settled"}, {"subject": "PH-12", "stage": "building"}]}))
@@ -873,7 +873,7 @@ class ProgramViewTests(unittest.TestCase):
                                                                "at": stamp, "items": []}))
         (cls.records["PH-8"] / "needs-you.json").write_text(json.dumps({
             "spec": "delivery-needs-you/1", "running": True, "at": stamp,
-            "items": [{"text": "Accept PH-8's hand-off."}]}))
+            "items": [{"text": "Answer PH-8's question.", "kind": "question", "who": "operator"}]}))
         (cls.archives["PH-2"] / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": True}]}))
         (cls.archives["PH-2"] / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": stamp}))
         # PH-1's and PH-2's integration branches, both cut from main, pushed from another clone: the lead's checkout
@@ -942,9 +942,11 @@ class ProgramViewTests(unittest.TestCase):
         self.assertEqual(doc["program"], {
             "name": "A hub of epics", "plan": self.PLAN, "folder": "hub", "default": "main",
             "repository": REPOSITORY_NAME, "state": "Needs you",
-            "headline": "Line 8 needs you: Accept PH-8's hand-off.",
-            "note": "Lines 7 and 9 are out of date: nothing new from them for over an hour."})
-        self.assertIn("program-view: Needs you: Line 8 needs you: Accept PH-8's hand-off.\n", out)
+            "headline": "Line 8 needs you: Answer PH-8's question.",
+            "note": "Line 7 is out of date: nothing new from it for over an hour.", "closed": [1, 8],
+            "attention": {"needs": [{"rows": [8], "text": "Answer PH-8's question.", "kind": "question", "since": None}],
+                          "waiting": []}})
+        self.assertIn("program-view: Needs you: Line 8 needs you: Answer PH-8's question.\n", out)
         lines = {line["row"]: line for line in doc["lines"]}
         self.assertEqual(sorted(lines), [1, 2, 3, 4, 5, 7, 8, 9])
         self.assertNotIn("PH-9", [line["key"] for line in doc["lines"]])
@@ -966,10 +968,10 @@ class ProgramViewTests(unittest.TestCase):
         self.assertEqual([lines[n]["cutFrom"] for n in (1, 2, 3)], [None, "integration-PH-1", "integration-PH-2"])
         self.assertEqual(lines[1]["scope"], "one; two")
         # The state sheet, read from each record or archive, and stacking from Cut from and Depends on.
-        self.assertEqual({n: (lines[n]["state"], lines[n]["flags"], lines[n]["stops"]) for n in lines}, {
-            1: ("Running", [], [1, 2]), 2: ("Closed", [], [0, 0]), 3: ("Planning", [], None),
-            4: ("Ready", [], None), 5: ("Proposed", [], None), 7: ("Running", ["Out of date"], [0, 0]),
-            8: ("Running", ["Needs you"], [0, 0]), 9: ("Running", ["Out of date"], [0, 0])})
+        self.assertEqual({n: (lines[n]["state"], lines[n]["marks"], lines[n]["stops"]) for n in lines}, {
+            1: ("Building", [], [1, 2]), 2: ("Closed", [], [0, 0]), 3: ("Planning", [], None),
+            4: ("Ready", [], None), 5: ("Proposed", [], None), 7: ("Idle", [{"kind": "stale"}], [0, 0]),
+            8: ("Needs you", [], [0, 0]), 9: ("Idle", [], [0, 0])})
         # PH-1 and PH-2 have integration branches on the remote, found by the fetch; the rest are dashed.
         self.assertEqual({n: (lines[n]["from"], lines[n]["dashed"]) for n in lines}, {
             1: (None, False), 2: (1, False), 3: (2, True), 4: (1, True), 5: (4, True), 7: (1, True), 8: (1, True),
@@ -1003,6 +1005,9 @@ class ProgramViewTests(unittest.TestCase):
                                                                  {"subject": "PH-42", "stage": "planned"}]}))
         (kept / "journal.jsonl").write_text(json.dumps({"kind": "lane.assigned", "at": time.strftime(
             "%Y-%m-%dT%H:%M:%SZ", time.gmtime())}) + "\n")
+        # The copy was last read two hours ago, and the page can't be read now: the hub's copy is stale.
+        read = time.time() - 2 * 3600
+        os.utime(kept / "state.json", (read, read))
         out = self.program_view("docs/plans/cross/plan.md")
         doc = json.loads((hub / "program.json").read_text())
         self.model.validate(doc)
@@ -1010,10 +1015,12 @@ class ProgramViewTests(unittest.TestCase):
         lines = {line["row"]: line for line in doc["lines"]}
         self.assertEqual({n: (line["key"], line["member"], line["found"], line["state"], line["repository"],
                               line["group"]) for n, line in lines.items()}, {
-            1: ("PH-31", True, {"source": "hosted", "path": str(kept)}, "Running", "payroll", "Money"),
+            1: ("PH-31", True, {"source": "hosted", "path": str(kept)}, "Idle", "payroll", "Money"),
             2: ("PH-32", True, {"source": "plan"}, "Planning", "billing", "Money"),
             3: ("PH-33", True, {"source": "plan"}, "Planning", "payroll", None)})
         self.assertEqual((lines[1]["stops"], lines[3]["dependsOn"]), ([1, 2], [1, 2]))
+        self.assertEqual(lines[1]["marks"], [{"kind": "stale", "since": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                                                                     time.gmtime(read))}])
         self.assertIn("program-view: warning: PH-31's hosted page couldn't be read (URLError), so its line keeps "
                       "what it last read", out)
         self.assertIn("program-view: warning: PH-33's hosted page couldn't be read (URLError), so its line stays "
@@ -1115,11 +1122,13 @@ class ProgramViewTests(unittest.TestCase):
                      ship("PH-1", "merged", "main"), ship("PH-12", "merged", "main")])
         asked = self.asked.read_text().count("\n") if self.asked.exists() else 0
         out = self.program_view()
-        lines = {line["row"]: line for line in self.document()["lines"]}
-        self.assertEqual({n: (lines[n]["state"], lines[n]["release"], "Waiting" in lines[n]["flags"]) for n in
-                          (1, 2, 7, 9)}, {
+        doc = self.document()
+        lines = {line["row"]: line for line in doc["lines"]}
+        merge = {n for need in doc["program"]["attention"]["needs"] if need["kind"] == "shipPullRequest"
+                 for n in need["rows"]}
+        self.assertEqual({n: (lines[n]["state"], lines[n]["release"], n in merge) for n in (1, 2, 7, 9)}, {
             # A live record wins whatever its ship pull requests say, which its release still reports.
-            1: ("Running", {"state": "On main", "branch": None, "waiting": False}, False),
+            1: ("Building", {"state": "On main", "branch": None, "waiting": False}, False),
             2: ("In QA", {"state": "In QA", "branch": "dev-alt-8", "waiting": False}, False),
             7: ("On main", {"state": "On main", "branch": None, "waiting": False}, False),
             9: ("In QA", {"state": "In QA", "branch": "dev-alt-8", "waiting": True}, True)})
@@ -1148,13 +1157,41 @@ class ProgramViewTests(unittest.TestCase):
                             "/gen", cwd=self.fx.main)
         self.assertEqual(bare, ["python3", "/gen/skills/delivery-views/scripts/snapshot.py", "--program", "/p"])
 
-    def test_a_closed_member_with_only_an_open_ship_pull_request_is_closed_and_waiting(self) -> None:
+    def test_a_closed_member_with_only_an_open_ship_pull_request_is_closed_and_asks_the_operator_to_merge(self):
         self.closed(self.archives["PH-10"])
         self.answer([ship("PH-10", "open", "dev-alt-8")])
         self.program_view()
-        line = {line["row"]: line for line in self.document()["lines"]}[9]
-        self.assertEqual((line["state"], line["flags"], line["release"]),
-                         ("Closed", ["Waiting"], {"state": None, "branch": None, "waiting": True}))
+        doc = self.document()
+        line = {line["row"]: line for line in doc["lines"]}[9]
+        self.assertEqual((line["state"], line["marks"], line["release"]),
+                         ("Closed", [], {"state": None, "branch": None, "waiting": True}))
+        self.assertIn({"rows": [9], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None},
+                      doc["program"]["attention"]["needs"])
+
+    def test_a_member_whose_folder_is_removed_after_a_build_keeps_its_built_line(self) -> None:
+        """PH-10's archive closed and PH-7's record, kept apart and running, are built; then both folders go. The next
+        build keeps each line as the last one drew it: the closed one final with no marks, the other stale since that
+        build."""
+        self.closed(self.archives["PH-10"])
+        self.program_view()
+        first = self.document()
+        built = {line["row"]: line for line in first["lines"]}
+        self.assertEqual((built[9]["state"], built[7]["state"]), ("Closed", "Idle"))
+        aside = self.fx.tmp / "aside"
+        aside.mkdir(exist_ok=True)
+        for name, folder in (("PH-10", self.archives["PH-10"]), ("PH-7", self.records["PH-7"])):
+            moved = aside / name
+            shutil.move(str(folder), str(moved))
+            self.addCleanup(shutil.move, str(moved), str(folder))
+        self.program_view()
+        doc = self.document()
+        lines = {line["row"]: line for line in doc["lines"]}
+        self.assertEqual((lines[9]["state"], lines[9]["found"], lines[9]["stops"], lines[9]["marks"]),
+                         ("Closed", built[9]["found"], built[9]["stops"], []))
+        self.assertEqual((lines[7]["state"], lines[7]["found"], lines[7]["stops"], lines[7]["marks"]),
+                         ("Idle", built[7]["found"], built[7]["stops"], [{"kind": "stale", "since": first["updated"]}]))
+        # PH-8, whose record still reads, is read afresh as before.
+        self.assertEqual(lines[8]["state"], "Needs you")
 
     def test_a_snapshot_that_fails_keeps_the_last_one_and_the_program_still_builds(self) -> None:
         self.closed(self.archives["PH-10"])
