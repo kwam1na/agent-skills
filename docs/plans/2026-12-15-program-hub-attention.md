@@ -163,7 +163,8 @@ Decisions:
    (`release.waiting`) adds one `attention.needs` row of kind `shipPullRequest`, "Merge its ship pull request", since
    merging it is the operator's call. `headline` and `note` stay in the document for older readers, and the page stops
    drawing them. A line's `flags` and `asks` are retired: the schema makes them optional, new documents omit them, and
-   PV's validator rule tying an open ship pull request to the Waiting flag goes.
+   PV's validator rules keyed on `flags` go with them, including the one tying an open ship pull request to the
+   Waiting flag. `waitingOn` is allowed on any line that isn't closed, such as a Building line with a held party.
 6. **The page's refresh and the hosted projection.** `render.refreshed_program`, which re-reads each member on every
    local page load, recomputes `marks`, `attention` and `closed` with the line states, from the same PS functions.
    `public_projection.project_program`, which builds the hosted cut, carries `marks`, `closed` and `attention`.
@@ -296,7 +297,8 @@ Done when:
 
 Test scenarios: build a program with a closed member, delete its archive folder and build again (marks `[]`). Do the
 same with a running member (marks `stale`). Build first with an unreadable `state.json`. A local page load after the
-folder is gone draws the kept line.
+folder is gone draws the kept line. A member found as `plan` (Proposed) whose plan then reads Ready, still with no
+record or archive, is Ready with no marks on the next build: only a line once found as `record` or `archive` is kept.
 
 ### V26-4089. Pin program.json's schema and validator on a line's release
 
@@ -309,8 +311,8 @@ Decisions:
    including null (V26-4089).
 2. Add a contract row: the validator refuses an In QA release with a null or empty branch (V26-4088).
 3. **The two lanes' seam.** Once V26-4222 has merged, add one row to `tests/test_program_state.py` that journals a hold
-   on a fixture record through the state tool's own `journal` writer, with the data `lead-hold --on Finance` produces
-   (read from RD, not restated), and asserts `record_facts` names Finance among its waits. Why: each lane tests only
+   on a fixture record by running RD's own `lead-hold KEY --text T --on Finance` against it (or the data builder
+   `lead_hold` itself calls, never a copied constant), and asserts `record_facts` names Finance among its waits. Why: each lane tests only
    its own side of `story.held`'s `on`.
 
 Done when:

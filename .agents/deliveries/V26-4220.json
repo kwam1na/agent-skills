@@ -186,7 +186,7 @@
       "criteria": [
         {
           "id": "v26-4222-1",
-          "text": "lead-hold KEY --text T --on Finance journals story.held with on: \"Finance\". Without --on, the entry is as today."
+          "text": "lead-hold KEY --text T --on Finance journals story.held with on: \"Finance\". Without --on the entry is as today. A 120-character party is taken, and a 121-character one, or one holding a newline, is refused with nothing written."
         },
         {
           "id": "v26-4222-2",
@@ -233,6 +233,10 @@
         {
           "id": "v26-3952-2",
           "text": "A lead-suite run journals no blocker.recorded for its own checkout. Needs you shows the run while it runs, and nothing once it ends."
+        },
+        {
+          "id": "v26-3952-3",
+          "text": "A checkout under the work folder without lead-suite's mark that stops serve still journals one blocker.recorded, and a marked checkout left behind after its run ends is handled as any other checkout."
         }
       ]
     },
@@ -364,7 +368,8 @@
           "v26-3952-1",
           "v26-3952-2",
           "v26-4005-1",
-          "v26-4005-2"
+          "v26-4005-2",
+          "v26-3952-3"
         ],
         "proofs": [
           "review",
