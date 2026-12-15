@@ -6413,7 +6413,20 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
                             env={**fx.env, "DELIVERY_STATE": str(fx.tmp / "sibling-record")})
         self.assertEqual(code, 0, out)
         self.assertNotIn("comes after EX-9", out)
-
+    # A ticket summary that still reads as a lead-in is named, a note and never a refusal.
+    def test_lead_setup_names_a_story_whose_ticket_summary_ends_in_a_lead_in(self) -> None:
+        fx = self.fixture()
+        snapshot = fx.tmp / "tracker.json"
+        snapshot.write_text(json.dumps({"takenAt": "2026-11-09T00:00:00Z", "source": "tracker", "items": [
+            {"subject": "EX-2", "state": "backlog", "summary": "The API fails in three ways:", "criteria": ["It works"]},
+            {"subject": "EX-3", "state": "backlog", "summary": "The API is described: fully.", "criteria": ["It works"]},
+            {"subject": "EX-4", "state": "backlog", "summary": "The API is served.", "criteria": ["It works"]}]}))
+        code, out, _ = self.setup(fx, plan_format_example(), "--tracker-snapshot", str(snapshot))
+        self.assertEqual(code, 0, out)
+        notes = [line.strip() for line in out.splitlines() if "summary ends in a lead-in" in line]
+        self.assertEqual(notes, ["note: EX-2's ticket summary ends in a lead-in to a list ('The API fails in three "
+                                 "ways:'); its card will show a sentence that stops at the colon"])
+    # Criteria and summaries come from the tracker snapshot, and a story without either is named.
     def test_criteria_come_from_the_tracker_snapshot_and_a_story_without_any_is_named(self) -> None:
         fx = self.fixture()
         snapshot = fx.tmp / "tracker.json"
@@ -15728,6 +15741,11 @@ class SupervisorLineListenerTests(unittest.TestCase):
                 self.assertEqual(tool.listener_words(c), "")
                 (state / "state.json").write_text("{")
                 self.assertEqual(tool.listener_words(c), "")
+                # Nor over a plan log it can't read: the lane it would judge is working, and the line says nothing.
+                (state / "state.json").write_text(json.dumps({"lanes": [{"id": "lane-9", "state": "working"}], "queue": []}))
+                c.flow_log.mkdir()
+                (c.flow_log / "plan-changes.jsonl").write_text("{not json\n")
+                self.assertEqual(tool.listener_words(c), "")
 
 
 class StateReadInProcessTests(unittest.TestCase):
@@ -16788,7 +16806,22 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertIn("FX-3 is in To Be Refined: \"Start work\" isn't offered; refine it first", detail)
         self.assertEqual(fx.doctor_lines["story summaries"],
                          ("ok", "each of the 1 stories the tracker snapshot lists has a summary"))
-
+    # The doctor names it too, as a warning.
+    def test_doctor_names_a_story_whose_summary_ends_in_a_lead_in(self) -> None:
+        fx = self.delivery(init=False)
+        long = "Thing two fails in three general ways, each of which the operator sees on the line's card:"
+        self.snapshot(fx, state="backlog", summary=long,
+                      others=({"subject": "FX-2", "state": "backlog", "summary": "Thing one is served."},))
+        self.doctor(fx)
+        status, detail = fx.doctor_lines["story summaries"]
+        self.assertEqual(status, "warn", detail)
+        # The summary is quoted to its first 80 characters.
+        self.assertEqual(detail, f"FX-3's ticket summary ends in a lead-in to a list ({long[:80]!r}); its card will "
+                                 "show a sentence that stops at the colon; fix: add a one-paragraph `## Summary` to "
+                                 "each ticket")
+        self.assertGreater(len(long), 80)
+        self.assertNotIn("FX-2", detail)
+    # With no start move configured, readiness has nothing to check.
     def test_with_no_start_move_there_is_no_readiness_to_check(self) -> None:
         fx = self.delivery(transitions={}, assign=False)
         self.snapshot(fx, state="backlog", status="To Be Refined", offeredTransitions=["Refined"])
