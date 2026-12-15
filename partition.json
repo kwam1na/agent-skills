@@ -23,6 +23,20 @@
               }
             }
           ]
+        },
+        "resolutions": {
+          "V26-4173": [
+            {
+              "at": "2026-12-15T09:20:24.119543Z",
+              "by": "s-7f43c28fd54c",
+              "journal": {
+                "seat": "s-7f43c28fd54c",
+                "seq": 30
+              },
+              "tenure": null,
+              "why": "the supervisor's collab has stayed up for a pass"
+            }
+          ]
         }
       },
       "plan": null
