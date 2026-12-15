@@ -594,8 +594,9 @@
       ticks.appendChild(el("span", "tick " + (story.landed ? "merged" : story.handed === true ? "handed" : "todo")));
     });
     var merged = stories.filter(function (story) { return story.landed; }).length;
-    // A line with no story yet says what it comes after, as a plan-side line does.
-    var after = !stories.length && list(line.dependsOn).length ? "after " + line.dependsOn.join(", ") : null;
+    // A line not closed with no story yet says what it comes after, as a plan-side line does.
+    var after = !stories.length && CLOSED_STATES.indexOf(line.state) < 0 && list(line.dependsOn).length
+      ? "after " + line.dependsOn.join(", ") : null;
     add(cell, ticks, el("span", "line-count", after || (CLOSED_STATES.indexOf(line.state) >= 0 ? merged + " merged"
       : merged + " of " + stories.length)));
     return cell;

@@ -728,6 +728,16 @@ test("\"5 more people\" shows the rest of the parties, and \"Show fewer\" the fi
   expect(fewer.app.querySelector(".attention-toggle").textContent).toBe("5 more people");
 });
 
+test("only a line not closed with no story yet says what it comes after; one with stories, or closed, counts them", async () => {
+  const doc = program([line(1, "Building", { stops: [3, 5], dependsOn: [4], dashed: false }),
+    line(2, "Building", { stops: [0, 0], dashed: false }), line(3, "Idle", { stops: [0, 0], dependsOn: [1, 4], dashed: false }),
+    line(4, "Closed", { stops: [2, 2], dependsOn: [2], dashed: false }), line(5, "Ended", { stops: [0, 0], dependsOn: [1], dashed: false })],
+  { state: "Underway", headline: "Line 1 is running: 3 of 5 stops." });
+  const [, shown] = await open(renderProgram(doc), { steps: [{ click: ".fold-show" }] });
+  const count = (row) => shown.app.querySelector(`.program-line[data-row="${row}"] .line-count`).textContent;
+  expect([1, 2, 3, 4, 5].map(count)).toEqual(["3 of 5", "0 of 0", "after 1, 4", "2 merged", "0 merged"]);
+});
+
 test("five parties draw no \"N more people\", and six draw \"1 more person\"", async () => {
   const parties = (n) => program(Array.from({ length: n }, (unused, index) => line(index + 1, "Waiting",
     { waitingOn: [["Finance", "Legal", "Security", "Vendor", "Data team", "Support lead"][index]], stops: [0, 1], dashed: false })),

@@ -112,8 +112,10 @@ test("pointing at a hub row, a delivery's crumb up or a Go to entry lists its pa
   await serveSite(context);
   const seen = await candidates(context, page);
   await page.goto(hub);
-  // The hub's closed lines fold into one row: show them first.
+  // The hub's closed lines fold into one row: show them first, then take the pointer off the rows they open under it,
+  // so nothing is pointed at before the test points.
   await page.locator(".fold-show").click();
+  await page.mouse.move(1, 1);
   await expect(page.locator("#line-1 .line-open")).toBeVisible();
   // The rules came from the response's header: one external rule set, parsed with no error.
   await expect.poll(() => seen.rules).toEqual([expect.stringMatching(new RegExp(`^${SITE}/assets/[a-f0-9]{64}\\.json ok$`))]);
@@ -139,8 +141,10 @@ test("pointing at a v2 delivery's row reads nothing of it until the reader opens
   const paths = await serveSite(context);
   const seen = await candidates(context, page);
   await page.goto(hub);
-  // The hub's closed lines fold into one row: show them first.
+  // The hub's closed lines fold into one row: show them first, then take the pointer off the rows they open under it,
+  // so nothing is pointed at before the test points.
   await page.locator(".fold-show").click();
+  await page.mouse.move(1, 1);
   await expect(page.locator("#line-3 .line-open")).toBeVisible();
   // Its page is a candidate like any other: the service refuses a prerender request for it (a route test pins the 503).
   await pointAt(page, seen, "#line-3 .line-open", v2);
