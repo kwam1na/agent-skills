@@ -6413,7 +6413,7 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
                             env={**fx.env, "DELIVERY_STATE": str(fx.tmp / "sibling-record")})
         self.assertEqual(code, 0, out)
         self.assertNotIn("comes after EX-9", out)
-
+    # A ticket summary that still reads as a lead-in is named, a note and never a refusal.
     def test_lead_setup_names_a_story_whose_ticket_summary_ends_in_a_lead_in(self) -> None:
         fx = self.fixture()
         snapshot = fx.tmp / "tracker.json"
@@ -16801,7 +16801,7 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertIn("FX-3 is in To Be Refined: \"Start work\" isn't offered; refine it first", detail)
         self.assertEqual(fx.doctor_lines["story summaries"],
                          ("ok", "each of the 1 stories the tracker snapshot lists has a summary"))
-
+    # The doctor names it too, as a warning.
     def test_doctor_names_a_story_whose_summary_ends_in_a_lead_in(self) -> None:
         fx = self.delivery(init=False)
         self.snapshot(fx, state="backlog", summary="Thing two fails in three ways:",
