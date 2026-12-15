@@ -902,6 +902,46 @@ class LinearTests(SnapshotCase):
         long = "\U0001F600" * 60 + ". " + "y" * 1100
         self.assertEqual(snapshot.summary_of("## Summary\n" + long), "\U0001F600" * 60 + ".")
 
+    def test_a_summary_that_leads_in_to_a_list_goes_on_with_its_items(self) -> None:
+        lead_in = "The program hub labels lines wrongly in three general ways:"
+        cases = (
+            # A lead-in and a bulleted list: the items carry on the summary, not a sentence that stops at the colon.
+            (f"## Summary\n\n{lead_in}\n\n- A closed line reads waiting.\n- Health marks read as states.\n"
+             "- The lead's wakes reach the operator.\n\n## Scope\n\n1. Something else.",
+             f"{lead_in} A closed line reads waiting; Health marks read as states; The lead's wakes reach the operator."),
+            # A numbered list, a loose one with a wrapped item, and markup in the items.
+            (f"## Summary\n{lead_in}\n\n1. A `closed` line\n   reads waiting;\n\n2) **Health** marks read as states\n"
+             "3. The [lead's](https://example.com/x) wakes",
+             f"{lead_in} A closed line reads waiting; Health marks read as states; The lead's wakes."),
+            # A lead-in with prose after it, not a list: the next paragraph is the summary.
+            (f"## Summary\n{lead_in}\n\nThe hub gives each line one state.", "The hub gives each line one state."),
+            # A lead-in with nothing after it stands, as it is.
+            (f"## Summary\n{lead_in}\n\n## Scope\n- A list under another heading.", lead_in),
+            # A lead-in whose colon sits inside markup still leads in.
+            ("## Summary\n**Two ways:**\n- One.\n- Two.", "Two ways: One; Two."),
+        )
+        for description, expected in cases:
+            with self.subTest(description=description[:60]):
+                self.assertEqual(snapshot.summary_of(description), expected)
+        # The items count toward the summary's bound like any text.
+        many = "## Summary\nIt fails in these ways:\n" + "".join(f"- Way number {n} is a long description here.\n"
+                                                                   for n in range(40))
+        bounded = snapshot.summary_of(many)
+        self.assertTrue(bounded.startswith("It fails in these ways: Way number 0 is a long description here; Way"))
+        self.assertLessEqual(len(bounded), snapshot.SUMMARY_LIMIT)
+
+    def test_a_complete_first_paragraph_keeps_its_summary_as_it_was(self) -> None:
+        cases = (
+            ("## Summary\nThe hub gives each line one state.\n\n- A list after a complete paragraph.",
+             "The hub gives each line one state."),
+            ("## Summary\n- An item first.\n- And another:\n\n- A second list.", "An item first. And another:"),
+            ("## Summary\nA sentence with a colon: in its middle.\n\n- A list.", "A sentence with a colon: in its middle."),
+            ("## Summary\n\n\nWrapped\nacross lines.\n\nSecond paragraph.", "Wrapped across lines."),
+        )
+        for description, expected in cases:
+            with self.subTest(description=description[:60]):
+                self.assertEqual(snapshot.summary_of(description), expected)
+
     def test_a_child_s_acceptance_criteria_section_is_its_criteria(self) -> None:
         pages = copy.deepcopy(LINEAR)
         nodes = pages["page-1"]["data"]["issue"]["children"]["nodes"]
