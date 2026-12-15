@@ -134,6 +134,10 @@
         {
           "id": "v26-4221-6",
           "text": "Page tests cover 30 lines and 10 parties, grouped and flat, and the hosted viewer's typecheck and program-hub spec pass."
+        },
+        {
+          "id": "v26-4221-7",
+          "text": "The hub page follows the settled mockups in docs/plans/2026-12-15-program-hub-attention.mockups/: their type, colours, line marks (filled closed, dashed plan-side, ringed live in held, wait or ink), per-story ticks (merged, held faded, to do short), chips, the attention rows' layout, each plan group's 'N of M closed' header, the Lines header's epic and repository count, and 'N more people' toggling with 'Show fewer'. The current map stays."
         }
       ]
     },
