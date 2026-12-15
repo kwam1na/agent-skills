@@ -87,9 +87,11 @@ class ProgramHubDocsTests(unittest.TestCase):
             # Members are read from this machine only (decision 234).
             "The hub reads members only from this machine's records and archives, so a member led from another "
             "machine shows only once its record or archive reaches this checkout.",
-            # An unreadable record (decision 175).
-            "A member record that can't be read still counts as a delivery under way: its line reads Running and Out "
-            "of date.",
+            # A member whose folder can no longer be read keeps its built line.
+            "A member whose record or archive folder can no longer be read, or is gone, keeps the line the hub last "
+            "built from it: a closed line stays as it closed, with no marks, and any other line keeps its state with "
+            "the `stale` mark. With no earlier build, its line shows what its plan says, with the `stale` mark; it "
+            "never reads as a delivery under way.",
             # A member from another repository, from its hosted page.
             "A page that can't be read is said as a warning, never failing the command, and the line keeps the copy "
             "from its last read, or stays plan-side without one.",
@@ -121,7 +123,8 @@ class ProgramHubDocsTests(unittest.TestCase):
             "A member led from another machine shows only once its record or archive reaches this checkout",
             f"**quiet:** no journal entry for {quiet_hours} hours, and the line waits on nobody.",
             "**stale:** the hub's copy is over an hour behind: a live record whose list wasn't rewritten for over an "
-            "hour, or a hosted copy last read over an hour ago. A member record that can't be read is stale.",
+            "hour, or a hosted copy last read over an hour ago. A member whose folder can no longer be read keeps the line "
+            "last built from it, stale unless it closed; one never built is plan-side and stale.",
             "**listener:** the lead isn't listening: its not-listening item is on the line's list.",
             "A running line also carries health marks, which never change its state or reach the attention list",
             "A closed line is final: it needs nothing, waits on nobody and carries no mark. Its open ship pull request "

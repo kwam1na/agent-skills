@@ -8843,6 +8843,12 @@ def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
             run(["git", "fetch", "-q", c.remote], cwd=root, check=False, timeout=120)
     default = program_default(c)
     hub = hub_folder(c, plan)
+    # The hub as last built: a member whose folder now gives nothing keeps the line it drew there.
+    target = hub / PROGRAM_FILE
+    try:
+        before = load_json(target) if target.is_file() else None
+    except ValueError:
+        before = None
 
     def hosted(key: str, page: str) -> dict | None:
         found, warning = program_hosted(hub, key, page, fetch=fetch)
@@ -8857,14 +8863,11 @@ def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
                           now=datetime.datetime.now(datetime.timezone.utc), default=default,
                           check=model.program_state.git_check(root, c.remote, default),
                           branch=lambda key: program_branch(c, key), hosted=hosted,
-                          repository=program_repository(c))
+                          repository=program_repository(c),
+                          previous=before if isinstance(before, dict) and (before.get("program") or {}).get("plan") == plan
+                          else None)
     except model.ProgramError as error:
         raise Stop(f"{plan}: {error}")
-    target = c.main / c.work / PROGRAM_FOLDER / doc["program"]["folder"] / PROGRAM_FILE
-    try:
-        before = load_json(target) if target.is_file() else None
-    except ValueError:
-        before = None
     held = ((before or {}).get("program") or {}).get("plan") if isinstance(before, dict) else None
     if isinstance(held, str) and held != plan and model.is_program(program_read(root, held) or ""):
         # The hub is kept, and served, by its folder's name: never overwrite the hub of a program plan the tree still

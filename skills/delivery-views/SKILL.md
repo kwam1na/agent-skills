@@ -540,7 +540,7 @@ A line has exactly one state, the first that holds:
 | Merging | A candidate is in the merge queue's flight, not waiting on the lead's acceptance. |
 | In review | A lane is reviewing, a planned story is at review, or a hand-off waits on the lead. |
 | Building | A lane is working, or a planned story is building. |
-| Idle | It hasn't closed, and none of the above holds. A record that can't be read counts as one. |
+| Idle | It hasn't closed, and none of the above holds. |
 | Ready | Its plan file's review record says every lens aligned. |
 | Planning | It has a plan file. |
 | Proposed | It has no plan file yet, or no key. The page words it "Not planned". |
@@ -567,7 +567,8 @@ the attention list:
   line's list.
 - **stale:** the hub's copy is over an hour behind: a live record whose list
   wasn't rewritten for over an hour, or a hosted copy last read over an hour
-  ago. A member record that can't be read is stale.
+  ago. A member whose folder can no longer be read keeps the line last built
+  from it, stale unless it closed; one never built is plan-side and stale.
 - **quiet:** no journal entry for 6 hours, and the line waits on nobody.
 
 The program's state is the first that holds: Needs you (a line needs you),

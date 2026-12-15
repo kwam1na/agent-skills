@@ -2270,7 +2270,8 @@ def refreshed_program(doc: dict, now: datetime) -> dict:
     the parties it waits on from what its folder holds now, and the program's state, headline, note, closed count and
     attention list from the lines. Where each member was found, its release from its ship pull requests (its state,
     branch and whether one is open) and how the lines stack stay as program-view built them; a hosted copy is as fresh
-    as program-view last read it. What an earlier build wrote beside a state (its flags and asks) goes."""
+    as program-view last read it. A line whose folder can't be read now keeps the line program-view built, with the
+    `stale` mark unless it closed. What an earlier build wrote beside a state (its flags and asks) goes."""
     model = _program_model()
     sheet = model.program_state
     lines, read = [], []
@@ -2279,13 +2280,20 @@ def refreshed_program(doc: dict, now: datetime) -> dict:
         found = line["found"]
         release = line["release"] if _is_object(line["release"]) else None
         if found["source"] not in ("record", "archive", "hosted"):
-            lines.append({**line, "marks": []})
-            read.append(sheet.line(line["row"], line["state"], None, release, now))
+            # A plan-side line keeps the stale mark program-view gave it for a record it couldn't read.
+            marks = [dict(mark) for mark in line.get("marks") or [] if mark.get("kind") == "stale"]
+            lines.append({**line, "marks": marks})
+            plan_side = sheet.line(line["row"], line["state"], None, release, now)
+            read.append({**plan_side, "marks": [dict(mark) for mark in marks]})
             continue
         live = found["source"] == "record"
         copied = found["source"] == "hosted"
-        facts = sheet.folder_facts(Path(found["path"]), live=live, copied=copied) \
-            or sheet.record_facts({}, [], None, live=live)
+        facts = sheet.folder_facts(Path(found["path"]), live=live, copied=copied)
+        if facts is None:  # its folder can't be read now: the line stays as program-view built it
+            kept, drawn = model.kept_line(line, doc["program"].get("attention"), doc["updated"], row=line["row"])
+            lines.append({**line, **kept})
+            read.append(drawn)
+            continue
         drawn = sheet.line(line["row"], line["state"], facts, release, now)
         lines.append({**line, **model.sheet_line(drawn, True)})
         read.append(drawn)
