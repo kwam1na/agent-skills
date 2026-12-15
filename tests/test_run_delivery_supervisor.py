@@ -4709,6 +4709,7 @@ class LeadListenerTests(unittest.TestCase):
         # lane-2 keeps the row lead-init seeded, assigned to FX-3, but a plan change removed FX-3: the lane will never
         # act, so nothing waits on the lead for it, in Needs you, the line map or the status line.
         state_tool(fx, "focus", "--lane", "lane-1", "--text", "", "--state", "idle")
+        (fx.tmp / "flow-log").mkdir(exist_ok=True)
         with open(fx.tmp / "flow-log/plan-changes.jsonl", "a") as changes:
             changes.write(json.dumps({"type": "change", "id": "c1", "kind": "removed", "subjects": ["FX-3"], "by": "lead",
                                       "why": "Out of scope.", "at": "2026-01-01T00:00:00Z"}) + "\n")
@@ -4716,6 +4717,7 @@ class LeadListenerTests(unittest.TestCase):
                          [("lane-1", "idle"), ("lane-2", "assigned")])
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
+        self.assertNotIn("The lead's wake", out)
         pid = wait_for(lambda: lock_of(fx).get("pid"), "a running supervisor")
         self.addCleanup(lambda: alive(pid) and os.kill(pid, signal.SIGTERM))
         self.shown(fx, False)

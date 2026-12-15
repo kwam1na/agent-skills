@@ -300,6 +300,9 @@ class LeadMayStopTests(HookCase):
         held = self.stop(fx, stop_hook_active=True)  # held already: journals nothing
         self.assertEqual(held["verdict"], "block", held)
         self.assertIn("no lead-wait runs while lane-2 (assigned)", held["reason"])
+        self.assertIn("- lead-wait: none listens while lane-2 (assigned)", self.orient(fx)["context"])
+        code, out = fx.flow("lead-wake", cwd=fx.main)
+        self.assertIn("Start the next lead-wait", out)
         # A plan change removes FX-3, lane-2's only story: the lane will never act, so its row holds no stop, and the
         # status line asks for no lead-wait on its behalf.
         log = fx.main / ".orchestration/flow-log/plan-changes.jsonl"
@@ -311,9 +314,14 @@ class LeadMayStopTests(HookCase):
         code, out = fx.flow("lead-hints", cwd=fx.main)
         self.assertEqual(code, 0, out)
         self.assertNotIn("isn't listening", out)
-        self.state_tool(fx, "focus", "--lane", "lane-2", "--text", "nothing yet", "--state", "idle")
-        self.assertEqual(self.stop(fx), {"verdict": "allow"})
+        self.assertNotIn("lead-wait: none listens", self.orient(fx)["context"])
+        code, out = fx.flow("lead-wake", cwd=fx.main)
+        self.assertEqual((code, out.strip()), (0, "No wake is unread."))
         self.assertEqual(self.held(fx), [])
+        # Held for lane-1 at work, the stop names lane-1 alone among its lanes.
+        self.assign(fx)
+        self.assertEqual(self.stop(fx)["verdict"], "block")
+        self.assertEqual(self.held(fx)[-1]["data"]["lanes"], ["lane-1"])
 
     def test_a_dead_pids_lease_and_one_180_seconds_old_are_absent_and_one_179_seconds_old_is_live(self) -> None:
         fx = self.fixture()
