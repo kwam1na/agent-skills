@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Program hub: 30 lines, every state (mockup)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono&family=Newsreader:opsz,wght@6..72,400&display=swap">
+<style>
+:root{--paper:#f9faf8;--ink:#141719;--soft:#4d545a;--faint:#646c71;--hair:#dfe2de;--well:#f6f7f5;--edge:#878f93;--held:#b93d22;--wait:#946414;--l1:#2f6fb3;--l2:#2f7d4f;--l3:#b8395f;--l4:#7f52ad;--l5:#9a6a14;--l6:#227a7a;--display:"Newsreader",Georgia,serif;--text:"Geist",system-ui,sans-serif;--mono:"Geist Mono",ui-monospace,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root{--paper:#0d0f10;--ink:#eef1ee;--soft:#adb4b0;--faint:#868f94;--hair:#2a2f32;--well:#1d2023;--edge:#5d6569;--held:#f2805f;--wait:#e0ad55;--l1:#6ea6e6;--l2:#6cc28c;--l3:#ec7398;--l4:#b48ee0;--l5:#e0ad55;--l6:#5fc4c4}}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--text)}
+.qs{max-width:880px;margin:48px auto 80px;padding:0 24px}
+.eyebrow{font-family:var(--mono);font-size:11.5px;color:var(--faint)}
+h1{font-family:var(--display);font-weight:400;font-size:44px;margin:6px 0 30px;letter-spacing:-.01em}
+h2{font-family:var(--display);font-weight:400;font-size:26px;margin:0}
+button.lk{all:unset;cursor:pointer;font-family:var(--mono);font-size:11.5px;color:var(--faint);border-bottom:1px dotted var(--edge)}
+button.lk:hover{color:var(--ink)}
+/* attention */
+.att{margin:0 0 56px;border-top:1px solid var(--hair)}
+.ar{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:16px;align-items:center;padding:10px 6px;border-bottom:1px solid var(--hair);font-size:15px;border-radius:6px;cursor:pointer}
+.ar:hover,.ar.on{background:var(--well)}
+.ar .k{font-family:var(--mono);font-size:11.5px}.k.held{color:var(--held)}.k.wait{color:var(--wait)}.k.cont{visibility:hidden}
+.ar .r{display:flex;align-items:center;gap:5px;font-family:var(--mono);font-size:11.5px;color:var(--faint)}
+.ar .age{min-width:34px;text-align:right}
+.chip{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 2px;box-sizing:border-box;border-radius:9px;border:1.5px solid var(--c);color:var(--ink);font-family:var(--mono);font-size:10px}
+.more{color:var(--faint);font-family:var(--mono);font-size:11px}
+.att-foot{padding:10px 6px}
+/* lines */
+.hd{display:flex;justify-content:space-between;align-items:baseline;padding-bottom:10px;border-bottom:1px solid var(--hair)}
+.grp{display:flex;justify-content:space-between;font-family:var(--mono);font-size:11px;color:var(--faint);padding:20px 12px 6px 48px}
+.ln{display:grid;grid-template-columns:20px minmax(0,1fr) 120px 200px;align-items:center;gap:16px;padding:12px 12px;border-bottom:1px solid var(--hair);border-radius:8px;transition:opacity .15s}
+.ln:hover{background:var(--well)}
+.dim .ln:not(.hit){opacity:.28}.ln.hit{background:var(--well)}
+.nm{font-size:15px;font-weight:500}.mt{font-family:var(--mono);font-size:11.5px;color:var(--faint);margin-top:2px}
+.hm{margin-left:8px}.hm::before{content:"· "}
+.tk{display:flex;gap:4px;height:14px;align-items:center}.tk i{display:block;width:3px;height:14px;background:var(--line)}
+.tk i.h{opacity:.4}.tk i.t{height:7px;width:2px;background:var(--edge);opacity:.6}
+.st{font-size:14px;color:var(--soft)}.st.wait{color:var(--wait)}.st.held{color:var(--held)}.st.off{color:var(--faint)}
+.ln.plan .nm{font-weight:400;color:var(--soft)}
+.fold{display:grid;grid-template-columns:20px 1fr auto;gap:16px;align-items:center;padding:12px;border-bottom:1px solid var(--hair);color:var(--faint);font-size:14px}
+/* legend */
+.legend{margin-top:56px;border-top:1px solid var(--hair);padding-top:22px}
+.legend .ln{grid-template-columns:20px 200px minmax(0,1fr);cursor:default}
+.legend .ln:hover{background:none}
+.note{margin-top:22px;font-size:13px;color:var(--soft);max-width:72ch;line-height:1.55}
+</style></head><body><div class="qs">
+
+<div class="eyebrow">8 of 30 closed</div>
+<h1>Large sample program</h1>
+
+<div class="att" id="A"></div>
+
+<div class="hd"><h2>Lines</h2><span class="eyebrow">30 epics · 6 repositories</span></div>
+<div id="L"></div>
+
+<div class="legend">
+  <h2 style="font-size:20px;margin-bottom:6px">Every state</h2>
+  <p class="note" style="margin-top:0">First that holds wins. Health marks never change the state.</p>
+  <div id="G"></div>
+</div>
+
+<p class="note">Stress sample: 30 lines in 4 plan groups, 10 people waited on. What scales: closed lines fold into one row per group; a person holding more than 3 lines shows 3 chips and "+N"; the attention list shows your decisions in full, then the 5 longest waits and "N more"; colours repeat every 6 lines, so the number, not the colour, identifies a line. Click a decision or a person to highlight its lines below; click again to clear.</p>
+</div>
+<script>
+const lane=n=>`var(--l${(n-1)%6+1})`;
+const P=["Reviewer A","Finance","Product owner","Security","Reviewer B","Legal","Data team","Reviewer C","Support lead","Vendor"];
+// [n,title,key,repo,group,ticks,count,state,said,health,holders]
+const R=[
+// Foundation
+[1,"Core API","PH-1","repo-api","Foundation","mmm","3 merged","closed","Closed","",[]],
+[2,"Admin API","PH-2","repo-api","Foundation","hhhh","0 of 4","wait","Waiting on Reviewer A","",["Reviewer A"]],
+[3,"Admin screens","PH-3","repo-admin","Foundation","mmmht","3 of 5","run","Merging","",[]],
+[4,"Shell","PH-4","repo-web","Foundation","mmmmm","5 merged","closed","Closed","",[]],
+[5,"Auth roles","PH-5","repo-api","Foundation","mmmm","4 merged","closed","Closed","",[]],
+[6,"Audit trail","PH-6","repo-api","Foundation","mmhh","2 of 4","wait","Waiting on Security","",["Security"]],
+[7,"Directory sync","PH-7","repo-api","Foundation","mm","2 merged","closed","Closed","",[]],
+[8,"Search index","PH-8","repo-search","Foundation","mtt","1 of 3","run","Building","",[]],
+// Spend
+[9,"Spend provider","PH-9","repo-api","Spend","hh","0 of 2","wait","Waiting on Product owner","",["Product owner"]],
+[10,"Spend page","PH-10","repo-web","Spend","mmmmmt","5 of 6","run","In review","lead not listening",[]],
+[11,"Budgets","PH-11","repo-api","Spend","mmm","3 merged","closed","Closed","",[]],
+[12,"Budget alerts","PH-12","repo-notify","Spend","hht","0 of 3","wait","Waiting on 2 people","",["Product owner","Reviewer A"]],
+[13,"Spend export","PH-13","repo-api","Spend","mht","1 of 3","held","Needs you","",[]],
+[14,"Forecasts","PH-14","repo-data","Spend","ttt","0 of 3","run","Building","quiet 6 h",[]],
+[15,"Spend digest","PH-15","repo-notify","Spend","","after 10, 12","plan","Ready","",[]],
+// Billing
+[16,"Billed totals","PH-16","repo-payments","Billing","htt","0 of 3","wait","Waiting on Finance","",["Finance"]],
+[17,"Billing read","PH-17","repo-api","Billing","hhh","0 of 3","wait","Waiting on 2 people","stale since 14:02",["Reviewer A","Finance"]],
+[18,"Billing provider","PH-18","repo-api","Billing","","after 1, 17","held","Needs you","",[]],
+[19,"Billing page","PH-19","repo-web","Billing","","after 4, 18","plan","Not planned","",[]],
+[20,"Invoices","PH-20","repo-payments","Billing","mmmm","4 merged","closed","Closed","",[]],
+[21,"Tax rules","PH-21","repo-payments","Billing","hh","0 of 2","wait","Waiting on Legal","",["Legal"]],
+[22,"Payouts","PH-22","repo-payments","Billing","mmht","2 of 4","run","In review","",[]],
+[23,"Refunds","PH-23","repo-payments","Billing","hhh","0 of 3","wait","Waiting on Finance","",["Finance"]],
+// Reporting
+[24,"Usage reports","PH-24","repo-data","Reporting","hht","0 of 3","wait","Waiting on Data team","",["Data team"]],
+[25,"Report builder","PH-25","repo-web","Reporting","mmm","3 merged","closed","Closed","",[]],
+[26,"Scheduled reports","PH-26","repo-notify","Reporting","hh","0 of 2","wait","Waiting on Reviewer A","",["Reviewer A"]],
+[27,"Report sharing","PH-27","repo-web","Reporting","","drafting","plan","Planning","",[]],
+[28,"Data retention","PH-28","repo-data","Reporting","h","0 of 1","wait","Waiting on 3 people","",["Legal","Security","Reviewer A"]],
+[29,"Vendor feed","PH-29","repo-data","Reporting","hhh","0 of 3","wait","Waiting on Vendor","",["Vendor"]],
+[30,"Support exports","PH-30","repo-data","Reporting","mmm","3 merged","closed","Closed","",[]],
+];
+// extra holds so some people span many lines
+const extra={"Reviewer B":[3,10,22],"Reviewer C":[8],"Support lead":[30-2]};
+const ages={"Reviewer A":"4 d","Finance":"3 d","Product owner":"3 d","Security":"2 d","Legal":"2 d","Data team":"1 d","Vendor":"1 d","Reviewer B":"9 h","Reviewer C":"5 h","Support lead":"2 h"};
+const order=["Reviewer A","Finance","Product owner","Security","Legal","Data team","Vendor","Reviewer B","Reviewer C","Support lead"];
+const holds={};R.forEach(r=>r[10].forEach(p=>(holds[p]=holds[p]||[]).push(r[0])));
+Object.entries(extra).forEach(([p,ns])=>holds[p]=(holds[p]||[]).concat(ns));
+const chips=ns=>{const s=ns.slice(0,3).map(n=>`<span class="chip" style="--c:${lane(n)}">${n}</span>`).join("");return s+(ns.length>3?`<span class="more">+${ns.length-3}</span>`:"")};
+const decisions=[["Start line 18's plan",[18]],["Pick an export format for line 13",[13]]];
+let showAll=false,sel=null;
+function att(){
+  const rows=[];
+  decisions.forEach(([what,ns],i)=>rows.push({k:i?"":"Needs you",c:"held",what,ns,age:"",id:"d"+i}));
+  const ppl=showAll?order:order.slice(0,5);
+  ppl.forEach((p,i)=>rows.push({k:i?"":"Waiting on",c:"wait",what:p,ns:holds[p],age:ages[p],id:"p"+p}));
+  document.getElementById("A").innerHTML=rows.map(r=>`<div class="ar${sel===r.id?" on":""}" data-id="${r.id}" data-ns="${r.ns.join(",")}"><span class="k ${r.c}${r.k?"":" cont"}">${r.k||"·"}</span><span>${r.what}</span><span class="r">${chips(r.ns)}<span class="age">${r.age}</span></span></div>`).join("")
+   +`<div class="att-foot"><button class="lk" id="mm">${showAll?"Show fewer":`${order.length-5} more people`}</button></div>`;
+  document.querySelectorAll(".ar").forEach(el=>el.onclick=()=>{sel=sel===el.dataset.id?null:el.dataset.id;att();lines(sel?el.dataset.ns.split(",").map(Number):null)});
+  document.getElementById("mm").onclick=()=>{showAll=!showAll;att()};
+}
+const mark=s=>{const c=s==="wait"?"var(--wait)":s==="held"?"var(--held)":"var(--ink)";
+if(s==="closed")return'<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="var(--ink)"/></svg>';
+if(s==="plan")return'<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="none" stroke="var(--edge)" stroke-width="1.5" stroke-dasharray="3 2.5"/></svg>';
+return`<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.5" fill="var(--paper)" stroke="${c}" stroke-width="2.2"/></svg>`};
+const row=([n,t,k,repo,g,ticks,count,s,said,health])=>{const tk=ticks.split("").map(c=>`<i class="${c==="m"?"":c}"></i>`).join("");
+const cls=s==="run"?"":(s==="closed"||s==="plan")?"off":s;
+return `<div class="ln${!ticks?" plan":""}" data-n="${n}" style="--line:${lane(n)}"><div>${mark(s)}</div><div><div class="nm"><span style="color:var(--faint);font-weight:400">${n}</span>&nbsp; ${t}</div><div class="mt">${k} · ${repo}${health?`<span class="hm">${health}</span>`:""}</div></div><div>${ticks?`<div class="tk">${tk}</div>`:""}<div class="mt">${count}</div></div><div class="st ${cls}">${said}</div></div>`};
+const openFold=new Set();
+function lines(hit){
+  const L=document.getElementById("L");L.className=hit?"dim":"";
+  const groups=[...new Set(R.map(r=>r[4]))];
+  L.innerHTML=groups.map(g=>{const rs=R.filter(r=>r[4]===g),live=rs.filter(r=>r[7]!=="closed"),closed=rs.filter(r=>r[7]==="closed");
+    const showClosed=openFold.has(g)||(hit&&closed.some(r=>hit.includes(r[0])));
+    return `<div class="grp"><span>${g}</span><span>${closed.length} of ${rs.length} closed</span></div>`+live.map(row).join("")+
+     (closed.length?(showClosed?closed.map(row).join(""):`<div class="fold"><div>${mark("closed")}</div><div>${closed.length} closed · ${closed.map(r=>r[0]).join(", ")}</div><button class="lk" data-g="${g}">show</button></div>`):"")}).join("");
+  if(hit)L.querySelectorAll(".ln").forEach(el=>{if(hit.includes(+el.dataset.n))el.classList.add("hit")});
+  L.querySelectorAll("button[data-g]").forEach(b=>b.onclick=()=>{openFold.add(b.dataset.g);lines(hit)});
+}
+const G=[["closed","Closed","in 1 d 4 h","Delivery closed. Final: no marks, no asks."],
+["held","Needs you","","A decision only you make."],
+["wait","Waiting on Finance","","Nothing moving; a story is held on a named person."],
+["run","Merging","","Stories in the merge queue."],
+["run","In review","","Review rounds or PR reviews."],
+["run","Building","","A lane is working."],
+["plan","Ready","","Planned; its dependencies have landed."],
+["plan","Planning","","Its plan is being drafted."],
+["plan","Not planned","","Waiting for its dependencies or a start."]];
+document.getElementById("G").innerHTML=G.map(([s,said,_,why])=>{const cls=s==="run"?"":(s==="closed"||s==="plan")?"off":s;
+ return `<div class="ln"><div>${mark(s)}</div><div class="st ${cls}">${said}</div><div class="mt" style="margin:0">${why}</div></div>`}).join("")+
+ [["lead not listening","The lead isn't reading its wakes. For the lead, not you."],["stale since 14:02","The hub's copy is behind its source."],["quiet 6 h","Nothing happened, and it waits on nobody."]].map(([h,why])=>`<div class="ln"><div></div><div class="mt" style="margin:0">PH-0 · repo<span class="hm">${h}</span></div><div class="mt" style="margin:0">${why}</div></div>`).join("");
+att();lines(null);
+</script></body></html>

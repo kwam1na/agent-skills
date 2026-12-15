@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Program hub: line states, lighter (mockup)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono&family=Newsreader:opsz,wght@6..72,400&display=swap">
+<style>
+:root{--paper:#f9faf8;--ink:#141719;--soft:#4d545a;--faint:#646c71;--hair:#dfe2de;--well:#f6f7f5;--edge:#878f93;--held:#b93d22;--wait:#946414;--l1:#2f6fb3;--l2:#2f7d4f;--l3:#b8395f;--l4:#7f52ad;--l5:#9a6a14;--l6:#227a7a;--display:"Newsreader",Georgia,serif;--text:"Geist",system-ui,sans-serif;--mono:"Geist Mono",ui-monospace,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root{--paper:#0d0f10;--ink:#eef1ee;--soft:#adb4b0;--faint:#868f94;--hair:#2a2f32;--well:#1d2023;--edge:#5d6569;--held:#f2805f;--wait:#e0ad55;--l1:#6ea6e6;--l2:#6cc28c;--l3:#ec7398;--l4:#b48ee0;--l5:#e0ad55;--l6:#5fc4c4}}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--text)}
+.qs{max-width:880px;margin:48px auto 80px;padding:0 24px}
+.eyebrow{font-family:var(--mono);font-size:11.5px;color:var(--faint)}
+h1{font-family:var(--display);font-weight:400;font-size:44px;margin:6px 0 30px;letter-spacing:-.01em}
+/* attention: one list, two kinds */
+.att{margin:0 0 56px;border-top:1px solid var(--hair)}
+.ar{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:16px;align-items:center;padding:11px 0;border-bottom:1px solid var(--hair);font-size:15px}
+.ar .k{font-family:var(--mono);font-size:11.5px}.k.held{color:var(--held)}.k.wait{color:var(--wait)}
+.ar .k.cont{visibility:hidden}
+.ar .r{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11.5px;color:var(--faint)}
+.chip{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;border:1.5px solid var(--c);color:var(--ink);font-family:var(--mono);font-size:10px}
+.hd{display:flex;justify-content:space-between;align-items:baseline;padding-bottom:10px;border-bottom:1px solid var(--hair)}
+h2{font-family:var(--display);font-weight:400;font-size:26px;margin:0}
+.ln{display:grid;grid-template-columns:20px minmax(0,1fr) 120px 190px;align-items:center;gap:16px;padding:13px 12px;border-bottom:1px solid var(--hair);border-radius:8px}
+.ln:hover{background:var(--well)}
+.nm{font-size:15px;font-weight:500}.mt{font-family:var(--mono);font-size:11.5px;color:var(--faint);margin-top:2px}
+.hm{margin-left:8px;color:var(--faint)}.hm::before{content:"· "}
+.tk{display:flex;gap:5px;height:14px;align-items:center}.tk i{display:block;width:3px;height:14px;background:var(--line)}
+.tk i.h{opacity:.4}.tk i.t{height:7px;width:2px;background:var(--edge);opacity:.6}
+.st{font-size:14px;color:var(--soft)}.st.wait{color:var(--wait)}.st.held{color:var(--held)}.st.off{color:var(--faint)}
+.ln.plan .nm{font-weight:400;color:var(--soft)}
+.note{margin-top:36px;font-size:13px;color:var(--soft);max-width:72ch;line-height:1.55}
+</style></head><body><div class="qs">
+
+<div class="eyebrow">2 of 10 closed</div>
+<h1>Sample program</h1>
+
+<div class="att" id="A"></div>
+
+<div class="hd"><h2>Lines</h2><span class="eyebrow">10 epics · 4 repositories</span></div>
+<div id="L"></div>
+
+<p class="note">Lighter version. What changed from the last mockup: the headline sentence is gone (the list under the title says it); "Needs you" and "Waiting on" are one list, decisions first, with each line as a numbered chip in its colour instead of "lines 2, 8"; a line's state is one phrase with no second row; the stories column shows ticks and one count; health marks are a faint word after the key. Hover a chip to find its line. Sample data.</p>
+</div>
+<script>
+const lane=n=>`var(--l${(n-1)%6+1})`;
+const chips=ns=>ns.map(n=>`<span class="chip" style="--c:${lane(n)}">${n}</span>`).join("");
+const A=[["held","Needs you","Start line 9's plan",[9],""],
+["wait","Waiting on","Reviewer A",[2,8],"2 d"],
+["wait","","Finance",[7,8],"1 d"],
+["wait","","Product owner",[5],"3 d"]];
+document.getElementById("A").innerHTML=A.map(([c,k,what,ns,age])=>`<div class="ar"><span class="k ${c}${k?"":" cont"}">${k||"·"}</span><span>${what}</span><span class="r">${chips(ns)}${age?`<span style="margin-left:6px">${age}</span>`:""}</span></div>`).join("");
+const R=[
+[1,"Core API","PH-1","repo-api","mmm","3 merged","closed","Closed",""],
+[2,"Admin API","PH-2","repo-api","hhhh","0 of 4","wait","Waiting on Reviewer A",""],
+[3,"Admin screens","PH-3","repo-admin","mmmht","3 of 5","run","Merging",""],
+[4,"Shell","PH-4","repo-web","mmmmm","5 merged","closed","Closed",""],
+[5,"Spend provider","PH-5","repo-api","hh","0 of 2","wait","Waiting on Product owner",""],
+[6,"Spend page","PH-6","repo-web","mmmmmt","5 of 6","run","In review","lead not listening"],
+[7,"Billed totals","PH-7","repo-payments","htt","0 of 3","wait","Waiting on Finance",""],
+[8,"Billing read","PH-8","repo-api","hhh","0 of 3","wait","Waiting on 2 people","stale since 14:02"],
+[9,"Billing provider","PH-9","repo-api","","after 1, 8","held","Needs you",""],
+[10,"Billing page","PH-10","repo-web","","after 4, 9","plan","Not planned",""]];
+const mark=s=>{const c=s==="wait"?"var(--wait)":s==="held"?"var(--held)":"var(--ink)";
+if(s==="closed")return'<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="var(--ink)"/></svg>';
+if(s==="plan")return'<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="none" stroke="var(--edge)" stroke-width="1.5" stroke-dasharray="3 2.5"/></svg>';
+return`<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.5" fill="var(--paper)" stroke="${c}" stroke-width="2.2"/></svg>`};
+const L=document.getElementById("L");
+R.forEach(([n,t,k,repo,ticks,count,s,said,health])=>{const r=document.createElement("div");r.className="ln"+(!ticks?" plan":"");r.style.setProperty("--line",lane(n));
+const tk=ticks.split("").map(c=>`<i class="${c==="m"?"":c}"></i>`).join("");
+const cls=s==="run"?"":(s==="closed"||s==="plan")?"off":s;
+r.innerHTML=`<div>${mark(s)}</div><div><div class="nm"><span style="color:var(--faint);font-weight:400">${n}</span>&nbsp; ${t}</div><div class="mt">${k} · ${repo}${health?`<span class="hm">${health}</span>`:""}</div></div><div>${ticks?`<div class="tk">${tk}</div>`:""}<div class="mt">${count}</div></div><div class="st ${cls}">${said}</div>`;
+L.appendChild(r);});
+</script></body></html>
