@@ -6426,7 +6426,7 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         notes = [line.strip() for line in out.splitlines() if "summary ends in a lead-in" in line]
         self.assertEqual(notes, ["note: EX-2's ticket summary ends in a lead-in to a list ('The API fails in three "
                                  "ways:'); its card will show a sentence that stops at the colon"])
-
+    # Criteria and summaries come from the tracker snapshot, and a story without either is named.
     def test_criteria_come_from_the_tracker_snapshot_and_a_story_without_any_is_named(self) -> None:
         fx = self.fixture()
         snapshot = fx.tmp / "tracker.json"
@@ -16813,7 +16813,7 @@ class LaneStartAndReadinessTests(unittest.TestCase):
                                  "its card will show a sentence that stops at the colon; fix: add a one-paragraph "
                                  "`## Summary` to each ticket")
         self.assertNotIn("FX-2", detail)
-
+    # With no start move configured, readiness has nothing to check.
     def test_with_no_start_move_there_is_no_readiness_to_check(self) -> None:
         fx = self.delivery(transitions={}, assign=False)
         self.snapshot(fx, state="backlog", status="To Be Refined", offeredTransitions=["Refined"])
