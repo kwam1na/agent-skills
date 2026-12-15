@@ -141,12 +141,28 @@ class ProgramHubDocsTests(unittest.TestCase):
             "release sends a hub",
             "Anyone with the hub's link can open the hosted page of every member it links to",
             "The Lines list has a row per line in plan order, under a quiet label for each group the program plan "
-            "declares, in the order it first names them; with no groups declared the list is flat.",
+            "declares, in the order it first names them, with how many of its lines have closed; with no groups "
+            "declared the list is flat.",
+            "two or more closed lines fold into one row after the others (\"4 closed · 1, 4, 5, 7\"), whose show button "
+            "lists them; one closed line stays a line.",
+            "The attention list holds every decision only the operator makes, first, then one row per party lines wait "
+            "on, longest wait first: at most five, then \"N more people\", which shows the rest",
+            "Clicking a row brings its lines forward on the map and in the list and fades the rest, opening a fold that "
+            "holds one of them; clicking it again clears that.",
+            "The page draws no headline.",
             "The whole row opens the delivery's live view, its plan preview, or the hosted page of a member from "
             "another repository.",
             "`--program <program.json>` reads a program hub's `delivery-program/1` in place of a record. It needs no "
             "`--binding`, and it refuses `--state-dir` and `--ship-key`.",
         )
+
+    def test_the_attention_list_s_numbers_are_the_page_s(self) -> None:
+        found = re.search(r"var PEOPLE = (\d+), CHIPS = (\d+);", PROGRAM_JS.read_text(encoding="utf-8"))
+        self.assertIsNotNone(found, "program.js names how many parties and line chips an attention list shows")
+        self.assertEqual((int(found.group(1)), int(found.group(2))), (5, 3),
+                         "the guide says five parties and three chips; reword it with the numbers")
+        self.assertPinned(DELIVERY_VIEWS, "longest wait first: at most five, then \"N more people\"",
+                          "then up to three of its lines as numbered chips in their colours and \"+N\"")
 
     def test_the_line_states_are_listed_in_the_state_sheets_order(self) -> None:
         text = DELIVERY_VIEWS.read_text(encoding="utf-8")

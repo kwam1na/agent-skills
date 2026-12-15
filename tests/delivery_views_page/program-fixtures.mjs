@@ -9,17 +9,23 @@ import { RENDER, runSync } from "./render-tools.mjs";
 const PYTHON = process.env.PYTHON || "python3";
 export const NOW = "2026-12-03T12:00:00Z";
 
+// A line's states with a record or archive behind it: the closed ones, and the ones of a record still running.
+export const CLOSED = ["On main", "In QA", "Ended", "Closed"];
+export const RUNNING = ["Needs you", "Waiting", "Merging", "In review", "Building", "Idle"];
+const DELIVERED = [...CLOSED, ...RUNNING];
+
 /**
  * One line of a program document. `found` is where its delivery was found; a record or archive line counts stops, and
- * an On main or In QA line names its release. The rest defaults as program.py would build a keyed member.
+ * an On main or In QA line names its release. The rest defaults as program.py would build a keyed member. The hub reads
+ * every record line afresh, so what a line's record holds (`recordFor`) decides its state, marks and parties.
  */
 export function line(row, state, extra = {}) {
   const key = "key" in extra ? extra.key : `PH-${row}`;
-  const delivered = ["Running", "On main", "In QA", "Ended", "Closed"].includes(state);
+  const delivered = DELIVERED.includes(state);
   const base = {
     row, key, title: `Epic ${row}`, plan: key ? `docs/plans/program/epic-${row}.md` : null, scope: "", dependsOn: [],
     cutFrom: null, member: Boolean(key), found: key && delivered ? { source: "record", path: `/nowhere/${row}` } : key && state !== "Proposed" ? { source: "plan" } : { source: "none" },
-    state, flags: [], stops: delivered ? [0, 0] : null,
+    state, marks: [], stops: delivered ? [0, 0] : null,
     release: state === "In QA" ? { state, branch: "dev-alt-8", waiting: false } : state === "On main" ? { state, branch: null, waiting: false } : null,
     from: null, dashed: !delivered,
   };
@@ -46,7 +52,7 @@ export const HOSTED_TWO = `https://views.example/d/${"b".repeat(64)}`;
  * row links. With `copy`, its state is read from its hosted copy; without, it is plan-side.
  */
 export function crossLine(row, state, repository, extra = {}) {
-  const delivered = ["Running", "On main", "In QA", "Ended", "Closed"].includes(state);
+  const delivered = DELIVERED.includes(state);
   return line(row, state, { plan: null, repository, reviewAligned: false, planFile: state !== "Proposed",
     found: delivered ? { source: "hosted", path: `/nowhere/${row}` } : state === "Proposed" ? { source: "none" } : { source: "plan" },
     ...extra });
@@ -59,16 +65,16 @@ export function crossLine(row, state, repository, extra = {}) {
 export function crossProgram({ groups = true } = {}) {
   const group = (name) => (groups ? { group: name } : {});
   return program([
-    line(1, "Running", { stops: [3, 5], dashed: false, ...group("Foundations") }),
+    line(1, "Building", { stops: [3, 5], dashed: false, ...group("Foundations") }),
     crossLine(2, "Planning", "billing", { dependsOn: [1], from: 1, ...group("Foundations") }),
-    crossLine(3, "Running", "payroll", { hosted: HOSTED, stops: [2, 4], flags: ["Waiting"], waitingOn: ["lead"], dashed: false, ...group("Money") }),
+    crossLine(3, "Waiting", "payroll", { hosted: HOSTED, stops: [2, 4], waitingOn: ["Payroll"], dashed: false, ...group("Money") }),
     crossLine(4, "Planning", "payroll", { hosted: HOSTED_TWO, dependsOn: [3], ...group("Money") }),
     crossLine(5, "Proposed", "billing", { dependsOn: [2, 4], ...group("Money") }),
     line(6, "Closed", { stops: [2, 2], dashed: false, ...group("Foundations") }),
     line(7, "Closed", { stops: [3, 3], dashed: false, ...group("Reports") }),
     crossLine(8, "Closed", "analytics", { hosted: `https://views.example/d/${"c".repeat(64)}`, stops: [4, 4], dashed: false, ...group("Reports") }),
-    line(9, "Running", { stops: [1, 2], dashed: false, ...group("Reports") }),
-    line(10, "Running", { stops: [0, 3], dashed: false }),
+    line(9, "Building", { stops: [1, 2], dashed: false, ...group("Reports") }),
+    line(10, "Building", { stops: [0, 3], dashed: false }),
   ], { state: "Underway", headline: "Line 1 is running: 3 of 5 stops.", name: "Admin platform: one release across three repositories",
     repository: "admin" });
 }
@@ -78,9 +84,9 @@ export const BOARDS = {
   drafting: () => program([line(1, "Planning"), line(2, "Proposed"), line(3, "Proposed", { key: null, title: "Reports" }),
     line(4, "Proposed")], { state: "Drafting", headline: "Planning line 1." }),
   needsYou: () => program([
-    // Closed, its ship pull request open: Waiting comes from the release program-view read from the forge.
-    line(1, "Closed", { flags: ["Waiting"], stops: [3, 3], release: { state: null, branch: null, waiting: true } }),
-    line(2, "Running", { flags: ["Needs you"], stops: [5, 7], from: 1, dashed: false }),
+    // Closed, its ship pull request open, from the release program-view read from the forge: the operator's to merge.
+    line(1, "Closed", { stops: [3, 3], release: { state: null, branch: null, waiting: true } }),
+    line(2, "Needs you", { stops: [5, 7], from: 1, dashed: false }),
     line(3, "Proposed"), line(4, "Proposed")],
     { state: "Needs you", headline: "Line 2 needs you: Approve the base merge." }),
   crossGrouped: () => crossProgram(),
@@ -100,7 +106,58 @@ export const BOARDS = {
     { state: "Releasing", headline: "4 lines closed; 4 in QA." }),
   complete: () => program([1, 2, 3, 4].map((row) => line(row, "On main", { stops: [2, 2], dashed: false })),
     { state: "Complete", headline: "Delivered: 4 lines on main." }),
+  stressGrouped: () => stress(),
+  stressFlat: () => stress({ groups: false }),
 };
+
+// The thirty-line program's ten parties, each named that many hours before NOW, longest wait first.
+export const PARTY_HOURS = { "Reviewer A": 96, Finance: 72, "Product owner": 70, Security: 48, Legal: 46, "Data team": 24,
+  Vendor: 22, "Reviewer B": 9, "Reviewer C": 5, "Support lead": 2 };
+const hoursBefore = (hours) => new Date(Date.parse(NOW) - hours * 3600000).toISOString().replace(".000Z", "Z");
+
+/**
+ * Thirty lines in four plan groups with every state and health mark, waiting on ten parties, as the stress mockup draws
+ * them. Eight closed: four in Foundation fold, Spend's and Billing's one each stay lines, Reporting's two fold.
+ * `groups: false` builds the same table with no Group column, where all eight fold together.
+ */
+export function stress({ groups = true } = {}) {
+  const at = (name) => (groups ? { group: name } : {});
+  const run = (row, state, stops, name, extra = {}) => line(row, state, { stops, dashed: false, ...at(name), ...extra });
+  const shut = (row, n, name, extra = {}) => line(row, "Closed", { stops: [n, n], dashed: false, ...at(name), ...extra });
+  return program([
+    shut(1, 3, "Foundation"),
+    run(2, "Waiting", [0, 4], "Foundation", { waitingOn: ["Reviewer A"] }),
+    run(3, "Merging", [3, 5], "Foundation", { waitingOn: ["Reviewer B"] }),
+    shut(4, 5, "Foundation"),
+    shut(5, 4, "Foundation"),
+    run(6, "Waiting", [2, 4], "Foundation", { waitingOn: ["Security"] }),
+    shut(7, 2, "Foundation"),
+    run(8, "Building", [1, 3], "Foundation", { waitingOn: ["Reviewer C"] }),
+    run(9, "Waiting", [0, 2], "Spend", { waitingOn: ["Product owner"] }),
+    run(10, "In review", [5, 6], "Spend", { waitingOn: ["Reviewer B"], marks: [{ kind: "listener" }] }),
+    shut(11, 3, "Spend"),
+    run(12, "Waiting", [0, 3], "Spend", { waitingOn: ["Product owner", "Reviewer A"] }),
+    run(13, "Needs you", [1, 3], "Spend", { needs: "Pick an export format for line 13" }),
+    run(14, "Building", [0, 3], "Spend", { marks: [{ kind: "quiet" }] }),
+    line(15, "Ready", { dependsOn: [10, 12], ...at("Spend") }),
+    run(16, "Waiting", [0, 3], "Billing", { waitingOn: ["Finance"] }),
+    run(17, "Waiting", [0, 3], "Billing", { waitingOn: ["Reviewer A", "Finance"], marks: [{ kind: "stale" }] }),
+    run(18, "Needs you", [0, 0], "Billing", { dependsOn: [1, 17], needs: "Start line 18's plan" }),
+    line(19, "Proposed", { dependsOn: [4, 18], ...at("Billing") }),
+    shut(20, 4, "Billing"),
+    run(21, "Waiting", [0, 2], "Billing", { waitingOn: ["Legal"] }),
+    run(22, "In review", [2, 4], "Billing", { waitingOn: ["Reviewer B"] }),
+    run(23, "Waiting", [0, 3], "Billing", { waitingOn: ["Finance"] }),
+    run(24, "Waiting", [0, 3], "Reporting", { waitingOn: ["Data team"] }),
+    shut(25, 3, "Reporting"),
+    run(26, "Waiting", [0, 2], "Reporting", { waitingOn: ["Reviewer A"] }),
+    line(27, "Planning", { ...at("Reporting") }),
+    run(28, "Waiting", [0, 1], "Reporting", { waitingOn: ["Legal", "Security", "Reviewer A", "Support lead"] }),
+    run(29, "Waiting", [0, 3], "Reporting", { waitingOn: ["Vendor"] }),
+    shut(30, 3, "Reporting"),
+  ], { state: "Needs you", headline: "Line 13 needs you: Pick an export format for line 13.", name: "Large sample program",
+    repository: "admin" });
+}
 
 // The queue's stages: a story at one of them has been handed off; any other stage is planned work still to come.
 const QUEUE_STAGES = ["queued", "syncing", "synced", "checking", "checked", "merging", "merged", "stopped"];
@@ -118,30 +175,35 @@ export function record(stories) {
   return { state: { queue, planned, finish: [] }, journal };
 }
 
-const DELIVERED = ["Running", "On main", "In QA", "Ended", "Closed"];
 const minutesBefore = (minutes) => new Date(Date.parse(NOW) - minutes * 60000).toISOString().replace(".000Z", "Z");
 
 /**
- * A member record that reads as the line says, so the hub, which reads every record line afresh, draws it so: its
- * stops as stories, landed or being built; Waiting, unless its release says a ship pull request is open, as a candidate in
- * the queue; Needs you as an item asking `needs`;
- * closed for any state past Running, with every finish line met but for Ended; heard from ten minutes before NOW.
+ * A member record that reads as the line says, so the hub, which reads every record line afresh, draws it so: its stops
+ * as stories, landed or still to come; the stage of the first still to come as its state says (queued for Merging, at
+ * review for In review, being built for Building, planned otherwise); a lane waiting on each party it names, since
+ * PARTY_HOURS says; an item for the operator asking `needs` for Needs you; its health marks (the lead's not-listening
+ * item, a list last written two hours ago, or nothing in its journal for seven hours); closed for a closed state, with
+ * every finish line met but for Ended; otherwise heard from ten minutes before NOW.
  */
 export function recordFor(line, needs = "Approve the base merge") {
   const [done, total] = line.stops ?? [0, 0];
-  const flags = line.flags ?? [];
+  const marks = (line.marks ?? []).map((mark) => mark.kind);
+  const next = { Merging: "queued", "In review": "review", Building: "building" }[line.state] ?? "planned";
   const stories = [];
   for (let i = 0; i < total; i += 1) {
-    // Waiting that no open ship pull request explains is a candidate with a reviewer or a pipeline.
-    const queued = flags.includes("Waiting") && !line.release?.waiting && i === done;
-    const stage = i < done ? "merged" : queued ? "queued" : "building";
-    stories.push([`${line.key}-${i + 1}`, stage, "lane-1", `Story ${i + 1}`]);
+    stories.push([`${line.key}-${i + 1}`, i < done ? "merged" : i === done ? next : "planned", "lane-1", `Story ${i + 1}`]);
   }
   const made = record(stories);
-  made.journal.push({ id: made.journal.length + 1, at: minutesBefore(10), kind: "lane.assigned", subject: null });
-  if (line.state !== "Running") made.journal.push({ id: made.journal.length + 1, at: minutesBefore(5), kind: "delivery.closed", subject: null });
+  made.journal.push({ id: made.journal.length + 1, at: marks.includes("quiet") ? hoursBefore(7) : minutesBefore(10),
+    kind: "lane.assigned", subject: null });
+  if (CLOSED.includes(line.state)) made.journal.push({ id: made.journal.length + 1, at: minutesBefore(5), kind: "delivery.closed", subject: null });
   made.state.finish = [{ met: line.state !== "Ended" }];
-  if (flags.includes("Needs you")) made.needs = { running: true, at: minutesBefore(2), items: [{ text: needs, kind: "question", who: "operator" }] };
+  made.state.lanes = (line.waitingOn ?? []).map((party, index) => ({ id: `lane-${index + 2}`, state: "waiting", waitingOn: party,
+    since: hoursBefore(PARTY_HOURS[party] ?? 1) }));
+  const items = [];
+  if (line.state === "Needs you") items.push({ text: line.needs ?? needs, kind: "question", who: "operator", since: minutesBefore(30) });
+  if (marks.includes("listener")) items.push({ text: "The lead isn't reading its wakes.", kind: "listener", who: "lead" });
+  made.needs = { running: true, at: marks.includes("stale") ? hoursBefore(2) : minutesBefore(2), items };
   return made;
 }
 
@@ -172,6 +234,7 @@ export function renderProgramRaw(doc, { records = {}, servers = {}, text } = {})
         if (held.needs) writeFileSync(path.join(folder, "needs-you.json"), JSON.stringify(held.needs));
       }
       if (line.found && line.found.path) line.found.path = folder;
+      delete line.needs; // the fixture's words for its record's item, never a member of program.json
       if (servers[line.row]) listed.push({ stateDirectory: folder, live: servers[line.row] });
     }
     const file = path.join(root, "program", "program", "program.json");

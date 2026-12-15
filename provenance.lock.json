@@ -198,7 +198,7 @@
       "outputs": [
         {
           "path": "skills/delivery-views/SKILL.md",
-          "sha256": "9b9bd3e3dae81df9cbac437825b92eb053de9249cd2d1f94172becaed0141141"
+          "sha256": "fbcc590fe0de6a7583fd42694d0408c87c5fe2c66110676d34f5d1001beba867"
         },
         {
           "path": "skills/delivery-views/assets/history.css",
@@ -222,11 +222,11 @@
         },
         {
           "path": "skills/delivery-views/assets/program.css",
-          "sha256": "8ccf0bda56d847a921b5a2a3c71273daff46455644a2516a56723ef750899c3c"
+          "sha256": "ad8da8572a50842f4d22965068c3fa0f928412a33e2200ab0b352402c3524518"
         },
         {
           "path": "skills/delivery-views/assets/program.js",
-          "sha256": "609d8b210639c9de38597920a2552ddde067e39ee37b07997f2a78c333102fb6"
+          "sha256": "b4667b63978728cc8689b679a96ffdf6221b4552520ec76d937321e5fea183ec"
         },
         {
           "path": "skills/delivery-views/assets/run-summary.css",
