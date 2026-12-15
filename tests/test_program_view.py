@@ -578,6 +578,13 @@ class ReleaseContractTests(unittest.TestCase):
                 self.assertEqual((self.accepted(partial), schema.is_valid(partial)), (False, False))
         self.assertEqual((self.accepted({**whole, "extra": 1}), schema.is_valid({**whole, "extra": 1})), (False, False))
         self.assertEqual((self.accepted(whole), schema.is_valid(whole)), (True, True))
+        # A branch belongs to an In QA release alone, one of 1 to 255 characters: both say so for every pairing.
+        for state, branch in [("In QA", branch) for branch in ("dev-alt-8", None, "", "d" * 255, "d" * 256, 5)] + [
+                (state, branch) for state in ("On main", None) for branch in (None, "dev-alt-8", "")]:
+            release = {"state": state, "branch": branch, "waiting": False}
+            line_state = state if state in ("On main", "In QA") else "Closed"
+            with self.subTest(state=state, branch=branch):
+                self.assertEqual(self.accepted(release, line_state), schema.is_valid(release))
         for waiting in ("yes", None, 1):
             with self.subTest(waiting=waiting):
                 self.assertEqual((self.accepted({**whole, "waiting": waiting}), schema.is_valid({**whole, "waiting": waiting})),
