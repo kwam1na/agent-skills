@@ -26,7 +26,8 @@ CATALOGUE_MODULES = (
     "fault_injection", "forge_adapters", "handoff_listing", "historical_qualifications", "hive_knowledge_adapter", "hooks", "host_exposure", "jira_profile", "journal_kinds", "journal_shape", "knowledge_library", "lane_changes", "lane_rows",
     "lane_ruling_corpus", "lead_assign_owns", "lead_plan_changes", "lead_add_lane", "lead_wait", "lifecycle", "linear_profile", "linear_qualification", "live_address_corpus", "machine",
     "measure_test_writes",
-    "merge_occurrence", "merge_queue", "messaging_adapters", "messaging_contract", "narrator", "no_current_set_names", "orchestration_adopter", "orchestration_render",
+    "merge_occurrence", "merge_queue", "messaging_adapters", "messaging_contract", "narrator", "needs_kinds_docs",
+    "no_current_set_names", "orchestration_adopter", "orchestration_render",
     "orchestration_state", "own_deliveries", "ownership_lock_race", "product_descriptors", "product_launcher", "product_release",
     "plan_sync",
     "planning_record",
@@ -648,6 +649,33 @@ class StandingBinding(unittest.TestCase):
                       "`merge_queue.py`, `run_delivery.py` and `collab.py`, or to "
                       "`skills/orchestrate-work/references/journal-kinds.json` brings `tests.test_journal_shape`,", text)
 
+    def test_a_changed_doc_or_needs_producer_brings_the_needs_kinds_check(self) -> None:
+        # The check ties each "Needs you" kind a standing doc names to a producer in run-delivery's source, so a change
+        # to either side brings it: sixth, after the setup entry and before the test-module and hosted readers.
+        import importlib.util
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec = importlib.util.spec_from_file_location("own_delivery_state", ROOT / STATE_TOOL)
+            tool = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(tool)
+            spec = importlib.util.spec_from_file_location("own_needs_kinds_docs", ROOT / "tests/test_needs_kinds_docs.py")
+            check = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(check)
+        finally:
+            sys.dont_write_bytecode = previous
+        binding = json.loads((ROOT / ".agents/orchestration.json").read_text(encoding="utf-8"))
+        read = ["skills/**/*.md", check.REGISTRY.relative_to(ROOT).as_posix(),
+                *(path.relative_to(ROOT).as_posix() for path in check.PRODUCERS)]
+        self.assertEqual(binding["selection"]["readers"][5], {"paths": read, "checks": ["tests.test_needs_kinds_docs"]})
+        for changed, brought in ((["skills/run-delivery/SKILL.md"], True),
+                                 (["skills/run-delivery/scripts/tracker_publisher.py"], True),
+                                 (["skills/orchestrate-work/references/journal-kinds.json"], True),
+                                 (["README.md", "skills/delivery-views/scripts/render.py"], False)):
+            with self.subTest(changed=changed):
+                checks, _ = tool.resolve_selection([], binding, lambda: changed)
+                self.assertEqual("tests.test_needs_kinds_docs" in [entry["id"] for entry in checks], brought)
+
     def test_the_delivery_s_setup_brings_the_fresh_clone_check(self) -> None:
         # A lead's gate whose argv only resolved in a prepared checkout broke the setup check on the base; lead-push now
         # runs a setup reader's check when the lead's own commits change what it names.
@@ -666,7 +694,7 @@ class StandingBinding(unittest.TestCase):
         # Fifth: after the journal-shape entry and before the test-module and hosted readers the position pins name.
         self.assertEqual(readers[4], {"paths": setup, "checks": ["tests.test_own_deliveries"]})
         self.assertEqual((readers[3]["checks"], readers[-2], readers[-1]["checks"][0], len(readers)),
-                         (["tests.test_journal_shape"], TEST_MODULE_READER, "hosted.install", 7))
+                         (["tests.test_journal_shape"], TEST_MODULE_READER, "hosted.install", 8))
         self.assertEqual(binding["prepare"], [["python3", "-B", setup[2]]])
         for changed, brought in (*(([path], True) for path in setup), (["docs/plan.md", "README.md"], False)):
             with self.subTest(changed=changed):
