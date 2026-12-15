@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agent-skills.dev/schemas/delivery-program/1",
   "title": "delivery-program/1",
-  "description": "The program hub's document, which `run-delivery program-view --plan <path>` builds from a program plan's Epics table: the program's name, plan, default branch, state, headline and the note Out of date adds, and the repository the program plan sits in, and one line per row that makes a member or has no key yet, with where its delivery was found (its live record, its run-delivery archive, its hosted copy for a member from another repository, its plan preview, its plan file alone, or nothing), the repository a member from another repository delivers from and its hosted page, the group the plan puts it in, who it waits on and what it needs you for, its state and flags from the state sheet, its stops, its release, and the line it branches off. At most 1 MiB. The validator in program.py also checks what a schema can't: row numbers and keys unique among lines, every Depends on and every from naming a line's row (never its own), a member's plan in the program plan's folder unless the line names its repository, a hosted copy and a hosted page only on a member from another repository, which reads no review record, a keyless line that is a Proposed non-member with no plan, a delivered state (and stops) exactly on a record, archive or hosted line, who a line waits on only beside Waiting and what it needs only beside Needs you, otherwise the plan-side state its plan file and review record give, flags in the sheet's order with Quiet and Out of date only on a Running line, an On main or In QA line holding the release that names that state, a release's branch only when it is In QA, a release that is waiting flagging its line Waiting, and no release on a keyless line. The members added since the first build (program.repository, and a line's repository, hosted, group, waitingOn and asks) are optional, so a document an earlier build wrote stays valid.",
+  "description": "The program hub's document, which `run-delivery program-view --plan <path>` builds from a program plan's Epics table: the program's name, plan, default branch, state, headline and the note a stale line adds (both kept for older readers), how many lines closed, its attention list (the operator's needs, then the named parties lines wait on), and the repository the program plan sits in, and one line per row that makes a member or has no key yet, with where its delivery was found (its live record, its run-delivery archive, its hosted copy for a member from another repository, its plan preview, its plan file alone, or nothing), the repository a member from another repository delivers from and its hosted page, the group the plan puts it in, the parties it waits on, its one state and its health marks from the state sheet, its stops, its release, and the line it branches off. At most 1 MiB. The validator in program.py also checks what a schema can't: row numbers and keys unique among lines, every Depends on and every from naming a line's row (never its own), a member's plan in the program plan's folder unless the line names its repository, a hosted copy and a hosted page only on a member from another repository, which reads no review record, a keyless line that is a Proposed non-member with no plan, a delivered state (and stops) exactly on a record, archive or hosted line, parties only on a line that hasn't closed and health marks only on a running one, otherwise the plan-side state its plan file and review record give, marks in the sheet's order, an On main or In QA line holding the release that names that state, a release's branch only when it is In QA, no release on a keyless line, the closed count matching the lines, and every attention row naming rows among the lines, each party once. The members added since the first build (program.repository, closed and attention, and a line's repository, hosted, group, waitingOn and marks) are optional, so a document an earlier build wrote stays valid; so do its Running state and a line's flags and asks, which no new document writes.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -82,6 +82,112 @@
           ],
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,99})?$",
           "description": "The repository the program plan sits in, named beside a member's key; null when it can't be named."
+        },
+        "closed": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "[closed lines, lines]: how many lines are On main, In QA, Ended or Closed, of all of them."
+        },
+        "attention": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "needs",
+            "waiting"
+          ],
+          "description": "What needs the operator. needs: every operator item of a running line, in line order, and a closed line's open ship pull request (kind shipPullRequest). waiting: one row per named party the lines wait on, with every row it holds and its earliest since, longest wait first.",
+          "properties": {
+            "needs": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "rows",
+                  "text",
+                  "kind",
+                  "since"
+                ],
+                "properties": {
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  "kind": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "since": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                }
+              }
+            },
+            "waiting": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "party",
+                  "rows",
+                  "since"
+                ],
+                "properties": {
+                  "party": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "rows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "since": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -102,7 +208,6 @@
           "member",
           "found",
           "state",
-          "flags",
           "stops",
           "release",
           "from",
@@ -187,27 +292,48 @@
           },
           "state": {
             "enum": [
-              "Running",
               "On main",
               "In QA",
               "Ended",
               "Closed",
+              "Needs you",
+              "Waiting",
+              "Merging",
+              "In review",
+              "Building",
+              "Idle",
               "Ready",
               "Planning",
-              "Proposed"
-            ]
+              "Proposed",
+              "Running"
+            ],
+            "description": "The line's one state, the first that holds: On main, In QA, Ended or Closed for a record that closed; Needs you, Waiting, Merging, In review, Building or Idle for one still running; else the plan-side Ready, Planning or Proposed. Running is an earlier build's, read and never written."
           },
-          "flags": {
+          "marks": {
             "type": "array",
-            "uniqueItems": true,
+            "maxItems": 3,
             "items": {
-              "enum": [
-                "Needs you",
-                "Waiting",
-                "Quiet",
-                "Out of date"
-              ]
-            }
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "listener",
+                    "stale",
+                    "quiet"
+                  ]
+                },
+                "since": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              }
+            },
+            "description": "A running line's health marks, each once in the order listener, stale, quiet: the lead's not-listening item is on its list, the hub's copy is over an hour behind, or no journal entry for 6 hours while it waits on nobody. A mark never changes the state."
           },
           "stops": {
             "type": [
@@ -253,7 +379,7 @@
                   },
                   "waiting": {
                     "type": "boolean",
-                    "description": "An open or draft ship pull request, beside whatever state the merged ones give; it flags the line Waiting."
+                    "description": "An open or draft ship pull request, beside whatever state the merged ones give; on a closed line it puts a need to merge it on the attention list."
                   }
                 }
               }
@@ -308,7 +434,7 @@
               "minLength": 1,
               "maxLength": 200
             },
-            "description": "Whom a line flagged Waiting waits on, each once: whom its lanes are held on, as its record names them, else its open ship pull request; null for a line waiting only on review."
+            "description": "The parties a line that hasn't closed waits on, each once, longest wait first: whom its lanes are held on and whom its story holds name, as its record names them; null for none."
           },
           "asks": {
             "type": [
@@ -317,7 +443,21 @@
             ],
             "minLength": 1,
             "maxLength": 2000,
-            "description": "The first thing a line flagged Needs you needs."
+            "description": "What an earlier build said a line flagged Needs you needs; a new document leaves it out."
+          },
+          "flags": {
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 4,
+            "items": {
+              "enum": [
+                "Needs you",
+                "Waiting",
+                "Quiet",
+                "Out of date"
+              ]
+            },
+            "description": "What an earlier build set beside a line's state; a new document leaves it out."
           }
         }
       }

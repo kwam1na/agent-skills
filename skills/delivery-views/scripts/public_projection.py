@@ -205,16 +205,19 @@ def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint:
     draws (`render.program_lines`), and `hosted`, {member key: its hosted delivery page}, holding only the members
     whose hosted identity this publisher holds. A member from another repository opens the hosted page its row in the
     program plan links. Where each member was found stays as its kind alone, and no local address reaches the cut: a
-    line opens a member's hosted page or nothing."""
+    line opens a member's hosted page or nothing. Each line carries its health marks, and the program its closed count
+    and attention list: a document an earlier build wrote, without them, gives its closed count and an empty list."""
+    sheet = render._program_model().program_state
     lines = []
     for line in doc['lines']:
         stories = (drawn.get(str(line['row'])) or {}).get('stories') or []
         lines.append({'row': line['row'], 'key': line['key'], 'title': line['title'], 'scope': line['scope'],
                       'dependsOn': list(line['dependsOn']), 'cutFrom': line['cutFrom'], 'member': line['member'],
-                      'source': line['found']['source'], 'state': line['state'], 'flags': list(line['flags']),
+                      'source': line['found']['source'], 'state': line['state'],
+                      'marks': [dict(mark) for mark in line.get('marks') or []],
                       'stops': line['stops'], 'release': line['release'], 'from': line['from'], 'dashed': line['dashed'],
                       'repository': line.get('repository'), 'group': line.get('group'),
-                      'waitingOn': line.get('waitingOn'), 'asks': line.get('asks'),
+                      'waitingOn': line.get('waitingOn'),
                       'stories': [{**{name: story[name] for name in ('subject', 'title', 'lane', 'landed', 'landedAt')},
                                    'handed': story.get('handed') is True} for story in stories],
                       'href': (hosted.get(line['key']) or line.get('hosted')) if line['key'] else None})
@@ -222,7 +225,9 @@ def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint:
     value = copy.deepcopy({'schemaVersion': PROGRAM_SCHEMA['properties']['schemaVersion']['const'],
                            'sourceFingerprint': source_fingerprint,
                            'program': {name: program[name] for name in ('name', 'folder', 'default', 'state', 'headline', 'note')}
-                           | {'updated': doc['updated'], 'repository': program.get('repository')},
+                           | {'updated': doc['updated'], 'repository': program.get('repository'),
+                              'closed': program.get('closed') or sheet.closed_count(doc['lines']),
+                              'attention': program.get('attention') or {'needs': [], 'waiting': []}},
                            'lines': lines, 'warnings': list(doc['warnings'])})
     validate_program(value, secret_values=secret_values)
     return value

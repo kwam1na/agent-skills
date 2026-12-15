@@ -606,12 +606,13 @@ class ProgramProjectionTests(unittest.TestCase):
         line = lambda row, state, found, **extra: {
             'row': row, 'key': f'PH-{row}', 'title': f'Epic {row}', 'plan': f'docs/plans/p/epic-{row}.md', 'scope': '',
             'dependsOn': [], 'cutFrom': None, 'member': True, 'found': found, 'planFile': True, 'reviewAligned': True,
-            'state': state, 'flags': [], 'stops': [1, 2] if found['source'] in ('record', 'archive') else None,
+            'state': state, 'marks': [], 'stops': [1, 2] if found['source'] in ('record', 'archive') else None,
             'release': None, 'from': None, 'dashed': found['source'] not in ('record', 'archive'), **extra}
         return {'schemaVersion': 'delivery-program/1', 'updated': '2026-12-03T12:00:00Z',
                 'program': {'name': 'Hub', 'plan': 'docs/plans/p/plan.md', 'folder': 'p', 'default': 'main',
-                            'state': 'Underway', 'headline': 'Line 1 is running: 1 of 2 stops.', 'note': None},
-                'lines': [line(1, 'Running', {'source': 'record', 'path': '/Users/operator/repo/.orchestration/state'}),
+                            'state': 'Underway', 'headline': 'Line 1 is running: 1 of 2 stops.', 'note': None,
+                            'closed': [0, 3], 'attention': {'needs': [], 'waiting': []}},
+                'lines': [line(1, 'Building', {'source': 'record', 'path': '/Users/operator/repo/.orchestration/state'}),
                           line(2, 'Ready', {'source': 'preview', 'path': '/Users/operator/repo/.orchestration/plan-preview/x'}),
                           {**line(3, 'Proposed', {'source': 'none'}), 'key': None, 'plan': None, 'member': False}],
                 'warnings': ['row 4 names PH-4 with a plan outside docs/plans/p/, so it is no member of this program']}
@@ -642,25 +643,63 @@ class ProgramProjectionTests(unittest.TestCase):
         page = 'https://views.example/d/' + 'b' * 64
         doc = self.doc()
         doc['program']['repository'] = 'admin'
-        doc['lines'][0].update(group='Foundations', flags=['Needs you'], asks='Approve the base merge')
+        doc['lines'][0].update(group='Foundations', state='Needs you', marks=[{'kind': 'listener'}])
         doc['lines'][1] = {**doc['lines'][1], 'plan': None, 'repository': 'payroll', 'hosted': page, 'group': 'Money',
-                           'found': {'source': 'hosted', 'path': '/Users/operator/hub/members/PH-2'}, 'state': 'Running',
-                           'flags': ['Waiting'], 'waitingOn': ['lead'], 'stops': [1, 2], 'reviewAligned': False,
-                           'dashed': False}
+                           'found': {'source': 'hosted', 'path': '/Users/operator/hub/members/PH-2'}, 'state': 'Waiting',
+                           'marks': [{'kind': 'stale', 'since': '2026-12-03T10:00:00Z'}], 'waitingOn': ['Finance'],
+                           'stops': [1, 2], 'reviewAligned': False, 'dashed': False}
+        doc['program']['attention'] = {
+            'needs': [{'rows': [1], 'text': 'Approve the base merge', 'kind': 'question', 'since': None}],
+            'waiting': [{'party': 'Finance', 'rows': [2], 'since': '2026-12-03T09:00:00Z'}]}
         drawn = {'2': {'stories': [{'subject': 'PH-21', 'title': 'Queued', 'lane': 'lane-1', 'landed': False,
                                     'landedAt': None, 'handed': True}], 'live': page, 'opens': 'hosted'}}
         cut = public.project_program(doc, drawn, {}, source_fingerprint='c' * 64)
         Draft202012Validator(self.SCHEMA).validate(cut)
         self.assertNotIn('/Users/', json.dumps(cut))
         two = cut['lines'][1]
-        self.assertEqual((two['source'], two['href'], two['repository'], two['group'], two['waitingOn'], two['asks']),
-                         ('hosted', page, 'payroll', 'Money', ['lead'], None))
+        self.assertEqual((two['source'], two['href'], two['repository'], two['group'], two['waitingOn'], two['marks']),
+                         ('hosted', page, 'payroll', 'Money', ['Finance'],
+                          [{'kind': 'stale', 'since': '2026-12-03T10:00:00Z'}]))
         self.assertEqual(two['stories'][0]['handed'], True)
-        self.assertEqual((cut['lines'][0]['group'], cut['lines'][0]['asks'], cut['program']['repository']),
-                         ('Foundations', 'Approve the base merge', 'admin'))
+        self.assertEqual((cut['lines'][0]['group'], cut['lines'][0]['marks'], cut['program']['repository']),
+                         ('Foundations', [{'kind': 'listener'}], 'admin'))
+        # The program's closed count and attention list reach the cut as the hub reads them; no flags or asks do.
+        self.assertEqual((cut['program']['closed'], cut['program']['attention']),
+                         (doc['program']['closed'], doc['program']['attention']))
+        self.assertFalse({'flags', 'asks'} & {name for line in cut['lines'] for name in line})
         held = 'https://views.example/d/' + 'd' * 64
         self.assertEqual(public.project_program(doc, drawn, {'PH-2': held}, source_fingerprint='c' * 64)['lines'][1]
                          ['href'], held)
+
+    def test_a_document_an_earlier_build_wrote_projects_with_its_closed_count_and_no_attention(self) -> None:
+        doc = self.doc()
+        for name in ('closed', 'attention'):
+            doc['program'].pop(name)
+        for line in doc['lines']:
+            line.pop('marks')
+            line['flags'] = []
+        doc['lines'][0].update(state='Running', flags=['Waiting'], asks='Approve')
+        cut = public.project_program(doc, {}, {}, source_fingerprint='c' * 64)
+        Draft202012Validator(self.SCHEMA).validate(cut)
+        self.assertEqual((cut['program']['closed'], cut['program']['attention']), ([0, 3], {'needs': [], 'waiting': []}))
+        self.assertEqual([(line['state'], line['marks']) for line in cut['lines']],
+                         [('Running', []), ('Ready', []), ('Proposed', [])])
+
+    def test_the_new_cut_and_an_older_one_both_hold_to_the_schema(self) -> None:
+        new, older = json.loads(self.FIXTURE.read_text()), json.loads(CROSS_FIXTURE.read_text())
+        self.assertIn('attention', new['program'])
+        self.assertNotIn('attention', older['program'])
+        self.assertIn('Running', {line['state'] for line in older['lines']})
+        for cut in (new, older):
+            public.validate_program(cut)
+        refused = copy.deepcopy(new)
+        refused['program']['attention']['waiting'].append({'party': 'Finance', 'rows': [], 'since': None})
+        with self.assertRaises(public.ProjectionError):
+            public.validate_program(refused)
+        refused = copy.deepcopy(new)
+        refused['lines'][0]['marks'] = [{'kind': 'late'}]
+        with self.assertRaises(public.ProjectionError):
+            public.validate_program(refused)
 
     def test_a_member_link_is_a_hosted_delivery_page_or_nothing(self) -> None:
         held = {'PH-1': 'https://views.example/d/' + 'a' * 64}

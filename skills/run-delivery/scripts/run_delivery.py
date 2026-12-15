@@ -8791,23 +8791,11 @@ def program_repository(c) -> str | None:
 
 
 def program_facts(model, found: dict) -> dict | None:
-    """What a member's record or archived copy holds, as the state sheet reads it: its state.json, its journal and its
-    "Needs you" list. None when its state.json can't be read."""
-    folder = Path(found["path"])
-    try:
-        state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    journal = []
-    with contextlib.suppress(OSError):
-        for text in (folder / "journal.jsonl").read_text(encoding="utf-8").splitlines():
-            with contextlib.suppress(ValueError):
-                journal.append(json.loads(text))
-    try:
-        needs = json.loads((folder / NEEDS_FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        needs = None
-    return model.program_state.record_facts(state, journal, needs, live=found["source"] == "record")
+    """What a member's record, archived copy or hosted copy holds, as the state sheet reads it (its folder_facts): its
+    state.json, its journal and its "Needs you" list, and for a hosted copy when it was last read. None when its
+    state.json can't be read."""
+    return model.program_state.folder_facts(Path(found["path"]), live=found["source"] == "record",
+                                            copied=found["source"] == "hosted")
 
 
 def program_default(c) -> str:

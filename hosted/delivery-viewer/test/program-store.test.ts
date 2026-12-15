@@ -3,7 +3,8 @@
 import { describe, it, expect } from 'vitest';
 import { webcrypto } from 'node:crypto';
 import programFixture from '../../../tests/fixtures/delivery-views/hosted/program/valid-releasing.json';
-import { createProgramStore, heardWords } from '../src/program-store';
+import olderFixture from '../../../tests/fixtures/delivery-views/hosted/program/valid-cross-repository.json';
+import { attentionOf, createProgramStore, heardWords, type ProgramCut } from '../src/program-store';
 import { API_VERSION, PROGRAM_RENDERER, STALE_MS } from '../src/protocol';
 
 type Loose = Record<string, any>;
@@ -76,6 +77,35 @@ describe('hosted program store', () => {
     const fourth = createProgramStore(PUBLIC, { fetcher: foreign.fetcher, now: () => 0 });
     await fourth.load();
     expect(fourth.status().kind).toBe('incompatible');
+  });
+  it('holds the new cut with its marks and attention list, and an older one with none, drawn with an empty list', async () => {
+    const current = cut('Underway');
+    current.lines[0].state = 'Waiting';
+    current.lines[0].marks = [{ kind: 'listener' }, { kind: 'stale', since: '2026-12-03T10:00:00Z' }];
+    current.lines[0].waitingOn = ['Finance'];
+    current.program.attention = {
+      needs: [{ rows: [2], text: 'Merge its ship pull request', kind: 'shipPullRequest', since: null }],
+      waiting: [{ party: 'Finance', rows: [1], since: '2026-12-03T09:00:00Z' }] };
+    const older = structuredClone(olderFixture) as Loose;
+    expect(older.program.attention).toBeUndefined();
+    expect(older.lines.some((line: Loose) => line.state === 'Running')).toBe(true);
+    for (const [value, attention] of [[current, current.program.attention], [older, { needs: [], waiting: [] }]]) {
+      const { fetcher } = await viewer(value);
+      const store = createProgramStore(PUBLIC, { fetcher, now: () => 0 });
+      await store.load();
+      expect(store.status().kind).toBe('current');
+      expect(store.held()).toEqual(value);
+      expect(attentionOf(store.held() as ProgramCut)).toEqual(attention);
+    }
+    // A mark the contract doesn't know, or a party row naming no line, is refused.
+    for (const change of [(value: Loose) => { value.lines[0].marks = [{ kind: 'late' }]; },
+      (value: Loose) => { value.program.attention.waiting[0].rows = []; }]) {
+      const value = structuredClone(current); change(value);
+      const { fetcher } = await viewer(value);
+      const store = createProgramStore(PUBLIC, { fetcher, now: () => 0 });
+      await store.load();
+      expect([store.status().kind, store.held()]).toEqual(['incompatible', null]);
+    }
   });
   it('says the last-heard time as day, month and UTC time', () => {
     expect(heardWords(Date.parse('2026-01-05T07:04:00Z'))).toBe('5 Jan 07:04 UTC');
