@@ -931,7 +931,10 @@ class LinearTests(SnapshotCase):
             (f"## Summary\n{lead_in}\n\n> quoted", lead_in),
             (f"## Summary\n{lead_in}\n\n~~~\nmake all\n~~~", lead_in),
             (f"## Summary\n{lead_in}\n\n    make all", lead_in),
+            (f"## Summary\n{lead_in}\n\n\tmake all", lead_in),
             (f"## Summary\n{lead_in}\n\n<details>make all</details>", lead_in),
+            (f"## Summary\n{lead_in}\n\n<!-- a note -->", lead_in),
+            (f"## Summary\n{lead_in}\n\n</div>", lead_in),
             # An indented paragraph right after a lead-in, with no item before it, is prose: it is the summary.
             (f"## Summary\n{lead_in}\n\n  The hub gives each line one state.", "The hub gives each line one state."),
         )
