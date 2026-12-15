@@ -397,6 +397,10 @@ RD's and `tracker_publisher.py`'s source, never from the docs. It asserts the do
 includes `question`, `drafts`, `listener` and `suiteRunning`. One row runs the check's function on a corpus with a
 planted kind no producer emits, and asserts it names that kind and its document.
 
+### V26-4223. Don't show a ticket summary that ends in a lead-in to a list
+
+Lane 1, tier 1, after V26-4089. Added mid-delivery: The operator saw V26-4219's story card show a summary that stopped at a colon, and asked for the gap to join this epic.
+
 ## Shared resources
 
 - **`skills/run-delivery/SKILL.md`.** Lane 2's, except the `## Program hubs` section, which the lead grants lane 1

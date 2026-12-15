@@ -8757,12 +8757,29 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertEqual([w for w in state_tool.waits(read()) if w["cause"] == "held"], [])
         refused("FX-4", "--clear", said="holds no hold on FX-4")
 
-        flow("lead-hold", "FX-4", "--text", "the budget again")
+        # --on names whom the hold waits on: one line of at most 120 characters, kept in the entry's data as `on`.
+        for party in ("F" * 121, "Fin\nance", "Fin\tance", "Fin\rance", "Fin\x7fance", "Fin\x85ance", "Fin\u2028ance",
+                      "Fin\u2029ance", "", "   "):
+            refused("FX-4", "--text", "a reason", "--on", party, said="--on must be one line of 1 to 120 characters")
+        refused("FX-4", "--clear", "--on", "Finance", said="--on names whom a hold waits on")
+        # The party is measured once stripped: 120 characters between spaces are taken, and kept stripped.
+        flow("lead-hold", "FX-4", "--text", "a long name", "--on", " " + "F" * 120 + " ")
+        long = [e for e in read()["journal"] if e["kind"] == "story.held"][-1]
+        self.assertEqual(long["data"], {"text": "a long name", "on": "F" * 120})
+        flow("lead-hold", "FX-4", "--clear")
+        flow("lead-hold", "FX-4", "--text", "the budget again", "--on", " Finance ")
+        again = [e for e in read()["journal"] if e["kind"] == "story.held"][-1]
+        self.assertEqual(again["data"], {"text": "the budget again", "on": "Finance"})
+        self.assertEqual({key: hold["data"].get("on") for key, hold in state_tool._holds(read()["journal"]).items()},
+                         {"FX-4": "Finance"})
+        # The delivery views keep their words for a hold: only the program hub names its party.
+        self.assertEqual([w["words"] for w in state_tool.waits(read()) if w["cause"] == "held"],
+                         ["Held by the lead: the budget again"])
         strip()
         flow("lead-assign", "FX-4", "--lane", "lane-1", "--title", "Lane 1")
         document = read()
         self.assertEqual({name: entry(document, "FX-4").get(name) for name in expected}, expected, "lead-assign")
-        self.assertEqual([e["kind"] for e in document["journal"] if e["kind"].startswith("story.")].count("story.unheld"), 1,
+        self.assertEqual([e["kind"] for e in document["journal"] if e["kind"].startswith("story.")].count("story.unheld"), 2,
                          "an assignment ends the hold with nothing more journalled")
         self.assertEqual([w for w in state_tool.waits(document) if w["cause"] == "held"], [])
 

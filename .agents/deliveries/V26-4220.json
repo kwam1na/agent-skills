@@ -134,6 +134,10 @@
         {
           "id": "v26-4221-6",
           "text": "Page tests cover 30 lines and 10 parties, grouped and flat, and the hosted viewer's typecheck and program-hub spec pass."
+        },
+        {
+          "id": "v26-4221-7",
+          "text": "The hub page follows the settled mockups in docs/plans/2026-12-15-program-hub-attention.mockups/: their type, colours, line marks (filled closed, dashed plan-side, ringed live in held, wait or ink), per-story ticks (merged, held faded, to do short), chips, the attention rows' layout, each plan group's 'N of M closed' header, the Lines header's epic and repository count, and 'N more people' toggling with 'Show fewer'. The current map stays."
         }
       ]
     },
@@ -256,6 +260,28 @@
           "text": "Today's corpus passes."
         }
       ]
+    },
+    "V26-4223": {
+      "title": "Don't show a ticket summary that ends in a lead-in to a list",
+      "lane": "lane-1",
+      "why": "The operator saw V26-4219's story card show a summary that stopped at a colon, and asked for the gap to join this epic.",
+      "criteria": [
+        {
+          "id": "v26-4223-1",
+          "text": "A ticket whose summary is 'X in three ways:' followed by a three-item list gives a summary carrying the list's items, not a sentence that stops at the colon."
+        },
+        {
+          "id": "v26-4223-2",
+          "text": "A ticket whose first paragraph is complete keeps today's summary, byte for byte."
+        },
+        {
+          "id": "v26-4223-3",
+          "text": "lead-setup and doctor --delivery note a story whose summary reads as a lead-in, and say nothing for a complete one."
+        }
+      ],
+      "after": [
+        "V26-4089"
+      ]
     }
   },
   "finish": [
@@ -312,14 +338,16 @@
           "v26-4221-3",
           "v26-4221-4",
           "v26-4221-5",
-          "v26-4221-6"
+          "v26-4221-6",
+          "v26-4221-7"
         ],
         "proofs": [
           "review",
           "merged"
         ]
       },
-      "label": "Hub page"
+      "label": "Hub page",
+      "at": "2026-12-15T01:29:03.343542Z"
     },
     {
       "id": "finish-5",
@@ -395,6 +423,23 @@
         "proofs": []
       },
       "label": "Release applied"
+    },
+    {
+      "id": "finish-10",
+      "text": "A ticket summary that opens with a lead-in to a list reads whole on the views, and lead-setup and doctor --delivery name such a ticket.",
+      "label": "Whole summaries",
+      "covers": {
+        "criteria": [
+          "v26-4223-1",
+          "v26-4223-2",
+          "v26-4223-3"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "at": "2026-12-15T01:12:29.831787Z"
     }
   ],
   "authority": {

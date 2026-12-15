@@ -26,7 +26,7 @@ Lead:
   lead-carry-review <key> --from HEAD --to HEAD --reason TEXT
   lead-grant-round <key> --from HEAD --why TEXT [--answer N]   (one review round past the grace round)
   lead-decide --text T --why W [--because N] [--subject KEY] | lead-block --text T [--because N] [--subject KEY]
-  lead-hold <key> --text T | lead-hold <key> --clear
+  lead-hold <key> --text T [--on PARTY] | lead-hold <key> --clear
   lead-push [--wait-seconds N] | lead-flake --check ID [--test REGEX ...] --ref REF
   lead-sync --merge | --abandon | --to-integration BRANCH --reason TEXT   [--resume]
   lead-known-failure --check ID --test REGEX [--test REGEX ...] --repair REF --why TEXT
@@ -22328,11 +22328,22 @@ def lead_reply(args) -> None:
     print(f"recorded the reply to entry {target['id']} (journal entry {journal_id(done)})")
 
 
+# A hold's party, `lead-hold --on`: the program hub names it as the one the story waits on.
+HOLD_PARTY = 120
+
+
 def lead_hold(args) -> None:
     """Record why the lead holds a planned story, as story.held, or clear the hold, as story.unheld. A hold also ends
-    when the story is assigned, with nothing more journalled. Refused, with nothing written, for a story the record
-    doesn't hold or that has landed or settled, a hold on a story already started, and an empty or space-only
-    reason."""
+    when the story is assigned, with nothing more journalled. ``--on`` names whom the hold waits on, kept as the
+    entry's ``on``. Refused, with nothing written, for a story the record doesn't hold or that has landed or settled,
+    a hold on a story already started, an empty or space-only reason, a party that isn't one line of 1 to
+    HOLD_PARTY characters, and a party given with ``--clear``."""
+    if args.clear and args.on is not None:
+        raise Stop("--on names whom a hold waits on: it goes with --text, not --clear")
+    party = None if args.on is None else args.on.strip()
+    if party is not None and (not party or len(party) > HOLD_PARTY
+                              or re.search(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", party)):
+        raise Stop(f"--on must be one line of 1 to {HOLD_PARTY} characters")
     c = cfg()
     doc = load_state()
     state = doc["state"]
@@ -22360,7 +22371,8 @@ def lead_hold(args) -> None:
         # Only a story not yet started waits on the lead's reason, so a hold is shown only there; a clear is still taken.
         raise Stop(f"{args.key} has started: there is nothing to hold back")
     text = worded(args.text, "--text")
-    done = state_tool("journal", "--kind", "story.held", "--subject", args.key, "--data", json.dumps({"text": text}))
+    data = {"text": text, **({"on": party} if party is not None else {})}
+    done = state_tool("journal", "--kind", "story.held", "--subject", args.key, "--data", json.dumps(data))
     print(f"recorded the hold on {args.key} (journal entry {journal_id(done)}); it ends when {args.key} is assigned, "
           f"or with {flow_command()} lead-hold {args.key} --clear")
 
@@ -25453,6 +25465,8 @@ def main(argv: list[str] | None = None) -> None:
     held = p.add_mutually_exclusive_group(required=True)
     held.add_argument("--text", help="why the story waits, in the lead's words")
     held.add_argument("--clear", action="store_true", help="clear the lead's hold, which story.unheld records")
+    p.add_argument("--on", help=f"whom the hold waits on, one line of at most {HOLD_PARTY} characters, which the "
+                                "program hub names")
     p.set_defaults(fn=lead_hold)
     p = command(sub, "lead-sibling", help="name a sibling delivery of the same epic by its hosted link, or remove one")
     sibling = p.add_subparsers(dest="action", required=True)
