@@ -72,6 +72,21 @@ class NeedsKindsDocsTests(unittest.TestCase):
         self.assertTrue(named, "no standing doc names a Needs you kind: the check would hold nothing")
         self.assertEqual(CORE - set(named), set(), named)
         self.assertEqual(named["suiteRunning"], ["skills/run-delivery/SKILL.md"])
+        # A skill's nested references are standing docs, and so is the journal-kinds registry.
+        self.assertEqual(named["trackerLag"], ["skills/run-delivery/references/config.md"])
+        self.assertIn(REGISTRY, standing_docs())
+
+    def test_the_standing_docs_reach_nested_references_and_the_registry_under_any_root(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            nested = root / "skills/example/references/deep/notes.md"
+            registry = root / REGISTRY.relative_to(ROOT)
+            for path, kind in ((nested, "nestedGhost"), (registry, "registryGhost")):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f"A ghost is a `{kind}` item.\n", encoding="utf-8")
+            self.assertEqual(undelivered(standing_docs(root), sources()),
+                             ["`nestedGhost` in skills/example/references/deep/notes.md",
+                              "`registryGhost` in skills/orchestrate-work/references/journal-kinds.json"])
 
     def test_the_producers_are_read_from_source_not_from_the_docs(self) -> None:
         made = produced(sources())
@@ -88,6 +103,12 @@ class NeedsKindsDocsTests(unittest.TestCase):
                            encoding="utf-8")
             self.assertEqual(undelivered([doc], sources()), ["`ghostKind` in skills/example/SKILL.md"])
             self.assertEqual(undelivered([*standing_docs(), doc], sources()), ["`ghostKind` in skills/example/SKILL.md"])
+            # A kind two docs name is named once for each.
+            other = Path(folder) / "skills/other/SKILL.md"
+            other.parent.mkdir(parents=True)
+            other.write_text("Another `ghostKind` item.\n", encoding="utf-8")
+            self.assertEqual(undelivered([doc, other], sources()),
+                             ["`ghostKind` in skills/example/SKILL.md", "`ghostKind` in skills/other/SKILL.md"])
 
     def test_a_kind_whose_producer_is_dropped_is_named_in_every_doc_that_names_it(self) -> None:
         dropped = [source.replace('"kind": "question"', '"kind": "asked"') for source in sources()]
