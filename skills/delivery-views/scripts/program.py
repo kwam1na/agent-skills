@@ -352,7 +352,7 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
           now: datetime.datetime, default: str, check: Callable[[str, str], bool | None],
           branch: Callable[[str], str | None] = lambda key: None,
           hosted: Callable[[str, str], dict | None] = lambda key, page: None,
-          repository: str | None = None) -> dict:
+          repository: str | None = None, previous: object = None) -> dict:
     """The hub's document from the program plan at `plan` (repository-relative) and its `text`.
 
     `others` holds the folder's other plans (path to text), to refuse a delivery two programs name. `find(key, plan)`
@@ -370,7 +370,12 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
     Then the state sheet (program_state.py): `facts(key, found)` reads a record or archive line's record
     (program_state.record_facts); `releases` maps a key to its release from its ship pull requests; `now` is the
     clock; `default` is the program's default branch; `check` answers stacking's git question; `branch(key)` names a
-    member's integration branch when its record names none (None while it has none)."""
+    member's integration branch when its record names none (None while it has none).
+
+    `previous` is the hub's document as last built, if any. A member whose line there was found in its record or
+    archive, and whose folder now gives nothing (found no longer, or a record that can't be read), keeps that line
+    (`kept_line`): a folder cleaned after close is no delivery under way. With no such line, a member whose record
+    can't be read is plan-side, with the `stale` mark."""
     if not epics_rows(text):
         raise ProgramError(f"{plan} has no Epics table, so it is no program plan")
     rows = program_rows(plan, text)
@@ -427,15 +432,31 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
                  "state": plan_state(planned is not None, aligned(review))}
         lines.append(entry)
     sheet, members = [], []
+    built, since = previous_lines(previous)
     for entry in lines:
         delivered = entry["found"]["source"] in DELIVERED_SOURCES
         held = facts(entry["key"], entry["found"]) if delivered else None
-        if delivered and held is None:  # a record that can't be read is still a delivery under way
-            held = program_state.record_facts({}, [], None, live=entry["found"]["source"] == "record")
+        before = built.get(entry["key"]) if entry["key"] and entry["plan"] is not None else None
         release = (releases or {}).get(entry["key"]) if entry["key"] else None
         release = ({"state": release.get("state"), "branch": release.get("branch"),
                     "waiting": release.get("waiting") is True} if release else None)
+        if before is not None and (not delivered or held is None):
+            # Its folder gives nothing now: it keeps the line its last build drew, with its release as the forge says.
+            kept, read_line = kept_line(before, previous["program"].get("attention"), since, row=entry["row"],
+                                        release=release)
+            entry.update(kept)
+            sheet.append(read_line)
+            members.append({"row": entry["row"], "key": entry["key"], "cutFrom": entry["cutFrom"],
+                            "dependsOn": entry["dependsOn"], "state": entry["state"],
+                            "integration": branch(entry["key"])})
+            continue
+        unread = delivered and held is None
+        if unread:  # a record that can't be read, never built: plan-side, and behind
+            entry.update(found={"source": "plan"} if entry.get("planFile") else {"source": "none"})
+            delivered = False
         read_line = program_state.line(entry["row"], entry["state"], held, release, now)
+        if unread:
+            read_line["marks"] = [{"kind": "stale"}]
         entry.update(sheet_line(read_line, delivered), release=release)
         sheet.append(read_line)
         members.append({"row": entry["row"], "key": entry["key"], "cutFrom": entry["cutFrom"],
@@ -454,6 +475,53 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
            "lines": lines, "warnings": warnings[:MAX_WARNINGS]}
     validate(doc)
     return doc
+
+
+def previous_lines(previous: object) -> tuple[dict[str, dict], str | None]:
+    """The lines of the hub's last build that a record or an archive drew, by key, and when it was built. A previous
+    document that isn't one gives none."""
+    if not isinstance(previous, dict) or not isinstance(previous.get("program"), dict) \
+            or not isinstance(previous.get("lines"), list):
+        return {}, None
+    since = previous.get("updated") if isinstance(previous.get("updated"), str) else None
+    built = {}
+    for line in previous["lines"]:
+        found = line.get("found") if isinstance(line, dict) else None
+        if isinstance(found, dict) and found.get("source") in ("record", "archive") and isinstance(line.get("key"), str) \
+                and line.get("state") in DELIVERED_STATES:
+            built[line["key"]] = line
+    return built, since
+
+
+def kept_line(line: dict, attention: object, since: str | None, *, row: int,
+              release: dict | None = None) -> tuple[dict, dict]:
+    """A line kept as it was last built, since its folder gives nothing now, and the sheet's reading of it: its found,
+    state, stops, release and parties as built. A closed line stays final, with no marks, but takes `release`, the
+    forge's reading now, when there is one: On main or In QA as it says, else Closed or Ended as built. Any other line
+    is `stale` since it was built. Its needs and parties' times are the ones the last build's attention list held for
+    its row. An earlier build's Running reads Idle."""
+    state = "Idle" if line["state"] in program_state.LEGACY_STATES else line["state"]
+    closed = state in program_state.CLOSED_STATES
+    if closed and release is not None:
+        state = release["state"] if release.get("state") in ("On main", "In QA") else (
+            "Ended" if line["state"] == "Ended" else "Closed")
+        line = {**line, "release": release}
+    marks = [] if closed else [{"kind": "stale", **({"since": since} if since else {})}]
+    said = attention if isinstance(attention, dict) else {}
+    parties = [] if closed else [who for who in line.get("waitingOn") or [] if isinstance(who, str)]
+    held_since = {wait.get("party"): wait.get("since") for wait in said.get("waiting") or []
+                  if isinstance(wait, dict) and line.get("row") in (wait.get("rows") or [])}
+    needs = [] if closed else [{"text": need["text"], "kind": need.get("kind"), "since": need.get("since")}
+                               for need in said.get("needs") or []
+                               if isinstance(need, dict) and isinstance(need.get("text"), str)
+                               and line.get("row") in (need.get("rows") or []) and need.get("kind") != program_state.SHIP_KIND]
+    release = line.get("release") if isinstance(line.get("release"), dict) else None
+    kept = {"found": dict(line["found"]), "state": state, "marks": marks, "stops": list(line.get("stops") or [0, 0]),
+            "waitingOn": whom(parties), "release": dict(release) if release else None}
+    read = {"row": row, "state": state, "marks": [dict(mark) for mark in marks], "stops": kept["stops"],
+            "needs": needs, "waits": [{"party": who, "since": held_since.get(who)} for who in parties],
+            "waitingOn": parties, "release": kept["release"]}
+    return kept, read
 
 
 def sheet_line(read: dict, delivered: bool) -> dict:
@@ -566,8 +634,9 @@ def validate(value: object) -> dict:
               and [mark["kind"] for mark in marks] == sorted({mark["kind"] for mark in marks},
                                                              key=program_state.MARKS.index),
               f"{where}.marks", "must list marks from listener, stale and quiet, each once, in that order")
-        _need(not marks or line["state"] in program_state.RUNNING_STATES, f"{where}.marks",
-              "only a running line carries health marks")
+        _need(not marks or line["state"] in program_state.RUNNING_STATES
+              or line["state"] in PLAN_STATES and [mark["kind"] for mark in marks] == ["stale"], f"{where}.marks",
+              "only a running line carries health marks, but for a plan-side line whose record can't be read, stale")
         # What an earlier build wrote beside a line's state, read and never written.
         flags = line.get("flags")
         _need(flags is None or isinstance(flags, list) and all(flag in program_state.LEGACY_FLAGS for flag in flags)

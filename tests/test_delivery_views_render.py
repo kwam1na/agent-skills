@@ -2045,19 +2045,37 @@ class ProgramHubRedrawTests(unittest.TestCase):
         self.assertEqual(drawn["program"]["attention"]["waiting"],
                          [{"party": "Finance", "rows": [1], "since": "2026-12-03T09:00:00Z"}])
 
-    def test_an_archive_line_is_read_afresh_too_and_a_record_it_cannot_read_reads_as_under_way(self) -> None:
+    def test_an_archive_line_is_read_afresh_too_and_one_it_can_no_longer_read_keeps_its_built_line(self) -> None:
         archived = self.record("archived", [{"subject": "PH-11", "stage": "merged"}],
                                journal=[{"kind": "delivery.closed", "at": "2026-12-02T10:00:00Z"}])
         broken = self.record("broken", [])
         (broken / "state.json").write_text("{", encoding="utf-8")
-        # program-view built both while they ran; one has since closed into its archive, one can't be read now.
-        archive_line = self.line(1, "Running", archived)
+        gone = Path(self.temporary.name) / "records" / "gone"
+        # program-view built them while they ran: one has since closed into its archive; one can't be read now, closed
+        # when it was built; one, waiting on Finance and building when built, has had its folder removed.
+        archive_line = self.line(1, "Building", archived)
         archive_line["found"] = {"source": "archive", "path": str(archived)}
-        self.program("p", [archive_line, self.line(2, "Closed", broken)], state="Underway")
-        doc = block(self.draw("p").stdout, "delivery-program")
-        self.assertEqual([(line["state"], line["stops"]) for line in doc["lines"]], [("Closed", [1, 1]), ("Idle", [0, 0])])
-        # As program-view reads a record it can't read: still a delivery under way, its list never heard.
-        self.assertEqual(doc["lines"][1]["marks"], [{"kind": "stale"}])
+        target = self.program("p", [archive_line, self.line(2, "Closed", broken, stops=[2, 2]),
+                                    self.line(3, "Waiting", gone, stops=[1, 3], waitingOn=["Finance"])], state="Underway")
+        doc = json.loads(target.read_text())
+        doc["program"]["attention"] = {"needs": [], "waiting": [{"party": "Finance", "rows": [3], "since": "2026-12-03T08:00:00Z"}]}
+        target.write_text(json.dumps(doc), encoding="utf-8")
+        drawn = block(self.draw("p").stdout, "delivery-program")
+        self.assertEqual([(line["state"], line["stops"], line["marks"]) for line in drawn["lines"]],
+                         [("Closed", [1, 1], []), ("Closed", [2, 2], []),
+                          ("Waiting", [1, 3], [{"kind": "stale", "since": self.NOW}])])
+        # A plan-side line keeps the stale mark program-view gave it for a record it couldn't read.
+        doc = json.loads(target.read_text())
+        doc["lines"].append({**self.line(4, "Planning"), "plan": "docs/plans/p/epic-4.md", "reviewAligned": False, "marks": [{"kind": "stale"}]})
+        target.write_text(json.dumps(doc), encoding="utf-8")
+        redrawn = self.draw("p")
+        self.assertEqual(redrawn.returncode, 0, redrawn.stderr)
+        again = block(redrawn.stdout, "delivery-program")
+        self.assertEqual((again["lines"][3]["state"], again["lines"][3]["marks"]), ("Planning", [{"kind": "stale"}]))
+        # The kept line keeps its party, with the time the last build named it.
+        self.assertEqual(drawn["lines"][2]["waitingOn"], ["Finance"])
+        self.assertEqual(drawn["program"]["attention"]["waiting"],
+                         [{"party": "Finance", "rows": [3], "since": "2026-12-03T08:00:00Z"}])
         before = self.draw("p", "--stamp").stdout
         stat = (archived / "state.json").stat()
         os.utime(archived / "state.json", ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
