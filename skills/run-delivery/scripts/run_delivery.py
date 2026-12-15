@@ -17904,9 +17904,10 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
         items += plan_read_needs(c, doc)
     # On a shared record each seat's lead hears only its own lanes, and the pieces in the queue on them.
     heard = held_lanes_view(doc["state"], seat_roles(c))
-    needed = listener_needed(heard, removed_subjects(c))
+    removed = removed_subjects(c)
+    needed = listener_needed(heard, removed)
     if needed and lead_listener(c.state) is None and not woke_recently(c):
-        listening = listening_words(c, heard)
+        listening = listening_words(c, heard, removed)
         items.append({"holding": False, "source": f"{LEAD_WAIT_LEASE} in the record", **listening, "kind": "listener",
                       "who": "lead", "fields": {"detail": listening["text"], "head": listening_said(c, "head"),
                                                 "until": listening["clears"]}})
@@ -18066,15 +18067,16 @@ def lane_named(lane: str) -> str:
     return f"lane {numbered.group(1)}" if numbered else lane
 
 
-def listening_words(c, state: dict) -> dict:
+def listening_words(c, state: dict, removed: set[str] | frozenset[str] = frozenset()) -> dict:
     """The "Needs you" item's text and what clears it while no lead-wait runs, from the table of wait sentences: the
-    lanes still at work, by name. The lead's own status line keeps the command that starts one."""
+    lanes still at work, by name, leaving out a spent one (``removed`` as `listener_needed` takes it). The lead's own
+    status line keeps the command that starts one."""
     scripts = str(c.release / "skills/orchestrate-work/scripts")
     if scripts not in sys.path:
         sys.path.insert(0, scripts)
     import delivery_state
     table = delivery_state.load_wait_words()
-    lanes = [lane_named(lane) for lane in listener_facts(state, removed_subjects(c))["lanes"]]
+    lanes = [lane_named(lane) for lane in listener_facts(state, removed)["lanes"]]
     # The first lane starts the sentence.
     lanes = [lane[:1].upper() + lane[1:] for lane in lanes[:1]] + lanes[1:]
     return {"text": delivery_state.wait_said(table, "listening", "text", {"lanes": lanes, "count": len(lanes)}),
