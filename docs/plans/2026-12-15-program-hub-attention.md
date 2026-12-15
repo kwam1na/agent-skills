@@ -212,6 +212,9 @@ Test scenarios, in `tests/test_program_state.py` and `tests/test_program_view.py
 - **Parties left out:** a lane blocked on `operator` and a lane waiting on another lane's id give no party.
 - **The refresh and the projection:** `refreshed_program` on a record that changes from working to waiting moves the
   line to Waiting and its party into `attention`. `project_program` keeps `marks`, `closed` and `attention`.
+- **The validator's `waitingOn` rule:** the rows at `tests/test_program_view.py` that pin today's flag rules are
+  replaced by two contract rows: a Closed (or Ended, In QA, On main) line carrying `waitingOn: ["Finance"]` is refused at
+  that line's `waitingOn`, and a Building line carrying it validates.
 - **The older cut:** the hosted viewer's "older one" row uses
   `tests/fixtures/delivery-views/hosted/program/valid-cross-repository.json`, whose line state is `Running`.
 
