@@ -3155,7 +3155,7 @@ class SupervisorBlockerTests(unittest.TestCase):
         flow = self.tmp / "flow-log"
         c = types.SimpleNamespace(**vars(self.c), state=self.tmp, flow_log=flow, forge={})
         stand_ins = {"tracker_conf": lambda c: {}, "base_head": lambda c: None, "full_health_running": lambda c: None,
-                     "lane_needs": lambda state: [], "listener_needed": lambda state: False,
+                     "lane_needs": lambda state: [], "listener_needed": lambda state, removed=frozenset(): False,
                      "record_needs": lambda doc, items: [], "waits_needing": lambda c, doc, items: [],
                      "say_needs": lambda c, doc, items: items, "read_log": lambda name, delivery: []}
         doc = {"journal": [], "state": {"queue": [], "meta": {}}}
