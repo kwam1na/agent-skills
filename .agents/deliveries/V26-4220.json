@@ -256,6 +256,20 @@
           "text": "Today's corpus passes."
         }
       ]
+    },
+    "V26-4223": {
+      "title": "Don't show a ticket summary that ends in a lead-in to a list",
+      "lane": "lane-1",
+      "why": "The operator saw V26-4219's story card show a summary that stopped at a colon, and asked for the gap to join this epic.",
+      "criteria": [
+        {
+          "id": "v26-4223-1",
+          "text": "A ticket whose summary is 'X in three ways:' followed by a three-item list gives a summary carrying the list's items, not a sentence that stops at the colon."
+        }
+      ],
+      "after": [
+        "V26-4089"
+      ]
     }
   },
   "finish": [
