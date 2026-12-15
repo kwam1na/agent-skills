@@ -895,16 +895,44 @@ def summary_of(description: object, heading_title: str = "Summary") -> str | Non
             break
     if heading < 0:
         return None
-    paragraph: list[str] = []
+    # The section's paragraphs, each its lines, up to the next heading.
+    blocks: list[list[str]] = [[]]
     for line in lines[heading + 1:]:
         if re.match(f"^#{{1,6}}[{JS_SPACE}]", line.strip(JS_SPACE_CHARS)):
             break
         if not line.strip(JS_SPACE_CHARS):
-            if paragraph:
-                break
+            if blocks[-1]:
+                blocks.append([])
             continue
-        # A list item's marker is markup, not text.
-        paragraph.append(re.sub(f"^[{JS_SPACE}]*(?:[-*+]|[0-9]+[.)])[{JS_SPACE}]+", "", line, count=1))
+        blocks[-1].append(line)
+    blocks = [block for block in blocks if block]
+    if not blocks:
+        return None
+    paragraph = [LIST_MARKER.sub("", line, count=1) for line in blocks[0]]
+    # A paragraph that leads in to a list, ending in a colon, goes on with the list's items, whether the list starts
+    # on the next line or after a blank one, up to the first paragraph that is neither an item nor an indented
+    # continuation of one; with no list after it, the next paragraph is the summary when it is prose; otherwise (code,
+    # fenced or indented four spaces, a table, a quote, HTML, or nothing) the lead-in stands.
+    lead = next((n for n, line in enumerate(blocks[0]) if LIST_MARKER.match(line)), len(blocks[0]))
+    if lead and " ".join(blocks[0][:lead]).rstrip(JS_SPACE_CHARS + "*_`").endswith(":"):
+        listed = blocks[0][lead:]
+        for block in blocks[1:]:
+            continues = listed and re.match(f"^[{JS_SPACE}]+[^{JS_SPACE}]", block[0])
+            if not (LIST_MARKER.match(block[0]) or continues):
+                break
+            listed = listed + block
+        if not listed and len(blocks) > 1 and not LIST_MARKER.match(blocks[1][0]) \
+                and not re.match(f"^(?: {{4}}|\t|[{JS_SPACE}]*(?:```|~~~|\\||>|<[A-Za-z!/]))", blocks[1][0]):
+            paragraph = [LIST_MARKER.sub("", line, count=1) for line in blocks[1]]
+        elif listed:
+            items: list[str] = []
+            for line in listed:
+                if LIST_MARKER.match(line):
+                    items.append(LIST_MARKER.sub("", line, count=1).strip(JS_SPACE_CHARS))
+                else:  # a wrapped item goes on
+                    items[-1] += " " + line.strip(JS_SPACE_CHARS)
+            said = [re.sub(f"[{JS_SPACE}]*[.;,]+$", "", item) for item in items]
+            paragraph = blocks[0][:lead] + ["; ".join(item for item in said if item) + "."]
     text = " ".join(paragraph)[:MAX_SUMMARY_SOURCE]
     text = re.sub(r"</?[A-Za-z][^>]*>", "", text)
     text = re.sub(f"!?\\[((?:[^[\\]]|\\[[^\\]]*\\])+)\\]\\((?:[^(){JS_SPACE}]|\\([^()]*\\))*\\)", r"\1", text)
