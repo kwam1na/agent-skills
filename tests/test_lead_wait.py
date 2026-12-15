@@ -1364,6 +1364,10 @@ class LeaseTests(unittest.TestCase):
                 names = [name for name in flow.listener_needed(state, removed=removed) if name.startswith("lane-")]
                 self.assertEqual(names, [f"lane-2 ({state_of})"] if needed else [])
                 self.assertEqual(flow.listener_facts(state, removed=removed)["lanes"], ["lane-2"] if needed else [])
+        # A removed story's candidate still in the queue needs the listener as a piece, though its lane is spent.
+        state = {"lanes": [lane("assigned")], "planned": [], "queue": [queued("queued")]}
+        self.assertEqual(flow.listener_needed(state, removed={"FX-3"}), ["FX-3 (queued)"])
+        self.assertEqual(flow.listener_facts(state, removed={"FX-3"}), {"lanes": [], "pieces": ["FX-3"]})
         # Without the removed subjects a removed story is still open, as on a record no plan change touched.
         state = {"lanes": [lane("assigned")], "planned": [planned("planned")], "queue": []}
         self.assertEqual(flow.listener_needed(state), ["lane-2 (assigned)"])

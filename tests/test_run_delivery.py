@@ -15728,6 +15728,11 @@ class SupervisorLineListenerTests(unittest.TestCase):
                 self.assertEqual(tool.listener_words(c), "")
                 (state / "state.json").write_text("{")
                 self.assertEqual(tool.listener_words(c), "")
+                # Nor over a plan log it can't read: the lane it would judge is working, and the line says nothing.
+                (state / "state.json").write_text(json.dumps({"lanes": [{"id": "lane-9", "state": "working"}], "queue": []}))
+                c.flow_log.mkdir()
+                (c.flow_log / "plan-changes.jsonl").write_text("{not json\n")
+                self.assertEqual(tool.listener_words(c), "")
 
 
 class StateReadInProcessTests(unittest.TestCase):
