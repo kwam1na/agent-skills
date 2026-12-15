@@ -2004,7 +2004,10 @@ class ProgramSnapshotCase(SnapshotCase):
         document = snapshot.program_model.build(
             ADL_PLAN, ADL_TEXT, others={}, updated="2026-10-22T11:00:00Z",
             find=lambda key, plan: self.found.get(key, {"source": "plan" if plan else "none"}),
-            read=files.get, facts=lambda key, found: None,
+            # Each member's facts as its folder holds them: an unreadable record would be drawn plan-side, with no
+            # start for the since time.
+            read=files.get, facts=lambda key, found: snapshot.program_model.program_state.folder_facts(
+                Path(found["path"]), live=found["source"] == "record"),
             now=datetime.datetime(2026, 10, 22, 11, tzinfo=datetime.timezone.utc), default="main",
             check=lambda cut, branch: True)
         folder = self.root / ".orchestration/program/adl"
@@ -2101,9 +2104,11 @@ class GithubShipTests(ProgramSnapshotCase):
         self.assertNotIn("defaultBranch", document)
 
     def test_a_program_document_that_is_not_one_or_an_unreadable_journal_is_refused(self) -> None:
-        self.found["SHFT-7691"] = {"source": "record", "path": str(Path(self.temporary.name) / "gone")}
-        self.write_program()
-        cases = [("journal", (self.root / ".orchestration/program/adl/program.json").read_text(encoding="utf-8"))]
+        # A record line built while its folder read, whose folder has since gone: its journal can't be read.
+        built = json.loads((self.root / ".orchestration/program/adl/program.json").read_text(encoding="utf-8"))
+        line = next(line for line in built["lines"] if line["key"] == "SHFT-7691")
+        line["found"]["path"] = str(Path(self.temporary.name) / "gone")
+        cases = [("journal", json.dumps(built))]
         cases.append(("program", json.dumps({"schemaVersion": "delivery-program/1"})))
         cases.append(("program", "{"))
         for needle, text in cases:
