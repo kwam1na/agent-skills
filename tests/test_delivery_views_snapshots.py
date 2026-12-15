@@ -919,6 +919,16 @@ class LinearTests(SnapshotCase):
             (f"## Summary\n{lead_in}\n\n## Scope\n- A list under another heading.", lead_in),
             # A lead-in whose colon sits inside markup still leads in.
             ("## Summary\n**Two ways:**\n- One.\n- Two.", "Two ways: One; Two."),
+            # The list ends at the first paragraph that isn't an item: a later list beyond prose is no part of it.
+            (f"## Summary\n{lead_in}\n\n- One.\n\nProse after.\n\n- Two.", f"{lead_in} One."),
+            # An item's indented continuation paragraph goes on with it, and the items after it still count.
+            (f"## Summary\n{lead_in}\n- One\n\n  goes on here.\n- Two.", f"{lead_in} One goes on here; Two."),
+            # An item that is only punctuation says nothing, and is left out.
+            (f"## Summary\n{lead_in}\n- One\n- .\n- Two", f"{lead_in} One; Two."),
+            # Code, a table or a quote after a lead-in is no summary: the lead-in stands, for lead-setup to name.
+            (f"## Summary\n{lead_in}\n\n```\nmake all\n```", lead_in),
+            (f"## Summary\n{lead_in}\n\n| a | b |\n|---|---|", lead_in),
+            (f"## Summary\n{lead_in}\n\n> quoted", lead_in),
         )
         for description, expected in cases:
             with self.subTest(description=description[:60]):

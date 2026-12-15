@@ -16804,14 +16804,17 @@ class LaneStartAndReadinessTests(unittest.TestCase):
     # The doctor names it too, as a warning.
     def test_doctor_names_a_story_whose_summary_ends_in_a_lead_in(self) -> None:
         fx = self.delivery(init=False)
-        self.snapshot(fx, state="backlog", summary="Thing two fails in three ways:",
+        long = "Thing two fails in three general ways, each of which the operator sees on the line's card:"
+        self.snapshot(fx, state="backlog", summary=long,
                       others=({"subject": "FX-2", "state": "backlog", "summary": "Thing one is served."},))
         self.doctor(fx)
         status, detail = fx.doctor_lines["story summaries"]
         self.assertEqual(status, "warn", detail)
-        self.assertEqual(detail, "FX-3's ticket summary ends in a lead-in to a list ('Thing two fails in three ways:'); "
-                                 "its card will show a sentence that stops at the colon; fix: add a one-paragraph "
-                                 "`## Summary` to each ticket")
+        # The summary is quoted to its first 80 characters.
+        self.assertEqual(detail, f"FX-3's ticket summary ends in a lead-in to a list ({long[:80]!r}); its card will "
+                                 "show a sentence that stops at the colon; fix: add a one-paragraph `## Summary` to "
+                                 "each ticket")
+        self.assertGreater(len(long), 80)
         self.assertNotIn("FX-2", detail)
     # With no start move configured, readiness has nothing to check.
     def test_with_no_start_move_there_is_no_readiness_to_check(self) -> None:

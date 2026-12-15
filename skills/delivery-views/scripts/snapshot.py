@@ -910,16 +910,19 @@ def summary_of(description: object, heading_title: str = "Summary") -> str | Non
         return None
     paragraph = [LIST_MARKER.sub("", line, count=1) for line in blocks[0]]
     # A paragraph that leads in to a list, ending in a colon, goes on with the list's items, whether the list starts
-    # on the next line or after a blank one; with no list after it, the next paragraph is the summary; with nothing
-    # after it, the lead-in stands.
+    # on the next line or after a blank one, up to the first paragraph that is neither an item nor an indented
+    # continuation of one; with no list after it, the next paragraph is the summary when it is prose; otherwise (code,
+    # a table, a quote, or nothing) the lead-in stands.
     lead = next((n for n, line in enumerate(blocks[0]) if LIST_MARKER.match(line)), len(blocks[0]))
     if lead and " ".join(blocks[0][:lead]).rstrip(JS_SPACE_CHARS + "*_`").endswith(":"):
         listed = blocks[0][lead:]
         for block in blocks[1:]:
-            if not LIST_MARKER.match(block[0]):
+            continues = listed and re.match(f"^[{JS_SPACE}]+[^{JS_SPACE}]", block[0])
+            if not (LIST_MARKER.match(block[0]) or continues):
                 break
             listed = listed + block
-        if not listed and len(blocks) > 1 and not LIST_MARKER.match(blocks[1][0]):
+        if not listed and len(blocks) > 1 and not LIST_MARKER.match(blocks[1][0]) \
+                and not re.match(f"^[{JS_SPACE}]*(?:```|~~~|\\||>)", blocks[1][0]):
             paragraph = [LIST_MARKER.sub("", line, count=1) for line in blocks[1]]
         elif listed:
             items: list[str] = []
