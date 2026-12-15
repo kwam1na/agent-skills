@@ -360,7 +360,7 @@
                   "branch",
                   "waiting"
                 ],
-                "description": "The member's release from its ship pull requests, as the program's forge snapshot gives it: null when no snapshot gave one. A live record's line keeps its own state whatever this says.",
+                "description": "The member's release from its ship pull requests, as the program's forge snapshot gives it: null when no snapshot gave one. A live record's line keeps its own state whatever this says. Its branch names the dev-alt branch of an In QA release and is null otherwise.",
                 "properties": {
                   "state": {
                     "enum": [
@@ -380,6 +380,27 @@
                   "waiting": {
                     "type": "boolean",
                     "description": "An open or draft ship pull request, beside whatever state the merged ones give; on a closed line it puts a need to merge it on the attention list."
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "state": {
+                      "const": "In QA"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "branch": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "branch": {
+                      "type": "null"
+                    }
                   }
                 }
               }

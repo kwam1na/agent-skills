@@ -205,7 +205,61 @@ class NeedsTests(unittest.TestCase):
         self.assertEqual((found["needs"], found["listener"]), ([], False))
 
 
+def lead_hold_entries(state: dict, journal: list[dict], *argv: str) -> list[dict]:
+    """What run-delivery's own `lead-hold <argv>` journals on a record holding `state` and `journal`, as entries: its
+    `main`, parsing the command line and running `lead_hold` in this process, with only the record's read, the state
+    tool's journal write, the command's name and what main does around every command stood in for, so the flag and the
+    hold's data are the command's own, never a copy."""
+    import contextlib
+    import io
+    import json
+    import types
+    from unittest import mock
+    spec = importlib.util.spec_from_file_location("run_delivery_for_holds", PRODUCT_ROOT / "skills/run-delivery/scripts/run_delivery.py")
+    rd = importlib.util.module_from_spec(spec)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(rd)
+    finally:
+        sys.dont_write_bytecode = previous
+    written: list[dict] = []
+
+    def state_tool(*args: str, check: bool = True) -> subprocess.CompletedProcess:
+        named = dict(zip(args[1::2], args[2::2]))
+        written.append({"id": len(journal) + len(written) + 1, "kind": named["--kind"], "subject": named["--subject"],
+                        "at": ago(minutes=1), "data": json.loads(named["--data"])})
+        return subprocess.CompletedProcess(args, 0, json.dumps({"entry": {"id": written[-1]["id"]}}), "")
+    # run-delivery's own main parses the command line and dispatches to lead_hold; what it does around every command
+    # in a real repository (credentials, Node, hubs, held decisions, signals) stands still here.
+    quiet = lambda *args, **kwargs: None  # noqa: E731
+    with mock.patch.object(rd, "cfg", lambda: types.SimpleNamespace(release=PRODUCT_ROOT)), \
+            mock.patch.object(rd, "load_state", lambda: {"state": state, "journal": journal}), \
+            mock.patch.object(rd, "state_tool", state_tool), mock.patch.object(rd, "flow_command", lambda: "run-delivery"), \
+            mock.patch.object(rd, "receive_hosted_credentials", quiet), mock.patch.object(rd, "adopt_node", quiet), \
+            mock.patch.object(rd, "quarantine_hosted_checkout", quiet), mock.patch.object(rd, "hubs_registered", lambda: False), \
+            mock.patch.object(rd, "journal_held_before", lambda: []), mock.patch.object(rd.signal, "signal", quiet), \
+            mock.patch.object(rd, "supervisor_line", lambda c: None), mock.patch.object(rd, "hosted_line", lambda c: None), \
+            contextlib.redirect_stdout(io.StringIO()):
+        rd.main(["lead-hold", *argv])
+    return written
+
+
 class WaitsTests(unittest.TestCase):
+    def test_a_hold_journalled_by_lead_hold_on_finance_is_a_wait_on_finance(self) -> None:
+        """The two lanes' seam: run-delivery's `lead-hold PH-2 --text T --on Finance` journals `story.held`, and the
+        hub's record_facts names Finance among the record's waits from that entry as journalled."""
+        state = {"planned": [{"subject": "PH-2", "stage": "planned"}], "queue": [], "lanes": []}
+        journal = [{"id": 1, "kind": "lane.assigned", "subject": "PH-1", "at": ago(hours=2), "data": {}}]
+        written = lead_hold_entries(state, journal, "PH-2", "--text", "waits on the budget", "--on", " Finance ")
+        self.assertEqual([entry["kind"] for entry in written], ["story.held"])
+        facts_ = ps.record_facts(state, journal + written, None, live=True)
+        self.assertEqual(facts_["waits"], [{"party": "Finance", "since": written[0]["at"]}])
+        self.assertEqual(ps.line(1, "Ready", facts_, None, NOW)["state"], "Waiting")
+        # Without --on, the hold names nobody.
+        plain = lead_hold_entries(state, journal, "PH-2", "--text", "waits on the budget")
+        self.assertEqual(ps.record_facts(state, journal + plain, None, live=True)["waits"], [])
+
     def waits(self, state: dict, journal=()) -> list[dict]:
         return read_record(state, journal)[1]["waits"]
 
