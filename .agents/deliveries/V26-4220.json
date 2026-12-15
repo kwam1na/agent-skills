@@ -44,7 +44,11 @@
         "tests/delivery_views_page/program-page.test.mjs",
         "tests/delivery_views_page/program-fixtures.mjs",
         "tests/delivery_views_page/program-crumb.test.mjs",
-        "tests/fixtures/delivery-views/hosted/program/*"
+        "tests/fixtures/delivery-views/hosted/program/*",
+        "skills/delivery-views/scripts/render.py",
+        "skills/delivery-views/scripts/public_projection.py",
+        "tests/test_delivery_views_render.py",
+        "tests/test_delivery_views_hosted_projection.py"
       ]
     },
     "lane-2": {
@@ -142,7 +146,7 @@
       "criteria": [
         {
           "id": "v26-4079-1",
-          "text": "A member whose folder was removed after a build keeps that build's state and stops, with the stale mark."
+          "text": "A member whose folder was removed after a build keeps that build's state and stops. A kept closed line has no marks, and a kept line that isn't closed has the stale mark."
         },
         {
           "id": "v26-4079-2",
@@ -158,7 +162,8 @@
       "title": "Pin program.json's schema and validator on a line's release",
       "lane": "lane-1",
       "after": [
-        "V26-4079"
+        "V26-4079",
+        "V26-4222"
       ],
       "criteria": [
         {
@@ -168,6 +173,10 @@
         {
           "id": "v26-4089-2",
           "text": "A mutant accepting branch is None for In QA fails a contract row."
+        },
+        {
+          "id": "v26-4089-3",
+          "text": "A hold journalled with lead-hold's own data for --on Finance makes record_facts name Finance."
         }
       ]
     },
@@ -248,7 +257,7 @@
   "finish": [
     {
       "id": "finish-1",
-      "text": "A closed member's line is Closed, Ended, In QA or On main, with no need, wait or health mark, whatever its last cut carried.",
+      "text": "A closed member's line is Closed, Ended, In QA or On main, with no need, wait or health mark, whatever its last cut carried. An open ship pull request is the one thing a closed line still adds: an attention-list row asking the operator to merge it.",
       "covers": {
         "criteria": [
           "v26-4219-1"
@@ -331,7 +340,8 @@
           "v26-4079-2",
           "v26-4079-3",
           "v26-4089-1",
-          "v26-4089-2"
+          "v26-4089-2",
+          "v26-4089-3"
         ],
         "proofs": [
           "review",

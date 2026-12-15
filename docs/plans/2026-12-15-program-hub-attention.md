@@ -85,7 +85,8 @@ Out of scope:
 All of the following hold at the integration base's head when it merges into `main`.
 
 1. A closed member's line is Closed, Ended, In QA or On main, with no need, wait or health mark, whatever its last cut
-   carried.
+   carried. An open ship pull request is the one thing a closed line still adds: an attention-list row asking the
+   operator to merge it.
 2. A running member with no story building, in review or merging, and with a story or lane held on a named party,
    reads "Waiting on <party>" and is listed under that party in the attention list.
 3. Only items addressed to the operator are a line's needs and reach the attention list. The lead not listening shows
@@ -107,7 +108,7 @@ All of the following hold at the integration base's head when it merges into `ma
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | V26-4219, V26-4221, V26-4079, V26-4089 | `skills/delivery-views/scripts/program_state.py`, `skills/delivery-views/scripts/program.py`, `skills/delivery-views/assets/program.js`, `skills/delivery-views/assets/program.css`, `skills/delivery-views/references/program.schema.json`, `skills/delivery-views/references/hosted-program-snapshot.schema.json`, `skills/delivery-views/SKILL.md`, `hosted/delivery-viewer/src/program-store.ts`, `hosted/delivery-viewer/src/program-viewer.ts`, `hosted/delivery-viewer/test/program-store.test.ts`, `hosted/delivery-viewer/test/program-ingestion.test.ts`, `hosted/delivery-viewer/test/browser/program-hub.spec.ts`, `tests/test_program_state.py`, `tests/test_program_view.py`, `tests/test_program_hub_docs.py`, `tests/delivery_views_page/program-page.test.mjs`, `tests/delivery_views_page/program-fixtures.mjs`, `tests/delivery_views_page/program-crumb.test.mjs`, `tests/fixtures/delivery-views/hosted/program/` |
+| 1 | 1 | V26-4219, V26-4221, V26-4079, V26-4089 | `skills/delivery-views/scripts/program_state.py`, `skills/delivery-views/scripts/program.py`, `skills/delivery-views/scripts/render.py`, `skills/delivery-views/scripts/public_projection.py`, `skills/delivery-views/assets/program.js`, `skills/delivery-views/assets/program.css`, `skills/delivery-views/references/program.schema.json`, `skills/delivery-views/references/hosted-program-snapshot.schema.json`, `skills/delivery-views/SKILL.md`, `hosted/delivery-viewer/src/program-store.ts`, `hosted/delivery-viewer/src/program-viewer.ts`, `hosted/delivery-viewer/test/program-store.test.ts`, `hosted/delivery-viewer/test/program-ingestion.test.ts`, `hosted/delivery-viewer/test/browser/program-hub.spec.ts`, `tests/test_program_state.py`, `tests/test_program_view.py`, `tests/test_program_hub_docs.py`, `tests/delivery_views_page/program-page.test.mjs`, `tests/delivery_views_page/program-fixtures.mjs`, `tests/delivery_views_page/program-crumb.test.mjs`, `tests/fixtures/delivery-views/hosted/program/` |
 | 1 | 2 | V26-4222, V26-4205, V26-3952, V26-4005 | `skills/run-delivery/scripts/run_delivery.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/run-delivery/SKILL.md`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/references/wait-words.json`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery_hooks.py`, `tests/test_lead_wait.py`, `tests/test_waits.py`, `tests/test_orchestration_state.py`, `tests/test_journal_kinds.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_journal_shape.py`, `tests/test_needs_kinds_docs.py`, `tests/test_own_deliveries.py`, `catalog.json`, `profiles/` |
 
 Each lane's stories run in turn, since each edits the same files as the one before it. The two lanes touch disjoint
@@ -125,7 +126,8 @@ output.
 
 ### V26-4219. Give each program hub line one state, keep health marks apart, and list what needs the operator
 
-Lane 1, tier 1, not blocked. Test-first. Files: PS, PV, `program.schema.json`,
+Lane 1, tier 1, not blocked. Test-first. Files: PS, PV, `skills/delivery-views/scripts/render.py`,
+`skills/delivery-views/scripts/public_projection.py`, `program.schema.json`,
 `hosted-program-snapshot.schema.json`, `hosted/delivery-viewer/src/program-store.ts`,
 `hosted/delivery-viewer/test/program-store.test.ts`, `hosted/delivery-viewer/test/program-ingestion.test.ts`,
 `tests/test_program_state.py`, `tests/test_program_view.py` and `skills/delivery-views/SKILL.md`.
@@ -137,7 +139,8 @@ Decisions:
    merging, and at least one named hold), Merging (a queue item in flight and not pending), In review (a lane
    `reviewing`, a planned story at `review`, or a hand-off pending the lead), Building (a lane `working`, or a planned
    story at `building`), else Idle. Then the plan-side Ready, Planning or Proposed, which the page words as
-   "Not planned". "Running" is no longer a line state, and a program with any line not closed is still Underway. Why:
+   "Not planned". "Running" is no longer a line state, and a program with any line whose record hasn't closed is
+   still Underway, as Running made it before. Drafting and Releasing keep their rules. Why:
    one word per line, and the words the operator reads say what is happening, not just that something is.
 2. **Needs you is the operator's.** `record_facts` keeps the items whose `who` is `operator` as the line's needs, each
    with its words, kind and `since`. Items for the lead or a lane are not needs on the hub. An item without `who`, from
@@ -148,16 +151,23 @@ Decisions:
    an hour, or a hosted copy last read over an hour ago) and `quiet` (no journal entry for 6 hours, and the line waits
    on nobody). A closed line has none. Marks never change the state, and never reach the attention list.
 4. **Named waits.** `record_facts` gives `waits`: one `{party, since}` per named party, earliest `since` kept. A party
-   comes from a lane `waiting` or `blocked` whose `waitingOn` isn't one of the delivery's own stories, nor `lead`, nor
-   empty, with its `since`. It also comes from a standing `story.held` whose data names `on` (V26-4222's shape), at
+   comes from a lane `waiting` or `blocked` whose `waitingOn` isn't one of the delivery's own stories, nor one of its
+   lane ids, nor `lead`, nor a name RD's `OPERATOR_NAMES` holds (the operator's wait is a Needs you item), nor empty,
+   with its `since`. It also comes from a standing `story.held` whose data names `on` (V26-4222's shape), at
    that entry's time. An unnamed blocked lane names no party. Why: a wait is only what the record says, never inferred.
    `waitingOn` in program.json becomes the line's parties, in `since` order.
 5. **The attention list.** program.json's `program` gains `closed: [n, m]` and `attention`:
    `{"needs": [{"rows", "text", "kind", "since"}], "waiting": [{"party", "rows", "since"}]}`. Needs come in line order,
    every one. Waiting rows are grouped by party across lines, longest wait first, all of them, bounded by the schema's
-   maximum. The page does the capping. A closed line contributes nothing. `headline` and `note` stay in the document
-   for older readers, and the page stops drawing them.
-6. **Schemas and the viewer.** `program.schema.json`, PV's validator and `hosted-program-snapshot.schema.json` take the
+   maximum. The page does the capping. A closed line contributes nothing from its record. Its open ship pull request
+   (`release.waiting`) adds one `attention.needs` row of kind `shipPullRequest`, "Merge its ship pull request", since
+   merging it is the operator's call. `headline` and `note` stay in the document for older readers, and the page stops
+   drawing them. A line's `flags` and `asks` are retired: the schema makes them optional, new documents omit them, and
+   PV's validator rule tying an open ship pull request to the Waiting flag goes.
+6. **The page's refresh and the hosted projection.** `render.refreshed_program`, which re-reads each member on every
+   local page load, recomputes `marks`, `attention` and `closed` with the line states, from the same PS functions.
+   `public_projection.project_program`, which builds the hosted cut, carries `marks`, `closed` and `attention`.
+7. **Schemas and the viewer.** `program.schema.json`, PV's validator and `hosted-program-snapshot.schema.json` take the
    new fields and the state list. `program-store.ts` accepts them. Every reader of a line's state that grep finds
    (`program-crumb`, `program-cut`, `snapshot.py`, the hosted projection) is checked and updated. A cut from an older generation, without
    `attention`, `marks` or `closed`, is still accepted and drawn with an empty attention list. Why: a hub published by
@@ -181,8 +191,28 @@ Test scenarios, in `tests/test_program_state.py` and `tests/test_program_view.py
 - A record with both a working lane and a held party: Building, and the party is still listed in the attention list.
 - A closed record whose `needs-you.json` still says `running: true` with a question: Closed, no needs.
 - Ten parties across thirty lines: `attention.waiting` holds one row per party, longest first, with its rows.
-- An item with no `who`: no need.
+- An item of kind `question` with no `who`: no need. An item of an unusual kind with `who: operator`: a need.
 - `record_facts`'s whole dict, as `test_program_state` compares it, updated for the new members.
+- **Order, one row per adjacent pair, on a record where both hold:** an operator item and a held party give Needs
+  you; a queue item in flight and a lane `reviewing` give Merging; a lane `reviewing` and a lane `working` give In
+  review; a held party and a queue item in flight give Merging; a held party and a lane `reviewing` give In review. A
+  pending queue item with nothing else active gives Idle.
+- **Where a party comes from:** a standing `story.held` with `on: "Legal"` and no held lane gives Waiting with
+  `waitingOn: ["Legal"]`. The same hold, then released, gives no party. A lane waiting on `lead`, a lane waiting on one
+  of the delivery's own stories, and a `blocked` lane with no `waitingOn` each give no party and no Waiting. A party held
+  by a lane and by a story hold at different times keeps the earlier `since`.
+- **Marks:** a live list rewritten 61 minutes ago gives `stale`, and 59 minutes ago doesn't. A hosted copy last read
+  over an hour ago gives `stale`. A journal entry 5 hours old with no wait gives no `quiet`. A closed record with a
+  lane waiting on a party, a 7-hour-old journal and a list over an hour old has no waits and no marks, and adds
+  nothing to `attention`.
+- **The program:** two closed lines of five give `closed: [2, 5]`, and needs on rows 3 and 1 come out in line order.
+- **A ship pull request:** a closed line whose release is waiting is Closed with no needs or marks, and adds one
+  `shipPullRequest` row to `attention.needs`.
+- **Parties left out:** a lane blocked on `operator` and a lane waiting on another lane's id give no party.
+- **The refresh and the projection:** `refreshed_program` on a record that changes from working to waiting moves the
+  line to Waiting and its party into `attention`. `project_program` keeps `marks`, `closed` and `attention`.
+- **The older cut:** the hosted viewer's "older one" row uses
+  `tests/fixtures/delivery-views/hosted/program/valid-cross-repository.json`, whose line state is `Running`.
 
 ### V26-4221. Program hub page: an attention list of decisions and named waits, one phrase per line, closed lines folded
 
@@ -199,7 +229,7 @@ Decisions:
    "N more people" as one row that expands to show them. Each row shows up to 3 line chips (the number, in the line's
    colour), then "+N", and the age from `since`.
 3. **Focus.** Clicking a row marks its lines highlighted and fades the rest. When one of its lines sits in a closed
-   fold, which can only be a need from an older cut's shape, the fold opens. Clicking the same row again clears it. The
+   fold (a closed line's ship pull request row), the fold opens. Clicking the same row again clears it. The
    focus is the page's own state, kept across re-reads while its rows still exist.
 4. **Lines.** One phrase per state ("Waiting on Finance", "Waiting on 2 people", "Merging", "In review", "Building",
    "Idle", "Closed", ...), with no second row. Health marks follow the key as faint words: "lead not listening",
@@ -228,47 +258,66 @@ Test scenarios, in `program-page.test.mjs` on `program-fixtures.mjs`:
   group.
 - The same fixture flat: one fold.
 - Clicking a party row: its lines carry the highlight and the others fade. A second click clears both.
-- A need on a line inside a fold: clicking it opens the fold.
+- A ship pull request row for a line inside a fold: clicking it opens the fold.
 - A cut without `attention` (an older generation): no attention list, and the lines draw.
 - The re-read with only the program-lines block changed.
+- A group holding one closed line draws it as a line, not a fold.
+- A party row on 5 lines shows 3 chips and "+2".
+- A closed line reads "N merged", a started line "k of n", and an unstarted line that depends on others "after a, b".
+- The eyebrow's numbers equal `program.closed`.
+- Clicking "N more people" shows the remaining parties.
+- A focused row stays focused after a re-read that keeps the row.
+- The page holds no text from `program.headline`.
 
 ### V26-4079. Keep a member's built line when its record folder can no longer be read
 
-Lane 1, tier 1, after V26-4221. Test-first. Files: PV, `tests/test_program_view.py` and a region of
-`skills/run-delivery/SKILL.md`'s `## Program hubs` section.
+Lane 1, tier 1, after V26-4221. Test-first. Files: PV, `skills/delivery-views/scripts/render.py`,
+`tests/test_program_view.py`, `tests/test_delivery_views_render.py` and a region of `skills/run-delivery/SKILL.md`'s
+`## Program hubs` section.
 
 Decisions:
 
-1. **A member that can't be read keeps its last built line.** When a record or archive member's facts are None, PV
-   takes the line from the previous `program.json` for that key, when there is one, with the `stale` mark (since when
-   it was built). With no previous line, it falls back to the plan-side state with the `stale` mark, never Running.
-   Why: a folder cleaned after close is not a delivery under way.
+1. **A member that can't be read keeps its last built line.** The trigger is a member whose line in the previous
+   `program.json` was found as `record` or `archive`, and that now finds neither (RD's `program_found`, the `find`
+   callback PV's `build` takes, falls to preview, plan or none), or whose facts are None. Then PV takes the line from
+   the previous `program.json` for that key. `render.refreshed_program`'s fallback for an unreadable folder does the
+   same, keeping the built line rather than reading an empty record. A kept line that isn't closed
+   gets the `stale` mark (since when it was built). A kept closed line stays final, with no marks, as every closed line
+   is. With no previous line, it falls back to the plan-side state with the `stale` mark, never Running. Why: a folder
+   cleaned after close is not a delivery under way.
 2. The run-delivery page's sentence "its line reads Running and Out of date" changes to say this.
 
 Done when:
 
-1. A member whose folder was removed after a build keeps that build's state and stops, with the `stale` mark.
+1. A member whose folder was removed after a build keeps that build's state and stops. A kept closed line has no
+   marks, and a kept line that isn't closed has the `stale` mark.
 2. With no earlier build, it shows its plan-side state with the `stale` mark.
 3. The run-delivery page says so, and `tests/test_program_hub_docs.py` pins the sentence.
 
-Test scenarios: build a program with a closed member, delete its archive folder and build again; build first with
-an unreadable `state.json`.
+Test scenarios: build a program with a closed member, delete its archive folder and build again (marks `[]`). Do the
+same with a running member (marks `stale`). Build first with an unreadable `state.json`. A local page load after the
+folder is gone draws the kept line.
 
 ### V26-4089. Pin program.json's schema and validator on a line's release
 
-Lane 1, tier 1, after V26-4079. Test-first. Files: `tests/test_program_view.py`, and PV only if a test finds a
-disagreement.
+Lane 1, tier 1, after V26-4079 and after lane 2's V26-4222. Test-first. Files: `tests/test_program_view.py`,
+`tests/test_program_state.py`, and PV only if a test finds a disagreement.
 
 Decisions:
 
 1. Extend the schema parity test to the line's `release` sub-object: its required keys and its `state` enum,
    including null (V26-4089).
 2. Add a contract row: the validator refuses an In QA release with a null or empty branch (V26-4088).
+3. **The two lanes' seam.** Once V26-4222 has merged, add one row to `tests/test_program_state.py` that journals a hold
+   on a fixture record through the state tool's own `journal` writer, with the data `lead-hold --on Finance` produces
+   (read from RD, not restated), and asserts `record_facts` names Finance among its waits. Why: each lane tests only
+   its own side of `story.held`'s `on`.
 
 Done when:
 
 1. The parity test fails when the schema and `program.validate` disagree on `release`.
 2. A mutant accepting `branch is None` for In QA fails a contract row.
+3. A hold journalled with `lead-hold`'s own data for `--on Finance` makes `record_facts` name Finance.
 
 ### V26-4222. Name whom a held story or lane waits on, and pin the waits the program hub reads
 
@@ -282,8 +331,8 @@ Decisions:
 1. **`lead-hold KEY --text T --on PARTY`.** `on` is optional, one line of at most 120 characters, and goes into
    `story.held`'s data as `on`. The registry gives `story.held` an optional `on` fact. Its vectors and the guide's
    paragraph on holds say so.
-2. **DS `_holds`** returns each standing hold with its `on` when it has one. The views that show a hold keep their
-   words, and add "on <party>" where they name the hold's reason.
+2. **DS `_holds`** returns each standing hold with its `on` when it has one. The delivery views keep their words for a
+   hold; only the program hub names its party.
 3. **V26-3594's three findings.** V26-3552 r1-1 and V26-3426 r1-2 are refused on main today (`lead_hold`'s started
    check, and `focus`'s `_landed_subjects` check). Pin each refusal with a test that fails on its mutant, where none
    does. For V26-3426 r1-1, a lane that set `waiting` on its own handed story rests on landing
@@ -293,7 +342,8 @@ Decisions:
 Done when:
 
 1. `lead-hold KEY --text T --on Finance` journals `story.held` with `on: "Finance"`. Without `--on` the entry is as
-   today.
+   today. A 120-character party is taken, and a 121-character one, or one holding a newline, is refused with nothing
+   written.
 2. `_holds` gives each standing hold's party.
 3. Each of the three findings is pinned by a test that fails on its mutant, or recorded as already pinned with the
    test's name.
@@ -328,6 +378,8 @@ Done when:
    entries' kinds, not on load. Load that clears and returns wakes it.
 2. A `lead-suite` run journals no `blocker.recorded` for its own checkout. Needs you shows the run while it runs,
    and nothing once it ends.
+3. A checkout under the work folder without `lead-suite`'s mark that stops `serve` still journals one
+   `blocker.recorded`, and a marked checkout left behind after its run ends is handled as any other checkout.
 
 ### V26-4005. Pin that every Needs you kind a standing doc names is one the supervisor emits
 
@@ -335,7 +387,10 @@ Lane 2, tier 1, after V26-3952. Test-first. Files: `tests/test_needs_kinds_docs.
 `tests/test_own_deliveries.py`. Also `catalog.json`, `profiles/` and the test catalogue files the binding's
 `planReach` names for a new test module.
 
-As its ticket says. The check runs after V26-3952, so its corpus includes `suiteRunning`.
+As its ticket says. The check runs after V26-3952, so its corpus includes `suiteRunning`. It reads producers from
+RD's and `tracker_publisher.py`'s source, never from the docs. It asserts the documented set is non-empty and
+includes `question`, `drafts`, `listener` and `suiteRunning`. One row runs the check's function on a corpus with a
+planted kind no producer emits, and asserts it names that kind and its document.
 
 ## Shared resources
 
@@ -365,11 +420,12 @@ As its ticket says. The check runs after V26-3952, so its corpus includes `suite
 ## Sensors
 
 - **V26-4219:** `tests.test_program_state`, `tests.test_program_view`, `tests.test_program_hub_docs`,
-  `tests.test_delivery_views_hosted`, `tests.test_delivery_views_snapshots`, `tests.test_run_delivery_hosted`, and the
+  `tests.test_delivery_views_render`, `tests.test_delivery_views_hosted_projection`, `tests.test_delivery_views_hosted`, `tests.test_delivery_views_snapshots`, `tests.test_run_delivery_hosted`, and the
   hosted viewer's `npm run typecheck` and `npx vitest run test/program-store.test.ts test/program-ingestion.test.ts`.
 - **V26-4221:** `tests.test_delivery_views_page`, `tests.test_program_hub_docs`, and the hosted viewer's typecheck
   and its program-hub browser spec.
-- **V26-4079 and V26-4089:** `tests.test_program_view` and `tests.test_program_hub_docs`.
+- **V26-4079 and V26-4089:** `tests.test_program_view`, `tests.test_program_state`, `tests.test_delivery_views_render`
+  and `tests.test_program_hub_docs`.
 - **V26-4222:** `tests.test_run_delivery`, `tests.test_waits`, `tests.test_orchestration_state`,
   `tests.test_journal_kinds` and `tests.test_journal_shape`.
 - **V26-4205:** `tests.test_run_delivery_supervisor`, `tests.test_run_delivery_hooks` and `tests.test_lead_wait`.
