@@ -205,7 +205,58 @@ class NeedsTests(unittest.TestCase):
         self.assertEqual((found["needs"], found["listener"]), ([], False))
 
 
+def lead_hold_entries(state: dict, journal: list[dict], *argv: str) -> list[dict]:
+    """What run-delivery's own `lead-hold <argv>` journals on a record holding `state` and `journal`, as entries: its
+    `lead_hold`, run in this process with only the record's read, the state tool's journal write and the command's
+    name stood in for, so the hold's data is the command's own, never a copy."""
+    import argparse
+    import contextlib
+    import io
+    import json
+    import types
+    from unittest import mock
+    spec = importlib.util.spec_from_file_location("run_delivery_for_holds", PRODUCT_ROOT / "skills/run-delivery/scripts/run_delivery.py")
+    rd = importlib.util.module_from_spec(spec)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(rd)
+    finally:
+        sys.dont_write_bytecode = previous
+    written: list[dict] = []
+
+    def state_tool(*args: str, check: bool = True) -> subprocess.CompletedProcess:
+        named = dict(zip(args[1::2], args[2::2]))
+        written.append({"id": len(journal) + len(written) + 1, "kind": named["--kind"], "subject": named["--subject"],
+                        "at": ago(minutes=1), "data": json.loads(named["--data"])})
+        return subprocess.CompletedProcess(args, 0, json.dumps({"entry": {"id": written[-1]["id"]}}), "")
+    # The arguments as lead-hold's own subcommand parser names them: the story, then --text or --clear, and --on.
+    key, rest = argv[0], list(argv[1:])
+    named = dict(zip(rest[::2], rest[1::2]))
+    args = argparse.Namespace(key=key, text=named.get("--text"), clear="--clear" in rest, on=named.get("--on"))
+    with mock.patch.object(rd, "cfg", lambda: types.SimpleNamespace(release=PRODUCT_ROOT)), \
+            mock.patch.object(rd, "load_state", lambda: {"state": state, "journal": journal}), \
+            mock.patch.object(rd, "state_tool", state_tool), mock.patch.object(rd, "flow_command", lambda: "run-delivery"), \
+            contextlib.redirect_stdout(io.StringIO()):
+        rd.lead_hold(args)
+    return written
+
+
 class WaitsTests(unittest.TestCase):
+    def test_a_hold_journalled_by_lead_hold_on_finance_is_a_wait_on_finance(self) -> None:
+        """The two lanes' seam: run-delivery's `lead-hold PH-2 --text T --on Finance` journals `story.held`, and the
+        hub's record_facts names Finance among the record's waits from that entry as journalled."""
+        state = {"planned": [{"subject": "PH-2", "stage": "planned"}], "queue": [], "lanes": []}
+        journal = [{"id": 1, "kind": "lane.assigned", "subject": "PH-1", "at": ago(hours=2), "data": {}}]
+        written = lead_hold_entries(state, journal, "PH-2", "--text", "waits on the budget", "--on", " Finance ")
+        self.assertEqual([entry["kind"] for entry in written], ["story.held"])
+        facts_ = ps.record_facts(state, journal + written, None, live=True)
+        self.assertEqual(facts_["waits"], [{"party": "Finance", "since": written[0]["at"]}])
+        self.assertEqual(ps.line(1, "Ready", facts_, None, NOW)["state"], "Waiting")
+        # Without --on, the hold names nobody.
+        plain = lead_hold_entries(state, journal, "PH-2", "--text", "waits on the budget")
+        self.assertEqual(ps.record_facts(state, journal + plain, None, live=True)["waits"], [])
+
     def waits(self, state: dict, journal=()) -> list[dict]:
         return read_record(state, journal)[1]["waits"]
 

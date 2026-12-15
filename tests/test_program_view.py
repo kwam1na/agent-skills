@@ -535,6 +535,71 @@ class MembershipTests(unittest.TestCase):
                          list(program.program_state.PROGRAM_STATES))
 
 
+class ReleaseContractTests(unittest.TestCase):
+    """A line's `release` as program.schema.json and program.validate both read it: the same keys, the same states,
+    and an In QA release naming its dev-alt branch."""
+
+    def setUp(self) -> None:
+        self.doc = Repository({f"{FOLDER}/PH-2-rest.md": "# Two\n"},
+                              {"PH-2": {"source": "record", "path": "/r/PH-2/state"}}).build()
+        self.release = json.loads(SCHEMA.read_text())["properties"]["lines"]["items"]["properties"]["release"]["anyOf"][1]
+
+    def accepted(self, release: object, state: str = "Closed") -> bool:
+        """Whether program.validate takes `release` on line 2, a delivered line whose state is `state`."""
+        doc = copy.deepcopy(self.doc)
+        doc["lines"][1].update(state=state, release=release, waitingOn=None, marks=[])
+        doc["program"]["closed"] = [1, len(doc["lines"])]
+        try:
+            program.validate(doc)
+        except program.ProgramError:
+            return False
+        return True
+
+    def test_the_schema_and_the_validator_agree_on_a_release_s_keys_and_states(self) -> None:
+        from jsonschema import Draft202012Validator
+        schema = Draft202012Validator(self.release)
+        self.assertEqual(sorted(self.release["required"]), ["branch", "state", "waiting"])
+        self.assertIn(None, self.release["properties"]["state"]["enum"])
+        candidates = ["On main", "In QA", None, "Closed", "Ended", "Running", "", "in qa", 5]
+        for state in candidates:
+            release = {"state": state, "branch": "dev-alt-8" if state == "In QA" else None, "waiting": False}
+            line_state = state if state in ("On main", "In QA") else "Closed"
+            with self.subTest(state=state):
+                self.assertEqual(self.accepted(release, line_state), schema.is_valid(release))
+        # The states both take are the schema's enum, null among them.
+        taken = [state for state in candidates if schema.is_valid({"state": state, "branch": "dev-alt-8" if state == "In QA"
+                                                                    else None, "waiting": False})]
+        self.assertEqual(taken, list(self.release["properties"]["state"]["enum"]))
+        # Each required key, left out, is refused by both; an unknown key is refused by both.
+        whole = {"state": None, "branch": None, "waiting": True}
+        for key in self.release["required"]:
+            partial = {name: value for name, value in whole.items() if name != key}
+            with self.subTest(missing=key):
+                self.assertEqual((self.accepted(partial), schema.is_valid(partial)), (False, False))
+        self.assertEqual((self.accepted({**whole, "extra": 1}), schema.is_valid({**whole, "extra": 1})), (False, False))
+        self.assertEqual((self.accepted(whole), schema.is_valid(whole)), (True, True))
+        for waiting in ("yes", None, 1):
+            with self.subTest(waiting=waiting):
+                self.assertEqual((self.accepted({**whole, "waiting": waiting}), schema.is_valid({**whole, "waiting": waiting})),
+                                 (False, False))
+
+    def test_an_in_qa_release_names_its_branch_and_no_other_release_does(self) -> None:
+        for branch in (None, "", 5):
+            with self.subTest(branch=branch):
+                self.assertFalse(self.accepted({"state": "In QA", "branch": branch, "waiting": False}, "In QA"))
+        self.assertTrue(self.accepted({"state": "In QA", "branch": "dev-alt-8", "waiting": False}, "In QA"))
+        self.assertFalse(self.accepted({"state": "In QA", "branch": "d" * 256, "waiting": False}, "In QA"))
+        for state, line_state in (("On main", "On main"), (None, "Closed")):
+            with self.subTest(state=state):
+                self.assertFalse(self.accepted({"state": state, "branch": "dev-alt-8", "waiting": False}, line_state))
+        doc = copy.deepcopy(self.doc)
+        doc["lines"][1].update(state="In QA", release={"state": "In QA", "branch": None, "waiting": False}, waitingOn=None,
+                               marks=[])
+        doc["program"]["closed"] = [1, len(doc["lines"])]
+        with self.assertRaisesRegex(program.ProgramError, r"\$\.lines\[1\]\.release\.branch: names the dev-alt branch"):
+            program.validate(doc)
+
+
 def facts(**given) -> dict:
     """A record's facts as the sheet reads them: an idle delivery under way, heard from now, unless `given` says
     otherwise."""
