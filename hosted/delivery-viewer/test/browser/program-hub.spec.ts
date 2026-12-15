@@ -6,8 +6,9 @@ import { credentials, startServer } from "../launcher.mjs";
 import { BOARDS, line, program, renderProgram } from "../../../../tests/delivery_views_page/program-fixtures.mjs";
 
 // Direction A on the program hub, in a real browser: each started line in its own lane colour, stops as ticks in that
-// colour, state colour only on Needs you and Waiting, plan-side lines dashed in the edge colour, and the heading set as
-// the program's name over a tagline. The hosted page runs under the viewer's own CSP, which refuses style attributes,
+// colour, state colour only on Needs you and Waiting, plan-side lines dashed in the edge colour, the heading set as the
+// program's name over a tagline with how many lines closed above it, and the attention list's line chips ringed in their
+// lines' colours. The hosted page runs under the viewer's own CSP, which refuses style attributes,
 // so a colour set any other way than through the style object is caught here and nowhere else.
 
 const [{ repository, token }] = credentials;
@@ -88,7 +89,7 @@ async function heading(page: Page) {
         spacing: s.letterSpacing, colour: s.color };
     };
     const root = getComputedStyle(document.documentElement);
-    return { name: style("h1.program-name"), tagline: style("p.program-tagline"), meta: style("p.program-meta"),
+    return { name: style("h1.program-name"), tagline: style("p.program-tagline"), eyebrow: style("p.program-eyebrow"),
       soft: root.getPropertyValue("--soft").trim(), faint: root.getPropertyValue("--faint").trim() };
   });
 }
@@ -98,6 +99,7 @@ for (const theme of ["dark", "light"] as const) {
     await page.emulateMedia({ colorScheme: theme });
     const value = cut();
     value.program.name = "Admin data layer: one way to load, cache and show server data";
+    value.program.attention = { needs: [], waiting: [{ party: "Finance", rows: [1, 2, 3], since: null }] };
     await page.goto(await publishProgram(value));
     const lines = await drawn(page);
     // Three lines in QA, each its row's lane colour on the track and on every tick; the Ready line in the edge colour.
@@ -109,16 +111,19 @@ for (const theme of ["dark", "light"] as const) {
     const head = await heading(page);
     expect([head.name?.text, head.tagline?.text]).toEqual(["Admin data layer", "One way to load, cache and show server data"]);
     expect(head.name?.family).toContain("Newsreader");
-    expect(head.name?.weight).toBe("300");
+    expect(head.name?.weight).toBe("400");
     if (info.project.name === "desktop") {
-      expect([head.name?.size, head.name?.lineHeight]).toEqual(["76px", `${(76 * 1.02).toFixed(2).replace(/0$/, "")}px`]);
-      expect(head.name?.spacing).toBe("-1.52px");
+      expect([head.name?.size, head.name?.lineHeight]).toEqual(["44px", "48.4px"]);
+      expect(head.name?.spacing).toBe("-0.44px");
     }
     expect([head.tagline?.size, head.tagline?.colour]).toEqual(["17px", await page.evaluate((v) => {
       const probe = document.createElement("span"); probe.style.color = v; (document.body as unknown as { appendChild(node: unknown): void }).appendChild(probe);
       const got = getComputedStyle(probe).color; probe.remove(); return got; }, head.soft)]);
-    expect(head.meta?.family).toContain("Geist Mono");
-    expect(head.meta?.size).toBe("12px");
+    expect([head.eyebrow?.text, head.eyebrow?.size]).toEqual(["3 of 4 closed", "11.5px"]);
+    expect(head.eyebrow?.family).toContain("Geist Mono");
+    // The attention row's chips are ringed in their lines' colours, set through the style object under the CSP.
+    expect(await page.evaluate(() => [...document.querySelectorAll(".attention-row .chip")].map((chip) => getComputedStyle(chip).borderTopColor)))
+      .toEqual([LANES[theme][0], LANES[theme][1], LANES[theme][2]].map(String));
     if (info.project.name === "desktop") expect(await stationsInView(page)).toEqual([true, true]);
     await shot(page, info, `hosted-hub-${theme}`);
   });
@@ -130,14 +135,14 @@ for (const theme of ["dark", "light"] as const) {
     expect(lines.map((line) => line.track)).toEqual([LANES[theme][0], LANES[theme][1], LANES[theme][2], EDGE[theme]]);
     for (const line of lines.slice(0, 3)) for (const tick of line.ticks) expect(tick).toBe(line.track);
     const head = await heading(page);
-    expect([head.name?.text, head.name?.weight, head.tagline]).toEqual(["Admin data layer", "300", null]);
+    expect([head.name?.text, head.name?.weight, head.tagline]).toEqual(["Admin data layer", "400", null]);
     if (info.project.name === "desktop") expect(await stationsInView(page)).toEqual([true, true]);
     // A merged line's run into its station is solid.
     expect(await page.evaluate(() => getComputedStyle(document.querySelector('.map-line[data-row="1"] .map-run')!).strokeDasharray)).toBe("none");
     await shot(page, info, `local-hub-releasing-${theme}`);
 
-    // Line 1 Closed and Waiting, line 2 Running and Needs you: each mark in its state colour, never its lane colour,
-    // while each track keeps its lane colour.
+    // Line 1 Closed, its ship pull request open, line 2 Needs you: the held mark in its state colour, never its lane
+    // colour, while each track keeps its lane colour.
     await openLocal(page, String(renderProgram(BOARDS.needsYou())));
     const asking = await drawn(page);
     const states = await page.evaluate(() => {
@@ -147,17 +152,17 @@ for (const theme of ["dark", "light"] as const) {
       const css = (selector: string, name: string) => getComputedStyle(document.querySelector(selector)!).getPropertyValue(name).trim();
       return { held: probe(root.getPropertyValue("--held").trim()), wait: probe(root.getPropertyValue("--wait").trim()),
         wash: probe(root.getPropertyValue("--held-wash").trim()), edge: probe(root.getPropertyValue("--edge").trim()),
-        lead: css(".program-headline-ask", "color"), note: css('.map-line[data-row="2"] .map-note', "fill"),
-        todo: css('.map-line[data-row="2"] .map-stop.todo', "stroke"), panel: css('.strip-part[data-part="needs"]', "background-color"),
+        kind: css(".attention-kind.held", "color"), note: css('.map-line[data-row="2"] .map-note', "fill"),
+        todo: css('.map-line[data-row="2"] .map-stop.todo', "stroke"), phrase: css('.program-line[data-row="2"] .line-facts', "color"),
         dash: css('.map-line[data-row="1"] .map-run', "stroke-dasharray") };
     });
-    expect([asking[0].wait, asking[0].mark]).toEqual([true, states.wait]);
+    expect([asking[0].wait, asking[0].held]).toEqual([false, false]);
     expect([asking[1].held, asking[1].mark]).toEqual([true, states.held]);
     expect([asking[0].track, asking[1].track]).toEqual([LANES[theme][0], LANES[theme][1]]);
     expect([asking[2].track, asking[3].track]).toEqual([EDGE[theme], EDGE[theme]]);
-    // The headline's lead, the held line's note and the strip's Needs you panel in the held colours; the stories still
-    // to come in the edge colour; a run waiting on its ship pull request dotted.
-    expect([states.lead, states.note, states.panel]).toEqual([states.held, states.held, states.wash]);
+    // The attention list's Needs you, the held line's note and its phrase in the held colour; the stories still to come
+    // in the edge colour; a run waiting on its ship pull request dotted.
+    expect([states.kind, states.note, states.phrase]).toEqual([states.held, states.held, states.held]);
     expect(states.todo).toBe(states.edge);
     expect(states.dash).not.toBe("none");
     // The QA station nothing has merged into yet is a ring in the edge colour; the Lines list has its four columns.
@@ -167,7 +172,7 @@ for (const theme of ["dark", "light"] as const) {
     if (info.project.name === "desktop") expect(plain.columns).toBe(4);
 
     // A started line with no integration branch yet is dashed in its own lane colour, never the edge colour.
-    await openLocal(page, String(renderProgram(program([line(1, "Running", { stops: [1, 3], dashed: true })],
+    await openLocal(page, String(renderProgram(program([line(1, "Building", { stops: [1, 3], dashed: true })],
       { state: "Underway", headline: "Line 1 is running: 1 of 3 stops." }))));
     const dashed = await drawn(page);
     expect(dashed[0].track).toBe(LANES[theme][0]);
