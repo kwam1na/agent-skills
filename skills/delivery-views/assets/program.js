@@ -1,9 +1,10 @@
 // The program hub: every delivery under a program plan as one network map. Each member is a line in its lane colour
 // with its stories as stops; a line cut from another branches off it; lines converge on each QA station and then main.
-// A mark's shape is its line's state, and colour is spent only on trouble: Needs you and Waiting. Above the map the
-// program's headline; under it a strip (deliveries closed, where it is, what needs you) and the Lines list, grouped as
-// the plan declares, each row opening that delivery's live view, its plan preview or its hosted page. Built on the page controller: location, focus and redraws
-// are page.js's, as are the corner's theme switch and Go to.
+// A mark's shape is its line's state, and colour is spent only on trouble: Needs you and Waiting. Under the program's
+// name, how many lines have closed above it, the attention list: every decision only the operator makes, then the
+// parties lines wait on, longest wait first. Then the map, and the Lines list, grouped as the plan declares, one phrase
+// per line, closed lines folded; each row opens that delivery's live view, its plan preview or its hosted page. Built on
+// the page controller: location, focus and redraws are page.js's, as are the corner's theme switch and Go to.
 (function () {
   "use strict";
   var app = document.getElementById("app");
@@ -15,14 +16,15 @@
   page.corner({ themeKey: typeof VIEW.themeKey === "string" ? VIEW.themeKey : null });
 
   var SVG = "http://www.w3.org/2000/svg";
-  var STATES = ["Running", "On main", "In QA", "Ended", "Closed", "Ready", "Planning", "Proposed"];
   var PLAN_STATES = { Proposed: true, Planning: true, Ready: true };
   var CLOSED_STATES = ["Closed", "Ended", "In QA", "On main"];
+  // A line whose record hasn't closed, in one of its states; Running is an earlier build's word for all of them.
+  var RUNNING = { "Needs you": true, Waiting: true, Merging: true, "In review": true, Building: true, Idle: true, Running: true };
   // A mark's shape for each state: the state sheet's marks, drawn in ink.
-  var SHAPES = { Running: "live", "On main": "main", "In QA": "station", Ended: "ended", Closed: "closed",
+  var SHAPES = { "On main": "main", "In QA": "station", Ended: "ended", Closed: "closed",
     Ready: "ready", Planning: "planning", Proposed: "proposed" };
-  var STATE_WORDS = { Running: "Running", "On main": "On main", "In QA": "In QA", Ended: "Ended", Closed: "Closed",
-    Ready: "Ready", Planning: "Planning", Proposed: "Proposed" };
+  // The parties shown before "N more people", and the line chips an attention row shows before "+N".
+  var PEOPLE = 5, CHIPS = 3;
   // Where things sit on the map, in the map's own units: along the line, then across the lines.
   // Where things sit on the map, in the map's own units, as direction A spaces them: rows 90 apart from 70, a stacked
   // line's S-curve 90 long, stops 32 apart from 30 in (10 after a curve) and 18 before the line's end, a 6-unit half
@@ -62,33 +64,15 @@
 
   /** The program document, or null when it can't be read as one: the page then shows its skeleton. */
   function readable(doc) {
-    return isObject(doc) && doc.schemaVersion === "delivery-program/1" && isObject(doc.program) && Array.isArray(doc.lines) ? drawnAsBefore(doc) : null;
-  }
-  // A stopgap until the page draws one state per line: a running line's state reads as Running, and its flags and what
-  // it asks come back from its state, its marks, its parties and the attention list. A document an earlier build wrote
-  // keeps its own.
-  var RUNNING_NOW = { "Needs you": true, Waiting: true, Merging: true, "In review": true, Building: true, Idle: true };
-  function drawnAsBefore(doc) {
-    var needs = isObject(doc.program.attention) ? list(doc.program.attention.needs) : [];
-    return Object.assign({}, doc, { lines: doc.lines.map(function (line) {
-      if (!isObject(line) || Array.isArray(line.flags)) { return line; }
-      var kinds = list(line.marks).map(function (mark) { return isObject(mark) ? mark.kind : null; });
-      var running = RUNNING_NOW[line.state] === true;
-      var asked = needs.filter(function (need) { return isObject(need) && list(need.rows).indexOf(line.row) >= 0; })[0];
-      var flags = [];
-      if (line.state === "Needs you") { flags.push("Needs you"); }
-      if (line.state === "Waiting" || line.state === "Merging" || list(line.waitingOn).length || (isObject(line.release) && line.release.waiting)) { flags.push("Waiting"); }
-      if (running && kinds.indexOf("quiet") >= 0) { flags.push("Quiet"); }
-      if (running && kinds.indexOf("stale") >= 0) { flags.push("Out of date"); }
-      return Object.assign({}, line, { state: running ? "Running" : line.state, flags: flags,
-        asks: line.state === "Needs you" && asked ? asked.text : null });
-    }) });
+    return isObject(doc) && doc.schemaVersion === "delivery-program/1" && isObject(doc.program) && Array.isArray(doc.lines) ? doc : null;
   }
   var shown = { doc: readable(read("delivery-program")), lines: read("program-lines") || {} };
   if (!isObject(shown.lines)) { shown.lines = {}; }
 
-  /** A line's colour is its row's lane colour, ten of them, so no line moving changes another's colour. */
-  function colour(row) { return "var(--l" + (((Number(row) || 1) - 1) % 10 + 1) + ")"; }
+  /** A line's colour is its row's lane colour, six of them repeating, so no line moving changes another's colour. The
+   * number, not the colour, identifies a line. */
+  function colour(row) { return "var(--l" + (((Number(row) || 1) - 1) % 6 + 1) + ")"; }
+  function running(line) { return RUNNING[line.state] === true; }
   /** A started line takes its lane colour; a plan-side line, not yet started, stays in the edge colour. */
   function lineColour(line) { return PLAN_STATES[line.state] === true ? "var(--edge)" : colour(line.row); }
   function drawnOf(line) { return isObject(shown.lines[String(line.row)]) ? shown.lines[String(line.row)] : {}; }
@@ -112,17 +96,21 @@
     var rest = String(title).slice(at + 2);
     return { name: String(title).slice(0, at), tagline: rest.charAt(0).toUpperCase() + rest.slice(1) };
   }
-  /** The meta line: the program plan, where the document names it, and how many of its deliveries have closed. */
-  function metaOf(doc) {
-    var closed = doc.lines.filter(function (line) { return CLOSED_STATES.indexOf(line.state) >= 0; }).length;
-    var parts = typeof doc.program.plan === "string" && doc.program.plan ? [doc.program.plan] : [];
-    return parts.concat([closed + " of " + plural(doc.lines.length, "delivery", "deliveries") + " closed"]).join(" · ");
+  /** [closed lines, lines]: the program's own count, else counted from its lines, as a cut an older watcher sent. */
+  function closedOf(doc) {
+    var said = doc.program.closed;
+    if (Array.isArray(said) && said.length === 2 && said.every(function (n) { return typeof n === "number"; })) { return said; }
+    return [doc.lines.filter(function (line) { return CLOSED_STATES.indexOf(line.state) >= 0; }).length, doc.lines.length];
   }
   function nameOf(line) { return line.key ? line.key + ": " + line.title : line.title; }
+  /** A line's trouble: Needs you (held) or Waiting (wait), as its one state says; an earlier build's flags say it too. */
   function trouble(line) {
     var flags = list(line.flags);
-    return flags.indexOf("Needs you") >= 0 ? "held" : flags.indexOf("Waiting") >= 0 ? "wait" : null;
+    if (line.state === "Needs you" || flags.indexOf("Needs you") >= 0) { return "held"; }
+    return line.state === "Waiting" || (line.state === "Running" && flags.indexOf("Waiting") >= 0) ? "wait" : null;
   }
+  /** A closed line whose ship pull request is still open: it runs on, dotted, toward QA. */
+  function shipOpen(line) { return CLOSED_STATES.indexOf(line.state) >= 0 && isObject(line.release) && line.release.waiting === true; }
 
   /** Each line's stops: its stories when its record names them, else as many as its stops count, else none. */
   function stopsOf(line) {
@@ -167,7 +155,7 @@
       var spots = stops.map(function (story, index) { return Math.round((first + index * period) * 10) / 10; });
       // A running line's mark sits in the gap between the last story that has landed and the first still to come.
       var markAt = null;
-      if (line.state === "Running") {
+      if (running(line)) {
         var next = stops.map(function (story) { return Boolean(story.landed); }).indexOf(false);
         markAt = next < 0 ? end : next === 0 ? run + (spots.length ? (spots[0] - run) / 2 : PLANNED / 2)
           : Math.round((spots[next - 1] + spots[next]) / 2 * 10) / 10;
@@ -191,11 +179,10 @@
     // A closed line whose ship pull request is open runs on toward QA even before anything has merged into it: the
     // station is drawn then, not started, on the rows of the lines that are moving.
     if (!stations.length) {
-      var waiting = lines.filter(function (line) { return !PLAN_STATES[line.state] && line.state !== "Running" &&
-        list(line.flags).indexOf("Waiting") >= 0; });
+      var waiting = lines.filter(shipOpen);
       if (waiting.length) {
-        var moving = lines.filter(function (line) { return line.state === "Running" || waiting.indexOf(line) >= 0; });
-        var runningLine = moving.filter(function (line) { return line.state === "Running"; })[0];
+        var moving = lines.filter(function (line) { return running(line) || waiting.indexOf(line) >= 0; });
+        var runningLine = moving.filter(running)[0];
         stations.push({ branch: isObject(waiting[0].release) && waiting[0].release.branch ? waiting[0].release.branch : "QA",
           rows: moving.map(function (line) { return line.row; }), started: false,
           // Not started, it stands on the running line's row, else the last moving line's, as StateUnderway sets it.
@@ -269,17 +256,16 @@
   function noteOf(line, held) {
     var key = line.key || "No key yet";
     var stops = Array.isArray(line.stops) ? line.stops : [held.stops.filter(function (s) { return s.landed; }).length, held.stops.length];
-    var flags = list(line.flags);
     if (PLAN_STATES[line.state] === true) {
       var after = list(line.dependsOn).length ? " · depends on " + line.dependsOn.join(", ") : "";
       return (line.key ? line.key + " · " : "") + (line.state === "Proposed" ? "not planned" : line.state.toLowerCase()) + after;
     }
     var said = [key];
-    if (line.state === "Running") { said.push(stops[0] + " of " + stops[1]); }
-    else if (flags.indexOf("Waiting") >= 0) { said.push(line.state.toLowerCase()); }
+    if (running(line)) { said.push(stops[0] + " of " + stops[1]); }
     else { said.push(plural(stops[1], "story", "stories")); var span = spanOf(held.stops); if (span) { said.push(span); } }
-    if (flags.indexOf("Needs you") >= 0) { said.push("needs you"); }
-    else if (flags.indexOf("Waiting") >= 0) { said.push(line.state === "Running" ? "waiting" : "ship pull request open"); }
+    if (trouble(line) === "held") { said.push("needs you"); }
+    else if (trouble(line) === "wait") { said.push("waiting"); }
+    else if (shipOpen(line)) { said.push("ship pull request open"); }
     return said.join(" · ");
   }
   /** How long a line took, from its first story's landing to its last: "3 h 49 min". */
@@ -308,10 +294,10 @@
     var parent = held.parent !== null ? shape.placed[held.parent] : null;
     var lead = parent ? moveTo(held.start, parent.across) + curveTo([held.start, parent.across], [held.run, held.across])
       : moveTo(held.start, held.across);
-    var running = line.state === "Running";
-    var lit = running ? held.markAt - MARK_GAP : held.end;
+    var live = running(line);
+    var lit = live ? held.markAt - MARK_GAP : held.end;
     add(group, svg("path", { "class": "map-track" + (planned ? " dashed" : ""), d: lead + lineTo(lit, held.across) }));
-    if (running && held.markAt + MARK_GAP < held.end) {
+    if (live && held.markAt + MARK_GAP < held.end) {
       add(group, svg("path", { "class": "map-rest", d: moveTo(held.markAt + MARK_GAP, held.across) + lineTo(held.end, held.across) }));
     }
     var station = null, into = null;
@@ -321,7 +307,7 @@
       into = station ? [station.along, station.across, 11] : null;
     } else if (line.state === "On main") {
       into = [shape.main.along, shape.main.across, 10];
-    } else if (list(line.flags).indexOf("Waiting") >= 0 && !running && shape.stations.length) {
+    } else if (shipOpen(line) && shape.stations.length) {
       into = [shape.stations[0].along, shape.stations[0].across, 11];
     }
     if (into) {
@@ -355,8 +341,8 @@
         : svg("rect", { "class": "map-stop-hit", x: p.x - 8, y: p.y - 10, width: 16, height: 20 });
       add(group, add(holder, hit, dot));
     });
-    var end = at(running ? held.markAt : held.end, held.across);
-    var shapeName = SHAPES[line.state] || "proposed";
+    var end = at(live ? held.markAt : held.end, held.across);
+    var shapeName = live ? "live" : SHAPES[line.state] || "proposed";
     var mark = svg("g", { "class": "map-mark " + shapeName + (trouble(line) ? " " + trouble(line) : ""),
       transform: "translate(" + end.x + " " + end.y + ")", "data-shape": shapeName });
     markShape(mark, shapeName);
@@ -429,90 +415,126 @@
     return map;
   }
 
-  /**
-   * The strip under the map, three open parts as the boards set them. While nothing needs you: how many deliveries
-   * have closed, as a large number over a bar of one segment per line; where the program is, in its own sentence; and
-   * what waits, or nothing. While a line needs you: that first, on a held wash, then the running line's stops, then
-   * what waits.
-   */
-  function drawStrip(doc) {
-    var members = doc.lines.filter(function (line) { return line.member; });
-    var closed = doc.lines.filter(function (line) { return CLOSED_STATES.indexOf(line.state) >= 0; });
-    var asking = doc.lines.filter(function (line) { return list(line.flags).indexOf("Needs you") >= 0; });
-    var waiting = doc.lines.filter(function (line) { return list(line.flags).indexOf("Waiting") >= 0 && line.state !== "Running"; });
-    var running = doc.lines.filter(function (line) { return line.state === "Running"; });
-    var landed = doc.lines.reduce(function (sum, line) { return sum + (Array.isArray(line.stops) ? line.stops[0] : 0); }, 0);
-    var strip = el("div", "program-strip");
-    var part = function (name, label, said, note) {
-      var labelled = el("span", "strip-label");
-      [].concat(label).forEach(function (bit) { add(labelled, bit); });
-      var one = add(el("div", "strip-part"), labelled, said, note ? el("span", "strip-note", note) : null);
-      one.setAttribute("data-part", name);
-      return one;
-    };
-    var big = function (number, of) {
-      return add(el("div", "strip-said strip-count"), el("span", "strip-number", String(number)), " ", el("span", "strip-of", of));
-    };
-    var rows = function (lines) { return lines.map(function (line) { return "line " + line.row; }).join(", "); };
-    var waitPart = waiting.length ? part("waiting", [icon("wait"), el("span", null, "Waiting · " + rows(waiting))],
-      el("span", "strip-said", waiting.length === 1 ? "Its ship pull request is open" : "Their ship pull requests are open")) : null;
-    if (waitPart) { waitPart.classList.add("wait"); }
-    var parts;
-    if (asking.length) {
-      var said = doc.program.state === "Needs you" ? doc.program.headline.replace(/^Line \d+ needs you: /, "") : "Open the line's Needs you";
-      var needs = part("needs", [icon("held"), el("span", null, "Needs you · " + rows(asking))], el("span", "strip-said", said));
-      needs.classList.add("held");
-      var lead = running[0];
-      var lanes = lead ? stopsOf(lead).map(function (story) { return story.lane; }).filter(function (lane, at, all) {
-        return lane && all.indexOf(lane) === at; }).length : 0;
-      var last = lead ? stopsOf(lead).filter(function (story) { return story.landed && story.landedAt; })
-        .sort(function (x, y) { return Date.parse(x.landedAt) - Date.parse(y.landedAt); }).pop() : null;
-      var runPart = lead && Array.isArray(lead.stops) ? part("running", "Running", big(lead.stops[0], "of " + lead.stops[1] +
-        " stops on line " + lead.row + (lanes ? " · " + plural(lanes, "lane", "lanes") : "")),
-        last ? "last landed " + when(last.landedAt) + " · " + last.subject : null) : null;
-      parts = [needs, runPart, waitPart];
-    } else {
-      var bar = el("div", "strip-bar");
-      bar.setAttribute("aria-hidden", "true");
-      doc.lines.forEach(function (line) { bar.appendChild(el("span", "strip-segment" + (CLOSED_STATES.indexOf(line.state) >= 0 ? " closed" : ""))); });
-      var byState = {};
-      doc.lines.forEach(function (line) { byState[line.state] = (byState[line.state] || 0) + 1; });
-      var where = STATES.filter(function (state) { return byState[state]; }).map(function (state) {
-        return byState[state] + " " + (state === "In QA" || state === "On main" ? STATE_WORDS[state].replace(/^In /, "in ").replace(/^On /, "on ")
-          : STATE_WORDS[state].toLowerCase()); });
-      parts = [part("closed", "Deliveries", add(el("div", null), big(closed.length, "of " + doc.lines.length + " closed · " +
-          plural(landed, "story", "stories") + " landed"), bar)),
-        part("where", "Where it is", el("span", "strip-said", doc.program.headline), doc.program.state + " · " + where.join(" · ")),
-        waitPart || part("needs", "Needs you", el("span", "strip-said", "Nothing"))];
-    }
-    parts.forEach(function (one) { if (one) { strip.appendChild(one); } });
-    strip.setAttribute("data-members", String(members.length));
-    return strip;
+  /** How long ago a time was, as the attention list says it: "12 min", "9 h", "4 d"; null without a time. */
+  function ageOf(stamp) {
+    var at = Date.parse(stamp);
+    if (typeof stamp !== "string" || isNaN(at)) { return null; }
+    var minutes = Math.max(0, Math.floor((Date.now() - at) / 60000));
+    if (minutes < 60) { return minutes + " min"; }
+    if (minutes < 48 * 60) { return Math.floor(minutes / 60) + " h"; }
+    return Math.floor(minutes / (24 * 60)) + " d";
   }
-  function icon(kind) {
-    var mark = svg("svg", { "class": "strip-icon " + kind, width: 10, height: 10, viewBox: "0 0 10 10", "aria-hidden": "true" });
-    mark.appendChild(svg("circle", { cx: 5, cy: 5, r: 4 }));
-    return mark;
+  /** A time's hour and minute, UTC, as a health mark says it: "14:02". */
+  function clockOf(stamp) {
+    var at = Date.parse(stamp);
+    if (typeof stamp !== "string" || isNaN(at)) { return null; }
+    var date = new Date(at), two = function (n) { return (n < 10 ? "0" : "") + n; };
+    return two(date.getUTCHours()) + ":" + two(date.getUTCMinutes());
   }
 
-  /** Rows as a reader says them: "1", "1 and 8", "1, 3 and 8". */
-  function rowsSaid(rows) {
-    var said = rows.map(String);
-    return said.length < 2 ? said.join("") : said.slice(0, -1).join(", ") + " and " + said[said.length - 1];
+  /**
+   * The program's attention list, or null for a cut an older watcher sent, which has none: `needs`, every decision
+   * only the operator makes, and `waiting`, one row per named party, longest wait first. Each row has an id the
+   * page's focus keeps across re-reads while the row is still there.
+   */
+  function attentionOf(doc) {
+    var said = doc.program.attention;
+    if (!isObject(said)) { return null; }
+    var rows = function (value) {
+      return list(value).filter(function (n) { return typeof n === "number"; });
+    };
+    var needs = list(said.needs).filter(function (need) { return isObject(need) && typeof need.text === "string"; })
+      .map(function (need) { return { id: "need:" + rows(need.rows).join(",") + ":" + need.text, kind: "held",
+        what: need.text, rows: rows(need.rows), since: need.since }; });
+    var waiting = list(said.waiting).filter(function (row) { return isObject(row) && typeof row.party === "string"; })
+      .map(function (row) { return { id: "party:" + row.party, kind: "wait", what: row.party, rows: rows(row.rows),
+        since: row.since }; });
+    return { needs: needs, waiting: waiting };
   }
+  var focus = page.state("program:focus");
+  var people = page.state("program:people");
+  var opened = page.state("program:folds");
+  /** The attention row the reader focused, while it is still on the list; null otherwise. */
+  function focusedRow(doc) {
+    var said = attentionOf(doc), now = focus.get();
+    if (!said || typeof now !== "string") { return null; }
+    return said.needs.concat(said.waiting).filter(function (row) { return row.id === now; })[0] || null;
+  }
+  /** The rows to bring forward: the focused attention row's lines, else the line picked from the list, else none. */
+  function highlighted(doc) {
+    var row = focusedRow(doc);
+    if (row) { return row.rows; }
+    var now = picked.get();
+    return doc.lines.some(function (line) { return line.row === now; }) ? [now] : null;
+  }
+  function chip(row) {
+    var one = el("span", "chip", String(row));
+    one.style.setProperty("--c", colour(row));
+    return one;
+  }
+  /**
+   * The attention list, above the map and the Lines: every Needs you row, then at most five Waiting on rows, longest
+   * wait first, and "N more people", which shows the rest. A row names what needs deciding or whom lines wait on, then
+   * up to three of its lines as numbered chips in their colours and "+N", then how long it has waited. Clicking a row
+   * brings its lines forward and fades the rest; clicking it again clears that.
+   */
+  function drawAttention(doc) {
+    var said = attentionOf(doc);
+    if (!said) { return null; }
+    var box = el("section", "program-attention");
+    box.setAttribute("aria-label", "What needs you");
+    if (!said.needs.length && !said.waiting.length) {
+      box.appendChild(el("p", "attention-none", "Nothing needs you, and no line waits on anyone."));
+      return box;
+    }
+    var all = people.get() === true;
+    var listed = all ? said.waiting : said.waiting.slice(0, PEOPLE);
+    var now = focusedRow(doc);
+    var rowsOf = function (rows, label) {
+      rows.forEach(function (row, index) {
+        var button = el("button", "attention-row" + (now && now.id === row.id ? " on" : ""));
+        button.type = "button";
+        button.setAttribute("data-kind", row.kind);
+        button.setAttribute("data-rows", row.rows.join(","));
+        button.setAttribute("aria-pressed", String(Boolean(now && now.id === row.id)));
+        var chips = add(el("span", "attention-lines"));
+        row.rows.slice(0, CHIPS).forEach(function (n) { chips.appendChild(chip(n)); });
+        if (row.rows.length > CHIPS) { chips.appendChild(el("span", "attention-more", "+" + (row.rows.length - CHIPS))); }
+        chips.appendChild(el("span", "attention-age", ageOf(row.since) || ""));
+        add(button, el("span", "attention-kind " + row.kind + (index ? " cont" : ""), index ? "·" : label),
+          el("span", "attention-what", row.what), chips);
+        button.addEventListener("click", function () {
+          focus.set(focus.get() === row.id ? null : row.id);
+          page.redraw(draw, "reader");
+        });
+        box.appendChild(button);
+      });
+    };
+    rowsOf(said.needs, "Needs you");
+    rowsOf(listed, "Waiting on");
+    if (said.waiting.length > PEOPLE) {
+      var more = el("button", "attention-toggle", all ? "Show fewer" : plural(said.waiting.length - PEOPLE, "more person", "more people"));
+      more.type = "button";
+      more.setAttribute("aria-expanded", String(all));
+      more.addEventListener("click", function () { people.set(!all); page.redraw(draw, "reader"); });
+      box.appendChild(add(el("div", "attention-foot"), more));
+    }
+    return box;
+  }
+
   /** The repository a line delivers from: its own, for a member from another repository, else the program's. */
   function repositoryOf(doc, line) {
     return typeof line.repository === "string" && line.repository ? line.repository
       : typeof doc.program.repository === "string" && doc.program.repository ? doc.program.repository : null;
   }
   /**
-   * A row's mark in the Lines list: an ink dot when closed (a square when ended), a ring with a halo when running, in
-   * the wait colour while waiting and the held colour while it needs you, and a dashed edge ring while plan-side.
+   * A row's mark in the Lines list: an ink dot when closed (a square when ended), a ring when running, in the wait
+   * colour while waiting and the held colour while it needs you, and a dashed edge ring while plan-side.
    */
   function markOf(line) {
-    var held = rowTrouble(line);
+    var held = trouble(line);
     if (held) { return held; }
-    if (line.state === "Running") { return "live"; }
+    if (running(line)) { return "live"; }
     if (PLAN_STATES[line.state] === true) { return "plan"; }
     return line.state === "Ended" ? "ended" : "closed";
   }
@@ -522,62 +544,47 @@
     if (shape === "closed") { add(mark, svg("circle", { "class": "fill", r: 5 })); }
     else if (shape === "ended") { add(mark, svg("rect", { "class": "fill", x: -4.5, y: -4.5, width: 9, height: 9, rx: 1.5 })); }
     else if (shape === "plan") { add(mark, svg("circle", { "class": "ring", r: 5 })); }
-    else { add(mark, svg("circle", { "class": "halo", r: 7.5 }), svg("circle", { "class": "ring", r: 4.5 })); }
+    else { add(mark, svg("circle", { "class": "ring", r: 4.5 })); }
     return mark;
   }
   /**
-   * Whom a waiting line waits on, as recorded: what the document says, else its open ship pull request. None for a
-   * line whose only wait is a candidate in review: the list shows it by its state.
+   * A line's one phrase, with its tone: what it is doing ("Building", "In review", "Merging", "Idle"), whom it waits on
+   * ("Waiting on Finance", "Waiting on 2 people"), "Needs you", how it closed, or how far its plan has come.
    */
-  function waitsOn(line) {
-    if (list(line.flags).indexOf("Waiting") < 0) { return []; }
-    var named = list(line.waitingOn).filter(function (who) { return typeof who === "string" && who; });
-    if (named.length) { return named; }
-    return isObject(line.release) && line.release.waiting ? ["its ship pull request"] : [];
-  }
-  /** A row's trouble in the list: Needs you, else a recorded wait. */
-  function rowTrouble(line) {
-    return list(line.flags).indexOf("Needs you") >= 0 ? "held" : waitsOn(line).length ? "wait" : null;
-  }
-  /** How many lines not yet closed name this one in their Depends on. */
-  function behind(doc, line) {
-    return doc.lines.filter(function (other) {
-      return list(other.dependsOn).indexOf(line.row) >= 0 && CLOSED_STATES.indexOf(other.state) < 0;
-    }).length;
-  }
-  /** A row's one state, its tone, and the mono reason under it, if any. */
-  function stateOf(doc, line) {
-    var held = rowTrouble(line);
-    if (held === "held") { return { words: "Needs you", tone: "held", reason: typeof line.asks === "string" && line.asks ? line.asks : null }; }
-    if (held === "wait") {
-      var whom = waitsOn(line);
-      var blocked = behind(doc, line);
-      return whom.length === 1 ? { words: "Waiting on " + whom[0], tone: "wait", reason: blocked ? blocked + " blocked behind it" : null }
-        : { words: "Waiting on " + whom.length, tone: "wait", reason: whom.join(", ") };
+  function phraseOf(line) {
+    var whom = list(line.waitingOn).filter(function (who) { return typeof who === "string" && who; });
+    if (trouble(line) === "held") { return { words: "Needs you", tone: "held" }; }
+    if (line.state === "Waiting" || trouble(line) === "wait") {
+      return { words: whom.length > 1 ? "Waiting on " + whom.length + " people" : whom.length ? "Waiting on " + whom[0] : "Waiting",
+        tone: "wait" };
     }
-    var stories = stopsOf(line);
-    if (line.state === "Running") {
-      var review = stories.filter(function (story) { return !story.landed && story.handed === true; }).length;
-      var flags = list(line.flags).filter(function (flag) { return flag === "Quiet" || flag === "Out of date"; });
-      return { words: "Running", tone: "run", reason: review ? review + " in review" : flags.length ? flags.join(" · ").toLowerCase() : null };
-    }
-    var span = spanOf(stories);
-    if (line.state === "Closed") { return { words: "Closed", tone: "off", reason: span ? "in " + span : null }; }
-    if (line.state === "In QA") { return { words: "Closed", tone: "off", reason: "in QA" + (isObject(line.release) && line.release.branch ? " at " + line.release.branch : "") }; }
-    if (line.state === "On main") { return { words: "Closed", tone: "off", reason: "on main" }; }
-    if (line.state === "Ended") { return { words: "Ended", tone: "off", reason: "not every finish line met" }; }
-    return { words: { Proposed: "Not planned" }[line.state] || STATE_WORDS[line.state] || line.state, tone: "off", reason: null };
+    if (running(line)) { return { words: line.state, tone: "run" }; }
+    if (CLOSED_STATES.indexOf(line.state) >= 0) { return { words: line.state, tone: "off" }; }
+    return { words: line.state === "Proposed" ? "Not planned" : line.state, tone: "off" };
+  }
+  /** A running line's health marks as faint words after its key: "lead not listening", "stale since 14:02", "quiet 7 h". */
+  function healthOf(line) {
+    if (!running(line)) { return []; }
+    return list(line.marks).filter(isObject).map(function (mark) {
+      if (mark.kind === "listener") { return "lead not listening"; }
+      if (mark.kind === "stale") { var at = clockOf(mark.since); return at ? "stale since " + at : "stale"; }
+      if (mark.kind === "quiet") {
+        var since = Date.parse(mark.since);
+        return isNaN(since) ? "quiet" : "quiet " + Math.max(0, Math.floor((Date.now() - since) / 3600000)) + " h";
+      }
+      return null;
+    }).filter(Boolean);
   }
   /**
    * A row's stories as thick ticks in its line's colour, as the map draws them: solid once merged, faint while handed
-   * off, a short edge tick while still to come; and one mono count under them. A plan-side line says what it comes
-   * after instead.
+   * off, a short edge tick while still to come; and one mono count under them: "3 of 5", "5 merged" once closed, or
+   * "after 4, 9" for a line with no story started yet that comes after others.
    */
   function storiesOf(line) {
     var cell = el("div", "line-stories");
     if (PLAN_STATES[line.state] === true) {
       var after = list(line.dependsOn);
-      add(cell, el("span", "line-count", after.length ? "After " + rowsSaid(after) : ""));
+      add(cell, el("span", "line-count", after.length ? "after " + after.join(", ") : ""));
       return cell;
     }
     var stories = stopsOf(line);
@@ -587,16 +594,20 @@
       ticks.appendChild(el("span", "tick " + (story.landed ? "merged" : story.handed === true ? "handed" : "todo")));
     });
     var merged = stories.filter(function (story) { return story.landed; }).length;
-    var handed = stories.filter(function (story) { return !story.landed && story.handed === true; }).length;
-    var count = handed ? (merged ? merged + " merged · " : "") + handed + " handed off" : merged + " merged";
-    add(cell, ticks, el("span", "line-count", count));
+    // A line not closed with no story yet says what it comes after, as a plan-side line does.
+    var after = !stories.length && CLOSED_STATES.indexOf(line.state) < 0 && list(line.dependsOn).length
+      ? "after " + line.dependsOn.join(", ") : null;
+    add(cell, ticks, el("span", "line-count", after || (CLOSED_STATES.indexOf(line.state) >= 0 ? merged + " merged"
+      : merged + " of " + stories.length)));
     return cell;
   }
 
   /**
-   * The Lines list: a row per line, in plan order, under each group's quiet label when the plan declares groups. A row
-   * is its mark, which picks the line to trace it alone on the map; its number and title, with its key and repository
-   * under them; its stories; and its state, with a reason under it. The whole row opens the line's page.
+   * The Lines list: a row per line, in plan order, under each group's quiet label and its "N of M closed" when the plan
+   * declares groups. Two or more closed lines in a group, or in the flat list, fold into one row that names them and
+   * shows them; one closed line stays a line. A row is its mark, which picks the line to trace it alone on the map; its
+   * number and title, with its key, repository and health marks under them; its stories; and its one phrase. The whole
+   * row opens the line's page.
    */
   function drawLines(doc) {
     var section = el("section", "chapter program-lines-chapter");
@@ -607,6 +618,7 @@
       el("span", "program-lines-count", plural(doc.lines.length, "epic", "epics") +
         (repositories ? " · " + plural(repositories, "repository", "repositories") : "")));
     var inner = add(el("div", "inner"), head);
+    var lit = highlighted(doc);
     var now = picked.get();
     var grouped = doc.lines.some(function (line) { return typeof line.group === "string" && line.group; });
     // The plan's groups in the order it first names them, each holding its rows in plan order.
@@ -616,13 +628,23 @@
       if (!Object.prototype.hasOwnProperty.call(byName, name)) { byName[name] = { name: name, lines: [] }; groups.push(byName[name]); }
       byName[name].lines.push(line);
     });
+    var open = list(opened.get());
     groups.forEach(function (group) {
       var rows = el("ol", "program-lines");
-      group.lines.forEach(function (line) { rows.appendChild(drawRow(doc, line, now)); });
+      var closed = group.lines.filter(function (line) { return CLOSED_STATES.indexOf(line.state) >= 0; });
+      var folds = closed.length > 1;
+      var shows = !folds || open.indexOf(group.name) >= 0 || (lit && closed.some(function (line) { return lit.indexOf(line.row) >= 0; }));
+      group.lines.forEach(function (line) {
+        if (!folds || closed.indexOf(line) < 0) { rows.appendChild(drawRow(doc, line, now)); }
+      });
+      if (folds && shows) { closed.forEach(function (line) { rows.appendChild(drawRow(doc, line, now)); }); }
+      if (folds && !shows) { rows.appendChild(drawFold(group, closed)); }
       if (!grouped) { add(inner, rows); return; }
       var block = el("div", "program-group");
       block.setAttribute("data-group", group.name);
-      add(inner, add(block, group.name ? el("p", "program-group-label", group.name) : null, rows));
+      var label = add(el("p", "program-group-label"), el("span", "program-group-name", group.name),
+        el("span", "program-group-closed", closed.length + " of " + group.lines.length + " closed"));
+      add(inner, add(block, label, rows));
     });
     if (list(doc.warnings).length) {
       var warned = el("ul", "program-warnings");
@@ -631,8 +653,24 @@
     }
     return add(section, inner);
   }
+  /** Closed lines folded into one row: "4 closed · 1, 4, 5, 7", and a button that shows them. */
+  function drawFold(group, closed) {
+    var row = el("li", "program-fold");
+    row.setAttribute("data-rows", closed.map(function (line) { return line.row; }).join(","));
+    var show = el("button", "fold-show", "show");
+    show.type = "button";
+    show.setAttribute("aria-label", "Show the " + closed.length + " closed lines");
+    show.addEventListener("click", function () {
+      opened.set(list(opened.get()).concat([group.name]));
+      page.redraw(draw, "reader");
+    });
+    add(row, listMark("closed"), el("span", "fold-said", closed.length + " closed · " +
+      closed.map(function (line) { return line.row; }).join(", ")), show);
+    return row;
+  }
   function drawRow(doc, line, now) {
-    var row = el("li", "program-line" + (rowTrouble(line) ? " " + rowTrouble(line) : "") + (now === line.row ? " picked" : "") +
+    var tone = trouble(line);
+    var row = el("li", "program-line" + (tone ? " " + tone : "") + (now === line.row ? " picked" : "") +
       (PLAN_STATES[line.state] === true ? " plan" : ""));
     row.id = "line-" + line.row;
     row.setAttribute("data-row", String(line.row));
@@ -646,6 +684,7 @@
     pick.appendChild(listMark(markOf(line)));
     pick.addEventListener("click", function () {
       picked.set(picked.get() === line.row ? null : line.row);
+      focus.set(null);
       page.redraw(draw, "reader");
     });
     var link = linkOf(line);
@@ -658,13 +697,11 @@
       row.classList.add("opens");
     }
     var repository = repositoryOf(doc, line);
-    var who = [line.key || "No key yet"].concat(repository ? [repository] : []).join(" · ");
-    var name = add(el("div", "line-name-cell"), add(el("span", "line-name"), el("span", "line-number", String(line.row)), "\u00a0 ", title),
-      el("span", line.key ? "line-key" : "line-key line-note", who));
-    var state = stateOf(doc, line);
-    var facts = add(el("div", "line-facts " + state.tone), el("span", "line-state", state.words),
-      state.reason ? el("span", "line-reason", state.reason) : null);
-    add(row, pick, name, storiesOf(line), facts);
+    var who = add(el("span", line.key ? "line-key" : "line-key line-note", [line.key || "No key yet"].concat(repository ? [repository] : []).join(" · ")));
+    healthOf(line).forEach(function (words) { who.appendChild(el("span", "line-health", words)); });
+    var name = add(el("div", "line-name-cell"), add(el("span", "line-name"), el("span", "line-number", String(line.row)), "  ", title), who);
+    var phrase = phraseOf(line);
+    add(row, pick, name, storiesOf(line), add(el("div", "line-facts " + phrase.tone), el("span", "line-state", phrase.words)));
     return row;
   }
 
@@ -690,35 +727,29 @@
     }
     var top = el("section", "chapter program-top");
     top.id = "program";
-    // The program's sentence stands in the heading, in the display face, only while a line needs you, its lead in the
-    // held colour; otherwise it says where the program is, in the strip.
-    var headline = null;
-    var asks = doc.program.state === "Needs you" ? /^(Line \d+ needs you:)\s*(.*)$/.exec(doc.program.headline) : null;
-    if (doc.program.state === "Needs you") {
-      headline = el("p", "program-headline");
-      if (asks) { add(headline, el("span", "program-headline-ask", asks[1]), " " + asks[2]); }
-      else { headline.textContent = doc.program.headline; }
-    }
+    // Over the program's name, how many of its lines have closed; under it the attention list. The headline and its note
+    // stay in the document for older readers, and the page draws neither.
+    var closed = closedOf(doc);
     var titled = titleParts(doc.program.name);
     var inner = add(el("div", "inner"),
-      el("p", "program-meta", metaOf(doc)),
+      el("p", "program-eyebrow", closed[0] + " of " + closed[1] + " closed"),
       el("h1", "title program-name", titled.name),
       titled.tagline ? el("p", "program-tagline", titled.tagline) : null,
-      headline,
-      doc.program.note ? el("p", "program-note", doc.program.note) : null);
+      drawAttention(doc));
     var held = add(el("div", "program-map-holder"), drawMap(doc), tip);
-    add(inner, held, drawStrip(doc));
+    add(inner, held);
     add(top, inner);
     app.replaceChildren(top, drawLines(doc));
     // A map wider than the page opens at its stations, where the lines converge, and keeps the reader's place after.
     page.sideways("program-map", held);
     app.setAttribute("data-state", doc.program.state);
-    var now = picked.get();
-    var known = doc.lines.some(function (line) { return line.row === now; });
-    app.classList.toggle("is-picked", known);
+    // The focused attention row's lines, or the picked line, come forward on the map and in the list; the rest fade.
+    var lit = highlighted(doc);
+    app.classList.toggle("is-picked", Boolean(lit));
     Array.prototype.forEach.call(app.querySelectorAll(".map-line, .program-line"), function (node) {
-      var row = Number(node.getAttribute("data-row"));
-      if (known && row !== now) { node.classList.add("faded"); } else { node.classList.remove("faded"); }
+      var hit = Boolean(lit) && lit.indexOf(Number(node.getAttribute("data-row"))) >= 0;
+      node.classList.toggle("faded", Boolean(lit) && !hit);
+      node.classList.toggle("hit", hit);
     });
     document.title = doc.program.name;
   }
@@ -734,7 +765,7 @@
     if (!doc) { return parts; }
     return parts.concat(doc.lines.filter(function (line) { return linkOf(line); }).map(function (line) {
       return { id: "line:" + line.row, group: "Deliveries", lead: String(line.row).padStart(2, "0"), title: nameOf(line),
-        detail: STATE_WORDS[line.state], keywords: [line.key || "", String(line.row)],
+        detail: phraseOf(line).words, keywords: [line.key || "", String(line.row)],
         href: linkOf(line) };
     }));
   });
