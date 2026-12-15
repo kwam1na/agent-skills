@@ -578,7 +578,7 @@
   /**
    * A row's stories as thick ticks in its line's colour, as the map draws them: solid once merged, faint while handed
    * off, a short edge tick while still to come; and one mono count under them: "3 of 5", "5 merged" once closed, or
-   * "after 4, 9" for a line not started that comes after others.
+   * "after 4, 9" for a line with no story started yet that comes after others.
    */
   function storiesOf(line) {
     var cell = el("div", "line-stories");
@@ -594,8 +594,10 @@
       ticks.appendChild(el("span", "tick " + (story.landed ? "merged" : story.handed === true ? "handed" : "todo")));
     });
     var merged = stories.filter(function (story) { return story.landed; }).length;
-    add(cell, ticks, el("span", "line-count", CLOSED_STATES.indexOf(line.state) >= 0 ? merged + " merged"
-      : merged + " of " + stories.length));
+    // A line with no story yet says what it comes after, as a plan-side line does.
+    var after = !stories.length && list(line.dependsOn).length ? "after " + line.dependsOn.join(", ") : null;
+    add(cell, ticks, el("span", "line-count", after || (CLOSED_STATES.indexOf(line.state) >= 0 ? merged + " merged"
+      : merged + " of " + stories.length)));
     return cell;
   }
 

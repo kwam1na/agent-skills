@@ -705,7 +705,8 @@ test("thirty lines and ten parties, grouped: every decision, the five longest wa
   const health = (row) => [...app.querySelectorAll(`.program-line[data-row="${row}"] .line-health`)].map((node) => node.textContent);
   expect([10, 14, 17, 2].map(health)).toEqual([["lead not listening"], ["quiet 7 h"], ["stale since 10:00"], []]);
   const count = (row) => app.querySelector(`.program-line[data-row="${row}"] .line-count`).textContent;
-  expect([3, 11, 15, 18, 27].map(count)).toEqual(["3 of 5", "3 merged", "after 10, 12", "0 of 0", ""]);
+  // Line 18 has a record but no story yet: it says what it comes after, as the plan-side line 15 does.
+  expect([3, 11, 15, 18, 27].map(count)).toEqual(["3 of 5", "3 merged", "after 10, 12", "after 1, 17", ""]);
   // The page holds none of the headline's words.
   expect(app.textContent).not.toContain("Line 13 needs you");
 });
@@ -725,6 +726,37 @@ test("\"5 more people\" shows the rest of the parties, and \"Show fewer\" the fi
   expect(more.app.querySelector(".attention-toggle").getAttribute("aria-expanded")).toBe("true");
   expect(attention(fewer.app)).toHaveLength(7);
   expect(fewer.app.querySelector(".attention-toggle").textContent).toBe("5 more people");
+});
+
+test("five parties draw no \"N more people\", and six draw \"1 more person\"", async () => {
+  const parties = (n) => program(Array.from({ length: n }, (unused, index) => line(index + 1, "Waiting",
+    { waitingOn: [["Finance", "Legal", "Security", "Vendor", "Data team", "Support lead"][index]], stops: [0, 1], dashed: false })),
+  { state: "Underway", headline: "Line 1 is running: 0 of 1 stops." });
+  const [five] = await open(renderProgram(parties(5)));
+  expect(attention(five.app)).toHaveLength(5);
+  expect(five.app.querySelector(".attention-toggle")).toBeNull();
+  const [six] = await open(renderProgram(parties(6)));
+  expect(attention(six.app)).toHaveLength(5);
+  expect(six.app.querySelector(".attention-toggle").textContent).toBe("1 more person");
+});
+
+test("a fold's show opens only its own group's closed lines", async () => {
+  const [, shown] = await open(renderProgram(BOARDS.stressGrouped()),
+    { steps: [{ click: '.program-group[data-group="Foundation"] .fold-show' }] });
+  const foundation = shown.app.querySelector('.program-group[data-group="Foundation"]');
+  expect(foundation.querySelector(".program-fold")).toBeNull();
+  expect([...foundation.querySelectorAll(".program-line")].map((row) => Number(row.getAttribute("data-row")))).toEqual([2, 3, 6, 8, 1, 4, 5, 7]);
+  expect(shown.app.querySelector('.program-group[data-group="Reporting"] .fold-said').textContent).toBe("2 closed · 25, 30");
+});
+
+test("picking a line in the list clears a focused attention row, and the picked line alone comes forward", async () => {
+  const doc = program([line(1, "Waiting", { waitingOn: ["Finance"], stops: [0, 2], dashed: false }),
+    line(2, "Building", { stops: [1, 2], dashed: false })], { state: "Underway", headline: "Line 2 is running: 1 of 2 stops." });
+  const [, focused, picked] = await open(renderProgram(doc), { steps: [{ click: ".attention-row" },
+    { click: '.program-line[data-row="2"] .line-pick' }] });
+  expect(lit(focused.app).hit).toEqual(["g:1", "li:1"]);
+  expect(lit(picked.app)).toEqual({ faded: ["g:1", "li:1"], hit: ["g:2", "li:2"] });
+  expect(picked.app.querySelector(".attention-row").getAttribute("aria-pressed")).toBe("false");
 });
 
 test("clicking a party brings its lines forward and fades the rest; clicking it again clears both", async () => {
@@ -775,13 +807,17 @@ test("a cut an older watcher sent, with no attention list or closed count, draws
   const older = embedded(renderProgram(BOARDS.needsYou()));
   delete older.program.attention;
   delete older.program.closed;
+  // Its Running lines carry the flags an earlier build set: line 2 needs you, and line 3, Running too, was flagged Waiting.
   older.lines = older.lines.map(({ marks, ...line }) => ({ ...line, state: line.state === "Needs you" ? "Running" : line.state,
     flags: line.state === "Needs you" ? ["Needs you"] : [] }));
+  older.lines[2] = { ...older.lines[2], state: "Running", flags: ["Waiting"], waitingOn: ["Finance"], found: { source: "record", path: "/r" },
+    stops: [0, 1], dashed: false };
   const page = renderProgram(BOARDS.drafting())
     .replace("<body>", "<body>\n<script>window.deliveryProgramHosted = { subscribe: function (fn) { window.__push = fn; } };</script>");
   const [, pushed] = await open(page, { steps: [{ run: (window) => window.__push(older, {}) }] });
   expect(pushed.app.querySelector(".program-attention")).toBeNull();
-  expect(rows(pushed.app).map((row) => row[2])).toEqual(["Closed", "Needs you", "Not planned", "Not planned"]);
+  expect(rows(pushed.app).map((row) => row[2])).toEqual(["Closed", "Needs you", "Waiting on Finance", "Not planned"]);
   expect(eyebrow(pushed.app)).toBe("1 of 4 closed");
-  expect(marks(pushed.app)[1]).toEqual([2, "live", "held"]);
+  expect(marks(pushed.app).slice(1, 3)).toEqual([[2, "live", "held"], [3, "live", "wait"]]);
+  expect(pushed.app.querySelector('.program-line[data-row="3"] .line-mark').getAttribute("data-shape")).toBe("wait");
 });
