@@ -226,7 +226,10 @@ class WaitsTests(unittest.TestCase):
                  "lanes": [lane("lane-1", "waiting", "lead"), lane("lane-2", "waiting", "PH-9"),
                            lane("lane-3", "blocked"), lane("lane-4", "blocked", "operator"),
                            lane("lane-5", "waiting", "lane-1"), lane("lane-6", "blocked", "  "),
-                           lane("lane-7", "waiting", "You")]}
+                           lane("lane-7", "waiting", "You"), lane("lane-8", "waiting", "user"),
+                           lane("lane-9", "waiting", "PH-5")],
+                 # PH-5's candidate was stopped: no stop, but still one of the delivery's own stories.
+                 "queue": [{"subject": "PH-5", "stage": "stopped"}]}
         drawn, found = read_record(state)
         self.assertEqual((found["waits"], drawn["state"]), ([], "Idle"))
 
@@ -476,6 +479,17 @@ class AttentionTests(unittest.TestCase):
         self.assertEqual([row["party"] for row in waiting], [f"Party {n}" for n in (9, 8, 7, 6, 5, 4, 3, 2, 1, 0)])
         self.assertEqual(waiting[0], {"party": "Party 9", "rows": [9, 19, 29], "since": ago(hours=10, minutes=29)})
         self.assertTrue(all(len(row["rows"]) == 3 for row in waiting))
+
+    def test_each_half_holds_at_most_its_maximum_in_order(self) -> None:
+        lines = [line(row, found=facts(needs=[f"Need {row}-{n}." for n in range(3)],
+                                       waits=[{"party": f"Party {row}-{n}", "since": ago(hours=300 - row, minutes=n)}
+                                              for n in range(3)]))
+                 for row in range(1, 71)]
+        said = ps.attention(lines)
+        self.assertEqual((len(said["needs"]), len(said["waiting"])), (ps.MAX_ATTENTION, ps.MAX_ATTENTION))
+        self.assertEqual([need["text"] for need in said["needs"][:4]], ["Need 1-0.", "Need 1-1.", "Need 1-2.", "Need 2-0."])
+        self.assertEqual(said["needs"][-1]["text"], "Need 67-1.")
+        self.assertEqual([row["party"] for row in said["waiting"][:2]], ["Party 1-2", "Party 1-1"])
 
     def test_a_party_with_no_since_comes_last(self) -> None:
         lines = [line(1, found=facts(waits=["Undated"])),

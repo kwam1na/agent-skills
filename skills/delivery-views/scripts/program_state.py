@@ -134,7 +134,8 @@ def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, li
             "needs": asked, "listener": any(item.get("kind") == "listener" for item in items),
             "lastEntry": last_entry, "listAt": needs.get("at") if isinstance(needs, dict) else None,
             "readAt": read, "stops": [len(done & total), len(total)], "queued": queued, "review": review,
-            "building": building, "waits": [] if closed else named_waits(state, entries, total),
+            "building": building, "waits": [] if closed else named_waits(
+                state, entries, {entry.get("subject") for entry in planned} | {entry.get("subject") for entry in queue}),
             "integration": integration if isinstance(integration, str) and integration else None}
 
 

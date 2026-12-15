@@ -2020,6 +2020,31 @@ class ProgramHubRedrawTests(unittest.TestCase):
         # Read, never written: nothing new beside it.
         self.assertEqual(sorted(path.name for path in target.parent.iterdir()), ["program.json"])
 
+    def test_a_hosted_copy_read_over_an_hour_ago_is_stale_and_a_lane_now_waiting_moves_its_line_to_waiting(self):
+        copy = self.record("copy", [])
+        page = "https://views.example/d/" + "a" * 64
+
+        def held(lane: dict) -> None:
+            (copy / "state.json").write_text(json.dumps({"queue": [], "planned": [], "finish": [], "lanes": [lane]}),
+                                             encoding="utf-8")
+            read = render.datetime(2026, 12, 3, 10, 30, tzinfo=render.timezone.utc).timestamp()  # two hours before the draw
+            os.utime(copy / "state.json", (read, read))
+        held({"id": "lane-1", "state": "working", "since": "2026-12-03T09:00:00Z"})
+        target = self.program("p", [self.line(1, "Building", copy)])
+        doc = json.loads(target.read_text())
+        doc["lines"][0].update(found={"source": "hosted", "path": str(copy)}, plan=None, repository="payroll",
+                               hosted=page, reviewAligned=False)
+        target.write_text(json.dumps(doc), encoding="utf-8")
+        drawn = block(self.draw("p").stdout, "delivery-program")
+        self.assertEqual((drawn["lines"][0]["state"], drawn["lines"][0]["marks"]),
+                         ("Building", [{"kind": "stale", "since": "2026-12-03T10:30:00Z"}]))
+        self.assertEqual(drawn["program"]["attention"]["waiting"], [])
+        held({"id": "lane-1", "state": "waiting", "waitingOn": "Finance", "since": "2026-12-03T09:00:00Z"})
+        drawn = block(self.draw("p").stdout, "delivery-program")
+        self.assertEqual((drawn["lines"][0]["state"], drawn["lines"][0]["waitingOn"]), ("Waiting", ["Finance"]))
+        self.assertEqual(drawn["program"]["attention"]["waiting"],
+                         [{"party": "Finance", "rows": [1], "since": "2026-12-03T09:00:00Z"}])
+
     def test_an_archive_line_is_read_afresh_too_and_a_record_it_cannot_read_reads_as_under_way(self) -> None:
         archived = self.record("archived", [{"subject": "PH-11", "stage": "merged"}],
                                journal=[{"kind": "delivery.closed", "at": "2026-12-02T10:00:00Z"}])
