@@ -417,6 +417,23 @@
         "proofs": []
       },
       "label": "Release applied"
+    },
+    {
+      "id": "finish-10",
+      "text": "A ticket summary that opens with a lead-in to a list reads whole on the views, and lead-setup and doctor --delivery name such a ticket.",
+      "label": "Whole summaries",
+      "covers": {
+        "criteria": [
+          "v26-4223-1",
+          "v26-4223-2",
+          "v26-4223-3"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "at": "2026-12-15T01:12:29.831787Z"
     }
   ],
   "authority": {
