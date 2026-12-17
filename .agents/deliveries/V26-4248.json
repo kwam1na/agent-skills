@@ -1,0 +1,515 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4248",
+  "headline": "Judge a failed check correctly in the merge queue",
+  "outcome": {
+    "summary": "Judge a failed check correctly in the merge queue",
+    "text": "The merge queue, the supervisor's full run and the release rule blame a red result on the candidate, the base or the environment correctly, and never call a sound base broken:"
+  },
+  "baseBranch": "integrate/queue-verdicts",
+  "integrationTarget": "main",
+  "plan": "docs/plans/workflow-hardening/queue-verdicts.md",
+  "laneBrief": "docs/plans/workflow-hardening/queue-verdicts.lane-brief.md",
+  "brief": {
+    "notes": null
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/orchestrate-work/scripts/merge_queue.py",
+        "skills/orchestrate-work/scripts/check_failures.py",
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/orchestrate-work/references/journal-kinds.json",
+        "skills/orchestrate-work/references/schemas.json",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/orchestrate-work/SKILL.md",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/adopting.md",
+        "skills/run-delivery/references/config.md",
+        "skills/delivery-views/assets/line-map.js",
+        "AGENTS.md",
+        "docs/product-generation.md",
+        "tests/test_merge_queue.py",
+        "tests/test_check_failures.py",
+        "tests/test_run_delivery.py",
+        "tests/test_run_delivery_supervisor.py",
+        "tests/test_journal_kinds.py",
+        "tests/test_journal_shape.py",
+        "tests/fixtures/journal-kinds/vectors.json",
+        "tests/test_declared_mechanics_corpus.py",
+        "tests/test_orchestration_state.py",
+        "tests/delivery_views_page/line-map-failures.test.mjs",
+        "tests/delivery_views_page/line-map-integration.test.mjs",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        "skills/orchestrate-work/scripts/merge_queue.py",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/orchestrate-work/references/journal-kinds.json",
+        "skills/orchestrate-work/references/schemas.json",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/adopting.md",
+        "skills/run-delivery/references/config.md",
+        "tests/test_merge_queue.py",
+        "tests/test_run_delivery.py",
+        "tests/test_journal_kinds.py",
+        "tests/test_journal_shape.py",
+        "tests/fixtures/journal-kinds/vectors.json",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    "lane-3": {
+      "owns": [
+        "skills/orchestrate-work/scripts/machine.py",
+        "skills/orchestrate-work/scripts/merge_queue.py",
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/orchestrate-work/references/journal-kinds.json",
+        "skills/orchestrate-work/references/schemas.json",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "tests/test_machine.py",
+        "tests/test_merge_queue.py",
+        "tests/test_lead_wait.py",
+        "tests/test_journal_kinds.py",
+        "tests/test_journal_shape.py",
+        "tests/fixtures/journal-kinds/vectors.json",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4226": {
+      "title": "Run a diff-scoped check's base re-run over the candidate's scope, and tell pre-existing failures from new ones",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4226-1",
+          "text": "A check may declare scope: \"diff\", taking its scope through {scopeFile}, and preExisting: \"strict\". A binding without them is valid and behaves as before."
+        },
+        {
+          "id": "v26-4226-2",
+          "text": "A diff check's base re-run runs over the candidate's changed paths that exist on the base. When every candidate failure also fails there, the verdict is pre_existing and, by default, the candidate isn't stopped."
+        },
+        {
+          "id": "v26-4226-3",
+          "text": "A new failure stops the candidate as check_failed, naming it and the pre-existing count; strict stops it too."
+        },
+        {
+          "id": "v26-4226-4",
+          "text": "A diff check never breaks the base, and is never reused from a lane's record or carried across a base move."
+        },
+        {
+          "id": "v26-4226-5",
+          "text": "A fixed check is judged exactly as before."
+        },
+        {
+          "id": "v26-4226-6",
+          "text": "doctor names a diff check that can't take a scope."
+        },
+        {
+          "id": "v26-4226-7",
+          "text": "The live view says how many failures are new and how many were already failing."
+        }
+      ]
+    },
+    "V26-2073": {
+      "title": "Attribute a red check to the base tree or the environment before calling the base broken",
+      "lane": "lane-1",
+      "after": [
+        "V26-4226"
+      ],
+      "criteria": [
+        {
+          "id": "v26-2073-1",
+          "text": "A base re-run that times out, or exits 75, gives no verdict: the candidate goes back once per pair of heads, and no base.broken is journaled."
+        },
+        {
+          "id": "v26-2073-2",
+          "text": "A base re-run whose failures share no test with the candidate's, both lists complete, records unrelated; the candidate stops as check_failed; no base.broken."
+        },
+        {
+          "id": "v26-2073-3",
+          "text": "A base re-run that fails a test the candidate failed, or whose failures can't be named completely, stops the queue as base_broken, as before."
+        },
+        {
+          "id": "v26-2073-4",
+          "text": "The guide says exit 75 means no verdict, for checks, the full run and forge steps."
+        }
+      ]
+    },
+    "V26-4230": {
+      "title": "Proceed past a suite whose only failures are known flakes, without waiting on a rerun",
+      "lane": "lane-1",
+      "after": [
+        "V26-2073"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4230-1",
+          "text": "A failure is a known flake only when a test-scoped declaration (the binding's flakes with tests, or lead-flake --test) matches its id and the change touches neither the test's module nor a path its readers name; a whole-check declaration excuses nothing; any other failure holds."
+        },
+        {
+          "id": "v26-4230-2",
+          "text": "The queue lets a candidate whose only failures are known flakes through without a retry, journaled check.excused with the flake's reference."
+        },
+        {
+          "id": "v26-4230-3",
+          "text": "lead-suite records flaky and exits 0 when its only failures are known flakes, naming each and its reference."
+        },
+        {
+          "id": "v26-4230-4",
+          "text": "The supervisor's full run journals base.flaky without a rerun when its only failures are known flakes."
+        },
+        {
+          "id": "v26-4230-5",
+          "text": "AGENTS.md, docs/product-generation.md and the skills state the rule; at a release tag only an open flake ticket applies, and the tag's annotation names each such failure and its ticket. No skill still asks for a passing rerun of a known flake."
+        }
+      ]
+    },
+    "V26-3355": {
+      "title": "Journal a deferred full run as unverified and run it again, not as base.broken",
+      "lane": "lane-1",
+      "after": [
+        "V26-4230"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3355-1",
+          "text": "A fullHealth deferred (the run's own command exits 75) journals base.unverified, a non-broken kind, naming the head, the reason and the holder's label if known. The queue keeps merging."
+        },
+        {
+          "id": "v26-3355-2",
+          "text": "The supervisor retries the deferred head once the slot frees, and the retry's real verdict (verified, broken or repaired) is journaled."
+        },
+        {
+          "id": "v26-3355-3",
+          "text": "A real check failure still journals base.broken."
+        }
+      ]
+    },
+    "V26-4136": {
+      "title": "Keep a stopped batch's passed checks for its re-queue, and name stoppedRun among the runner's fields",
+      "lane": "lane-1",
+      "after": [
+        "V26-3355"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4136-1",
+          "text": "A batch that stops on one check writes the stopped-run record for each candidate it held, with the checks that passed at that head."
+        },
+        {
+          "id": "v26-4136-2",
+          "text": "Re-queuing those candidates at the same heads and base reruns only the checks that didn't pass, as a single candidate's re-queue does. Anything else reruns everything: a moved head, a moved base, or a changed selection."
+        },
+        {
+          "id": "v26-4136-3",
+          "text": "The orchestration guide's list of runner-written fields names stoppedRun and says what it holds and when it applies."
+        }
+      ]
+    },
+    "V26-4225": {
+      "title": "Retry forge errors and take unrelated base moves without calling the base broken",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-4225-1",
+          "text": "A forge step that exits 75 is retried within forgeRetrySeconds; if it still fails, the candidate goes back to the queue as forge_unavailable, the base stays healthy, and the queue takes it again once the step answers."
+        },
+        {
+          "id": "v26-4225-2",
+          "text": "A commit landing on the base from outside the queue during a merge is recorded beside the merge, with no base.broken."
+        },
+        {
+          "id": "v26-4225-3",
+          "text": "A candidate the base moves under after its re-sync goes back to the queue rather than stopping."
+        },
+        {
+          "id": "v26-4225-4",
+          "text": "Each pause is journaled with its cause, and the live view and history show it."
+        },
+        {
+          "id": "v26-4225-5",
+          "text": "A merged tree that isn't the synced tree on the base it landed on still stops the queue as merged_unverified."
+        }
+      ]
+    },
+    "V26-4229": {
+      "title": "After a sync, carry the accepted review across a clean sync, and say when a review didn't arrive",
+      "lane": "lane-2",
+      "after": [
+        "V26-4225"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4229-1",
+          "text": "With reviewGate.carry: \"clean-sync\", a sync with no conflicted path merges after the gate passes at the reviewed head, before the branch moves, and journals the carry with both heads."
+        },
+        {
+          "id": "v26-4229-2",
+          "text": "A sync with a conflicted path, or a binding without carry, runs the gate at the synced head."
+        },
+        {
+          "id": "v26-4229-3",
+          "text": "A gate whose wait ends before the review arrives stops the candidate saying so; a forge error is decision 17's."
+        },
+        {
+          "id": "v26-4229-4",
+          "text": "While the gate waits, the live view shows the review step and when it started."
+        }
+      ]
+    },
+    "V26-3608": {
+      "title": "Take the candidate's side of a conflicted listed path only when the base changed nothing the regenerators don't write",
+      "lane": "lane-2",
+      "after": [
+        "V26-4229"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3608-1",
+          "text": "A conflicted listed path takes the candidate's side only when the base's version is what the regenerators make of the base's tree from the merge base's; otherwise the sync stops as source_conflict naming the path."
+        }
+      ]
+    },
+    "V26-3607": {
+      "title": "Pin the hand-off's refusal of a merge-tree error",
+      "lane": "lane-2",
+      "after": [
+        "V26-3608"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3607-1",
+          "text": "A hand-off whose git merge-tree exits other than 0 or 1 is refused, and the refusal says git merge-tree couldn't merge HEAD."
+        },
+        {
+          "id": "v26-3607-2",
+          "text": "A test in tests/test_run_delivery.py pins that refusal; no production code changes."
+        }
+      ]
+    },
+    "V26-4075": {
+      "title": "Let a short claim through while an exclusive claim waits for the machine to drain",
+      "lane": "lane-3",
+      "criteria": [
+        {
+          "id": "v26-4075-1",
+          "text": "With an exclusive claim waiting on a running claim and slots idle, a short later claim that fits is admitted without a manual admit."
+        },
+        {
+          "id": "v26-4075-2",
+          "text": "The exclusive claim starts when the claims it waited on finish, and never waits on a claim admitted by backfill."
+        },
+        {
+          "id": "v26-4075-3",
+          "text": "A later claim with no measured estimate, or one expected to outlast the head's shadow time and need its slots, still waits."
+        },
+        {
+          "id": "v26-4075-4",
+          "text": "status and lead-wait name the blocking exclusive claim and what it waits on."
+        }
+      ]
+    },
+    "V26-4184": {
+      "title": "Take a candidate accepted while a queue turn waits for machine slots into that turn's batch",
+      "lane": "lane-3",
+      "after": [
+        "V26-4075"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4184-1",
+          "text": "A candidate accepted while a single-candidate turn waits for slots is checked and merged in that turn, as one batch with it."
+        },
+        {
+          "id": "v26-4184-2",
+          "text": "A candidate accepted after the turn's first check started waits for the next turn, as now."
+        },
+        {
+          "id": "v26-4184-3",
+          "text": "The serve log and journal say when a waiting turn takes in a new member, journaled as turn.joined."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "A fixture diff-scoped check: the base fails it on path A, a candidate changes A and adds nothing, and the candidate merges with `pre_existing` on its base re-run and no `base.broken`; with one new failure it stops naming that one and the pre-existing count; with `strict` it stops; a fixed check is judged exactly as at `5dcc2dfd`; `doctor` names a diff check without `{scopeFile}`.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-2",
+      "text": "A base re-run that times out, or exits 75, puts the candidate back once and journals no `base.broken`; one whose failures share no test with the candidate's stops the candidate as `check_failed` and journals no `base.broken`; one that fails a test the candidate failed still stops the queue as `base_broken`.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-3",
+      "text": "The deny side holds in the queue, in `lead-suite` and in the supervisor's full run, each proved by a row: a whole-check flake declaration excuses nothing; a failure in a flake-declared test the change touches, by its module or a path its readers name, holds; a failure no declaration matches holds; an incomplete failure list holds.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-4",
+      "text": "With every failure a known flake: the queue merges the candidate with `check.excused` naming the flake and no retry; `lead-suite` records `flaky` and exits 0; the full run journals `base.flaky` with `flakes` and no rerun.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-5",
+      "text": "`AGENTS.md` and `docs/product-generation.md` state decision 16's rule; a corpus pin holds its words, and absence pins hold that no skill in the profile and neither document still asks for a passing rerun of a known flake.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-6",
+      "text": "A `fullHealth` that exits 75 journals `base.unverified`, no `base.broken`, keeps the queue serving, and runs again at the same head on the next pass, whose verdict is journaled; a pass after a failure and a deferral journals `base.repaired`.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-7",
+      "text": "A two-candidate batch that stops on one check, re-queued at the same heads and base, runs only the check that didn't pass; after a base move it runs every check. The guide names `stoppedRun`.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-8",
+      "text": "A forge step exiting 75 is retried; still failing, the candidate goes back as `forge_unavailable` with the queue serving and the base healthy, and merges on a later turn once the step answers. A commit landing from outside during the merge is recorded as `beside`, with no `base.broken`; a base rewritten under the merge, or a moved base that receives a tree that isn't the combination, is `merged_unverified`. A candidate the base moves under twice goes back to the queue, journaled, not stopped.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-9",
+      "text": "With `carry: \"clean-sync\"`, a clean sync merges after the gate passes at the handed head, journaling `review.gate.carried`; a sync with a conflicted path runs the gate at the synced head; a gate that exits 4 stops the candidate saying the review didn't arrive in its wait.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-10",
+      "text": "A conflicted listed path whose base version the regenerators don't reproduce stops as `source_conflict`; one they do takes the candidate's side as today. A merge-tree error exit at hand-off is refused, pinned.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-11",
+      "text": "Behind an exclusive claim waiting on a running 4-slot claim with an expected end, short measured claims that end before it are admitted by backfill; a long or unmeasured one waits; the exclusive claim starts when the running claim ends; a backfilled claim that overruns its slowest run makes the head wait for it, and once the head has waited `BACKFILL_SECONDS` no new claim is backfilled; `status` and `lead-wait` name what blocks.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-12",
+      "text": "A candidate accepted while a single-candidate turn waits for slots is checked and merged in that turn, as a batch, with `turn.joined`; one accepted after the claim is admitted waits for the next turn.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-13",
+      "text": "Every new kind and field is in the registry, the schemas and the guide, and every journal-kinds pin passes.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-14",
+      "text": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "kwamina",
+    "grantedOn": "2026-12-17"
+  },
+  "approvals": [
+    {
+      "id": "approval-1",
+      "text": "The lead approves this plan under the operator's standing grant once its review aligns, and records that it did.",
+      "state": "waiting"
+    },
+    {
+      "id": "approval-2",
+      "text": "The tracker edits above are made before `lead-setup`, and the delivery base is asked at setup.",
+      "state": "waiting"
+    },
+    {
+      "id": "approval-3",
+      "text": "The wave's candidate, carrying this epic and epic 1, is cut, applied here, and promoted on the same commit (program decision 4).",
+      "state": "waiting"
+    },
+    {
+      "id": "approval-4",
+      "text": "After the release is applied, setting `reviewGate.carry`, a check's `scope` or `forgeRetrySeconds` in this repository's own binding is a follow-up, filed at close if the lead judges it worth doing.",
+      "state": "waiting"
+    },
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/queue-verdicts, its own integration base, reviewed into main at close-out",
+      "state": "done",
+      "who": "lead, under the operator's standing grant (program decision 1)"
+    }
+  ],
+  "outOfScope": [
+    "Athena's `gate` command and its run-event payloads (decision 4).",
+    "A shared forge rate limiter or backoff across processes (epic 6, V26-4228).",
+    "Merging a head that lacks the base (decision 23), and the lane side of V26-4229 (delivered).",
+    "Changing which checks a candidate runs, the reader map's contents, or the selection proposal (epic 5).",
+    "A timed-out check's record and its log (epic 5, V26-4237, V26-4238).",
+    "Pushing stops to the lead or changing `lead-wait`'s wake rules (epic 3). This epic only adds words to a wake it already makes.",
+    "The test runner, the suite budget's numbers and every load-flake item (epic 1).",
+    "Making this repository's `ready` and `merge` call an adapter that exits 75: they call `gh`, and stay as they are.",
+    "Changing which claims are exclusive, or the ledger's capacity rules."
+  ],
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}
