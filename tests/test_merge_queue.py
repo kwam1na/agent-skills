@@ -6881,7 +6881,10 @@ class StoppedRunReuseTests(MergeQueueTestCase):
     """A candidate the lead re-queues at the same head, base and tree runs again only what didn't pass when it
     stopped."""
 
-    CATALOGUE = [check_entry("a"), check_entry("b", "--flaky-once", "test_b"), check_entry("c")]
+    CATALOGUE = [check_entry("a"), check_entry("b", "--flaky-once", "test_b"), check_entry("c"), check_entry("d")]
+    # d passes, but reads what no record can stand for: the binding excludes it from reuse.
+    BINDING = {"selection": {"lead": True, "catalogue": CATALOGUE},
+               "reuse": {"exclude": [{"check": "d", "why": "it reads the clock"}]}}
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -6919,32 +6922,31 @@ class StoppedRunReuseTests(MergeQueueTestCase):
         adopter.binding = copy.deepcopy(original.binding)
         return adopter
 
-    def selected(self, catalogue: list[dict] | None = None, binding: dict | None = None) -> Adopter:
-        """The candidate queued with a, b and c selected, before any run: kept, as `stopping` builds on it."""
+    def selected(self) -> Adopter:
+        """The candidate queued with a, b, c and d selected, before any run: kept, as `stopping` builds on it."""
         def build_selected() -> Adopter:
-            adopter = self.adopter({"selection": {"lead": True, "catalogue": catalogue or self.CATALOGUE},
-                                    **(binding or {})})
+            adopter = self.adopter(copy.deepcopy(self.BINDING))
             self.candidate(adopter, {"src/feature.txt": "feature\n"})
             run("fetch", "--quiet", "origin", cwd=adopter.operator)
             state_tool.select_checks(adopter.state, "feature", binding=adopter.binding,
-                                     head=adopter.item("feature")["head"], checks=["a", "b", "c"],
+                                     head=adopter.item("feature")["head"], checks=["a", "b", "c", "d"],
                                      reason="the lead's reason", repo=adopter.operator, base_head=adopter.tip("main"))
             return adopter
 
-        return self.kept(build_selected, catalogue, binding)
+        return self.kept(build_selected)
 
-    def stopping(self, catalogue: list[dict] | None = None, binding: dict | None = None) -> Adopter:
-        """b fails the first time only, so the first run stops on it, a and c passed. The stop is the queue's own, run
-        once for the class and catalogue and binding, and kept."""
+    def stopping(self) -> Adopter:
+        """b fails the first time only, so the first run stops on it, a, c and d passed. The stop is the queue's own, run
+        once for the class, and kept."""
         def build_stopped() -> Adopter:
-            adopter = self.selected(catalogue, binding)
+            adopter = self.selected()
             self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
             # The stopped run ran each check once, and b once more on the base, which told its failure from the base's.
-            self.assertEqual(self.runs(adopter), {"always": 1, "a": 1, "b": 2, "c": 1})
+            self.assertEqual(self.runs(adopter), {"always": 1, "a": 1, "b": 2, "c": 1, "d": 1})
             adopter.log.write_text("")
             return adopter
 
-        return self.kept(build_stopped, catalogue, binding)
+        return self.kept(build_stopped)
 
     @staticmethod
     def requeue(adopter: Adopter) -> None:
@@ -6966,6 +6968,20 @@ class StoppedRunReuseTests(MergeQueueTestCase):
     def journal(adopter: Adopter, kind: str) -> list[dict]:
         return [entry for entry in state_tool.read_journal(adopter.state) if entry["kind"] == kind]
 
+    def read(self, adopter: Adopter, kept: dict, item: dict, checks: list[dict] | None = None) -> tuple[list[str], list[str]]:
+        """What the queue's own reader, `stopped_reuse`, makes of `item` on a run at the stopped run's head, base and
+        tree: the checks it reuses and the notes it leaves. The facts the queue's run would have are the ones the real
+        stop recorded in `kept`, so the only difference the reader sees is the one a case wrote, and a drift between
+        what the stop records and what the reader reads still shows."""
+        runner = adopter.runner()
+        runner.binding = adopter.binding
+        facts = {row["id"]: {"environment": row["environment"], "host": row["host"]} for row in kept["checks"]}
+        runner.run_facts = lambda check, checkout, context: facts[check["id"]]
+        checks = checks or adopter.binding["selection"]["catalogue"]
+        found = runner.stopped_reuse("feature", item, checks, checks, kept["tree"], kept["baseHead"], adopter.operator,
+                                     None)
+        return sorted(found), runner.notes
+
     def test_a_re_queue_at_the_same_head_runs_only_the_failed_check_and_journals_each_reuse(self) -> None:
         adopter = self.stopping()
         stopped = adopter.item("feature")
@@ -6973,7 +6989,8 @@ class StoppedRunReuseTests(MergeQueueTestCase):
         kept = stopped["stoppedRun"]
         self.assertEqual((kept["head"], kept["syncedHead"], kept["baseHead"], kept["started"]),
                          (stopped["head"], stopped["syncedHead"], adopter.tip("main"), started["id"]))
-        # The binding's alwaysRun check passed too, but it uses {head}, which the tree does not determine: no record.
+        # The binding's alwaysRun check passed too, but it uses {head}, which the tree does not determine, and d is
+        # excluded from reuse: neither is kept.
         self.assertEqual([row["id"] for row in kept["checks"]], ["a", "c"])
         self.assertTrue(all(row["head"] == stopped["syncedHead"] and row["started"] == started["id"]
                             for row in kept["checks"]), kept)
@@ -6981,7 +6998,7 @@ class StoppedRunReuseTests(MergeQueueTestCase):
         self.assertIn("stoppedRun", adopter.item("feature"))
         results = self.run_queue(adopter, "feature")
         self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document()["stop"])
-        self.assertEqual(self.runs(adopter), {"always": 1, "b": 1})
+        self.assertEqual(self.runs(adopter), {"always": 1, "b": 1, "d": 1})
         reused = self.journal(adopter, "check.reused")
         self.assertEqual([entry["data"]["check"] for entry in reused], ["a", "c"])
         for entry in reused:
@@ -6991,7 +7008,7 @@ class StoppedRunReuseTests(MergeQueueTestCase):
         # The rows say each stands on the stopped run, and the record is spent once a run begins.
         rows = {row["id"]: row for row in adopter.item("feature")["checks"]}
         self.assertEqual({name: row["state"] for name, row in rows.items()},
-                         {"a": "reused", "b": "passed", "c": "reused", "always": "passed"})
+                         {"a": "reused", "b": "passed", "c": "reused", "d": "passed", "always": "passed"})
         self.assertEqual(rows["a"]["reusedFrom"], stopped["syncedHead"])
         self.assertNotIn("stoppedRun", adopter.item("feature"))
 
@@ -7001,13 +7018,18 @@ class StoppedRunReuseTests(MergeQueueTestCase):
         self.requeue(adopter)
         results = self.run_queue(adopter, "feature")
         self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document()["stop"])
-        self.assertEqual(self.runs(adopter), {"always": 1, "a": 1, "b": 1, "c": 1})
+        self.assertEqual(self.runs(adopter), {"always": 1, "a": 1, "b": 1, "c": 1, "d": 1})
         self.assertEqual(self.journal(adopter, "check.reused"), [])
         notes = [note for result in results for note in result.document()["notes"]]
         self.assertTrue([note for note in notes if note.startswith("nothing was reused from the stopped run")
                          and "the base moved" in note], notes)
 
     def test_a_check_whose_definition_or_facts_differ_from_its_stopped_record_runs_with_the_reason_noted(self) -> None:
+        adopter = self.stopping()
+        item = adopter.item("feature")
+        kept = item["stoppedRun"]
+        # Read as it was kept, the record stands for both its checks: the same-head re-queue runs it end to end.
+        self.assertEqual(self.read(adopter, kept, item), (["a", "c"], []))
         for name, rewrite, reason in (
             ("definition", lambda row: {**row, "definition": "sha256:" + "0" * 64}, "its definition changed since the stopped run"),
             ("host", lambda row: {**row, "host": {**row["host"], "platform": "Plan9 4 mips"}}, "it ran on Plan9 4 mips"),
@@ -7015,41 +7037,34 @@ class StoppedRunReuseTests(MergeQueueTestCase):
              "its environment differs in the value of one of"),
         ):
             with self.subTest(name):
-                adopter = self.stopping()
-                kept = adopter.item("feature")["stoppedRun"]
                 rows = [rewrite(row) if row["id"] == "c" else row for row in kept["checks"]]
-                state = state_tool.read_state(adopter.state)
-                state_tool.patch(adopter.state, writer="runner", version=state["version"],
-                                 selector="queue[subject=feature]", changes={"stoppedRun": {**kept, "checks": rows}})
-                self.requeue(adopter)
-                results = self.run_queue(adopter, "feature")
-                self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document()["stop"])
-                self.assertEqual(self.runs(adopter), {"always": 1, "b": 1, "c": 1})
-                self.assertEqual([entry["data"]["check"] for entry in self.journal(adopter, "check.reused")], ["a"])
-                notes = [note for result in results for note in result.document()["notes"]]
-                self.assertTrue([note for note in notes if note.startswith("c was run, not reused from the stopped run")
-                                 and reason in note], notes)
+                found, notes = self.read(adopter, kept, {**item, "stoppedRun": {**kept, "checks": rows}})
+                self.assertEqual(found, ["a"])
+                self.assertEqual(len(notes), 1, notes)
+                self.assertTrue(notes[0].startswith("c was run, not reused from the stopped run") and reason in notes[0],
+                                notes)
 
     def test_a_check_the_binding_excludes_from_reuse_is_never_kept_and_runs_again(self) -> None:
-        adopter = self.stopping(binding={"reuse": {"exclude": [{"check": "a", "why": "it reads the clock"}]}})
-        self.assertEqual([row["id"] for row in adopter.item("feature")["stoppedRun"]["checks"]], ["c"])
-        self.requeue(adopter)
-        results = self.run_queue(adopter, "feature")
-        self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document()["stop"])
-        self.assertEqual(self.runs(adopter), {"always": 1, "a": 1, "b": 1})
-        self.assertEqual([entry["data"]["check"] for entry in self.journal(adopter, "check.reused")], ["c"])
+        # The stop is the queue's own, under the class's binding, which excludes d: d passed but isn't kept, so a
+        # re-queue runs d again, as the same-head re-queue's own run shows.
+        adopter = self.stopping()
+        item = adopter.item("feature")
+        self.assertEqual(adopter.binding["reuse"]["exclude"], [{"check": "d", "why": "it reads the clock"}])
+        self.assertIn("d", [row["id"] for row in item["checks"] if row["state"] == "passed"])
+        self.assertEqual([row["id"] for row in item["stoppedRun"]["checks"]], ["a", "c"])
+        self.assertEqual(self.read(adopter, item["stoppedRun"], item), (["a", "c"], []))
 
     def test_a_check_another_selected_check_needs_runs_again_so_its_output_is_there(self) -> None:
-        catalogue = [check_entry("a"), check_entry("b", "--flaky-once", "test_b"), check_entry("c", prerequisites=["a"])]
-        adopter = self.stopping(catalogue)
-        self.assertEqual([row["id"] for row in adopter.item("feature")["stoppedRun"]["checks"]], ["a", "c"])
-        self.requeue(adopter)
-        results = self.run_queue(adopter, "feature")
-        self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document()["stop"])
-        self.assertEqual(self.runs(adopter), {"always": 1, "a": 1, "b": 1})
-        self.assertEqual([entry["data"]["check"] for entry in self.journal(adopter, "check.reused")], ["c"])
-        notes = [note for result in results for note in result.document()["notes"]]
-        self.assertIn("a was run, not reused from the stopped run: another check needs its output", notes)
+        # The stopped run kept a and c, and c builds on a: its row holds the definition a stop under this catalogue
+        # records, as the queue's own check_definition gives it.
+        adopter = self.stopping()
+        item = adopter.item("feature")
+        kept = item["stoppedRun"]
+        checks = [check_entry("a"), check_entry("b", "--flaky-once", "test_b"), check_entry("c", prerequisites=["a"])]
+        rows = [{**row, "definition": queue.check_definition(checks[2], adopter.binding)} if row["id"] == "c" else row
+                for row in kept["checks"]]
+        self.assertEqual(self.read(adopter, kept, {**item, "stoppedRun": {**kept, "checks": rows}}, checks),
+                         (["c"], ["a was run, not reused from the stopped run: another check needs its output"]))
 
     def test_a_batch_run_drops_a_member_s_record_at_its_start(self) -> None:
         adopter = self.stopping()
@@ -7073,34 +7088,27 @@ class StoppedRunReuseTests(MergeQueueTestCase):
         lanes = [{"id": "lane-1", "title": "Lane 1", "focus": "", "state": "working", "waitingOn": None,
                   "since": state_tool.now()}]
         state_tool.patch(adopter.state, writer="lead", version=state["version"], changes={"lanes": lanes})
+        kept = adopter.item("feature")["stoppedRun"]
         head = adopter.lane_commit("feature", {"src/feature.txt": "feature two\n"})
         state_tool.handoff(adopter.state, lane="lane-1", subject="feature", head=head, change_request="cr")
-        # The hand-off drops the record, as it drops the run's selection: it was for other code.
-        self.assertNotIn("stoppedRun", adopter.item("feature"))
-        run("fetch", "--quiet", "origin", cwd=adopter.operator)
-        state_tool.select_checks(adopter.state, "feature", binding=adopter.binding, head=head, checks=["a", "b", "c"],
-                                 reason="the lead's reason", repo=adopter.operator, base_head=adopter.tip("main"))
-        results = self.run_queue(adopter, "feature")
-        self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document()["stop"])
-        self.assertEqual(self.runs(adopter), {"always": 1, "a": 1, "b": 1, "c": 1})
-        self.assertEqual(self.journal(adopter, "check.reused"), [])
+        # The hand-off drops the record, as it drops the run's selection: it was for other code. A run at the new head
+        # then reads no record, and reuses nothing.
+        item = adopter.item("feature")
+        self.assertNotIn("stoppedRun", item)
+        self.assertEqual(self.read(adopter, kept, item), ([], []))
 
     def test_a_record_naming_another_head_or_tree_reuses_nothing(self) -> None:
         # However a record outlived its head, or a sync made another tree of it, a run there never stands on it. The
-        # record is the real stop's, with only the field each case is about changed, read by the queue's own reader
-        # as a run at the stopped run's head, base and tree reads it.
+        # record is the real stop's, with only the field each case is about changed.
         adopter = self.stopping()
         item = adopter.item("feature")
         kept = item["stoppedRun"]
-        checks = self.CATALOGUE
         for field, why in (("head", "it was for another head"), ("tree", "the synced tree is not the one it checked")):
             with self.subTest(field):
                 other = adopter.tip("main") if field == "head" else run("rev-parse", "main^{tree}", cwd=adopter.operator)
-                runner = adopter.runner()
-                found = runner.stopped_reuse("feature", {**item, "stoppedRun": {**kept, field: other}}, checks, checks,
-                                             kept["tree"], kept["baseHead"], adopter.operator, None)
-                self.assertEqual(found, {})
-                self.assertEqual([note.split(",")[0] if field == "head" else note for note in runner.notes],
+                found, notes = self.read(adopter, kept, {**item, "stoppedRun": {**kept, field: other}})
+                self.assertEqual(found, [])
+                self.assertEqual([note.split(",")[0] if field == "head" else note for note in notes],
                                  [f"nothing was reused from the stopped run: {why}"])
 
     def test_a_stop_from_a_broken_base_keeps_nothing(self) -> None:
