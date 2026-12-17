@@ -400,7 +400,10 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/orchestrate-work/scripts
 - In `LandingTests`, on its fixture: lane-1's earlier story lands with a change inside lane-1's claim, and the landing
   carries the claim to the merge commit; lane-1's in-flight story, forked and reviewed before the landing, reduces its
   aligned round (no `writer_not_owned`), runs `base-merge`, and its hand-off carries the review. This row fails at
-  `aa879842`, where the carried claim is ahead of the fork on a changed file.
+  `aa879842`, where the carried claim is ahead of the fork on a changed file. On the same fixture: (a) the in-flight
+  story also edits one line outside the claim's `from` span but inside its carried `to` span at the fork's
+  coordinates, and `review-reduce` refuses `writer_not_owned` naming that line; (b) a story of the lane forked after the
+  landing edits a line the landing added inside the carried claim, and it reduces with no `writer_not_owned`.
 - In `tests/test_run_delivery.py`, one test beside `test_authorized_base_merge_carries_the_review_at_hand_off`, on
   `assigned_fixture`: the lead regrants the lane's claim at the base head after an upstream line above it; the lane
   reduces, `base-merge`s and hands off with `carry` from the reviewed head. In the same method, a base change inside
@@ -518,6 +521,8 @@ through the supervisor's pass; `waits` rows in `tests/test_waits.py`; the wake r
   queued entry with `base` the merge commit, the message file written; a second pass assigns nothing more.
 - A story other than the blocker merges while the assignment is pending: the pass assigns nothing, and the assignment
   stays pending.
+- The blocker's `candidate.merged` journalled before `c.base_ref` holds its merge commit: the pass assigns nothing and
+  the assignment stays pending; once the base holds it, the next pass assigns it with `base` the merge commit.
 - The blocker stopped, then re-queued: still pending. The blocker removed from the plan: one `assignmentStranded` item;
   `--withdraw` clears it.
 - The tracker snapshot `story_readiness` reads shows the blocker canceled (a completed or canceled state type) with no

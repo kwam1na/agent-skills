@@ -322,8 +322,8 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
     - Any create the tracker refuses with a 4xx the publisher counts as permanent is held, never `failed`. It is the one
       write whose loss loses work: a comment or a move lost is only a mirror's, and those stay as they are.
     - A held create writes a ledger line with the new outcome `held`, not final, carrying `error`, `fields` (the field
-      ids and names the tracker named, when it named any) and `settings` (a digest of the follow-up type and its
-      `createFields`). The whole entry waits: its comment, which names the follow-up's key, is not posted before it.
+      ids and names the tracker named, when it named any) and `settings` (a digest of every tracker setting the create
+      sends: `tracker.project`, the epic it files under, the follow-up type and its `createFields`). The whole entry waits: its comment, which names the follow-up's key, is not posted before it.
     - The live publisher skips an entry whose latest line is `held` while the digest is unchanged, and files it on the
       first run after it changes. `tracker-retry --archive` always tries a held create again. A later entry is never
       stopped by a held one.
@@ -333,8 +333,9 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
       filed: <tracker> requires <field>; set `tracker.createFields.<type>.<field id>` in `.agents/run-delivery.json`,
       and the next pass files it", and after the close, "run `tracker-retry --archive PATH`". A held create whose
       refusal named no field (a 404 project, say) reads "the follow-up <story>-<finding> (journal entry N) wasn't
-      filed: <tracker> refused it: <error>; correct what the tracker refused, then run `tracker-retry`", and after
-      the close, "run `tracker-retry --archive PATH`". `tracker-retry`'s run always tries a held create again.
+      filed: <tracker> refused it: <error>; correct what the tracker refused (a setting in `.agents/run-delivery.json`
+      is retried on the next pass)", and after the close, "run `tracker-retry --archive PATH`". `tracker-retry
+      --archive`'s run always tries a held create again.
 14. **Supplying a required field (V26-4242).** `tracker.createFields` maps an issue type to an object of field ids and
     values, given to the adapter's `create` as `--fields-file F` (a JSON object) and set in the create as given: Jira's
     `fields`, Linear's `IssueCreateInput`. `settings` refuses a key the adapter sets itself (`project`, `summary`,
@@ -499,7 +500,8 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/orchestrate-work/scripts
 **Test scenarios.** In-process in `tests/test_forge_budget.py` with a fake clock, unless said.
 
 - Admission: with a set budget of 5 in 10 seconds, the sixth call waits until the first leaves the window, which is
-  10 seconds after the first call's report, not after its admission; a call admitted and not yet reported still counts.
+  10 seconds after the first call's report, not after its admission; a call admitted and not yet reported still counts. With a fake clock, a set budget of 1 in 10 seconds and a wait
+  bound W, a call admitted and never reported holds a second call at 10 + W - 1 and admits it at 10 + W.
 - Reserves: with the forge saying 100 remaining of 1000, a snapshot waits, a review wait goes until 10% is left, and a
   merge goes until none is.
 - Order: a snapshot ticket waiting since 0 and a merge ticket waiting since 5, both waiting on a backoff that ends at 10:
@@ -659,7 +661,11 @@ default.
 - Doctor: `tracker-fields` is `wrong` naming exactly Components while unset, `ok` once `createFields.Task.components`
   is set, skipped `--offline`, and skipped with an `argv` adapter that doesn't answer `fields`.
 - A held create whose refusal named no field: the `trackerHeld` item says the tracker refused it with its error and
-  names no `createFields` key.
+  names no `createFields` key. FakeJira is then set to accept the create: with the settings unchanged, one more live
+  publisher run makes no adapter call for the entry; after `tracker.project` is corrected (the digest changes), the
+  next live run files it once and posts the entry's comment, and a further run files nothing. Run after the close
+  instead, `tracker-retry --archive PATH` files a held create whose digest is unchanged, once, and a second
+  `tracker-retry --archive` files nothing.
 - Linear: `fields` prints none, and a create with `--fields-file` sets its keys in `IssueCreateInput`.
 
 ### V26-4235. Make the start move for a story lead-init assigns, and for a running one that missed it
