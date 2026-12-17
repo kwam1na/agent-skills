@@ -10,6 +10,7 @@ A peer's record is read from its files, never asked to ingest.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import json
 import os
@@ -56,12 +57,18 @@ def tracker_publisher_entry() -> dict:
                                       "tracker_publisher.py", "--state-dir", "{stateDirectory}"], "timeoutSeconds": 600}
 
 
+def fetch_branch(root: Path, branch: str) -> str:
+    """Fetch the remote's `branch` into the clone at `root`: the ref it landed in. It lands in a ref of the test's own,
+    since the running supervisors' sync loops fetch `refs/remotes/origin/*` and hold its locks. The empty refmap stops
+    git also updating the remote-tracking ref a fetch of a named remote's branch would."""
+    ref = f"refs/test/{branch}"
+    sh("git", "fetch", "-q", "--refmap=", "origin", f"+refs/heads/{branch}:{ref}", cwd=root)
+    return ref
+
+
 def fetch_base(root: Path) -> str:
-    """Fetch the delivery base into the clone at `root`: the ref to add a worktree from. It lands in a ref of the
-    test's own, since the running supervisors' sync loops fetch `refs/remotes/origin/*` and hold its locks. The empty
-    refmap stops git also updating the remote-tracking ref a fetch of a named remote's branch would."""
-    sh("git", "fetch", "-q", "--refmap=", "origin", "+refs/heads/feature/FX-1:refs/test/base", cwd=root)
-    return "refs/test/base"
+    """Fetch the delivery base into the clone at `root`: the ref to add a worktree from."""
+    return fetch_branch(root, "feature/FX-1")
 
 
 def alive(pid: int) -> bool:
@@ -298,7 +305,8 @@ class TwoMachinesTests(PlanningRecordCase):
         self.converged("after the feedback")
         # Plan review aligns on the plan as it stands, and both approver seats endorse that commit.
         self.review(fx)
-        sh("git", "pull", "-q", "--ff-only", cwd=b_repo)
+        branch = sh("git", "symbolic-ref", "--short", "HEAD", cwd=b_repo).stdout.strip()
+        sh("git", "merge", "-q", "--ff-only", fetch_branch(b_repo, branch), cwd=b_repo)
         current = sh("git", "rev-list", "-1", "HEAD", "--", "docs/plan.md", cwd=fx.main).stdout.strip()
         # b endorses first; a, endorsing once b's has reached it, rebuilds the plan's view with both.
         self.run_at(b_repo, "lead-plan", "endorse", "--plan", "docs/plan.md")
@@ -543,9 +551,19 @@ class BaseFetchTests(unittest.TestCase):
                              tracking, "the test's fetch moved a ref the supervisor writes")
             self.assertTrue(lock.is_file(), "the supervisor's lock was taken")
 
-    def test_the_module_fetches_only_through_fetch_base(self) -> None:
-        call = '"git", ' + '"fetch"'
-        self.assertEqual(Path(__file__).read_text().count(call), 1, "another fetch in this module can take a supervisor's ref")
+    def test_the_module_fetches_only_through_fetch_branch(self) -> None:
+        """Every call in this module that names a fetch or a pull, however it is spelled, is `fetch_branch`'s own, and
+        nothing adds a worktree from the remote-tracking ref the supervisors write. (The names are built here, so the
+        pin's own words aren't among the module's strings.)"""
+        tree = ast.parse(Path(__file__).read_text())
+        fetches, tracking = {"fet" + "ch", "pu" + "ll"}, "origin/" + "feature/FX-1"
+        found = [(function.name, call.lineno) for function in ast.walk(tree) if isinstance(function, ast.FunctionDef)
+                 for call in ast.walk(function) if isinstance(call, ast.Call)
+                 if any(isinstance(arg, ast.Constant) and arg.value in fetches for arg in call.args)]
+        self.assertEqual([name for name, _ in found], ["fetch_branch"],
+                         f"another fetch in this module can take a supervisor's ref: {found}")
+        named = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Constant) and node.value == tracking]
+        self.assertEqual(named, [], "a worktree added from the supervisors' remote-tracking ref")
 
 
 if __name__ == "__main__":
