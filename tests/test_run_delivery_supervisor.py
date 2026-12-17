@@ -2702,6 +2702,12 @@ if Path({str(flag)!r}).exists() and Path("src/one.txt").exists():
         self.assertEqual(reused, passed)
         # Stopped again, it keeps what passed again, for the next re-queue.
         self.assertTrue(item["stoppedRun"]["checks"], item)
+        # A re-queue on the fallback clears the lead's selection, and the line it prints is for the checks it runs now:
+        # none of the stopped run's is the fallback's.
+        code, out = fx.flow("lead-accept", "--requeue", "FX-2", "--full-suite", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"reuse: nothing from the run that stopped at {item['stoppedRun']['syncedHead'][:10]}, each while "
+                      "its definition and facts still match; runs: check", out)
 
     def test_a_check_the_story_adds_is_named_at_handoff_selected_at_acceptance_and_run_by_the_queue(self) -> None:
         fx = self.fixture()

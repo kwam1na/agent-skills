@@ -6976,7 +6976,8 @@ class StoppedRunReuseTests(MergeQueueTestCase):
         runner = adopter.runner()
         runner.binding = adopter.binding
         facts = {row["id"]: {"environment": row["environment"], "host": row["host"]} for row in kept["checks"]}
-        runner.run_facts = lambda check, checkout, context: facts[check["id"]]
+        # A check with no kept row has no recorded facts: the reader then judges it on what it holds.
+        runner.run_facts = lambda check, checkout, context: facts.get(check["id"])
         checks = checks or adopter.binding["selection"]["catalogue"]
         found = runner.stopped_reuse("feature", item, checks, checks, kept["tree"], kept["baseHead"], adopter.operator,
                                      None)
@@ -7013,16 +7014,32 @@ class StoppedRunReuseTests(MergeQueueTestCase):
         self.assertNotIn("stoppedRun", adopter.item("feature"))
 
     def test_a_base_moved_before_the_re_queue_runs_every_check_and_says_why(self) -> None:
+        # Refused end to end: the queue's own run reads the record, reuses nothing and runs every check again.
         adopter = self.stopping()
+        kept = adopter.item("feature")["stoppedRun"]
         adopter.advance_base({"docs/other.txt": "other\n"})
         self.requeue(adopter)
-        results = self.run_queue(adopter, "feature")
+        # The queue hands its reader the tree it synced now, not the one the record names: the in-process cases read
+        # with the tree the run would have.
+        read_at: list[str] = []
+        reader = queue.Runner.stopped_reuse
+
+        def reading(runner, subject, item, candidates, checks, tree, *rest):
+            read_at.append(tree)
+            return reader(runner, subject, item, candidates, checks, tree, *rest)
+
+        with mock.patch.object(queue.Runner, "stopped_reuse", reading):
+            results = self.run_queue(adopter, "feature")
         self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document()["stop"])
         self.assertEqual(self.runs(adopter), {"always": 1, "a": 1, "b": 1, "c": 1, "d": 1})
         self.assertEqual(self.journal(adopter, "check.reused"), [])
         notes = [note for result in results for note in result.document()["notes"]]
         self.assertTrue([note for note in notes if note.startswith("nothing was reused from the stopped run")
                          and "the base moved" in note], notes)
+        synced = adopter.item("feature")["syncedHead"]
+        run("fetch", "--quiet", "origin", cwd=adopter.operator)
+        self.assertEqual(read_at, [run("rev-parse", f"{synced}^{{tree}}", cwd=adopter.operator)])
+        self.assertNotEqual(read_at, [kept["tree"]])
 
     def test_a_check_whose_definition_or_facts_differ_from_its_stopped_record_runs_with_the_reason_noted(self) -> None:
         adopter = self.stopping()
@@ -7088,14 +7105,10 @@ class StoppedRunReuseTests(MergeQueueTestCase):
         lanes = [{"id": "lane-1", "title": "Lane 1", "focus": "", "state": "working", "waitingOn": None,
                   "since": state_tool.now()}]
         state_tool.patch(adopter.state, writer="lead", version=state["version"], changes={"lanes": lanes})
-        kept = adopter.item("feature")["stoppedRun"]
         head = adopter.lane_commit("feature", {"src/feature.txt": "feature two\n"})
         state_tool.handoff(adopter.state, lane="lane-1", subject="feature", head=head, change_request="cr")
-        # The hand-off drops the record, as it drops the run's selection: it was for other code. A run at the new head
-        # then reads no record, and reuses nothing.
-        item = adopter.item("feature")
-        self.assertNotIn("stoppedRun", item)
-        self.assertEqual(self.read(adopter, kept, item), ([], []))
+        # The hand-off drops the record, as it drops the run's selection: it was for other code.
+        self.assertNotIn("stoppedRun", adopter.item("feature"))
 
     def test_a_record_naming_another_head_or_tree_reuses_nothing(self) -> None:
         # However a record outlived its head, or a sync made another tree of it, a run there never stands on it. The
