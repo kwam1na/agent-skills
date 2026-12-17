@@ -5,7 +5,8 @@ date: 2026-12-17
 topic: push-stops
 reviewSlug: workflow-hardening-push-stops
 execution: code
-status: draft
+status: approved
+approved: 2026-12-17
 ---
 
 # Push every stop, stall and stale page to whoever must act - Plan
