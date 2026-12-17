@@ -339,13 +339,21 @@ class LeadMayStopTests(HookCase):
         self.assign(fx)
         self.mode(fx, lead_may_stop="enforce")
         after = self.journal(fx)[-1]["id"]
-        wait = subprocess.Popen([sys.executable, "-B", str(fx.release / "skills/orchestrate-work/scripts/delivery_state.py"),
-                                 "--dir", str(self.state(fx)), "wait", "--after", str(after), "--timeout", "6",
-                                 "--poll", "0.2", "--output", str(fx.tmp / "wait.json"),
-                                 # Told the machine is calm, so it runs to its timeout whatever the machine's load.
-                                 "--load-multiple", "1000000000", "--min-free-bytes", "0", "--swap-growth-bytes", str(2 ** 62)],
-                                env=fx.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        self.addCleanup(lambda: (wait.poll() is None and wait.kill(), wait.communicate()))
+
+        def start_wait(output: str, *load: str) -> subprocess.Popen:
+            tool = fx.release / "skills/orchestrate-work/scripts/delivery_state.py"
+            wait = subprocess.Popen([sys.executable, "-B", str(tool), "--dir", str(self.state(fx)), "wait", "--after",
+                                     str(after), "--timeout", "6", "--poll", "0.2", "--output", str(fx.tmp / output),
+                                     *load, "--min-free-bytes", "0", "--swap-growth-bytes", str(2 ** 62)],
+                                    env=fx.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            self.addCleanup(lambda: (wait.poll() is None and wait.kill(), wait.communicate()))
+            return wait
+
+        # Told the machine is calm, so it runs to its timeout whatever the machine's load.
+        calm = start_wait("wait.json", "--load-multiple", "1000000000")
+        # Beside it, in the same six seconds: a load every machine is over, which the wait has already seen. It reads
+        # the machine's load on every poll and still runs to its timeout, so neither load nor the hold wakes it.
+        loaded = start_wait("wait-loaded.json", "--load-multiple", "0", "--seen-pressure=load")
         self.assertEqual(self.stop(fx)["verdict"], "block")
         held = self.held(fx)
         self.assertEqual(len(held), 1, held)
@@ -362,10 +370,12 @@ class LeadMayStopTests(HookCase):
         self.lease(fx, os.getpid(), 5)
         self.assertEqual(self.stop(fx), {"verdict": "allow"})
         self.assertEqual(len(self.held(fx)), 2)
-        # A running wait doesn't wake on hook.held: it runs to its timeout.
-        wait.communicate(timeout=30)
-        result = json.loads((fx.tmp / "wait.json").read_text())
-        self.assertEqual((result["woke"], result["events"]), ("expired", []), result)
+        # A running wait doesn't wake on hook.held: each runs to its timeout.
+        for wait, output in ((calm, "wait.json"), (loaded, "wait-loaded.json")):
+            with self.subTest(wait=output):
+                wait.communicate(timeout=30)
+                result = json.loads((fx.tmp / output).read_text())
+                self.assertEqual((result["woke"], result["events"]), ("expired", []), result)
 
     def test_two_open_deliveries_in_one_checkout_warn_naming_each_without_a_listener_even_under_enforce(self) -> None:
         fx = self.fixture()
