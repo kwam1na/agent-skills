@@ -841,8 +841,8 @@ story branch (refused, "run this in the lead checkout", nothing written). No new
 
 **File V26-4259, V26-4260 and V26-4261** under V26-4252, each with this plan's Scope as its Summary and Scope, its Test Scenarios,
 Execution Posture `test-first`, Expected Sensors from Sensors, Compounding Opportunity "None expected" (V26-4260: "a note on
-reading slowly while only people can act"), and these Acceptance Criteria; (filed as V26-4259 to V26-4261)
-before `lead-setup`.
+reading slowly while only people can act"), and these Acceptance Criteria
+(filed as V26-4259 to V26-4261 before `lead-setup`).
 
 V26-4259:
 1. Forge snapshots of one repository on one machine within `--cache-seconds` share each listing page: one call serves
