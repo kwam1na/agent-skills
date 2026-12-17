@@ -5,7 +5,8 @@ date: 2026-12-17
 topic: forge-tracker
 reviewSlug: workflow-hardening-forge-tracker
 execution: code
-status: draft
+status: approved
+approved: 2026-12-17
 ---
 
 # Absorb forge and tracker limits, and never drop a refused write - Plan

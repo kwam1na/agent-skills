@@ -5,7 +5,8 @@ date: 2026-12-17
 topic: reviewed-work
 reviewSlug: workflow-hardening-reviewed-work
 execution: code
-status: draft
+status: approved
+approved: 2026-12-17
 ---
 
 # Keep reviewed work and ownership without hand-work - Plan

@@ -1,0 +1,127 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/workflow-hardening/forge-tracker.md",
+  "planSha256": "c8de80df377badf713040f0d8c21cb4b1ee4da2e3ec53f4d7456d4e3a9d23fc5",
+  "planCommit": "b13960eff8a753d2dd4d4b60f6fee82e234b3dd1",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "5cf28e7faa20e749722c4fb08fbb932d31ae30dc",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T03:26:10.758200Z",
+      "finishedAt": "2026-12-17T03:33:20.402832Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "25d95ff8b66f4bfb25390e3f46a842eefe78fa02",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T03:34:28.649536Z",
+      "finishedAt": "2026-12-17T03:37:08.267693Z",
+      "open": [
+        "outcome-correctness-r2-1",
+        "adversarial-testing-r2-1",
+        "adversarial-testing-r2-2"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "b13960eff8a753d2dd4d4b60f6fee82e234b3dd1",
+      "outcome": "aligned",
+      "startedAt": "2026-12-17T03:38:03.314050Z",
+      "finishedAt": "2026-12-17T03:39:04.997915Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "workflow-hardening-forge-tracker.plan",
+        "candidateRef": "b13960eff8a753d2dd4d4b60f6fee82e234b3dd1",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "outcome-correctness-r2-1",
+            "state": "fixed",
+            "resolution": "Adopted as written. The held line's `settings` digest now covers `tracker.project`, the epic, the follow-up type and its `createFields` (docs/plans/workflow-hardening/forge-tracker.md:325-326). The no-field wording's live remedy is now 'a setting in `.agents/run-delivery.json` is retried on the next pass', and `tracker-retry --archive` is named only for after the close (docs/plans/workflow-hardening/forge-tracker.md:335-338). A new test row pins all three: no adapter call while the settings are unchanged, exactly one filing after `tracker.project` is corrected, and the archive retry (docs/plans/workflow-hardening/forge-tracker.md:663-668)."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree 063403af4d1f4f8f62f3b3224732fdadded2fc7a at b13960eff8a753d2dd4d4b60f6fee82e234b3dd1. Start identity check: `git rev-parse HEAD^{tree}` equalled 063403af4d1f4f8f62f3b3224732fdadded2fc7a and `git status --porcelain` was empty. End identity check: the same tree and an empty status. No probe or mutant was applied, and nothing was written in the checkout.",
+          "Delta derived with `git diff 25d95ff8b66f4bfb25390e3f46a842eefe78fa02..b13960eff8a753d2dd4d4b60f6fee82e234b3dd1`. In docs/plans/workflow-hardening/forge-tracker.md it changes decision 13's digest and wording, V26-4228's Admission row and V26-4242's held-create row; all three were reviewed. docs/plans/workflow-hardening/reviewed-work.md is a separate plan outside this subject and was not reviewed.",
+          "Carried finding re-checked: outcome-correctness-r2-1 is adopted exactly as its approval condition stated, and is fixed.",
+          "Delta review: the new Admission row (a call admitted and never reported holds a second call until 10 + W) matches decision 6's rule for a call never reported (docs/plans/workflow-hardening/forge-tracker.md:251-252, 503-504). The held-create row is consistent with decision 13's skip-while-unchanged rule and its archive retry. No new defect was found.",
+          "The round-2 P3 notes stand unchanged as notes, not findings: the never-reported bound is tied to the caller's wait bound, and the shared-record (`origin`) branch of the backfilled start rule is still unstated.",
+          "Model class: Opus 5.5 (claude-opus-5-5), run as a native subagent. The host exposes no progress or permission signals to the lens, and that limitation is recorded here.",
+          "Realization basis: host-convention.",
+          "No checks were run: the brief names no scoped sensors and no test files for a plan review. No mutation or fault injection was done.",
+          "Approval conditions: no findings are raised in this round, so none are pending."
+        ]
+      },
+      "resultSha256": "df474c66758a7f6b036eb36689dd118a10f9c0046c8ac0023a33b30f1a8c1ff4"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "workflow-hardening-forge-tracker.plan",
+        "candidateRef": "b13960eff8a753d2dd4d4b60f6fee82e234b3dd1",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r2-1",
+            "state": "fixed",
+            "resolution": "Adopted as written. The admission row now covers the case with a fake clock, a set budget of 1 in 10 seconds and a wait bound W: a call admitted and never reported holds a second call at 10 + W - 1 and admits it at 10 + W (docs/plans/workflow-hardening/forge-tracker.md:502-504). This kills the mutant that counts an unreported call until the one-hour prune, or forever."
+          },
+          {
+            "id": "adversarial-testing-r2-2",
+            "state": "fixed",
+            "resolution": "Adopted differently, and the difference is sound. Another lens found that `tracker-retry` refuses without `--archive` during a live delivery, so the live recovery is now the settings digest. The digest covers every tracker setting the create sends: `tracker.project`, the epic, the follow-up type and `createFields` (docs/plans/workflow-hardening/forge-tracker.md:324-326). The no-field row (docs/plans/workflow-hardening/forge-tracker.md:663-668) now asserts four things. With the settings unchanged, a live run makes no adapter call. After `tracker.project` is corrected, the next live run files the create once and posts the comment, and a further run files nothing. After the close, `tracker-retry --archive PATH` files a held create whose digest is unchanged, and a second run files nothing. Both mutants are killed: a digest limited to the follow-up type and `createFields`, and a `tracker-retry --archive` that honours the digest skip."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA 063403af4d1f4f8f62f3b3224732fdadded2fc7a. Start identity check: `git rev-parse HEAD^{tree}` equalled 063403af4d1f4f8f62f3b3224732fdadded2fc7a and `git status --porcelain` was empty in /Users/kwamina/agent-skills/.orchestration/plan-review/workflow-hardening-forge-tracker/checkouts/lens.adversarial-testing. End identity check: both were repeated after the review with the same results.",
+          "Delta derived with `git diff 25d95ff8b66f4bfb25390e3f46a842eefe78fa02..b13960eff8a753d2dd4d4b60f6fee82e234b3dd1`. It touches docs/plans/workflow-hardening/forge-tracker.md (18 lines) and docs/plans/workflow-hardening/reviewed-work.md, which is another epic's plan outside this subject and was not reviewed.",
+          "Re-check of carried findings: adversarial-testing-r2-1 was adopted as written. adversarial-testing-r2-2 was adopted differently, as the coordinator noted: the live path runs through the settings digest because `tracker-retry` refuses without `--archive` during a live delivery. It was re-checked as a carried finding, and the revised row kills the surviving mutants named in round 2. Details are in `resolvedFindings`.",
+          "Model class: Claude Opus-class (claude-opus-5-5), running as a native subagent. No progress or permission signals are exposed to this host, so none were emitted. Realization basis: host-convention.",
+          "Checks run: none, because the brief names no scoped sensors or test files for a plan review. No mutants were planted and nothing was written to the checkout. The mutations considered were reasoned against the plan's rows and kept to the delta's lines (the digest's contents, the no-field row, and the unreported-call window).",
+          "P3 (not filed): the digest's inclusion of the epic (docs/plans/workflow-hardening/forge-tracker.md:325-326) has no row. A digest that leaves out the epic survives, but the epic is the delivery's own and is rarely what an operator corrects. A held create refused for a reason outside every setting, such as a permission fixed in the tracker, waits for the close and `tracker-retry --archive` during a live delivery. That is a design choice the plan states, not an evidence gap.",
+          "P2 notes from earlier rounds remain as notes, not findings: no `parked_by` rows for a `working` lane, for queue rows `checking`/`syncing`/`merging`, or for a pending hand-off; no two-page cache key row; `FLOW_FORGE_PRIORITY` scope is unpinned beyond `pr-review-current`; V26-3704 names no mutant; `merge --url` with no `--head` has no row.",
+          "Approval conditions: no findings were raised this round, so none apply."
+        ]
+      },
+      "resultSha256": "998743a15776fe2e9aba8b6920a3323a21ff53add7a6aa193d0971244ca27ac2"
+    }
+  ],
+  "residualRisks": [
+    "3 review rounds; findings open after each round: 9, 3, 0."
+  ]
+}
