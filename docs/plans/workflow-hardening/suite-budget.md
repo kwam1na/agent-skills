@@ -5,7 +5,8 @@ date: 2026-12-17
 topic: suite-budget
 reviewSlug: workflow-hardening-suite-budget
 execution: code
-status: draft
+status: approved
+approved: 2026-12-17
 ---
 
 # Bring the full suite inside its budget, and keep it steady on a busy machine - Plan

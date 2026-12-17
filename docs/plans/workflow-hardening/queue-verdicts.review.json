@@ -1,0 +1,116 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/workflow-hardening/queue-verdicts.md",
+  "planSha256": "9e425fd76e15746d4334e8df06e31a29e216c76a194de4ca57691c738f8ae4fc",
+  "planCommit": "aa8798420e01079e3eb0886330e7de6c958bb737",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "10c82707ca926b17cd2466548354401cfe323d84",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T02:59:00.699729Z",
+      "finishedAt": "2026-12-17T03:03:52.751473Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "outcome-correctness-r1-4",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6",
+        "adversarial-testing-r1-7"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "11d17fb2f2399da5ca9a7bd73195ed653fa19a55",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T03:07:05.929627Z",
+      "finishedAt": "2026-12-17T03:09:11.058948Z",
+      "open": [
+        "adversarial-testing-r2-1"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "aa8798420e01079e3eb0886330e7de6c958bb737",
+      "outcome": "aligned",
+      "startedAt": "2026-12-17T03:09:36.480258Z",
+      "finishedAt": "2026-12-17T03:10:11.343177Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "workflow-hardening-queue-verdicts.plan",
+        "candidateRef": "aa8798420e01079e3eb0886330e7de6c958bb737",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Reviewed tree 4839338467ffbc1731f9e116cd736bf9df13bcd0 in /Users/kwamina/agent-skills/.orchestration/plan-review/workflow-hardening-queue-verdicts/checkouts/lens.outcome-correctness, HEAD at aa8798420e01079e3eb0886330e7de6c958bb737. Start check: `git rev-parse HEAD^{tree}` equalled it and `git status --porcelain` was empty. End check: both repeated with the same result. Nothing was written to the checkout.",
+          "Delta derived with `git diff 11d17fb2f2399da5ca9a7bd73195ed653fa19a55..aa8798420e01079e3eb0886330e7de6c958bb737`. It adds two edits to docs/plans/workflow-hardening/queue-verdicts.md. It also changes docs/plans/workflow-hardening/suite-budget.md, another epic's plan outside this subject, which was not reviewed.",
+          "Carried findings: outcome-correctness-r1-1 to r1-4 were closed as fixed in round 2. The delta touches none of the lines that fixed them, so none reopens and `resolvedFindings` is empty, as the brief requires.",
+          "Delta review, edit 1 (docs/plans/workflow-hardening/queue-verdicts.md:566-568): a `LeadSuiteTests` row pins that a `flaky` run's time counts in `suite_started`'s `expectedSeconds`. This matches decision 13's `SUITE_FINISHED` change and `suite_started`'s filter on `SUITE_FINISHED` (skills/run-delivery/scripts/run_delivery.py:21713-21725). No defect.",
+          "Delta review, edit 2 (docs/plans/workflow-hardening/queue-verdicts.md:599-601): a deny row for a run that names no check, whose failure id no catalogue id prefixes. It holds and says that no catalogue check owns the failure. This matches decision 10's rule that such a failure matches no declaration and holds. No defect.",
+          "No P0, P1, P2 or P3 findings in the delta. No late findings.",
+          "Checks: none ran. The brief names no scoped sensors and no test files for a plan review, and no mutation or fault injection was run.",
+          "Model class: Claude Opus (claude-opus-5-5), run as a native subagent. No progress or permission signals are available to the host, and that limitation is recorded here. Realization basis: host-convention.",
+          "Approval conditions: this round raises no findings, so none are set."
+        ]
+      },
+      "resultSha256": "83602d2f650e70c267771c72804817bd8f63b82374dc4c816ba74f3cf11f8ffc"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "workflow-hardening-queue-verdicts.plan",
+        "candidateRef": "aa8798420e01079e3eb0886330e7de6c958bb737",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r2-1",
+            "state": "fixed",
+            "resolution": "Adopted as written. The in-process deny rows for `known_flakes` now include a run that names no check, with a test-scoped declaration whose pattern fully matches a failure id that no catalogue id prefixes. The module file is present and untouched, and the row holds and says that no catalogue check owns the failure (docs/plans/workflow-hardening/queue-verdicts.md:598-600). This row kills the mutant that skips the check comparison when no catalogue id prefixes the failure."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree 4839338467ffbc1731f9e116cd736bf9df13bcd0. Start identity check passed: `git rev-parse HEAD^{tree}` gave 4839338467ffbc1731f9e116cd736bf9df13bcd0, and `git status --porcelain` was empty. The end identity check, repeated after the review, also passed: the same tree and an empty status.",
+          "Delta derived: `git diff 11d17fb2f2399da5ca9a7bd73195ed653fa19a55..aa8798420e01079e3eb0886330e7de6c958bb737`. In docs/plans/workflow-hardening/queue-verdicts.md it adds the r2-1 deny row and a `LeadSuiteTests` row pinning that a `flaky` run's time counts in `suite_started`'s `expectedSeconds`. docs/plans/workflow-hardening/suite-budget.md also changes, but it is another epic's plan and outside this subject.",
+          "Carried finding re-checked: adversarial-testing-r2-1 was adopted exactly as its approval condition states, so it is fixed.",
+          "Delta review: the new `SUITE_FINISHED` row resolves my round-2 P2 note (a). A mutant that omits `flaky` from `SUITE_FINISHED` now fails that row. The delta adds no new conditional without a row.",
+          "Model class: Claude Opus (claude-opus-5-5), run as a native subagent. Realization basis: host-convention. Host limitation: no progress or permission signals are exposed to this lens.",
+          "Scope: a plan review, so I ran no sensors and no mutants. The mutations I reasoned about stay on the functions this plan changes.",
+          "P2/P3 notes that still stand from earlier rounds, deferrable and not findings: round-2 notes (b) and (c), the at-commit resolver divergence and `merge_words` past `unverified`; round-1 notes (b) to (g).",
+          "Approval conditions: no findings are raised this round, so none applies."
+        ]
+      },
+      "resultSha256": "35f83bf9bed0fa16864f391b5c64f09130dd9e69e1f8118a2285a308bba1597b"
+    }
+  ],
+  "residualRisks": [
+    "3 review rounds; findings open after each round: 11, 1, 0."
+  ]
+}

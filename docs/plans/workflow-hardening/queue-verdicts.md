@@ -5,7 +5,8 @@ date: 2026-12-17
 topic: queue-verdicts
 reviewSlug: workflow-hardening-queue-verdicts
 execution: code
-status: draft
+status: approved
+approved: 2026-12-17
 ---
 
 # Judge a failed check correctly in the merge queue - Plan

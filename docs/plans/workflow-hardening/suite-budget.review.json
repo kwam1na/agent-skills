@@ -1,0 +1,119 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/workflow-hardening/suite-budget.md",
+  "planSha256": "26db19cd9c32bb1f83cc8f97eceeae2e7cbd3daf28330b42d1a69f19b9c9b0bc",
+  "planCommit": "aa8798420e01079e3eb0886330e7de6c958bb737",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "10c82707ca926b17cd2466548354401cfe323d84",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T02:58:45.292339Z",
+      "finishedAt": "2026-12-17T03:03:12.129790Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "11d17fb2f2399da5ca9a7bd73195ed653fa19a55",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T03:06:52.689798Z",
+      "finishedAt": "2026-12-17T03:09:07.956872Z",
+      "open": [
+        "outcome-correctness-r2-1",
+        "adversarial-testing-r2-1"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "aa8798420e01079e3eb0886330e7de6c958bb737",
+      "outcome": "aligned",
+      "startedAt": "2026-12-17T03:09:24.484458Z",
+      "finishedAt": "2026-12-17T03:10:25.347740Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "workflow-hardening-suite-budget.plan",
+        "candidateRef": "aa8798420e01079e3eb0886330e7de6c958bb737",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "outcome-correctness-r2-1",
+            "state": "fixed",
+            "resolution": "Adopted as written. The in-process list now holds only 'another head or tree' (docs/plans/workflow-hardening/suite-budget.md:505-506). The broken-base and supersede stop cases are named as writer pins that stay real single queue runs, restored from the kept adopter where they can be (docs/plans/workflow-hardening/suite-budget.md:506-508). In both the design bullet (docs/plans/workflow-hardening/suite-budget.md:514) and the acceptance criteria (docs/plans/workflow-hardening/suite-budget.md:516-519), the writer mutant is now 'a broken-base stop that keeps a `stoppedRun`', which `test_a_stop_from_a_broken_base_keeps_nothing` (tests/test_merge_queue.py:7060-7065) kills with `assertNotIn(\"stoppedRun\", ...)`."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree 4839338467ffbc1731f9e116cd736bf9df13bcd0. The start identity check passed: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty in the private checkout. The end identity check passed with the same tree and a clean status. Nothing was modified or added.",
+          "Delta read: `git diff 11d17fb2f2399da5ca9a7bd73195ed653fa19a55..aa8798420e01079e3eb0886330e7de6c958bb737` changes docs/plans/workflow-hardening/suite-budget.md (30 lines) and docs/plans/workflow-hardening/queue-verdicts.md. queue-verdicts.md is another epic's plan and outside this subject, so it was not reviewed.",
+          "Carried finding re-checked: outcome-correctness-r2-1 is adopted as its proposed change was written. Details are in `resolvedFindings`.",
+          "Round-2 P2 re-checked: the allowlist row now checks the allowlisted function's whole class, or its module for a module-level function, for `commit`, `push` or `merge`, whether by a call so named or by a string argument. A planted `sh(\"git\", \"commit\", ...)` entry must fail the row (decision 9; V26-3429 criterion 3). This closes the case of a `setUp` whose repository the class's tests commit in.",
+          "Delta lines reviewed: decision 9 and V26-3429 now resolve a `*git` helper through the calling module's imports. An unresolvable helper counts as not quiet, which fails closed. A planted two-module case is criterion 2's proof. `run_git` in `tests/lifecycle_support.py`, used by `tests/test_delivery_posture_vectors.py`, is the motivating route. No new concrete failure was found.",
+          "P3 (not filed): in the V26-4137 design (docs/plans/workflow-hardening/suite-budget.md:508-510), the sentence 'Their records are built from the kept adopter's real stopped-run record...' now follows the sentence about the broken-base and supersede real runs. Read literally, 'Their' points at those real runs, but the sentence means the in-process 'another head or tree' cases. Context makes the intent clear, and no criterion depends on the wording.",
+          "Model class: Claude Opus (claude-opus-5-5), run as a native subagent. No progress or permission signals are exposed to this lens. Realization basis: host-convention.",
+          "Checks run: none, as the brief says for a plan review. No mutants were run. The evidence is read from the candidate plan and tests/test_merge_queue.py:7060-7075.",
+          "Approval conditions: this round raises no findings, so there are no approval conditions to state."
+        ]
+      },
+      "resultSha256": "1fe1ee5d3cfb5079f2b45809acae1927d0028f16c99fd7aa1a54c9b4d9497937"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "workflow-hardening-suite-budget.plan",
+        "candidateRef": "aa8798420e01079e3eb0886330e7de6c958bb737",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "evidence": [
+          "Reviewed tree SHA 4839338467ffbc1731f9e116cd736bf9df13bcd0. Start identity check: `git rev-parse HEAD^{tree}` equalled 4839338467ffbc1731f9e116cd736bf9df13bcd0 and `git status --porcelain` was empty. End identity check: the same tree and an empty status, in the private checkout /Users/kwamina/agent-skills/.orchestration/plan-review/workflow-hardening-suite-budget/checkouts/lens.adversarial-testing.",
+          "Delta derived with `git diff 11d17fb2f2399da5ca9a7bd73195ed653fa19a55..aa8798420e01079e3eb0886330e7de6c958bb737`. It touches docs/plans/workflow-hardening/suite-budget.md and docs/plans/workflow-hardening/queue-verdicts.md. The second is another epic's plan, outside this subject, so it was not reviewed.",
+          "Re-check of adversarial-testing-r2-1: adopted as written. Decision 9 (docs/plans/workflow-hardening/suite-budget.md:338-341) and V26-3429's design and AC2 (docs/plans/workflow-hardening/suite-budget.md:707-711, 727-730) now resolve a `*git` helper through the calling module's imports. An unresolved helper counts as not quiet, and a planted two-module row requires the importing module's function to be flagged. The mutation the finding named (an unresolved helper treated as quiet) now fails that row. Fixed.",
+          "New delta lines reviewed. V26-4137 (docs/plans/workflow-hardening/suite-budget.md:505-518) now keeps the broken-base and supersede stops as real single queue runs, so the real writer is still observed there. Its writer mutant is restated as a broken-base stop that keeps a `stoppedRun`, which the real-run case observes directly. Only the 'another head or tree' reader cases move in-process, on records captured from the real `stopping()` build. Sound. The allowlist row now covers the function's class (or module), catches commits by name or by string argument, and has a planted `sh(\"git\", \"commit\", ...)` entry that fails it, which closes my round-2 P3 note on its vacuity.",
+          "P3 note (not filed): no row pins the allow side of cross-module resolution, that an imported helper whose definition carries both settings is read as quiet. If the lane quietens `run_git`'s call sites rather than its definition, a guard that never resolves imports (and so flags every imported helper) still passes the tree. The fault would be over-strict and visible as a false flag, not a silent pass, so no mutation survives toward wrongly passing.",
+          "Round 1's evidence notes are unchanged by this delta and stay notes.",
+          "Scope: plan review only. No sensor, module or full suite was run, no mutant was applied, and nothing was written to the checkout.",
+          "Model class: Claude Opus, as a native subagent. Realization basis: host-convention. Host limitation: no progress or permission signals are exposed to this lens. No run ID; activityId review-workflow-hardening-suite-budget.plan, attemptId 1, roundId workflow-hardening-suite-budget.plan-r3.",
+          "Approval conditions: this round raises no findings. The plan is aligned for this lens."
+        ],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r2-1",
+            "state": "fixed",
+            "resolution": "Decision 9 and V26-3429 resolve a `*git` helper through the calling module's imports. An unresolved helper counts as not quiet, and a planted two-module row flags the importing module's function (docs/plans/workflow-hardening/suite-budget.md:338-341, 707-711, 727-730)."
+          }
+        ]
+      },
+      "resultSha256": "0b2f17a71985c39c838dac97c207bb4b514a56aa8fb7ff48ca1ade054461b0d9"
+    }
+  ],
+  "residualRisks": [
+    "3 review rounds; findings open after each round: 6, 2, 0."
+  ]
+}
