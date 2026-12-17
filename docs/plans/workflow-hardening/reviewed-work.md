@@ -16,7 +16,8 @@ A lane's aligned review, and the ownership it was judged by, survive the moves a
 coordinates lanes by command rather than by hand:
 
 - a lane whose claims a landing carried, or the lead regranted, to a newer base commit still reduces its aligned round,
-  merges the base and hands off with the review carried, and a claim whose own lines changed is still refused;
+  merges the base and hands off with the review carried, and a regranted claim whose own lines changed is still
+  refused;
 - after an authorized base merge, only the story's own changes and its conflict resolutions count as its changes;
 - a story whose only extra hunks after a base merge are the provenance lock's recomputed digests carries its review;
 - the lead changes a running story's dependencies with `lead-plan change`, and a lane waits for its region grants with
@@ -53,11 +54,18 @@ named by file; line numbers are left out because they move.
   as recorded only when its file is unchanged between them (`unchanged_since`); otherwise it raises
   `ChangedSinceError`: "the file changed since `<base>` in ... Regrant it at `<base>`". `ForkTests` in
   `tests/test_region_claims.py` pins those words.
-- A landing carries the other lanes' claims to its merge commit (`settle_landings`, `region_ownership.settle` and
-  `carry_span`), and `lead-own --carve` or a regrant re-anchors a claim at the base head. Either leaves a lane's claim
-  ahead of its reviewed head's merge base. When the landing or the carve changed the claimed file anywhere, the lane's
-  `review-reduce` refuses `writer_not_owned`, so it has no aligned round, and `base-merge` (which needs one) refuses
-  too. That is V26-4192's first two bullets.
+- A landing (`settle_landings`, `region_ownership.settle`) keeps another lane's claim where it maps to the merge
+  commit, at its original `baseHead`, and marks it for regrant where it doesn't. It carries only the landing lane's own
+  claims, absorbing the landed hunks inside them (`carried`, `absorb`), re-anchors each at the merge commit, and
+  journals `ownership.carried` with `was` (the old anchor), `from` (the old span), `to` and `base.head` (the merge
+  commit). `LandingTests.test_a_landing_releases_its_story_s_claim_carries_its_lane_s_and_flags_the_rest` pins this. So
+  when a lane's earlier story lands inside the lane's claim, the claim moves ahead of the fork of the lane's in-flight
+  story, and its lines there hold the landed change, so they differ from the fork's.
+- A claim lands ahead of a lane's fork with identical lines only through `lead-own --carry` (`change_carry` and
+  `carry_span`), `lead-own --carve` or a regrant at the base head.
+- Any of these leaves a lane's claim ahead of its reviewed head's merge base. When the claimed file changed anywhere
+  between them, the lane's `review-reduce` refuses `writer_not_owned`, so it has no aligned round, and `base-merge`
+  (which needs one) refuses too. That is V26-4192's first two bullets.
 - V26-4192's third bullet, the hand-off after a base merge, is delivered: `check_base_merge_delta` falls back, for a
   claim granted after the pre-merge base, to mapping it at the merged-in base alone (`d524684e`). Its refusals are
   pinned in `test_a_merge_authorized_after_it_was_made_and_lines_granted_at_its_base_hand_off`.
@@ -73,9 +81,10 @@ named by file; line numbers are left out because they move.
   `check_base_merge_delta(c, state, lane, prior, merge, old_base, new_base)`, which requires `old_base..prior` and
   `new_base..merge` to have the same paths, modes, statuses and `--unified=0` hunks (`delta_entries`, `delta_hunks`).
 - This repository's binding declares `provenance.lock.json` as a regenerable path and as a listing
-  (`regenerable.listings`, argv `scripts/update-provenance.py --list-outputs`). When the base changes another file
-  inside an output the story's lock entry also covers, the regenerated digest lines differ in value, so the hunks
-  differ and the carry is refused.
+  (`regenerable.listings`, argv `scripts/update-provenance.py --list-outputs`). Each listed output is one file with its
+  own `sha256` line. When the base changes, on other lines, an output file the story also changed, that output's
+  digest line differs in value (`-A0 +A1` before the merge, `-A_base +A_both` after), so the hunks differ and the carry
+  is refused. A base that changes only other output files leaves the story's digest hunk the same, and carries today.
 - `listing_reader` and `Runner.listed_outputs` (the queue's) read a listing's outputs at any commit.
 - `base_merge_tokens` parses trailers with `git -c trailer.separators=: interpret-trailers` since `507d8fb3`.
   `test_authorized_base_merge_carries_the_review_at_hand_off` sets `trailer.separators` to `=` in the lane checkout
@@ -156,7 +165,8 @@ V26-4227's `lane.assigned` answers use the existing `answers` link, which alread
 
 **V26-4192: reduce and carry a review across a landing's carry or a regrant.** The ownership check at review maps a
 lane's claim back from a newer base commit to the reviewed head's merge base when the claimed lines read the same at
-both; a claim whose own lines changed is still refused.
+both, and judges a claim a landing carried at its anchor before the carry for a head forked before the landing; a
+claim whose own lines changed otherwise is still refused.
 
 **V26-4241: count only the story's own changes after an authorized base merge.** The ownership base after an authorized
 merge is the merged-in base, read from the record and the head's history, never from a stale remote-tracking ref; a
@@ -200,6 +210,11 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
    `foreign_spans` pass `back=True`; `carry_span`, `settle`, `owned_by`, `owner_words` and the queue's own reads keep
    the default. The queue is unaffected either way: its base is the newest commit, so no claim is ahead of it.
    `ForkTests`' rows call `mapped` with the default and stay as they are.
+   A claim moved by a landing's carry is judged, for a head whose merge base precedes the carry's `base.head`, at its
+   `was` anchor with its `from` span, read from the `ownership.carried` entry whose `path`, `to` and `base.head` match
+   the claim's path, span and `baseHead` (repeated for a claim carried more than once). That pre-carry claim is then
+   judged by the rules above. A new helper in `run_delivery.py`, `before_carries(c, state, regions, base)`, makes that
+   substitution for `check_candidate_ownership`; the record keeps the carried claim as it is.
 5. **V26-4192's third bullet is delivered.** `check_base_merge_delta`'s fallback for a claim granted after the
    pre-merge base (`d524684e`) carries the hand-off; this story proves it end to end with a landing and with a
    regrant, and changes `check_base_merge_delta` only if that proof fails.
@@ -231,7 +246,9 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
     - `lead-assign KEY --withdraw` journals `assignment.withdrawn` for a pending one. A plain `lead-assign KEY` while
       one is pending assigns now, and its `lane.assigned` answers the queued entry, which ends it.
     - A new supervisor step, `assignments`, after `reconcile`, delivery-scoped in `SHARED_STEPS`, fires each pending
-      assignment whose blocker has a `candidate.merged` entry: it runs the assignment through the same function
+      assignment whose blocker has a `candidate.merged` entry. It resolves the blocker's merge commit with
+      `merge_commit(c.root, c.base_ref, head)` from that entry's `head`, as `settle_landings` does, and while that
+      returns None it waits and fires nothing. Otherwise it runs the assignment through the same function
       `lead_assign` now calls, `assign_stories`, and journals `lane.assigned` answering the `assignment.queued`, with
       `data.base`, the merge commit. It writes the assignment message to the lead's files as
       `assignments/<KEY>.md`.
@@ -304,23 +321,26 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
 
 ## Finish line
 
-1. A two-lane fixture: lane 2's story lands and carries lane 1's claim to the merge commit on a file the landing
-   changed outside the claim; lane 1 reduces the aligned round taken before the landing, runs `base-merge`, and hands
-   off with the review carried. The same with the lead regranting lane 1's claim at the base head. A claim whose own
-   lines the landing changed is refused at reduce with today's regrant words, and a carry whose claimed lines the merge
+1. A lane's earlier story lands with a change inside the lane's claim, and the landing carries that claim to the merge
+   commit; the lane's in-flight story, forked and reviewed before the landing, reduces that aligned round, runs
+   `base-merge`, and hands off with the review carried. That row fails at `aa879842`. The same with the lead regranting
+   the lane's claim at the base head after a base change outside it. A claim regranted ahead of the fork whose own
+   lines changed since is refused at reduce with today's regrant words, and a carry whose claimed lines the merge
    changed is still refused, naming them.
 2. A story whose lane merged an authorized base commit without fetching past it reduces with no grant for files only
    the merge brought; a resolution hunk in a file the lane doesn't own is refused, naming the file and the merge.
-3. A lane that edits skill file A and its lock entry, merges a base that changed skill file B in the same output, and
-   regenerates the lock, hands off with its review carried; a story whose lock change adds or removes an output is
-   refused. The carry fixture accepts with `trailer.separators` set to `=` in the lead checkout and asserts both heads
-   in `handoff.checked`; a claim anchored off the delivery base is refused in `granted_lines`.
+3. A lane that edits skill file A and its lock entry, merges a base that changed other lines of file A, and
+   regenerates the lock, hands off with its review carried; that row is refused at `aa879842`. A story whose lock
+   change adds or removes an output is refused, and so is a 64-hex value changed in a file that is not a listing. The
+   carry fixture accepts with `trailer.separators` set to `=` in the lead checkout and asserts both heads in
+   `handoff.checked`; a claim anchored off the delivery base is refused in `granted_lines`.
 4. `handoff --checks` naming a check with no record is refused, naming it.
 5. A story assigned `--after` a queued blocker is assigned by the supervisor on the blocker's merge, once, with the
    merge commit as `base`; the lead's wait wakes on it with the message file. The views show the pending assignment as
-   waiting on the blocker. A stopped and re-queued blocker leaves it pending; a blocker removed from the plan gives one
-   Needs you item. An unassigned story whose blockers all merged, on an idle lane, gives one `readyToStart` item, which
-   clears on assignment.
+   waiting on the blocker. Another story's merge and a stopped and re-queued blocker leave it pending; a blocker removed
+   from the plan, or canceled in the tracker with no merged row, gives one Needs you item. An unassigned story whose
+   blockers all merged, on an idle lane, gives one `readyToStart` item, which clears on assignment; one whose blocker
+   has not merged gives none.
 6. `lead-plan change --kind changed --subjects KEY --after` records the before and after, and the record and live view
    show the new dependencies; `claims-check --wait` returns 0 once the lead's grant covers the last request, and 1 with
    the remaining requests when the time runs out.
@@ -362,22 +382,29 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/orchestrate-work/scripts
   diff, under the forward map's checks; a failure raises the `ChangedSinceError` it raises today.
 - `change_report` passes `back=True` for the lane's own claims and through `foreign_spans` for the others; `check_change`
   and `problems` pass it on. Nothing else changes its call.
+- `before_carries(c, state, regions, base)` beside `check_candidate_ownership`, which calls it: each claim not on
+  `base`'s history that an `ownership.carried` entry moved, with the entry's `base.head` not an ancestor of `base`, is
+  judged as its `was` anchor and `from` span.
 - The guide's region-claims paragraph says a claim carried or regranted ahead of a lane's fork holds there while its
-  own lines read the same.
+  own lines read the same, and that a claim a landing carried is judged before the carry for a head forked before it.
 
 **Test scenarios.**
 
 - In `ForkTests` (in-process, on its `Repo`): `mapped(..., back=True)` of a claim ahead of the fork on a file changed
-  outside the claim maps to the shifted span; one whose claimed lines changed raises the regrant words; an insertion
-  above the claim shifts it; the existing rows with the default stay green unchanged.
-- In `LandingTests`, on its fixture: lane-2's story lands and carries lane-1's claim on a file it changed outside the
-  claim; lane-1's story, reviewed before the landing, reduces its aligned round (no `writer_not_owned`), runs
-  `base-merge`, and its hand-off carries the review.
-- The same fixture: a landing that changed a line inside lane-1's claim leaves lane-1's reduce refused, naming the
-  claim and "Regrant it at".
+  outside the claim maps to the shifted span; an insertion above the claim shifts it; the existing rows with the
+  default stay green unchanged.
+- In `ForkTests`: `mapped(..., back=True)` of a claim whose claimed lines changed, and of a claim beside repeated
+  lines that make the shift ambiguous (built like the forward rows that reach `refuse_ambiguous_shifts`), each raise
+  `ChangedSinceError`; both rows assert the exact text the existing row asserts: `assertIn` "Regrant it at <fork>" and
+  `assertNotIn` "against the current base".
+- In `LandingTests`, on its fixture: lane-1's earlier story lands with a change inside lane-1's claim, and the landing
+  carries the claim to the merge commit; lane-1's in-flight story, forked and reviewed before the landing, reduces its
+  aligned round (no `writer_not_owned`), runs `base-merge`, and its hand-off carries the review. This row fails at
+  `aa879842`, where the carried claim is ahead of the fork on a changed file.
 - In `tests/test_run_delivery.py`, one test beside `test_authorized_base_merge_carries_the_review_at_hand_off`, on
   `assigned_fixture`: the lead regrants the lane's claim at the base head after an upstream line above it; the lane
-  reduces, `base-merge`s and hands off with `carry` from the reviewed head.
+  reduces, `base-merge`s and hands off with `carry` from the reviewed head. In the same method, a base change inside
+  the claimed lines followed by a regrant leaves the lane's reduce refused, naming the claim and "Regrant it at".
 
 ### V26-4241. Count only a story's own changes and its resolutions after an authorized base merge
 
@@ -398,6 +425,9 @@ word a refused path. The run-delivery skill page's `review-reduce` row says what
 - A merge whose resolution edits a file the lane doesn't own: `review-reduce` refuses `writer_not_owned`, naming the
   file and "the base merge `<M>`'s resolution".
 - With no authorized merge in the history, the base is the merge base, as today: an existing reduce row is unchanged.
+- The lane merges a base commit the lead did not authorize: `review-reduce` refuses `writer_not_owned` on a file only
+  that merge brought.
+- The lead authorizes the same commit for another story of the delivery: the lane's reduce is refused the same way.
 
 ### V26-4185. Carry a reviewed story across a base merge when its lock differs only in recomputed digests
 
@@ -415,7 +445,9 @@ base-merge paragraph says a listing's recomputed digests don't break a carry.
 - V26-4183: in `test_a_merge_authorized_after_it_was_made_and_lines_granted_at_its_base_hand_off`, a region claim
   whose `baseHead` is a commit off the delivery base (granted with `lead-own --region --base <that commit>` if it takes
   one, else patched into `laneRegions` by the state tool as the lead), covering the lines changed after the merge: the
-  hand-off is refused with "outside any region the lead granted".
+  hand-off is refused with "outside any region the lead granted". The fixture keeps the claim's file unchanged from
+  `old_base` to the off-base commit, so `check_base_merge_delta` doesn't refuse first with "does not map across the
+  base merge".
 - V26-3467: in `test_authorized_base_merge_carries_the_review_at_hand_off`, after `lead-accept`, the `handoff.checked`
   note reads "review captured at `<reviewed>` and carried to `<head>`".
 - V26-3468: the same test sets `trailer.separators` to `=` in the lead checkout before `lead-accept`, which accepts.
@@ -423,10 +455,15 @@ base-merge paragraph says a listing's recomputed digests don't break a carry.
 **Test scenarios.** In `tests/test_run_delivery.py`, on `assigned_fixture`, with a fixture listing whose argv lists
 outputs from a small lock file and whose regenerator writes each output's sha256, as the binding's own listing does:
 
-- The lane edits file A and refreshes the lock; the base changes file B inside the same output; the lane merges the
-  authorized base and regenerates: the hand-off carries the review.
+- The lane edits file A and refreshes the lock; the base changes other lines of file A, which the lane doesn't touch;
+  the lane merges the authorized base and regenerates. The regenerated lock's A digest differs only in value, and the
+  hand-off carries the review. This row is refused at `aa879842`, which is the test-first red.
+- A control: the base changes only file B; the hand-off carries, as it already does at `aa879842`.
 - The lane's lock change adds an output: the carry is refused, naming the lock.
 - The lane's lock change also edits a non-digest field after the merge: refused.
+- A file that is not a listing (a test fixture holding one 64-hex value) has its value changed in the merge's
+  resolution: the hand-off refuses the carry, naming that file, while the lock's masked digests in the same merge are
+  accepted.
 - An unchanged lock reads no listing (the fixture's listing argv records its calls).
 
 ### V26-3928. Refuse a hand-off that names a check it never ran
@@ -439,7 +476,8 @@ refused in one message naming every such id and the command that records a check
 `--checks` names checks the lane ran.
 
 **Test scenarios.** Beside the test that shows "named only" today (the one asserting `"other named only\n"`): that row
-becomes a refusal naming `other`; a check recorded at an older head hands off and is shown with its head, as today.
+becomes a refusal for two unrecorded ids, naming both and the command that records a check; a check recorded at an
+older head hands off and is shown with its head, as today.
 
 ### V26-4227. Queue a story's assignment to start when its blocker merges
 
@@ -478,14 +516,20 @@ through the supervisor's pass; `waits` rows in `tests/test_waits.py`; the wake r
 
 - A pending assignment, then the blocker's `candidate.merged`: one pass assigns it, one `lane.assigned` answering the
   queued entry with `base` the merge commit, the message file written; a second pass assigns nothing more.
+- A story other than the blocker merges while the assignment is pending: the pass assigns nothing, and the assignment
+  stays pending.
 - The blocker stopped, then re-queued: still pending. The blocker removed from the plan: one `assignmentStranded` item;
   `--withdraw` clears it.
+- The tracker snapshot `story_readiness` reads shows the blocker canceled (a completed or canceled state type) with no
+  merged row: one `assignmentStranded` item, which a plain `lead-assign KEY` clears. Its mirror: a completed blocker
+  with a merged row gives no item.
 - `lead-assign --after` a blocker already merged assigns at once; `--after` with `--own-co-changed` is refused;
   `--after` a key that isn't a story is refused.
 - A plain `lead-assign` while one is pending assigns, and the step then does nothing for it.
 - `waits`: a planned story with a pending assignment waits `queued` with its words, not `order`.
 - No pending assignment, blockers merged, lane idle: one `readyToStart`; it clears on assignment; a busy lane gives
   none.
+- An unassigned story on an idle lane whose `after` blocker has no merged row: no `readyToStart` item.
 - The lead's wait wakes on the fired `lane.assigned`, naming the message file.
 - Page: a story waiting `queued` shows "starts on LANE when BLOCKER merges".
 
@@ -504,7 +548,9 @@ lenses branch handles it and patches the planned entry through `patch_from`. `cl
 
 - In `tests/test_lead_plan_changes.py`, on its fixture: a story's `after` moves from one story to none; the change is
   recorded with before "after FX-2" and after "not blocked", the delivery file and the record's planned entry show it,
-  and the plan chapter lists the change. A cycle, an unknown key and `--after` with `--criterion` are refused.
+  and the plan chapter lists the change. A story's `after` moves from none to a key it did not have ("not blocked" to
+  "after FX-3"); the delivery file, the planned entry and the recorded words show it. A cycle, an unknown key,
+  `--after` with `--criterion`, and `--after` on a story with a merged queue row are refused.
 - In `ClaimsCheckTests`: `claims-check --wait 60` in a background process while the test grants the missing span once
   the process has printed its request; it exits 0 within the wait. `claims-check --wait 1` with nothing granted exits 1
   naming the request.
@@ -566,9 +612,11 @@ Lane 3, tier 1, after V26-4194. Test-first. Files: `skills/orchestrate-work/scri
   review.started failed", and neither `round-1.meta.json` nor a `prepares` log entry is written.
 
 **Test scenarios.** In `tests/test_orchestration_state.py`: a start, a return of lens A, a second return of lens A for
-the same round: refused, journal bytes unchanged; a return of lens B: journaled; after a new `review.started` of the
-next round, lens A again: journaled. In `tests/test_run_delivery.py`, on an existing review fixture: the supervisor's
-pass journals the return, then `review-reduce` succeeds and journals no second one.
+the same round: refused, journal bytes unchanged; a return of lens B: journaled; after a new `review.started` for the
+same round (a restart), lens A again: journaled; after a new `review.started` of the next round, lens A again:
+journaled; a return of lens A in round 1 for a second subject: journaled. In `tests/test_run_delivery.py`, on an
+existing review fixture: the supervisor's pass journals the return, then `review-reduce` succeeds and journals no
+second one.
 
 ### V26-3599. Honour a recorded signal in the supervisor's wait between passes
 
@@ -639,8 +687,10 @@ acceptance criteria as written.
 that merged the authorized commit without fetching past it reads an older base. Acceptance criteria as written, plus:
 "The base is read from the record's authorization and the head's history, not from a remote-tracking ref."
 
-**V26-4185.** Acceptance criteria as written; add "the rule applies to any regenerable listing whose outputs the story
-neither adds nor removes".
+**V26-4185.** Correct the Problem's model: each lock output is one file with its own `sha256` line, and the carry is
+refused when the base changes, on other lines, an output file the story also changed, so that output's digest line
+differs in value; a base that changes only other output files carries today. Acceptance criteria as written; add "the
+rule applies to any regenerable listing whose outputs the story neither adds nor removes".
 
 **V26-3928.** Rewrite: Summary "A hand-off refuses `--checks` naming a check the lane never recorded". Acceptance: a
 named check with no record is refused, naming it and the command that records it; a check recorded at an older head is
@@ -665,10 +715,10 @@ V26-3658 and V26-3560 as riding.
 
 ## Shared resources
 
-- **`run_delivery.py`.** Lane 1: `story_base` (new), `check_candidate_ownership`, `review_prepare` and
-  `review_reduce` (their merge-base lines only), `handoff` (its merge-base line and the `--checks` refusal after
-  `check_ids`), `check_base_merge_delta`, a new `digests_masked`. Lane 2: `lead_assign`, `assign_stories` (new),
-  `lead_plan`, `claims_check`, `Supervisor.one_pass`'s steps tuple, `SHARED_STEPS`, a new `assignments_step` and
+- **`run_delivery.py`.** Lane 1: `story_base` (new), `before_carries` (new), `check_candidate_ownership`,
+  `review_prepare` and `review_reduce` (their merge-base lines only), `handoff` (its merge-base line and the `--checks`
+  refusal after `check_ids`), `check_base_merge_delta`, a new `digests_masked`. Lane 2: `lead_assign`, `assign_stories`
+  (new), `lead_plan`, `claims_check`, `Supervisor.one_pass`'s steps tuple, `SHARED_STEPS`, a new `assignments_step` and
   `stranded_assignments`, `needs_you`, `wake_words`, and the parser entries for `lead-assign`, `lead-plan change` and
   `claims-check`. Lane 3: `journal_returns`, `Supervisor.run` and a new `wait_between_passes`. `claims_check` is lane
   2's, after V26-4241 merges, so lane 1 never edits it. `review_prepare` is edited by lane 1 only; lane 3's V26-3598 is
@@ -782,7 +832,9 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
 
 - **Mapping back widens what reduce accepts.** A claim carried ahead of the fork now holds there wherever its own
   lines read the same. The lines the lane may change are exactly the claim's, mapped; the queue still checks the synced
-  tree against the current base with the same claims. A claim whose own lines changed is refused, as today.
+  tree against the current base with the same claims. A claim whose own lines changed is refused, as today. A claim a
+  landing carried is judged before the carry only for a head forked before that landing, from the journal's own
+  `ownership.carried` entry, so the lines it allows are the ones the lead's claim held at the fork.
 - **`story_base` trusts the record's authorizations.** A merge of a base commit the lead never authorized is judged
   from the merge base, as today, and `verify_base_merge` still refuses it at hand-off.
 - **Masked digests could hide a digest edit by hand.** The queue regenerates the lock at sync and `verify_shared` runs

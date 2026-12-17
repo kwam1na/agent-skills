@@ -232,23 +232,36 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
    machine directory (`machine.machine_directory`, read from the process environment), under `forge/`, one file per
    account: `forge/<key>.json` and its lock. The key is the forge's web host (`github.com`, `bitbucket.org`, or the
    host a snapshot's `--host` names) and the SHA-256 of the credential the call uses, cut to 24 hex characters: the
-   token in `GH_TOKEN` or `GITHUB_TOKEN` for `gh`, the variable `FLOW_FORGE_TOKEN_ENV` names for Bitbucket, the
-   `--token-env` variable for `snapshot.py`. A `gh` call with neither variable set uses gh's own sign-in and is keyed
-   `<host>:gh-login`. No token, nor any part of one beyond that digest, is written. Files are created mode 0600 in a
-   folder of mode 0700.
+   token `gh` itself uses, following gh's own precedence (`GH_TOKEN`, else `GITHUB_TOKEN`), the variable
+   `FLOW_FORGE_TOKEN_ENV` names for Bitbucket, the `--token-env` variable for `snapshot.py`. A `gh` call with neither
+   variable set uses gh's own sign-in and is keyed `<host>:gh-login`. A snapshot whose `--token-env` names another
+   variable holding a token for the same account is keyed by that token's digest, so when it differs from the token
+   `gh` uses, one account has two budgets and two backoffs. This repository exports `GITHUB_TOKEN` from `gh auth token`
+   (`docs/own-deliveries.md`) and its snapshot reads that variable, so here the keys coincide. No token, nor any part of
+   one beyond that digest, is written. Files are created mode 0600 in a folder of mode 0700.
 6. **What the budget knows.** Its document, `forge-budget/1`, holds `host`, `account` (the digest's first 8
    characters, for display), `limit`, `windowSeconds`, `remaining` and `resetAt` as the forge last published them,
    `set` (an operator's own `{calls, windowSeconds}`, from `forge_budget.py budget`), `backoffUntil` and `backoffReason`,
-   `calls` (each admitted call's time and class, for the last hour) and `waiting` (each waiting caller's ticket: pid,
-   class, since, seen).
+   `calls` (each admitted call's class, its admission time and, once `report` records the forge's answer, its report
+   time, for the last hour) and `waiting` (each waiting caller's ticket: pid, class, since, seen).
+   - A call counts in a window from its admission to its report alike: it is in the window while unreported, and it
+     leaves the window `windowSeconds` after its report, not after its admission. So a call admitted once another has
+     left the window reaches the forge after that call's answer came back, and the forge, counting by arrival, never
+     sees more in a window than the budget admitted. A call never reported (its caller died) leaves the window
+     `windowSeconds` after its admission plus the caller's wait bound.
    - A call is admitted only when no backoff stands, and the class's reserve is left: of what the forge last said
      remains before its reset, less the calls admitted since that answer; and of an operator's set budget, less the
-     calls admitted in its window. Where neither is known, every call is admitted and only a backoff waits.
-   - A 429, or a 403 the forge marks as a rate limit (GitHub's `x-ratelimit-remaining: 0`), sets `backoffUntil` to its
-     `Retry-After` or `x-ratelimit-reset`, else to 60 seconds after the answer, doubling for each further rate-limit
-     answer inside a backoff to at most 900. Every process keyed to the account waits for it, not only the caller.
+     calls in its window. Where neither is known, every call is admitted and only a backoff waits.
+   - A 429, or a 403 the forge marks as a rate limit (GitHub's `x-ratelimit-remaining: 0`, or, through `gh`, stderr
+     saying "API rate limit exceeded" or "secondary rate limit"), sets `backoffUntil` to its `Retry-After` or
+     `x-ratelimit-reset`, else to 60 seconds after the answer, doubling for each further rate-limit answer inside a
+     backoff to at most 900. Every process keyed to the account waits for it, not only the caller. An ordinary 403
+     (for example "Resource not accessible") is a refusal, not a rate limit, and sets no backoff.
    - An adapter that can report only "rate-limited, retry after T" (the GitHub adapter, through `gh`'s stderr) reports
-     that; one that sees headers (`snapshot.py`, the Bitbucket adapter) reports what they say.
+     that; one that sees headers (`snapshot.py`, the Bitbucket adapter) reports what they say. The GitHub adapter reads
+     gh's stderr as a rate-limit answer whenever it matches `HTTP 429` or the phrases "API rate limit exceeded" or
+     "secondary rate limit", in a REST answer (`HTTP 403: API rate limit exceeded`) or a GraphQL one (`GraphQL: API
+     rate limit exceeded`): it reports a backoff with no `Retry-After` and exits 75.
 7. **Classes, reserves and order.** Three classes, highest first: `merge` (the adapters' `merge`, `ready`, `retarget`,
    `candidate`, `open` and `get`), `review` (`reviews` and `find`) and `snapshot` (`snapshot.py`). The reserve is a
    share of the known limit: `merge` 0, `review` 10%, `snapshot` 25%; so under pressure a snapshot waits first, a
@@ -275,8 +288,10 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
     query carries the since time, so `bitbucket_snapshot` floors it to the start of its UTC day for the query and still
     filters by the exact time, as it does today; deliveries begun on the same day share. A delivery that needs a fresher
     read passes `--cache-seconds 0`, and its call goes through the budget.
-11. **Parked (FT-2).** The supervisor's pass decides, after "Needs you" is derived, in a new step `park`. A delivery is
-    parked when every one of these holds:
+11. **Parked (FT-2).** The supervisor's pass decides inside its `needs` step: `derive` computes `needs_you`, then
+    `parked_by(doc, needs)`, writes or removes `parked.json` through `park_step`, and appends the `parked` item from that
+    same decision before `write_needs`. So the pass that parks a delivery shows it parked, and the pass that unparks it
+    shows it unparked, before `render` draws the views. A delivery is parked when every one of these holds:
     - no queue row is `queued`, `checking`, `syncing` or `merging`, and no hand-off waits for the lead's acceptance;
     - no lane row is `assigned` or `working`;
     - at least one "Needs you" item holds the close, and every holding item's `who` is `operator`.
@@ -286,8 +301,8 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
     (`delivery_state.parked_interval`): while it stands and the journal holds no entry after `through` other than
     `snapshot.stale` and `snapshot.retaken`, the refresh interval is the binding's new `state.parkedRefreshSeconds`
     (default 1800, from 0, which turns parking off, to 86400); any other new entry unparks at once, and serve refreshes
-    on that loop. "Needs you" gains a `parked` item, holding nothing, saying the forge and tracker are read every N
-    seconds until something happens. Epic 7's named waits are operator items, so they park a delivery too.
+    on that loop. "Needs you" gains a `parked` item, holding nothing, appended by `derive` (above), saying the forge and
+    tracker are read every N seconds until something happens. Epic 7's named waits are operator items, so they park a delivery too.
 12. **Writes (FT-3).**
     - Both adapters' `merge` read the pull request after the forge's answer and print merged only once it reads merged.
       Bitbucket's 202 is followed through the merge task its `Location` names, and both re-read the pull request every
@@ -295,7 +310,8 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
       forge accepted the merge and hasn't finished it. Declined or closed: exit 1.
     - A `merge` whose pull request is already merged with its head at `--head` prints merged without merging again,
       for `--url` and for `--source` (which then looks among the branch's merged pull requests). So epic 2's retry of a
-      `merge` that exited 75 finds the merge done rather than refusing it.
+      `merge` that exited 75 finds the merge done rather than refusing it. `merge --url` with no `--head` prints merged
+      only when the pull request reads merged, and does not check its head.
     - `run_delivery.py` retries a transient `ready` (lead-accept) or `retarget` (`lead-sync --to-integration`) with
       `retried`'s backoff for at most 120 seconds. The `find` before a `pr-review --wait` or `pr-review-current --wait`
       is retried until the wait's deadline. Nothing else changes: a read without `--wait` still refuses at once, and
@@ -315,7 +331,10 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
       close, and the close lists it without waiting for it, as the mirror rule says.
     - "Needs you" gains a `trackerHeld` item, holding nothing: "the follow-up <story>-<finding> (journal entry N) wasn't
       filed: <tracker> requires <field>; set `tracker.createFields.<type>.<field id>` in `.agents/run-delivery.json`,
-      and the next pass files it", and after the close, "run `tracker-retry --archive PATH`".
+      and the next pass files it", and after the close, "run `tracker-retry --archive PATH`". A held create whose
+      refusal named no field (a 404 project, say) reads "the follow-up <story>-<finding> (journal entry N) wasn't
+      filed: <tracker> refused it: <error>; correct what the tracker refused, then run `tracker-retry`", and after
+      the close, "run `tracker-retry --archive PATH`". `tracker-retry`'s run always tries a held create again.
 14. **Supplying a required field (V26-4242).** `tracker.createFields` maps an issue type to an object of field ids and
     values, given to the adapter's `create` as `--fields-file F` (a JSON object) and set in the create as given: Jira's
     `fields`, Linear's `IssueCreateInput`. `settings` refuses a key the adapter sets itself (`project`, `summary`,
@@ -354,8 +373,8 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
     and `publishing` phases. No other branch-making command lacks a line at `aa879842`.
 21. **Three lanes, split by function.** Lane 1 owns the budget, the cache and the writes (`forge_budget.py`, both forge
     adapters, `snapshot.py`'s client, `forge`, `retried`'s callers in `pr_review` and `review_gate`). Lane 2 owns the
-    tracker and the supervisor's pass (`tracker_publisher.py`, both tracker adapters, `lead_init`, `Supervisor.one_pass`,
-    `needs_you`, `serve`'s refresh). Lane 3 owns the reviewer identities, the base switch, the Linear state map and its
+    tracker and the supervisor's pass (`tracker_publisher.py`, both tracker adapters, `lead_init`, `Supervisor.one_pass`
+    and its `derive`, `serve`'s refresh). Lane 3 owns the reviewer identities, the base switch, the Linear state map and its
     pins. `Doctor.rows` is edited by lanes 1 and 2, one row each, by region grant; no other function is edited by two
     lanes.
 22. **This repository's own binding is not changed here.** Setting `parkedRefreshSeconds` or `createFields`, and
@@ -444,13 +463,16 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/orchestrate-work/scripts
   reads and writes one account's document under its lock with a clock and a sleep it is given (`time.time`,
   `time.sleep` by default), so every rule is tested with a fake clock. `acquire(class, deadline)` enters a waiting
   ticket, polls at most every second, and returns admitted or held with the time the budget opens; `report(status,
-  headers, said)` records what the forge said. A `key(host, credential)` helper makes decision 5's key. Its CLI is
+  headers, said)` records what the forge said and the call's report time, from which the call counts in the window
+  (decision 6). A `key(host, credential)` helper makes decision 5's key. Its CLI is
   `status`, `budget` and `budget --clear`. It reads `machine.machine_directory()` without importing `machine.py`'s
   ledger, so a budget that can't be used (an unwritable folder) is reported and the call goes ahead, as the machine
   ledger never stops a run.
 - `forge_github.py` wraps `gh()` and `gh_api()`: acquire before, report after, with the class from the subcommand
-  (decision 7) or `FLOW_FORGE_PRIORITY`. A refusal after the wait bound exits 75 (decision 8). `gh_failed`'s 429 match
-  reports a backoff with no `Retry-After`.
+  (decision 7) or `FLOW_FORGE_PRIORITY`. A refusal after the wait bound exits 75 (decision 8). `gh_failed` reads gh's
+  stderr as a rate-limit answer when it matches `HTTP 429`, "API rate limit exceeded" or "secondary rate limit"
+  (decision 6), REST or GraphQL: it reports a backoff with no `Retry-After` and exits 75. Any other 403 stays a
+  refusal, exit 1.
 - `forge_bitbucket.py` wraps `call()` the same way, reporting `Retry-After` and any `x-ratelimit-*` header it gets.
 - `snapshot.py`'s `Client.request` acquires as `snapshot` before each request of a forge kind and reports each answer's
   status and headers; its own 429 retry gives way to the budget's backoff, within the run's deadline. The tracker kinds
@@ -476,14 +498,18 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/orchestrate-work/scripts
 
 **Test scenarios.** In-process in `tests/test_forge_budget.py` with a fake clock, unless said.
 
-- Admission: with a set budget of 5 in 10 seconds, the sixth call waits until the first leaves the window.
+- Admission: with a set budget of 5 in 10 seconds, the sixth call waits until the first leaves the window, which is
+  10 seconds after the first call's report, not after its admission; a call admitted and not yet reported still counts.
 - Reserves: with the forge saying 100 remaining of 1000, a snapshot waits, a review wait goes until 10% is left, and a
   merge goes until none is.
 - Order: a snapshot ticket waiting since 0 and a merge ticket waiting since 5, both waiting on a backoff that ends at 10:
-  at 10 the merge is admitted first.
-- Backoff: a 429 with `Retry-After: 30` holds every caller of the account until 30; a 429 with none holds 60, and a
-  second inside it 120; another account is never held.
-- A dead waiter's ticket, unseen for 10 seconds, no longer blocks a lower class.
+  at 10 the merge is admitted first. At 10, while the merge ticket is still waiting, `admit` on the snapshot ticket
+  returns held; once the merge ticket has left `waiting`, it returns admitted.
+- Backoff: a 429 with `Retry-After: 30` is reported through one `Budget`, and a second `Budget` opened on the same
+  machine directory and key with the same fake clock is held until 30 and admitted at 30; a 429 with none holds 60,
+  and a second inside it 120; another account is never held.
+- A dead waiter's ticket: a higher-class ticket last seen 9 seconds ago still holds a snapshot ticket; one last seen 11
+  seconds ago no longer does.
 - Keys: two credentials on one host are two accounts; the document holds no token and no part of it but the digest's
   first 8 characters; files are mode 0600.
 - An unwritable budget folder: the call goes ahead and the failure is said once.
@@ -491,14 +517,21 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/orchestrate-work/scripts
   local fixture HTTP forge that refuses with 429 past 5 calls in any 2-second window, with the account's budget set to 5
   in 2 seconds: no 429 is answered, and the fixture counts at most 5 calls in every window.
 - Adapters, in `tests/test_forge_adapters.py` with their fake `gh` and mocked `urllib`: a 429 from gh, or from
-  Bitbucket with `Retry-After`, sets the account's backoff; a held call past `FLOW_FORGE_WAIT_SECONDS` exits 75 naming
-  when the budget opens; `FLOW_FORGE_PRIORITY` overrides the subcommand's class.
+  Bitbucket with `Retry-After`, sets the account's backoff; fake `gh` failing with `HTTP 403: API rate limit exceeded`,
+  with `GraphQL: API rate limit exceeded`, or with the secondary-limit wording ("You have exceeded a secondary rate
+  limit") each sets the account's backoff and exits 75; an ordinary `HTTP 403` ("Resource not accessible by
+  integration") sets no backoff and exits 1; a held call past `FLOW_FORGE_WAIT_SECONDS` exits 75 naming when the
+  budget opens; `FLOW_FORGE_PRIORITY` overrides the subcommand's class.
 - Snapshot, in `tests/test_delivery_views_snapshots.py` on its transport fake: GitHub's `x-ratelimit-*` headers are
   recorded; a backoff that outlasts the deadline fails the snapshot naming the budget; a Linear snapshot takes no
   budget.
 - Waits, in `RetryTests`: `pr-review --wait` with `reviews` answering 429 once then 200 completes; the class
   `pr-review-current` passes is `merge`.
-- Doctor, in `RunDeliveryDoctorTests` on its fixture: the row names calls, limit and an active backoff as `warn`.
+- Doctor, in `RunDeliveryDoctorTests` on its fixture: the row names calls, limit and an active backoff as `warn`, and is
+  `ok` naming calls and limit with no backoff standing.
+- CLI, in-process: `forge_budget.py status` over two accounts prints each one's calls in the last hour by class, its
+  limit and reset, a set budget and an active backoff; `budget --host H --token-env NAME --calls N --window-seconds S`
+  then `budget --clear` leaves the document with no `set`, and the next admission no longer waits on it.
 
 ### FT-1. Share one forge listing between the deliveries on a repository
 
@@ -561,11 +594,15 @@ stays green unchanged.
   The task reading failed: exit 1 with its reason.
 - Bitbucket: a pull request already `MERGED` at `--head`: merged, and no merge call made. At another head: refused as
   today.
-- GitHub, fake gh: `gh pr merge` succeeds and `pr view` reads `OPEN` once then `MERGED`: merged. Reads `CLOSED`: exit 1.
-  `--source` with no open pull request and one merged at `--head`: merged, no merge call; merged at another head:
-  refused.
+- GitHub, fake gh: `gh pr merge` succeeds and `pr view` reads `OPEN` once then `MERGED`: merged, with two `pr view`
+  calls after the merge. `pr view` reads `OPEN` for the whole bound (a small `FLOW_FORGE_MERGE_WAIT_SECONDS` or a fake
+  clock): exit 75 saying the forge accepted the merge and hasn't finished it. Reads `CLOSED`: exit 1.
+- GitHub: `--url` for a pull request already `MERGED` at `--head`: merged, with no `gh pr merge` call; merged at
+  another head: refused. `--source` with no open pull request and one merged at `--head`: merged, no merge call;
+  merged at another head: refused.
 - `ready` exiting 75 twice then 0 at `lead-accept`: accepted, no refusal; exiting 75 for the whole bound: the hand-off
-  stays pending, as today. `retarget` likewise at `lead-sync --to-integration`.
+  stays pending, as today. `retarget` likewise at `lead-sync --to-integration`, in one new method lane 1 adds to
+  `BaseSwitchTests` on its fixture under a region grant (Shared resources).
 - `pr-review --wait` and `pr-review-current --wait` with `find` exiting 75 once: the wait goes on. Without `--wait`:
   refuses at once, as today.
 
@@ -596,7 +633,10 @@ Lane 2, tier 1, not blocked. Test-first. Files: `skills/run-delivery/scripts/tra
 
 **Extension pins this story owns.** A Needs-you kind: `tests/test_needs_kinds_docs.py` reads it from the producers and
 the docs; `tests/test_waits.py`'s check that every kind has words. FakeJira gains create metadata and a configured
-required field, following the note on faking a tracker as it answers.
+required field, following the note on faking a tracker as it answers: its
+`issue/createmeta/{project}/issuetypes/{id}` answers as Jira does, with `project`, `issuetype` and `summary` required
+and no default, `reporter` required with a default (`hasDefaultValue: true`), and `components` required with no
+default.
 
 **Acceptance criteria.** Under Tracker changes before setup.
 
@@ -614,8 +654,12 @@ required field, following the note on faking a tracker as it answers.
   configuration supplies the field, and a second run files nothing.
 - A comment refused with 400: `failed` as today (the deny side of decision 13).
 - `createFields` naming `summary` or `issuetype` for Jira, or `teamId` for Linear: refused by `settings`, naming it.
-- Doctor: `tracker-fields` is `wrong` naming Components while unset, `ok` once set, skipped `--offline`, and skipped
-  with an `argv` adapter that doesn't answer `fields`.
+- Jira `fields --project P --type Task` on that metadata prints exactly Components: not Summary, Issue Type or Project
+  (the adapter sets them), and not Reporter (it has a default).
+- Doctor: `tracker-fields` is `wrong` naming exactly Components while unset, `ok` once `createFields.Task.components`
+  is set, skipped `--offline`, and skipped with an `argv` adapter that doesn't answer `fields`.
+- A held create whose refusal named no field: the `trackerHeld` item says the tracker refused it with its error and
+  names no `createFields` key.
 - Linear: `fields` prints none, and a create with `--fields-file` sets its keys in `IssueCreateInput`.
 
 ### V26-4235. Make the start move for a story lead-init assigns, and for a running one that missed it
@@ -673,8 +717,9 @@ Lane 2, tier 1, after V26-4135. Test-first. Files: `skills/run-delivery/scripts/
 **Design.** Decision 11.
 
 - `run_delivery.py`: a pure `parked_by(doc, needs)` and a `park_step(c, doc, needs)` that writes or removes
-  `parked.json`; `Supervisor.one_pass` runs it as step `park`, after `needs`; `needs_you` emits the `parked` item from
-  the file.
+  `parked.json`. `Supervisor.one_pass`'s `needs` step (`derive`) computes `needs_you`, then `parked_by`, runs
+  `park_step`, and appends the `parked` item from that same decision before `write_needs` (decision 11). No separate
+  `park` step is added, and `needs_you` doesn't read the file.
 - `delivery_state.py`: `parked_interval(directory, member)` returns the parked interval or None, reading the file and
   the journal's entries after `through`; `parkedRefreshSeconds` is validated beside `refreshSeconds`
   (`refresh_interval`'s check, and the binding schema in `schemas.json`).
@@ -693,8 +738,9 @@ adopter, counting `refresh_sources` calls; one supervisor row on an existing fix
   appended at minute 10: the next loop refreshes, and the interval is `refreshSeconds` again. A `snapshot.stale` entry:
   still parked.
 - `parkedRefreshSeconds` 0: never parked; a value over 86400 or not whole: refused as `binding_invalid`.
-- One pass of a delivery whose only holding item is an operator question writes `parked.json` and a `parked` item;
-  answering it and one more pass removes both.
+- One pass of a delivery whose only holding item is an operator question writes `parked.json` and a `parked` item, and
+  after it `delivery_state.parked_interval(directory, member)` returns the binding's `parkedRefreshSeconds`; answering
+  it and one more pass removes both, and `parked_interval` then returns None.
 
 ### V26-3702. Read a duplicate Linear child as canceled, so setup goes on
 
@@ -844,7 +890,7 @@ refused." Add Execution Posture `test-first` and Expected Sensors `tests.test_de
 - **`run_delivery.py`.** Lane 1: `forge`, `call_adapter` (only if the retry bound needs it), `pr_review` and
   `review_gate` (their `find`), `accept_named`'s `ready` call, `open_story_steps`' `retarget` call, `Doctor.forge`,
   `Doctor.forge_budget`, one line in `Doctor.rows`. Lane 2: `lead_init`, new `backfill_assignments`, `park_step` and
-  `parked_by`, `Supervisor.one_pass` (its `steps` tuple), `needs_you` (the `parked` item), `tracker_item`,
+  `parked_by`, `Supervisor.one_pass` (its `steps` tuple, and its `derive` for the `parked` item), `tracker_item`,
   `tracker_words`, `Doctor.tracker_fields`, one line in `Doctor.rows`. Lane 3: `pr_review_config`, `reviewer_matches`,
   `missing_members`, a new `identities`, `Doctor.review_pr`, `switch_base`. `Doctor.rows` is the only function two lanes
   edit, one inserted line each at different rows; the second lane accepted re-runs `RunDeliveryDoctorTests`.
@@ -861,9 +907,12 @@ refused." Add Execution Posture `test-first` and Expected Sensors `tests.test_de
   `lead-sync` and `doctor` rows' forge sentences; lane 2: the `lead-init`, `lead-run` and `tracker-retry` rows; lane 3:
   the `lead-retire` row. Two lanes touching one row (`lead-sync`: lanes 1 and 3) touch different sentences; the second
   accepted re-runs `tests/test_declared_mechanics_corpus.py`.
-- **`tests/test_run_delivery.py`.** Lane 1: `RunDeliveryDoctorTests` (the forge-budget row) and the lead-accept retry
-  row beside the existing `ready` rows; lane 2: `RunDeliveryDoctorTests` (the tracker-fields row); lane 3:
-  `BaseSwitchTests` and `RunDeliveryLeadWorktreeTests`. Lanes 1 and 2 add different methods to `RunDeliveryDoctorTests`.
+- **`tests/test_run_delivery.py`.** Lane 1: `RunDeliveryDoctorTests` (the forge-budget row), the lead-accept retry
+  row beside the existing `ready` rows, and one new method in `BaseSwitchTests` (the `retarget` retry at `lead-sync
+  --to-integration`), by region grant; lane 2: `RunDeliveryDoctorTests` (the tracker-fields row); lane 3:
+  `BaseSwitchTests` (V26-4190's rows) and `RunDeliveryLeadWorktreeTests`. Lanes 1 and 2 add different methods to
+  `RunDeliveryDoctorTests`, and lanes 1 and 3 different methods to `BaseSwitchTests`; no method or fixture helper is
+  edited by two lanes.
 - **`tests/test_run_delivery_pr_review.py`.** Lane 1: `RetryTests`; lane 3: `MatchingTests`, `ConfigurationTests`,
   `ReviewGateTests`, `AcceptanceTests`. **`tests/test_delivery_views_snapshots.py`.** Lane 1: `GithubTests`,
   `BitbucketTests`, `SharedRuleTests`, `FailureTests`; lane 3: `LinearTests`.
@@ -997,5 +1046,5 @@ as `.venv/bin/python scripts/run-tests.py --workers 4 -p <module>.py`.
 - **`lead-init` now journals `lane.assigned`.** A reader that took an early `lane.assigned` to mean the lead assigned a
   story after setup (the line map's history, a lane-moved-off check) now sees one at init. The lane greps every reader
   of the kind; the cleanup check reads only assignments after a merge, which init's precede.
-- **Lane 2 is the longest.** Four stories in turn share `Supervisor.one_pass` and `needs_you`. If FT-2's review does
+- **Lane 2 is the longest.** Four stories in turn share `Supervisor.one_pass`. If FT-2's review does
   not converge, it splits from V26-4235's pass step by a plan change, after V26-4235 merges.
