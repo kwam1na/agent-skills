@@ -57,9 +57,11 @@ def tracker_publisher_entry() -> dict:
 
 
 def fetch_base(root: Path) -> str:
-    """Fetch the delivery base into the clone at `root`: the ref to add a worktree from."""
-    sh("git", "fetch", "-q", "origin", cwd=root)
-    return "origin/feature/FX-1"
+    """Fetch the delivery base into the clone at `root`: the ref to add a worktree from. It lands in a ref of the
+    test's own, since the running supervisors' sync loops fetch `refs/remotes/origin/*` and hold its locks. The empty
+    refmap stops git also updating the remote-tracking ref a fetch of a named remote's branch would."""
+    sh("git", "fetch", "-q", "--refmap=", "origin", "+refs/heads/feature/FX-1:refs/test/base", cwd=root)
+    return "refs/test/base"
 
 
 def alive(pid: int) -> bool:
