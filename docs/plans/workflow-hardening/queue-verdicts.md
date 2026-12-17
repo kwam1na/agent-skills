@@ -564,7 +564,8 @@ Lane 1, tier 1, after V26-2073. Test-first. Files: `skills/orchestrate-work/scri
 - `check.excused` takes either `repair` or `flake` (a list of references), exactly one; its words are cased on which.
   The row's check gains `flake`.
 - `suite_run` asks it of a failed run's `suite_failures`; `suiteResult` gains `flaky`; the suite line and
-  `integration.suite` gain `flakes`. `lead_suite` exits 0 for `flaky`. `SUITE_FINISHED` gains `flaky`.
+  `integration.suite` gain `flakes`. `lead_suite` exits 0 for `flaky`. `SUITE_FINISHED` gains `flaky`, and a `LeadSuiteTests` row pins that a `flaky` run's
+  time counts in `suite_started`'s `expectedSeconds`.
 - The line map: `suitePasses` and the result-word maps in `line-map.js` learn `flaky`, so a `flaky`
   `integration.suite` reads as passed, doesn't hold the rejoin, and counts toward the expected seconds.
 - `run_full_health` asks it before `flaky_tests`; `record_full_health` journals `base.flaky` with `flakes`.
@@ -595,7 +596,9 @@ skills. The pin's proof follows `AGENTS.md`: mutate the text and refresh its dig
   exist; a test-scoped declaration whose pattern matches the id but whose check differs from the failure's check; a
   declaration whose pattern is a strict prefix of the failing id (`...test_a` against `...test_a_more`); a run that
   names no check, where the declaration is on another catalogue check than the one whose id prefixes the failure's;
-  a complete report with zero failures from a failed run. Each holds and says why.
+  a complete report with zero failures from a failed run; a run that names no check, with a test-scoped declaration
+  whose pattern fully matches a failure id that no catalogue id prefixes, its module file present and untouched,
+  which holds and says that no catalogue check owns the failure. Each holds and says why.
 - Queue, in `KnownFailureTests`: a candidate whose only failure is a `lead-flake --test` flake it doesn't touch merges
   with `check.excused` (`flake`), no `check.retried`, no base re-run. The same failure with a whole-check `lead-flake`:
   retried as today, and when the retry fails, `check_failed`. The same test changed by the candidate: retried, and on

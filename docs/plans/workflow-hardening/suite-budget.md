@@ -335,8 +335,12 @@ The lead's rulings for this epic, under the operator's standing grant:
    a helper named `*git` whose first string argument is `"init"` or `"clone"`) with no `quieten`, `quiet_clone` or
    `QUIET` in the same function, unless an allowlist in the guard names the function with its reason. A helper call
    counts as quiet when the helper's own definition passes both `maintenance.auto=false` and `gc.auto=0` (as
-   `tests/test_own_deliveries.py`'s `_git` does); a guard row shows that a `*git` helper without them is flagged. A
-   guard row also checks the allowlist: each allowlisted function contains no `commit`, `push` or `merge` call.
+   `tests/test_own_deliveries.py`'s `_git` does). The guard resolves a helper through the calling module's imports to
+   its definition in another `tests/` module, and a helper whose definition it cannot resolve counts as not quiet. A
+   guard row shows that a `*git` helper without the settings is flagged, and another that a module importing such a
+   helper from a second module and calling it with `"init"` is flagged. A guard row also checks the allowlist: each
+   allowlisted function's class (or module, for a module-level function) makes no `commit`, `push` or `merge` call, whether by a call so named or by a string argument;
+   a planted allowlist entry whose function runs `sh("git", "commit", ...)` fails it.
    Rejected:
    setting the quiet settings for every git in the suite through `GIT_CONFIG_COUNT` in `tests/__init__.py`. The merge
    queue passes its hooks bypass through the same variables (the 2026-11-19 note), a test that sets its own would drop
@@ -499,19 +503,19 @@ Lane 1, tier 1, after V26-4191. Characterization-first. Files: `tests/test_merge
 - `StoppedRunReuseTests` builds its stopped adopter once per catalogue and binding and keeps a copy, restoring it
   for each case, as `kept_fixture` does for a delivery (`stopping()` becomes the build; the base-moved, excluded,
   prerequisite and supersede cases restore and then change what they need). The cases that only read the stopped-run
-  record (another head or tree, a broken-base stop, a supersede) call the queue's reader in-process instead of running
-  the queue twice. Their records are built from the kept adopter's real stopped-run record, captured from the one real
+  record (another head or tree) call the queue's reader in-process instead of running the queue twice. The
+  broken-base and supersede stop cases pin the writer (a stop that keeps no stopped run), so they stay real single
+  queue runs, restored from the kept adopter where they can be. Their records are built from the kept adopter's real stopped-run record, captured from the one real
   `stopping()` build, and each case changes only the field it is about, so what the writer records still reaches the
   reader.
 - `test_a_requeue_says_which_checks_the_stopped_run_lets_the_queue_reuse_and_which_it_runs` keeps one real stop and
   one real re-queue; its second and third re-queues, which assert the line's wording, move to the in-process
   `reuse_line` cases beside it.
-- The two mutants of the ticket's test scenarios, and a writer mutant (a broken-base stop that records the wrong
-  head), are run against the changed cases and recorded.
+- The two mutants of the ticket's test scenarios, and a writer mutant (a broken-base stop that keeps a `stoppedRun`), are run against the changed cases and recorded.
 
 **Acceptance criteria.** As its ticket: the re-queue cases cost at most a quarter of their cost at `5dcc2dfd`
 (decision 14); each fails on a stopped-run reader that keeps no passed check and on one that keeps every check; the
-cases fail on the queue's stopped-run writer recording the wrong head on a broken-base stop, and the story records
+cases fail on the queue's stopped-run writer keeping a `stoppedRun` on a broken-base stop, and the story records
 that failure; no budget number is raised.
 
 ### SB-1. Cut the supervisor and merge-queue modules' time, and fit their units under 450s
@@ -702,7 +706,9 @@ Lane 2, tier 2, after V26-3659, V26-3595 and V26-4140. Test-first. Files: `tests
 - A new module, `tests/test_fixture_repositories.py`, holds the guard: in-process, AST only, no git run. It names each
   offending `module:function` with the line of its call, and its allowlist is a tuple of `(module, function, why)`.
 - A helper call is quiet when the helper's own definition passes both `maintenance.auto=false` and `gc.auto=0`, so
-  `tests/test_own_deliveries.py`'s `_git` calls pass without an edit.
+  `tests/test_own_deliveries.py`'s `_git` calls pass without an edit. The definition is found through the calling
+  module's imports when it lives in another `tests/` module (as `run_git` in `tests/lifecycle_support.py` does for
+  `tests/test_delivery_posture_vectors.py`); a helper it cannot resolve counts as not quiet.
 - Each function the guard names is quietened in place, the 13 that the helper rule adds included
   (`lifecycle_support.py:initialize_repository`, the six in `test_delivery_posture_vectors.py`, the
   `test_delivery_views_adopter.py`, `test_release_channel.py`, `test_waits.py` and `test_run_delivery_hosted.py`
@@ -720,9 +726,11 @@ Lane 2, tier 2, after V26-3659, V26-3595 and V26-4140. Test-first. Files: `tests
    and function (a case writes such a module under a temporary folder and runs the guard's reader over it).
 2. A helper call `_git(cwd, "init")` is read as making a repository. A `*git` helper whose definition lacks
    `maintenance.auto=false` and `gc.auto=0` is flagged where it makes one; a helper whose definition passes both is
-   read as quiet.
-3. The tree passes the guard. A guard row checks the allowlist: each allowlisted function contains no `commit`,
-   `push` or `merge` call.
+   read as quiet. A planted helper module whose `*git` lacks the settings, imported and called with `"init"` from a
+   second planted module, flags the second module's function; a helper the guard cannot resolve counts as not quiet.
+3. The tree passes the guard. A guard row checks the allowlist: each allowlisted function's class (or module, for a module-level function) makes no `commit`, `push`
+   or `merge` call, by name or by string argument, and a planted entry whose function runs `sh("git", "commit", ...)`
+   fails the row.
 4. `tests/test_own_deliveries.py` passes.
 
 ### V26-4094. Fetch the two-machine test's own refs, not the supervisor's
