@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import re
 import subprocess
@@ -250,3 +251,149 @@ class TestEnvironmentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+TESTS = Path(__file__).resolve().parent
+CACHED_MAIN = TESTS / "cached_main.py"
+
+# What a script sees of its own start, printed as JSON: compared between a plain start and one through the helper.
+SEEN = r'''
+import json, os, sys
+import seen_sibling
+marker = "the script's own globals"
+print(json.dumps({"argv": sys.argv, "file": __file__, "name": __name__, "path0": sys.path[0],
+                  "main_is_own": sys.modules["__main__"].__dict__ is globals(),
+                  "sibling_reads": seen_sibling.read(), "cwd": os.getcwd()}))
+sys.exit(int(os.environ.get("SEEN_EXIT", "0")))
+'''
+# A module the script imports that reads the script's globals through sys.modules['__main__'], as delivery_state.py's
+# collab binding does.
+SEEN_SIBLING = r'''
+import sys
+def read():
+    return getattr(sys.modules["__main__"], "marker", None)
+'''
+FAILS = 'def inner():\n    raise ValueError("the script failed")\n\n\ninner()\n'
+
+
+class CachedMainTests(unittest.TestCase):
+    """`tests/cached_main.py` starts a script as `python -B <script>` does, from a code object it keeps."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        (self.root / "real").mkdir()
+        (self.root / "real/seen.py").write_text(SEEN)
+        (self.root / "real/seen_sibling.py").write_text(SEEN_SIBLING)
+        (self.root / "real/fails.py").write_text(FAILS)
+        (self.root / "link").symlink_to(self.root / "real")
+        self.cache = self.root / "cache"
+
+    def start(self, *argv: str, cached: bool, cache: bool = True, **environment: str) -> subprocess.CompletedProcess:
+        env = {key: value for key, value in os.environ.items() if key != "AGENT_SKILLS_CODE_CACHE"}
+        env.update(environment)
+        if cache:
+            env["AGENT_SKILLS_CODE_CACHE"] = str(self.cache)
+        helper = [str(CACHED_MAIN)] if cached else []
+        return subprocess.run([sys.executable, "-B", *helper, *argv], cwd=self.root, env=env, text=True,
+                              capture_output=True, timeout=60)
+
+    def kept(self) -> list[str]:
+        return sorted(path.name for path in self.cache.iterdir()) if self.cache.exists() else []
+
+    def test_a_cached_start_sees_what_a_plain_start_sees_and_is_kept(self) -> None:
+        for script in ("link/seen.py", str(self.root / "link/seen.py")):
+            with self.subTest(script=script):
+                plain = self.start(script, "one", "--two", cached=False)
+                first = self.start(script, "one", "--two", cached=True)
+                again = self.start(script, "one", "--two", cached=True)
+                for done in (plain, first, again):
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(json.loads(first.stdout), json.loads(plain.stdout))
+                self.assertEqual(json.loads(again.stdout), json.loads(plain.stdout))
+                seen = json.loads(plain.stdout)
+                self.assertEqual(seen["argv"], [script, "one", "--two"])
+                self.assertEqual(seen["name"], "__main__")
+                self.assertEqual(seen["file"], str(self.root / "link/seen.py"))
+                self.assertEqual(seen["path0"], str((self.root / "real").resolve()))
+                self.assertTrue(seen["main_is_own"])
+                self.assertEqual(seen["sibling_reads"], "the script's own globals")
+        # One code object for the script's one path, kept across both spellings of it.
+        self.assertEqual(len([name for name in self.kept() if name.endswith(".code")]), 1)
+
+    def test_an_exit_code_and_an_uncaught_exception_read_as_a_plain_start_reads(self) -> None:
+        plain = self.start("real/seen.py", cached=False, SEEN_EXIT="7")
+        cached = self.start("real/seen.py", cached=True, SEEN_EXIT="7")
+        self.assertEqual((plain.returncode, cached.returncode), (7, 7))
+        plain = self.start("real/fails.py", cached=False)
+        cached = self.start("real/fails.py", cached=True)
+        self.assertEqual((plain.returncode, cached.returncode), (1, 1))
+        self.assertEqual(cached.stderr, plain.stderr)
+        self.assertIn('ValueError: the script failed', cached.stderr)
+        self.assertNotIn("cached_main", cached.stderr)
+
+    def test_a_changed_source_is_compiled_afresh(self) -> None:
+        script = self.root / "real/changes.py"
+        script.write_text('print("before")\n')
+        self.assertEqual(self.start("real/changes.py", cached=True).stdout, "before\n")
+        script.write_text('print("after!")\n')
+        self.assertEqual(self.start("real/changes.py", cached=True).stdout, "after!\n")
+        self.assertEqual(len(self.kept()), 2)
+
+    def test_two_processes_starting_at_once_share_the_cache(self) -> None:
+        # A large source, so both compile it at once.
+        script = self.root / "real/large.py"
+        script.write_text("".join(f"def f{n}(x):\n    return x + {n}\n" for n in range(20000)) + 'print("ran")\n')
+        env = {**os.environ, "AGENT_SKILLS_CODE_CACHE": str(self.cache)}
+        starts = [subprocess.Popen([sys.executable, "-B", str(CACHED_MAIN), "real/large.py"], cwd=self.root, env=env,
+                                   text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2)]
+        outputs = [start.communicate(timeout=120) for start in starts]
+        self.assertEqual([(start.returncode, out) for start, (out, _) in zip(starts, outputs)], [(0, "ran\n")] * 2,
+                         [err for _, err in outputs])
+        self.assertEqual(len(self.kept()), 1, self.kept())
+        self.assertTrue(self.kept()[0].endswith(".code"))
+        self.assertEqual(self.start("real/large.py", cached=True).stdout, "ran\n")
+
+    def test_without_a_cache_folder_it_runs_and_keeps_nothing(self) -> None:
+        done = self.start("real/seen.py", cached=True, cache=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(json.loads(done.stdout)["main_is_own"])
+        self.assertEqual(self.kept(), [])
+
+
+class CredentialTests(unittest.TestCase):
+    """No test process, and nothing a test starts, holds a provider token the delivery views list."""
+
+    def test_every_listed_credential_leaves_a_test_process_and_what_it_starts(self) -> None:
+        views = json.loads((TESTS.parent / ".agents/delivery-views.json").read_text(encoding="utf-8"))
+        listed = sorted({*views["scrubEnv"], views["hosted"]["tokenEnv"]})
+        self.assertIn("LINEAR_API_KEY", listed)
+        with tempfile.TemporaryDirectory() as temporary:
+            seen = Path(temporary) / "seen.json"
+            env = {**os.environ, **{name: f"sentinel-{name}" for name in listed}, CredentialProbe.OUT: str(seen)}
+            done = subprocess.run([sys.executable, "-B", "-m", "unittest", f"{__name__}.CredentialProbe"],
+                                  cwd=TESTS.parent, env=env, text=True, capture_output=True, timeout=120)
+            self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+            self.assertIn("Ran 1 test", done.stderr)
+            self.assertNotIn("skipped", done.stderr)
+            reached = json.loads(seen.read_text(encoding="utf-8"))
+        self.assertEqual(reached, {"probe": [], "child": []})
+
+
+class CredentialProbe(unittest.TestCase):
+    """The case `CredentialTests` starts through the tests package: it reports which listed credentials it and its
+    own child still hold. Skipped in any other run."""
+
+    OUT = "AGENT_SKILLS_CREDENTIAL_PROBE"
+
+    def test_report_the_credentials_held_here(self) -> None:
+        out = os.environ.get(self.OUT)
+        if not out:
+            self.skipTest("started only by CredentialTests")
+        sentinel = [name for name, value in os.environ.items() if value == f"sentinel-{name}"]
+        child = subprocess.run([sys.executable, "-B", "-c",
+                                "import json, os; print(json.dumps(sorted(n for n, v in os.environ.items() "
+                                "if v == 'sentinel-' + n)))"], text=True, capture_output=True, timeout=60, check=True)
+        Path(out).write_text(json.dumps({"probe": sorted(sentinel), "child": json.loads(child.stdout)}),
+                             encoding="utf-8")

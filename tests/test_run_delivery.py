@@ -68,6 +68,8 @@ import machine  # noqa: E402  (the machine ledger the fixtures' commands claim i
 import check_failures  # noqa: E402  (the reader a lead-suite line's found is pinned against)
 PROFILE = "run-delivery"
 TOOL_RELATIVE = "skills/run-delivery/scripts/run_delivery.py"
+# Fixtures start the tool through this, which keeps its compiled code across starts; see tests/cached_main.py.
+CACHED_MAIN = str(ROOT / "tests/cached_main.py")
 # The stored runtime this profile's product is rebound from.
 RUNTIME_SOURCE = ROOT / "product-runtime"
 # The fixture page adapter-test serves, byte for byte as the tool's own fixture page was before it moved in.
@@ -134,7 +136,11 @@ import json, os, subprocess, sys, time
 from pathlib import Path
 request = json.load(sys.stdin)
 sys.path.insert(0, request["tool"])
-import run_delivery as flow
+import importlib.util
+spec = importlib.util.spec_from_file_location("cached_main", request["cached_main"])
+cached_main = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cached_main)
+flow = cached_main.load("run_delivery", os.path.join(request["tool"], "run_delivery.py"))
 def decode(value):
     if isinstance(value, dict):
         return Path(value["__path__"]) if set(value) == {"__path__"} else {k: decode(v) for k, v in value.items()}
@@ -186,9 +192,9 @@ def call(tool: Path, fn: str, *args, cwd: Path, env: dict[str, str] | None = Non
          then: str | None = None, attrs: list[str] | None = None, sets: tuple[str, ...] = (), attr: bool = False,
          **kwargs):
     """Call one of the tool's functions in a fresh `-B` interpreter inside `cwd`; its Stop becomes Stopped."""
-    request = {"tool": str(tool.parent), "cwd": str(cwd), "fn": fn, "args": encode(list(args)),
-               "kwargs": encode(kwargs), "sets": list(sets), "delivery": delivery, "then": then, "attrs": attrs,
-               "attr": attr}
+    request = {"tool": str(tool.parent), "cached_main": CACHED_MAIN, "cwd": str(cwd), "fn": fn,
+               "args": encode(list(args)), "kwargs": encode(kwargs), "sets": list(sets), "delivery": delivery,
+               "then": then, "attrs": attrs, "attr": attr}
     done = subprocess.run([sys.executable, "-B", "-c", PROBE], input=json.dumps(request), cwd=cwd,
                           env=env if env is not None else clean_environment(), text=True, capture_output=True,
                           timeout=300)
@@ -522,8 +528,8 @@ class Fixture:
     def flow(self, *argv, cwd: Path, tool: Path | None = None, env: dict[str, str] | None = None) -> tuple[int, str]:
         """Run the tool's command line in `cwd`, returning (exit code, combined output). Every output is scanned for
         host terms."""
-        done = subprocess.run([sys.executable, "-B", str(tool or self.tool), *[str(a) for a in argv]], cwd=cwd,
-                              env=env or self.env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        done = subprocess.run([sys.executable, "-B", CACHED_MAIN, str(tool or self.tool), *[str(a) for a in argv]],
+                              cwd=cwd, env=env or self.env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               timeout=300)
         expect("Traceback (most recent call last)" not in done.stdout, f"{argv[:2]} crashed: {done.stdout[-2000:]}")
         expect(not host_terms(done.stdout), f"{argv[:2]} printed host terms {host_terms(done.stdout)}: {done.stdout[-2000:]}")
@@ -15670,6 +15676,10 @@ class OpenTheLiveViewTests(unittest.TestCase):
         finally:
             sys.dont_write_bytecode = previous
 
+    def no_configuration(self, *args, **kwargs):
+        """The case's configuration is `cfg`'s stub alone: main() resolves none of this repository's deliveries."""
+        raise self.tool.Stop("this case has no configuration but cfg's")
+
     def said(self, argv: list[str], *, held: bool, hosted: dict) -> list[str]:
         """What the command prints after its own work, which is stubbed: the wake line, then any open step."""
         c = types.SimpleNamespace(state=Path("/nowhere/state"), delivery="FX-1")
@@ -15677,6 +15687,7 @@ class OpenTheLiveViewTests(unittest.TestCase):
         with mock.patch.object(self.tool, "lead_init", lambda args: None), \
                 mock.patch.object(self.tool, "lead_run", lambda args: None), \
                 mock.patch.object(self.tool, "cfg", lambda: c), \
+                mock.patch.object(self.tool, "Config", self.no_configuration), \
                 mock.patch.object(self.tool, "quarantine_hosted_checkout", lambda *a: None), \
                 mock.patch.object(self.tool, "listener_lines", lambda _: ["The lead's wake: lane-1 works"]), \
                 mock.patch.object(self.tool, "supervisor_lock_path", lambda _: Path("/nowhere/lock")), \
