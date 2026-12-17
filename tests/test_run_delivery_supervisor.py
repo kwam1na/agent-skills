@@ -1017,7 +1017,8 @@ class SupervisorProcessTests(unittest.TestCase):
         self.assertEqual(lines[0], first["address"], "the first line isn't the live view")
         with urllib.request.urlopen(first["address"], timeout=10) as page:
             self.assertEqual(page.status, 200)
-        self.assertEqual(sorted(child["name"] for child in first["children"]), ["live", "serve"])
+        # `lead-init` returns once the lock holds the address, before `serve` starts; the log's first line comes after.
+        self.assertEqual(sorted(child["name"] for child in settled_lock(fx)["children"]), ["live", "serve"])
         # Each pass reconciles, renders and copies the record to `latest`.
         done = wait_for(lambda: [p for p in passes(fx) if p.get("render") == "rendered"], "a rendered pass")[0]
         self.assertTrue(any(line.startswith("forgeSnapshot:") for line in done["reconcile"]), done)
