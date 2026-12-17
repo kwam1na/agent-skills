@@ -78,6 +78,7 @@ INVENTORY = {
         _key("Runner.rerun_on_base", {"base.rerun.stopped"}): 1,
         _key("Runner.rerun_stopped", {"base.rerun.stopped"}): 1,
         _key("Runner.merge", {"candidate.merged"}): 1,
+        _key("Runner.merge", {"review.gate.carried"}): 1,
         _key("Runner.merge", {"base.repaired"}): 1,
         _key("Runner.batch_round", {"candidate.stopped"}): 1,
         _key("Runner.batch_round", {"check.started"}): 1,
