@@ -31,8 +31,8 @@ A stop, a stall or a stale page reaches whoever must act on it, without anyone h
 - every fact the views show has a producer, and the views and the close say only what the record holds.
 
 This is epic 3 of the workflow hardening program (`docs/plans/workflow-hardening/plan.md`) and answers epic V26-4249.
-Its stories are V26-4206, V26-4189, V26-4243, V26-4236, PS-1, V26-4030, V26-4204, V26-4233, V26-3711, V26-4110,
-V26-4224, V26-4169, V26-4231, V26-4008, V26-3601, V26-3861, V26-3859, V26-3637 and V26-4033. PS-1 is a new story
+Its stories are V26-4206, V26-4189, V26-4243, V26-4236, V26-4262, V26-4030, V26-4204, V26-4233, V26-3711, V26-4110,
+V26-4224, V26-4169, V26-4231, V26-4008, V26-3601, V26-3861, V26-3859, V26-3637 and V26-4033. V26-4262 is a new story
 split from V26-4236 and V26-4233, filed before setup. V26-3580 closes as a duplicate of V26-3711, and five items close
 as obsolete (see Tracker changes before setup).
 
@@ -178,7 +178,7 @@ and V26-3580's finding no longer holds; see Tracker changes before setup.
 
 Notes in `docs/solutions/` that bear on this work:
 `integration-issues/hosted-service-refuses-cuts-after-a-snapshot-change-2026-11-26.md` (a cut carrying a member the
-deployed viewer doesn't know is refused, which PS-1's new hub mark meets) and
+deployed viewer doesn't know is refused, which V26-4262's new hub mark meets) and
 `integration-issues/hosted-viewer-hooks-the-line-map-by-exact-text-2026-11-20.md`.
 
 ## Scope
@@ -195,7 +195,7 @@ overdue, past `attention.operatorSeconds` it is the operator's to see; a lane qu
 `attention.laneQuietSeconds` is an item; the wait wakes once when an attention item appears or turns overdue; a pause
 wakes no wait.
 
-**PS-1: push a program's attention.** `program-wait` and `program-wake` for a program's coordinating session, a
+**V26-4262: push a program's attention.** `program-wait` and `program-wake` for a program's coordinating session, a
 configured notifier for the operator's digest, the hub listing a lead item overdue at the operator's level, and a
 `page` mark for a member whose hosted page is out of date (V26-4233's want 4).
 
@@ -427,8 +427,8 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
 - Which stops the queue makes and how they are journalled (epic 2). This epic only decides which of them wake.
 - A timed-out or failed check's evidence and logs (epic 5). The 164,896-character diagnostic in V26-4030 is cut in the
   hosted cut only; how a check's diagnostic is kept is epic 5's.
-- The hub's member states while planned, a member closed on another machine, named waits (epic 7). PS-1 builds on
-  `program_state.py` as it is; epic 7 builds on PS-1.
+- The hub's member states while planned, a member closed on another machine, named waits (epic 7). V26-4262 builds on
+  `program_state.py` as it is; epic 7 builds on V26-4262.
 - Messaging adapters and a Slack or Discord notifier (V26-4171).
 - A general check that every field a view reads is written by some producer. This epic removes the one orphan found
   (decision 30); a schema-to-reader cross-check over the page's several hundred reads is a design of its own, filed at
@@ -495,7 +495,7 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | V26-4206, V26-4189, V26-4243, V26-4236, PS-1 | `skills/run-delivery/scripts/run_delivery.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/wait-words.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/delivery-views/scripts/program_state.py`, `skills/delivery-views/scripts/render.py`, `skills/delivery-views/assets/program.js`, `skills/delivery-views/references/program.schema.json`, `skills/delivery-views/references/hosted-program-snapshot.schema.json`, `skills/delivery-views/SKILL.md`, `tests/test_lead_wait.py`, `tests/test_collab_colead_runtime.py`, `tests/test_waits.py`, `tests/test_needs_kinds_docs.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery.py`, `tests/test_program_state.py`, `tests/test_program_view.py`, `tests/test_program_hub_docs.py`, `tests/delivery_views_page/`, `catalog.json`, `profiles/`, `provenance.lock.json` |
+| 1 | 1 | V26-4206, V26-4189, V26-4243, V26-4236, V26-4262 | `skills/run-delivery/scripts/run_delivery.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/wait-words.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/delivery-views/scripts/program_state.py`, `skills/delivery-views/scripts/render.py`, `skills/delivery-views/assets/program.js`, `skills/delivery-views/references/program.schema.json`, `skills/delivery-views/references/hosted-program-snapshot.schema.json`, `skills/delivery-views/SKILL.md`, `tests/test_lead_wait.py`, `tests/test_collab_colead_runtime.py`, `tests/test_waits.py`, `tests/test_needs_kinds_docs.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_run_delivery.py`, `tests/test_program_state.py`, `tests/test_program_view.py`, `tests/test_program_hub_docs.py`, `tests/delivery_views_page/`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 | 1 | 2 | V26-4030, V26-4204, V26-4233, V26-3711, V26-4110, V26-4224 | `skills/delivery-views/scripts/hosted.py`, `skills/delivery-views/scripts/public_projection.py`, `skills/run-delivery/scripts/run_delivery.py`, `skills/orchestrate-work/references/wait-words.json`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `docs/own-deliveries.md`, `hosted/delivery-viewer/test/browser/hosted-viewer.spec.ts`, `tests/test_run_delivery_hosted.py`, `tests/test_delivery_views_hosted.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_waits.py`, `tests/test_needs_kinds_docs.py`, `tests/test_own_deliveries.py`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 | 1 | 3 | V26-4169, V26-4231, V26-4008, V26-3601, V26-3861, V26-3859, V26-3637, V26-4033 | `skills/run-delivery/scripts/run_delivery.py`, `skills/orchestrate-work/scripts/narrator.py`, `skills/orchestrate-work/scripts/render_state.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/delivery-views/scripts/render.py`, `skills/delivery-views/assets/line-map.js`, `skills/delivery-views/assets/run-summary.css`, `skills/delivery-views/SKILL.md`, `skills/run-delivery/references/config.md`, `hosted/delivery-viewer/test/browser/run-summary-layout.spec.ts`, `tests/test_run_delivery_supervisor.py`, `tests/test_narrator.py`, `tests/test_orchestration_render.py`, `tests/test_journal_kinds.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_hosted.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_page.py`, `tests/delivery_views_page/`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 
@@ -612,7 +612,7 @@ Lane 1, tier 1, after V26-4243. Test-first. Files: `skills/run-delivery/scripts/
   result, `--seen-attention` in `restart` and the parser (`_add_wait_arguments`, `wait_arguments`). `is_wake` treats
   `attention` as a wake. `wake_words` prints one line per attention item.
 - wait-words gains `laneQuiet`'s rows and the overdue phrase ("has stood for {age}, past the lead's limit", and the
-  operator's form) used by `wake_words` and PS-1.
+  operator's form) used by `wake_words` and V26-4262.
 - `config.md` documents the `attention` block; the guide says what ages, what wakes and that a pause doesn't;
   `skills/orchestrate-work/SKILL.md` states the stall rule in a sentence.
 
@@ -641,7 +641,7 @@ on an existing pass fixture.
 - One pass of a delivery whose only holding item is the operator's (epic 6's parked case), with a stopped publisher
   item standing: still parked, the publisher item still ages.
 
-### PS-1. Push a program's changed attention to its coordinating session and the operator
+### V26-4262. Push a program's changed attention to its coordinating session and the operator
 
 Lane 1, tier 1, after V26-4236 and V26-4233. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
 `skills/delivery-views/scripts/program_state.py`, `skills/delivery-views/scripts/render.py`,
@@ -989,7 +989,7 @@ token under the documented service `v26.hosted-delivery-publishing` and account 
 `~/.zshenv` exports it from there (checked by name on 2026-12-17, no value read). Its remaining step, `doctor`'s
 words, is V26-3711's.
 
-**File PS-1** under V26-4249: "Push a program's changed attention to its coordinating session and the operator", with
+**File V26-4262** under V26-4249: "Push a program's changed attention to its coordinating session and the operator", with
 this plan's Scope as its Summary, its Test Scenarios, Execution Posture `test-first`, Expected Sensors from Sensors,
 Compounding Opportunity "None expected" and Dependencies "V26-4236 and V26-4233". Acceptance criteria:
 
@@ -1003,8 +1003,8 @@ Compounding Opportunity "None expected" and Dependencies "V26-4236 and V26-4233"
 4. With `program.notify` set, a new or newly operator-level item sends one `program-digest/1` naming the member, what,
    since when and who it waits on.
 
-**V26-4236.** Remove want 3 (moved to PS-1) and the acceptance row "A program member's attention list changes: the
-coordinating session is woken within one hub pass" (PS-1's). Replace "Listeners report they're alive" with decision 6.
+**V26-4236.** Remove want 3 (moved to V26-4262) and the acceptance row "A program member's attention list changes: the
+coordinating session is woken within one hub pass" (V26-4262's). Replace "Listeners report they're alive" with decision 6.
 Acceptance criteria:
 
 1. A lead-held stop, break, blocker, unaccepted merge or lane question standing past `attention.leadSeconds` is marked
@@ -1013,7 +1013,7 @@ Acceptance criteria:
 3. A pause (`candidate.stopped` with `requeued`) wakes no wait.
 4. Every limit is set in `.agents/run-delivery.json`'s `attention` block; 0 turns a rule off.
 
-**V26-4233.** Move want 4 and its two acceptance rows to PS-1. Want 2's "and in doctor" is V26-4224's. Acceptance
+**V26-4233.** Move want 4 and its two acceptance rows to V26-4262. Want 2's "and in doctor" is V26-4224's. Acceptance
 criteria: the ticket's first three rows, and "an archive pending past its retry window is published by `hosted-retry
 --pending` or its hub's pass".
 
@@ -1061,9 +1061,9 @@ token to an agent's shell, and `doctor` names where it is kept when the variable
   `copy_latest`, `record_focused`, a new `suite_at`, `needs_summary`. `NEED_SCOPES` takes one entry from each of lanes 1
   and 2 at its own key; the second accepted keeps both.
 - **`delivery_state.py`.** Lane 1 alone (`wait_for_lead`, `_add_wait_arguments`, `wait_arguments`, `quiet_lanes`).
-- **`hosted.py`, `public_projection.py`.** Lane 2 alone. PS-1's `folder_facts` calls `hosted.process_matches` as it
+- **`hosted.py`, `public_projection.py`.** Lane 2 alone. V26-4262's `folder_facts` calls `hosted.process_matches` as it
   stands and edits nothing in `hosted.py`.
-- **`program_state.py`, `program.js`, the two program schemas, `render.program_lines`.** Lane 1 alone (PS-1). Lane 3
+- **`program_state.py`, `program.js`, the two program schemas, `render.program_lines`.** Lane 1 alone (V26-4262). Lane 3
   edits `render.py`'s `needs_summary` and `read_forge_block` and `line_map_data`'s forge argument only.
 - **`wait-words.json`.** Lane 1 adds `listenerDeaf`, `laneQuiet` and the overdue phrase; lane 2 adds `hostedStopped`;
   each at its own keys in each template group. A conflict keeps both sides, and the second accepted re-runs
@@ -1094,7 +1094,7 @@ token to an agent's shell, and `doctor` names where it is kept when the variable
   keeps epic 2's "behind ..." lines and epic 4's assignment line and adds attention lines after them.
 - **Epic 6's functions.** `Supervisor.one_pass`'s `derive`, `parked_by` and `park_step` are not edited; attention is
   computed inside `needs_you`, which `derive` calls.
-- **Epic 7 (wave 4).** It builds on `program_state.py` and `program.js` as PS-1 leaves them.
+- **Epic 7 (wave 4).** It builds on `program_state.py` and `program.js` as V26-4262 leaves them.
 - **`catalog.json`, `profiles/`, `provenance.lock.json`.** Each story refreshes its outputs with
   `scripts/update-provenance.py`. A conflict in the lock alone is resolved by taking either side and running the writer.
 - **`.agents/run-delivery.json`, `.agents/delivery-posture.json`.** Not changed (approval handoff 4).
@@ -1142,7 +1142,7 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
   `test_orchestration_state.py`, `test_declared_mechanics_corpus.py`.
 - **V26-4236:** `test_lead_wait.py`, `test_waits.py`, `test_needs_kinds_docs.py`, `test_run_delivery_supervisor.py`,
   `test_run_delivery.py` (doctor), `test_orchestration_state.py`, `test_declared_mechanics_corpus.py`.
-- **PS-1:** `test_program_state.py`, `test_program_view.py`, `test_program_hub_docs.py`, `test_delivery_views_page.py`,
+- **V26-4262:** `test_program_state.py`, `test_program_view.py`, `test_program_hub_docs.py`, `test_delivery_views_page.py`,
   `test_delivery_views_hosted_projection.py` (the hub cut's schema).
 - **V26-4030:** `test_delivery_views_hosted_projection.py`, `test_delivery_views_hosted.py`.
 - **V26-4204:** `test_run_delivery_hosted.py`, `test_delivery_views_hosted.py`, `test_run_delivery.py`.
@@ -1188,7 +1188,7 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
 ## Approval handoffs
 
 1. The lead approves this plan under the operator's standing grant once its review aligns, and records that it did.
-2. The tracker edits above, PS-1's filing among them, are made before `lead-setup`, and the delivery base is asked at
+2. The tracker edits above, V26-4262's filing among them, are made before `lead-setup`, and the delivery base is asked at
    setup.
 3. The wave's candidate, carrying this epic and epic 5, is cut, its hosted service bundle deployed, applied here, and
    promoted on the same commit (program decision 4).
@@ -1216,7 +1216,7 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
 - **The forge-checks fact goes.** A reader who wanted a request's CI state reads it on the forge's own page; the merge
   queue's checks, which hold merges here, are still on the Now page.
 - **Lane 1 is long and design-heavy.** Five stories share the wait and the attention list. Lane 3 is short; the lead
-  may move PS-1 to lane 3 once V26-4236 has merged, since `program_state.py` and the program commands are then edited
-  by no other open story, with lane 3's files gaining PS-1's.
+  may move V26-4262 to lane 3 once V26-4236 has merged, since `program_state.py` and the program commands are then edited
+  by no other open story, with lane 3's files gaining V26-4262's.
 - **This epic's own delivery runs on the installed generation.** Until the wave's release is applied, the lead's own
   `lead-wait` has today's rules; the lead starts each wait from `lead-wake`'s printed command, as V26-4243 found works.

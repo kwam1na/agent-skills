@@ -183,12 +183,12 @@ keeps its last built line and says where its archive lives.
 
 **V26-4240: named waits.** `lead-wait-on` records a wait on a started story, holding its merge, or on the delivery,
 holding its release. The live view lists them; `lead-close` warns while a release wait stands. The hub's reading of
-them is PL-1's.
+them is V26-4263's.
 
 **V26-4215: an approval holds merges.** An approval may gate `merge`, for named stories or all. While it waits, the
 queue leaves those stories queued and serves the rest. Recording it done releases them on the next turn.
 
-**PL-1: the hub reads what a delivery waits on and its follow-ups** (filed before setup). Running lines list
+**V26-4263: the hub reads what a delivery waits on and its follow-ups** (filed before setup). Running lines list
 `lead-wait-on` waits; a closed line keeps its release waits until it reads On main; a closed member's line names its
 follow-up's progress.
 
@@ -315,7 +315,7 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
     So epic 6's parking (its decision 11) parks a delivery that waits only on named parties, once its in-flight test
     leaves out a queued row a merge wait holds; that one condition in epic 6's `parked_by` is edited here. The hub
     reads `namedWait` items as waits, not as the operator's own needs, so a line waiting on Finance reads Waiting on
-    Finance, not Needs you (PL-1).
+    Finance, not Needs you (V26-4263).
 11. **A release wait outlives the close on the hub, and ends with the release.** `lead-close` warns naming each
     standing release wait and its party, journals nothing more, and lists them in `closed.json`'s leftovers. The
     hub's closed line keeps them as `waitingOn` while it reads Closed, Ended or In QA, and drops them once it reads
@@ -419,7 +419,7 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
     `hosted.child_transport`. Lane 2 owns
     waits, approvals and plan homes: `needs_you`, `lead_close`, `lead_init`, `plan_approval`, `merge_queue.serve`,
     `push_guards`, `handoff`, `lead_sync`, `lead_decide`, the line map. Lane 3 owns sharing, bases and follow-ups:
-    `collab.py`, `lead_share`, `shelf_for`, `lead_setup`'s join, `retire_lead`, `followup`, `review_gate`. PL-1 is
+    `collab.py`, `lead_share`, `shelf_for`, `lead_setup`'s join, `retire_lead`, `followup`, `review_gate`. V26-4263 is
     lane 1's because it edits the program files; it waits on lane 2's V26-4240 and lane 3's V26-4245.
 22. **Decision 5 (machines) after this epic.** This epic runs on Olorin, as decision 5 says. Once its release is
     applied, a lead can share a running delivery with a second machine (V26-4172) and the hub reads every member
@@ -490,7 +490,7 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | V26-4095, V26-4091, V26-4084, V26-4085, V26-4086, V26-4234, V26-4255, V26-4096, V26-4246, PL-1 | `skills/delivery-views/scripts/program.py`, `skills/delivery-views/scripts/program_state.py`, `skills/delivery-views/scripts/render.py`, `skills/delivery-views/scripts/views_common.py`, `skills/delivery-views/scripts/hosted.py`, `skills/delivery-views/scripts/public_projection.py`, `skills/delivery-views/assets/program.js`, `skills/delivery-views/assets/program.css`, `skills/delivery-views/references/program.schema.json`, `skills/delivery-views/references/hosted-program-snapshot.schema.json`, `skills/delivery-views/references/member-card.schema.json`, `skills/delivery-views/SKILL.md`, `skills/orchestrate-work/scripts/render_state.py`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/plan-work/SKILL.md`, `hosted/delivery-viewer/`, `tests/test_program_view.py`, `tests/test_program_state.py`, `tests/test_run_delivery_plan_preview.py`, `tests/test_run_delivery_hosted.py`, `tests/test_delivery_views_hosted.py`, `tests/test_program_hub_docs.py`, `tests/test_orchestration_render.py`, `tests/test_collab_colead_runtime.py`, `tests/test_declared_mechanics_corpus.py`, `tests/delivery_views_page/`, `catalog.json`, `profiles/`, `provenance.lock.json` |
+| 1 | 1 | V26-4095, V26-4091, V26-4084, V26-4085, V26-4086, V26-4234, V26-4255, V26-4096, V26-4246, V26-4263 | `skills/delivery-views/scripts/program.py`, `skills/delivery-views/scripts/program_state.py`, `skills/delivery-views/scripts/render.py`, `skills/delivery-views/scripts/views_common.py`, `skills/delivery-views/scripts/hosted.py`, `skills/delivery-views/scripts/public_projection.py`, `skills/delivery-views/assets/program.js`, `skills/delivery-views/assets/program.css`, `skills/delivery-views/references/program.schema.json`, `skills/delivery-views/references/hosted-program-snapshot.schema.json`, `skills/delivery-views/references/member-card.schema.json`, `skills/delivery-views/SKILL.md`, `skills/orchestrate-work/scripts/render_state.py`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/plan-work/SKILL.md`, `hosted/delivery-viewer/`, `tests/test_program_view.py`, `tests/test_program_state.py`, `tests/test_run_delivery_plan_preview.py`, `tests/test_run_delivery_hosted.py`, `tests/test_delivery_views_hosted.py`, `tests/test_program_hub_docs.py`, `tests/test_orchestration_render.py`, `tests/test_collab_colead_runtime.py`, `tests/test_declared_mechanics_corpus.py`, `tests/delivery_views_page/`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 | 1 | 2 | V26-4240, V26-4215, V26-4247 | `skills/run-delivery/scripts/run_delivery.py`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/wait-words.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/delivery-views/scripts/views_common.py`, `skills/delivery-views/references/delivery-plan.schema.json`, `skills/delivery-views/assets/line-map.js`, `skills/delivery-views/assets/line-map.css`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/run-delivery/references/adopting.md`, `skills/plan-work/SKILL.md`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_merge_queue.py`, `tests/test_lead_plan_changes.py`, `tests/test_delivery_views_plan.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_waits.py`, `tests/test_needs_kinds_docs.py`, `tests/test_declared_mechanics_corpus.py`, `tests/delivery_views_page/`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 | 1 | 3 | V26-4208, V26-3947, V26-3944, V26-3945, V26-4172, V26-4213, V26-4245 | `skills/orchestrate-work/scripts/collab.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`, `skills/run-delivery/references/config.md`, `tests/test_collab_partitions.py`, `tests/test_collab_two_machines.py`, `tests/test_collab_colead_runtime.py`, `tests/test_run_delivery_compounding.py`, `tests/test_run_delivery.py`, `tests/test_run_delivery_pr_review.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 
@@ -498,9 +498,9 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
 test module, script or catalogue check is added: new cases join existing classes, so no catalogue entry, registry
 list or lock output is added by hand except the schema, which V26-4234 adds to delivery-views' outputs in
 `provenance.lock.json` before the writer runs. Shared files are split by function under Shared resources. Lane 1's
-V26-4096 waits on lane 2's V26-4247 and its PL-1 on lane 2's V26-4240 and lane 3's V26-4245; V26-4246 waits on
+V26-4096 waits on lane 2's V26-4247 and its V26-4263 on lane 2's V26-4240 and lane 3's V26-4245; V26-4246 waits on
 V26-4247 for its plan-conflict resolver. Lane 3's V26-4213 waits on lane 2's V26-4247 for the exemption its join
-under `plans.home: default` pushes through. PL-1 is a placeholder key, filed before setup (see Tracker changes).
+under `plans.home: default` pushes through. V26-4263 is a placeholder key, filed before setup (see Tracker changes).
 
 ## Stories
 
@@ -770,7 +770,7 @@ one-liners):
 - `--base` omitted with two member branches: refused, naming both.
 - Page: the Ready line in each state.
 
-### PL-1. Show a delivery's named waits and follow-ups on the hub
+### V26-4263. Show a delivery's named waits and follow-ups on the hub
 
 Lane 1, tier 1, after V26-4246, V26-4240 and V26-4245. Test-first. Files:
 `skills/delivery-views/scripts/program_state.py`, `skills/delivery-views/scripts/program.py`,
@@ -1125,7 +1125,7 @@ Lane 3, tier 1, after V26-4213. Test-first. Files: `skills/run-delivery/scripts/
   archive folders.
 - **V26-4240.** Scope: `lead-wait-on` (decision 6). Criteria: a started story carries a merge wait without leaving its
   lane's state, and the queue holds its merge; a delivery wait clears with one command; `lead-close` warns naming the
-  party; the live view lists both. Its hub criteria move to PL-1.
+  party; the live view lists both. Its hub criteria move to V26-4263.
 - **V26-4215.** Add `gates` and `stories` (decision 8), and that `lead-wait-on --clear` refuses an approval's wait.
   Criteria unchanged.
 - **V26-4213.** Chosen: "remove the need" (decision 12). Criteria: a second delivery joins with `lead-setup --base`,
@@ -1142,8 +1142,8 @@ Lane 3, tier 1, after V26-4213. Test-first. Files: `skills/run-delivery/scripts/
 
 **File:**
 
-- **PL-1** under V26-4253: "Show a delivery's named waits and follow-ups on the hub", with this plan's PL-1 design,
-  scenarios and V26-4240's moved criteria. Replace `PL-1` in this plan with its key before setup.
+- **V26-4263** under V26-4253: "Show a delivery's named waits and follow-ups on the hub", with this plan's V26-4263 design,
+  scenarios and V26-4240's moved criteria. Filed as V26-4263.
 
 ## Shared resources
 
@@ -1258,7 +1258,7 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
 - **V26-4234:** `test_program_view.py`, `test_program_state.py`, `test_run_delivery_plan_preview.py`,
   `test_run_delivery_hosted.py`, `test_program_hub_docs.py`, `test_collab_colead_runtime.py`,
   `test_delivery_views_page.py`, and in `hosted/delivery-viewer`, `npm run typecheck` and `npm test`.
-- **V26-4246, PL-1:** `test_program_view.py`, `test_program_state.py`, `test_run_delivery_plan_preview.py`,
+- **V26-4246, V26-4263:** `test_program_view.py`, `test_program_state.py`, `test_run_delivery_plan_preview.py`,
   `test_program_hub_docs.py`, `test_delivery_views_page.py`, and the viewer's `npm test`.
 - **V26-4240:** `test_run_delivery.py`, `test_run_delivery_supervisor.py`, `test_merge_queue.py`,
   `test_journal_kinds.py`, `test_journal_shape.py`, `test_waits.py`, `test_needs_kinds_docs.py`,
@@ -1303,7 +1303,7 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
 
 1. The lead approves this plan under the operator's standing grant after its review aligns. Decisions 1 to 23 are the
    lead's rulings, recorded, not pending.
-2. The tracker edits above, PL-1's filing among them, are made before `lead-setup`. Epics 3 and 6 are merged before
+2. The tracker edits above, V26-4263's filing among them, are made before `lead-setup`. Epics 3 and 6 are merged before
    setup; epic 8 runs beside it.
 3. The operator approves cutting the candidate that carries wave 4, deploying its hosted service bundle, and applying
    it here.
