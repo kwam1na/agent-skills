@@ -249,9 +249,6 @@ class TestEnvironmentTests(unittest.TestCase):
             self.assertFalse((root / ".venv").exists())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 TESTS = Path(__file__).resolve().parent
 CACHED_MAIN = TESTS / "cached_main.py"
@@ -333,6 +330,16 @@ class CachedMainTests(unittest.TestCase):
         self.assertIn('ValueError: the script failed', cached.stderr)
         self.assertNotIn("cached_main", cached.stderr)
 
+    def test_one_source_at_two_paths_keeps_a_code_object_for_each(self) -> None:
+        # The code names the file it was compiled from: each path's traceback names that path, never the other.
+        (self.root / "real/also_fails.py").write_text(FAILS)
+        first = self.start("real/fails.py", cached=True)
+        second = self.start("real/also_fails.py", cached=True)
+        self.assertIn(str(self.root / "real/fails.py"), first.stderr)
+        self.assertIn(str(self.root / "real/also_fails.py"), second.stderr)
+        self.assertNotIn(str(self.root / "real/fails.py"), second.stderr)
+        self.assertEqual(len(self.kept()), 2)
+
     def test_a_changed_source_is_compiled_afresh(self) -> None:
         script = self.root / "real/changes.py"
         script.write_text('print("before")\n')
@@ -410,3 +417,7 @@ class CredentialProbe(unittest.TestCase):
                                 "if v == 'sentinel-' + n)))"], text=True, capture_output=True, timeout=60, check=True)
         Path(out).write_text(json.dumps({"probe": sorted(sentinel), "child": json.loads(child.stdout)}),
                              encoding="utf-8")
+
+
+if __name__ == "__main__":
+    unittest.main()
