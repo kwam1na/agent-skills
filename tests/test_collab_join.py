@@ -20,9 +20,11 @@ import re
 import select
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from tests.quiet_git import quieten
 from tests.test_planning_record import KEY, PlanningRecordCase, generation_tools, journal, record
@@ -332,6 +334,40 @@ class WatchTests(JoinCase):
         proc = self.watching(fx, b_repo, "--timeout", 3, "--until", "never")
         out, err = proc.communicate(timeout=30)
         self.assertEqual((proc.returncode, out), (3, ""), err)
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class ReadyDrainTests(unittest.TestCase):
+    """`WatchTests.ready` over a pipe it reads and stand-ins for the commands: no fixture, no watcher process."""
+
+    def test_a_relabel_line_that_came_late_is_read_before_the_test_s_first_read(self) -> None:
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        a_seat, b_seat = "s-aaaaaaaaaaaa", "s-bbbbbbbbbbbb"
+        labels = [(5, b_seat), (7, a_seat), (8, a_seat)]
+        (folder / "journal.jsonl").write_text("".join(
+            json.dumps({"id": number, "kind": "seat.labeled", "origin": {"seat": seat}}) + "\n"
+            for number, seat in labels))
+        read_end, write_end = os.pipe()
+        stdout, writer = open(read_end, encoding="utf-8"), open(write_end, "w", encoding="utf-8")
+        self.addCleanup(stdout.close)
+        self.addCleanup(writer.close)
+        watch = WatchTests("test_one_flushed_line_per_peer_entry_and_its_three_exits")
+        watch.READY_WITHIN = 0.05
+        relabels = []
+
+        def ok(fx, *argv, cwd):
+            relabels.append(argv)
+            if len(relabels) == 2:  # the first relabel's line comes late, beside the second's
+                writer.write("#7 seat.labeled by Ann 0: Relabeled.\n#8 seat.labeled by Ann 1: Relabeled.\n")
+                writer.flush()
+
+        watch.ok = ok
+        watch.exchange = lambda *folders: None
+        watch.tool = SimpleNamespace(local_seat=lambda at, key: b_seat)
+        watch.ready(SimpleNamespace(main=folder), folder, folder, SimpleNamespace(stdout=stdout))
+        writer.write("#9 feedback.raised by Ann: Feedback on ## Stories.\n")
+        writer.flush()
+        self.assertEqual(stdout.readline(), "#9 feedback.raised by Ann: Feedback on ## Stories.\n")
 
 
 class NarratorAttributionTests(unittest.TestCase):
