@@ -17217,7 +17217,8 @@ def wake_words(wake: dict) -> list[str]:
     for signal_ in wake.get("pressure") or []:
         lines.append(f"- machine pressure: {signal_.get('signal')} at {signal_.get('value')}, limit {signal_.get('limit')}")
     for claim in wake.get("claimWaits") or []:
-        lines.append(f"- claim {claim.get('label')} has waited {claim.get('waitedSeconds')} seconds")
+        blocked = f"; it {claim['blockedBy']}" if claim.get("blockedBy") else ""
+        lines.append(f"- claim {claim.get('label')} has waited {claim.get('waitedSeconds')} seconds{blocked}")
     return lines
 
 

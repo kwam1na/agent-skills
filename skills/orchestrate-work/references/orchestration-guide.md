@@ -562,9 +562,10 @@ supervisor's.
   | `check_failed` | Return the failing check's output to the lane. |
   | `base_broken` | Stop and follow the base-broken rules. |
   | `base_rerun_stopped` | The base re-run of the candidate's failing check was stopped twice at the same candidate and base heads, so its failure is neither the base's nor known to be its own. Find what stopped the re-run, then re-queue. |
-  | `base_moved` | The base moved after the candidate was synced. `run` re-syncs and re-checks once and stops on a second move; a standalone `check` or `merge` stops at once. A move that carries at least one passed check (see "Carried over a base move") is re-synced without spending that one retry. Re-queue. |
+  | `base_moved` | The base moved after the candidate was synced. `run` re-syncs and re-checks once, and on a second move puts the candidate back to `queued`, journaling `candidate.stopped` with `requeued`, so serve takes it again on a later turn with nothing for you to do; a standalone `check` or `merge` stops at once, and you re-queue. A move that carries at least one passed check (see "Carried over a base move") is re-synced without spending that one retry. |
   | `not_synced` | Run `sync` before `check` or `merge`. |
   | `push_refused`, `ready_refused`, `merge_refused` | The forge refused the push, the `ready` gate, or the merge. Read the output, resolve it, and re-queue. |
+  | `forge_unavailable` | A forge step kept answering 75 for `forgeRetrySeconds`. Nothing to do: the candidate is back at `queued`, journaled `candidate.stopped` with `requeued` and the step's last words, the base is untouched, and serve takes it again on a later turn. See "A forge that answers 75". |
   | `merged_unverified` | Stop the queue and confirm the base by hand before anything else merges. |
   | `batch_tree_mismatch` | The base's tree is no longer the one the batch recorded, so something landed that the batch did not check. Stop the queue, confirm the base by hand, then batch the members that did not land again; they are back at `queued`. |
   | `binding_invalid` | Fix the binding on the base branch. |
@@ -1413,7 +1414,8 @@ file, and reads no CI or forge. It returns on the first thing needing the lead:
 - one of this delivery's own machine claims that has waited longer than `--claim-wait-seconds` (900 by default), once
   per waiting stretch. A claim is this delivery's when its `delivery` is the record's headline, its tracker parent or
   its state folder's name, and its repository is this one or none. Another delivery's wait never wakes it, and nothing
-  is admitted for the lead: it decides whether to admit (see [the machine ledger](#the-machine-ledger)).
+  is admitted for the lead: it decides whether to admit (see [the machine ledger](#the-machine-ledger)). The wake says
+  what the claim waits on, as the ledger's `blockedBy` words it.
 
 It exits 0 on a wake, 1 on an error, such as a malformed journal or a missing
 state directory, 2 on a usage error, and exits 3 when `--timeout` passes, 30
@@ -1468,6 +1470,14 @@ python3 -B <skill>/scripts/machine.py capacity (--slots N | --reset) --why W
   `--wait-seconds` caps it; the waiting command says on stderr what it waits behind. Its slots come from what the
   same run measured last time when it has, else from `--slots`. Capacity is the core count until someone sets it.
   The queue claims its turn before the merge slot, so its checks wait their turn on the machine too.
+- **Admission.** Claims start first come, first served, and an exclusive claim waits for the machine to drain. A later
+  claim may pass the first waiting claim, the head, by backfill (`admittedBy: "backfill"`) when it isn't exclusive,
+  fits the slots free now, has a measured cost, and either ends, by the slowest passed run it measured, before the head
+  could start by the running claims' expected ends, or fits in the slots the head leaves spare then. A running claim
+  with no expected end counts as ending 1800 seconds after the head was enqueued. Once the head has waited 1800
+  seconds, nothing passes it until it starts. A backfilled claim that runs long is never stopped: the head waits for
+  it. `status`, a waiting line and the ledger's `blockedBy` on each waiter say what it waits on: the head it waits
+  behind and what that head waits on, or the running claims holding the slots.
 - **Overrides.** An agent steps off a default with a reason, and the reason is recorded in the history: `--now --why`
   runs at once whatever the machine holds, `admit --why` admits another agent's waiting claim, and `capacity --why`
   sets or resets the capacity. Inside a delivery the lead records the call as a `decision.recorded` entry too.
@@ -1654,6 +1664,7 @@ it is not a freshness proof or permission to skip any admission check.
 | `fallback` | Checks in the affected-check entry shape, added when impact is unknown. |
 | `checkTimeoutSeconds` | The default check timeout. |
 | `checkTimeoutCeiling` | The maximum any check may ask for. |
+| `forgeRetrySeconds` | Optional. How long the queue tries a forge step again while it exits 75: the candidate step, `ready`, `reviewGate` and `merge`. A whole number of seconds from 1 to 3600, 300 when absent. See "A forge that answers 75". |
 | `checkOutput` | Optional. `{failurePattern}`: a regular expression with a named group `id` and an optional named group `message`, matched line by line against a failed check's output. Each match is a failing test or step, shown in the record, the journal and the views. A check whose declared `report` was read takes its failing tests from the report instead; see "A check's report". |
 | `flakes` | Optional. Known flakes, each `{check, tests?, ref}`: the check's id, the regular expressions its flaky failure ids match in full (leave `tests` out when the whole check is flaky), and the reference that tracks the flake. See "Flakes and retries". |
 | `parallelChecks` | Optional. How many checks marked `parallelSafe` may run at once; 1 when absent. A check without `parallelSafe` always runs alone. |
@@ -2106,6 +2117,33 @@ other stop omits the field. The queue deletes the ref once the story merges.
 
 So a stopped candidate's branch is at its handed head: the lane's fix, or its
 authorized merge of the base, pushes as a fast-forward, with no forced push.
+
+### A forge that answers 75, and a base that moves beside a merge
+
+A forge step that exits 75 (`EX_TEMPFAIL`) reached no verdict for a transient
+reason, such as a rate limit, a timeout or the forge's 5xx, and says nothing of
+the candidate or the base. The queue runs the candidate step, `ready`, the
+review gate and `merge` again while they exit 75, after 5 seconds doubling to
+at most 60, until `forgeRetrySeconds` have passed. Still 75, the candidate goes
+back to `queued` as `forge_unavailable`, the branch moved back as after any
+refusal, and `candidate.stopped` with `requeued` says which step and its last
+words; nothing is broken, and serve takes it again on a later turn. Before it
+tries a `merge` that exited 75 again, the queue reads the base: a base that
+already holds the merge, as below, is the candidate merged.
+
+A commit can land on the base from outside the queue between the merge's
+fetch of the base and the forge's merge. When the merged head's first parent
+descends from the base head the queue checked, and the merged tree is what
+`git merge-tree --write-tree` makes of that first parent and the synced head,
+the candidate is merged and `candidate.merged` names those commits as `beside`;
+the post-merge full run checks the combination at the new head. Any other first
+parent, a rewritten base among them, or any other tree is `merged_unverified`,
+which stops the queue as before. A known failure moves with such a merge only
+from the head it landed on.
+
+A base that moves again under a candidate after `run` has re-synced it puts
+the candidate back to `queued` as `base_moved`, journaled the same way, rather
+than stopping it.
 
 ### What the record shows about checks
 

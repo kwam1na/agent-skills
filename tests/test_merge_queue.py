@@ -465,6 +465,9 @@ git("fetch", "--quiet", remote, "+refs/heads/" + onto + ":refs/forge/main", "+re
 tree = git("rev-parse", expected + "^{tree}")
 if os.environ.get("MQ_MERGE") == "unverified":
     tree = git("rev-parse", base + "^{tree}")
+if os.environ.get("MQ_MERGE") == "merge-tree":
+    # A forge that merges onto whatever the base holds now, as a real one does.
+    tree = git("merge-tree", "--write-tree", "--no-messages", base, expected).splitlines()[0]
 parents = ["-p", expected, "-p", base] if os.environ.get("MQ_MERGE") == "swapped" else ["-p", base, "-p", expected]
 if os.environ.get("MQ_MERGE") == "squash":
     # One new commit on the base with the candidate's tree, as a squash merge makes.
@@ -2013,6 +2016,57 @@ if mode == "stale" or not listed or listed[0] != head:
 GATE = {"argv": [PY, "tools/review_gate.py", "{branch}", "{expectedHead}"], "timeoutSeconds": 10}
 
 
+# A forge step that answers 75 (try again later) by a plan, then runs the step: "N" times before it answers, "always",
+# "after" (the step runs, then answers 75 the first time), or "file", which reads the plan from MQ_LOG.plan-<step>.
+TEMPFAIL = """
+import os, pathlib, subprocess, sys
+step, plan = sys.argv[1], sys.argv[2]
+log = os.environ["MQ_LOG"]
+if plan == "file":
+    plan = pathlib.Path(log + ".plan-" + step).read_text().strip()
+counter = pathlib.Path(log + ".tempfail-" + step)
+seen = int(counter.read_text()) if counter.exists() else 0
+counter.write_text(str(seen + 1))
+if plan == "after":
+    code = subprocess.run(sys.argv[3:]).returncode
+    sys.exit(75 if code == 0 and seen == 0 else code)
+if plan == "always" or seen < int(plan):
+    with open(log, "a") as out:
+        out.write("tempfail " + step + "\\n")
+    sys.stderr.write("forge: HTTP 429, rate limited; try again later\\n")
+    sys.exit(75)
+sys.exit(subprocess.run(sys.argv[3:]).returncode)
+"""
+
+
+def tempfailing(argv: list[str], step: str, plan: str) -> list[str]:
+    """A binding step that answers 75 by ``plan`` before it runs ``argv`` (see TEMPFAIL)."""
+    return [PY, "tools/tempfail.py", step, plan, *argv]
+
+
+def tempfail_adopter(case: "MergeQueueTestCase", steps: dict[str, str], environment: dict[str, str] | None = None,
+                     binding_changes: dict | None = None, files: dict[str, str] | None = None) -> Adopter:
+    """An adopter whose named forge steps answer 75 by their plans, with the wrapper and ``files`` on its base."""
+    adopter = case.environment_adopter(environment or {}, binding_changes)
+    adopter.binding.update({step: tempfailing(adopter.binding[step], step, plan) for step, plan in steps.items()})
+    adopter.advance_base({"tools/tempfail.py": TEMPFAIL.lstrip(), **(files or {}),
+                          ".agents/orchestration.json": json.dumps(adopter.binding, indent=2) + "\n"})
+    return adopter
+
+
+def patient(runner: "queue.Runner") -> list[float]:
+    """Give a runner a clock its own sleeps advance, so a retry waits no real time; returns the waits it took."""
+    slept: list[float] = []
+    now = [0.0]
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    runner.clock, runner.sleep = (lambda: now[0]), sleep
+    return slept
+
+
 class ReviewGateTests(MergeQueueTestCase):
     """The merge step merges only with a review current at the synced head, when the binding declares a gate."""
 
@@ -2117,6 +2171,59 @@ class ReviewGateTests(MergeQueueTestCase):
                          "a gate may take the whole ceiling")
 
 
+    def test_a_ready_that_answers_75_twice_is_tried_again_and_merges(self) -> None:
+        adopter = tempfail_adopter(self, {"ready": "2"})
+        self.candidate(adopter)
+        runner = adopter.runner()
+        slept = patient(runner)
+        document = runner.run_command("run", ["feature"])[-1].document()
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+        # Tried again after 5 seconds, then 10: the waits double.
+        self.assertEqual(slept, [5.0, 10.0])
+        self.assertEqual([line for line in adopter.log_lines() if line.startswith(("tempfail", "forge ready"))],
+                         ["tempfail ready", "tempfail ready", "forge ready feature"])
+        self.assertEqual((journaled(adopter, "base.broken"), journaled(adopter, "candidate.stopped")), ([], []))
+
+    def test_a_review_gate_that_answers_75_is_tried_again_and_one_that_keeps_answering_it_pauses(self) -> None:
+        for plan, outcome in (("1", "merged"), ("always", "stopped")):
+            with self.subTest(plan=plan):
+                self.fresh()
+                gate = {**GATE, "argv": tempfailing(GATE["argv"], "review", plan)}
+                adopter = tempfail_adopter(self, {}, {"MQ_REVIEW": "current"},
+                                           {"reviewGate": gate, "forgeRetrySeconds": 30},
+                                           files={"tools/review_gate.py": REVIEW_GATE.lstrip()})
+                self.candidate(adopter)
+                before = adopter.tip("main")
+                runner = adopter.runner()
+                slept = patient(runner)
+                document = runner.run_command("run", ["feature"])[-1].document()
+                self.assertEqual(document["outcome"], outcome, document.get("stop"))
+                self.assertEqual(journaled(adopter, "base.broken"), [])
+                if plan == "1":
+                    self.assertEqual(slept, [5.0])
+                    continue
+                # Within forgeRetrySeconds (30): waits of 5 and 10, then the 15 left.
+                self.assertEqual(slept, [5.0, 10.0, 15.0])
+                self.assertEqual(document["stop"]["reason"], "forge_unavailable")
+                self.assertFalse(document["stop"]["queueStopped"])
+                self.assertIn("review-gate answered 75, try again later, for 30s: forge: HTTP 429", document["stop"]["detail"])
+                self.assertEqual(adopter.tip("main"), before)
+                # The lane's branch is back at its handed head, and the candidate is queued again.
+                self.assertEqual(adopter.tip("feature"), adopter.item("feature")["head"])
+                self.assertEqual(adopter.item("feature")["stage"], "queued")
+
+    def test_the_binding_takes_forge_retry_seconds_within_an_hour(self) -> None:
+        binding = Adopter.default_binding(type("Fixture", (), {"work": Path("/work"), "state": Path("/state"),
+                                                                "remote": Path("/r"), "log": Path("/l")})())
+        for seconds in (1, 300, 3600):
+            with self.subTest(seconds=seconds):
+                self.assertEqual(queue.binding_errors({**binding, "forgeRetrySeconds": seconds}), [])
+        for seconds in (0, 3601, 2.5, "300"):
+            with self.subTest(seconds=seconds):
+                problems = queue.binding_errors({**binding, "forgeRetrySeconds": seconds})
+                self.assertTrue(any(problem.startswith("/forgeRetrySeconds") for problem in problems), problems)
+
+
 class MergeRefusalDetailTests(MergeQueueTestCase):
     """A refused merge says why in the stop detail, bounded and scrubbed, and keeps its whole output in a log."""
 
@@ -2216,6 +2323,120 @@ class MergeRefusalDetailTests(MergeQueueTestCase):
         tail = queue.scrubbed_tail(straddling, environment, limit=25)
         self.assertEqual(tail, ("[redacted]" + "y" * 20)[-25:])
         self.assertFalse(any(part in tail for part in ("value", "the-token", "of-the")))
+
+
+    def test_a_refusing_forge_step_stops_only_the_candidate_and_a_wrong_merged_tree_stops_the_queue(self) -> None:
+        for environment, reason in (({"MQ_READY": "refuse"}, "ready_refused"), ({"MQ_MERGE": "refuse"}, "merge_refused"),
+                                    ({"MQ_MERGE": "unverified"}, "merged_unverified")):
+            with self.subTest(reason=reason):
+                self.fresh()
+                adopter = self.environment_adopter(environment)
+                self.candidate(adopter)
+                document = self.assertStopped(self.run_queue(adopter, "feature"), reason)
+                stops_queue = reason == "merged_unverified"
+                self.assertEqual(document["stop"]["queueStopped"], stops_queue)
+                self.assertEqual([entry["data"]["reason"] for entry in journaled(adopter, "base.broken")],
+                                 [reason] if stops_queue else [])
+                self.assertEqual(adopter.item("feature")["stage"], "stopped")
+                [stopped] = journaled(adopter, "candidate.stopped", "feature")
+                self.assertNotIn("requeued", stopped["data"])
+
+    def test_a_merge_that_keeps_answering_75_pauses_the_candidate_and_a_later_turn_merges_it(self) -> None:
+        adopter = tempfail_adopter(self, {"merge": "file"})
+        (Path(str(adopter.log) + ".plan-merge")).write_text("always\n")
+        self.candidate(adopter)
+        self.candidate(adopter, {"src/lib.txt": "lib two\n"}, name="other")
+        before = adopter.tip("main")
+        runner = adopter.runner()
+        slept = patient(runner)
+        document = runner.run_command("run", ["feature"])[-1].document()
+        Draft202012Validator(schema("merge-queue-result")).validate(document)
+        self.assertEqual(document["stop"]["reason"], "forge_unavailable")
+        self.assertFalse(document["stop"]["queueStopped"])
+        # The default forgeRetrySeconds, 300: waits doubling from 5 to at most 60, the last cut to what is left.
+        self.assertEqual(slept, [5.0, 10.0, 20.0, 40.0, 60.0, 60.0, 60.0, 45.0])
+        self.assertEqual(adopter.log_lines().count("tempfail merge"), 9)
+        self.assertEqual(adopter.tip("main"), before)
+        self.assertEqual(adopter.tip("feature"), adopter.item("feature")["head"])
+        self.assertEqual(adopter.item("feature")["stage"], "queued")
+        # The pause is journaled with its cause, and nothing is broken.
+        [paused] = journaled(adopter, "candidate.stopped", "feature")
+        self.assertEqual((paused["data"]["reason"], paused["data"]["requeued"]), ("forge_unavailable", True))
+        self.assertIn("merge answered 75, try again later, for 300s: forge: HTTP 429", paused["data"]["detail"])
+        self.assertEqual(journaled(adopter, "base.broken"), [])
+        # The queue goes on serving: another candidate merges once the forge answers.
+        (Path(str(adopter.log) + ".plan-merge")).write_text("0\n")
+        self.assertEqual(self.run_queue(adopter, "other")[-1].document()["outcome"], "merged")
+        # And a later turn takes the paused candidate again and merges it.
+        document = self.run_queue(adopter, "feature")[-1].document()
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+
+    def test_a_merge_that_lands_and_answers_75_is_merged_and_not_tried_again(self) -> None:
+        adopter = tempfail_adopter(self, {"merge": "after"})
+        self.candidate(adopter)
+        runner = adopter.runner()
+        slept = patient(runner)
+        document = runner.run_command("run", ["feature"])[-1].document()
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+        self.assertEqual(slept, [])
+        self.assertEqual([line for line in adopter.log_lines() if line.startswith("forge merge")],
+                         [f"forge merge feature {document['syncedHead']}"])
+        self.assertEqual(adopter.item("feature")["landedSha"], adopter.tip("main"))
+        self.assertEqual(journaled(adopter, "candidate.stopped"), [])
+
+    def test_a_candidate_step_that_keeps_answering_75_pauses_rather_than_stopping_unresolved(self) -> None:
+        adopter = tempfail_adopter(self, {"candidate": "always"}, binding_changes={"forgeRetrySeconds": 10})
+        self.candidate(adopter)
+        runner = adopter.runner()
+        slept = patient(runner)
+        document = runner.run_command("run", ["feature"])[-1].document()
+        self.assertEqual(document["stop"]["reason"], "forge_unavailable")
+        self.assertIn("candidate answered 75", document["stop"]["detail"])
+        self.assertEqual(slept, [5.0, 5.0])
+        self.assertEqual(adopter.item("feature")["stage"], "queued")
+        self.assertEqual(journaled(adopter, "base.broken"), [])
+
+
+    def test_a_merge_answering_75_while_another_commit_lands_is_tried_again_not_read_as_landed(self) -> None:
+        # The base moves under the merge, but the forge merged nothing: the move alone is no landing.
+        adopter = tempfail_adopter(self, {"merge": "1"}, {"MQ_MERGE": "merge-tree"})
+        self.candidate(adopter)
+        made: list[str] = []
+        runner = adopter.runner(seams={"after_branch_moved": lambda runner, subject: made or made.append(
+            adopter.advance_base({"docs/other.txt": "other\n"}))})
+        slept = patient(runner)
+        document = runner.run_command("run", ["feature"])[-1].document()
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+        self.assertEqual(slept, [5.0])
+        self.assertEqual((adopter.log_lines().count("tempfail merge"),
+                          len([line for line in adopter.log_lines() if line.startswith("forge merge")])), (1, 1))
+        [merged] = journaled(adopter, "candidate.merged", "feature")
+        self.assertEqual(merged["data"]["beside"], made)
+        self.assertEqual(journaled(adopter, "base.broken"), [])
+
+    def test_a_pause_names_the_commit_it_left_on_a_branch_the_lane_pushed_to(self) -> None:
+        adopter = tempfail_adopter(self, {"merge": "always"}, binding_changes={"forgeRetrySeconds": 10})
+        self.candidate(adopter)
+        runner = adopter.runner()
+        slept = patient(runner)
+        waited = runner.sleep
+        pushed: list[str] = []
+
+        def push_while_waiting(seconds: float) -> None:
+            # The lane pushes a fix while the queue waits to try the merge again.
+            if not pushed:
+                pushed.append(adopter.lane_push("feature", {"src/fix.txt": "fix\n"}))
+            waited(seconds)
+
+        runner.sleep = push_while_waiting
+        document = runner.run_command("run", ["feature"])[-1].document()
+        self.assertEqual(document["stop"]["reason"], "forge_unavailable")
+        self.assertEqual(slept, [5.0, 5.0])
+        # The queue left the lane's push alone, its own synced commit beneath it, and the pause says so.
+        self.assertEqual(adopter.tip("feature"), pushed[0])
+        [paused] = journaled(adopter, "candidate.stopped", "feature")
+        self.assertEqual(paused["data"]["leftOnBranch"], document["syncedHead"])
+        self.assertTrue(paused["data"]["requeued"])
 
 
 class StepStderrTests(MergeQueueTestCase):
@@ -7057,6 +7278,114 @@ class CarriedBaseMoveTests(MergeQueueTestCase):
         self.assertEqual(results[-1].document()["subcommand"], "check")
         self.assertEqual(len(syncs), 3)
 
+
+    def beside_merge(self, environment: dict[str, str], move: Callable[[Adopter], str]) -> tuple[Adopter, dict, str]:
+        """A candidate merged while ``move`` lands on the base between the merge's fetch of it and the forge's merge."""
+        adopter = self.environment_adopter(environment)
+        self.candidate(adopter)
+        made: list[str] = []
+
+        def lands(runner, subject):
+            if not made:
+                made.append(move(adopter))
+
+        document = self.run_queue(adopter, "feature", seams={"after_branch_moved": lands})[-1].document()
+        return adopter, document, made[0]
+
+    def test_a_commit_landing_beside_the_merge_is_recorded_beside_it_and_breaks_nothing(self) -> None:
+        adopter, document, beside = self.beside_merge(
+            {"MQ_MERGE": "merge-tree"}, lambda adopter: adopter.advance_base({"docs/other.txt": "other\n"}))
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+        [merged] = journaled(adopter, "candidate.merged", "feature")
+        self.assertEqual(merged["data"], {"head": document["syncedHead"], "beside": [beside]})
+        self.assertEqual(journaled(adopter, "base.broken"), [])
+        run("fetch", "--quiet", "origin", cwd=adopter.lane)
+        self.assertEqual(run("rev-parse", "origin/main^1", cwd=adopter.lane), beside)
+        self.assertEqual(adopter.show("origin/main", "docs/other.txt"), "other")
+        self.assertEqual(adopter.show("origin/main", "src/app.txt"), "app two")
+        # The queue goes on serving.
+        self.candidate(adopter, {"src/lib.txt": "lib two\n"}, name="second")
+        self.merged(self.run_queue(adopter, "second"))
+
+    def test_a_forge_that_drops_the_commit_landing_beside_the_merge_is_unverified(self) -> None:
+        adopter, document, _ = self.beside_merge(
+            {}, lambda adopter: adopter.advance_base({"docs/other.txt": "other\n"}))
+        self.assertEqual(document["stop"]["reason"], "merged_unverified", document)
+        self.assertTrue(document["stop"]["queueStopped"])
+        self.assertEqual([entry["data"]["reason"] for entry in journaled(adopter, "base.broken")], ["merged_unverified"])
+        self.assertEqual(journaled(adopter, "candidate.merged"), [])
+
+    def test_a_base_rewritten_under_the_merge_is_unverified_though_the_tree_is_its_merge(self) -> None:
+        def rewrite(adopter: Adopter) -> str:
+            # Force-push the base to drop the commit the candidate was synced and checked on, with another on top.
+            run("fetch", "--quiet", "origin", cwd=adopter.lane)
+            run("checkout", "--quiet", "-B", "base-work", "origin/main~1", cwd=adopter.lane)
+            adopter.write(adopter.lane, "docs/other.txt", "other\n")
+            run("add", "--all", cwd=adopter.lane)
+            run("commit", "--quiet", "-m", "rewrite the base", cwd=adopter.lane)
+            run("push", "--quiet", "--force", "origin", "base-work:main", cwd=adopter.lane)
+            return run("rev-parse", "HEAD", cwd=adopter.lane)
+
+        adopter = self.environment_adopter({"MQ_MERGE": "merge-tree"})
+        dropped = adopter.advance_base({"docs/dropped.txt": "dropped\n"})
+        self.candidate(adopter)
+        made: list[str] = []
+        results = self.run_queue(adopter, "feature",
+                                 seams={"after_branch_moved": lambda runner, subject: made or made.append(rewrite(adopter))})
+        document = self.assertStopped(results, "merged_unverified")
+        run("fetch", "--quiet", "origin", cwd=adopter.lane)
+        parent = run("rev-parse", "origin/main^1", cwd=adopter.lane)
+        self.assertEqual(parent, made[0])
+        self.assertNotEqual(run("merge-base", parent, dropped, cwd=adopter.lane), dropped, "the first parent kept the dropped commit")
+        # The tree is the merge of its first parent and the synced head, yet the base it was checked on is gone.
+        written = run("merge-tree", "--write-tree", "--no-messages", parent, document["syncedHead"], cwd=adopter.lane)
+        self.assertEqual(written.splitlines()[0], run("rev-parse", "origin/main^{tree}", cwd=adopter.lane))
+        self.assertEqual(journaled(adopter, "candidate.merged"), [])
+
+    def test_a_base_moved_twice_puts_the_candidate_back_and_the_next_turn_merges_it(self) -> None:
+        adopter = self.adopter()
+        self.candidate(adopter)
+        results, made = self.moved(adopter, self.base_files(adopter, {"docs/one.txt": "one\n"}),
+                                   self.base_files(adopter, {"docs/two.txt": "two\n"}))
+        self.assertEqual(len(made), 2)
+        document = self.assertStopped(results, "base_moved")
+        self.assertFalse(document["stop"]["queueStopped"])
+        self.assertIn("so the candidate is queued again", document["stop"]["detail"])
+        self.assertEqual(adopter.item("feature")["stage"], "queued")
+        # The first move's stop, which the re-sync answered, then the pause.
+        first, paused = journaled(adopter, "candidate.stopped", "feature")
+        self.assertEqual(first["data"]["reason"], "base_moved")
+        self.assertEqual((paused["data"]["reason"], paused["data"]["requeued"]), ("base_moved", True))
+        self.assertEqual(journaled(adopter, "base.broken"), [])
+        self.merged(self.run_queue(adopter, "feature"))
+
+    def test_a_known_failure_moves_with_a_merge_beside_a_move_only_from_the_moved_head(self) -> None:
+        def declare(adopter: Adopter, head: str, repair: str) -> None:
+            decision = state_tool.append_journal(adopter.state, kind="decision.recorded",
+                                                 data={"text": "suite is known to fail on main", "why": "the base fails it"})
+            known = {"baseHead": head, "check": "suite", "tests": ["test_known"], "repair": repair,
+                     "reason": "the base fails it", "decision": decision["id"]}
+            adopter.lead_write(lambda state: state_tool.patch(
+                adopter.state, writer="lead", version=state["version"],
+                changes={"knownFailures": [*state.get("knownFailures", []), known]}))
+
+        def move(adopter: Adopter) -> str:
+            moved = adopter.advance_base({"docs/other.txt": "other\n"})
+            declare(adopter, moved, "MOVED")
+            return moved
+
+        adopter = self.environment_adopter({"MQ_MERGE": "merge-tree"})
+        declare(adopter, adopter.tip("main"), "CHECKED")
+        self.candidate(adopter)
+        made: list[str] = []
+        document = self.run_queue(adopter, "feature", seams={"after_branch_moved": lambda runner, subject: made or made.append(
+            move(adopter))})[-1].document()
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+        merged = adopter.tip("main")
+        # The one declared at the moved base's head moves to the merged head; the one at the checked head lapses.
+        self.assertEqual([(entry["baseHead"], entry["repair"])
+                          for entry in state_tool.read_state(adopter.state).get("knownFailures", [])],
+                         [(merged, "MOVED")])
 
 # Another delivery's command holding a base's merge slot until the test lets it go, by its pid or its release file.
 HOLD_SLOT = """

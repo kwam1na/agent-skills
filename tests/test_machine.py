@@ -138,7 +138,7 @@ class AdmissionTests(LedgerCase):
         self.assertEqual(self.files(), sorted([holder.id, late.id]))
         self.assertShapes()
 
-    def test_waiters_are_served_first_come_first_served_with_no_backfill(self) -> None:
+    def test_waiters_are_served_first_come_first_served_and_an_unmeasured_one_never_backfills(self) -> None:
         self.request(2, "first")
         large = self.request(3, "large")
         small = self.request(1, "small")
@@ -254,6 +254,196 @@ class AdmissionTests(LedgerCase):
         self.assertIn("0 slots are free now", self.err.getvalue().splitlines()[-1])
         exclusive.release()
         self.assertTrue(later.poll())
+
+    def measure(self, label: str, *seconds: float) -> None:
+        for value in seconds:
+            self.ledger.record_cost(None, "run", label, run(value, None))
+
+    def exclusive_head(self, running_seconds: float | None = 600) -> tuple:
+        """SHFT-7807's shape: a 4-slot suite runs, with an expected end unless unmeasured, and an exclusive 1-slot
+        claim waits on it, at the head of the line."""
+        self.set_capacity(14)
+        if running_seconds is not None:
+            self.measure("V26-4070-suite", running_seconds)
+        suite = self.request(4, "V26-4070-suite", delivery="V26-4066")
+        head = self.request(1, "full-suite", delivery="V26-4066", exclusive=True)
+        self.assertEqual(suite.record["admittedBy"], "capacity")
+        self.assertFalse(head.admitted)
+        return suite, head
+
+    def test_short_measured_claims_backfill_behind_an_exclusive_head_that_starts_when_the_machine_drains(self) -> None:
+        suite, head = self.exclusive_head()
+        short = []
+        for index, slots in enumerate((1, 2, 1, 2, 1, 2)):
+            self.measure(f"lens-{index}", 60, 90, 300)
+            short.append(self.request(slots, f"lens-{index}", delivery="SHFT-7807"))
+        self.assertEqual([claim.record["admittedBy"] for claim in short], ["backfill"] * 6)
+        drained = machine._moment(suite.record["expectedEnd"])
+        for claim in short:
+            self.assertLessEqual(machine._moment(claim.record["startedAt"]) + claim.record["estimate"]["slowest"],
+                                 drained, "a backfilled claim would run past the head's start")
+        self.assertFalse(head.poll())
+        self.clock.sleep(300)
+        for claim in short:
+            claim.release()
+        self.assertFalse(head.poll())
+        self.clock.moment = drained
+        suite.release()
+        self.assertTrue(head.poll())
+        self.assertEqual(head.record["admittedBy"], "alone")
+        backfilled = [entry["claim"] for entry in self.history() if entry.get("admittedBy") == "backfill"]
+        self.assertEqual(backfilled, [claim.id for claim in short])
+        self.assertShapes()
+
+    def test_a_claim_whose_median_ends_in_time_but_whose_slowest_run_does_not_waits(self) -> None:
+        self.exclusive_head()
+        # The slowest run is recorded first, so it is the maximum that counts, not the newest run.
+        self.measure("usually-quick", 700, 60, 60)
+        late = self.request(1, "usually-quick")
+        self.assertEqual((late.record["estimate"]["seconds"], late.record["estimate"]["slowest"]), (60, 700))
+        self.assertFalse(late.poll())
+        self.measure("always-quick", 60, 60, 500)
+        self.assertEqual(self.request(1, "always-quick").record["admittedBy"], "backfill")
+
+    def test_a_long_or_unmeasured_claim_behind_an_exclusive_head_waits(self) -> None:
+        self.exclusive_head()
+        self.measure("long", 5000)
+        long = self.request(1, "long")
+        unmeasured = self.request(1, "unmeasured")
+        self.assertEqual(unmeasured.record["estimate"]["from"], "none")
+        self.assertFalse(long.poll())
+        self.assertFalse(unmeasured.poll())
+        self.measure("too-wide", 10)
+        self.assertFalse(self.request(12, "too-wide").admitted, "a claim was backfilled into slots that aren't free")
+        self.measure("exclusive-quick", 10)
+        self.assertFalse(self.request(1, "exclusive-quick", exclusive=True).admitted)
+
+    def test_a_running_claim_with_no_expected_end_lets_through_only_claims_ending_within_the_bound(self) -> None:
+        _, head = self.exclusive_head(running_seconds=None)
+        bound = machine._moment(head.record["enqueuedAt"]) + machine.BACKFILL_SECONDS
+        self.measure("inside", 1790)
+        inside = self.request(1, "inside")
+        self.assertEqual(inside.record["admittedBy"], "backfill")
+        self.assertLessEqual(machine._moment(inside.record["startedAt"]) + 1790, bound)
+        self.measure("outside", 1799)
+        outside = self.request(1, "outside")
+        self.assertGreater(self.clock() + 1799, bound)
+        self.assertFalse(outside.admitted)
+
+    def test_a_claim_ending_exactly_when_the_head_could_start_backfills(self) -> None:
+        suite, _ = self.exclusive_head()
+        drained = machine._moment(suite.record["expectedEnd"])
+        self.measure("exact", drained - (self.clock() + 1))
+        self.assertEqual(self.request(1, "exact").record["admittedBy"], "backfill")
+        self.measure("late", drained - self.clock())
+        self.assertFalse(self.request(1, "late").admitted)
+
+    def test_nothing_backfills_beside_a_running_exclusive_claim(self) -> None:
+        self.set_capacity(14)
+        self.measure("quiet", 600)
+        quiet = self.request(1, "quiet", exclusive=True)
+        self.assertEqual(quiet.record["admittedBy"], "alone")
+        head = self.request(1, "head")
+        self.assertFalse(head.admitted)
+        self.measure("short", 10)
+        short = self.request(1, "short")
+        self.assertFalse(short.admitted, "a claim was backfilled beside a running exclusive claim")
+        self.assertFalse(short.poll())
+        quiet.release()
+        self.assertTrue(head.poll())
+        self.assertTrue(short.poll())
+
+    def test_a_waiting_claim_polled_after_the_head_has_waited_the_bound_waits(self) -> None:
+        self.set_capacity(6)
+        self.measure("V26-4070-suite", 5000)
+        self.request(4, "V26-4070-suite")
+        self.measure("hog", 5000)
+        hog = self.request(2, "hog")
+        head = self.request(1, "full-suite", exclusive=True)
+        self.measure("short", 60)
+        short = self.request(1, "short")
+        self.assertFalse(short.admitted, "no slot was free")
+        self.clock.moment = machine._moment(head.record["enqueuedAt"]) + machine.BACKFILL_SECONDS
+        hog.release()
+        self.assertFalse(short.poll(), "a poll judged the head's wait from when this claim began waiting")
+        self.assertFalse(head.poll())
+
+    def test_a_backfilled_claim_that_overruns_holds_the_head_which_starts_when_it_ends(self) -> None:
+        suite, head = self.exclusive_head()
+        self.measure("overrun", 100, 100, 300)
+        overrun = self.request(2, "overrun")
+        self.assertEqual(overrun.record["admittedBy"], "backfill")
+        self.clock.moment = machine._moment(suite.record["expectedEnd"]) + 100
+        suite.release()
+        self.assertFalse(head.poll(), "the head started beside a claim still running")
+        self.measure("tiny", 1)
+        tiny = self.request(1, "tiny")
+        self.assertFalse(tiny.admitted, "a claim was backfilled ahead of a head the machine was draining for")
+        overrun.release()
+        self.assertTrue(head.poll())
+        self.assertFalse(tiny.poll())
+
+    def test_no_claim_is_backfilled_once_the_head_has_waited_the_bound(self) -> None:
+        suite, head = self.exclusive_head(running_seconds=5000)
+        enqueued = machine._moment(head.record["enqueuedAt"])
+        admitted = []
+        while self.clock() - enqueued < machine.BACKFILL_SECONDS - 300:
+            self.measure("stream", 60)
+            claim = self.request(1, "stream")
+            admitted.append(claim.record["admittedBy"])
+            self.clock.sleep(60)
+            claim.release()
+            self.clock.sleep(240)
+        self.assertEqual(set(admitted), {"backfill"})
+        self.clock.moment = enqueued + machine.BACKFILL_SECONDS - 1
+        late = self.request(1, "stream")
+        self.assertFalse(late.admitted)
+        self.assertFalse(late.poll())
+        self.clock.moment = machine._moment(suite.record["expectedEnd"])
+        suite.release()
+        self.assertTrue(head.poll())
+        self.assertFalse(late.poll())
+
+    def test_behind_a_head_that_needs_some_slots_a_claim_backfills_only_into_the_slots_it_leaves(self) -> None:
+        self.set_capacity(6)
+        self.measure("three", 600)
+        three = self.request(3, "three")
+        self.measure("one", 2000)
+        self.request(1, "one")
+        head = self.request(4, "four")
+        self.assertFalse(head.admitted)
+        self.measure("needs-the-heads", 900)
+        needs = self.request(2, "needs-the-heads")
+        self.assertFalse(needs.admitted, "a claim took slots the head needs when it could start")
+        self.measure("spare", 900)
+        spare = self.request(1, "spare")
+        self.assertEqual(spare.record["admittedBy"], "backfill")
+        self.clock.moment = machine._moment(three.record["expectedEnd"])
+        three.release()
+        self.assertTrue(head.poll())
+        self.assertEqual(head.record["admittedBy"], "capacity")
+        self.assertFalse(needs.poll())
+
+    def test_status_and_the_waiting_line_name_what_blocks_a_claim(self) -> None:
+        suite, head = self.exclusive_head()
+        between = self.request(1, "between")
+        probe = self.request(1, "probe")
+        self.assertFalse(probe.poll())
+        behind = "waits behind exclusive full-suite (delivery V26-4066), which waits on V26-4070-suite"
+        self.assertTrue(self.err.getvalue().splitlines()[-1].endswith(f"It {behind}."), self.err.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as shown:
+            self.assertEqual(machine.main(["status"], ledger=self.ledger), 0)
+        self.assertIn(f"full-suite for 1 slot, since {head.record['enqueuedAt']}; it waits on V26-4070-suite\n",
+                      shown.getvalue())
+        self.assertIn(f"probe for 1 slot, since {probe.record['enqueuedAt']}; it {behind}\n", shown.getvalue())
+        waiting = self.ledger.reading()["waiting"]
+        self.assertEqual([claim["blockedBy"] for claim in waiting],
+                         [{"behind": None, "waitsOn": [suite.id], "words": "waits on V26-4070-suite"},
+                          {"behind": head.id, "waitsOn": [suite.id], "words": behind},
+                          {"behind": head.id, "waitsOn": [suite.id], "words": behind}])
+        self.assertEqual([claim["id"] for claim in waiting], [head.id, between.id, probe.id])
+        suite.release()
+        self.assertEqual(self.ledger.reading()["waiting"][0]["blockedBy"]["words"], "waits on nothing")
 
     def test_a_claim_made_while_holding_a_slot_is_admitted_at_once_and_counts(self) -> None:
         self.request(4, "suite")
@@ -424,7 +614,7 @@ class EstimateTests(LedgerCase):
         entry = self.ledger.costs()["entries"][0]
         self.assertEqual([item["seconds"] for item in entry["passed"]], [200, 300, 900, 1000, 5000])
         self.assertEqual([(item["seconds"], item["result"]) for item in entry["failed"]], [(10000, "failed")])
-        self.assertEqual(self.ledger.estimate("repo", "run", "probe"), {"seconds": 900, "slots": 2, "from": "measured"})
+        self.assertEqual(self.ledger.estimate("repo", "run", "probe"), {"seconds": 900, "slots": 2, "from": "measured", "slowest": 5000})
         claim = self.request(1, "probe", repository="repo")
         self.assertEqual((claim.record["slots"], claim.record["estimate"]["from"]), (2, "measured"))
         self.assertShapes()
@@ -473,7 +663,7 @@ class EstimateTests(LedgerCase):
     def test_runs_without_cpu_figures_measure_seconds_and_keep_the_callers_slots(self) -> None:
         for _ in range(5):
             self.ledger.record_cost(None, "run", "probe", run(120, None))
-        self.assertEqual(self.ledger.estimate(None, "run", "probe", 3), {"seconds": 120, "slots": 3, "from": "measured"})
+        self.assertEqual(self.ledger.estimate(None, "run", "probe", 3), {"seconds": 120, "slots": 3, "from": "measured", "slowest": 120})
         self.assertShapes()
 
     def test_failed_runs_never_move_the_estimate_or_push_out_passed_runs(self) -> None:
@@ -483,7 +673,7 @@ class EstimateTests(LedgerCase):
             self.ledger.record_cost(None, "run", "probe", run(10000, 80000, "timedOut"))
         entry = self.ledger.costs()["entries"][0]
         self.assertEqual((len(entry["passed"]), len(entry["failed"])), (5, 5))
-        self.assertEqual(self.ledger.estimate(None, "run", "probe"), {"seconds": 600, "slots": 1, "from": "measured"})
+        self.assertEqual(self.ledger.estimate(None, "run", "probe"), {"seconds": 600, "slots": 1, "from": "measured", "slowest": 600})
 
     def test_no_cost_record_takes_the_callers_slots(self) -> None:
         claim = self.request(3, "fresh")

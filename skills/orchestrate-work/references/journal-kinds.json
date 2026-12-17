@@ -123,6 +123,7 @@
         "ready_refused",
         "review_not_current",
         "merge_refused",
+        "forge_unavailable",
         "merged_unverified",
         "batch_tree_mismatch",
         "binding_invalid",
@@ -1763,6 +1764,10 @@
         "acceptanceSkipped": {
           "type": "flag",
           "optional": true
+        },
+        "beside": {
+          "type": "commits",
+          "optional": true
         }
       },
       "because": {
@@ -1778,7 +1783,7 @@
           },
           "otherwise": "{subject} landed"
         },
-        "line": "At {head:commit}[, found later on the forge at {recovery.head:commit}]"
+        "line": "At {head:commit}[, found later on the forge at {recovery.head:commit}][, beside {beside:count:commit} that landed outside the queue]"
       },
       "explain": "A piece reached the main line.",
       "tracker": {
