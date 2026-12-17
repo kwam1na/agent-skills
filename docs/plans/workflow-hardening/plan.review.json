@@ -1,0 +1,121 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/workflow-hardening/plan.md",
+  "planSha256": "28e09fc70c80b483113aa4d70e73440997820eeb53210b7814e36df1c584ef42",
+  "planCommit": "e2f01629e51f9f419ac3f47de4aac1d40e686d83",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "2941927abce4d87de72513b97614dad100ad4a82",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T00:26:57.744048Z",
+      "finishedAt": "2026-12-17T00:29:30.605013Z",
+      "open": [
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "611811b4accfa265732fc40da592bd8183507b79",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T00:30:12.690299Z",
+      "finishedAt": "2026-12-17T00:31:48.334392Z",
+      "open": [
+        "outcome-correctness-r2-1",
+        "outcome-correctness-r2-2"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "16a19a026396897b28cfdb4c43aa02deb973192f",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T00:32:13.031945Z",
+      "finishedAt": "2026-12-17T00:33:40.710079Z",
+      "open": [
+        "adversarial-testing-r3-1",
+        "adversarial-testing-r3-2"
+      ]
+    },
+    {
+      "round": 4,
+      "candidate": "e2f01629e51f9f419ac3f47de4aac1d40e686d83",
+      "outcome": "aligned",
+      "startedAt": "2026-12-17T00:34:04.296709Z",
+      "finishedAt": "2026-12-17T00:35:16.749987Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 4,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "workflow-hardening.plan",
+        "candidateRef": "e2f01629e51f9f419ac3f47de4aac1d40e686d83",
+        "round": 4,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Reviewed tree SHA a9d71029d4d0ada19c8ba2dfd360c08b9d6a3fb3 at HEAD e2f01629e51f9f419ac3f47de4aac1d40e686d83. Start identity check: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty in the private checkout. End identity check: both repeated after the review, matched and empty.",
+          "Model class: Opus 5.5 (claude-opus-5-5). Realization basis: host-convention. Host: a native subagent with no progress or permission signals exposed, a recorded limitation. No checks ran: the brief scopes none for a plan review, and no mutants or probes were made.",
+          "Carried findings: none open. outcome-correctness-r2-1 and outcome-correctness-r2-2 were closed in round 3 and are left out of `resolvedFindings`, as the brief directs. Both were re-checked against the delta `git diff 16a19a026396897b28cfdb4c43aa02deb973192f..e2f01629e51f9f419ac3f47de4aac1d40e686d83`, which changes only docs/plans/workflow-hardening/plan.md, and neither regressed. For r2-1, epic 1's row and the finish line still agree: obsolete is allowed only on load evidence, now tightened with a positive control and ten repeated passes (docs/plans/workflow-hardening/plan.md:59 and docs/plans/workflow-hardening/plan.md:153-154). For r2-2, the `serial` exemption still stands and is now frozen to the base's set (docs/plans/workflow-hardening/plan.md:148-150).",
+          "Delta reviewed. The frozen exemption names 'the five units `tests/suite-budget.json` lists under `serial` at the program's base (main at `faf58bc3`)'. `git show faf58bc3:tests/suite-budget.json` lists exactly 5 entries under `serial`, so the count and base are correct. Freezing the set, together with 'A load-flake is never closed by moving its unit into `serial`' (docs/plans/workflow-hardening/plan.md:59), closes the bypass in which epic 1 retires a flake by marking it serial and so exempting it from the under-load suite. The positive control (the same load first shown to fail a timing-bound test at the same base) keeps an obsolete close from resting on a load too light to reproduce anything.",
+          "P2 note, not filed (a plan review has no deferral path): 'An item that meets neither condition stays open in the epic' (docs/plans/workflow-hardening/plan.md:59), combined with the finish line's every-item clause (docs/plans/workflow-hardening/plan.md:152-154), means an item whose failure cannot be reproduced under any load holds the program open, and the plan names no ruling path. It is not raised at P1 because the positive control can be met by raising the load (more `run-tests.py` workers, or a second suite) until any of the nine load-flake items reproduces at the base, so the state is reachable only when the evidence genuinely does not exist. In that case holding the item open is the correct outcome rather than a defect.",
+          "Approval conditions: no finding is raised this round, so none is needed."
+        ]
+      },
+      "resultSha256": "b0845fafbe6fb369bfda5120c1d7acaaf650d80f5fc524d466d1eb53c469d7aa"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 4,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "workflow-hardening.plan",
+        "candidateRef": "e2f01629e51f9f419ac3f47de4aac1d40e686d83",
+        "round": 4,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r3-1",
+            "state": "fixed",
+            "resolution": "Adopted as written. Epic 1's row closes a load-flake as obsolete only when the same load, at the same base, is first shown able to fail a timing-bound test, by reproducing another load-flake item or this item at a revision where it was reported failing, and the item's module then passes ten repeated runs under that load. An item that meets neither condition stays open (docs/plans/workflow-hardening/plan.md:59). The finish line mirrors the positive control and the ten repeated passes (docs/plans/workflow-hardening/plan.md:153-154). The round-3 mutant, a single green run under a load too light to reproduce anything, no longer satisfies the obsolete path."
+          },
+          {
+            "id": "adversarial-testing-r3-2",
+            "state": "fixed",
+            "resolution": "Adopted as written. The loaded finish-line suite now exempts only the five units `tests/suite-budget.json` lists under `serial` at the program's base (main at `faf58bc3`). A unit added during the program is not exempt unless the operator rules so in epic 1's plan (docs/plans/workflow-hardening/plan.md:148-150). Epic 1's row states that a load-flake is never closed by moving its unit into `serial` (docs/plans/workflow-hardening/plan.md:59). The round-3 mutant, marking a load-flake class `run_serially` and listing it, now leaves it inside the loaded run. Verified that `faf58bc3:tests/suite-budget.json` lists exactly five `serial` units, so the plan's count matches the base."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA a9d71029d4d0ada19c8ba2dfd360c08b9d6a3fb3 at e2f01629e51f9f419ac3f47de4aac1d40e686d83. Start check: `git rev-parse HEAD^{tree}` = a9d71029d4d0ada19c8ba2dfd360c08b9d6a3fb3 and `git status --porcelain` empty. End check: the same tree SHA, and status still empty. No probe or mutant was written to the checkout.",
+          "Delta reviewed: `git diff 16a19a026396897b28cfdb4c43aa02deb973192f..e2f01629e51f9f419ac3f47de4aac1d40e686d83`, which changes only docs/plans/workflow-hardening/plan.md (6 insertions, 3 deletions), in epic 1's row and the finish line. It contains nothing beyond the two carried findings' repairs.",
+          "Re-check of carried findings: adversarial-testing-r3-1 is fixed and adversarial-testing-r3-2 is fixed. Each was adopted as its approval condition stated; see resolvedFindings. The round-1 findings, closed in round 2, are untouched by this delta and still hold (Decision 6 at docs/plans/workflow-hardening/plan.md:117-128).",
+          "Delta reviewed for new surviving mutants: none found. The positive control rules out a load too light to fail anything, the ten repeats bound a flake that fires only sometimes, and the fixed base list bounds the `serial` exemption. The wording 'neither condition' in 'An item that meets neither condition stays open' is loose, because the obsolete path needs both conditions, but the preceding sentence's 'only when ... and' governs, so no mutant survives on it (P3 note, not filed).",
+          "No late findings.",
+          "Scope: the brief names no scoped sensors and no test files, so no checks or mutation runs were executed. The reasoning stays within the delta's lines and what they bind (tests/suite-budget.json at `faf58bc3`).",
+          "Model class: Claude Opus 5.5 (claude-opus-5-5). Realization basis: host-convention. Host: a native subagent, with no progress or permission signals exposed to the lens.",
+          "Approval conditions: this round raises no findings. Both carried findings are resolved by the revision as written."
+        ]
+      },
+      "resultSha256": "ce7bcde339e416ca7adc8d82d72062b9c2f2c59b6be8a26a2c3071ddb3d242d3"
+    }
+  ],
+  "residualRisks": [
+    "4 review rounds; findings open after each round: 2, 2, 2, 0."
+  ]
+}
