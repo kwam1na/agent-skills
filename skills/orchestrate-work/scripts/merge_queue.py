@@ -1461,10 +1461,13 @@ class Runner:
         except (RuntimeError, OSError, ValueError, KeyError, TypeError):
             return 1
 
-    def join_turn(self, claim: machine.Claim, members: list[str]) -> None:
-        """Resize and relabel a waiting turn's claim for its members, keeping its place in the machine's line."""
-        with contextlib.suppress(machine.LedgerUnavailable):
-            claim.resize(self.turn_slots(members), **turn_names(members))
+    def join_turn(self, claim: machine.Claim, members: list[str]) -> bool:
+        """Resize and relabel a waiting turn's claim for its members, keeping its place in the machine's line. False
+        when the claim was admitted since its last poll, so the turn's members are already fixed."""
+        try:
+            return claim.resize(self.turn_slots(members), **turn_names(members))
+        except machine.LedgerUnavailable:
+            return True
 
     def resize_turn(self, checks: list[dict]) -> None:
         """Resize the turn's claim, under the slot, to the checks the queue selected."""
@@ -5250,9 +5253,10 @@ def serve(
                     joined = [subject for subject in takeable(state, journal) if subject not in waiting]
                     if not joined or state["meta"].get("hold") or delivery_state.base_awaits_repair(journal):
                         continue
+                    if not runner.join_turn(claim, [*waiting, *joined]):
+                        break
                     waiting = [*waiting, *joined]
                     heads.update({item["subject"]: item["head"] for item in state["queue"]})
-                    runner.join_turn(claim, waiting)
                     delivery_state.append_journal(state_directory, kind="turn.joined", writer="runner",
                                                   data={"joined": joined, "members": waiting})
                     print(f"serve: {', '.join(joined)} joined the waiting queue turn, which now takes "

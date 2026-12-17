@@ -590,11 +590,11 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/machine.py",
-          "sha256": "b04c9c3d8c736a3a535c7868cf17f481bfa41efa19f82f1c60131036683e076b"
+          "sha256": "9eac7a1476de7da01993c20824184f0646ec6baa832414315e81be97364cc894"
         },
         {
           "path": "skills/orchestrate-work/scripts/merge_queue.py",
-          "sha256": "8ff32dd94d01f39ca85fd876068bc612ef921ec7b780a4d053cdbc24d5aba998"
+          "sha256": "f3aa644691cc195ae6cf0993ced7a4fd6838a547c40321179a1856b82c380470"
         },
         {
           "path": "skills/orchestrate-work/scripts/narrator.py",
