@@ -23022,6 +23022,7 @@ class Doctor:
             ("platform", "host and tools", (), self.platform),
             ("binding", "orchestration binding", ("platform",), self.check_binding),
             ("candidate", "merge queue candidate step", ("binding",), self.candidate_step),
+            ("scopes", "diff-scoped checks", ("binding",), self.diff_scopes),
             ("config", "configuration", ("platform",), self.config),
             ("lenses", "review lenses", ("config",), self.review_lenses),
             ("generation", "release generation", ("platform",), self.generation),
@@ -23261,6 +23262,16 @@ class Doctor:
             return "wrong", (f"the binding's candidate step can't run: {'; '.join(problems)}; fix: correct its argv in "
                              ".agents/orchestration.json, then run it once by hand with a branch that exists")
         return "ok", f"{' '.join(argv)} resolves"
+
+    def diff_scopes(self):
+        import merge_queue  # noqa: E402  (the installed release's own, which check_binding put on the path)
+        unscoped = merge_queue.scopeless(self.binding)
+        if not unscoped:
+            return "ok", "every diff-scoped check takes its scope through {scopeFile}, or none is declared"
+        return "warn", (f"{', '.join(unscoped)} {'is' if len(unscoped) == 1 else 'are'} diff-scoped with no "
+                        "{scopeFile} in its argv, so it runs, and is re-run on the base, as a fixed check, whose base "
+                        "re-run covers nothing; fix: give it a whole {scopeFile} element and read its paths from that "
+                        "file, or declare it fixed")
 
     def base(self) -> str | None:
         """The delivery base: the named delivery file's baseBranch, or the binding's base.ref (also when the file

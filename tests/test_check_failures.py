@@ -368,3 +368,35 @@ class DeclarationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CompleteListTests(unittest.TestCase):
+    """A run's failure ids, only when its list names every failure: what two runs' failures are compared from."""
+
+    PATTERN = [{"id": "test_one", "message": ""}, {"id": "test_two", "message": "boom"}, {"id": "test_one", "message": ""}]
+
+    def found(self, ids: list[str], **more: object) -> dict:
+        return {"failures": [{"id": name} for name in ids], **more}
+
+    def test_a_read_report_listing_every_failure_gives_its_ids_once_each_in_order(self) -> None:
+        found = self.found(["b", "a", "b"], totals={"ran": 9, "failed": 3, "skipped": 0})
+        self.assertEqual(check_failures.complete_ids([], found, False), ["b", "a"])
+        self.assertEqual(check_failures.complete_ids([], self.found(["a"]), False), ["a"])
+
+    def test_a_report_holding_more_or_counting_more_failed_than_it_lists_is_incomplete(self) -> None:
+        self.assertIsNone(check_failures.complete_ids([], self.found(["a"] * 10, more=1), False))
+        listed = [f"test_{n}" for n in range(10)]
+        self.assertIsNone(check_failures.complete_ids([], self.found(listed, totals={"ran": 40, "failed": 11, "skipped": 0}),
+                                                      False))
+
+    def test_an_unread_report_or_one_listing_nothing_is_incomplete_whatever_the_pattern_found(self) -> None:
+        self.assertIsNone(check_failures.complete_ids(self.PATTERN, {"failures": [], "unread": "no report"}, False))
+        self.assertIsNone(check_failures.complete_ids(self.PATTERN, self.found([]), False))
+
+    def test_with_no_report_the_pattern_s_ids_are_the_list_and_a_run_naming_none_has_none(self) -> None:
+        self.assertEqual(check_failures.complete_ids(self.PATTERN, None, False), ["test_one", "test_two"])
+        self.assertIsNone(check_failures.complete_ids([], None, False))
+
+    def test_a_timed_out_run_is_never_complete(self) -> None:
+        self.assertIsNone(check_failures.complete_ids(self.PATTERN, None, True))
+        self.assertIsNone(check_failures.complete_ids([], self.found(["a"]), True))

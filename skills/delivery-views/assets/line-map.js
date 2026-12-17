@@ -982,6 +982,7 @@
   // A stopped piece's failed checks, each on its line. A check whose declared report was read says its totals there and
   // lists the report's failures below it as rows; one without a report reads as it always has: its failing ids.
   // An excused check, failed only where the main line is known to fail, says so with its repair, never as a failure.
+  // A diff-scoped check whose base re-run failed some of the same tests says how many are new and how many were not.
   function failures(item) {
     return list(item.checks).filter(function (check) { return isObject(check) && (check.state === "failed" || check.state === "timed_out"); })
       .map(function (check) {
@@ -992,6 +993,7 @@
         var known = shownStep(check).state === "known";
         var line = el("div", known ? "d3 d-known" : "d3", (checkTitle(check.title) || text(check.id)) + " "
           + (known ? knownWords(check) : check.state === "timed_out" ? "timed out" : "failed")
+          + preExistingWords(check, read ? list(found.failures).length + whole(found.more) : tests.length)
           + (tests.length ? ": " + tests.join(", ") : counted ? ": " + counted : ""));
         return found ? add(el("div", "d-found"), line, failureRows(found, text(check.id))) : line;
       });
@@ -1000,6 +1002,11 @@
    * What a failed check's report found, as the record holds it: fields only, never worded from an id. The reader made
    * every title once; a failure without one is shown by its id, verbatim.
    */
+  function whole(value) { return typeof value === "number" && value >= 0 && Math.floor(value) === value ? value : 0; }
+  function preExistingWords(check, failed) {
+    var already = isObject(check.preExisting) ? whole(check.preExisting.count) : 0;
+    return already ? " (" + Math.max(failed - already, 0) + " new, " + already + " already failing on the main line)" : "";
+  }
   function foundOf(check) { return isObject(check) && isObject(check.found) && Array.isArray(check.found.failures) ? check.found : null; }
   function foundTotals(found) {
     var totals = isObject(found.totals) ? found.totals : {};
