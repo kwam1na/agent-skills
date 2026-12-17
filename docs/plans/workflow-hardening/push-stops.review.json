@@ -1,0 +1,113 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/workflow-hardening/push-stops.md",
+  "planSha256": "fc46ae602880d4d2e63184c9e60e9b2b7f3bcba1de72052c1a6b2381ea3ff450",
+  "planCommit": "d2b0507325bc9a54a354dda0739d00b7b1f1118b",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "0e386d195801c06bb358aaf653da6fddfc2b175c",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T04:00:17.955583Z",
+      "finishedAt": "2026-12-17T04:12:01.150268Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6",
+        "adversarial-testing-r1-7",
+        "adversarial-testing-r1-8",
+        "adversarial-testing-r1-9"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T04:13:03.069244Z",
+      "finishedAt": "2026-12-17T04:27:46.796877Z",
+      "open": [
+        "adversarial-testing-r2-1"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "d2b0507325bc9a54a354dda0739d00b7b1f1118b",
+      "outcome": "aligned",
+      "startedAt": "2026-12-17T04:28:54.381964Z",
+      "finishedAt": "2026-12-17T04:31:25.607990Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "workflow-hardening-push-stops.plan",
+        "candidateRef": "d2b0507325bc9a54a354dda0739d00b7b1f1118b",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Reviewed tree SHA 2b70a186f9978678c28e9d120762209a266ffa5a: start identity check passed (`git rev-parse HEAD^{tree}` equal, `git status --porcelain` empty) and end identity check passed (same tree, porcelain empty). No probes or mutants were run.",
+          "Re-check of carried findings: `outcome-correctness-r1-1` and `outcome-correctness-r1-2` were closed (fixed) in round 2, and no line they rest on changed in this delta. Decision 22's stop-then-start and decision 17's owner-liveness `page` mark stand as round 2 verified them. No finding is still open, so `resolvedFindings` is empty.",
+          "Delta: `git diff 200ffa2df9b6cb37e91ee76ad0369ac4d293fba2..d2b0507325bc9a54a354dda0739d00b7b1f1118b`. For this subject it adds three lines to V26-4224's test scenarios (docs/plans/workflow-hardening/push-stops.md:837-839). The same range also changes check-evidence.md, plans-docs.md, plans-docs.review.json and program-lifecycle.md, which are other plans' subjects and were not reviewed under this subject.",
+          "Delta reviewed, no defects found. The new row pins decision 20's `since` rule (the newest of the owner, status and identity files' modification times, or the receipt's last confirmation when later) against round 1's P2 case. That case is an owner file 3 hours old, a status file written a minute ago and the owner pid gone. The row expects `since` to be the status file's mtime and the `hostedStopped` item to carry no `overdue`, which follows from decision 4 at the default `leadSeconds` 1800. It also pins the receipt-later branch. Both match decision 20 as written (push-stops.md:340-344).",
+          "Model class: Claude Opus (claude-opus-5-5), run as a native subagent. No progress or permission signals are exposed to this host; recorded as a limitation.",
+          "Realization basis: host-convention.",
+          "Approval conditions: no findings are raised this round, so there are none to resolve."
+        ]
+      },
+      "resultSha256": "810a7c4463d5fe0d7458c960b08397c228e21ecfc1034f9bda9c9c93bf3b0cee"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "workflow-hardening-push-stops.plan",
+        "candidateRef": "d2b0507325bc9a54a354dda0739d00b7b1f1118b",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r2-1",
+            "state": "fixed",
+            "resolution": "Adopted as written. A V26-4224 row pins an owner file 3 hours old, a `hosted-status.json` `current` written 1 minute ago and a gone owner pid: `stopped` `owner_gone` with `since` the status file's mtime, and a `hostedStopped` item with no `overdue`. A second row pins a later receipt confirmation as `since` (docs/plans/workflow-hardening/push-stops.md:837-839). Together they kill the owner-mtime-only mutant."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA 2b70a186f9978678c28e9d120762209a266ffa5a: the start check (`git rev-parse HEAD^{tree}` equal, `git status --porcelain` empty) and the end check after the review (same tree, empty status) both succeeded in the private checkout.",
+          "Delta derived with `git diff 200ffa2df9b6cb37e91ee76ad0369ac4d293fba2..d2b0507325bc9a54a354dda0739d00b7b1f1118b`. Its push-stops.md part is three added lines, the r2-1 rows. The other files (check-evidence.md, plans-docs.md, plans-docs.review.json, program-lifecycle.md) belong to other subjects and were not reviewed here.",
+          "Carried finding re-checked: r2-1 was adopted exactly as its proposed change was written, and it is fixed. The delta adds no new branch or claim, so it has no surviving mutation to file.",
+          "No checks or mutants were run, because a plan review runs no checks and the brief names no test files in scope.",
+          "Model class: Claude Opus (claude-opus-5-5). Realization basis: host-convention. Host: a native subagent, with no progress or permission signals exposed; recorded as a limitation.",
+          "P2 notes still standing from round 1 (not filed): (a) the notifier timeout, (c) partly (`owner_gone` from `pending`/`retrying`, and the `lead-run --resume` fix), (d), (e), (g), (h), (i). A further P2: the identity file's mtime as a `since` source has no row of its own.",
+          "Approval conditions: no findings raised this round; none outstanding."
+        ]
+      },
+      "resultSha256": "069e2ec42b7c6d8cafd473c130f3021763a2e3dc777239de7456c9b89cac5e0c"
+    }
+  ],
+  "residualRisks": [
+    "3 review rounds; findings open after each round: 11, 1, 0."
+  ]
+}
