@@ -4305,6 +4305,29 @@ class Runner:
         return self.git("merge-tree", "--write-tree", "--no-messages", handed, base_head,
                         check=False).returncode == 0
 
+    def review_step(self, subject: str, head: str, state: str) -> None:
+        """Show the review gate on the checking panel as a step, "review at <head>", with its start, and its finish once
+        it has one. A lone candidate's merge has no panel of its own, so the step makes one."""
+        label, stamp = f"review at {head[:7]}", now()
+
+        def build(current: dict) -> tuple[dict, dict]:
+            checking = current["meta"]["checking"]["now"]
+            if state == "running":
+                step = {"label": label, "state": state, "startedAt": stamp}
+                if checking is None:
+                    return {}, {"/meta/checking/now": {"subject": subject, "title": self.item(subject)["title"],
+                                                       "startedAt": stamp, "steps": [step]}}
+                steps = [row for row in checking["steps"] if row["label"] != label] + [step]
+            elif checking is None:
+                return {}, {}
+            else:
+                steps = [{**row, "state": state, "finishedAt": stamp} if row["label"] == label else row
+                         for row in checking["steps"]]
+            return {}, {"/meta/checking/now/steps": steps}
+
+        with contextlib.suppress(Stop, delivery_state.StateError):
+            self.write(build=build)
+
     def review_gate(self, subject: str, head: str, anchor: Path, context: Context) -> None:
         """Merge only with a review current at ``head``, when the binding declares a gate that says so: the synced
         head, or the handed head when the review carries across a clean sync. The checking panel shows the step."""
@@ -4331,29 +4354,6 @@ class Runner:
             how = "timed out" if completed.timed_out else f"exited {completed.returncode}"
             raise Stop("review_not_current", f"the review gate {how}: {subject} has no current review at {head}; "
                                              f"its output is in {log} under the state directory")
-
-    def review_step(self, subject: str, head: str, state: str) -> None:
-        """Show the review gate on the checking panel as a step, "review at <head>", with its start, and its finish once
-        it has one. A lone candidate's merge has no panel of its own, so the step makes one."""
-        label, stamp = f"review at {head[:7]}", now()
-
-        def build(current: dict) -> tuple[dict, dict]:
-            checking = current["meta"]["checking"]["now"]
-            if state == "running":
-                step = {"label": label, "state": state, "startedAt": stamp}
-                if checking is None:
-                    return {}, {"/meta/checking/now": {"subject": subject, "title": self.item(subject)["title"],
-                                                       "startedAt": stamp, "steps": [step]}}
-                steps = [row for row in checking["steps"] if row["label"] != label] + [step]
-            elif checking is None:
-                return {}, {}
-            else:
-                steps = [{**row, "state": state, "finishedAt": stamp} if row["label"] == label else row
-                         for row in checking["steps"]]
-            return {}, {"/meta/checking/now/steps": steps}
-
-        with contextlib.suppress(Stop, delivery_state.StateError):
-            self.write(build=build)
 
     # -- batch -------------------------------------------------------------
 
