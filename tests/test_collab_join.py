@@ -290,15 +290,26 @@ class WatchTests(JoinCase):
         self.assertTrue(ready, f"no line within {within:g}s")
         return proc.stdout.readline(), time.monotonic() - started
 
+    READY_WITHIN = 5.0  # seconds for a relabel's line before the next relabel is tried
+
     def ready(self, fx, a: Path, b: Path, proc: subprocess.Popen) -> None:
         """Until the watcher prints one: a relabels itself and the change reaches b. A relabel ingested before the
-        watcher read its baseline prints nothing, so the next one is tried."""
+        watcher read its baseline prints nothing, so the next one is tried. Once one prints, every line up to the
+        last relabel b holds is read too: one that came late would otherwise be the next line the test reads."""
         for attempt in range(10):
             self.ok(fx, "collab", "label", "--key", KEY, "--label", f"Ann {attempt}", cwd=fx.main)
             self.exchange(a, b)
-            if select.select([proc.stdout], [], [], 5)[0]:
-                self.assertIn("seat.labeled", proc.stdout.readline())
-                return
+            if select.select([proc.stdout], [], [], self.READY_WITHIN)[0]:
+                line = proc.stdout.readline()
+                own = self.tool.local_seat(b, KEY)
+                last = max(entry["id"] for entry in journal(b) if entry["kind"] == "seat.labeled"
+                           and (entry.get("origin") or {}).get("seat") not in (None, own))
+                # A blocking read: the watcher prints the last relabel, or exits at its --timeout and reads "".
+                while True:
+                    self.assertIn("seat.labeled", line)
+                    if line.startswith(f"#{last} "):
+                        return
+                    line = proc.stdout.readline()
         self.fail("the watcher printed none of a's relabels")
 
     def test_one_flushed_line_per_peer_entry_and_its_three_exits(self) -> None:
@@ -343,7 +354,7 @@ class ReadyDrainTests(unittest.TestCase):
     def test_a_relabel_line_that_came_late_is_read_before_the_test_s_first_read(self) -> None:
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         a_seat, b_seat = "s-aaaaaaaaaaaa", "s-bbbbbbbbbbbb"
-        labels = [(5, b_seat), (7, a_seat), (8, a_seat)]
+        labels = [(5, b_seat), (6, a_seat), (7, a_seat), (8, a_seat)]
         (folder / "journal.jsonl").write_text("".join(
             json.dumps({"id": number, "kind": "seat.labeled", "origin": {"seat": seat}}) + "\n"
             for number, seat in labels))
@@ -357,8 +368,8 @@ class ReadyDrainTests(unittest.TestCase):
 
         def ok(fx, *argv, cwd):
             relabels.append(argv)
-            if len(relabels) == 2:  # the first relabel's line comes late, beside the second's
-                writer.write("#7 seat.labeled by Ann 0: Relabeled.\n#8 seat.labeled by Ann 1: Relabeled.\n")
+            if len(relabels) == 3:  # the first two relabels' lines come late, beside the third's
+                writer.write("".join(f"#{6 + n} seat.labeled by Ann {n}: Relabeled.\n" for n in range(3)))
                 writer.flush()
 
         watch.ok = ok
