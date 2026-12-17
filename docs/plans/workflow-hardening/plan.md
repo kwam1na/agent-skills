@@ -5,7 +5,8 @@ date: 2026-12-17
 topic: workflow-hardening
 reviewSlug: workflow-hardening
 execution: code
-status: draft
+status: approved
+approved: 2026-12-17
 ---
 
 # Harden the delivery workflow where recent programs stopped, stalled or misjudged - Plan
@@ -190,7 +191,7 @@ Each epic's plan names its own. For every epic:
 ## Approval handoffs
 
 1. The operator ruled on the decisions above, the eight epics and their order, on 2026-12-17.
-2. This plan's review aligns, and the operator approves it.
+2. This plan's review aligned in four rounds, and the operator approved it on 2026-12-17.
 3. Each epic is filed in the tracker with its items moved under it, and its plan is written, reviewed and approved in
    this folder before its delivery is set up.
 
