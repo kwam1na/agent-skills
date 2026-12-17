@@ -5,7 +5,8 @@ date: 2026-12-17
 topic: program-lifecycle
 reviewSlug: workflow-hardening-program-lifecycle
 execution: code
-status: draft
+status: approved
+approved: 2026-12-17
 ---
 
 # Deliver a program as one thing, from plan to follow-up - Plan
