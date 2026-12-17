@@ -30,7 +30,7 @@ the forge refuses is lost without the lead being told:
 - `lead-sync --to-integration` records the branches it makes, so `lead-retire` removes them.
 
 This is epic 6 of the workflow hardening program (`docs/plans/workflow-hardening/plan.md`) and answers epic V26-4252.
-Its stories are V26-4228, FT-1, FT-2, FT-3 (three stories split from V26-4228, filed before setup: see Tracker changes
+Its stories are V26-4228, V26-4259, V26-4260, V26-4261 (three stories split from V26-4228, filed before setup: see Tracker changes
 before setup), V26-4242, V26-4235, V26-4217, V26-3702 and V26-4190, with the pins V26-4188, V26-4187, V26-4135 and
 V26-3704 riding with the code they pin. V26-4186 and V26-4134 are already overtaken and close as obsolete.
 
@@ -41,7 +41,7 @@ this epic is set up; where it changes what this epic reads, that is said in plac
 functions at the wave-2 base before they start. Functions are named by file; line numbers are left out because they
 move.
 
-**The forge adapters (V26-4228, FT-3).**
+**The forge adapters (V26-4228, V26-4261).**
 
 - `skills/run-delivery/adapters/forge_github.py` runs every call through `gh` (`gh()` with `--repo`, `gh_api()` for
   `gh api`). A failure goes through `gh_failed`, which exits 75 (`TRANSIENT`) when gh's stderr matches `TRANSIENT_SAID`
@@ -60,7 +60,7 @@ move.
   `pr-review-current`, the `reviewGate` the queue runs. This repository's own binding calls `gh` directly for `ready`
   and `merge`, not an adapter.
 
-**Review waits (V26-4228, FT-3).**
+**Review waits (V26-4228, V26-4261).**
 
 - `retried` in `run_delivery.py` retries a `Transient` inside a wait, from 5 seconds doubling to 60
   (`BACKOFF_FIRST`, `BACKOFF_MOST`), until the wait's deadline. `pr_review` (`pr-review --wait`) and `review_gate`
@@ -74,7 +74,7 @@ move.
   75 is first checked against the base: when the base holds the synced tree, the candidate is merged. A commit landing
   beside the merge is `beside`, not a break. The shared rate budget is left to this epic (its decision 24).
 
-**Forge snapshots (V26-4228, FT-1, FT-2).**
+**Forge snapshots (V26-4228, V26-4259, V26-4260).**
 
 - The binding's `state.forgeSnapshot` runs `skills/delivery-views/scripts/snapshot.py --kind github|bitbucket`. Its
   `Client.request` retries a 429 or 5xx at most `MAX_RETRIES` (2) times, sleeping `Retry-After` (`_retry_after`)
@@ -186,13 +186,13 @@ each call and tell it what the forge said. One rate-limit answer backs off every
 admitted by class, merge first. Doctor and `forge_budget.py status` show the account's recent calls, its limit and any
 backoff. `pr-review --wait` reaches the forge through the adapters, so it shares the budget.
 
-**FT-1: one forge listing per repository.** `snapshot.py`'s forge kinds keep their page answers in a short-lived cache
+**V26-4259: one forge listing per repository.** `snapshot.py`'s forge kinds keep their page answers in a short-lived cache
 beside the budget, per account and address, so deliveries on one repository share a listing within its time to live.
 
-**FT-2: a delivery waiting only on people reads slowly.** The supervisor marks a delivery parked when nothing can move
+**V26-4260: a delivery waiting only on people reads slowly.** The supervisor marks a delivery parked when nothing can move
 without a person; serve then reads the forge and tracker snapshots every `parkedRefreshSeconds` until a local event.
 
-**FT-3: writes are confirmed and retried safely.** Both adapters' `merge` confirm the merge by reading the pull request,
+**V26-4261: writes are confirmed and retried safely.** Both adapters' `merge` confirm the merge by reading the pull request,
 following a forge's accepted-but-pending merge to its end, and answer merged for a pull request already merged at the
 head. `ready` and `retarget` from run-delivery are retried on a transient failure, and a wait's `find` is retried
 within the wait.
@@ -226,8 +226,8 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
 
 4. **V26-4228 is four stories.** Its five wants share no function between the budget, the cache, parking and the merge
    confirmation, and each is a design of its own (program risk "Design-heavy stories"). V26-4228 keeps wants 1 and 4
-   (the budget, and review waits through it). FT-1 takes want 3 (one snapshot per repository), FT-2 want 2 (parking),
-   FT-3 want 5 (writes). Each is filed under the epic before setup, and its key replaces FT-n here.
+   (the budget, and review waits through it). V26-4259 takes want 3 (one snapshot per repository), V26-4260 want 2 (parking),
+   V26-4261 want 5 (writes). Each was filed under the epic before setup.
 5. **Where the budget lives and what it is keyed by.** `skills/orchestrate-work/scripts/forge_budget.py`, beside
    `machine.py`, which every profile carrying run-delivery or delivery-views also carries. Its files live in the
    machine directory (`machine.machine_directory`, read from the process environment), under `forge/`, one file per
@@ -281,7 +281,7 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
    --token-env NAME --calls N --window-seconds S` sets an operator's budget and `--clear` removes it. The live view
    shows a held snapshot through the forge source's stale reason, which already reaches the record's `meta.sources`;
    no new "Needs you" kind is added for the budget.
-10. **One listing per repository (FT-1).** `snapshot.py`'s `Client.get`, for the `github` and `bitbucket` kinds only,
+10. **One listing per repository (V26-4259).** `snapshot.py`'s `Client.get`, for the `github` and `bitbucket` kinds only,
     keeps each successful answer (status 200, its body and the `link` header) in `forge/cache/<digest of key and
     address>.json`, mode 0600, for `--cache-seconds` (default 60, at most 600, 0 turns it off). A read within that age
     is served from the file without a call; an older file is replaced by the call and removed by any reader that finds
@@ -289,7 +289,7 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
     query carries the since time, so `bitbucket_snapshot` floors it to the start of its UTC day for the query and still
     filters by the exact time, as it does today; deliveries begun on the same day share. A delivery that needs a fresher
     read passes `--cache-seconds 0`, and its call goes through the budget.
-11. **Parked (FT-2).** The supervisor's pass decides inside its `needs` step: `derive` computes `needs_you`, then
+11. **Parked (V26-4260).** The supervisor's pass decides inside its `needs` step: `derive` computes `needs_you`, then
     `parked_by(doc, needs)`, writes or removes `parked.json` through `park_step`, and appends the `parked` item from that
     same decision before `write_needs`. So the pass that parks a delivery shows it parked, and the pass that unparks it
     shows it unparked, before `render` draws the views. A delivery is parked when every one of these holds:
@@ -304,7 +304,7 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
     (default 1800, from 0, which turns parking off, to 86400); any other new entry unparks at once, and serve refreshes
     on that loop. "Needs you" gains a `parked` item, holding nothing, appended by `derive` (above), saying the forge and
     tracker are read every N seconds until something happens. Epic 7's named waits are operator items, so they park a delivery too.
-12. **Writes (FT-3).**
+12. **Writes (V26-4261).**
     - Both adapters' `merge` read the pull request after the forge's answer and print merged only once it reads merged.
       Bitbucket's 202 is followed through the merge task its `Location` names, and both re-read the pull request every
       5 seconds for at most `FLOW_FORGE_MERGE_WAIT_SECONDS` (default 120). Still open at the bound: exit 75, saying the
@@ -434,8 +434,8 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | V26-4228, FT-1, FT-3 | `skills/orchestrate-work/scripts/forge_budget.py`, `skills/run-delivery/adapters/forge_github.py`, `skills/run-delivery/adapters/forge_bitbucket.py`, `skills/delivery-views/scripts/snapshot.py`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/references/config.md`, `skills/run-delivery/references/adopting.md`, `skills/run-delivery/SKILL.md`, `skills/delivery-views/SKILL.md`, `tests/test_forge_budget.py`, `tests/test_forge_adapters.py`, `tests/test_delivery_views_snapshots.py`, `tests/test_run_delivery_pr_review.py`, `tests/test_run_delivery.py`, `tests/test_orchestration_adopter.py`, `tests/test_registry.py`, `tests/test_release_integration.py`, `tests/test_own_deliveries.py`, `.agents/orchestration.json`, `catalog.json`, `profiles/`, `provenance.lock.json` |
-| 1 | 2 | V26-4242, V26-4235, V26-4135, FT-2 | `skills/run-delivery/scripts/tracker_publisher.py`, `skills/run-delivery/adapters/tracker_jira.py`, `skills/run-delivery/adapters/tracker_linear.py`, `skills/run-delivery/scripts/run_delivery.py`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/wait-words.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/run-delivery/references/config.md`, `skills/run-delivery/SKILL.md`, `tests/test_run_delivery_tracker.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_merge_queue.py`, `tests/test_run_delivery.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_needs_kinds_docs.py`, `tests/test_waits.py`, `tests/test_orchestration_state.py`, `catalog.json`, `profiles/`, `provenance.lock.json` |
+| 1 | 1 | V26-4228, V26-4259, V26-4261 | `skills/orchestrate-work/scripts/forge_budget.py`, `skills/run-delivery/adapters/forge_github.py`, `skills/run-delivery/adapters/forge_bitbucket.py`, `skills/delivery-views/scripts/snapshot.py`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/references/config.md`, `skills/run-delivery/references/adopting.md`, `skills/run-delivery/SKILL.md`, `skills/delivery-views/SKILL.md`, `tests/test_forge_budget.py`, `tests/test_forge_adapters.py`, `tests/test_delivery_views_snapshots.py`, `tests/test_run_delivery_pr_review.py`, `tests/test_run_delivery.py`, `tests/test_orchestration_adopter.py`, `tests/test_registry.py`, `tests/test_release_integration.py`, `tests/test_own_deliveries.py`, `.agents/orchestration.json`, `catalog.json`, `profiles/`, `provenance.lock.json` |
+| 1 | 2 | V26-4242, V26-4235, V26-4135, V26-4260 | `skills/run-delivery/scripts/tracker_publisher.py`, `skills/run-delivery/adapters/tracker_jira.py`, `skills/run-delivery/adapters/tracker_linear.py`, `skills/run-delivery/scripts/run_delivery.py`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/wait-words.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/run-delivery/references/config.md`, `skills/run-delivery/SKILL.md`, `tests/test_run_delivery_tracker.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_merge_queue.py`, `tests/test_run_delivery.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_needs_kinds_docs.py`, `tests/test_waits.py`, `tests/test_orchestration_state.py`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 | 1 | 3 | V26-3702, V26-4217, V26-4190, V26-4188, V26-4187, V26-3704 | `skills/delivery-views/scripts/snapshot.py`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/scripts/pr_review_gates.py`, `skills/run-delivery/references/config.md`, `skills/run-delivery/SKILL.md`, `tests/test_delivery_views_snapshots.py`, `tests/test_run_delivery_pr_review.py`, `tests/test_run_delivery_pr_review_gates.py`, `tests/test_run_delivery.py`, `tests/test_lead_add_lane.py`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 
 `skills/orchestrate-work/scripts/forge_budget.py` and `tests/test_forge_budget.py` are new; every other path exists at
@@ -536,7 +536,7 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/orchestrate-work/scripts
   limit and reset, a set budget and an active backoff; `budget --host H --token-env NAME --calls N --window-seconds S`
   then `budget --clear` leaves the document with no `set`, and the next admission no longer waits on it.
 
-### FT-1. Share one forge listing between the deliveries on a repository
+### V26-4259. Share one forge listing between the deliveries on a repository
 
 Lane 1, tier 1, after V26-4228. Test-first. Files: `skills/delivery-views/scripts/snapshot.py`,
 `skills/orchestrate-work/scripts/forge_budget.py`, `skills/delivery-views/SKILL.md`,
@@ -563,9 +563,9 @@ what it shares and that its files hold pull-request text, mode 0600.
   items are exactly today's for its own since time.
 - `--cache-seconds 601`, or below 0, is refused as a usage error.
 
-### FT-3. Confirm a merge the forge accepted, and retry a write that is safe to repeat
+### V26-4261. Confirm a merge the forge accepted, and retry a write that is safe to repeat
 
-Lane 1, tier 1, after FT-1. Test-first. Files: `skills/run-delivery/adapters/forge_github.py`,
+Lane 1, tier 1, after V26-4259. Test-first. Files: `skills/run-delivery/adapters/forge_github.py`,
 `skills/run-delivery/adapters/forge_bitbucket.py`, `skills/run-delivery/scripts/run_delivery.py`,
 `skills/run-delivery/references/config.md`, `skills/run-delivery/SKILL.md`, `tests/test_forge_adapters.py`,
 `tests/test_run_delivery_pr_review.py`, `tests/test_run_delivery.py`, `catalog.json`, `profiles/` and
@@ -711,7 +711,7 @@ a `lead-run --once` whose final render fails (the class's `STOPPING` shim, `fail
 output holds "the final render failed" and not "drew the views and copied the record one last time". The row fails when
 the `not failed` condition is removed.
 
-### FT-2. Read the forge and tracker slowly while a delivery waits only on people
+### V26-4260. Read the forge and tracker slowly while a delivery waits only on people
 
 Lane 2, tier 1, after V26-4135. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
 `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`,
@@ -839,33 +839,33 @@ story branch (refused, "run this in the lead checkout", nothing written). No new
 - **V26-4134.** `.agents/orchestration.json` has had no `flakes` entry since `e02d5066`, which restored main's binding
   and removed the V26-4129 declaration.
 
-**File FT-1, FT-2 and FT-3** under V26-4252, each with this plan's Scope as its Summary and Scope, its Test Scenarios,
-Execution Posture `test-first`, Expected Sensors from Sensors, Compounding Opportunity "None expected" (FT-2: "a note on
-reading slowly while only people can act"), and these Acceptance Criteria; then replace FT-n with each key in this plan
+**File V26-4259, V26-4260 and V26-4261** under V26-4252, each with this plan's Scope as its Summary and Scope, its Test Scenarios,
+Execution Posture `test-first`, Expected Sensors from Sensors, Compounding Opportunity "None expected" (V26-4260: "a note on
+reading slowly while only people can act"), and these Acceptance Criteria; (filed as V26-4259 to V26-4261)
 before `lead-setup`.
 
-FT-1:
+V26-4259:
 1. Forge snapshots of one repository on one machine within `--cache-seconds` share each listing page: one call serves
    them all, and each snapshot still holds only its own record's items.
 2. `--cache-seconds 0` reads the forge, through the budget; the cache never serves another account's answer, and never
    a failed one.
 3. Bitbucket snapshots begun on the same UTC day share their listing.
 
-FT-2:
+V26-4260:
 1. A delivery whose queue holds nothing to take, with no lane assigned or working, and whose only holding "Needs you"
    items are the operator's, is parked within one supervisor pass, and "Needs you" says so.
 2. While parked, serve reads the forge and tracker every `state.parkedRefreshSeconds` (default 1800; 0 turns parking
    off).
 3. Any journal entry but a snapshot note unparks it at once, and the next loop reads the sources.
 
-FT-3:
+V26-4261:
 1. The shipped adapters' `merge` print merged only once the pull request reads merged, following a merge the forge
    accepted to its end, and exit 75 when it is still pending at their bound.
 2. A `merge` of a pull request already merged at `--head` prints merged without merging again.
 3. A transient `ready` at `lead-accept` and `retarget` at `lead-sync --to-integration` are retried for up to 120
    seconds; a wait's `find` is retried within the wait. A read without `--wait` still refuses at once.
 
-**V26-4228.** Narrow to wants 1 and 4 (decision 4); move wants 2, 3 and 5 to FT-2, FT-1 and FT-3. Acceptance criteria:
+**V26-4228.** Narrow to wants 1 and 4 (decision 4); move wants 2, 3 and 5 to V26-4260, V26-4259 and V26-4261. Acceptance criteria:
 
 1. Every forge call the shipped adapters and the forge snapshot make goes through one budget per forge account per
    machine; two processes against a fixture forge allowing N calls a window stay within N.
@@ -989,15 +989,15 @@ as `.venv/bin/python scripts/run-tests.py --workers 4 -p <module>.py`.
 - **V26-4228:** `test_forge_budget.py`, `test_forge_adapters.py`, `test_delivery_views_snapshots.py`,
   `test_run_delivery_pr_review.py`, `test_run_delivery.py` (the doctor rows), `test_orchestration_adopter.py`,
   `test_registry.py`, `test_release_integration.py`, `test_own_deliveries.py`.
-- **FT-1:** `test_delivery_views_snapshots.py`, `test_forge_budget.py`.
-- **FT-3:** `test_forge_adapters.py`, `test_run_delivery_pr_review.py`, `test_run_delivery.py` (the lead-accept and
+- **V26-4259:** `test_delivery_views_snapshots.py`, `test_forge_budget.py`.
+- **V26-4261:** `test_forge_adapters.py`, `test_run_delivery_pr_review.py`, `test_run_delivery.py` (the lead-accept and
   base-switch rows).
 - **V26-4242:** `test_run_delivery_tracker.py`, `test_run_delivery.py` (doctor), `test_needs_kinds_docs.py`,
   `test_waits.py`, `test_linear_qualification.py`.
 - **V26-4235:** `test_run_delivery_tracker.py`, `test_run_delivery_supervisor.py`, `test_journal_kinds.py`,
   `test_journal_shape.py`, `test_narrator.py`, `test_orchestration_state.py`.
 - **V26-4135:** `test_run_delivery_supervisor.py`.
-- **FT-2:** `test_merge_queue.py`, `test_run_delivery_supervisor.py`, `test_orchestration_state.py`,
+- **V26-4260:** `test_merge_queue.py`, `test_run_delivery_supervisor.py`, `test_orchestration_state.py`,
   `test_needs_kinds_docs.py`, `test_waits.py`.
 - **V26-3702:** `test_delivery_views_snapshots.py`.
 - **V26-4217:** `test_run_delivery_pr_review.py`, `test_run_delivery_pr_review_gates.py`, `test_run_delivery.py`
@@ -1016,7 +1016,7 @@ as `.venv/bin/python scripts/run-tests.py --workers 4 -p <module>.py`.
   window, in a class marked `run_quietly`.
 - Adapter cases use the module's fake `gh` and mocked `urllib`. Tracker cases use the FakeJira and FakeLinear servers
   their classes already start. Serve cases join `ServeRefreshTests` on its fake clock.
-- Supervisor rows (V26-4235's backfill, V26-4135, FT-2's pass) are one `lead-run --once` each on fixtures their classes
+- Supervisor rows (V26-4235's backfill, V26-4135, V26-4260's pass) are one `lead-run --once` each on fixtures their classes
   already build; no class is added that builds its own, and none is marked `run_serially`.
 - `lead-init`, doctor, base-switch and ledger rows join the tests and classes named above, on their fixtures.
 - If a full run still goes over, the story that tips it makes its own cases cheaper before it merges.
@@ -1024,7 +1024,7 @@ as `.venv/bin/python scripts/run-tests.py --workers 4 -p <module>.py`.
 ## Approval handoffs
 
 1. The lead approves this plan under the operator's standing grant once its review aligns, and records that it did.
-2. The tracker edits above are made before `lead-setup`, FT-1 to FT-3 are filed and their keys replace FT-n here, and
+2. The tracker edits above are made before `lead-setup`, V26-4259 to V26-4261 are filed, and
    the delivery base is asked at setup.
 3. The wave's candidate, carrying this epic and epic 4, is cut, applied here, and promoted on the same commit (program
    decision 4).
@@ -1053,5 +1053,5 @@ as `.venv/bin/python scripts/run-tests.py --workers 4 -p <module>.py`.
 - **`lead-init` now journals `lane.assigned`.** A reader that took an early `lane.assigned` to mean the lead assigned a
   story after setup (the line map's history, a lane-moved-off check) now sees one at init. The lane greps every reader
   of the kind; the cleanup check reads only assignments after a merge, which init's precede.
-- **Lane 2 is the longest.** Four stories in turn share `Supervisor.one_pass`. If FT-2's review does
+- **Lane 2 is the longest.** Four stories in turn share `Supervisor.one_pass`. If V26-4260's review does
   not converge, it splits from V26-4235's pass step by a plan change, after V26-4235 merges.
