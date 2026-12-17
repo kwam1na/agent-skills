@@ -371,7 +371,8 @@ class CachedMainTests(unittest.TestCase):
         self.assertEqual(made.returncode, 0, made.stderr)
         argv = (str(tool), "--dir", str(record), "collab-ingest", "--key", "FX-1")
         plain, cached = self.start(*argv, cached=False), self.start(*argv, cached=True)
-        self.assertEqual((cached.returncode, cached.stdout, cached.stderr), (plain.returncode, plain.stdout, plain.stderr))
+        self.assertEqual((cached.returncode, cached.stdout, cached.stderr),
+                         (plain.returncode, plain.stdout, plain.stderr))
         self.assertEqual(plain.returncode, 1, plain.stderr)
         self.assertEqual(json.loads(cached.stdout)["code"], "collab.not_shared")
 
@@ -392,8 +393,10 @@ class CredentialTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             seen = Path(temporary) / "seen.json"
             env = {**os.environ, **{name: f"sentinel-{name}" for name in listed}, CredentialProbe.OUT: str(seen)}
-            done = subprocess.run([sys.executable, "-B", "-m", "unittest", f"{__name__}.CredentialProbe"],
-                                  cwd=TESTS.parent, env=env, text=True, capture_output=True, timeout=120)
+            # Named by its import path: a direct start of this file runs as __main__, which the child can't import.
+            probe = "tests.test_test_environment.CredentialProbe"
+            done = subprocess.run([sys.executable, "-B", "-m", "unittest", probe], cwd=TESTS.parent, env=env, text=True,
+                                  capture_output=True, timeout=120)
             self.assertEqual(done.returncode, 0, done.stderr[-2000:])
             self.assertIn("Ran 1 test", done.stderr)
             self.assertNotIn("skipped", done.stderr)
