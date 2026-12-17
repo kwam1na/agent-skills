@@ -145,10 +145,11 @@ if said == "slow":
     time.sleep(float(os.environ.get("FX_HEALTH_SECONDS", "30")))
 if said == "gated":
     # Held open until the test writes the release file beside the verdict; a gate never opened fails the run.
-    release, deadline = pathlib.Path(str(verdict) + ".release"), time.monotonic() + 300
+    bound = float(os.environ.get("FX_GATE_SECONDS", "300"))
+    release, deadline = pathlib.Path(str(verdict) + ".release"), time.monotonic() + bound
     while not release.exists():
         if time.monotonic() >= deadline:
-            print("fullHealth: the gate was never opened within 300s")
+            print(f"fullHealth: the gate was never opened within {bound:g}s")
             sys.exit(1)
         time.sleep(0.1)
 if said == "lane-done":
@@ -1934,6 +1935,29 @@ class HeldRunLockTests(unittest.TestCase):
         self.assertEqual(self.run_lock(fx, seconds=0.5), {"held": True})
         self.assertGreaterEqual(time.monotonic() - started, 0.5)
         self.assertLess(time.monotonic() - started, 5)
+
+
+class GatedFullHealthTests(unittest.TestCase):
+    """The fixture's `gated` fullHealth run: it passes once the test opens its gate, and fails rather than hangs or
+    passes when a test never does."""
+
+    def run_gated(self, opened: bool) -> subprocess.CompletedProcess:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        script, verdict = Path(folder.name) / "full_health.py", Path(folder.name) / "health"
+        script.write_text(FULL_HEALTH)
+        verdict.write_text("gated")
+        if opened:
+            Path(str(verdict) + ".release").touch()
+        return subprocess.run([sys.executable, "-B", str(script)], capture_output=True, text=True, timeout=60,
+                              env={**os.environ, "FX_HEALTH": str(verdict), "FX_GATE_SECONDS": "0.3"})
+
+    def test_a_gate_never_opened_fails_the_run_within_its_bound(self) -> None:
+        shut = self.run_gated(opened=False)
+        self.assertEqual((shut.returncode, shut.stdout.strip()),
+                         (1, "fullHealth: the gate was never opened within 0.3s"), shut.stderr)
+        opened = self.run_gated(opened=True)
+        self.assertEqual((opened.returncode, opened.stdout), (0, ""), opened.stderr)
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
