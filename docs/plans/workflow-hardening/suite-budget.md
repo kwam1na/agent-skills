@@ -17,8 +17,8 @@ running, without raising a number, and no test's verdict depends on how loaded t
 
 - `.venv/bin/python scripts/run-tests.py --workers 4 --budget tests/suite-budget.json` exits 0: the run inside
   1,740s, the units that run alone inside 90s, and the slowest unit inside 450s;
-- every load-flake this epic holds is fixed and proved under load, or closed as obsolete on a positive control and
-  ten repeated passes under that load;
+- every load-flake this epic holds is fixed and proved under load, closed as obsolete on a positive control and ten
+  repeated passes under that load, or left open in the epic with its evidence;
 - every fixture Git repository turns off automatic maintenance, and a guard keeps it that way;
 - an integration candidate that kept its integration base fails a documented local check;
 - the shared-delivery tests fail on the mutants their review named.
@@ -101,9 +101,11 @@ four workers), with a start-up hook logging every Python child, counted:
 **The two failures in the measured run.**
 
 - `tests.test_own_deliveries.StandingBinding.test_it_holds_no_machine_and_no_delivery`: main's
-  `.agents/orchestration.json` names `base.ref: integrate/program-hub-attention`, carried onto main by `952415c7`
-  ("V26-4220: delivery file and integration binding", 2026-12-15). This is V26-3550's leak, standing on main: every
-  full suite and every queue run of `tests.test_own_deliveries` on main fails it.
+  `.agents/orchestration.json` named `base.ref: integrate/program-hub-attention`, carried onto main by `952415c7`
+  ("V26-4220: delivery file and integration binding", 2026-12-15), through PR #684, whose head was the integration
+  branch itself rather than the recipe's review branch. This was V26-3550's leak, standing on main. It is repaired:
+  PR #689 (`c91fd5e9`, merged to main as `35edbcf3`) pointed the binding back at `main`, so the test passes on main
+  again.
 - `tests.test_delivery_views_page.PageLaneTests.test_page_lane_passes`: "Back twice and Forward once step through
   the chapters in order", which read the chapter `line` where it expected `now`. No ticket names it; it is the same
   family as V26-3833 (a chapter read before the page turned).
@@ -197,7 +199,13 @@ them. Read by AST at `5dcc2dfd`, 38 repository-making calls (`git init` or `git 
 `tests/test_run_delivery_peers.py`, `tests/test_run_delivery_plan_preview.py` and
 `tests/test_run_delivery_supervisor.py` (`declare` and `SupervisorBlockerTests.setUp`). A helper such as
 `tests/test_own_deliveries.py`'s `_git(cwd, "init")` makes a repository without the literal `"git"` beside `"init"`;
-that helper passes `-c maintenance.auto=false -c gc.auto=0` itself (the V26-3347 fix, now on main).
+that helper passes `-c maintenance.auto=false -c gc.auto=0` itself (the V26-3347 fix, now on main). Read with
+decision 9's helper rule, 13 more functions are flagged, most outside the list above:
+`tests/lifecycle_support.py:initialize_repository` (`run_git`), six functions in
+`tests/test_delivery_posture_vectors.py`, `tests/test_delivery_views_adopter.py`'s `__init__` (`git`),
+`tests/test_release_channel.py`'s `setUp` (`git`), a case in `tests/test_waits.py`, a case in
+`tests/test_run_delivery_hosted.py`, and `tests/test_own_deliveries.py`'s `setUpClass` and
+`test_the_lead_selects_by_catalogue_id_and_the_guards_join_every_selection` (`_git`, already quiet).
 
 **The standing base (V26-3550).** `FreshClone.assert_standing_base` in `tests/test_own_deliveries.py` accepts
 `base.ref: integrate/<name>` on any branch but `main` and `integrate/*`, and `delivery_check_branch` reads the branch
@@ -325,14 +333,23 @@ The lead's rulings for this epic, under the operator's standing grant:
 9. **The guard is static, per function.** V26-3429's guard reads each `tests/*.py` by AST and names every function
    that makes a repository (a call whose string arguments hold `"git"` followed by `"init"` or `"clone"`, or a call to
    a helper named `*git` whose first string argument is `"init"` or `"clone"`) with no `quieten`, `quiet_clone` or
-   `QUIET` in the same function, unless an allowlist in the guard names the function with its reason. Rejected:
+   `QUIET` in the same function, unless an allowlist in the guard names the function with its reason. A helper call
+   counts as quiet when the helper's own definition passes both `maintenance.auto=false` and `gc.auto=0` (as
+   `tests/test_own_deliveries.py`'s `_git` does); a guard row shows that a `*git` helper without them is flagged. A
+   guard row also checks the allowlist: each allowlisted function contains no `commit`, `push` or `merge` call.
+   Rejected:
    setting the quiet settings for every git in the suite through `GIT_CONFIG_COUNT` in `tests/__init__.py`. The merge
    queue passes its hooks bypass through the same variables (the 2026-11-19 note), a test that sets its own would drop
    them silently, and the tools under test would read settings no adopter has.
 10. **V26-3550's local check is the recipe.** The integration review recipe in `docs/own-deliveries.md` gains one
-    command after the restore, run at the candidate:
-    `GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main .venv/bin/python -m unittest tests.test_own_deliveries`. A
-    row in `tests/test_own_deliveries.py` pins the command in that section, and the existing
+    command in its last step, "Run the integration gates and review on that exact candidate before publishing the
+    change request to `main`":
+    `GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main .venv/bin/python -m unittest tests.test_own_deliveries`. It
+    runs at the exact head the pull request into `main` will carry, whichever branch that is, and the step's sentence
+    says so. It does not sit after the restore and its `git diff --exit-code`: there the binding has just been
+    restored from `origin/main`, so the check could only pass, and a lead who skipped the restore (as PR #684's did)
+    would skip a command inside it too. A row in `tests/test_own_deliveries.py`'s `FreshClone` pins the command's text
+    in that last step, and the existing
     `test_standing_binding_accepts_only_declared_integration_mode` already shows that mode refusing an integration
     binding. `lead-suite` is not changed: it is `run_delivery.py`, out of this epic's files.
 11. **V26-3550's items 2 and 3 are dropped from the ticket** as overtaken (How it works today).
@@ -355,7 +372,10 @@ The lead's rulings for this epic, under the operator's standing grant:
       lists (`LINEAR_API_KEY`, `GITHUB_TOKEN`, `GH_TOKEN`, the Cloudflare tokens and
       `AGENT_SKILLS_DELIVERY_PUBLISH_TOKEN`), as it already sets `GIT_TEMPLATE_DIR` and the machine directory. A test
       that needs a token sets a fixture value, as `tests/test_own_deliveries.py` already does. A row in
-      `tests/test_test_environment.py` pins that none reaches a test.
+      `tests/test_test_environment.py` plants each one: it reads the list from `.agents/delivery-views.json` rather
+      than copying it, so a newly listed credential is covered, starts a child `python -m unittest` of a one-case
+      probe through the `tests` package with every listed variable set to a sentinel in the child's environment, and
+      asserts that neither the probe's process nor a subprocess the probe starts sees any of them.
     - A test that calls the tool's `main` in-process names its delivery or its configuration (a `CFG`, a `Config`
       stub, or `--delivery` with a fixture's folder), so `pick_delivery` never lists `.agents/deliveries/` of the
       repository root. The proof is a probed run (the start-up hook of How it works today) of each changed module
@@ -364,13 +384,18 @@ The lead's rulings for this epic, under the operator's standing grant:
     - The tool's own behaviour, asking the tracker of every delivery file on every command where several exist, is a
       product cost every lead pays. It is filed as a follow-up (Tracker changes before setup), not changed here.
 17. **A cached code object for the fixtures' starts.** A new helper, `tests/cached_main.py`, runs a script the way
-    `python -B <script> args` does (the same `sys.argv`, `__file__`, `__name__ == "__main__"` and `sys.path[0]`) from
-    a code object compiled once per run and kept, by the source's sha256, in a folder under the run's temporary
+    `python -B <script> args` does (the same `sys.argv`, `__file__`, `__name__ == "__main__"` and `sys.path[0]`, and
+    `sys.modules['__main__']` being the script's own module, the one whose globals the code runs in, as
+    `runpy.run_path` arranges) from a code object compiled once per run and kept, by the source's sha256, in a folder under the run's temporary
     directory, never under the checkout or a generation. `Fixture.flow`, `Fixture.call`'s state-tool route and the
     supervisor tests' `record` and `state_tool` start their scripts through it. The process's command line still
     names the script, so `case_processes` and every `ps` read still find it. What a test asserts about the process
-    boundary (a script started bare, as an adopter starts it) keeps one case that starts it plainly. The tool's own
-    starts of itself are not changed: that is skill code.
+    boundary (a script started bare, as an adopter starts it) keeps one case that starts it plainly. The
+    `sys.modules['__main__']` row matters because `_collab` in `delivery_state.py` binds its collab module's
+    `state_tool` to `sys.modules.get(__name__)`; a helper that left its own module registered as `__main__` would
+    hand collab and partition routes a `state_tool` without the tool's functions. So one collab route, a
+    `delivery_state.py` command that loads `_collab`, is also started through the helper. The tool's own starts of
+    itself are not changed: that is skill code.
 18. **A checkpoint after tier 1.** When every tier-1 story of lanes 1 and 2 has merged, the lead runs one full suite
     on the integration base, idle, with `--timings`, and records the three budget lines. If the run is inside 1,740s,
     tier 2 proceeds. If not, the lead brings the operator the measured gap and the levers left (approval handoff 4)
@@ -407,7 +432,8 @@ The lead's rulings for this epic, under the operator's standing grant:
    evidence.
 5. The V26-3429 guard fails on a fixture function that makes a repository without the quiet settings, naming its
    module and function, and passes on the tree.
-6. With `base.ref` left at an integration base, the recipe's command fails; with it restored, it passes.
+6. With `base.ref` left at an integration base, the recipe's command fails; with it restored, it passes. The command
+   sits in the recipe's last step, run at the exact candidate before the change request to `main` is published.
 7. Each V26-3919 finding's test fails on the mutant the finding names and passes on the candidate.
 8. V26-4137's re-queue cases cost at most a quarter of what they cost at `5dcc2dfd`, measured as decision 14 says, and
    each fails on the two mutants of the stopped-run reader its ticket names.
@@ -419,11 +445,14 @@ The lead's rulings for this epic, under the operator's standing grant:
 | 1 | 1 | V26-4191, V26-4137, SB-1, V26-4140 | `tests/test_run_delivery_supervisor.py`, `tests/test_merge_queue.py` |
 | 1 | 2 | V26-3595, V26-3679, V26-3699, V26-3478, V26-3659 | `tests/__init__.py`, `tests/cached_main.py`, `tests/test_test_environment.py`, `tests/test_run_delivery.py`, `tests/test_run_delivery_questions.py`, `tests/test_lead_wait.py`, `tests/test_run_delivery_hooks.py`, `tests/test_measure_test_writes.py`, `scripts/measure-test-writes.py`, `tests/test_run_delivery_pr_review.py`, `tests/test_run_delivery_tracker.py`, `tests/test_run_delivery_hosted.py`, `tests/test_run_delivery_pr_review_gates.py`, `tests/test_region_claims.py`, `tests/test_lane_rows.py`, `tests/test_delivery_posture_vectors.py` |
 | 1 | 3 | V26-4094, V26-3919, V26-3550, V26-4218, V26-3833 | `tests/test_collab_two_machines.py`, `tests/test_planning_record.py`, `tests/test_collab_colead.py`, `tests/test_collab_colead_runtime.py`, `tests/test_collab_join.py`, `hosted/delivery-viewer/test/`, `docs/own-deliveries.md`, `tests/test_own_deliveries.py`, `tests/delivery_views_page/` |
-| 2 | 2 | V26-3429 | `tests/test_fixture_repositories.py`, `.agents/orchestration.json`, `tests/delivery_views_fixtures.py`, `tests/test_delivery_views.py`, `tests/test_delivery_views_plan.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_snapshots.py`, `tests/test_hooks.py`, `tests/test_orchestration_render.py`, `tests/test_release_archive.py`, `tests/test_run_delivery_peers.py`, `tests/test_run_delivery_plan_preview.py` |
+| 2 | 2 | V26-3429 | `tests/test_fixture_repositories.py`, `.agents/orchestration.json`, `tests/delivery_views_fixtures.py`, `tests/test_delivery_views.py`, `tests/test_delivery_views_plan.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_snapshots.py`, `tests/test_hooks.py`, `tests/test_orchestration_render.py`, `tests/test_release_archive.py`, `tests/test_run_delivery_peers.py`, `tests/test_run_delivery_plan_preview.py`, `tests/lifecycle_support.py`, `tests/test_delivery_views_adopter.py`, `tests/test_release_channel.py`, `tests/test_waits.py` |
 
 `tests/cached_main.py` and `tests/test_fixture_repositories.py` are new; every other path exists at `5dcc2dfd`. Lane
 2's tier-1 row also covers any other module whose cut V26-3595 names, as long as no lane owns it; the lead adds it to
-the lane's `owns` when the story names it. In tier 2, V26-3429 also edits `SupervisorBlockerTests.setUp` in
+the lane's `owns` when the story names it. In tier 2, V26-3429 edits lane 2's own tier-1 modules it names
+(`tests/test_run_delivery.py`, `tests/test_run_delivery_hooks.py`, `tests/test_run_delivery_hosted.py`,
+`tests/test_delivery_posture_vectors.py`) after V26-3595 has merged, and no other lane owns any file in its row. It
+also edits `SupervisorBlockerTests.setUp` in
 `tests/test_run_delivery_supervisor.py` (lane 1's, by then merged) and one entry in `tests/test_own_deliveries.py`
 (lane 3's), each by a region grant at the base. Tier 2 starts after the checkpoint (decision 18).
 
@@ -470,21 +499,26 @@ Lane 1, tier 1, after V26-4191. Characterization-first. Files: `tests/test_merge
 - `StoppedRunReuseTests` builds its stopped adopter once per catalogue and binding and keeps a copy, restoring it
   for each case, as `kept_fixture` does for a delivery (`stopping()` becomes the build; the base-moved, excluded,
   prerequisite and supersede cases restore and then change what they need). The cases that only read the stopped-run
-  record (another head or tree, a broken-base stop, a supersede) call the queue's reader in-process on a written
-  record instead of running the queue twice.
+  record (another head or tree, a broken-base stop, a supersede) call the queue's reader in-process instead of running
+  the queue twice. Their records are built from the kept adopter's real stopped-run record, captured from the one real
+  `stopping()` build, and each case changes only the field it is about, so what the writer records still reaches the
+  reader.
 - `test_a_requeue_says_which_checks_the_stopped_run_lets_the_queue_reuse_and_which_it_runs` keeps one real stop and
   one real re-queue; its second and third re-queues, which assert the line's wording, move to the in-process
   `reuse_line` cases beside it.
-- The two mutants of the ticket's test scenarios are run against the changed cases and recorded.
+- The two mutants of the ticket's test scenarios, and a writer mutant (a broken-base stop that records the wrong
+  head), are run against the changed cases and recorded.
 
 **Acceptance criteria.** As its ticket: the re-queue cases cost at most a quarter of their cost at `5dcc2dfd`
-(decision 14); each fails on a stopped-run reader that keeps no passed check and on one that keeps every check; no
-budget number is raised.
+(decision 14); each fails on a stopped-run reader that keeps no passed check and on one that keeps every check; the
+cases fail on the queue's stopped-run writer recording the wrong head on a broken-base stop, and the story records
+that failure; no budget number is raised.
 
 ### SB-1. Cut the supervisor and merge-queue modules' time, and fit their units under 450s
 
-Lane 1, tier 1, after V26-4137. Characterization-first. Files: `tests/test_run_delivery_supervisor.py` and
-`tests/test_merge_queue.py`.
+Lane 1, tier 1, after V26-4137 and V26-3595. It waits for V26-3595's merge (lane 2) because its `state_tool` step
+uses `tests/cached_main.py`, which that story adds. Characterization-first. Files:
+`tests/test_run_delivery_supervisor.py` and `tests/test_merge_queue.py`.
 
 Filed before setup (Tracker changes before setup); its key replaces SB-1 here.
 
@@ -493,8 +527,8 @@ unit-seconds.
 
 - `record`, `kinds`, `passes` and the other polling reads in the supervisor module read the record in-process
   through the module's already-imported `delivery_state` (`read_state`, `read_journal`), not by starting
-  `delivery_state.py show`. `state_tool`, which writes, starts the tool through `tests/cached_main.py` once V26-3595
-  has added it.
+  `delivery_state.py show`. `state_tool`, which writes, starts the tool through `tests/cached_main.py`. That step
+  lands only after V26-3595 has merged; SB-1 is not handed off before it.
 - Every `slow` full-health run that a test only needs to hold open moves to V26-4191's gate. The ones whose length is
   the point (a run killed mid-way, `lead-close` stopping a run) keep a sleep, at the shortest that still holds.
 - The module's in-process `main` calls name their delivery (decision 16).
@@ -559,8 +593,10 @@ Lane 2, tier 1, not blocked. Characterization-first. Files: `tests/__init__.py`,
    with no `snapshot.py` from the repository root.
 3. **The cached code object** (decision 17): `tests/cached_main.py`, `Fixture.flow` and `Fixture.call`'s state-tool
    route through it, with rows in `tests/test_test_environment.py` for `argv`, `__file__`, `__name__`, `sys.path[0]`,
-   an exit code, an uncaught exception's traceback, a cache shared by two processes at once, and a changed source
-   compiled afresh.
+   `sys.modules['__main__']` being the script's own module (the one whose globals the code runs in, as
+   `runpy.run_path` arranges), an exit code, an uncaught exception's traceback, a cache shared by two processes at
+   once, and a changed source compiled afresh. One collab route, a `delivery_state.py` command that loads `_collab`,
+   is started through the helper, tying the `sys.modules['__main__']` row to the reader that depends on it.
 4. **The split** of `RunDeliveryCharacterizationTests` and, if still over 300s after step 3, `RunDeliveryDoctorTests`
    (decision 19).
 5. **The slow tests.** Each test of 30s or more in the lane's modules (in `tests/test_run_delivery.py` alone, 1,073
@@ -576,7 +612,9 @@ The page lane (192s) is one Node run of every page file and is not cut here.
 2. No test loses the behaviour it pins: every case keeps or replaces its assertions, and a moved case runs under the
    same fixture it ran under.
 3. `tests/test_suite_budget.py` passes unchanged, and `scripts/run-tests.py --list` lists no new `(serial)` unit.
-4. The epic's finish line 1 is met at integration.
+
+The story is accepted on these three. The ticket's c1, the full suite inside its budget, is carried by the epic's
+finish line 1 and the checkpoint of decision 18, not by this story's acceptance.
 
 ### V26-3679. Make the stalled-lookup in-app server test steady under load
 
@@ -655,16 +693,23 @@ Lane 2, tier 2, after V26-3659, V26-3595 and V26-4140. Test-first. Files: `tests
 `tests/test_run_delivery_supervisor.py`, `tests/delivery_views_fixtures.py`, `tests/test_delivery_views.py`,
 `tests/test_delivery_views_plan.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_snapshots.py`,
 `tests/test_hooks.py`, `tests/test_orchestration_render.py`, `tests/test_release_archive.py`,
-`tests/test_run_delivery_hooks.py`, `tests/test_run_delivery_hosted.py`, `tests/test_run_delivery_peers.py` and
-`tests/test_run_delivery_plan_preview.py`.
+`tests/test_run_delivery_hooks.py`, `tests/test_run_delivery_hosted.py`, `tests/test_run_delivery_peers.py`,
+`tests/test_run_delivery_plan_preview.py`, `tests/lifecycle_support.py`, `tests/test_delivery_posture_vectors.py`,
+`tests/test_delivery_views_adopter.py`, `tests/test_release_channel.py` and `tests/test_waits.py`.
 
 **Design.** Decision 9.
 
 - A new module, `tests/test_fixture_repositories.py`, holds the guard: in-process, AST only, no git run. It names each
   offending `module:function` with the line of its call, and its allowlist is a tuple of `(module, function, why)`.
-- Each function the guard names is quietened in place: `quieten(path)` after `git init`, `quiet_clone` for a clone of
-  `main`, or `QUIET` appended to the config it already writes. A function that makes a repository it never commits in
-  (an install folder read once) may go on the allowlist instead, with that reason.
+- A helper call is quiet when the helper's own definition passes both `maintenance.auto=false` and `gc.auto=0`, so
+  `tests/test_own_deliveries.py`'s `_git` calls pass without an edit.
+- Each function the guard names is quietened in place, the 13 that the helper rule adds included
+  (`lifecycle_support.py:initialize_repository`, the six in `test_delivery_posture_vectors.py`, the
+  `test_delivery_views_adopter.py`, `test_release_channel.py`, `test_waits.py` and `test_run_delivery_hosted.py`
+  ones): `quieten(path)` after `git init`, `quiet_clone` for a clone of `main`, `QUIET` appended to the config it
+  already writes, or the quiet settings added to the helper's own definition. None of them is allowlisted to get the
+  tree green. A function that makes a repository it never commits in (an install folder read once) may go on the
+  allowlist instead, with that reason.
 - `declare` in `tests/test_run_delivery_supervisor.py` is V26-4140's (decision 8); by tier 2 it is quiet.
 - The new module joins `CATALOGUE_MODULES` in `tests/test_own_deliveries.py` and the binding's catalogue in
   `.agents/orchestration.json`, in canonical order.
@@ -673,8 +718,11 @@ Lane 2, tier 2, after V26-3659, V26-3595 and V26-4140. Test-first. Files: `tests
 
 1. A fixture module that runs plain `git init` in a function with no quiet settings fails the guard, naming the module
    and function (a case writes such a module under a temporary folder and runs the guard's reader over it).
-2. A helper call `_git(cwd, "init")` is read as making a repository.
-3. The tree passes the guard, with the allowlist holding only functions that never commit.
+2. A helper call `_git(cwd, "init")` is read as making a repository. A `*git` helper whose definition lacks
+   `maintenance.auto=false` and `gc.auto=0` is flagged where it makes one; a helper whose definition passes both is
+   read as quiet.
+3. The tree passes the guard. A guard row checks the allowlist: each allowlisted function contains no `commit`,
+   `push` or `merge` call.
 4. `tests/test_own_deliveries.py` passes.
 
 ### V26-4094. Fetch the two-machine test's own refs, not the supervisor's
@@ -717,9 +765,11 @@ module times don't grow (decision 14).
 
 Lane 3, tier 1, after V26-3919. Test-first. Files: `docs/own-deliveries.md` and `tests/test_own_deliveries.py`.
 
-**Design.** Decision 10. The command goes in the "Later deliveries" section's integration review recipe, right after
-the restore and its `git diff --exit-code`, with one sentence: it fails when the candidate's binding still names its
-integration base. A row in `FreshClone` pins the command's text in that section.
+**Design.** Decision 10. The command goes in the "Later deliveries" section's integration review recipe, in its last
+step, "Run the integration gates and review on that exact candidate before publishing the change request to `main`",
+not after the restore. Its sentence says it runs at the exact head the pull request into `main` will carry, whichever
+branch that is, and fails when that head's binding still names its integration base. A row in `FreshClone` pins the
+command's text in that last step.
 
 **Acceptance criteria.**
 
@@ -764,9 +814,10 @@ history steps for the navigation test.
 
 ## Tracker changes before setup
 
-**Repair on main first.** Restore `base.ref` in `.agents/orchestration.json` to `main` (it names
-`integrate/program-hub-attention` since `952415c7`), so `tests.test_own_deliveries` passes on main and in epic 2's
-queue. One line, the lead's, merged before `lead-setup`; V26-3550's story then keeps it from happening again.
+**Repair on main first (done).** `base.ref` in `.agents/orchestration.json` named `integrate/program-hub-attention`
+from `952415c7`. PR #689 (`c91fd5e9`, merged to main as `35edbcf3`) restored it to `main`, so
+`tests.test_own_deliveries` passes on main and in epic 2's queue. Nothing is left to do before `lead-setup`; V26-3550's
+story keeps it from happening again.
 
 **Move under this epic.** V26-4092 and V26-4094 sit under V26-4253 (epic 7), and V26-3833 under V26-4254 (epic 8);
 the program's epic 1 row names all three. Re-parent them to V26-4174.
@@ -786,15 +837,17 @@ the program's epic 1 row names all three. Re-parent them to V26-4174.
 
 **Narrow.** V26-3550 to its item 1, with the reason for dropping items 2 and 3 (decision 11), and its Acceptance
 Criteria to: "1. The integration review recipe in `docs/own-deliveries.md` runs `tests.test_own_deliveries` as a pull
-request into `main`, and that command fails at a candidate whose binding names its integration base. 2. A test pins
-the command in the recipe."
+request into `main` in its last step, at the exact candidate before the change request to `main` is published, and
+that command fails at a candidate whose binding names its integration base. 2. A test pins the command in that
+step."
 
 **Write criteria where a ticket has only a title.** V26-4166, V26-4140, V26-3705, V26-3699, V26-3659, V26-4092,
 V26-4094 and V26-3833 each gain Acceptance Criteria from their story here and the evidence rule of decision 4,
 verbatim, and an Execution Posture. V26-4166's and V26-3929's say the story is V26-4191's.
 
-**Widen nothing else.** V26-4137 keeps its scope; SB-1 holds the rest of lane 1's cut. V26-3595 keeps its criteria,
-with "c1" read as this plan's finish line 1 and the checkpoint of decision 18 added.
+**Widen nothing else.** V26-4137 keeps its scope; SB-1 holds the rest of lane 1's cut. V26-3595's story is accepted
+on its criteria 1 to 3. Its ticket's "c1" is carried by this plan's finish line 1 and the checkpoint of decision 18,
+and the ticket closes with the epic, on finish line 1.
 
 No item is closed as obsolete before setup: every candidate for it (V26-3705, V26-4140, V26-3478, V26-3833) is a
 load-flake, and closes only on decision 4's evidence.
@@ -809,14 +862,18 @@ load-flake, and closes only on decision 4's evidence.
 - **`tests/test_run_delivery.py`.** Lane 2 owns it. V26-3595 moves cases between classes; V26-3679 edits
   `listens_under_stalled_lookup` and its case after that; V26-3429 quietens fixture helpers (`installed_release`,
   `updated_install` and the cases the guard names) last.
+- **The modules V26-3429's helper rule adds.** `tests/lifecycle_support.py`, `tests/test_delivery_views_adopter.py`,
+  `tests/test_release_channel.py` and `tests/test_waits.py` are no lane's in tier 1 and lane 2's in tier 2;
+  `tests/test_delivery_posture_vectors.py` and `tests/test_run_delivery_hosted.py` are lane 2's throughout, and
+  V26-3429 edits them after V26-3595 has merged.
 - **`tests/test_merge_queue.py`.** Lane 1 (V26-4137) owns `StoppedRunReuseTests` and the module's other cuts. No other
   story edits it.
 - **`tests/test_collab_two_machines.py`.** Lane 3: V26-4094 edits `base_build` and `lane_on`, then V26-3919 edits
   `merged`, `converged` and `posted_once`.
 - **`tests/test_own_deliveries.py`.** Lane 3's V26-3550 adds a row in `FreshClone`; lane 2's V26-3429 adds one entry to
   `CATALOGUE_MODULES`, in tier 2. Different lines; whichever lands second rebases.
-- **`.agents/orchestration.json`.** V26-3429 adds one catalogue entry for its new module, and nothing else. The lead's
-  repair of `base.ref` (Tracker changes before setup) lands on main before setup.
+- **`.agents/orchestration.json`.** V26-3429 adds one catalogue entry for its new module, and nothing else. The
+  repair of `base.ref` is already on main (PR #689).
 - **`tests/delivery_views_page/support.mjs`.** Lane 3's V26-3833 may edit the click step of `openPage`; no other story
   edits page support.
 - **The machine.** Each lane runs one load session per evidence batch (decision 4), which holds six slots for a full
@@ -826,7 +883,7 @@ load-flake, and closes only on decision 4's evidence.
 - **The live tracker.** After V26-3595's first cut, no test reaches it; before that, a lane's module runs do, through
   this repository's own delivery files (How it works today).
 - **Sensors that compare to the base.** `tests/test_own_deliveries.py` reads the binding; it is run again at the base
-  after the lead's `base.ref` repair and after any story that edits the binding merges.
+  after any story that edits the binding merges.
 
 ## Record shape and release
 
@@ -866,7 +923,8 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
 **Staying inside the budget.** This epic's purpose is the budget; no number in `tests/suite-budget.json` is raised.
 New cases join classes that already build their fixture: V26-4191's gate replaces sleeps, V26-3478's second wait runs
 beside the first, V26-3699's and V26-3659's changes add no process, and V26-3429's guard and V26-3550's pin read files
-in-process. V26-3919's new rows reuse the fixtures their classes build, and its mutants are run by hand, not kept.
+in-process. V26-3595's credential row starts one child `unittest` of a one-case probe, and its collab route one
+cached start; both are paid for out of its cuts. V26-3919's new rows reuse the fixtures their classes build, and its mutants are run by hand, not kept.
 
 ## Approval handoffs
 
@@ -890,13 +948,15 @@ in-process. V26-3919's new rows reuse the fixtures their classes build, and its 
   modules only. A noisy unit can rank wrong. Each story measures its own units again (decision 14).
 - **A cached code object is not a plain start.** `tests/cached_main.py` could hide a fault that shows only when the
   script is compiled from source in a fresh process (an import-time side effect that depends on `sys.argv[0]`, or
-  bytecode the source can't produce). Each tool keeps one plainly started case, and the helper's rows pin what a
-  plain start gives.
+  bytecode the source can't produce, or a reader such as `_collab` that looks itself up in `sys.modules`). Each tool
+  keeps one plainly started case, the helper's rows pin what a plain start gives, `sys.modules['__main__']` included,
+  and one collab route runs through the helper.
 - **Load sessions take the machine.** A session holds six slots for a full suite's length, beside epic 2's work. The
   lead runs them one at a time and tells the operator first (approval handoff 3).
 - **A load-flake may not reproduce.** One that never fails at the base, with a control that doesn't fail either, stays
   open in the epic (decision 4). The finish line allows it, saying what was run.
 - **V26-4218 depends on the hosted job running.** The `fast` job runs only for changes under its paths; the story's
   spec change is under `hosted/delivery-viewer/`, so it runs.
-- **The main-line repair.** Until the lead's `base.ref` repair lands, every full suite on main, the checkpoint
-  included, fails `tests.test_own_deliveries`.
+- **The main-line repair (historical).** While `base.ref` named the integration base, every full suite on main failed
+  `tests.test_own_deliveries`. PR #689 (`35edbcf3`) repaired it before setup, so the checkpoint no longer carries
+  this failure.

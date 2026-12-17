@@ -192,7 +192,8 @@ write.**
 **V26-3607: pin the hand-off's merge-tree error refusal.**
 
 **V26-4075: backfill short claims behind a waiting head.** A later claim that fits now and ends before the head could
-start is admitted; the head is never delayed past a bound; `status` and `lead-wait` name what blocks a claim.
+start is admitted; no claim is backfilled once the head has waited `BACKFILL_SECONDS`; `status` and `lead-wait` name
+what blocks a claim.
 
 **V26-4184: a candidate accepted while a turn waits for slots joins it.**
 
@@ -259,10 +260,14 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
     - declarations are the binding's `flakes` entries and the record's `liveFlakes` entries that have `tests`; one
       without `tests` is ignored, so a whole-check declaration excuses nothing;
     - a failure is a known flake when a declaration's pattern fully matches its id, the declaration's check is the
-      failure's check (where the run names one), and the change touches none of the test's paths;
+      failure's check, and the change touches none of the test's paths. The failure's check is the check the run
+      names; where a run names none (`lead-suite` and the full run read a pattern), it is the catalogue id that is a
+      dotted prefix of the failure's id, and a failure with no such catalogue id matches no declaration and holds;
     - a test's paths are its module's file, found as the longest dotted prefix of its id that is a `.py` file in the
-      checkout, and every path pattern a `selection.readers` entry maps to the catalogue check whose id is a dotted
-      prefix of the failure's id. A failure whose module can't be found holds: what it reads is unknown;
+      tree the run checked, and every path pattern a `selection.readers` entry maps to the catalogue check whose id is
+      a dotted prefix of the failure's id. Each caller's resolver reads that tree while it is readable, or at the
+      commit with `git cat-file -e <commit>:<path>`. A failure whose module can't be found holds: what it reads is
+      unknown;
     - the result is `proceed` only when the list is complete (decision 8), every failure is a known flake, and at
       least one failed. It names each flake with its declaration's reference, and each held failure with why.
 11. **The change each caller compares.**
@@ -281,7 +286,11 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
 13. **`lead-suite` says `flaky` and exits 0.** A run whose failures `known_flakes` lets proceed records `result:
     flaky`, with `flakes` (`{id, ref}`) on the suite line and on `integration.suite`, prints "only known flakes
     failed: ..., name each and its ticket in the PR's Validation", and exits 0. Any other failure prints, for each, why
-    it holds, and keeps the run's exit. Nothing reruns anything.
+    it holds, and keeps the run's exit. Nothing reruns anything. `suite_run` resolves module paths inside `suite()`,
+    while the detached checkout exists, or with `git cat-file` at the commit: `in_detached_checkout` has removed the
+    checkout by the time `suite_failures` runs. `SUITE_FINISHED` in `run_delivery.py`, and `suitePasses` and the
+    result-word maps in `skills/delivery-views/assets/line-map.js`, learn `flaky`, so a `flaky` `integration.suite` is a
+    finished run that passes on the view and counts toward the expected seconds.
 14. **The supervisor's full run proceeds on known flakes without its rerun.** A failed `fullHealth` whose failures
     `known_flakes` lets proceed is `flaky`: it journals `base.flaky` with `flakes`, and `flaky_tests` doesn't run. Any
     other failure goes to `fullHealthRerun` as today.
@@ -290,7 +299,9 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
     which carry the holder's label when the runner prints it). It breaks nothing, repairs nothing and holds nothing at
     the close by itself. `full_health_results` reads an unverified head as one with no run, so the next pass runs it
     again. One `base.unverified` is journaled per head until a verdict comes; later deferrals at that head go only to
-    the log.
+    the log. `run_full_health` and `record_full_health` leave `unverified` entries out of `before`, as
+    `full_health_results` does, so the repair test (`latest`) and `merge_words`' `journalThrough` read the last
+    verdict: a pass after a failure and a deferral journals `base.repaired`.
 16. **The release rule.** `AGENTS.md`'s paragraph becomes, in substance: a failure doesn't hold a release when it is a
     known flake, a named test an open flake ticket names, in a test module the release doesn't change since the
     previous version tag, reading no path the release changes; a whole check or module named flaky excuses nothing; no
@@ -303,12 +314,17 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
     with the step and its last line, the base untouched, and serve takes it again on a later turn. A `merge` that exits
     75 is first checked: when the base now holds the synced tree on the base head, the candidate is merged.
 18. **A commit landing beside a merge is no break.** When the forge's merge lands on a base that moved after the fetch,
-    and the merged tree equals `git merge-tree --write-tree` of the merged head's first parent and the synced head,
-    the candidate is merged: `candidate.merged` gains `beside`, the commits between the base head it checked and the
-    first parent, and the queue goes on. The post-merge full run checks the combination at the new head. Any other
-    mismatch is `merged_unverified`, as today.
+    the base head it checked is an ancestor of the merged head's first parent (`git merge-base --is-ancestor`), and
+    the merged tree equals `git merge-tree --write-tree` of that first parent and the synced head, the candidate is
+    merged: `candidate.merged` gains `beside`, the commits between the base head it checked and the first parent, and
+    the queue goes on. The ancestry test keeps `beside` to commits added on top of the checked base; a rewritten base
+    is not one. The post-merge full run checks the combination at the new head. Any other first parent or mismatch is
+    `merged_unverified`, as today.
 19. **A base that keeps moving puts the candidate back.** When `_run_one` has spent its re-sync and the base moves
-    again, the candidate goes back to the queue as `base_moved` instead of stopping, so no lead action is needed.
+    again, the candidate goes back to the queue as `base_moved` instead of stopping, so no lead action is needed. The
+    requeue is decided before `prepared` settles the stop through `stopped`: once the re-sync is spent, the step
+    `_run_one` hands `prepared` re-raises a `base_moved` stop with `requeued` set, so `stopped` writes it as a pause.
+    The raises in `check` and `merge` are unchanged.
 20. **A pause is journaled.** A stop with `requeued` set whose reason is `forge_unavailable` or `base_moved` journals
     `candidate.stopped` with `requeued: true`, its reason and detail, as a batch's put-back already does. Other
     requeued stops (`base_rerun_stopped`, `batch_tree_mismatch`) keep what they journal today.
@@ -342,13 +358,16 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
 27. **Backfill.** `admission` admits a later non-exclusive claim ahead of the first waiting claim (the head) when:
     - it fits the slots free now;
     - it has a measured estimate (an unmeasured one waits);
-    - it is expected to end by the head's shadow time, or it fits in the slots the head won't need then. The shadow
-      time is the earliest moment, by running claims' expected ends, when the head fits (for an exclusive head, when
-      every running claim has ended). A running claim with no expected end makes the shadow time the head's enqueue
-      time plus `BACKFILL_SECONDS` (1800);
+    - it is expected to end by the head's shadow time, or it fits in the slots the head won't need then. Whether it
+      ends in time is judged from the slowest passed run that `estimate_from` already holds for it, not the median,
+      so a claim that usually runs long isn't admitted on its typical time. The shadow time is the earliest moment, by
+      running claims' expected ends, when the head fits (for an exclusive head, when every running claim has ended). A
+      running claim with no expected end makes the shadow time the head's enqueue time plus `BACKFILL_SECONDS` (1800);
     - the head has waited less than `BACKFILL_SECONDS`. After that, backfill stops until the head starts.
 
     Only the head is protected, as in EASY backfill. It is admitted `admittedBy: "backfill"`, recorded in the history.
+    A backfilled claim that overruns even its slowest run is not stopped: the head waits for it, and once the head has
+    waited `BACKFILL_SECONDS` no new claim is backfilled ahead of it.
 28. **What blocks a claim is said.** `Ledger.reading` gives each waiting claim `blockedBy`: the head it waits behind,
     and what that head waits on, or the running claims holding the slots. `waiting_line`, `machine.py status`,
     `_own_claim_waits` and `wake_words` say it, as "behind exclusive <label> (delivery D), which waits on <label>".
@@ -394,13 +413,15 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
 5. `AGENTS.md` and `docs/product-generation.md` state decision 16's rule; a corpus pin holds its words, and absence
    pins hold that no skill in the profile and neither document still asks for a passing rerun of a known flake.
 6. A `fullHealth` that exits 75 journals `base.unverified`, no `base.broken`, keeps the queue serving, and runs again
-   at the same head on the next pass, whose verdict is journaled.
+   at the same head on the next pass, whose verdict is journaled; a pass after a failure and a deferral journals
+   `base.repaired`.
 7. A two-candidate batch that stops on one check, re-queued at the same heads and base, runs only the check that
    didn't pass; after a base move it runs every check. The guide names `stoppedRun`.
 8. A forge step exiting 75 is retried; still failing, the candidate goes back as `forge_unavailable` with the queue
    serving and the base healthy, and merges on a later turn once the step answers. A commit landing from outside during
-   the merge is recorded as `beside`, with no `base.broken`. A candidate the base moves under twice goes back to the
-   queue, journaled, not stopped.
+   the merge is recorded as `beside`, with no `base.broken`; a base rewritten under the merge, or a moved base that
+   receives a tree that isn't the combination, is `merged_unverified`. A candidate the base moves under twice goes back
+   to the queue, journaled, not stopped.
 9. With `carry: "clean-sync"`, a clean sync merges after the gate passes at the handed head, journaling
    `review.gate.carried`; a sync with a conflicted path runs the gate at the synced head; a gate that exits 4 stops the
    candidate saying the review didn't arrive in its wait.
@@ -408,7 +429,8 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
     do takes the candidate's side as today. A merge-tree error exit at hand-off is refused, pinned.
 11. Behind an exclusive claim waiting on a running 4-slot claim with an expected end, short measured claims that end
     before it are admitted by backfill; a long or unmeasured one waits; the exclusive claim starts when the running
-    claim ends; `status` and `lead-wait` name what blocks.
+    claim ends; a backfilled claim that overruns its slowest run makes the head wait for it, and once the head has
+    waited `BACKFILL_SECONDS` no new claim is backfilled; `status` and `lead-wait` name what blocks.
 12. A candidate accepted while a single-candidate turn waits for slots is checked and merged in that turn, as a batch,
     with `turn.joined`; one accepted after the claim is admitted waits for the next turn.
 13. Every new kind and field is in the registry, the schemas and the guide, and every journal-kinds pin passes.
@@ -418,7 +440,7 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | V26-4226, V26-2073, V26-4230, V26-3355, V26-4136 | `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/check_failures.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/run-delivery/scripts/run_delivery.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`, `skills/run-delivery/references/config.md`, `skills/delivery-views/assets/line-map.js`, `AGENTS.md`, `docs/product-generation.md`, `tests/test_merge_queue.py`, `tests/test_check_failures.py`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_declared_mechanics_corpus.py`, `tests/test_orchestration_state.py`, `tests/delivery_views_page/line-map-failures.test.mjs`, `catalog.json`, `profiles/`, `provenance.lock.json` |
+| 1 | 1 | V26-4226, V26-2073, V26-4230, V26-3355, V26-4136 | `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/check_failures.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/run-delivery/scripts/run_delivery.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`, `skills/run-delivery/references/config.md`, `skills/delivery-views/assets/line-map.js`, `AGENTS.md`, `docs/product-generation.md`, `tests/test_merge_queue.py`, `tests/test_check_failures.py`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_declared_mechanics_corpus.py`, `tests/test_orchestration_state.py`, `tests/delivery_views_page/line-map-failures.test.mjs`, `tests/delivery_views_page/line-map-integration.test.mjs`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 | 1 | 2 | V26-4225, V26-4229, V26-3608, V26-3607 | `skills/orchestrate-work/scripts/merge_queue.py`, `skills/run-delivery/scripts/run_delivery.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`, `skills/run-delivery/references/config.md`, `tests/test_merge_queue.py`, `tests/test_run_delivery.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 | 1 | 3 | V26-4075, V26-4184 | `skills/orchestrate-work/scripts/machine.py`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/run-delivery/scripts/run_delivery.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `tests/test_machine.py`, `tests/test_merge_queue.py`, `tests/test_lead_wait.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 
@@ -461,7 +483,8 @@ vectors reaching `base.rerun.finished`'s new head. The binding schema's check (t
 with `PLACEHOLDERS`.
 
 **Test scenarios.** In `CheckVisibilityTests` and `KnownFailureTests`, on the adopter they build, with a fixture diff
-check whose script fails per listed path with a `FAIL: <path>` line.
+check whose script fails per listed path with a `FAIL: <path>` line. The batch rows go in `StoppedBaseRerunTests`,
+which already runs batches through `run_command("batch", ...)`, since `BatchTests` is lane 2's.
 
 - The base fails on A; the candidate changes A, adds nothing: merged, `base.rerun.finished` verdict `pre_existing`, no
   `base.broken`, the row's `preExisting` count.
@@ -476,6 +499,8 @@ check whose script fails per listed path with a `FAIL: <path>` line.
 - A diff check is never reused from a lane's record or carried.
 - A diff check without `{scopeFile}`: re-run as today; `doctor` names it. `{scopeFile}` on a fixed check is refused.
 - Batch: a first culprit whose only failure is `pre_existing` lands, and the rest go back to queued.
+- Batch: a three-member batch whose culprit is the second or third member, with only `pre_existing` failures, stops
+  as today (its lone re-queue gets the full judgement) and doesn't land from the prefix record.
 - Page: a stopped row shows "1 new, 62 already failing on the main line".
 
 ### V26-2073. Attribute a red check to the base tree or the environment before calling the base broken
@@ -503,6 +528,9 @@ Lane 1, tier 1, after V26-4226. Characterization-first. Files: `skills/orchestra
 - A candidate failing `test_a` whose base re-run fails `test_b` only: `check_failed`, result `unrelated`, no
   `base.broken`, the base's ids on the row's `baseRerun`.
 - The same with the base failing `test_a` and `test_b`: `base_broken`.
+- A base re-run that reports 11 failures and lists 10, none of them the candidate's: `base_broken`, no `unrelated`.
+- A candidate that reports 11 failures and lists 10, with the base failing a disjoint listed test: `base_broken`, no
+  `unrelated`.
 - A base re-run that times out: the candidate goes back once; a second time at the same heads, `base_rerun_stopped`;
   never `base.broken`.
 - A base re-run that exits 75: as a timeout.
@@ -517,7 +545,8 @@ Lane 1, tier 1, after V26-2073. Test-first. Files: `skills/orchestrate-work/scri
 `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/schemas.json`,
 `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`,
 `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`,
-`skills/delivery-views/assets/line-map.js`, `AGENTS.md`, `docs/product-generation.md`, `tests/test_check_failures.py`,
+`skills/delivery-views/assets/line-map.js`, `tests/delivery_views_page/line-map-integration.test.mjs`, `AGENTS.md`,
+`docs/product-generation.md`, `tests/test_check_failures.py`,
 `tests/test_merge_queue.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_journal_kinds.py`,
 `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_declared_mechanics_corpus.py`,
 `catalog.json`, `profiles/` and `provenance.lock.json`.
@@ -525,14 +554,19 @@ Lane 1, tier 1, after V26-2073. Test-first. Files: `skills/orchestrate-work/scri
 **Design.** Decisions 1 and 10 to 16.
 
 - `check_failures.known_flakes` holds the judgement, pure: no git, no clock. Each caller passes the changed paths, the
-  declarations and a resolver from failure id to paths that reads its checkout.
+  declarations, the catalogue ids (for a run that names no check) and a resolver from failure id to paths that reads
+  the tree the run checked. The queue's resolver reads its checkout; `suite_run`'s resolves inside `suite()` or with
+  `git cat-file` at the commit, and `run_full_health`'s with `git cat-file` at the commit, since their detached
+  checkouts are gone when the failures are read (decision 13).
 - The queue: `run_checks`' finish asks it before `flake_refs`; a `proceed` journals `check.excused` with `flake` and
   marks the row; otherwise the retry is as today. `rerun_on_base` asks it of a failed base run, with no change, before
   its flake retry.
 - `check.excused` takes either `repair` or `flake` (a list of references), exactly one; its words are cased on which.
   The row's check gains `flake`.
 - `suite_run` asks it of a failed run's `suite_failures`; `suiteResult` gains `flaky`; the suite line and
-  `integration.suite` gain `flakes`. `lead_suite` exits 0 for `flaky`.
+  `integration.suite` gain `flakes`. `lead_suite` exits 0 for `flaky`. `SUITE_FINISHED` gains `flaky`.
+- The line map: `suitePasses` and the result-word maps in `line-map.js` learn `flaky`, so a `flaky`
+  `integration.suite` reads as passed, doesn't hold the rejoin, and counts toward the expected seconds.
 - `run_full_health` asks it before `flaky_tests`; `record_full_health` journals `base.flaky` with `flakes`.
   `base.flaky`'s words say "known flakes, tracked at ..." when `flakes` is present.
 - Docs: `AGENTS.md` and `docs/product-generation.md` take decision 16. The guide's integration and release steps,
@@ -551,20 +585,38 @@ skills. The pin's proof follows `AGENTS.md`: mutate the text and refresh its dig
 
 **Test scenarios.**
 
-- `known_flakes`, in-process in `tests/test_check_failures.py`: every failure matched by a test-scoped declaration,
-  nothing touched: `proceed`, naming each reference. The deny side, each its own row: a whole-check declaration
-  matching the check; a matched test whose module file the change touches; a matched test a `selection.readers` path
-  the change touches reads; a failure no declaration matches beside a matched one; an incomplete list (11 failures, 10
-  listed); a report `unread`; a timed-out run; a failure id whose module file doesn't exist. Each holds and says why.
+- `known_flakes`, in-process in `tests/test_check_failures.py`. The allow side: every failure matched by a
+  test-scoped declaration, with a changed path that is neither the test's module nor a path its readers name:
+  `proceed`, naming each reference; and a run that names no check, whose failure's check is the catalogue id that is
+  a dotted prefix of its id and equals the declaration's: `proceed`. The deny side, each its own row: a whole-check
+  declaration matching the check; a matched test whose module file the change touches; a matched test a
+  `selection.readers` path the change touches reads; a failure no declaration matches beside a matched one; an
+  incomplete list (11 failures, 10 listed); a report `unread`; a timed-out run; a failure id whose module file doesn't
+  exist; a test-scoped declaration whose pattern matches the id but whose check differs from the failure's check; a
+  declaration whose pattern is a strict prefix of the failing id (`...test_a` against `...test_a_more`); a run that
+  names no check, where the declaration is on another catalogue check than the one whose id prefixes the failure's;
+  a complete report with zero failures from a failed run. Each holds and says why.
 - Queue, in `KnownFailureTests`: a candidate whose only failure is a `lead-flake --test` flake it doesn't touch merges
   with `check.excused` (`flake`), no `check.retried`, no base re-run. The same failure with a whole-check `lead-flake`:
   retried as today, and when the retry fails, `check_failed`. The same test changed by the candidate: retried, and on
-  a failed retry, `check_failed`. A failure no declaration matches: `check_failed`, no retry.
+  a failed retry, `check_failed`. The same test where the candidate changes a path the binding's `selection.readers`
+  maps to its module: retried, and on a failed retry, `check_failed`. A failure no declaration matches:
+  `check_failed`, no retry. A declared flake in an incomplete list (11 failures, 10 listed): no `check.excused`,
+  `check_failed` as today.
 - Base re-run: failures all known flakes read as passing for that check; the candidate stops `candidate_failed`.
 - `lead-suite`, in `LeadSuiteTests`: a run whose only failures are declared flakes records `flaky` with `flakes`,
-  exits 0 and prints the Validation line; the three deny rows each record `failed` and keep the exit.
-- Full run, in `FullHealthRerunTests`: known flakes journal `base.flaky` with `flakes` and run no rerun; a whole-check
-  declaration, a touched test and an unmatched failure each go to `fullHealthRerun` or `base.broken` as today.
+  exits 0 and prints the Validation line. The deny rows each record `failed` and keep the run's non-zero exit: a
+  whole-check declaration; a declared test whose module the commit touches; a declared test a path its readers name
+  that the commit touches reads; a failure no declaration matches; an incomplete list (11 failures, 10 listed); a
+  failed run with a complete, empty failure list; and an integration branch carrying two commits, the first of which
+  touches the declared test, so the compared range from the merge base reaches it.
+- Full run, in `FullHealthRerunTests`: known flakes journal `base.flaky` with `flakes` and run no rerun. A
+  whole-check declaration, a touched test (by its module), a test a touched readers path reads, an unmatched failure
+  and an incomplete list (11 failures, 10 listed) each go to `fullHealthRerun` or `base.broken` as today. Two merges:
+  the first touches a flake-declared test and its full run fails; a second, unrelated merge's full run fails the same
+  test and is not `flaky`, because the compared range still reaches back to the last passing head.
+- Page, in `tests/delivery_views_page/line-map-integration.test.mjs`: a `flaky` `integration.suite` doesn't read as
+  failed, doesn't hold the rejoin, and its time counts toward the expected seconds.
 - Corpus: the new `AGENTS.md` pin and the absence pins.
 
 ### V26-3355. Journal a deferred full run as unverified and run it again, not as base.broken
@@ -576,7 +628,8 @@ Lane 1, tier 1, after V26-4230. Test-first. Files: `skills/run-delivery/scripts/
 `tests/fixtures/journal-kinds/vectors.json`, `catalog.json`, `profiles/` and `provenance.lock.json`.
 
 **Design.** Decisions 5 and 15. `run_full_health` reads exit 75 before `flaky_tests`; `record_full_health` writes
-`unverified` and journals `base.unverified` once per head; `full_health_results` and `post_merge_step` treat an
+`unverified` and journals `base.unverified` once per head; `run_full_health` and `record_full_health` leave
+`unverified` entries out of `before`, so a pass's repair test and `merge_words` read the last verdict; `full_health_results` and `post_merge_step` treat an
 unverified head as unrun; the close-out words name an unverified head as "not yet verified". The guide's post-merge
 paragraph and `adopting.md` say a runner defers with exit 75.
 
@@ -591,6 +644,8 @@ doesn't today, so no row there); `tests/test_journal_shape.py` gains `record_ful
 - Two deferrals at one head journal one `base.unverified`.
 - A `fullHealth` that exits 1: `base.broken` as today.
 - A deferral after a standing `fullHealth` break repairs nothing.
+- `fullHealth` fails at H1, a repair merges at H2, the H2 run defers, then the next pass at H2 passes: it journals
+  `base.repaired`, which answers the break, and the queue serves again.
 
 ### V26-4136. Keep a stopped batch's passed checks for its re-queue, and name stoppedRun among the runner's fields
 
@@ -628,8 +683,9 @@ Lane 2, tier 1, not blocked. Characterization-first. Files: `skills/orchestrate-
   runner's seams already give tests. `resolve`, `merge`'s `ready` and `merge`, and `review_gate` call it. Still 75:
   `Stop("forge_unavailable", ..., requeued=True)`.
 - `merge` checks a merge that exited 75 by the merged-tree test before deciding; `merge` takes decision 18's `beside`
-  path before `merged_unverified`.
-- `_run_one` turns the last `base_moved` into a requeued stop.
+  path, ancestry test first, before `merged_unverified`.
+- `_run_one` turns the last `base_moved` into a requeued stop, deciding it before `prepared` settles the stop: once
+  the re-sync is spent, the step it hands `prepared` re-raises `base_moved` with `requeued` set (decision 19).
 - `stopped` journals decision 20's requeued stops.
 - `binding_errors` accepts `forgeRetrySeconds`.
 
@@ -647,6 +703,11 @@ scripts those classes use made to exit 75 a set number of times.
 - A commit pushed to the base inside the `before_merge` seam's window, then the forge merging on top: merged with
   `beside`, no `base.broken`, the queue serving.
 - A forge merge that lands another tree on the base it fetched: `merged_unverified`, as today.
+- A commit pushed to the base inside the `before_merge` window, then the fixture forge landing a tree that differs
+  from the merge-tree of that commit and the synced head: `merged_unverified`, `base.broken`, no `beside`.
+- The base rewritten under the merge window (force-pushed to drop a commit the candidate was synced and checked on),
+  then the forge merging on top with a tree equal to the merge-tree of its first parent and the synced head:
+  `merged_unverified`, no `beside`.
 - A base moved twice under a candidate: back in the queue, journaled `base_moved` with `requeued`; the next turn
   merges it.
 
@@ -682,6 +743,9 @@ rows beside the existing ones, on their fixture forge.
 - `carry` set, the review at the handed head no longer current: `review_not_current`, the branch never moved.
 - No `carry`: the gate runs at the synced head, as today.
 - A batch member with `carry`, clean against the base it lands on: carried.
+- A batch with `carry` whose second member is clean against the starting base but conflicts with the first member's
+  change, in a regenerable path so the sync completes: the gate runs at the second member's synced head, and no
+  `review.gate.carried` is journaled for it.
 - The fixture gate exiting 4: the stop says the review didn't arrive within its wait. Exiting 75: decision 17.
 - While the gate runs, the checking panel holds the review step with its start.
 - `pr-review-current --wait` with a review that never posts exits 4; with the forge answering 75 at the deadline,
@@ -721,6 +785,7 @@ Lane 3, tier 1, not blocked. Test-first. Files: `skills/orchestrate-work/scripts
 `tests/test_machine.py`, `tests/test_lead_wait.py`, `catalog.json`, `profiles/` and `provenance.lock.json`.
 
 **Design.** Decisions 27 and 28. `admission` stays pure, taking the clock's now; `Claim.poll` and `_enqueue` pass it.
+`estimate_from` also gives the slowest passed run it holds, and backfill judges a claim's end from that figure.
 `BACKFILL_SECONDS` sits beside `POLL_SECONDS`. `admittedBy` gains `backfill` in the `machine-claim/1` schema. A pure
 `blocked_by(mine, live, capacity)` feeds `reading`, `waiting_line` and `_status_text`; `_own_claim_waits` copies its
 words into each claim wait, and `wake_words` prints them.
@@ -728,8 +793,12 @@ words into each claim wait, and `wake_words` prints them.
 **Test scenarios.** In `AdmissionTests`, with `FakeClock`, and one row in `tests/test_lead_wait.py`.
 
 - SHFT-7807's shape: an exclusive 1-slot claim waits on a running 4-slot claim with an expected end; six measured 1-2
-  slot claims behind it, each ending before it, are admitted by backfill; the exclusive claim starts when the 4-slot
-  claim ends, and no backfilled claim is running past that.
+  slot claims behind it, each whose slowest passed run ends before it, are admitted by backfill; the exclusive claim
+  starts when the 4-slot claim ends, and no backfilled claim is running past that.
+- A claim whose median ends before the head's shadow time but whose slowest passed run doesn't: waits.
+- Overrun: a backfilled claim runs past its slowest passed run and past the head's shadow time. The head waits for
+  it and starts when it ends; once the head has waited `BACKFILL_SECONDS`, no further claim is backfilled ahead of
+  it.
 - A long claim behind the exclusive head: waits.
 - An unmeasured claim: waits.
 - A running claim with no expected end: backfill only of claims ending before the head's enqueue time plus the bound.
@@ -866,12 +935,13 @@ time and need its slots, still waits".
 
 - **`merge_queue.py`.** Lane 1 edits `PLACEHOLDERS`, `binding_errors` and `selection_errors` for `scope`, `undetermined`,
   `run_checks`, `classify`, `rerun_on_base`, `known_cover`, `flake_refs`' caller, `stopped_reuse`, `check_tree`,
-  `batch_round` and `run_records`. Lane 2 edits `binding_errors` for `forgeRetrySeconds` and `reviewGate.carry`, a new
+  `batch_round` and `run_records`. Lane 2's decision 19 change sits in `_run_one` alone; it edits neither `check`
+  nor `prepared`. Lane 2 edits `binding_errors` for `forgeRetrySeconds` and `reviewGate.carry`, a new
   `forge_step`, `resolve`, `merge`, `review_gate`, `land`, `_run_one`, `stopped`, `merge_in`. Lane 3 edits `serve` and
   `claim_turn`. `binding_errors` is edited by lanes 1 and 2 in different keys' blocks: lane 2 appends its checks after
   lane 1's merge, or lane 1 after lane 2's, whichever is accepted second, with a region grant for its lines.
 - **`run_delivery.py`.** Lane 1: `doctor`, `suite_run`, `lead_suite`, `suite_failures`, `run_full_health`,
-  `record_full_health`, `full_health_results` and `post_merge_step`. Lane 2: `review_gate`, `pr_review_current`, the
+  `record_full_health`, `full_health_results`, `post_merge_step` and `SUITE_FINISHED`. Lane 2: `review_gate`, `pr_review_current`, the
   usage text at the top of the file and the parser's `pr-review-current` entry. Lane 3: `wake_words`. Lane 1 changes
   no parser entry: `lead-flake`'s meaning is said in `skills/run-delivery/SKILL.md`.
 - **`delivery_state.py`.** Lane 1: `check_definition`. Lane 3: `_own_claim_waits`.
