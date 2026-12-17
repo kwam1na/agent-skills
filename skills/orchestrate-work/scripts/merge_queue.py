@@ -3874,6 +3874,8 @@ class Runner:
             )
             if unchanged:
                 candidates.append(check)
+        # A re-run another stop ended leaves nothing for this one to read.
+        self.pre_existing.pop(subject, None)
         if candidates:
             self.rerun_on_base(subject, candidates, selected, base_head, context, absent=self.not_on_base(result),
                                changes=changes, result=result)
