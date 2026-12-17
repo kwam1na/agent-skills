@@ -6883,20 +6883,68 @@ class StoppedRunReuseTests(MergeQueueTestCase):
 
     CATALOGUE = [check_entry("a"), check_entry("b", "--flaky-once", "test_b"), check_entry("c")]
 
-    def stopping(self, catalogue: list[dict] | None = None, binding: dict | None = None) -> Adopter:
-        """b fails the first time only, so the first run stops on it, a and c passed."""
-        adopter = self.adopter({"selection": {"lead": True, "catalogue": catalogue or self.CATALOGUE},
-                                **(binding or {})})
-        self.candidate(adopter, {"src/feature.txt": "feature\n"})
-        run("fetch", "--quiet", "origin", cwd=adopter.operator)
-        state_tool.select_checks(adopter.state, "feature", binding=adopter.binding, head=adopter.item("feature")["head"],
-                                 checks=["a", "b", "c"], reason="the lead's reason", repo=adopter.operator,
-                                 base_head=adopter.tip("main"))
-        self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
-        # The stopped run ran each check once, and b once more on the base, which told its failure from the base's.
-        self.assertEqual(self.runs(adopter), {"always": 1, "a": 1, "b": 2, "c": 1})
-        adopter.log.write_text("")
+    @classmethod
+    def setUpClass(cls) -> None:
+        # A class fixture of its own makes the class one unit, so its cases share the adopters `kept` builds.
+        super().setUpClass()
+
+    def kept(self, build: Callable[[], Adopter], *key: object) -> Adopter:
+        """The adopter `build` makes, built once for the class by the real queue and kept; each later case asking for the
+        same one gets that copy put back in the folder it was built in, so every path its binding, clones and record
+        hold is the one it was built with, and its own machine ledger with it. A case may ask more than once, for a
+        fresh copy each time."""
+        cls = type(self)
+        builds = cls.__dict__.get("kept_adopters")
+        if builds is None:
+            builds = cls.kept_adopters = {}
+            cls.addClassCleanup(lambda: [shutil.rmtree(copied.parent, ignore_errors=True) for _, copied in builds.values()])
+            cls.addClassCleanup(delattr, cls, "kept_adopters")
+        name = repr((build.__name__, key))
+        if name not in builds:
+            adopter = build()
+            copied = Path(tempfile.mkdtemp(prefix="kept-adopter-")) / "built"
+            shutil.copytree(adopter.root, copied, symlinks=True)
+            builds[name] = (copy.copy(adopter), copied)
+            adopter.binding = copy.deepcopy(adopter.binding)
+            return adopter
+        original, copied = builds[name]
+        if original.root.exists():
+            remove_tree(original.root)
+        shutil.copytree(copied, original.root, symlinks=True)
+        self.addCleanup(shutil.rmtree, original.root, True)
+        patched = mock.patch.dict(os.environ, {"AGENT_SKILLS_MACHINE_DIR": str(original.root / "machine")})
+        patched.start()
+        self.addCleanup(patched.stop)
+        adopter = copy.copy(original)
+        adopter.binding = copy.deepcopy(original.binding)
         return adopter
+
+    def selected(self, catalogue: list[dict] | None = None, binding: dict | None = None) -> Adopter:
+        """The candidate queued with a, b and c selected, before any run: kept, as `stopping` builds on it."""
+        def build_selected() -> Adopter:
+            adopter = self.adopter({"selection": {"lead": True, "catalogue": catalogue or self.CATALOGUE},
+                                    **(binding or {})})
+            self.candidate(adopter, {"src/feature.txt": "feature\n"})
+            run("fetch", "--quiet", "origin", cwd=adopter.operator)
+            state_tool.select_checks(adopter.state, "feature", binding=adopter.binding,
+                                     head=adopter.item("feature")["head"], checks=["a", "b", "c"],
+                                     reason="the lead's reason", repo=adopter.operator, base_head=adopter.tip("main"))
+            return adopter
+
+        return self.kept(build_selected, catalogue, binding)
+
+    def stopping(self, catalogue: list[dict] | None = None, binding: dict | None = None) -> Adopter:
+        """b fails the first time only, so the first run stops on it, a and c passed. The stop is the queue's own, run
+        once for the class and catalogue and binding, and kept."""
+        def build_stopped() -> Adopter:
+            adopter = self.selected(catalogue, binding)
+            self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+            # The stopped run ran each check once, and b once more on the base, which told its failure from the base's.
+            self.assertEqual(self.runs(adopter), {"always": 1, "a": 1, "b": 2, "c": 1})
+            adopter.log.write_text("")
+            return adopter
+
+        return self.kept(build_stopped, catalogue, binding)
 
     @staticmethod
     def requeue(adopter: Adopter) -> None:
@@ -6967,7 +7015,6 @@ class StoppedRunReuseTests(MergeQueueTestCase):
              "its environment differs in the value of one of"),
         ):
             with self.subTest(name):
-                self.fresh()
                 adopter = self.stopping()
                 kept = adopter.item("feature")["stoppedRun"]
                 rows = [rewrite(row) if row["id"] == "c" else row for row in kept["checks"]]
@@ -7039,23 +7086,22 @@ class StoppedRunReuseTests(MergeQueueTestCase):
         self.assertEqual(self.journal(adopter, "check.reused"), [])
 
     def test_a_record_naming_another_head_or_tree_reuses_nothing(self) -> None:
-        # However a record outlived its head, or a sync made another tree of it, a run there never stands on it.
+        # However a record outlived its head, or a sync made another tree of it, a run there never stands on it. The
+        # record is the real stop's, with only the field each case is about changed, read by the queue's own reader
+        # as a run at the stopped run's head, base and tree reads it.
+        adopter = self.stopping()
+        item = adopter.item("feature")
+        kept = item["stoppedRun"]
+        checks = self.CATALOGUE
         for field, why in (("head", "it was for another head"), ("tree", "the synced tree is not the one it checked")):
             with self.subTest(field):
-                self.fresh()
-                adopter = self.stopping()
-                kept = adopter.item("feature")["stoppedRun"]
                 other = adopter.tip("main") if field == "head" else run("rev-parse", "main^{tree}", cwd=adopter.operator)
-                state = state_tool.read_state(adopter.state)
-                state_tool.patch(adopter.state, writer="runner", version=state["version"],
-                                 selector="queue[subject=feature]", changes={"stoppedRun": {**kept, field: other}})
-                self.requeue(adopter)
-                results = self.run_queue(adopter, "feature")
-                self.assertEqual(self.runs(adopter), {"always": 1, "a": 1, "b": 1, "c": 1})
-                self.assertEqual(self.journal(adopter, "check.reused"), [])
-                notes = [note for result in results for note in result.document()["notes"]]
-                self.assertIn(f"nothing was reused from the stopped run: {why}",
-                              [note.split(",")[0] if field == "head" else note for note in notes])
+                runner = adopter.runner()
+                found = runner.stopped_reuse("feature", {**item, "stoppedRun": {**kept, field: other}}, checks, checks,
+                                             kept["tree"], kept["baseHead"], adopter.operator, None)
+                self.assertEqual(found, {})
+                self.assertEqual([note.split(",")[0] if field == "head" else note for note in runner.notes],
+                                 [f"nothing was reused from the stopped run: {why}"])
 
     def test_a_stop_from_a_broken_base_keeps_nothing(self) -> None:
         adopter = self.adopter()
@@ -7065,12 +7111,7 @@ class StoppedRunReuseTests(MergeQueueTestCase):
         self.assertNotIn("stoppedRun", adopter.item("feature"))
 
     def test_a_stop_from_a_supersede_keeps_nothing(self) -> None:
-        adopter = self.adopter({"selection": {"lead": True, "catalogue": self.CATALOGUE}})
-        self.candidate(adopter, {"src/feature.txt": "feature\n"})
-        run("fetch", "--quiet", "origin", cwd=adopter.operator)
-        state_tool.select_checks(adopter.state, "feature", binding=adopter.binding, head=adopter.item("feature")["head"],
-                                 checks=["a", "b", "c"], reason="the lead's reason", repo=adopter.operator,
-                                 base_head=adopter.tip("main"))
+        adopter = self.selected()
         state = state_tool.read_state(adopter.state)
         lanes = [{"id": "lane-1", "title": "Lane 1", "focus": "", "state": "working", "waitingOn": None,
                   "since": state_tool.now()}]
