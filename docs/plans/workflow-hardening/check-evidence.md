@@ -5,7 +5,8 @@ date: 2026-12-17
 topic: check-evidence
 reviewSlug: workflow-hardening-check-evidence
 execution: code
-status: draft
+status: approved
+approved: 2026-12-17
 ---
 
 # Leave evidence a failed check can be judged by, and select what a change needs - Plan
@@ -502,8 +503,8 @@ adopter it builds; run-checks and gate rows beside the existing `check` and `gat
   drain.
 - A check whose `sh -c` leader exits on `SIGTERM` while the child it started traps and ignores `SIGTERM`, writing its
   pid to a file: after the run, that pid is gone (polled briefly, then `os.kill(pid, 0)` raises `ProcessLookupError`).
-- A check whose `sh -c` leader exits on `SIGTERM` while the child it started traps `SIGTERM`, writes the report and
-  exits: its `found` is read.
+- A check whose `sh -c` leader exits on `SIGTERM` while the child it started traps `SIGTERM`, sleeps about 1s, writes the
+  report and exits: its `found` is read.
 - A check that prints 1 MB while it stops: no hang.
 - `check_limit`, in-process: fixed limit; diff check with `timeoutPerPath` and 0, 2 and 10,000 paths (capped at the
   ceiling); a fractional `timeoutPerPath` (1.1 with three paths on a 1s base: 4.3, so 5) rounds up, which neither truncation nor `round` gives;
