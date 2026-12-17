@@ -297,9 +297,10 @@ class AdmissionTests(LedgerCase):
 
     def test_a_claim_whose_median_ends_in_time_but_whose_slowest_run_does_not_waits(self) -> None:
         self.exclusive_head()
-        self.measure("usually-quick", 60, 60, 700)
+        # The slowest run is recorded first, so it is the maximum that counts, not the newest run.
+        self.measure("usually-quick", 700, 60, 60)
         late = self.request(1, "usually-quick")
-        self.assertEqual(late.record["estimate"]["seconds"], 60)
+        self.assertEqual((late.record["estimate"]["seconds"], late.record["estimate"]["slowest"]), (60, 700))
         self.assertFalse(late.poll())
         self.measure("always-quick", 60, 60, 500)
         self.assertEqual(self.request(1, "always-quick").record["admittedBy"], "backfill")
@@ -328,6 +329,44 @@ class AdmissionTests(LedgerCase):
         outside = self.request(1, "outside")
         self.assertGreater(self.clock() + 1799, bound)
         self.assertFalse(outside.admitted)
+
+    def test_a_claim_ending_exactly_when_the_head_could_start_backfills(self) -> None:
+        suite, _ = self.exclusive_head()
+        drained = machine._moment(suite.record["expectedEnd"])
+        self.measure("exact", drained - (self.clock() + 1))
+        self.assertEqual(self.request(1, "exact").record["admittedBy"], "backfill")
+        self.measure("late", drained - self.clock())
+        self.assertFalse(self.request(1, "late").admitted)
+
+    def test_nothing_backfills_beside_a_running_exclusive_claim(self) -> None:
+        self.set_capacity(14)
+        self.measure("quiet", 600)
+        quiet = self.request(1, "quiet", exclusive=True)
+        self.assertEqual(quiet.record["admittedBy"], "alone")
+        head = self.request(1, "head")
+        self.assertFalse(head.admitted)
+        self.measure("short", 10)
+        short = self.request(1, "short")
+        self.assertFalse(short.admitted, "a claim was backfilled beside a running exclusive claim")
+        self.assertFalse(short.poll())
+        quiet.release()
+        self.assertTrue(head.poll())
+        self.assertTrue(short.poll())
+
+    def test_a_waiting_claim_polled_after_the_head_has_waited_the_bound_waits(self) -> None:
+        self.set_capacity(6)
+        self.measure("V26-4070-suite", 5000)
+        self.request(4, "V26-4070-suite")
+        self.measure("hog", 5000)
+        hog = self.request(2, "hog")
+        head = self.request(1, "full-suite", exclusive=True)
+        self.measure("short", 60)
+        short = self.request(1, "short")
+        self.assertFalse(short.admitted, "no slot was free")
+        self.clock.moment = machine._moment(head.record["enqueuedAt"]) + machine.BACKFILL_SECONDS
+        hog.release()
+        self.assertFalse(short.poll(), "a poll judged the head's wait from when this claim began waiting")
+        self.assertFalse(head.poll())
 
     def test_a_backfilled_claim_that_overruns_holds_the_head_which_starts_when_it_ends(self) -> None:
         suite, head = self.exclusive_head()
@@ -387,6 +426,7 @@ class AdmissionTests(LedgerCase):
 
     def test_status_and_the_waiting_line_name_what_blocks_a_claim(self) -> None:
         suite, head = self.exclusive_head()
+        between = self.request(1, "between")
         probe = self.request(1, "probe")
         self.assertFalse(probe.poll())
         behind = "waits behind exclusive full-suite (delivery V26-4066), which waits on V26-4070-suite"
@@ -399,7 +439,9 @@ class AdmissionTests(LedgerCase):
         waiting = self.ledger.reading()["waiting"]
         self.assertEqual([claim["blockedBy"] for claim in waiting],
                          [{"behind": None, "waitsOn": [suite.id], "words": "waits on V26-4070-suite"},
+                          {"behind": head.id, "waitsOn": [suite.id], "words": behind},
                           {"behind": head.id, "waitsOn": [suite.id], "words": behind}])
+        self.assertEqual([claim["id"] for claim in waiting], [head.id, between.id, probe.id])
         suite.release()
         self.assertEqual(self.ledger.reading()["waiting"][0]["blockedBy"]["words"], "waits on nothing")
 
