@@ -121,10 +121,14 @@ class Record:
         self.tool("focus", f"--lane={lane}", "--text", text or state, "--state", state,
                   f"--waiting-on={waiting_on if state == 'blocked' else ''}")
 
+    def wait_argv(self, *arguments: str, timeout: str = "20") -> list[str]:
+        """The command line every wait of this record starts with."""
+        return [sys.executable, "-B", str(TOOL), "--dir", str(self.directory), "wait", *CALM_WAIT, *arguments, "--poll",
+                "0.05", "--timeout", timeout]
+
     def start_wait(self, *arguments: str, timeout: str = "20") -> subprocess.Popen:
         return subprocess.Popen(
-            [sys.executable, "-B", str(TOOL), "--dir", str(self.directory), "wait", *CALM_WAIT, *arguments, "--poll",
-             "0.05", "--timeout", timeout],
+            self.wait_argv(*arguments, timeout=timeout),
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
 
@@ -708,8 +712,8 @@ class RestartTests(RecordCase):
         )
         restart = json.loads(done.stdout)["restart"]
         parsed = state_tool.wait_arguments(restart)
-        self.assertEqual((parsed.timeout, parsed.poll, parsed.load_multiple, parsed.min_free_bytes, parsed.swap_growth_bytes),
-                         (0.2, 0.05, 1000000.0, 0, 2**60))
+        self.assertEqual((parsed.timeout, parsed.poll, parsed.load_multiple, parsed.min_free_bytes, parsed.swap_growth_bytes,
+                          parsed.swap_baseline), (0.2, 0.05, 1000000.0, 0, 2**60, 0))
         again = subprocess.run(
             [sys.executable, "-B", str(TOOL), "--dir", str(self.record.directory), "wait", *restart],
             capture_output=True, text=True, check=False, timeout=30,
@@ -775,7 +779,9 @@ class CalmWaitTests(MachineCase):
     """The calm thresholds the record's waits start with keep a restart as it was when swap falls between two waits."""
 
     def test_a_falling_swap_reading_leaves_the_restart_as_it_was(self) -> None:
-        parsed = state_tool.wait_arguments(list(CALM_WAIT))
+        # The arguments the record's own waits start with, read as the command line reads them.
+        argv = self.record.wait_argv()
+        parsed = state_tool.wait_arguments(argv[argv.index("wait") + 1:])
         calm = {"swap_baseline": parsed.swap_baseline, "load_multiple": parsed.load_multiple,
                 "min_free_bytes": parsed.min_free_bytes, "swap_growth_bytes": parsed.swap_growth_bytes}
         code, first = self.run_wait([_reading(swapUsedBytes=10 * GIB)], **calm)
