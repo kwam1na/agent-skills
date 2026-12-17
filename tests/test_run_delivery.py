@@ -872,9 +872,9 @@ def posture_tree(repository: Path, base: dict) -> None:
         raise AssertionError(f"no such base kind: {kind}")
 
 
-def posture_vector_repo(vector: dict, folder: Path) -> tuple[Path, dict[str, str]]:
-    """A clone and a local bare remote set up as a vector says: (the clone to read in, the environment to read with).
-    The vector file's `setup` member says what each field means; both readers' cases build their repository here."""
+def posture_skeleton(folder: Path, *, pushed: bool = True) -> None:
+    """The part of every vector's repositories that comes before its declaration: a bare remote, an author with its
+    first commit, and a clone of the remote, with `main` pushed and fetched unless `pushed` is false."""
     remote, author, clone = folder / "remote.git", folder / "author", folder / "clone"
     sh("git", "init", "-q", "--bare", "--initial-branch=main", remote)
     quieten(remote)
@@ -883,14 +883,29 @@ def posture_vector_repo(vector: dict, folder: Path) -> tuple[Path, dict[str, str
     (author / "README.md").write_text("fixture\n")
     commit(author, "first")
     sh("git", "remote", "add", "origin", remote, cwd=author)
-    if vector.get("ref") != "missing":
+    if pushed:
         sh("git", "push", "-q", "origin", "main", cwd=author)
     sh("git", "init", "-q", "--initial-branch=main", clone)
     quieten(clone)
     sh("git", "remote", "add", "origin", remote, cwd=clone)
-    if vector.get("ref") != "missing":
+    if pushed:
         sh("git", "fetch", "-q", "--no-tags", "origin", cwd=clone)
         sh("git", "remote", "set-head", "origin", "main", cwd=clone)
+
+
+def posture_vector_repo(vector: dict, folder: Path, skeleton: Path | None = None) -> tuple[Path, dict[str, str]]:
+    """A clone and a local bare remote set up as a vector says: (the clone to read in, the environment to read with).
+    The vector file's `setup` member says what each field means; both readers' cases build their repository here.
+    With `skeleton`, a folder `posture_skeleton` built, a vector whose ref is pushed starts from a copy of it."""
+    remote, author, clone = folder / "remote.git", folder / "author", folder / "clone"
+    pushed = vector.get("ref") != "missing"
+    if skeleton is not None and pushed:
+        for name in ("remote.git", "author", "clone"):
+            shutil.copytree(skeleton / name, folder / name, symlinks=True)
+        for repository in (author, clone):
+            sh("git", "remote", "set-url", "origin", remote, cwd=repository)
+    else:
+        posture_skeleton(folder, pushed=pushed)
     posture_tree(author, vector["base"])
     if vector["base"]["kind"] != "submodule":  # its gitlink is in the index, and adding everything would drop it
         sh("git", "add", "-A", cwd=author)
@@ -15981,12 +15996,17 @@ class DeliveryPostureReaderTests(unittest.TestCase):
         finally:
             sys.dont_write_bytecode = previous
         cls.file = json.loads(POSTURE_VECTORS.read_text(encoding="utf-8"))
+        # The repositories every vector starts from, built once and copied for each.
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.skeleton = Path(folder.name)
+        posture_skeleton(cls.skeleton)
 
     def resolve(self, vector: dict) -> tuple[dict, float]:
         with tempfile.TemporaryDirectory() as folder:
             # The reader runs with the cleaned environment: none of the runner's delivery settings reach it.
             with mock.patch.dict(os.environ, {name: PLANTED_MARKER for name in TOOL_SETTINGS}):
-                clone, env = posture_vector_repo(vector, Path(folder))
+                clone, env = posture_vector_repo(vector, Path(folder), self.skeleton)
             self.assertEqual(sorted(set(TOOL_SETTINGS) & set(env)), [], "the posture reader got a delivery setting")
             started = time.monotonic()
             with mock.patch.dict(os.environ, env, clear=True):

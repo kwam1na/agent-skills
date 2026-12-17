@@ -355,6 +355,19 @@ class CachedMainTests(unittest.TestCase):
         self.assertTrue(self.kept()[0].endswith(".code"))
         self.assertEqual(self.start("real/large.py", cached=True).stdout, "ran\n")
 
+    def test_a_state_tool_command_that_loads_its_collab_module_reads_as_a_plain_start(self) -> None:
+        # The state tool binds its collab module's `state_tool` to sys.modules['__main__']: a start that left the helper
+        # registered there would hand collab a module without the state tool's names.
+        tool = TESTS.parent / "skills/orchestrate-work/scripts/delivery_state.py"
+        record = self.root / "record"
+        made = self.start(str(tool), "--dir", str(record), "init", "--headline", "a fixture", cached=False)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        argv = (str(tool), "--dir", str(record), "collab-ingest", "--key", "FX-1")
+        plain, cached = self.start(*argv, cached=False), self.start(*argv, cached=True)
+        self.assertEqual((cached.returncode, cached.stdout, cached.stderr), (plain.returncode, plain.stdout, plain.stderr))
+        self.assertEqual(plain.returncode, 1, plain.stderr)
+        self.assertEqual(json.loads(cached.stdout)["code"], "collab.not_shared")
+
     def test_without_a_cache_folder_it_runs_and_keeps_nothing(self) -> None:
         done = self.start("real/seen.py", cached=True, cache=False)
         self.assertEqual(done.returncode, 0, done.stderr)
