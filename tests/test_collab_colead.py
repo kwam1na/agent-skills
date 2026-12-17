@@ -458,21 +458,6 @@ class QueueAcrossSeatsTests(mq.MergeQueueTestCase):
     def item(self, machine, subject: str = "feature") -> dict:
         return next(entry for entry in machine.state()["queue"] if entry["subject"] == subject)
 
-    def test_bs_accepted_hand_off_reaches_as_queue_at_its_start_without_its_planned_story_and_merges(self) -> None:
-        head = self.adopter.lane_commit("feature", {"src/app.txt": "app two\n"})
-        state_tool.handoff(self.b.directory, lane="lane-1", subject="feature", head=head, change_request="cr-1")
-        state_tool.accept_handoff(self.b.directory, "feature")
-        self.b.push()
-        self.a.take()
-        item = self.item(self.a)
-        self.assertEqual((item["stage"], item.get("pending"), self.a.state().get("planned")), ("queued", None, []))
-        results = self.runner().run_command("run", ["feature"])
-        self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document())
-        self.assertEqual(self.item(self.a)["stage"], "merged")
-        self.a.push()
-        self.b.take()
-        self.assertEqual(self.item(self.b)["stage"], "merged")
-
     def test_a_re_hand_off_after_the_queue_sent_the_story_back_resets_its_start_and_the_queue_runs_it_again(self) -> None:
         head = self.adopter.lane_commit("feature", {"src/app.txt": "app two\n"})
         state_tool.handoff(self.b.directory, lane="lane-1", subject="feature", head=head, change_request="cr-1")
@@ -543,12 +528,16 @@ class QueueAcrossSeatsTests(mq.MergeQueueTestCase):
                 self.assertEqual(ran.returncode, 1, ran.stderr)
                 self.assertEqual(json.loads(ran.stdout.strip().splitlines()[-1])["code"], "queue.not_held")
 
-    def test_serve_refuses_where_the_seat_does_not_hold_the_queue(self) -> None:
+    def test_serve_refuses_where_the_seat_does_not_hold_the_queue_and_bs_accepted_hand_off_merges_on_as(self) -> None:
+        """b's accepted hand-off reaches a's queue at its start, without its planned story. b's serve is refused with
+        D20's surfaces as they were; a's, holding the queue, serves it through to its merge, which reaches b."""
         head = self.adopter.lane_commit("feature", {"src/app.txt": "app two\n"})
         state_tool.handoff(self.b.directory, lane="lane-1", subject="feature", head=head, change_request="cr-1")
         state_tool.accept_handoff(self.b.directory, "feature")
         self.b.push()
         self.a.take()
+        item = self.item(self.a)
+        self.assertEqual((item["stage"], item.get("pending"), self.a.state().get("planned")), ("queued", None, []))
         self.a.push()
         self.b.take()
 
@@ -565,6 +554,10 @@ class QueueAcrossSeatsTests(mq.MergeQueueTestCase):
         self.assertEqual([result.document()["outcome"] for result in served][-1:], ["merged"], served)
         self.assertEqual([entry["subject"] for entry in self.a.journal() if entry["kind"] == "candidate.merged"],
                          ["feature"])
+        self.assertEqual(self.item(self.a)["stage"], "merged")
+        self.a.push()
+        self.b.take()
+        self.assertEqual(self.item(self.b)["stage"], "merged")
 
 
 if __name__ == "__main__":
