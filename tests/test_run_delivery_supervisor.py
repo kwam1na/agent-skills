@@ -2661,8 +2661,9 @@ if Path({str(flag)!r}).exists() and Path("src/one.txt").read_text() == "one\\n":
 
     def test_a_requeue_says_which_checks_the_stopped_run_lets_the_queue_reuse_and_which_it_runs(self) -> None:
         # The first check to run on the candidate fails once while the flag is armed; the base's re-run of it passes,
-        # so the stop is the candidate's own and keeps what passed.
-        fx = self.fixture()
+        # so the stop is the candidate's own and keeps what passed. FX-2 is handed off already; the base then gains the
+        # check, which the queue's sync brings to the candidate before any run.
+        fx = self.handed_fixture()
         m = fx.main
         flag = fx.tmp / "fail-once"
         (m / "tools/check.py").write_text(CHECK + f"""
@@ -2673,7 +2674,6 @@ if Path({str(flag)!r}).exists() and Path("src/one.txt").exists():
 """)
         commit(m, "FX-1: a check that fails once on the candidate on demand")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
-        hand_off(fx, "FX-2", "lane-1")
         code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_one,tests.test_two", "--reason", "both",
                             cwd=m)
         self.assertEqual(code, 0, out)
