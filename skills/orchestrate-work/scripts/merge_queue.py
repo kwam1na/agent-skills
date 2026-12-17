@@ -66,6 +66,14 @@ NAMED_IDS = check_failures.NAMED_IDS
 FULL_HEALTH_TIMEOUT_MOST = 2147483
 # Reasons that stop the whole queue rather than one candidate.
 QUEUE_STOPPING = frozenset({"base_broken", "merged_unverified", "batch_tree_mismatch"})
+# A forge step that exits 75 (machine.EX_TEMPFAIL) reached no verdict for a transient reason: it is tried again, after
+# the first wait doubling to the longest, until forgeRetrySeconds (this default) have passed.
+FORGE_RETRY_SECONDS = 300
+FORGE_RETRY_MOST = 3600
+FORGE_RETRY_FIRST = 5.0
+FORGE_RETRY_LONGEST = 60.0
+# The requeued stops a pause journals with its cause: nothing was at fault, and serve takes the candidate again.
+PAUSES = frozenset({"forge_unavailable", "base_moved"})
 # The highest signal number: an exit of 128 plus one up to this reports a run stopped by that signal.
 HIGHEST_SIGNAL = signal.NSIG - 1
 # Reasons for which the runner attempted nothing and leaves the queue as it was.
@@ -623,6 +631,8 @@ def binding_errors(binding: object) -> list[str]:
             errors.append("/reviewGate/timeoutSeconds: above checkTimeoutCeiling")
     if binding["checkTimeoutSeconds"] > binding["checkTimeoutCeiling"]:
         errors.append("/checkTimeoutSeconds: above checkTimeoutCeiling")
+    if binding.get("forgeRetrySeconds", 0) > FORGE_RETRY_MOST:
+        errors.append(f"/forgeRetrySeconds: above {FORGE_RETRY_MOST}, an hour of a forge step answering 75")
     # fullHealthTimeoutSeconds is the post-merge run's own bound: checkTimeoutCeiling bounds the queue's checks, not it.
     # A wait longer than the platform's process wait can take would overflow it rather than time out.
     if binding.get("fullHealthTimeoutSeconds", 0) > FULL_HEALTH_TIMEOUT_MOST:
@@ -1308,6 +1318,9 @@ class Runner:
         self.check_claim: machine.Claim | None = None
         self.now_why: str | None = None
         self.wait_seconds: float | None = None
+        # The clock and sleep a forge step's retries read, which tests replace.
+        self.clock: Callable[[], float] = time.monotonic
+        self.sleep: Callable[[float], None] = time.sleep
         self._machine: machine.Ledger | None = None
         self._machine_repository: str | None = None
         self._tool_digests: dict[tuple[str, int, int], str] = {}
@@ -2511,7 +2524,7 @@ class Runner:
 
     def resolve(self, subject: str, context: Context, cwd: Path) -> tuple[str, str]:
         timeout = self.binding["checkTimeoutSeconds"]
-        completed = self.run_argv(self.binding["candidate"], cwd, context, timeout)
+        completed = self.forge_step("candidate", self.binding["candidate"], cwd, context, timeout)
         try:
             resolved = json.loads(completed.stdout)
         except json.JSONDecodeError:
@@ -2533,6 +2546,45 @@ class Runner:
         if branch == self.base:
             raise Stop("ref_invalid", f"{subject} resolved to the base branch")
         return branch, resolved["head"]
+
+    def forge_step(self, step_id: str, argv: list[str], cwd: Path, context: Context, timeout: float,
+                   landed: Callable[[], bool] | None = None) -> Completed:
+        """Run a step that talks to the forge, trying it again while it exits 75, after a wait from FORGE_RETRY_FIRST
+        doubling to FORGE_RETRY_LONGEST, until the binding's forgeRetrySeconds have passed; then the candidate goes
+        back to the queue as forge_unavailable. ``landed`` is asked after each 75 before trying again: a merge the
+        forge made though it answered 75 is returned as it is, never made twice. Any other exit is returned."""
+        limit = self.binding.get("forgeRetrySeconds", FORGE_RETRY_SECONDS)
+        began, wait = self.clock(), FORGE_RETRY_FIRST
+        while True:
+            completed = self.run_argv(argv, cwd, context, timeout)
+            if completed.timed_out or completed.returncode != machine.EX_TEMPFAIL:
+                return completed
+            if landed is not None and landed():
+                return completed
+            left = limit - (self.clock() - began)
+            if left <= 0:
+                said, kept = self.refusal(step_id, completed)
+                raise Stop("forge_unavailable", f"{step_id} answered 75, try again later, for {limit:g}s: {said}; "
+                                                f"{kept}; the candidate is queued again", requeued=True)
+            self.sleep(min(wait, left))
+            wait = min(wait * 2, FORGE_RETRY_LONGEST)
+
+    def landed_beside(self, merged: str, base_head: str, synced: str) -> list[str] | None:
+        """The base commits a merge landed beside: none when ``merged`` is ``synced``'s tree on top of ``base_head``;
+        the commits between ``base_head`` and its first parent when that parent descends from ``base_head`` and the
+        merged tree is what ``synced`` merged into that parent makes; None, unverified, for any other first parent or
+        tree, a rewritten base among them."""
+        parent = self.git("rev-parse", "--verify", "-q", f"{merged}^1", check=False).stdout.strip()
+        if not parent:
+            return None
+        if parent == base_head:
+            return [] if self.tree(merged) == self.tree(synced) else None
+        if self.git("merge-base", "--is-ancestor", base_head, parent, check=False).returncode != 0:
+            return None
+        written = self.git("merge-tree", "--write-tree", "--no-messages", parent, synced, check=False)
+        if written.returncode != 0 or written.stdout.split()[:1] != [self.tree(merged)]:
+            return None
+        return self.git("rev-list", "--reverse", f"{base_head}..{parent}").stdout.split()
 
     def candidate_said(self, completed: Completed, resolved: object, timeout: float) -> str:
         """Why the candidate step gave no branch and head, as a stop says it: its exit, the end of its stderr, and the
@@ -4177,13 +4229,19 @@ class Runner:
         try:
             self.await_candidate(subject, resolving, anchor, handed, synced)
             self.seam("after_branch_moved", subject)
-            readied = self.run_argv(self.binding["ready"], anchor, context, timeout)
+            readied = self.forge_step("ready", self.binding["ready"], anchor, context, timeout)
             if readied.returncode != 0:
                 said, kept = self.refusal("ready", readied)
                 raise Stop("ready_refused", f"ready refused {subject}: {said}; {kept}")
             self.review_gate(subject, synced, anchor, context)
-            merging = self.run_argv(self.binding["merge"], anchor, context, timeout)
-            if merging.returncode != 0:
+
+            def landed() -> bool:
+                moved_to = self.fetch(self.base, "base")
+                return moved_to != base_head and self.landed_beside(moved_to, base_head, synced) is not None
+
+            merging = self.forge_step("merge", self.binding["merge"], anchor, context, timeout, landed=landed)
+            # A 75 returned is a merge the forge made though it answered 75 (see landed).
+            if merging.returncode not in (0, machine.EX_TEMPFAIL) or merging.timed_out:
                 # Why it refused, from the command itself: its whole output in a log, a bounded and scrubbed tail here.
                 said, kept = self.refusal("merge", merging)
                 raise Stop("merge_refused", f"merge refused {subject} at {synced}: {said}; {kept}")
@@ -4195,16 +4253,21 @@ class Runner:
             raise
         merged = self.fetch(self.base, "base")
         result.mergedHead = merged
-        parent = self.git("rev-parse", "--verify", "-q", f"{merged}^1", check=False).stdout.strip()
-        if self.tree(merged) != self.tree(synced) or parent != base_head:
+        # A commit that landed on the base beside the merge, from outside the queue, is no break: the post-merge
+        # full run checks the combination at the new head.
+        beside = self.landed_beside(merged, base_head, synced)
+        if beside is None:
             raise Stop("merged_unverified", f"{self.base} at {merged} is not {synced}'s tree on top of {base_head}")
         # Read before the row is finished: its checks say which known failures the landing passed.
         landed = {row["id"]: row for row in item.get("checks") or []}
         # The commit the story landed as, whichever strategy the forge used: a squash leaves the synced head off the base.
         self.finish_item(subject, "merged", fields={"landedSha": merged})
-        self.write(build=lambda current: (self.known_after_landing(current, base_head, merged, landed),
+        # A known failure moves only from the head the merge landed on: beside a move, the one declared at the moved
+        # base's head, while one at the head the candidate was checked on lapses, as on any base move.
+        onto = beside[-1] if beside else base_head
+        self.write(build=lambda current: (self.known_after_landing(current, onto, merged, landed),
                                           {"/meta/baseHead": merged}))
-        self.journal("candidate.merged", subject, data={"head": synced})
+        self.journal("candidate.merged", subject, data={"head": synced, **({"beside": beside} if beside else {})})
         ref = self.queue_ref(subject)
         if self.git("push", "--quiet", f"--force-with-lease={ref}:{synced}", self.remote, f":{ref}",
                     check=False).returncode != 0:
@@ -4223,7 +4286,8 @@ class Runner:
         gate = self.binding.get("reviewGate")
         if gate is None:
             return
-        completed = self.run_argv(gate["argv"], anchor, context, gate.get("timeoutSeconds", self.binding["checkTimeoutSeconds"]))
+        completed = self.forge_step("review-gate", gate["argv"], anchor, context,
+                                    gate.get("timeoutSeconds", self.binding["checkTimeoutSeconds"]))
         if completed.timed_out or completed.returncode != 0:
             # Its output may carry whatever the forge printed, secrets included: it stays in a log, as a failed check's does.
             log = self.save_log("review-gate", completed)
@@ -4611,10 +4675,17 @@ class Runner:
                 stop.detail += f"; {subject} is the base's named repair, so the base still awaits repair"
                 result.stop["detail"] = stop.detail
         if stop.requeued:
-            # Nothing was at fault: the candidate is queued again, and neither a stop nor a broken base is journaled.
+            # Nothing was at fault: the candidate is queued again, and no broken base is journaled. A pause says its
+            # cause, so the views show the candidate waiting on the forge or the base rather than stopped.
             if subject is not None:
                 with contextlib.suppress(Stop, delivery_state.StateError):
                     self.write(build=_put_back(subject))
+                if stop.reason in PAUSES:
+                    with contextlib.suppress(Stop, delivery_state.StateError, OSError):
+                        self.journal("candidate.stopped", subject,
+                                     data={"reason": stop.reason, "detail": stop.detail, "requeued": True,
+                                           **({"leftOnBranch": stop.left_on_branch} if stop.left_on_branch else {})},
+                                     because=self.cause(stop, subject))
             return
         pending = self.pending_verdicts.pop(subject, None) if subject is not None else None
         with contextlib.suppress(Stop, delivery_state.StateError):
@@ -4774,10 +4845,32 @@ class Runner:
         """
         retries = 1
         carried: dict | None = None
+
+        def spent(name: str, step: Callable[[str, Result], None]) -> Callable[[str, Result], None]:
+            """The step, with a base move it meets once the re-sync is spent turned into a pause: the candidate goes
+            back to the queue rather than stopping. Decided here, before prepared settles the stop."""
+            def run(subject: str, result: Result) -> None:
+                try:
+                    step(subject, result)
+                except Stop as stop:
+                    if stop.reason != "base_moved" or stop.requeued or retries > 0:
+                        raise
+                    plan = None
+                    with contextlib.suppress(Stop, RuntimeError, delivery_state.StateError):
+                        plan = self.carry_plan(subject) if name == "merge" else None
+                    if plan:
+                        raise
+                    paused = Stop("base_moved", f"{stop.detail}; it moved again after the re-sync, so the candidate is "
+                                                "queued again", stop.paths, requeued=True)
+                    paused.left_on_branch = stop.left_on_branch
+                    raise paused from stop
+            return run
+
         while True:
             for name, step in (("sync", self.sync), ("check", self.check), ("merge", self.merge)):
                 if name == "check" and carried:
                     step = functools.partial(self.check, carried=carried)
+                step = spent(name, step)
                 self.carried_now = []
                 result = self.prepared(name, subject, lambda result, step=step: step(subject, result))
                 results.append(result)

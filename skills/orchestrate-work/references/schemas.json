@@ -3233,6 +3233,7 @@
           "ready_refused",
           "review_not_current",
           "merge_refused",
+          "forge_unavailable",
           "merged_unverified",
           "batch_tree_mismatch",
           "binding_invalid",
@@ -3716,6 +3717,11 @@
         "minimum": 1
       },
       "checkTimeoutCeiling": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "forgeRetrySeconds": {
+        "description": "Optional. How long, in seconds, the queue tries a forge step again while it exits 75 (EX_TEMPFAIL, no verdict for a transient reason): the candidate step, ready, reviewGate and merge, each after a wait of 5 seconds doubling to at most 60. Still 75 after it, the candidate goes back to the queue as forge_unavailable and the base is untouched. 300 when absent, and at most 3600.",
         "type": "integer",
         "minimum": 1
       },
