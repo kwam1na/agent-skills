@@ -59,6 +59,7 @@ BINDING_PATH = ".agents/orchestration.json"
 RESULT_VERSION = "merge-queue-result/1"
 PLACEHOLDERS = frozenset({
     "candidate", "branch", "head", "expectedHead", "base", "baseHead", "treeSha", "ref", "workRoot", "checkMode",
+    "scopeFile",
 })
 PLACEHOLDER = re.compile(r"^\{([A-Za-z]+)\}$")
 NAMED_IDS = check_failures.NAMED_IDS
@@ -720,9 +721,10 @@ def stopped_words(check_id: str, completed: Completed) -> str:
     return f"{check_id} ended by signal {-code}" if code is not None and code < 0 else f"{check_id} exited {code}"
 
 
-def failure_words(check_id: str, failures: list[str], log: str | None) -> str:
-    """A failed check as a stop or the journal names it: the check, its failing tests and its log."""
-    parts = []
+def failure_words(check_id: str, failures: list[str], log: str | None, already: int | None = None) -> str:
+    """A failed check as a stop or the journal names it: the check, its failing tests and its log. With ``already``,
+    the count of its failures the main line fails too, which ``failures`` list after the new ones."""
+    parts = [] if already is None else [f"{len(failures) - already} new, {already} already failing on the main line"]
     if failures:
         more = f" and {len(failures) - STOP_FAILURES} more" if len(failures) > STOP_FAILURES else ""
         parts.append("failing " + ", ".join(failures[:STOP_FAILURES]) + more)
@@ -759,11 +761,27 @@ TURN_COMMANDS = ("check", "run", "batch")
 
 def undetermined(check: dict, binding: dict) -> list[str]:
     """The placeholders other than {treeSha} in a check's argv, its profile's environment and the binding's prepare
-    steps: what the tree does not determine, so a recorded run of the check stands for no other."""
+    steps: what the tree does not determine, so a recorded run of the check stands for no other. A diff-scoped
+    check's result depends on the base it is diffed against, so it is never determined by the tree alone."""
     profile = binding["profiles"].get(check.get("environmentProfile", ""), {"environment": {}})["environment"]
     elements = [*check["argv"], *profile.values(), *(element for argv in binding["prepare"] for element in argv)]
-    return sorted({element for element in elements
-                   if PLACEHOLDER.match(element) and PLACEHOLDER.match(element)[1] != "treeSha"})
+    found = {element for element in elements if PLACEHOLDER.match(element) and PLACEHOLDER.match(element)[1] != "treeSha"}
+    if check.get("scope") == "diff":
+        found.add("a diff scope")
+    return sorted(found)
+
+
+def scoped(check: dict) -> bool:
+    """Whether a check is diff-scoped and takes its scope as a file: only then is its base re-run run over the
+    candidate's paths and its failures compared. A diff check without {scopeFile} runs and is re-run as a fixed one."""
+    return check.get("scope") == "diff" and "{scopeFile}" in check["argv"]
+
+
+def scopeless(binding: dict) -> list[str]:
+    """The ids of the binding's diff-scoped checks that can't take a scope, having no {scopeFile} in their argv."""
+    catalogue = (binding.get("selection") or {}).get("catalogue") or []
+    checks = {check["id"]: check for check in [*catalogue, *binding["alwaysRun"], *binding["fallback"]]}
+    return [name for name, check in checks.items() if check.get("scope") == "diff" and not scoped(check)]
 
 
 def fact_differences(record: dict, facts: dict) -> list[str]:
@@ -835,6 +853,13 @@ def selection_errors(checks: list[dict], binding: dict, check_cwd: Path | None) 
             problems.append(f"{check['id']}: cwd leaves the checkout")
         if check_cwd is None and (Path(check["cwd"]).is_absolute() or ".." in Path(check["cwd"]).parts):
             problems.append(f"{check['id']}: cwd leaves the checkout")
+        if check.get("scope") != "diff":
+            if "{scopeFile}" in check["argv"]:
+                problems.append(f"{check['id']}: {{scopeFile}} is given only to a diff-scoped check; fix: set scope "
+                                "to diff, or remove it")
+            if "preExisting" in check:
+                problems.append(f"{check['id']}: preExisting applies only to a diff-scoped check; fix: set scope to "
+                                "diff, or remove it")
     problems += check_failures.declaration_errors(checks)
     if not problems and order_checks(checks) is None:
         problems.append("prerequisites form a cycle")
@@ -1296,6 +1321,9 @@ class Runner:
         self.checked: dict[str, str] = {}
         self.ended: dict[str, dict] = {}
         self.pending_verdicts: dict[str, dict] = {}
+        # Per subject, each diff check a base re-run found failing where the candidate does: its new failure ids, and
+        # those the main line fails too, in the candidate's order.
+        self.pre_existing: dict[str, dict[str, dict]] = {}
         self.pending_judged: dict[str, list[dict]] = {}
         self._live: set[subprocess.Popen] = set()
         self._live_lock = threading.Lock()
@@ -1577,6 +1605,25 @@ class Runner:
                     what = said if completed.timed_out else f"failed: {said}"
                     raise Stop("prepare_failed", f"prepare {argv[0]} {what} in the fresh {label} checkout of {commit}; {kept}")
         return path
+
+    def scope_file(self, directory: Path, changes: list[dict], commit: str) -> str:
+        """Write a diff-scoped check's scope at ``directory``/paths and return its path: the paths ``changes`` name,
+        old and new, that ``commit``'s tree has, sorted and each ended by NUL, as `git diff -z --name-only` prints
+        them. It is a file, outside any checkout, because a scope can outgrow an argv."""
+        named = {path for change in changes for path in (change["path"], change.get("oldPath")) if path}
+        listed = set(self.git("ls-tree", "-r", "-z", "--name-only", commit).stdout.split("\0")) if named else set()
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / "paths"
+        path.write_bytes(b"".join(name.encode("utf-8") + b"\0" for name in sorted(named & listed)))
+        return str(path)
+
+    def scope_context(self, context: Context, changes: list[dict], commit: str, label: str) -> Context:
+        """``context`` with {scopeFile} naming the scope of ``changes`` at ``commit``, in a folder this run removes with
+        its checkouts."""
+        self._counter += 1
+        directory = self.work_root / "checkouts" / f"{self._counter:02d}-{label}-scope"
+        self.checkouts.append(directory)
+        return context.with_values(scopeFile=self.scope_file(directory, changes, commit))
 
     def remove_checkouts(self) -> None:
         for path in self.checkouts:
@@ -1911,12 +1958,8 @@ class Runner:
         """
         if state != "failed" or not base_head or not failures:
             return None
-        if found is not None:
-            listed = found.get("failures") or []
-            if "unread" in found or not listed or found.get("more"):
-                return None
-            if found.get("totals", {}).get("failed", len(listed)) != len(listed):
-                return None
+        if check_failures.complete_ids(failures, found, False) is None:
+            return None
         declared = next((entry for entry in self.state().get("knownFailures", [])
                          if entry["baseHead"] == base_head and entry["check"] == check_id), None)
         if declared is None or not all(any(re.fullmatch(pattern, failure["id"]) for pattern in declared["tests"])
@@ -2198,7 +2241,7 @@ class Runner:
         for name in ids:
             add(name, ())
         ordered = order_checks(chosen) or chosen
-        given = {"treeSha", "workRoot"}
+        given = {"treeSha", "workRoot", "scopeFile"}
         for check in ordered:
             profile = self.profile_environment(check)
             varying = sorted({element for element in [*check["argv"], *profile.values(),
@@ -2206,7 +2249,8 @@ class Runner:
                               if PLACEHOLDER.match(element) and PLACEHOLDER.match(element)[1] not in given})
             if varying:
                 raise Stop("binding_invalid", f"{check['id']} uses {', '.join(varying)}, which a run at a commit "
-                                              "has no value for; run-checks gives only {treeSha} and {workRoot}")
+                                              "has no value for; run-checks gives only {treeSha}, {workRoot} and "
+                                              "{scopeFile}")
         runs = self.work_root / "runs"
         runs.mkdir(parents=True, exist_ok=True)
         self.state_directory = runs
@@ -2228,7 +2272,11 @@ class Runner:
             private = Path(self.git("rev-parse", "--absolute-git-dir", cwd=checkout).stdout.strip())
             (private / CHECKOUT_MARKER).write_bytes(b"")
             tree = self.tree(commit)
-            context = Context({"workRoot": str(self.work_root), "treeSha": tree})
+            # A diff-scoped check runs over what the head changes since it forked from the base, as a lane sees it.
+            fork = self.git("merge-base", f"refs/remotes/{self.remote}/{self.base}", commit, check=False).stdout.strip()
+            context = Context({"workRoot": str(self.work_root), "treeSha": tree,
+                               "scopeFile": self.scope_file(directory / "scope", self.changes(fork, commit) if fork else [],
+                                                            commit)})
             problems = selection_errors(ordered, binding, check_cwd=checkout) + self.profile_errors(ordered)
             if problems:
                 raise Stop("selection_invalid", "; ".join(problems)[:800])
@@ -3027,7 +3075,7 @@ class Runner:
             if changes:
                 raise Stop("no_checks", "nothing would check this candidate's changes")
             result.notes.append("the candidate changes nothing, so no check was selected")
-        checked = context.with_values(treeSha=self.tree(synced))
+        checked = self.scope_context(context.with_values(treeSha=self.tree(synced)), changes, synced, "check")
         # A plan made for another base head says nothing of the commits after it: then every check runs again.
         carry = self.carry(subject, checks, carried if carried and carried["to"] == base_head else None, result,
                            checkout, checked)
@@ -3802,7 +3850,13 @@ class Runner:
         return outcomes
 
     def classify(self, subject: str, failed: list[dict], selected: list[dict], checkout: Path, base_head: str, changes: list[dict], context: Context, result: Result) -> None:
-        """A failure is the base's own only when the base fails the same check unchanged."""
+        """A failure is the base's own only when the base fails the same check unchanged.
+
+        A diff-scoped check is re-run over the candidate's paths, and its failures the base has too are pre-existing.
+        When every failed check is a diff check whose every failure is pre-existing, under the proceed policy, and
+        nothing was skipped for want of one, it returns with the verdict journaled and no stop: the candidate goes on.
+        Otherwise it stops, naming each diff check's new failures first and counting those already on the main line.
+        """
         changed = {change["path"] for change in changes} | {change.get("oldPath") for change in changes}
         candidates = []
         root = checkout.resolve()
@@ -3821,8 +3875,23 @@ class Runner:
             if unchanged:
                 candidates.append(check)
         if candidates:
-            self.rerun_on_base(subject, candidates, selected, base_head, context, absent=self.not_on_base(result))
-        raise Stop("check_failed", "failing checks: " + "; ".join(self.failure_text(check["id"], result) for check in failed))
+            self.rerun_on_base(subject, candidates, selected, base_head, context, absent=self.not_on_base(result),
+                               changes=changes, result=result)
+        found = self.pre_existing.pop(subject, {})
+        pending = self.pending_verdicts.get(subject)
+        if pending is not None and all(check["id"] in found and not found[check["id"]]["new"] for check in failed):
+            pending["verdict_code"] = "pre_existing"
+            skipped = any(entry["state"] == "skipped" for entry in result.checks)
+            if not skipped and all(check.get("preExisting", "proceed") == "proceed" for check in failed):
+                # Nothing it failed is new: the verdict is journaled now, as no stop will journal it.
+                self.pending_verdicts.pop(subject)
+                self.flush_judged(subject)
+                self.end_rerun(subject, base_head, pending["began"], verdict_code="pre_existing",
+                               results=pending["results"])
+                self.stopping.pop(subject, None)
+                return
+        raise Stop("check_failed", "failing checks: " + "; ".join(self.failure_text(check["id"], result, found.get(check["id"]))
+                                                                  for check in failed))
 
     def not_on_base(self, result: Result) -> set[str]:
         """The ids of the lead's checks the base's binding has no check of, which a base re-run doesn't run.
@@ -3840,7 +3909,8 @@ class Runner:
         return {name for member in lead["members"] for name in member["checks"] if name not in known}
 
     def rerun_on_base(self, subject: str, candidates: list[dict], selected: list[dict], base_head: str, context: Context,
-                      absent: set[str] = frozenset()) -> None:
+                      absent: set[str] = frozenset(), changes: list[dict] | None = None,
+                      result: Result | None = None) -> None:
         """Re-run the failing checks on the base, on the record: the wait is written before it starts, and its verdict journaled.
 
         The candidate already failed, so the checking panel says it waits on the
@@ -3850,6 +3920,12 @@ class Runner:
         raises base_rerun_stopped instead (see rerun_stopped). A check in
         ``absent``, which the base's binding doesn't have, is recorded as
         not_on_base and not run; with nothing else to run, no base checkout is made.
+
+        A diff-scoped check runs over the paths of the candidate's ``changes``
+        the base has, and never breaks the base: by its own measure the base's
+        diff covers nothing. When its failures there and on the candidate, in
+        ``result``, are both complete lists sharing an id, it is pre_existing,
+        counting the new failures and those already on the main line.
         """
         began = time.monotonic()
         waiting = {"startedAt": now(), "checks": [check["id"] for check in candidates]}
@@ -3877,6 +3953,8 @@ class Runner:
                 base_checkout = self.checkout(base_head, "base-rerun",
                                               context=context.with_values(treeSha=self.tree(base_head)))
                 base_context = context.with_values(head=base_head, treeSha=self.tree(base_head))
+                if any(scoped(check) for check in runnable):
+                    base_context = self.scope_context(base_context, changes or [], base_head, "base-rerun")
             by_id = {check["id"]: check for check in selected}
             for check in runnable:
                 if self.ending(subject) is not None:
@@ -3934,12 +4012,29 @@ class Runner:
                                  data={"check": check["id"], "tests": [failure["id"] for failure in failures],
                                        "repair": known["repair"], "onBase": True},
                                  because=[known.get("decision")])
+                outcome = "known" if known is not None else "failed" if failed_run(completed) else "passed"
+                counts: dict = {}
+                already: list[str] = []
+                if scoped(check) and outcome == "failed":
+                    theirs = self.candidate_ids(check["id"], result)
+                    ours = check_failures.complete_ids(failures, found, completed.timed_out)
+                    already = [name for name in theirs or [] if name in (ours or [])]
+                    if theirs is not None and ours is not None and already:
+                        outcome = "pre_existing"
+                        new = [name for name in theirs if name not in already]
+                        counts = {"new": len(new), "preExisting": len(already)}
+                        self.pre_existing.setdefault(subject, {})[check["id"]] = {"new": new, "already": already}
+                    else:
+                        already = []
+                # A diff check's base failure is over the candidate's scope, so it says nothing of the base at large:
+                # no verdict joins baseReruns for it.
                 self.record_rerun(subject, check["id"], failures, log,
-                                  verdict=("failed" if failed_run(completed) else "passed", base_head))
-                results.append({"check": check["id"],
-                                "result": "known" if known is not None else "failed" if failed_run(completed) else "passed",
+                                  verdict=None if scoped(check) else
+                                  ("failed" if failed_run(completed) else "passed", base_head),
+                                  already=already)
+                results.append({"check": check["id"], "result": outcome, **counts,
                                 **({"retried": True} if retried else {}), "log": log})
-                if failed_run(completed) and known is None:
+                if failed_run(completed) and known is None and not scoped(check):
                     named = failure_words(check["id"], [failure["id"] for failure in failures], log)
                     broken = Stop("base_broken", f"{named} also fails on {self.base} at {base_head}; it could also be "
                                                  "cross-talk with another run on the same machine (a shared port, "
@@ -3964,10 +4059,10 @@ class Runner:
         if stopped is not None:
             self.flush_judged(subject)
             raise self.rerun_stopped(subject, base_head, began, stopped)
-        # The verdict is journaled with the stop it leads to, in one write that re-reads the row (see stopped).
-        # Not on the base when no check was judged there and one wasn't the base's to run. A known failure there is
-        # judged: it reads as the base passing.
-        judged = any(result["result"] in ("passed", "failed", "known") for result in results)
+        # The verdict is journaled with the stop it leads to, in one write that re-reads the row (see stopped), or by
+        # classify when every failure was already on the main line. Not on the base when no check was judged there
+        # and one wasn't the base's to run. A known failure there is judged: it reads as the base passing.
+        judged = any(result["result"] in ("passed", "failed", "known", "pre_existing") for result in results)
         lacking = any(result["result"] == "not_on_base" for result in results)
         verdict_code = ("base_broken" if broken is not None else "not_on_base" if lacking and not judged
                         else "candidate_failed")
@@ -4000,6 +4095,15 @@ class Runner:
                                           f"of the base; {subject} is queued again, to be checked once more at {pair}",
                     requeued=True)
 
+    @staticmethod
+    def candidate_ids(check_id: str, result: Result | None) -> list[str] | None:
+        """The candidate's failure ids of a check, from its last run in ``result``, or None when its list isn't
+        complete."""
+        entry = next((item for item in reversed(result.checks) if item["id"] == check_id), None) if result else None
+        if entry is None:
+            return None
+        return check_failures.complete_ids(entry.get("failures") or [], entry.get("found"), entry["state"] == "timed_out")
+
     def rerun_outcome(self, check: dict, checkout: Path, completed: Completed) -> tuple[list[dict], str, dict | None]:
         """A base re-run's failing tests, from its declared report when it reads, else as the binding's failure pattern
         finds them, its kept log, and what its report found, which says whether the list is complete. The row's
@@ -4013,8 +4117,9 @@ class Runner:
         return failures, self.save_log(f"{check['id']}.base-rerun", completed), found
 
     def record_rerun(self, subject: str, check_id: str, failures: list[dict], log: str,
-                     verdict: tuple[str, str] | None = None) -> None:
-        """Put a base re-run's failing tests and log on the candidate's queue row, beside its own run's.
+                     verdict: tuple[str, str] | None = None, already: list[str] | None = None) -> None:
+        """Put a base re-run's failing tests and log on the candidate's queue row, beside its own run's, and, for a
+        diff check, ``already``: the candidate's failures the main line fails too, counted and the first named.
 
         A judged re-run also joins the record's baseReruns with its verdict and the base head it checked out,
         which outlive the row's checks, so select can warn of a selected check the base fails at that head.
@@ -4031,9 +4136,11 @@ class Runner:
             if self.overtaken(current, subject):
                 return None
             queue = [dict(item) for item in current["queue"]]
+            pre = {"preExisting": {"count": len(already), "ids": already[:STOP_FAILURES]}} if already else {}
             for item in queue:
                 if item["subject"] == subject:
-                    item["checks"] = [{**row, "baseRerun": rerun} if row["id"] == check_id else row for row in item["checks"]]
+                    item["checks"] = [{**row, "baseRerun": rerun, **pre} if row["id"] == check_id else row
+                                      for row in item["checks"]]
             if verdict is None:
                 return {"queue": queue}, {}
             entry = {"check": check_id, "baseHead": verdict[1], "result": verdict[0], "subject": subject,
@@ -4099,12 +4206,15 @@ class Runner:
             self.verdicts[subject] = (number, base_head)
 
     @staticmethod
-    def failure_text(check_id: str, result: Result) -> str:
-        """A failed check as a stop names it: its failing tests and its log."""
+    def failure_text(check_id: str, result: Result, pre: dict | None = None) -> str:
+        """A failed check as a stop names it: its failing tests and its log. A diff check its base re-run found
+        failing where the candidate does, ``pre``, names its new failures first and counts the rest."""
         entry = next((item for item in reversed(result.checks) if item["id"] == check_id), {})
         if entry.get("unshown"):
             shown = ", ".join(entry["unshown"][:STOP_FAILURES])
             return f"{check_id} (its retry of only {shown} didn't show they ran and passed; log {entry.get('log')})"
+        if pre is not None:
+            return failure_words(check_id, [*pre["new"], *pre["already"]], entry.get("log"), len(pre["already"]))
         return failure_words(check_id, [failure["id"] for failure in entry.get("failures") or []], entry.get("log"))
 
     def base_prerequisites_pass(self, check: dict, by_id: dict[str, dict], checkout: Path, context: Context) -> bool:
@@ -4303,6 +4413,7 @@ class Runner:
         self.assert_clean(checkout, "a fresh checkout of the batch")
         changes = self.changes(base_head, commit)
         selection, checks = self.select(subjects[0], base_head, commit, changes, checkout, context, subjects=subjects)
+        context = self.scope_context(context, changes, commit, "batch-check")
         result.selection = selection
         if not checks and changes:
             raise Stop("no_checks", "nothing would check this batch's changes")
@@ -4426,22 +4537,31 @@ class Runner:
                     f"{'; '.join(self.failure_text(check['id'], failing.result) for check in failing.failed)} "
                     f"first fail when {culprit.subject} joins",
                 )
+                alone = False
                 if found == 1:
                     # Alone on the base, the usual rule tells the base's own failures apart.
                     try:
                         self.classify(culprit.subject, failing.failed, failing.checks, failing.checkout, base_head, failing.changes,
                                       self.context(culprit.subject, base_head), failing.result)
+                        # Every failure of its prefix run was already on the main line: it lands alone, from that
+                        # run's record, and the rest go back to queued.
+                        alone = True
                     except Stop as classified:
                         if classified.reason in ("base_broken", "base_rerun_stopped"):
                             stop = classified
-                documents[culprit.subject].selection = failing.result.selection
-                documents[culprit.subject].checks = failing.result.checks
-                self.stopped(documents[culprit.subject], stop, culprit.subject)
-                if stop.reason in QUEUE_STOPPING:
-                    requeue([member.subject for member in built[found:]], stop)
-                    return []
-                keep, later = built[:found - 1], built[found:]
-                record = passing.result if passing is not None else shared
+                if alone:
+                    self.journal("check.finished", culprit.subject,
+                                 data={"batch": subjects}, because=[self.started.get(culprit.subject)])
+                    keep, later, record = [culprit], built[1:], failing.result
+                else:
+                    documents[culprit.subject].selection = failing.result.selection
+                    documents[culprit.subject].checks = failing.result.checks
+                    self.stopped(documents[culprit.subject], stop, culprit.subject)
+                    if stop.reason in QUEUE_STOPPING:
+                        requeue([member.subject for member in built[found:]], stop)
+                        return []
+                    keep, later = built[:found - 1], built[found:]
+                    record = passing.result if passing is not None else shared
                 for member in later:
                     with contextlib.suppress(Stop, delivery_state.StateError):
                         self.set_item(member.subject, stage="queued", checks=[])
@@ -4591,6 +4711,7 @@ class Runner:
                 self.ended.pop(subject, None)
                 self.pending_verdicts.pop(subject, None)
                 self.pending_judged.pop(subject, None)
+                self.pre_existing.pop(subject, None)
             result.notes.extend(note for note in self.notes if note not in result.notes)
         return result
 

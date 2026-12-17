@@ -1056,6 +1056,27 @@
                       }
                     }
                   },
+                  "preExisting": {
+                    "description": "For a diff-scoped check whose base re-run, over the candidate's paths, failed some of the tests it failed: how many of its failures the main line fails too, and the first ten of them. The rest of its failures are new.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "count",
+                      "ids"
+                    ],
+                    "properties": {
+                      "count": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "ids": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/$defs/name"
+                        }
+                      }
+                    }
+                  },
                   "node": {
                     "description": "The version of the first node on the PATH the check ran with, after the binding's and its profile's environment, as node --version prints it less its v; null when that PATH held no node. Absent on a check that didn't run, and on a record written before the runner recorded it.",
                     "anyOf": [
@@ -1851,6 +1872,20 @@
             "type": "string",
             "minLength": 1
           },
+          "scope": {
+            "description": "How the check's scope is set. fixed (the default): it runs over what its argv names, the same on every tree. diff: it runs over what a diff against the base selects, so its base re-run runs over the candidate's paths, given through a whole {scopeFile} element that names a file outside the checkout listing them, sorted and each ended by NUL. A diff check without {scopeFile} can't take a scope: it runs and is re-run as a fixed one, and doctor names it. A diff check never breaks the base, and its run is never reused or carried. Part of the check's definition.",
+            "enum": [
+              "fixed",
+              "diff"
+            ]
+          },
+          "preExisting": {
+            "description": "For a diff-scoped check: what a failure its base re-run finds on the main line too, over the same paths, does. proceed (the default): when every failure of the check is one, the candidate isn't stopped, and the verdict is pre_existing. strict: it stops the candidate as a new failure does. Part of the check's definition.",
+            "enum": [
+              "proceed",
+              "strict"
+            ]
+          },
           "report": {
             "description": "Where the check's runner writes what failed, read after a failed or timed-out run and recorded as found. path is relative to the check's cwd, stays in the checkout, belongs to this check alone and must be ignored by git. It is removed before every run of the check. It changes what is recorded, not how the check runs, so it is not part of the check's definition digest.",
             "type": "object",
@@ -2571,6 +2606,20 @@
             "description": "A readable name for a person, such as \"Webapp e2e (Playwright)\", shown in place of the id where the check is reported. Optional; the id stays the check's name everywhere else. The runner copies it into the delivery record, cut to 200 characters.",
             "type": "string",
             "minLength": 1
+          },
+          "scope": {
+            "description": "How the check's scope is set. fixed (the default): it runs over what its argv names, the same on every tree. diff: it runs over what a diff against the base selects, so its base re-run runs over the candidate's paths, given through a whole {scopeFile} element that names a file outside the checkout listing them, sorted and each ended by NUL. A diff check without {scopeFile} can't take a scope: it runs and is re-run as a fixed one, and doctor names it. A diff check never breaks the base, and its run is never reused or carried. Part of the check's definition.",
+            "enum": [
+              "fixed",
+              "diff"
+            ]
+          },
+          "preExisting": {
+            "description": "For a diff-scoped check: what a failure its base re-run finds on the main line too, over the same paths, does. proceed (the default): when every failure of the check is one, the candidate isn't stopped, and the verdict is pre_existing. strict: it stops the candidate as a new failure does. Part of the check's definition.",
+            "enum": [
+              "proceed",
+              "strict"
+            ]
           },
           "report": {
             "description": "Where the check's runner writes what failed, read after a failed or timed-out run and recorded as found. path is relative to the check's cwd, stays in the checkout, belongs to this check alone and must be ignored by git. It is removed before every run of the check. It changes what is recorded, not how the check runs, so it is not part of the check's definition digest.",
@@ -3412,7 +3461,7 @@
   "orchestration-binding/1": {
     "$id": "urn:agent-skills:orchestrate-work:orchestration-binding:1",
     "title": "orchestration-binding/1",
-    "description": "How the merge-queue runner works in one repository, read from .agents/orchestration.json in the base checkout. Every command is an argv list run without a shell. A placeholder ({candidate}, {branch}, {head}, {expectedHead}, {base}, {baseHead}, {treeSha}, {ref}, {workRoot}, {checkMode}) replaces a whole argv element or a whole environment value, never part of a longer string. Paths and patterns are relative to the checkout root; in a pattern, * matches within one path segment and ** matches any number of segments. Beyond this shape, the runner refuses a binding whose merge argv lacks a whole {expectedHead} element, or whose checks name an unknown environment profile or exceed checkTimeoutCeiling. The checkMode placeholder is available only in the ready and merge hook context: exactly single for a merge without a batch-synced head, otherwise batch. It is runner-derived context, not admission evidence.",
+    "description": "How the merge-queue runner works in one repository, read from .agents/orchestration.json in the base checkout. Every command is an argv list run without a shell. A placeholder ({candidate}, {branch}, {head}, {expectedHead}, {base}, {baseHead}, {treeSha}, {ref}, {workRoot}, {checkMode}, {scopeFile}) replaces a whole argv element or a whole environment value, never part of a longer string. Paths and patterns are relative to the checkout root; in a pattern, * matches within one path segment and ** matches any number of segments. Beyond this shape, the runner refuses a binding whose merge argv lacks a whole {expectedHead} element, or whose checks name an unknown environment profile or exceed checkTimeoutCeiling. The checkMode placeholder is available only in the ready and merge hook context: exactly single for a merge without a batch-synced head, otherwise batch. It is runner-derived context, not admission evidence. The scopeFile placeholder is available only in a diff-scoped check's argv.",
     "type": "object",
     "additionalProperties": false,
     "required": [
@@ -4317,6 +4366,20 @@
             "description": "A readable name for a person, such as \"Webapp e2e (Playwright)\", shown in place of the id where the check is reported. Optional; the id stays the check's name everywhere else. The runner copies it into the delivery record, cut to 200 characters.",
             "type": "string",
             "minLength": 1
+          },
+          "scope": {
+            "description": "How the check's scope is set. fixed (the default): it runs over what its argv names, the same on every tree. diff: it runs over what a diff against the base selects, so its base re-run runs over the candidate's paths, given through a whole {scopeFile} element that names a file outside the checkout listing them, sorted and each ended by NUL. A diff check without {scopeFile} can't take a scope: it runs and is re-run as a fixed one, and doctor names it. A diff check never breaks the base, and its run is never reused or carried. Part of the check's definition.",
+            "enum": [
+              "fixed",
+              "diff"
+            ]
+          },
+          "preExisting": {
+            "description": "For a diff-scoped check: what a failure its base re-run finds on the main line too, over the same paths, does. proceed (the default): when every failure of the check is one, the candidate isn't stopped, and the verdict is pre_existing. strict: it stops the candidate as a new failure does. Part of the check's definition.",
+            "enum": [
+              "proceed",
+              "strict"
+            ]
           },
           "report": {
             "description": "Where the check's runner writes what failed, read after a failed or timed-out run and recorded as found. path is relative to the check's cwd, stays in the checkout, belongs to this check alone and must be ignored by git. It is removed before every run of the check. It changes what is recorded, not how the check runs, so it is not part of the check's definition digest.",

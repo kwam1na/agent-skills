@@ -295,6 +295,26 @@ def from_pattern(ids: list[str]) -> dict:
     return _bounded(failures, 0, None)
 
 
+def complete_ids(failures: list[dict], found: dict | None, timed_out: bool) -> list[str] | None:
+    """A failed run's failure ids, each once in order, when its list names every failure, or None.
+
+    A read report is complete when it lists a failure, holds none in ``more`` and, when it gives a failed total, lists
+    that many. With no report, ``failures`` are the failure pattern's, complete when they name at least one. An unread
+    report and a timed-out run are never complete: two runs' failures are compared only from complete lists.
+    """
+    if timed_out:
+        return None
+    if found is not None:
+        listed = found.get("failures") or []
+        if "unread" in found or not listed or found.get("more"):
+            return None
+        if found.get("totals", {}).get("failed", len(listed)) != len(listed):
+            return None
+        return list(dict.fromkeys(failure["id"] for failure in listed))
+    ids = list(dict.fromkeys(failure["id"] for failure in failures))
+    return ids or None
+
+
 def clear(checkout: Path, cwd: str, report: dict) -> None:
     """Remove the file or link at a check's report path, so no run reads a file another run left.
 
