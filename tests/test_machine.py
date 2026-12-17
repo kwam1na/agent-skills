@@ -572,7 +572,7 @@ class EstimateTests(LedgerCase):
         entry = self.ledger.costs()["entries"][0]
         self.assertEqual([item["seconds"] for item in entry["passed"]], [200, 300, 900, 1000, 5000])
         self.assertEqual([(item["seconds"], item["result"]) for item in entry["failed"]], [(10000, "failed")])
-        self.assertEqual(self.ledger.estimate("repo", "run", "probe"), {"seconds": 900, "slots": 2, "from": "measured"})
+        self.assertEqual(self.ledger.estimate("repo", "run", "probe"), {"seconds": 900, "slots": 2, "from": "measured", "slowest": 5000})
         claim = self.request(1, "probe", repository="repo")
         self.assertEqual((claim.record["slots"], claim.record["estimate"]["from"]), (2, "measured"))
         self.assertShapes()
@@ -621,7 +621,7 @@ class EstimateTests(LedgerCase):
     def test_runs_without_cpu_figures_measure_seconds_and_keep_the_callers_slots(self) -> None:
         for _ in range(5):
             self.ledger.record_cost(None, "run", "probe", run(120, None))
-        self.assertEqual(self.ledger.estimate(None, "run", "probe", 3), {"seconds": 120, "slots": 3, "from": "measured"})
+        self.assertEqual(self.ledger.estimate(None, "run", "probe", 3), {"seconds": 120, "slots": 3, "from": "measured", "slowest": 120})
         self.assertShapes()
 
     def test_failed_runs_never_move_the_estimate_or_push_out_passed_runs(self) -> None:
@@ -631,7 +631,7 @@ class EstimateTests(LedgerCase):
             self.ledger.record_cost(None, "run", "probe", run(10000, 80000, "timedOut"))
         entry = self.ledger.costs()["entries"][0]
         self.assertEqual((len(entry["passed"]), len(entry["failed"])), (5, 5))
-        self.assertEqual(self.ledger.estimate(None, "run", "probe"), {"seconds": 600, "slots": 1, "from": "measured"})
+        self.assertEqual(self.ledger.estimate(None, "run", "probe"), {"seconds": 600, "slots": 1, "from": "measured", "slowest": 600})
 
     def test_no_cost_record_takes_the_callers_slots(self) -> None:
         claim = self.request(3, "fresh")
