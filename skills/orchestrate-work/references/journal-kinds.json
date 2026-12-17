@@ -1763,7 +1763,7 @@
         "head": "The review of {subject} carried across a clean sync",
         "line": "From {from:commit} to {to:commit}, synced with {base.ref} at {base.head:commit} with no conflict"
       },
-      "explain": "The piece merged with the main line conflicting nowhere, so the review the lead accepted, checked current on the forge just before the merge, covers the synced piece without a new one.",
+      "explain": "The piece synced with the main line conflicting nowhere, so the accepted review, still current on the forge, covers it.",
       "tracker": null,
       "instruction": "None: the merge posts with candidate.merged; the carry shows in the record and the views.",
       "messaging": null

@@ -554,11 +554,11 @@
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "sha256": "9a239a6bc26422faf556faa6d6e9cdaeee3d3fab06e40ad82423fdc5e0291e07"
+          "sha256": "f4cc86e651a0d2a36c4f987c0db5e8fe14f708e90d159eb171aa5d319d3fbfd3"
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "501094fe43aa5ed563f856bde53dab8bb454e030d1102406171ce09671c2a4d8"
+          "sha256": "87047b2728abda324b89327562a53221fb3036a0968553a495e6b7c7ef3e77b0"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
@@ -1135,7 +1135,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "c8d999845aee75cdf374444845a6815ad8a7f77ac076309cc09ae277368b041a"
+          "sha256": "d68922d34f931e58bc09aad8f14a1c3af95b929b33a96f7ca44621d04c1bf0ab"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1171,7 +1171,7 @@
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "81830e92e82f66dcb2a7c7bdac7b8724dd0d0012dc2e7b0e56542938252187df"
+          "sha256": "2698d9578f86845c4f5841899e4a26cb1e54c67845aee245c01a79512d117446"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",
