@@ -228,9 +228,10 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
    a run. A check that selects its own tests from one widely read file (the ticket's case) still needs a larger
    `timeoutSeconds`; decision 6 is what makes that visible.
 5. **A check stops itself before it is killed, and nothing in its group outlives it.** On a timeout `kill_group` sends
-   `SIGTERM` to the group, then `SIGKILL` to the group once the leader exits or `STOP_GRACE_SECONDS` (5) pass, whatever
-   the leader did, as `_stop_all` in `scripts/run-tests.py` does (the leader stays unreaped until then, so its group id
-   stays reserved). A child that ignores `SIGTERM` therefore never outlives a leader that obeyed it, and today's
+   `SIGTERM` to the group, then `SIGKILL` to the group once the leader has exited and both pipes have reached end of
+   file, or `STOP_GRACE_SECONDS` (5) pass, whatever the leader did, as `_stop_all` in `scripts/run-tests.py` does (the leader stays unreaped until then, so its group id
+   stays reserved). A runner started by a wrapper leader (`sh -c`) that exits on `SIGTERM` keeps the grace to write its report, since
+   it still holds the pipes. A child that ignores `SIGTERM` therefore never outlives a leader that obeyed it, and today's
    guarantee, that the children a check spawned go with it, holds. The grace is spent reading both pipes, in
    `_communicate` and `_communicate_measured`, without reaping the leader, so a check that prints as it stops never
    blocks on a full pipe; after the `SIGKILL` the pipes are drained for at most `DRAIN_SECONDS`, as today, and a
@@ -470,7 +471,7 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/orchestrate-work/scripts
 - `binding_errors` and `selection_errors` accept `timeoutPerPath` with decision 4's refusals; `check_definition` in
   `delivery_state.py` digests it.
 - `kill_group` and both `_communicate` paths take decision 5's grace, leaving the leader unreaped, then `SIGKILL` the
-  group whatever the leader did, as `_stop_all` does; `STOP_GRACE_SECONDS` sits beside `DRAIN_SECONDS`.
+  group once the leader has exited and both pipes are at end of file, or the grace passes, whatever the leader did; `STOP_GRACE_SECONDS` sits beside `DRAIN_SECONDS`.
   `run_bounded_group` stops its group as `kill_group` does and reads what is left of the output for at most
   `DRAIN_SECONDS`.
 - `run_checks`' `begin` sets `limitSeconds` and, from `Ledger.estimate`, `slowestSeconds` when it reaches 90%;
@@ -500,10 +501,12 @@ adopter it builds; run-checks and gate rows beside the existing `check` and `gat
   `SIGTERM` is killed after the grace, its children gone, and the run takes at most the limit plus the grace plus the
   drain.
 - A check whose `sh -c` leader exits on `SIGTERM` while the child it started traps and ignores `SIGTERM`, writing its
-  pid to a file: after the run, that pid is gone (`os.kill(pid, 0)` raises `ProcessLookupError`).
+  pid to a file: after the run, that pid is gone (polled briefly, then `os.kill(pid, 0)` raises `ProcessLookupError`).
+- A check whose `sh -c` leader exits on `SIGTERM` while the child it started traps `SIGTERM`, writes the report and
+  exits: its `found` is read.
 - A check that prints 1 MB while it stops: no hang.
 - `check_limit`, in-process: fixed limit; diff check with `timeoutPerPath` and 0, 2 and 10,000 paths (capped at the
-  ceiling); a fractional `timeoutPerPath` (1.5 with three paths on a 1s base: 5.5, so 6) rounds up;
+  ceiling); a fractional `timeoutPerPath` (1.1 with three paths on a 1s base: 4.3, so 5) rounds up, which neither truncation nor `round` gives;
   `timeoutPerPath` on a fixed check refused by `binding_errors`, and by `selection_errors` on a selection.
 - A diff fixture check whose run takes 4s, at `timeoutSeconds: 1, timeoutPerPath: 2`: with a one-path scope (3s) it
   times out, with a two-path scope (5s) it passes, so the boundary sits a second off the run time on each side. Both

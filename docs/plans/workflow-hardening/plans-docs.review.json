@@ -1,0 +1,135 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/workflow-hardening/plans-docs.md",
+  "planSha256": "48ce76daf4b3c6b5a6b69ecf33d957727211f0bd029f312cc6272cd233c6b88e",
+  "planCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "0707cf4312a208d3fed5adb46eea05035b01674b",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T03:59:40.252623Z",
+      "finishedAt": "2026-12-17T04:12:24.646073Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+      "outcome": "aligned",
+      "startedAt": "2026-12-17T04:14:25.116762Z",
+      "finishedAt": "2026-12-17T04:27:39.109057Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "workflow-hardening-plans-docs.plan",
+        "candidateRef": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "outcome-correctness-r1-1",
+            "state": "fixed",
+            "resolution": "Adopted as written. Lane 2's Owns row now lists `tests/test_run_delivery_gaps.py`, `tests/test_run_delivery_finish.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_collab_two_machines.py` and `tests/test_run_delivery_hosted.py`, plus `adopting.md` and `orchestration-guide.md` for the docs (docs/plans/workflow-hardening/plans-docs.md:460). V26-4244's Files list them too (docs/plans/workflow-hardening/plans-docs.md:736-741). A new scenario has every existing `lead-compound` caller write \"Nothing was hard.\" first, including the `decided` helper, the direct call and the guide's end-to-end row (docs/plans/workflow-hardening/plans-docs.md:774-778). The sensors add the collab and hosted modules (docs/plans/workflow-hardening/plans-docs.md:1000-1003), and Shared resources names the five modules as lane 2's alone (docs/plans/workflow-hardening/plans-docs.md:933-936)."
+          },
+          {
+            "id": "outcome-correctness-r1-2",
+            "state": "fixed",
+            "resolution": "Adopted as written. Decision 19 and V26-4239's design name `authority_text` (push and open-pr), `pr_review_text` (both forms), `brief_format` and `assign_command`'s `lead-own --seed` prefix, each writing `flow_command() + delivery_option(c)` (docs/plans/workflow-hardening/plans-docs.md:344-347, docs/plans/workflow-hardening/plans-docs.md:703-708). Lane 2's function list claims them (docs/plans/workflow-hardening/plans-docs.md:913-916). The brief scenario now grants push and draft pull requests, configures pr-review and format, and asserts that each of those lines is present and carries ` --delivery FX-1`. A new `assign_command` row covers the seed prefix (docs/plans/workflow-hardening/plans-docs.md:724-729). Checked against the code: `brief_checks`, `on_request_line` and `transitions_text` build no run-delivery command, so no other builder skips `{{flow}}`."
+          },
+          {
+            "id": "outcome-correctness-r1-3",
+            "state": "fixed",
+            "resolution": "Adopted as written. Decision 27 now states two rules. Its split mutant, \"Cleanup handles a squashed story. It reports it unmerged.\", passes the single-sentence rule and fails only the two-sentence rule. Two allowed forms are pinned as well, so a check that refuses everything also fails (docs/plans/workflow-hardening/plans-docs.md:378-389). V26-3510's helper returns the rule that refused each sentence, and its scenario asserts that only the two-sentence rule refuses the split mutant (docs/plans/workflow-hardening/plans-docs.md:842-860). Checked against `adopting.md`: its one \"unmerged\" sentence names `get` and the recorded change request, and neither it nor the sentence before it names a squash, so the guide passes both rules."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree 21701ca3e79af9be155e44a6381b9a92d60f8d0a in the private checkout at candidateRef 200ffa2df9b6cb37e91ee76ad0369ac4d293fba2. Start identity check: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty. End identity check: both matched again, and nothing in the checkout was modified.",
+          "Delta derived with `git diff 0707cf4312a208d3fed5adb46eea05035b01674b..200ffa2df9b6cb37e91ee76ad0369ac4d293fba2`. Only the plans-docs.md part (156 insertions, 67 deletions) is this subject. check-evidence.md and push-stops.md also changed in that range, but they belong to other epics' plans and were not reviewed here.",
+          "Re-check of the carried findings: outcome-correctness-r1-1, r1-2 and r1-3 are each adopted as their approval condition says. Details are in `resolvedFindings`.",
+          "Delta reviewed with no new P0 or P1: `preview_criteria` plus the `inspect.getsource` assertion closes the gap where the constant could be bypassed; the lead-setup backticks note from round 1 is fixed (decision 5). The template's heading-and-kind pin matches decision 7's list. Placeholders are now single values, and the round trip asserts that none remain. Decision 17 now keeps the last default as `<key>.friction-default.md` beside the stub, which `lead_file` puts in the flow log, and compares byte for byte. That fixes the round-1 note about deleted prompts returning, and the archive moves the flow log whole, so the extra file is archived with it. V26-3821's new end-to-end refusal row rewrites `active.json` so the fixture generation is only `previous`; `writer_generation` still identifies it, and `preview_writer_move` moves nothing. Finish line 12 now says what happens if `hosted.browser` fails. The orchestration guide's region split between lanes 1 and 2 is stated, and the module re-runs are named.",
+          "Round-1 P2 notes now addressed by the delta: the backticked lead-setup, prompt regeneration, the guide and adopting close-out docs, and finish line 12. Still open as P2, not filed: under decision 22, `replace_record` no longer keeps an older generation's held file under the flow log, so on `lead-init --replace` across the upgrade that file is archived before `journal_held_decisions` reads it.",
+          "No checks were run: the brief scopes none for a plan review. No mutation or fault injection was run.",
+          "Model class: Claude Opus (claude-opus-5-5). Realization basis: host-convention. Host: a native subagent with no progress or permission signals exposed. The round has no run ID.",
+          "Approval conditions: no new findings were raised this round. All three carried findings are fixed as their round-1 proposed changes said."
+        ]
+      },
+      "resultSha256": "0ea841354f23ab9724221409ee3ec2a6061956bb217135d0089e47dcca5c7e84"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "workflow-hardening-plans-docs.plan",
+        "candidateRef": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r1-1",
+            "state": "fixed",
+            "resolution": "Adopted as proposed. Decision 27 now states the single-sentence and two-sentence rules separately (docs/plans/workflow-hardening/plans-docs.md:378-389). The second mutant is now the split form, \"Cleanup handles a squashed story. It reports it unmerged.\", which passes the single-sentence rule and fails only the two-sentence rule. The row asserts which rule refused it (docs/plans/workflow-hardening/plans-docs.md:842-860), so deleting the two-sentence rule fails it. Two allowed forms are pinned to pass, one per condition, so a check that refuses every squash-and-unmerged text fails them. Finish line 11 names both mutants and both allowed forms (docs/plans/workflow-hardening/plans-docs.md:451-452)."
+          },
+          {
+            "id": "adversarial-testing-r1-2",
+            "state": "fixed",
+            "resolution": "Adopted as proposed. Each mark line now opens with its kind (docs/plans/workflow-hardening/plans-docs.md:283-286). The corpus pin compares the template's ordered `## ` headings, each with its kind, to the fifteen (heading, kind) pairs listed in V26-4178's Scenarios (docs/plans/workflow-hardening/plans-docs.md:532-540), so deleting, adding or re-marking a section fails it. Finish line 1 now names the pinned list (docs/plans/workflow-hardening/plans-docs.md:438-440)."
+          },
+          {
+            "id": "adversarial-testing-r1-3",
+            "state": "fixed",
+            "resolution": "Adopted through the alternative the proposed change offered. A `plan-view` row on the existing preview fixture rewrites the record's pin and `.agent-skills/active.json` so that the fixture generation is only `previous` (docs/plans/workflow-hardening/plans-docs.md:805-811). It asserts that no `writer-upgrade` runs, that the run is refused, and that `plan.json` and the pin are unchanged. `delivery_state.writer_generation` still identifies a generation listed under `previous` (skills/orchestrate-work/scripts/delivery_state.py:938), so the running generation is known and differs from the rewritten pin. A step that passes `running` as active, reads `previous` as current, or moves on `None` would repin the record, and this row fails it. The plan explains why an in-process row on the step cannot observe this: `writer_generation` returns `None` outside an applied archive, which the round-1 evidence confirmed in the code."
+          },
+          {
+            "id": "adversarial-testing-r1-4",
+            "state": "fixed",
+            "resolution": "Adopted as proposed. A pure `preview_criteria(body)` iterates `PREVIEW_CRITERIA_LABELS`, and `build_preview` calls it in place of its two literal calls (docs/plans/workflow-hardening/plans-docs.md:248-249, 476-478). The fixture-free class calls `preview_criteria` with the constant as shipped and as patched. An `inspect.getsource(build_preview)` row refuses a `plan_labelled_list(` call with a quoted label (docs/plans/workflow-hardening/plans-docs.md:491-499), which kills the inline-literal mutation. The bullet's only backticked spans are the labels, so the extraction cannot pick up `lead-setup`."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA 21701ca3e79af9be155e44a6381b9a92d60f8d0a. Start check: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty. The end check after the review matched and was empty again.",
+          "Delta derived with `git diff 0707cf4312a208d3fed5adb46eea05035b01674b..200ffa2df9b6cb37e91ee76ad0369ac4d293fba2`. It also touches `docs/plans/workflow-hardening/check-evidence.md` and `docs/plans/workflow-hardening/push-stops.md`, which are other epics' plans outside this subject and were not reviewed. Only `docs/plans/workflow-hardening/plans-docs.md`'s delta was reviewed.",
+          "Re-checked all four carried findings against the revision. All four are fixed as their approval conditions asked; r1-3 is fixed through the second option its proposed change offered. Details are in `resolvedFindings`.",
+          "Model class: claude-opus-5-5 (Opus 5.5), running as a native subagent. No progress or permission signals are exposed to this host, so none were emitted. Realization basis: host-convention.",
+          "Scope: plan review only. The brief names no scoped sensors and no test files, so no checks, mutants or `run_delivery.py mutants` records were run. Each mutation was reasoned against the plan's scenarios and the code they read, with read-only greps in this checkout. The checkout was not modified.",
+          "Delta reviewed, new rows that hold. V26-4239 now asserts that the push, open-pr, pr-review and format lines are each present and carry `--delivery`, so the \"every line carries it\" row is no longer satisfied by an empty set, and an `assign_command` row covers the `lead-own --seed` prefix. V26-4178's round trip asserts that no `<...>` placeholder remains, and the template allows only value placeholders, which closes the round-1 P2 about placeholders that stand for whole sentences. V26-4244 adds a row where the lead deletes one prompt, keyed on a stored default compared byte for byte. The existing `lead-compound` callers now write \"Nothing was hard.\" first; that is an adaptation to the new gate, not weakened coverage, because the refusal side is pinned by the new rows in `tests/test_run_delivery_compounding.py`.",
+          "Late findings: none. No P0 or P1 found in the delta.",
+          "P3 (evidence only): the `inspect.getsource` row refuses only a `plan_labelled_list(` call with a quoted label. A `build_preview` that loops over its own local label tuple would still pass. Also asserting that `build_preview`'s source calls `preview_criteria(` would close that gap.",
+          "P2 (evidence only, carried from round 1 and unchanged): V26-4214's `docsResponse` item has no row while work is open, after a reopening, or on a planning record. V26-4244's prompt sources other than `candidate.stopped` and the ledger's `failed` lines have no rows, and neither do the cap of ten per source or regenerating an untouched default after the record grows. `lead-close`'s \"written\" and \"has N unconfirmed prompts\" states have no rows. `pick_delivery`'s closed-delivery exclusion and its cap of five have no rows. The plan-review flag's sentence for a plan that has `## Docs response` has no row. `journal_held_before`'s probe of the old file has no row apart from `lead-init`. P3: V26-3838's 40-character verdict bound does not say whether the period counts.",
+          "Approval conditions: this round raises no findings, so none is outstanding. The four round-1 findings are fixed by the changes as adopted."
+        ]
+      },
+      "resultSha256": "5c84faa1de0dcadd37511eae12a4dcc79749e9b03badacc13dace68159a23e7c"
+    }
+  ],
+  "residualRisks": [
+    "2 review rounds; findings open after each round: 7, 0.",
+    "The plan's current text differs from round 2's candidate 200ffa2df9b6; this record covers the reviewed text."
+  ]
+}

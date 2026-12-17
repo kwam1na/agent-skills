@@ -5,7 +5,8 @@ date: 2026-12-17
 topic: plans-docs
 reviewSlug: workflow-hardening-plans-docs
 execution: code
-status: draft
+status: approved
+approved: 2026-12-17
 ---
 
 # Make plans and docs say what the tools read and what changed - Plan

@@ -834,6 +834,9 @@ Lane 2, tier 1, after V26-4110 and V26-4236. Test-first. Files: `skills/run-deli
   the fix; by Needs you: one `hostedStopped` item; by a running wait: one wake; the status then `current` with its
   owner running: no item, no line but `current`.
 - A status `current` whose owner pid is gone: `stopped` `owner_gone`, never `current`.
+- The owner file's mtime 3 hours old, `hosted-status.json` `current` with an mtime 1 minute ago, the owner pid gone:
+  `stopped` `owner_gone` with `since` the status file's mtime, and Needs you gives a `hostedStopped` item with no
+  `overdue`. With the receipt's last confirmation later than every file, `since` is that confirmation.
 - In `RunDeliveryDoctorTests`: a status `failed` / `resume_required` warns, naming the fix.
 - `retrying` for 10 minutes: no item; for 31 minutes: one.
 - On a shared record's seat that doesn't publish: no item.
