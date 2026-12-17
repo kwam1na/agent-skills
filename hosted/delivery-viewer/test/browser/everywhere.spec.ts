@@ -141,6 +141,8 @@ for (const kind of PAGES) {
     // Shown no sooner than 300ms into its own animation, and kept at least 400ms once shown, though drawn sooner.
     expect(result.shownAt! - result.startAt!).toBeGreaterThanOrEqual(295);
     expect(result.removedAt! - result.shownAt!).toBeGreaterThanOrEqual(395);
+    // Drawn before the bar had stayed that long, so the minimum kept it up, not a late draw.
+    expect(result.drawnAt! - result.shownAt!).toBeLessThan(395);
     // Unseen through its first 300ms, then seen: fully opaque, with a coloured sweep, until it leaves.
     const before = result.looks.filter((look) => look.at < result.startAt! + 290);
     const after = result.looks.filter((look) => look.at > result.shownAt! + 20);
