@@ -1414,7 +1414,8 @@ file, and reads no CI or forge. It returns on the first thing needing the lead:
 - one of this delivery's own machine claims that has waited longer than `--claim-wait-seconds` (900 by default), once
   per waiting stretch. A claim is this delivery's when its `delivery` is the record's headline, its tracker parent or
   its state folder's name, and its repository is this one or none. Another delivery's wait never wakes it, and nothing
-  is admitted for the lead: it decides whether to admit (see [the machine ledger](#the-machine-ledger)).
+  is admitted for the lead: it decides whether to admit (see [the machine ledger](#the-machine-ledger)). The wake says
+  what the claim waits on, as the ledger's `blockedBy` words it.
 
 It exits 0 on a wake, 1 on an error, such as a malformed journal or a missing
 state directory, 2 on a usage error, and exits 3 when `--timeout` passes, 30
@@ -1469,6 +1470,14 @@ python3 -B <skill>/scripts/machine.py capacity (--slots N | --reset) --why W
   `--wait-seconds` caps it; the waiting command says on stderr what it waits behind. Its slots come from what the
   same run measured last time when it has, else from `--slots`. Capacity is the core count until someone sets it.
   The queue claims its turn before the merge slot, so its checks wait their turn on the machine too.
+- **Admission.** Claims start first come, first served, and an exclusive claim waits for the machine to drain. A later
+  claim may pass the first waiting claim, the head, by backfill (`admittedBy: "backfill"`) when it isn't exclusive,
+  fits the slots free now, has a measured cost, and either ends, by the slowest passed run it measured, before the head
+  could start by the running claims' expected ends, or fits in the slots the head leaves spare then. A running claim
+  with no expected end counts as ending 1800 seconds after the head was enqueued. Once the head has waited 1800
+  seconds, nothing passes it until it starts. A backfilled claim that runs long is never stopped: the head waits for
+  it. `status`, a waiting line and the ledger's `blockedBy` on each waiter say what it waits on: the head it waits
+  behind and what that head waits on, or the running claims holding the slots.
 - **Overrides.** An agent steps off a default with a reason, and the reason is recorded in the history: `--now --why`
   runs at once whatever the machine holds, `admit --why` admits another agent's waiting claim, and `capacity --why`
   sets or resets the capacity. Inside a delivery the lead records the call as a `decision.recorded` entry too.

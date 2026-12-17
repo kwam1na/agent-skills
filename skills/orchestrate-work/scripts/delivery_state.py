@@ -7127,6 +7127,10 @@ def _own_claim_waits(ledger: dict, names: set[str], repository: str | None, limi
         long[claim["id"]] = {"id": claim["id"], "label": claim.get("label"), "delivery": claim.get("delivery"),
                              "kind": claim.get("kind"), "slots": claim.get("slots"), "enqueuedAt": claim.get("enqueuedAt"),
                              "waitedSeconds": round(at - enqueued, 3)}
+        blocked = claim.get("blockedBy")
+        blocked = blocked.get("words") if isinstance(blocked, dict) else None
+        if isinstance(blocked, str):
+            long[claim["id"]]["blockedBy"] = blocked
     return long
 
 
