@@ -256,18 +256,18 @@ threshold read from the host), `test-failures/a-ready-wait-that-accepts-any-list
 
 ## Scope
 
-**V26-3595, SB-1 and V26-4137: the suite inside its budget.** The units must lose about 9,400 of their 16,000
+**V26-3595, V26-4256 and V26-4137: the suite inside its budget.** The units must lose about 9,400 of their 16,000
 seconds. Each cut below is measured at `5dcc2dfd`; its saving is an estimate until its story measures it (decision
 14).
 
 | Cut | Story | What it removes | Estimated unit-seconds saved |
 | --- | --- | --- | --- |
-| No test reaches the live tracker or resolves this repository's deliveries | V26-3595 (lane 2), SB-1 (lane 1) for the supervisor module | 690+ live tracker calls, and 46 snapshot starts per in-process `main` | 600 to 900 |
+| No test reaches the live tracker or resolves this repository's deliveries | V26-3595 (lane 2), V26-4256 (lane 1) for the supervisor module | 690+ live tracker calls, and 46 snapshot starts per in-process `main` | 600 to 900 |
 | Fixtures start the tool and the state tool from a cached code object | V26-3595 | 173ms per `run_delivery.py` start and 45ms per `delivery_state.py` start that a test makes | 1,500 to 2,500 |
-| The supervisor tests read the record in-process, and wait on a gate rather than a sleep | SB-1, V26-4191 | a `delivery_state.py` start per poll; `slow` health runs of 8 to 300s | 600 to 1,000 |
-| The over-ceiling units split by subject | V26-3595, SB-1 | nothing; fits each unit under 450s and spreads them across workers | 0 |
-| Each test of 30s or more in the three largest modules reviewed for a kept fixture or an in-process route | V26-3595, SB-1 | repeated whole-flow fixture builds | 1,000 to 1,500 |
-| The merge-queue module's adopters kept per class, as `kept_fixture` keeps a delivery | SB-1, V26-4137 | a bare remote, two clones and a record per case | 500 to 900 |
+| The supervisor tests read the record in-process, and wait on a gate rather than a sleep | V26-4256, V26-4191 | a `delivery_state.py` start per poll; `slow` health runs of 8 to 300s | 600 to 1,000 |
+| The over-ceiling units split by subject | V26-3595, V26-4256 | nothing; fits each unit under 450s and spreads them across workers | 0 |
+| Each test of 30s or more in the three largest modules reviewed for a kept fixture or an in-process route | V26-3595, V26-4256 | repeated whole-flow fixture builds | 1,000 to 1,500 |
+| The merge-queue module's adopters kept per class, as `kept_fixture` keeps a delivery | V26-4256, V26-4137 | a bare remote, two clones and a record per case | 500 to 900 |
 | Every fixture repository quiet | V26-3429 | maintenance and reflog writes, and `fseventsd`'s share of the cores | 100 to 300 |
 
 Together they are estimated at 4,300 to 7,100 unit-seconds: a run of about 2,250s to 2,950s, still over. The tier-1
@@ -370,7 +370,7 @@ The lead's rulings for this epic, under the operator's standing grant:
     runs once at the tier-1 checkpoint (decision 18) and once at integration, on the reference machine with nothing
     else running.
 15. **Who cuts which module.** Lane 1 cuts `tests/test_run_delivery_supervisor.py` and `tests/test_merge_queue.py`
-    (SB-1, V26-4137). Lane 2 cuts every other module but lane 3's (V26-3595). Lane 3 cuts nothing beyond its own
+    (V26-4256, V26-4137). Lane 2 cuts every other module but lane 3's (V26-3595). Lane 3 cuts nothing beyond its own
     stories' cases. So no two lanes edit one function for time.
 16. **No test reaches the live tracker, and none resolves this repository's deliveries.**
     - `tests/__init__.py` removes, for every test process, the credential variables `.agents/delivery-views.json`
@@ -447,7 +447,7 @@ The lead's rulings for this epic, under the operator's standing grant:
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | V26-4191, V26-4137, SB-1, V26-4140 | `tests/test_run_delivery_supervisor.py`, `tests/test_merge_queue.py` |
+| 1 | 1 | V26-4191, V26-4137, V26-4256, V26-4140 | `tests/test_run_delivery_supervisor.py`, `tests/test_merge_queue.py` |
 | 1 | 2 | V26-3595, V26-3679, V26-3699, V26-3478, V26-3659 | `tests/__init__.py`, `tests/cached_main.py`, `tests/test_test_environment.py`, `tests/test_run_delivery.py`, `tests/test_run_delivery_questions.py`, `tests/test_lead_wait.py`, `tests/test_run_delivery_hooks.py`, `tests/test_measure_test_writes.py`, `scripts/measure-test-writes.py`, `tests/test_run_delivery_pr_review.py`, `tests/test_run_delivery_tracker.py`, `tests/test_run_delivery_hosted.py`, `tests/test_run_delivery_pr_review_gates.py`, `tests/test_region_claims.py`, `tests/test_lane_rows.py`, `tests/test_delivery_posture_vectors.py` |
 | 1 | 3 | V26-4094, V26-3919, V26-3550, V26-4218, V26-3833 | `tests/test_collab_two_machines.py`, `tests/test_planning_record.py`, `tests/test_collab_colead.py`, `tests/test_collab_colead_runtime.py`, `tests/test_collab_join.py`, `hosted/delivery-viewer/test/`, `docs/own-deliveries.md`, `tests/test_own_deliveries.py`, `tests/delivery_views_page/` |
 | 2 | 2 | V26-3429 | `tests/test_fixture_repositories.py`, `.agents/orchestration.json`, `tests/delivery_views_fixtures.py`, `tests/test_delivery_views.py`, `tests/test_delivery_views_plan.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_snapshots.py`, `tests/test_hooks.py`, `tests/test_orchestration_render.py`, `tests/test_release_archive.py`, `tests/test_run_delivery_peers.py`, `tests/test_run_delivery_plan_preview.py`, `tests/lifecycle_support.py`, `tests/test_delivery_views_adopter.py`, `tests/test_release_channel.py`, `tests/test_waits.py` |
@@ -479,7 +479,7 @@ Carries V26-4166 and V26-3929, which name the same two tests.
   rest is unchanged. The test no longer pays a 15-second sleep.
 - `test_one_supervisor_per_record_and_its_first_line_is_the_live_view` waits, bounded at 30s, for the supervisor log
   to hold a line, then asserts its first line is the live view's address.
-- Other `slow` users keep their sleeps here; SB-1 moves the ones that only hold a run open to the gate.
+- Other `slow` users keep their sleeps here; V26-4256 moves the ones that only hold a run open to the gate.
 
 **Acceptance criteria.**
 
@@ -519,13 +519,13 @@ Lane 1, tier 1, after V26-4191. Characterization-first. Files: `tests/test_merge
 cases fail on the queue's stopped-run writer keeping a `stoppedRun` on a broken-base stop, and the story records
 that failure; no budget number is raised.
 
-### SB-1. Cut the supervisor and merge-queue modules' time, and fit their units under 450s
+### V26-4256. Cut the supervisor and merge-queue modules' time, and fit their units under 450s
 
 Lane 1, tier 1, after V26-4137 and V26-3595. It waits for V26-3595's merge (lane 2) because its `state_tool` step
 uses `tests/cached_main.py`, which that story adds. Characterization-first. Files:
 `tests/test_run_delivery_supervisor.py` and `tests/test_merge_queue.py`.
 
-Filed before setup (Tracker changes before setup); its key replaces SB-1 here.
+Filed before setup (Tracker changes before setup) as V26-4256.
 
 **Design.** Decisions 13 to 17 and 19. Measured at the base first: the two modules hold 5,300 of the 16,000
 unit-seconds.
@@ -533,7 +533,7 @@ unit-seconds.
 - `record`, `kinds`, `passes` and the other polling reads in the supervisor module read the record in-process
   through the module's already-imported `delivery_state` (`read_state`, `read_journal`), not by starting
   `delivery_state.py show`. `state_tool`, which writes, starts the tool through `tests/cached_main.py`. That step
-  lands only after V26-3595 has merged; SB-1 is not handed off before it.
+  lands only after V26-3595 has merged; V26-4256 is not handed off before it.
 - Every `slow` full-health run that a test only needs to hold open moves to V26-4191's gate. The ones whose length is
   the point (a run killed mid-way, `lead-close` stopping a run) keep a sleep, at the shortest that still holds.
 - The module's in-process `main` calls name their delivery (decision 16).
@@ -553,7 +553,7 @@ unit-seconds.
 
 ### V26-4140. Prove or fix the supervisor module's other load-flakes
 
-Lane 1, tier 1, after SB-1. Characterization-first. Files: `tests/test_run_delivery_supervisor.py`.
+Lane 1, tier 1, after V26-4256. Characterization-first. Files: `tests/test_run_delivery_supervisor.py`.
 
 Carries V26-3705 and V26-4092.
 
@@ -833,11 +833,11 @@ the program's epic 1 row names all three. Re-parent them to V26-4174.
 
 **File.**
 
-- **SB-1**, "Cut the supervisor and merge-queue modules' time, and fit their units under 450s", under V26-4174, with
-  this plan's story as its body. Its key replaces SB-1 in this plan.
-- The page lane flake: "line-map-navigation.test.mjs 'Back twice and Forward once step through the chapters in
+- **V26-4256**, "Cut the supervisor and merge-queue modules' time, and fit their units under 450s", under V26-4174, with
+  this plan's story as its body. Filed as V26-4256.
+- The page lane flake (filed as V26-4257): "line-map-navigation.test.mjs 'Back twice and Forward once step through the chapters in
   order' read chapter line where it expected now, in a full suite at 5dcc2dfd", under V26-4174.
-- A product follow-up, outside this program unless the operator places it: "Every run-delivery command in a
+- A product follow-up (filed as V26-4258), outside this program unless the operator places it: "Every run-delivery command in a
   repository with several delivery files asks the tracker about each one not closed there", naming
   `Config.pick_delivery`, `not_known_closed` and `ask_tracker`, the 46 calls per command here, and that closed
   deliveries without a local `closed.json` are what it asks about.
@@ -854,7 +854,7 @@ step."
 V26-4094 and V26-3833 each gain Acceptance Criteria from their story here and the evidence rule of decision 4,
 verbatim, and an Execution Posture. V26-4166's and V26-3929's say the story is V26-4191's.
 
-**Widen nothing else.** V26-4137 keeps its scope; SB-1 holds the rest of lane 1's cut. V26-3595's story is accepted
+**Widen nothing else.** V26-4137 keeps its scope; V26-4256 holds the rest of lane 1's cut. V26-3595's story is accepted
 on its criteria 1 to 3. Its ticket's "c1" is carried by this plan's finish line 1 and the checkpoint of decision 18,
 and the ticket closes with the epic, on finish line 1.
 
@@ -908,7 +908,7 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
 `.venv/bin/python scripts/run-tests.py --workers 4 -p <module>.py`; a single test as
 `.venv/bin/python scripts/run-tests.py <test id>`.
 
-- **V26-4191, SB-1, V26-4140:** `test_run_delivery_supervisor.py`; SB-1 also `test_merge_queue.py`.
+- **V26-4191, V26-4256, V26-4140:** `test_run_delivery_supervisor.py`; V26-4256 also `test_merge_queue.py`.
 - **V26-4137:** `test_merge_queue.py`, `test_run_delivery_supervisor.py`.
 - **V26-3595:** every module it changes, `test_test_environment.py`, `test_suite_budget.py`, `test_own_deliveries.py`,
   and `test_run_tests.py` (the runner's own fixtures run through `tests/__init__.py`).
