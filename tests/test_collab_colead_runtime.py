@@ -1742,13 +1742,13 @@ class SyncTimingTests(partitions.SharedFixture):
             time.sleep(0.05)
         self.fail("the write never reached the peer")
 
-    def first_passes(self) -> None:
-        """Until each loop has run its first pass: each machine wrote and pushed an entry before the loops started,
-        and each record holds the other's, which only its own loop's fetch and ingest put there."""
-        written = [(machine, machine.journal()[-1]["origin"]) for machine in (self.a, self.b)]
+    def first_passes(self, written: list[dict]) -> None:
+        """Until each loop has run its first pass: `written` holds the origin of the entry a and b each wrote and
+        pushed before the loops started, and each record holds the other's, which only its own loop's fetch and
+        ingest put there."""
         deadline = time.monotonic() + 6 * self.POLL + 30
         while not all(origin in [found.get("origin") for found in reader.journal()]
-                      for (_, origin), reader in zip(written, (self.b, self.a))):
+                      for origin, reader in zip(written, (self.b, self.a))):
             if time.monotonic() >= deadline:
                 self.fail("a sync loop never ran its first pass")
             time.sleep(0.05)
@@ -1768,9 +1768,10 @@ class SyncTimingTests(partitions.SharedFixture):
         for machine in (self.a, self.b):
             machine.decide("For the loops' first pass.")
             machine.push()
+        written = [machine.journal()[-1]["origin"] for machine in (self.a, self.b)]
         self.serve(self.a)
         self.serve(self.b)
-        self.first_passes()
+        self.first_passes(written)
         bound = 2 * self.POLL + push + take
         self.assertLess(self.arrival(lambda: self.a.decide("Now."), self.b), bound)
         with mock.patch.object(state_tool, "now", return_value="2026-11-25T01:00:00.000000Z"):

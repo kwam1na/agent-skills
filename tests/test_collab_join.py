@@ -21,6 +21,7 @@ import select
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -354,7 +355,8 @@ class ReadyDrainTests(unittest.TestCase):
     def test_a_relabel_line_that_came_late_is_read_before_the_test_s_first_read(self) -> None:
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         a_seat, b_seat = "s-aaaaaaaaaaaa", "s-bbbbbbbbbbbb"
-        labels = [(5, b_seat), (6, a_seat), (7, a_seat), (8, a_seat)]
+        # b's own relabel is the newest: the watcher never prints it, so the drain mustn't wait for it.
+        labels = [(5, b_seat), (6, a_seat), (7, a_seat), (8, a_seat), (9, b_seat)]
         (folder / "journal.jsonl").write_text("".join(
             json.dumps({"id": number, "kind": "seat.labeled", "origin": {"seat": seat}}) + "\n"
             for number, seat in labels))
@@ -375,7 +377,12 @@ class ReadyDrainTests(unittest.TestCase):
         watch.ok = ok
         watch.exchange = lambda *folders: None
         watch.tool = SimpleNamespace(local_seat=lambda at, key: b_seat)
+        # A drain waiting for a line that never comes reads "" once the write end closes, and fails.
+        cutoff = threading.Timer(5, writer.close)
+        cutoff.start()
+        self.addCleanup(cutoff.cancel)
         watch.ready(SimpleNamespace(main=folder), folder, folder, SimpleNamespace(stdout=stdout))
+        cutoff.cancel()
         writer.write("#9 feedback.raised by Ann: Feedback on ## Stories.\n")
         writer.flush()
         self.assertEqual(stdout.readline(), "#9 feedback.raised by Ann: Feedback on ## Stories.\n")

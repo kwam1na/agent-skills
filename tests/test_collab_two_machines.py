@@ -591,10 +591,12 @@ class ReachBoundTests(unittest.TestCase):
 
     def test_the_merge_reaches_the_peer_within_the_bound_of_the_merging_seat_s_own_record(self) -> None:
         self.write(self.case.a, [self.merge(self.SEAT_A)])
-        self.later(0.1, self.case.b, [self.merge(self.SEAT_A)])
+        self.later(0.3, self.case.b, [self.merge(self.SEAT_A)])
+        called = time.monotonic()
         seat, at = self.case.merged("FX-3")
         self.assertEqual(seat, self.SEAT_A)
-        self.assertLessEqual(at, time.monotonic())
+        # The moment returned is the merging seat's, taken before the peer's copy arrived 0.3s later.
+        self.assertLess(at - called, 0.2)
         # The peer's copy coming later than the bound fails, however soon the queue merged.
         self.write(self.case.b, [])
         self.later(1.5, self.case.b, [self.merge(self.SEAT_A)])
