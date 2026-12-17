@@ -1434,16 +1434,24 @@ class Runner:
             delivery = delivery_state.read_state(self.state_directory)["meta"]["headline"]
         return delivery
 
-    def claim_turn(self, subjects: list[str]) -> machine.Claim:
-        """Claim this turn's machine slots, waiting while the machine is full, before any merge slot is held."""
-        try:
-            slots = self.check_slots(*self.expected_checks(subjects))
-        except (RuntimeError, OSError, ValueError, KeyError, TypeError):
-            slots = 1
+    def claim_turn(self, subjects: list[str], *, wait: bool = True) -> machine.Claim:
+        """Claim this turn's machine slots before any merge slot is held, waiting while the machine is full; with
+        ``wait`` false, only request them, for the caller to poll and to resize as members join with ``join_turn``."""
         ledger = self.ledger()
-        return ledger.acquire("check", "turn", label=f"queue turn: {', '.join(subjects)}", slots=slots,
-                              repository=self._machine_repository, delivery=self.delivery_name(),
-                              story=subjects[0] if len(subjects) == 1 else None)
+        request = ledger.acquire if wait else ledger.request
+        return request("check", "turn", slots=self.turn_slots(subjects), repository=self._machine_repository,
+                       delivery=self.delivery_name(), **turn_names(subjects))
+
+    def turn_slots(self, subjects: list[str]) -> int:
+        try:
+            return self.check_slots(*self.expected_checks(subjects))
+        except (RuntimeError, OSError, ValueError, KeyError, TypeError):
+            return 1
+
+    def join_turn(self, claim: machine.Claim, members: list[str]) -> None:
+        """Resize and relabel a waiting turn's claim for its members, keeping its place in the machine's line."""
+        with contextlib.suppress(machine.LedgerUnavailable):
+            claim.resize(self.turn_slots(members), **turn_names(members))
 
     def resize_turn(self, checks: list[dict]) -> None:
         """Resize the turn's claim, under the slot, to the checks the queue selected."""
@@ -4991,6 +4999,25 @@ def require_queue(state_directory: Path) -> None:
                                         f"{delivery_state.holder(journal, 'queue')} serves it")
 
 
+def turn_names(subjects: list[str]) -> dict:
+    """A turn's claim's label and story: the story only while the turn takes one candidate."""
+    return {"label": f"queue turn: {', '.join(subjects)}", "story": subjects[0] if len(subjects) == 1 else None}
+
+
+def takeable(state: dict, journal: list[dict]) -> list[str]:
+    """What serve may take now, in queue order: every queued candidate not pending, or, while the base awaits repair,
+    only the lead's named repair."""
+    waiting = [
+        item["subject"] for item in sorted(state["queue"], key=lambda entry: (entry["order"], entry["subject"]))
+        if item["stage"] == "queued" and not item.get("pending")
+    ]
+    if delivery_state.base_awaits_repair(journal):
+        # Only the lead's named repair goes through a held queue, alone and first; nothing else while the base waits.
+        waiting = [subject for subject in waiting
+                   if next(item for item in state["queue"] if item["subject"] == subject).get("repair")][:1]
+    return waiting
+
+
 def serve(
     repository: Path,
     state_directory: Path,
@@ -5081,14 +5108,7 @@ def serve(
                 due = clock() + interval
             state = delivery_state.read_state(state_directory)
             journal = delivery_state.read_journal(state_directory)
-            waiting = [
-                item["subject"] for item in sorted(state["queue"], key=lambda entry: (entry["order"], entry["subject"]))
-                if item["stage"] == "queued" and not item.get("pending")
-            ]
-            if delivery_state.base_awaits_repair(journal):
-                # Only the lead's named repair goes through a held queue, alone and first; nothing else while the base waits.
-                waiting = [subject for subject in waiting
-                           if next(item for item in state["queue"] if item["subject"] == subject).get("repair")][:1]
+            waiting = takeable(state, journal)
             if state["meta"].get("hold") or not waiting:
                 # A pass that takes no turn releases a claim kept across a retry, so it holds no slots while idle.
                 let_go()
@@ -5115,7 +5135,34 @@ def serve(
             before_turn()
             # The turn claims its machine slots before the merge slot, waiting while the machine is full. A claim kept
             # from a turn that found the slot or the queue held keeps its place ahead of later arrivals.
-            claim, kept_claim = kept_claim or runner.claim_turn(waiting), None
+            claim, kept_claim = kept_claim or runner.claim_turn(waiting, wait=False), None
+            try:
+                while not claim.admitted:
+                    try:
+                        if claim.poll():
+                            break
+                    except machine.LedgerUnavailable as error:
+                        claim.release()
+                        claim = runner.ledger()._unclaimed(error)
+                        break
+                    claim.ledger.pause(claim, None)
+                    # While it waits, a candidate queued since joins the turn, so the two share one batch once admitted.
+                    # Nothing joins a held queue, or one whose base awaits repair: the repair goes alone.
+                    state = delivery_state.read_state(state_directory)
+                    journal = delivery_state.read_journal(state_directory)
+                    joined = [subject for subject in takeable(state, journal) if subject not in waiting]
+                    if not joined or state["meta"].get("hold") or delivery_state.base_awaits_repair(journal):
+                        continue
+                    waiting = [*waiting, *joined]
+                    heads.update({item["subject"]: item["head"] for item in state["queue"]})
+                    runner.join_turn(claim, waiting)
+                    delivery_state.append_journal(state_directory, kind="turn.joined", writer="runner",
+                                                  data={"joined": joined, "members": waiting})
+                    print(f"serve: {', '.join(joined)} joined the waiting queue turn, which now takes "
+                          f"{', '.join(waiting)}", file=sys.stderr, flush=True)
+            except BaseException:
+                claim.release()
+                raise
             runner.turn_claim = claim
 
             settled: list[bool] = []

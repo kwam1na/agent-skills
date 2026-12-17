@@ -413,14 +413,26 @@ class Claim:
                 continue
             self.ledger.pause(self, deadline)
 
-    def resize(self, slots: int) -> None:
-        """Change a running claim's slots. It grows at once only inside ``holding_slot()``."""
-        if self.record is None or slots == self.record["slots"]:
+    def resize(self, slots: int, **names: str | None) -> None:
+        """Change a claim's slots, and its ``label`` or ``story`` when given. A waiting claim changes either way and
+        keeps its place in the line; a running one grows at once only inside ``holding_slot()``."""
+        if self.record is None:
+            return
+        unknown = set(names) - {"label", "story"}
+        if unknown:
+            raise TypeError(f"resize names only a label or a story, not {', '.join(sorted(unknown))}")
+        if slots == self.record["slots"] and all(self.record.get(key) == value for key, value in names.items()):
             return
         ledger = self.ledger
         with ledger.locked():
-            record = dict(self.record)
-            if slots > record["slots"]:
+            if self.record["state"] == "waiting":
+                # Read again under the lock: the line may have admitted it since its last poll.
+                current = next((claim for claim in ledger.live() if claim["id"] == self.id), None)
+                if current is None:
+                    raise LedgerUnavailable(f"claim {self.id} left the ledger while it waited")
+                self.record = current
+            record = {**self.record, **names}
+            if record["state"] == "running" and slots > record["slots"]:
                 if not slot_held():
                     raise ValueError("a claim grows only while its process holds a merge slot")
                 record["admittedBy"] = "slot"

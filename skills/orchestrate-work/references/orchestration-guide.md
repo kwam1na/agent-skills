@@ -296,6 +296,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `fullhealth.rerun` | None: the full run's verdict posts with `base.verified`, `base.flaky`, `base.broken` or `base.repaired`. | nowhere | - |
 | `posture.changed` | On the epic: the posture it left and the one it took, what set it, and why. | the epic | Posture changed |
 | `serving.held` | On the epic: the queue is held while its setup is fixed, and why. | the epic | Serving is held |
+| `turn.joined` | None: the turn's candidates post as they land, and the join shows in the record and the views. | nowhere | - |
 | `deferral.breached` | On the ticket: the deferred review note still open past its due point, with its follow-up. | the ticket | Deferred note still open |
 | `blocker.recorded` | On the blocked ticket, or the epic when every ticket is blocked; on the epic, naming a subject that isn't a ticket of this delivery: the blocker, and whose answer or work unblocks it. | the ticket, or the epic | Blocked |
 | `gap.noted` | None: a repo gap is filed as its own follow-up at close-out, and workflow and host gaps stay in the delivery's own reports. | nowhere | - |
@@ -1469,6 +1470,9 @@ python3 -B <skill>/scripts/machine.py capacity (--slots N | --reset) --why W
   `--wait-seconds` caps it; the waiting command says on stderr what it waits behind. Its slots come from what the
   same run measured last time when it has, else from `--slots`. Capacity is the core count until someone sets it.
   The queue claims its turn before the merge slot, so its checks wait their turn on the machine too.
+  While the turn's claim waits, a candidate queued since joins the turn, unless the queue is held or its base awaits
+  repair: the claim keeps its place, its slots and label follow the larger set, and `turn.joined` names the joiner.
+  Once the claim is admitted the turn's members are fixed, and several run as one batch.
 - **Admission.** Claims start first come, first served, and an exclusive claim waits for the machine to drain. A later
   claim may pass the first waiting claim, the head, by backfill (`admittedBy: "backfill"`) when it isn't exclusive,
   fits the slots free now, has a measured cost, and either ends, by the slowest passed run it measured, before the head

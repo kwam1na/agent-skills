@@ -2291,6 +2291,40 @@
       "line": "The guide named a file the skill does not ship."
     },
     {
+      "kind": "turn.joined",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "joined": [
+          "APP-13"
+        ],
+        "members": [
+          "APP-12",
+          "APP-13"
+        ]
+      },
+      "head": "A waiting queue turn took in APP-13",
+      "line": "It now takes APP-12 and APP-13, as one batch"
+    },
+    {
+      "kind": "turn.joined",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "joined": [
+          "APP-13",
+          "APP-14"
+        ],
+        "members": [
+          "APP-12",
+          "APP-13",
+          "APP-14"
+        ]
+      },
+      "head": "A waiting queue turn took in APP-13 and APP-14",
+      "line": "It now takes APP-12, APP-13 and APP-14, as one batch"
+    },
+    {
       "kind": "deferral.breached",
       "lane": "lane-1",
       "subject": "APP-12",

@@ -3067,6 +3067,32 @@
       "instruction": "On the epic: the queue is held while its setup is fixed, and why.",
       "messaging": null
     },
+    "turn.joined": {
+      "altitude": "bookkeeping",
+      "tone": "note",
+      "label": "Turn joined",
+      "data": {
+        "joined": {
+          "type": "names"
+        },
+        "members": {
+          "type": "names"
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "A waiting queue turn took in {joined:list}",
+        "line": "It now takes {members:list}, as one batch"
+      },
+      "explain": "A candidate queued while the queue's turn waited for machine slots joined that turn, so they are checked and land together.",
+      "tracker": null,
+      "instruction": "None: the turn's candidates post as they land, and the join shows in the record and the views.",
+      "messaging": null
+    },
     "deferral.breached": {
       "altitude": "headline",
       "tone": "problem",
