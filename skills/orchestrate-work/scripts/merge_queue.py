@@ -2571,9 +2571,10 @@ class Runner:
 
     def landed_beside(self, merged: str, base_head: str, synced: str) -> list[str] | None:
         """The base commits a merge landed beside: none when ``merged`` is ``synced``'s tree on top of ``base_head``;
-        the commits between ``base_head`` and its first parent when that parent descends from ``base_head`` and the
-        merged tree is what ``synced`` merged into that parent makes; None, unverified, for any other first parent or
-        tree, a rewritten base among them."""
+        the commits between ``base_head`` and its first parent when that parent descends from ``base_head``, none of
+        those commits is in ``synced``, and the merged tree is what ``synced`` merged into that parent makes; None,
+        unverified, for any other first parent or tree: a rewritten base, or a first parent that is the candidate's own
+        history, as a merge with its parents swapped makes."""
         parent = self.git("rev-parse", "--verify", "-q", f"{merged}^1", check=False).stdout.strip()
         if not parent:
             return None
@@ -2581,10 +2582,13 @@ class Runner:
             return [] if self.tree(merged) == self.tree(synced) else None
         if self.git("merge-base", "--is-ancestor", base_head, parent, check=False).returncode != 0:
             return None
+        beside = self.git("rev-list", "--reverse", f"{base_head}..{parent}").stdout.split()
+        if set(self.git("rev-list", f"{base_head}..{parent}", "--not", synced).stdout.split()) != set(beside):
+            return None
         written = self.git("merge-tree", "--write-tree", "--no-messages", parent, synced, check=False)
         if written.returncode != 0 or written.stdout.split()[:1] != [self.tree(merged)]:
             return None
-        return self.git("rev-list", "--reverse", f"{base_head}..{parent}").stdout.split()
+        return beside
 
     def candidate_said(self, completed: Completed, resolved: object, timeout: float) -> str:
         """Why the candidate step gave no branch and head, as a stop says it: its exit, the end of its stderr, and the
