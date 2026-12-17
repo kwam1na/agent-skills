@@ -193,7 +193,8 @@ follow-up's progress.
 
 **V26-4213: join an integration base by command.** `lead-setup KEY --base B` on an existing served base makes a
 `lead/<KEY>` checkout at its remote tip, and every lead command reads that checkout's own delivery file, so no joining
-lead checks out the base. `retire_lead` keeps an unmerged local base branch.
+lead checks out the base. A base that lacks the delivery's plan gets the default branch's copy with the join.
+`retire_lead` keeps an unmerged local base branch.
 
 **V26-4172: share a running delivery.** `lead-share` makes an unshared running record shared in place, first seat
 holding every scope, then pushes its partition; `collab join` and `collab give` work as on a record opened shared.
@@ -261,8 +262,10 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
      `name` under the hub's own owner), in the same scheme. A fetch that fails is a warning and the line stays as it
      would today.
    - A cross-repository member's card is matched by key, else by plan path. A planning card has `key: null`, so it is
-     matched by the plan path its row's forge link names: the path after the link's file route and ref
-     (`blob/<ref>/<path>`, or the forge's equivalent route). So a cross-repository member is found while planning
+     matched by the plan path its row's forge link names: a card matches when its `plan` is a suffix, on a path
+     segment boundary, of everything after the link's file route (`blob/`, `-/blob/`, `src/`, `raw/` or `browse/`,
+     the file routes `FORGE` admits). The ref is not split off, so a ref holding a slash (`blob/integrate/x/<path>`)
+     still matches. A folder route (`tree/`) names no plan. So a cross-repository member is found while planning
      only when its row's key links its plan's file on the forge. A row whose key links a tracker page and no plan
      matches no planning card, and reads `Proposed` with `unfound` until a card with its key exists.
 3. **The link moves by itself.** From the first card naming a delivery page, the hub follows that page. An Epics row
@@ -321,7 +324,10 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
     `lane_checkout(KEY)` on a new branch `lead/<KEY>` at `<remote>/B`'s tip, and drafts there. `shelf_for` reads the
     working tree for a checkout on `lead/<KEY>` whose own `<deliveries>/<KEY>.json` names a base the binding serves.
     `lead-push` from it publishes fast-forward under the merge slot, as today. A setup that finds `B` checked out in
-    another worktree goes on, and says which. `retire_lead` deletes a local base branch only when its tip is merged
+    another worktree goes on, and says which. When `B`'s tip lacks the delivery's plan and the default branch's tip
+    has it, the join commits the default branch's blob of the plan (and of its review record, when there is one) on
+    `lead/<KEY>` before it drafts, so the draft reads the plan and the push carries it byte-equal to the default
+    branch's; decision 14 exempts that commit. `retire_lead` deletes a local base branch only when its tip is merged
     into the target, and says what it kept or deleted. `adopting.md` documents the join, and says
     `RUN_DELIVERY_LOCAL=1` is not the way to join a shared base.
 13. **Sharing in place stamps origins, and changes nothing else.** `lead-share` runs from the lead checkout while the
@@ -342,7 +348,13 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
       `lead-add-lane` made (subject `<KEY>: plan change ...` or `<KEY>: add lane ...`) whose every changed path is in
       the `own` set `check_lead_plan_commits` uses (the delivery's own file and its plan) or is that plan's review
       record is not refused by `plan_home_refusal`. So `lead-plan change --amendment` and `lead-add-lane` on an
-      integration delivery under `default` still push, and the record and the base agree.
+      integration delivery under `default` still push, and the record and the base agree. The subject's key must be
+      this delivery's, and a commit with any other path under `folder` is refused, naming that path.
+    - Bringing the home's copy is not editing it, so it is exempt too. A commit whose only change under `folder` adds
+      or updates the delivery's own plan, and its review record, to the default branch's blob of the same path (read
+      at `<remote>/<default>` when the guard runs) is not refused by `plan_home_refusal`, whatever its subject. This
+      is how a delivery joins a base that lacks its plan (decision 12). A copy whose bytes differ from the default
+      branch's is an edit, and is refused.
     - A default-to-integration `lead-sync` resolves every conflicted file under `folder` to the home's side (the
       default branch's for `default`, the integration base's for `integration`) and lists them, beside
       `resolve_move_provenance`; any other conflict stops for the lead as today, with the plan files already
@@ -350,7 +362,8 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
     - One exception keeps the workflow's amendments: under `default`, a conflict in the delivery's own plan where the
       integration side has an exempt commit since the merge base is not resolved. The sync stops for the lead, naming
       the plan file and that commit, rather than taking the default branch's side and dropping the amendment
-      markers the plan chapter reads.
+      markers the plan chapter reads. Only a `lead-plan` or `lead-add-lane` commit counts here: a brought copy of the
+      default branch's plan is no amendment, and a conflict over it resolves to the default branch's side.
 15. **Supersession is a decision's field.** `lead-decide --supersedes HEADING` (repeatable) names a `## ` or `### `
     heading of the delivery's plan, refused when the plan has none such; `decision.recorded` gains `supersedes`. The
     plan chapter marks a superseded story or the Finish line block "Superseded by decision <id>", and lists other
@@ -451,7 +464,9 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
    `lead-plan approval ID --state done` merges it on the next turn; the live view shows "held for" with the party;
    doctor reports an approval naming a story the delivery lacks.
 8. A second delivery joins an existing integration base with `lead-setup KEY --base B`, `lead-push`, `lead-init` and
-   `lead-brief` while another checkout holds `B`, and no checkout of `B` is made.
+   `lead-brief` while another checkout holds `B`, and no checkout of `B` is made. With `plans.home: default` and `B`
+   lacking the delivery's plan, the join succeeds and `lead-push` publishes the plan byte-equal to the default
+   branch's.
 9. A running unshared delivery with stories in flight is shared with `lead-share`; a second clone joins, is admitted
    and is given a lane; the journal's entries are byte-equal but for `origin`, and the hosted identity is unchanged.
 10. With `plans.home: default`, a plan edit pushed or handed off onto an integration base is refused naming the home;
@@ -482,7 +497,8 @@ test module, script or catalogue check is added: new cases join existing classes
 list or lock output is added by hand except the schema, which V26-4234 adds to delivery-views' outputs in
 `provenance.lock.json` before the writer runs. Shared files are split by function under Shared resources. Lane 1's
 V26-4096 waits on lane 2's V26-4247 and its PL-1 on lane 2's V26-4240 and lane 3's V26-4245; V26-4246 waits on
-V26-4247 for its plan-conflict resolver. PL-1 is a placeholder key, filed before setup (see Tracker changes).
+V26-4247 for its plan-conflict resolver. Lane 3's V26-4213 waits on lane 2's V26-4247 for the exemption its join
+under `plans.home: default` pushes through. PL-1 is a placeholder key, filed before setup (see Tracker changes).
 
 ## Stories
 
@@ -586,7 +602,9 @@ Lane 1, tier 1, after V26-4086. Test-first. Files: `skills/delivery-views/script
   `members/<KEY>/card.json`, and, with a `page` on a card that isn't `planning`, reads the page through
   `program_hosted`. `program_found` gains the `card` source between archive and preview; `build` takes a card found
   for a cross-repository row before the row's own link, and warns when they differ (decision 3). A cross-repository
-  row's plan path for matching a keyless card comes from a new `forge_plan_path(link)` beside `FORGE`.
+  row's text for matching a keyless card comes from a new `forge_plan_path(link)` beside `FORGE`: everything after
+  the link's file route, or none for a folder route or a link that isn't a forge file. A card matches when its `plan`
+  is a suffix of that text on a path segment boundary (decision 2).
 - **A planning card is plan-side.** Its `found` is `{source: "card", phase: "planning", page}`. A new
   `delivered(found)` (source in `DELIVERED_SOURCES` and not a planning card) replaces the bare membership test in
   `build` and `validate`. `validate`'s cross-repository rule accepts `card` beside `hosted`, `plan` and `none`, and
@@ -616,15 +634,18 @@ state rule, its preview-needs-the-plan-file rule and its cross-repository source
   stubs): a plan absent from the tree with a preview found by plan path reads Planning, and the document passes
   `validate`; a cross-repository keyless planning card, matched by the plan path its row's forge link names, with a
   preview page and no hosted link in the row, reads Planning, linking the preview, and its page is never read as a
-  cut; a card naming a delivery page and a row linking the preview reads from the card, with the warning; a keyed
-  member with nothing reads Proposed with `unfound` and its why; a cross-repository row whose key links a tracker page
-  and no plan, with only a keyless planning card on its remote, reads Proposed with `unfound`.
+  cut: the `hosted` stub standing for `program_hosted` is never called; a card naming a delivery page and a row
+  linking the preview reads from the card, with the warning; a keyed member with nothing reads Proposed with
+  `unfound` and its why; a cross-repository row whose key links a tracker page and no plan, with only a keyless
+  planning card on its remote, reads Proposed with `unfound`.
 - In-process over `program_found`, with `program_record` and `program_card` patched: a running local record and a
   running card read from the record, with no `stale` mark.
 - `card_remote`, in-process, one `subTest` each: a row naming `owner/name` and one naming a bare `name` (under the
   hub's own owner), over an `https://` and a `file://` hub remote, each giving the member's address in the same
   scheme.
-- `forge_plan_path`: a `blob/<ref>/<path>` link gives the path; a tracker page gives none.
+- `forge_plan_path`, one `subTest` per file route `FORGE` admits (`blob`, `-/blob`, `src`, `raw`, `browse`): each
+  link matches a card whose `plan` is `docs/plans/x.md`. A `blob/integrate/x/docs/plans/x.md` link (a ref holding a
+  slash) matches the same card. A `tree/` (folder) link and a tracker page give none.
 - `card_step`, in-process in `tests/test_run_delivery_hosted.py` with `publish_card` patched: with `<KEY>.card.json`
   naming the preview page and the delivery now holding a delivery page, it pushes one card naming the delivery page; run
   again unchanged, it pushes nothing; with phase `running` moved to `closed`, it pushes.
@@ -635,7 +656,10 @@ state rule, its preview-needs-the-plan-file rule and its cross-repository source
   A lead worktree's plan with a preview in the main checkout reads Planning and opens the preview. A
   cross-repository member with no row link: its card is pushed to a second bare `file://` origin in the fixture's
   temporary folder, which `card_remote` must derive from the hub's own remote; one `program-view` fetches it for real
-  into `refs/agent-skills-peers/cards/<owner>/<name>/` and reads the line from it.
+  into `refs/agent-skills-peers/cards/<owner>/<name>/` and reads the line from it. On the same row, the hub's own
+  repository also has a member with the same slug, whose card at `refs/agent-skills/cards/plan/<slug>` has a different
+  `page`. After the build, the own ref's commit is unchanged, each line links its own card's `page`, and a following
+  `publish_card` for the own member builds on the own ref's tip.
 - `publish_card`: an unchanged card pushes nothing; a rejected push builds on the fetched tip once; a failure is said
   and the command's exit is unchanged.
 - Page (`program-page.test.mjs`): an `unfound` line says "Not found" and its why.
@@ -736,6 +760,9 @@ one-liners):
   new commit on `--base`, then `program-view`: `stale`.
 - A conflict only in a plan file with `plans.home: default`: resolved to the default side and listed, and the run goes
   on.
+- A conflict in a member's own plan with `plans.home: default`, where the base carries that member's exempt `lead-plan
+  change --amendment` commit since the merge base: the plan file is listed as a conflict, and no build or suite
+  runs.
 - `--base` omitted with two member branches: refused, naming both.
 - Page: the Ready line in each state.
 
@@ -849,7 +876,7 @@ Lane 2, tier 1, after V26-4240. Test-first. Files: `skills/run-delivery/scripts/
   journals the wait; `--state done` journals the clear; `--state waiting` after it journals a fresh `wait.named` and
   `merge_held` holds FX-2 again; `--stories FX-99` is refused; `lead-wait-on --clear <the approval's wait entry>` is
   refused, naming `lead-plan approval ID --state done`, and writes nothing. A merge-gating approval with no `who`
-  journals its wait with `on` = `approval <id>`.
+  journals its wait with `on` = `approval <id>`; one with `who` set journals its wait with `on` = that `who`.
 - Queue: an accepted story under a waiting approval stays queued while another merges; recording it done merges it on
   the next turn, with the supervisor running (`tests/test_run_delivery_supervisor.py` is not needed: `serve
   --until-idle` twice, with the approval done between).
@@ -874,12 +901,15 @@ Lane 2, tier 1, after V26-4215. Test-first. Files: `skills/run-delivery/scripts/
 - `plan_home_refusal(c, base, since, head)` lists the commits' paths under `folder` when the base isn't the home,
   leaving out the workflow's own plan writes (decision 14): a commit whose subject is `<KEY>: plan change ` or `<KEY>:
   add lane ` for this delivery and whose every path is in `check_lead_plan_commits`' `own` set or is the plan's
-  review record. `push_guards` and `handoff` call it before anything is published or journalled.
+  review record; and a commit whose only change under `folder` adds or updates the delivery's own plan, and its
+  review record, to the blob of the same path at `<remote>/<default>`. `push_guards` and `handoff` call it before
+  anything is published or journalled.
 - `resolve_move_plans(c, ours, theirs, home_side)` restores each conflicted path under `folder` from the home's side
   and returns them; `lead_sync` calls it beside `resolve_move_provenance` and prints the list; the base move's journal
   entry gains `plansResolved`. Under `default`, a conflict in the delivery's own plan with such an exempt commit on
   the integration side since the merge base is left unresolved: the sync stops for the lead, naming the plan file and
-  that commit. `program-ready`'s dry run lists it as a conflict the same way.
+  that commit. A brought copy of the default branch's plan is not such a commit. `program-ready`'s dry run lists it
+  as a conflict the same way.
 - `lead_decide` takes `--supersedes`, checking each heading against the delivery's plan; `decision.recorded` gains
   optional `supersedes`.
 - `drawPlan` marks superseded stories and the Finish line block, and lists other headings.
@@ -897,12 +927,18 @@ move's entry gains `plansResolved?`; a corpus pin on plan-work's Handoff sentenc
   an edit under `docs/plans` is pushed and one under `plans/` is refused.
 - `lead-plan change --decision N --amendment ...` on an integration delivery with `home: default`: committed, and
   `lead-push` publishes it; the same plan edit made by hand in an ordinary commit is refused. `lead-add-lane` the same.
+  `subTest`s on the same row: a commit with subject `FX-1: plan change ...` that also edits `docs/plans/other.md` is
+  refused, naming that path; a `FX-9: plan change ...` commit on FX-1's delivery editing FX-1's plan is refused; a
+  commit adding FX-1's plan byte-equal to the default branch's blob is pushed; the same commit with one byte changed
+  is refused.
 - A lane's hand-off of the same change: refused before `handoff.checked`.
 - `lead-sync --merge` where both sides edited one plan file and nothing else conflicts: completes, the plan file holds
   the default side, and the output and journal list it; with a source file conflicting too, the sync stops for the
   lead with the plan file already resolved. A `subTest` with `home: integration`: the plan file holds the integration
   side. With `home: default` and the conflict in the delivery's own plan, whose integration side carries a `lead-plan
   change --amendment` commit: the sync stops, naming the plan file and that commit, and the amendment is not dropped.
+  The same conflict in the delivery's own plan with no exempt commit on the integration side: the plan file holds the
+  default side and is listed.
 - Doctor: `plans.home: elsewhere` is `wrong`.
 - `lead-decide --supersedes "Finish line"`: journalled; an unknown heading refused; the page marks the block.
 
@@ -982,16 +1018,19 @@ the skill page's commands table and `test_every_command_the_guide_names_exists`.
 
 ### V26-4213. Join an existing integration base by command, with no checkout of the base
 
-Lane 3, tier 1, after V26-4172. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
-`skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`, `tests/test_run_delivery.py`,
-`catalog.json`, `profiles/` and `provenance.lock.json`.
+Lane 3, tier 1, after V26-4172 and lane 2's V26-4247. Test-first. Files:
+`skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`,
+`skills/run-delivery/references/adopting.md`, `tests/test_run_delivery.py`, `catalog.json`, `profiles/` and
+`provenance.lock.json`.
 
 **Design.** Decision 12.
 
 - `lead_setup` sends `--base B` (no `--integration`) to a new `join_checkout(c, key, base, plan)` when `B` is a served
   base other than the binding's own, exists on the remote, and the checkout isn't already on `B`: it adds the worktree
-  on `lead/<KEY>` at `<remote>/B`, records the checkout and branch in the resource ledger, and drafts there. Epic 8's
-  one line in `draft_delivery` is not touched.
+  on `lead/<KEY>` at `<remote>/B`, records the checkout and branch in the resource ledger, and drafts there. When
+  `B`'s tip lacks the plan and `<remote>/<default>` has it, it first commits that blob of the plan, and of its review
+  record when there is one, on `lead/<KEY>`, which decision 14 exempts. Epic 8's one line in `draft_delivery` is not
+  touched.
 - `shelf_for` reads the working tree for a `lead/<KEY>` branch whose own delivery file names a served base.
 - `retire_lead` keeps an unmerged local base branch and says which; it deletes a merged one and says so.
 - `adopting.md`: a section on joining an integration base, beside `bases` and "Commit it, publish it", with the
@@ -1004,6 +1043,9 @@ delivery created:
   worktree holds the base, and `lead-push`, `lead-init` and `lead-brief --delivery FX-21` run there; the remote base
   gains the delivery file fast-forward.
 - Two joiners in turn: the second's push after the first's is refused as behind, then succeeds after a rebase.
+- With `plans.home: default` and the delivery's plan merged to the default branch after `integrate/x` was cut, so the
+  base lacks it: `lead-setup FX-22 --base integrate/x` succeeds, `lead-push` publishes, and the remote base's plan is
+  byte-equal to the default branch's.
 - `retire_lead` with an unmerged base tip keeps the local branch and says so; merged, deletes it.
 
 ### V26-4245. Give follow-up pull requests after an epic closes a delivery path
@@ -1081,8 +1123,9 @@ Lane 3, tier 1, after V26-4213. Test-first. Files: `skills/run-delivery/scripts/
 - **V26-4215.** Add `gates` and `stories` (decision 8), and that `lead-wait-on --clear` refuses an approval's wait.
   Criteria unchanged.
 - **V26-4213.** Chosen: "remove the need" (decision 12). Criteria: a second delivery joins with `lead-setup --base`,
-  `lead-push`, `lead-init` and `lead-brief` while another checkout holds the base; `retire_lead` keeps an unmerged
-  local base branch and says so; `adopting.md` documents it.
+  `lead-push`, `lead-init` and `lead-brief` while another checkout holds the base, including a base that lacks the
+  plan under `plans.home: default`; `retire_lead` keeps an unmerged local base branch and says so; `adopting.md`
+  documents it.
 - **V26-4172.** The command is `lead-share` (decision 13).
 - **V26-4247.** The configuration is `.agents/run-delivery.json`'s `plans` (decision 14); supersession is `lead-decide
   --supersedes` (decision 15). Criteria: the ticket's three, the sync's reading widened by decision 14.
