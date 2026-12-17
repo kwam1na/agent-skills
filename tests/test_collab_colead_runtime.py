@@ -1742,19 +1742,36 @@ class SyncTimingTests(partitions.SharedFixture):
             time.sleep(0.05)
         self.fail("the write never reached the peer")
 
+    def first_passes(self) -> None:
+        """Until each loop has run its first pass: each machine wrote and pushed an entry before the loops started,
+        and each record holds the other's, which only its own loop's fetch and ingest put there."""
+        written = [(machine, machine.journal()[-1]["origin"]) for machine in (self.a, self.b)]
+        deadline = time.monotonic() + 6 * self.POLL + 30
+        while not all(origin in [found.get("origin") for found in reader.journal()]
+                      for (_, origin), reader in zip(written, (self.b, self.a))):
+            if time.monotonic() >= deadline:
+                self.fail("a sync loop never ran its first pass")
+            time.sleep(0.05)
+
     def test_a_write_reaches_the_running_peer_within_two_polls_and_one_push_whatever_its_clock(self) -> None:
         self.open()
         self.join(self.b)
-        # One push of a write, measured: what the bound allows beyond the two polls.
+        # One push of a write and one fetch and ingest of it, measured: what the bound allows beyond the two polls.
         self.a.decide("Before the loops run.")
         started = time.monotonic()
         self.a.push()
         push = time.monotonic() - started
+        started = time.monotonic()
         self.b.take()
+        take = time.monotonic() - started
+        # Each machine writes and pushes one more entry, for the other's loop to show its first pass by.
+        for machine in (self.a, self.b):
+            machine.decide("For the loops' first pass.")
+            machine.push()
         self.serve(self.a)
         self.serve(self.b)
-        time.sleep(self.POLL)  # both loops have run their first poll
-        bound = 2 * self.POLL + push + 1.0  # and a second for this test's own reads of the peer's record
+        self.first_passes()
+        bound = 2 * self.POLL + push + take
         self.assertLess(self.arrival(lambda: self.a.decide("Now."), self.b), bound)
         with mock.patch.object(state_tool, "now", return_value="2026-11-25T01:00:00.000000Z"):
             self.assertLess(self.arrival(lambda: self.a.decide("An hour ahead."), self.b), bound)
