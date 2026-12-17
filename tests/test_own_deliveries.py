@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -296,8 +297,7 @@ class StandingBinding(unittest.TestCase):
         binding = json.loads((ROOT / ".agents/orchestration.json").read_text(encoding="utf-8"))
         deliveries = [json.loads(path.read_text(encoding="utf-8"))
                       for path in (ROOT / ".agents/deliveries").glob("*.json")]
-        branch = _git(ROOT, "branch", "--show-current").strip()
-        self.assert_standing_base(binding, deliveries, branch=self.delivery_check_branch(branch, os.environ))
+        self.assert_standing_here(binding, deliveries)
         self.assertEqual(binding["state"]["liveHome"], "line-map")
         self.assertNotIn("PATH", binding["environment"])
         renderer = next(entry for entry in binding["state"]["renderers"] if entry["id"] == "line-map")
@@ -313,6 +313,21 @@ class StandingBinding(unittest.TestCase):
         if environment.get("GITHUB_EVENT_NAME") == "push":
             return environment.get("GITHUB_REF_NAME") or branch
         return branch
+
+    def assert_standing_here(self, binding: dict, deliveries: list[dict]) -> None:
+        """The standing base, checked against this checkout's branch as the process's own environment names it: what
+        the integration recipe's pull-request run into main relies on."""
+        branch = _git(ROOT, "branch", "--show-current").strip()
+        self.assert_standing_base(binding, deliveries, branch=self.delivery_check_branch(branch, os.environ))
+
+    def test_the_standing_check_here_reads_the_pull_request_mode_from_the_process_environment(self) -> None:
+        declaration = {"baseBranch": "integrate/fixture", "integrationTarget": "main"}
+        binding = {"base": {"remote": "origin", "ref": "main"}, "bases": ["main", "integrate/*"]}
+        integration = {**binding, "base": {**binding["base"], "ref": "integrate/fixture"}}
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_BASE_REF": "main"}):
+            with self.assertRaises(AssertionError):
+                self.assert_standing_here(integration, [declaration])
+            self.assert_standing_here(binding, [declaration])
 
     def assert_standing_base(self, binding: dict, deliveries: list[dict], *, branch: str = "") -> None:
         # A detached check checkout can establish its mode from the committed
