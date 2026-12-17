@@ -122,11 +122,9 @@ class Record:
                   f"--waiting-on={waiting_on if state == 'blocked' else ''}")
 
     def start_wait(self, *arguments: str, timeout: str = "20") -> subprocess.Popen:
-        # Thresholds nothing here reaches, so only the record can end these waits.
         return subprocess.Popen(
-            [sys.executable, "-B", str(TOOL), "--dir", str(self.directory), "wait", "--load-multiple", "1000000",
-             "--min-free-bytes", "0", "--swap-growth-bytes", str(2**60), *arguments, "--poll", "0.05",
-             "--timeout", timeout],
+            [sys.executable, "-B", str(TOOL), "--dir", str(self.directory), "wait", *CALM_WAIT, *arguments, "--poll",
+             "0.05", "--timeout", timeout],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
 
@@ -134,6 +132,12 @@ class Record:
         process = self.start_wait(*arguments, timeout=timeout)
         stdout, _ = process.communicate(timeout=30)
         return process.returncode, json.loads(stdout)
+
+
+# Thresholds nothing here reaches, so only the record can end these waits. The swap baseline is pinned too: given none,
+# a wait takes the live reading as its baseline and lowers it whenever swap falls, so two waits' restarts would differ.
+CALM_WAIT = ("--load-multiple", "1000000", "--min-free-bytes", "0", "--swap-growth-bytes", str(2**60),
+             "--swap-baseline", "0")
 
 
 def _finish(process: subprocess.Popen) -> tuple[int, dict]:
@@ -699,7 +703,7 @@ class RestartTests(RecordCase):
     def test_a_printed_restart_alone_keeps_the_leads_limits(self) -> None:
         done = subprocess.run(
             [sys.executable, "-B", str(TOOL), "--dir", str(self.record.directory), "wait", "--timeout", "0.2", "--poll",
-             "0.05", "--load-multiple", "1000000", "--min-free-bytes", "0", "--swap-growth-bytes", str(2**60)],
+             "0.05", *CALM_WAIT],
             capture_output=True, text=True, check=False, timeout=30,
         )
         restart = json.loads(done.stdout)["restart"]
@@ -765,6 +769,20 @@ def _restart_options(result: dict) -> dict:
             "swap_baseline": parsed.swap_baseline, "load_multiple": parsed.load_multiple,
             "min_free_bytes": parsed.min_free_bytes, "swap_growth_bytes": parsed.swap_growth_bytes,
             "seen_claims": parsed.seen_claim, "claim_wait_seconds": parsed.claim_wait_seconds}
+
+
+class CalmWaitTests(MachineCase):
+    """The calm thresholds the record's waits start with keep a restart as it was when swap falls between two waits."""
+
+    def test_a_falling_swap_reading_leaves_the_restart_as_it_was(self) -> None:
+        parsed = state_tool.wait_arguments(list(CALM_WAIT))
+        calm = {"swap_baseline": parsed.swap_baseline, "load_multiple": parsed.load_multiple,
+                "min_free_bytes": parsed.min_free_bytes, "swap_growth_bytes": parsed.swap_growth_bytes}
+        code, first = self.run_wait([_reading(swapUsedBytes=10 * GIB)], **calm)
+        self.assertEqual(code, state_tool.WAIT_EXPIRED_EXIT)
+        code, again = self.restart([_reading(swapUsedBytes=4 * GIB)], first)
+        self.assertEqual(code, state_tool.WAIT_EXPIRED_EXIT)
+        self.assertEqual(again["restart"], first["restart"])
 
 
 class PressureTests(MachineCase):
