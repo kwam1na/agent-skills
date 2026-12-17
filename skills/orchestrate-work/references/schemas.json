@@ -4987,6 +4987,10 @@
               "measured",
               "none"
             ]
+          },
+          "slowest": {
+            "type": "number",
+            "minimum": 0
           }
         }
       },
@@ -5034,7 +5038,8 @@
           "alone",
           "slot",
           "now",
-          "admit"
+          "admit",
+          "backfill"
         ]
       },
       "slots": {
@@ -5324,7 +5329,8 @@
           "alone",
           "slot",
           "now",
-          "admit"
+          "admit",
+          "backfill"
         ]
       },
       "slots": {
