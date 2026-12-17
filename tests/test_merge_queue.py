@@ -5044,10 +5044,13 @@ class CheckVisibilityTests(MergeQueueTestCase):
                                                          "log": rerun["log"]}]}, because=[started])
         self.assertNotIn("flaked on the base", (adopter.state / rerun["log"]).read_text(encoding="utf-8"))
 
-    def test_a_declared_flake_failing_its_base_retry_too_breaks_the_base_naming_its_tests_and_log(self) -> None:
+    def test_a_declared_flake_failing_its_base_retry_too_is_the_base_s_own_and_breaks_nothing(self) -> None:
         adopter = self.base_flake_adopter("always")
         results = self.run_queue(adopter, "feature")
-        document = self.assertStopped(results, "base_broken")
+        # The base's retry fails only test_launcher_cancel and the candidate only test_real: unrelated, the failure
+        # stays the candidate's, and the base's tests and log stay on the row.
+        document = self.assertStopped(results, "check_failed")
+        self.assertFalse(document["stop"]["queueStopped"])
         self.assertEqual(len(self.journal(adopter, "check.retried")), 1)
         row = next(check for check in adopter.item("feature")["checks"] if check["id"] == "suite")
         rerun = row["baseRerun"]
@@ -5056,15 +5059,12 @@ class CheckVisibilityTests(MergeQueueTestCase):
         # The candidate's own run keeps its tests and log beside the re-run's.
         self.assertEqual(row["failures"], ["test_real"])
         self.assertNotEqual(row["log"], rerun["log"])
-        words = f"suite (failing test_launcher_cancel; log {rerun['log']})"
-        self.assertIn(words, document["stop"]["detail"])
-        [broken] = self.journal(adopter, "base.broken")
+        self.assertIn(f"suite (failing test_real; log {row['log']})", document["stop"]["detail"])
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
         [finished] = self.journal(adopter, "base.rerun.finished")
-        self.assertFacts(broken, "base.broken", {"source": "queue", "reason": "base_broken",
-                                                 "detail": document["stop"]["detail"],
-                                                 "head": finished["data"]["base"]["head"]}, because=[finished])
+        self.assertEqual(finished["data"]["verdict"], "candidate_failed")
         self.assertEqual(finished["data"]["results"],
-                         [{"check": "suite", "result": "failed", "retried": True, "log": rerun["log"]}])
+                         [{"check": "suite", "result": "unrelated", "retried": True, "log": rerun["log"]}])
 
     def test_a_base_rerun_failure_keeps_its_log_and_names_its_tests_like_a_check_failure(self) -> None:
         adopter = self.visible_adopter([check_entry("suite", "--fail-with", "test_alpha", "test_beta")])
@@ -5090,15 +5090,16 @@ class CheckVisibilityTests(MergeQueueTestCase):
         # No flake is declared, so nothing is retried.
         self.assertEqual(self.journal(adopter, "check.retried"), [])
 
-    def test_a_base_rerun_that_times_out_is_never_retried_even_under_a_whole_check_flake(self) -> None:
+    def test_a_base_rerun_that_times_out_is_never_retried_even_under_a_whole_check_flake_and_gives_no_verdict(self) -> None:
         adopter = self.visible_adopter([check_entry("hang", "--sleep-child", timeoutSeconds=2)],
                                        flakes=[{"check": "hang", "ref": "FLAKE-3"}])
         self.candidate(adopter, {"src/candidate.txt": "candidate\n"})
-        document = self.assertStopped(self.run_queue(adopter, "feature"), "base_broken")
-        self.assertIn("hang", document["stop"]["detail"])
-        # A timeout is a failure, never a stop: the base is broken.
-        self.assertEqual(len(self.journal(adopter, "base.broken")), 1)
-        self.assertEqual(self.journal(adopter, "base.rerun.stopped"), [])
+        document = self.assertStopped(self.run_queue(adopter, "feature"), "base_rerun_stopped")
+        self.assertIn("hang timed out on the main line, which says nothing of it", document["stop"]["detail"])
+        self.assertIn("queued again", document["stop"]["detail"])
+        # A timeout on the main line may be the machine's load as much as the base: no verdict, and nothing broken.
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
+        self.assertEqual(len(self.journal(adopter, "base.rerun.stopped")), 1)
         self.assertEqual(self.journal(adopter, "check.retried"), [])
         history = state_tool.read_state(adopter.state)["meta"]["checkHistory"]["checks"]
         self.assertEqual(history.get("hang", {}).get("flakes", 0), 0)
@@ -5676,6 +5677,61 @@ class CheckVisibilityTests(MergeQueueTestCase):
         row = next(check for check in adopter.item("feature")["checks"] if check["id"] == "scoped")
         self.assertEqual(row["preExisting"], {"count": 1, "ids": ["notes/area.txt:bad1"]})
 
+    # A fixed check failing on each test its tree's notes/<id>.txt lists, on the base and the candidate alike, and
+    # writing check-failures/1 at its second argument, which bounds its list at ten. "silent" fails naming nothing.
+    LISTED = """
+import json, pathlib, sys
+name, report = sys.argv[1], pathlib.Path(sys.argv[2])
+listing = pathlib.Path("notes/" + name + ".txt")
+words = listing.read_text().split() if listing.exists() else []
+failing = [word for word in words if word != "silent"]
+for test in failing:
+    print("FAIL: " + test + " boom")
+report.parent.mkdir(parents=True, exist_ok=True)
+report.write_text(json.dumps({"version": "check-failures/1", "failures": [{"id": test} for test in failing],
+                              "totals": {"ran": len(failing) + 1, "failed": len(failing), "skipped": 0}}))
+sys.exit(1 if words else 0)
+"""
+
+    def test_a_base_re_run_failing_only_tests_the_candidate_didn_t_is_unrelated_and_breaks_nothing(self) -> None:
+        listed = {"id": "suite", "argv": [PY, "tools/listed.py", "suite", "reports/suite.json"], "cwd": ".",
+                  "reasons": ["suite"], "prerequisites": [],
+                  "report": {"path": "reports/suite.json", "format": "check-failures/1"}}
+        adopter = self.adopter({"alwaysRun": [listed], "checkOutput": FAILURE_OUTPUT})
+        adopter.advance_base({"tools/listed.py": self.LISTED.lstrip(), ".gitignore": "reports/\n",
+                              "notes/suite.txt": "test_b\n"})
+        self.candidate(adopter, {"notes/suite.txt": "test_a\n"})
+        document = self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+        self.assertFalse(document["stop"]["queueStopped"])
+        [finished] = journaled(adopter, "base.rerun.finished")
+        self.assertEqual(finished["data"]["verdict"], "candidate_failed")
+        self.assertEqual([(result["check"], result["result"]) for result in finished["data"]["results"]],
+                         [("suite", "unrelated")])
+        self.assertEqual(journaled(adopter, "base.broken"), [])
+        # The base's own failing tests stay on the row for the lead to read.
+        row = next(check for check in adopter.item("feature")["checks"] if check["id"] == "suite")
+        self.assertEqual(row["baseRerun"]["failures"], ["test_b"])
+        # Whatever the base fails beside the candidate's own test, or can't name completely, breaks it as before.
+        eleven = lambda prefix: " ".join(f"{prefix}{number:02d}" for number in range(11)) + "\n"
+        for name, base, candidate in (("shares a test", "test_a test_b\n", "test_a\n"),
+                                      ("the base lists ten of eleven", eleven("test_b"), "test_a\n"),
+                                      ("the candidate lists ten of eleven", "test_b\n", eleven("test_a")),
+                                      ("the base names nothing", "silent\n", "test_a\n")):
+            with self.subTest(name):
+                self.fresh()
+                adopter = self.adopter({"alwaysRun": [listed], "checkOutput": FAILURE_OUTPUT})
+                adopter.advance_base({"tools/listed.py": self.LISTED.lstrip(), ".gitignore": "reports/\n",
+                                      "notes/suite.txt": base})
+                self.candidate(adopter, {"notes/suite.txt": candidate})
+                document = self.assertStopped(self.run_queue(adopter, "feature"), "base_broken")
+                self.assertNotIn("unrelated", [result["result"] for entry in journaled(adopter, "base.rerun.finished")
+                                               for result in entry["data"]["results"]])
+                [broken] = journaled(adopter, "base.broken")
+                self.assertEqual(broken["data"]["detail"], document["stop"]["detail"])
+                if name == "shares a test":
+                    # The break names the base's failing tests and its log, as check.failed names the candidate's.
+                    self.assertIn("suite (failing test_a, test_b; log logs/", document["stop"]["detail"])
+
 
 class KnownFailureTests(MergeQueueTestCase):
     """A check the base itself fails, declared by the lead at a base head: a candidate whose only failures of it are the
@@ -5825,9 +5881,11 @@ class KnownFailureTests(MergeQueueTestCase):
                 adopter.advance_base({".gitignore": "reports/\n"})
                 self.declare(adopter, "suite", ["test_known"])
                 self.candidate(adopter, {"notes/feature.txt": "feature\n"})
-                # The base re-run names only the declared test, yet can't be excused: the base is broken.
-                document = self.assertStopped(self.run_queue(adopter, "feature"), "base_broken")
-                self.assertTrue(document["stop"]["queueStopped"])
+                # The base re-run names only the declared test, yet can't be excused. A timed-out one reached no
+                # verdict, so the candidate goes back; the other is broken.
+                reason = "base_rerun_stopped" if name == "a timed-out run" else "base_broken"
+                document = self.assertStopped(self.run_queue(adopter, "feature"), reason)
+                self.assertEqual(document["stop"]["queueStopped"], reason == "base_broken")
                 self.assertEqual(self.journal(adopter, "check.excused"), [])
 
     def test_only_a_complete_list_of_declared_failures_is_excused_and_its_dependants_run(self) -> None:
@@ -6301,6 +6359,34 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
                 self.assertEqual(adopter.item("feature")["stage"], "stopped")
                 [entry] = state_tool.read_state(adopter.state)["meta"]["baseReruns"]
                 self.assertEqual(entry["result"], "failed")
+
+    def test_a_rerun_that_exits_75_is_deferred_and_puts_the_candidate_back(self) -> None:
+        adopter = self.stoppable("exit:75")
+        results = self.run_queue(adopter, "feature")
+        [log] = [f"logs/{path.name}" for path in (adopter.state / "logs").glob("*-stop.base-rerun.log")]
+        self.assert_put_back(adopter, results[-1].document(),
+                             f"stop deferred (exit 75) on the main line, which says nothing of it (log {log})")
+        self.assertEqual(adopter.item("feature")["stage"], "queued")
+        self.assert_checked_again(adopter, self.serve(adopter))
+
+    def test_a_rerun_that_times_out_puts_the_candidate_back_once_and_twice_stops_it_without_breaking_the_base(self) -> None:
+        adopter = self.adopter({"alwaysRun": [check_entry("stop", "--stoppable", "die", timeoutSeconds=2)],
+                                "checkOutput": FAILURE_OUTPUT})
+        self.candidate(adopter, {"src/candidate.txt": "candidate\n"})
+        self.arm(adopter, 2)
+        served = self.serve(adopter)
+        last = served[-1].document()
+        self.assertEqual(last["stop"]["reason"], "base_rerun_stopped", last["stop"])
+        self.assertIn("again at the same heads", last["stop"]["detail"])
+        self.assertFalse(last["stop"]["queueStopped"])
+        self.assertEqual(adopter.item("feature")["stage"], "stopped")
+        stopped = self.journal(adopter, "base.rerun.stopped")
+        self.assertEqual(len(stopped), 2)
+        for entry in stopped:
+            self.assertIn("stop timed out on the main line, which says nothing of it (log ", entry["data"]["why"])
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
+        self.assertEqual(self.journal(adopter, "base.rerun.finished"), [])
+        self.assertEqual(state_tool.read_state(adopter.state)["meta"].get("baseReruns") or [], [])
 
     def test_a_batch_culprit_whose_rerun_is_stopped_goes_back_to_queued_and_the_rest_goes_on(self) -> None:
         adopter = self.stoppable("die")
