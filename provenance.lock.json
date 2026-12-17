@@ -554,7 +554,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "sha256": "faa39de87b05ec83cb10b8bf1fd09d8c1e80265490dc91093fd9761f95b85901"
+          "sha256": "9a239a6bc26422faf556faa6d6e9cdaeee3d3fab06e40ad82423fdc5e0291e07"
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
@@ -562,7 +562,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
-          "sha256": "142d061704b90dbbeca02979e22ade5c49c833a5062ae00f1a0cdf906a1d474d"
+          "sha256": "3ea5aff0ba35221da7d1fab07a274aa37ecd50d6bff9e950ee8292ddba938239"
         },
         {
           "path": "skills/orchestrate-work/references/story.schema.json",
@@ -594,7 +594,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/merge_queue.py",
-          "sha256": "340cb74cd50901af01bb9b14718f47c70850e44b8af75fef4f18d45823ce0b2f"
+          "sha256": "1afa6fa3c26bf59fa73cacffe4fae61f9c92395f3afcbb39cdfbc5566d65ed14"
         },
         {
           "path": "skills/orchestrate-work/scripts/narrator.py",
@@ -1191,7 +1191,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "b1275d7d399b28a4ca5d2d49c82c1d8399da2916d21f4bcc0662c03b12569cdc"
+          "sha256": "85f0d22927eb351e5bde8648bc4bdb1f195ccc1779303138d7d0e107923ce8ed"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

@@ -80,6 +80,7 @@ TABLE = {
     "check.excused": ("S", "note", "check tests repair onBase", "", "ticket-or-epic: Check excused"),
     "check.reused": ("S", "note", "check head from", "", "-"),
     "check.carried": ("S", "note", "checks ranAgain base commits", "", "-"),
+    "review.gate.carried": ("S", "decision", "from to base", "", "-"),
     "candidate.merged": ("H", "landed", "head recovery? acceptanceSkipped? beside?", "", "ticket: Merged"),
     "candidate.stopped": ("H", "problem", "reason *detail* requeued? stage? leftOnBranch?", "opens-unless:requeued", "ticket: Stopped"),
     "base.rerun.started": ("S", "note", "checks base", "cause", "-"),

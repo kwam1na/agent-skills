@@ -1739,6 +1739,35 @@
       "instruction": "None: the candidate's work item already says it was handed off and is being checked; the carried checks and the base commits they were not run on show in the record and the views.",
       "messaging": null
     },
+    "review.gate.carried": {
+      "altitude": "story",
+      "tone": "decision",
+      "label": "Review carried across the sync",
+      "data": {
+        "from": {
+          "type": "commit"
+        },
+        "to": {
+          "type": "commit"
+        },
+        "base": {
+          "type": "base"
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "The review of {subject} carried across a clean sync",
+        "line": "From {from:commit} to {to:commit}, synced with {base.ref} at {base.head:commit} with no conflict"
+      },
+      "explain": "The piece merged with the main line conflicting nowhere, so the review the lead accepted, checked current on the forge just before the merge, covers the synced piece without a new one.",
+      "tracker": null,
+      "instruction": "None: the merge posts with candidate.merged; the carry shows in the record and the views.",
+      "messaging": null
+    },
     "candidate.merged": {
       "altitude": "headline",
       "tone": "landed",

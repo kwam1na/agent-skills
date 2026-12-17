@@ -3743,7 +3743,7 @@
         "$ref": "#/$defs/argv"
       },
       "reviewGate": {
-        "description": "Optional. A command the runner runs after ready and before merge, at the synced head, at a single merge and at each batch landing. Exit 0 says the candidate's change-request review is current at that head; any other exit, or running past timeoutSeconds, stops the candidate with review_not_current and nothing merges. The command may wait for the forge's pipeline itself, within its timeout. Its argv must name the head as a whole element, {expectedHead} or {head}. Its output is kept under the state directory, as a failed check's is, and only that log's path reaches the record. Absent, merging is unchanged.",
+        "description": "Optional. A command the runner runs after ready and before merge, at the synced head (or before the branch moves, at the handed head, when carry applies), at a single merge and at each batch landing. Exit 0 says the candidate's change-request review is current at that head; any other exit, or running past timeoutSeconds, stops the candidate with review_not_current and nothing merges. The command may wait for the forge's pipeline itself, within its timeout; exit 4 says its wait ended before the review arrived, and 75 that the forge failed transiently, which is tried again within forgeRetrySeconds. Its argv must name the head as a whole element, {expectedHead} or {head}. Its output is kept under the state directory, as a failed check's is, and only that log's path reaches the record. Absent, merging is unchanged.",
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -3757,6 +3757,12 @@
             "description": "Seconds the gate may run; checkTimeoutSeconds when absent, and never above checkTimeoutCeiling.",
             "type": "integer",
             "minimum": 1
+          },
+          "carry": {
+            "description": "Optional. \"clean-sync\": when the handed head merges with the base it lands on conflicting nowhere, regenerable paths included, the gate runs once at the handed head before the branch moves, and a review.gate.carried entry records the carry to the synced head. A sync with any conflicted path runs the gate at the synced head. Absent, the gate always runs at the synced head.",
+            "enum": [
+              "clean-sync"
+            ]
           }
         }
       },

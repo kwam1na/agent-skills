@@ -1094,6 +1094,21 @@
       "line": "unit and lint carried, unit and lint ran again, across 2 commits"
     },
     {
+      "kind": "review.gate.carried",
+      "lane": null,
+      "subject": "APP-12",
+      "data": {
+        "from": "4e66a0571b2c3d4e5f60718293a4b5c6d7e8f901",
+        "to": "0123456789abcdef0123456789abcdef01234567",
+        "base": {
+          "ref": "integrate/delivery-story",
+          "head": "9f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b"
+        }
+      },
+      "head": "The review of APP-12 carried across a clean sync",
+      "line": "From 4e66a05 to 0123456, synced with integrate/delivery-story at 9f3c2b1 with no conflict"
+    },
+    {
       "kind": "candidate.merged",
       "lane": "lane-1",
       "subject": "APP-12",
