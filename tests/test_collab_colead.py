@@ -20,6 +20,7 @@ from unittest import mock
 
 from tests import test_collab_partitions as partitions
 from tests import test_merge_queue as mq
+from tests.test_planning_record import assert_surfaces_unchanged
 
 state_tool, collab, KEY = partitions.state_tool, partitions.collab, partitions.KEY
 HEAD, OTHER = "4e66a0571b2c3d4e5f60718293a4b5c6d7e8f901", "9f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b"
@@ -543,11 +544,27 @@ class QueueAcrossSeatsTests(mq.MergeQueueTestCase):
                 self.assertEqual(json.loads(ran.stdout.strip().splitlines()[-1])["code"], "queue.not_held")
 
     def test_serve_refuses_where_the_seat_does_not_hold_the_queue(self) -> None:
-        with self.assertRaises(mq.queue.delivery_state.StateError) as refused:
-            mq.queue.serve(self.b.repo, self.b.directory, remote="origin", base="main", until_idle=True, poll=0)
-        self.assertEqual(refused.exception.code, "queue.not_held")
-        self.assertEqual(mq.queue.serve(self.adopter.operator, self.a.directory, remote="origin", base="main",
-                                        until_idle=True, poll=0), [])
+        head = self.adopter.lane_commit("feature", {"src/app.txt": "app two\n"})
+        state_tool.handoff(self.b.directory, lane="lane-1", subject="feature", head=head, change_request="cr-1")
+        state_tool.accept_handoff(self.b.directory, "feature")
+        self.b.push()
+        self.a.take()
+        self.a.push()
+        self.b.take()
+
+        def refused() -> None:
+            with self.assertRaises(mq.queue.delivery_state.StateError) as refusal:
+                mq.queue.serve(self.b.repo, self.b.directory, remote="origin", base="main", until_idle=True, poll=0)
+            self.assertEqual(refusal.exception.code, "queue.not_held")
+
+        machine = types.SimpleNamespace(main=self.b.repo, origin=self.adopter.remote)
+        assert_surfaces_unchanged(machine, self.b.directory, refused)
+        # Beside it, the seat holding the queue serves the queued candidate through to its merge.
+        served = mq.queue.serve(self.adopter.operator, self.a.directory, remote="origin", base="main",
+                                until_idle=True, poll=0)
+        self.assertEqual([result.document()["outcome"] for result in served][-1:], ["merged"], served)
+        self.assertEqual([entry["subject"] for entry in self.a.journal() if entry["kind"] == "candidate.merged"],
+                         ["feature"])
 
 
 if __name__ == "__main__":
