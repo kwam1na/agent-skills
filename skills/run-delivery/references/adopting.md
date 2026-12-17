@@ -946,7 +946,9 @@ lane. The binding's `reviewGate` checks it once more just before each merge:
 `pr-review-current --branch {branch} --head {expectedHead} --wait` exits 0 only when `review.pr`'s review is current and its pipeline passed at the head the queue
 is about to merge. It waits up to `waitSeconds` for a review still to come, and otherwise exits non-zero with one line
 on stderr saying why: no `review.pr`, an adapter with no `reviews` command, no open PR, the PR at another head, a failed
-pipeline, or no review after a passing one. The queue then stops the candidate with `review_not_current`. Give the gate
+pipeline, or no review after a passing one. The queue then stops the candidate with `review_not_current`. An adapter
+step that exits 75, a transient forge failure, is tried again for the binding's `forgeRetrySeconds` and then puts the
+candidate back to the queue as `forge_unavailable`, never stopping it or the base. Give the gate
 a `timeoutSeconds` at least 120 above `waitSeconds`, within the binding's `checkTimeoutCeiling`, so that a slow review
 is reported as missing rather than killed and the wait's last retry of a transient forge failure fits. With several
 reviewers (`review.pr.reviewers`, in the configuration reference), the gate passes once every required reviewer is

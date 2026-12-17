@@ -88,7 +88,7 @@ INVENTORY = {
         _key("Runner.stopped", {"base.rerun.finished"}): 1,
         _key("Runner.stopped", {"base.broken"}): 1,
         _key("Runner.stopped", {"selection.refused"}): 1,
-        _key("Runner.stopped", {"candidate.stopped"}): 1,
+        _key("Runner.stopped", {"candidate.stopped"}): 2,
         _key("hold_for_setup", {"serving.held"}): 1,
     }),
     "run_delivery.py": Counter({
