@@ -1004,7 +1004,10 @@ def installed_release() -> types.SimpleNamespace:
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
-class RunDeliveryCharacterizationTests(unittest.TestCase):
+class CharacterizationCase(unittest.TestCase):
+    """The installed release every characterization class shares, each class installing it once (about 3s), and
+    the fixture and helpers its cases use. It holds no case: the subject classes below do."""
+
     @classmethod
     def setUpClass(cls) -> None:
         for name, value in vars(installed_release()).items():
@@ -1021,103 +1024,322 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
     def call(self, fn: str, *args, cwd: Path | None = None, **kwargs):
         return call(self.tool, fn, *args, cwd=cwd or Path(tempfile.gettempdir()), **kwargs)
 
-    # -- the lead's review carry ------------------------------------------------------------------------
+    # -- pure parts -------------------------------------------------------------------------------------
 
-    def test_lead_carry_review_shows_the_diff_it_carries_across_and_passes_the_state_tools_refusal_through(self) -> None:
-        """`lead-carry-review` prints from..to's diffstat, naming each file, before the state tool's carry writes; a
-        refusal is the state tool's own text, and writes nothing."""
+    def verdict(self, rep, mode="hold", spec=None, pinned=("/a$",), head="h", allowed=()):
+        spec = spec if spec is not None else {"holds": ["/a$"], "fails": []}
+        return self.call("rules", rep, mode=mode, spec=spec, pinned=list(pinned), build_head=head,
+                         allowed_errors=list(allowed), error_pattern="^ERROR", sets=("allowed_errors",))
+
+    def lens_round_one(self, bound: int = 3) -> tuple:
+        """FX-2 with a counting prepare step, through round 1's prepare: (fixture, lane, review folder, lenses,
+        prepares log, each lens's checkout by short name)."""
         fx = self.fixture()
         m = fx.main
         setup_delivery(fx)
+        prepares = fx.tmp / "prepares.log"
+        config = m / ".agents/run-delivery.json"
+        settings = json.loads(config.read_text())
+        settings["review"].update(bound=bound, prepare=[["sh", "-c", f"echo run >> {prepares}"]])
+        config.write_text(json.dumps(settings, indent=2))
+        commit(m, "FX-1: a prepare step")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
         code, out = fx.flow("lead-init", cwd=m)
         self.assertEqual(code, 0, out)
-        code, out = fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1", cwd=m)
+        wt = fx.lane("FX-2")
+        review = wt / ".orchestration/review/FX-2"
+        lenses = fx.lenses(wt)
+        (wt / "src/one.txt").write_text("one\n")
+        commit(wt, "FX-2: one")
+        fx.flow("review-prepare", "FX-2", "--round", "1", cwd=wt)
+        context = review / "context.md"
+        context.write_text(context.read_text().replace(next(line for line in context.read_text().splitlines()
+                                                            if line.startswith(CONTEXT_TODO)), "- evidence"))
+        code, out = fx.flow("review-prepare", "FX-2", "--round", "1", cwd=wt)
         self.assertEqual(code, 0, out)
-        sh("git", "checkout", "-q", "-b", "feature/FX-2", cwd=m)
-        (m / "src/one.txt").write_text("one\n")
-        commit(m, "FX-2: one")
-        reviewed = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
-        (m / "src/one-fixture.txt").write_text("fixture\n")
-        commit(m, "FX-2: a fixture after the last round")
-        queued = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
-        (m / "src/one-later.txt").write_text("later\n")
-        commit(m, "FX-2: a later commit nobody handed off")
-        later = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
-        sh("git", "checkout", "-q", "feature/FX-1", cwd=m)
-        state = Path(json.loads((m / ".agents/deliveries/FX-1.json").read_text())["stateDirectory"])
-        tool = fx.release / "skills/orchestrate-work/scripts/delivery_state.py"
+        checkouts = {short: Path(re.search(r"Your private checkout: `([^`]+)`",
+                                           (review / f"brief-r1-{short}.md").read_text()).group(1)) for _, (short, _) in lenses}
+        return fx, wt, review, lenses, prepares, checkouts
 
-        def state_tool(*args: str) -> dict:
-            done = subprocess.run([sys.executable, "-B", str(tool), "--dir", str(state), *args], cwd=m, env=fx.env,
-                                  text=True, capture_output=True, timeout=120)
-            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-            return json.loads(done.stdout)
+    def raced_lead(self, fx: Fixture, argv: list[str], writes: int, ownership: dict | None = None) -> tuple[int, str, list[str]]:
+        """Run a lead command in-process, with lane-1 writing its focus just before each of the command's first
+        `writes` patches: the record moves between the command's read and its patch, as a supervisor's or a lane's
+        write does. Returns (exit code, output, every patch call's first argument)."""
+        spec = importlib.util.spec_from_file_location("run_delivery_raced", ROOT / "skills/run-delivery/scripts/run_delivery.py")
+        tool = importlib.util.module_from_spec(spec)
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(tool)
+        finally:
+            sys.dont_write_bytecode = previous
+        # The source entry-point probe uses the fixture's applied state writer.
+        tool.GENERATION = fx.release
+        real, patches = tool.state_tool, []
 
-        rounds = []
-        for number in (1, 2):
-            entries = []
-            for lens in ("lens.outcome-correctness", "lens.adversarial-testing"):
-                binding = {"subjectRef": "FX-2", "candidateRef": reviewed, "round": number}
-                entries.append({"lens": lens, "state": "obtained", "binding": binding, "result": {
-                    "schemaVersion": "review-lens-result/1", "lensId": lens, **binding, "outcome": "aligned",
-                    "findings": [], "resolvedFindings": [], "evidence": ["observed"]}})
-            rounds.append(fx.tmp / f"round-{number}.json")
-            rounds[-1].write_text(json.dumps({"round": number, "outcome": "aligned", "entries": entries}))
-        state_tool("capture-review", "--subject", "FX-2", "--candidate", reviewed,
-                   *[part for path in rounds for part in ("--outcome", str(path))])
-        state_tool("handoff", "--lane", "lane-1", "--subject", "FX-2", "--head", queued, "--change-request",
-                   "https://forge.test/pr/1", "--rounds", "2")
-        journal = lambda: [e for e in state_tool("show")["journal"] if e["kind"] == "review.carried"]
-        sh("git", "push", "-q", "origin", "feature/FX-2", cwd=m)
-        other = fx.tmp / "elsewhere"
-        sh("git", "clone", "-q", "-b", "feature/FX-2", fx.origin, other)
-        quieten(other)
-        (other / "src/one-remote.txt").write_text("remote\n")
-        sh("git", "-c", "user.name=Lane", "-c", "user.email=lane@example.test", "add", "src/one-remote.txt", cwd=other)
-        sh("git", "-c", "user.name=Lane", "-c", "user.email=lane@example.test", "commit", "-q", "-m", "FX-2: elsewhere",
-           cwd=other)
-        sh("git", "push", "-q", "origin", "feature/FX-2", cwd=other)
-        remote_only = sh("git", "rev-parse", "HEAD", cwd=other).stdout.strip()
-        self.assertNotEqual(sh("git", "cat-file", "-t", remote_only, cwd=m, check=False).returncode, 0)
+        def raced(*args, check=True):
+            if args and args[0] == "patch":
+                if len(patches) < writes:
+                    state = json.loads(real("show").stdout)["state"]
+                    if ownership is not None:
+                        real("patch", "--writer", "lead", "--version", str(state["version"]), "--set",
+                             json.dumps({"/laneOwnership": ownership}))
+                    elif any(lane["id"] == "lane-1" for lane in state["lanes"]):
+                        real("focus", "--lane", "lane-1", "--text", f"lane-1 at work ({len(patches) + 1})")
+                    else:  # no lane yet: another writer moves the record's headline
+                        real("patch", "--writer", "lead", "--version", str(state["version"]), "--patch",
+                             json.dumps({"meta": {"headline": f"moved in between ({len(patches) + 1})"}}))
+                patches.append(args[0])
+            return real(*args, check=check)
+        out, code = io.StringIO(), 0
+        here = os.getcwd()
+        try:
+            os.chdir(fx.main)
+            with mock.patch.dict(os.environ, fx.env, clear=True), mock.patch.object(tool, "state_tool", raced), \
+                    mock.patch.object(tool.signal, "signal"), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                tool.main(argv)
+        except SystemExit as stopped:
+            code = stopped.code
+        finally:
+            os.chdir(here)
+        return code, out.getvalue(), patches
 
-        with self.subTest("a --to that isn't the queued head: the state tool's own refusal, and no write"):
-            code, out = fx.flow("lead-carry-review", "FX-2", "--from", reviewed, "--to", later, "--reason", "fixture", cwd=m)
-            self.assertEqual(code, 2, out)
-            refusal = out.index(f"carry_invalid: FX-2 is queued at {queued}, not {later}")
-            shown = out.index(f"FX-2's review carries from {reviewed[:10]} to {later[:10]} across:")
-            self.assertLess(shown, refusal, "the diff is shown before the state tool is asked")
-            self.assertIn("src/one-later.txt", out[shown:refusal])
-            self.assertEqual(journal(), [])
-        with self.subTest("a head only on the story's remote branch is fetched, then judged by the state tool"):
-            code, out = fx.flow("lead-carry-review", "FX-2", "--from", reviewed, "--to", remote_only, "--reason", "x",
-                                cwd=m)
-            self.assertEqual(code, 2, out)
-            self.assertNotIn("no commit", out)
-            self.assertIn(f"carry_invalid: FX-2 is queued at {queued}, not {remote_only}", out)
-            self.assertIn("src/one-remote.txt", out)
-            self.assertEqual(journal(), [])
-        with self.subTest("a head that names no commit is refused before the state tool"):
-            code, out = fx.flow("lead-carry-review", "FX-2", "--from", reviewed, "--to", "f" * 40, "--reason", "x", cwd=m)
-            self.assertEqual(code, 2, out)
-            self.assertIn(f"no commit {'f' * 40}", out)
-            self.assertEqual(journal(), [])
-        code, out = fx.flow("lead-carry-review", "FX-2", "--from", reviewed, "--to", queued, "--reason",
-                            "only a fixture changed", cwd=m)
+    def assigned_fixture(self) -> Fixture:
+        fx = self.fixture()
+        setup_delivery(fx)
+        for argv in (["lead-init"], ["lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1"]):
+            code, out = fx.flow(*argv, cwd=fx.main)
+            self.assertEqual(code, 0, out)
+        return fx
+
+    # -- ship: the product-only branch ---------------------------------------------------------------------
+
+    def ship_fixture(self, **ship) -> tuple[Fixture, Path]:
+        """A delivery whose base is ready to ship, with `ship` overridden by `ship`, and a checkout of `main` beside."""
+        fx = self.fixture()
+        path = setup_delivery(fx)
+        if ship:
+            d = json.loads(path.read_text())
+            d["ship"].update(ship)
+            path.write_text(json.dumps(d, indent=2))
+            commit(fx.main, "FX-1: ship settings")
+            sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+        main = fx.tmp / "default"
+        sh("git", "worktree", "add", "-q", main, "main", cwd=fx.main)
+        return fx, main
+
+    def on(self, checkout: Path, branch: str, files: dict[str, str], message: str) -> str:
+        for rel, text in files.items():
+            (checkout / rel).parent.mkdir(parents=True, exist_ok=True)
+            (checkout / rel).write_text(text)
+        commit(checkout, message)
+        sh("git", "push", "-q", "origin", branch, cwd=checkout)
+        return sh("git", "rev-parse", "HEAD", cwd=checkout).stdout.strip()
+
+    def shipped(self, fx: Fixture) -> tuple[list[str], dict[str, str]]:
+        """The ship checkout's staged files, and their staged contents."""
+        path = fx.main / "lanes/ship-FX-1"
+        names = sh("git", "diff", "--cached", "--name-only", cwd=path).stdout.split()
+        return names, {n: sh("git", "show", f":{n}", cwd=path).stdout for n in names}
+
+    def brief_names_checks_only_with_a_catalogue(self, fx: Fixture) -> None:
+        """The brief's hand-off names --checks only for a binding with a selection catalogue, and then names its ids;
+        rendered twice, it is the same bytes. The count past twenty is `BriefChecksTests`'."""
+        m = fx.main
+        binding_path, brief_path = m / ".agents/orchestration.json", m / "docs/lane-brief.md"
+        self.assertFalse(binding_path.exists(), "the fixture gained a binding")
+        self.assertFalse("--checks" in brief_path.read_text(), "a brief with no catalogue names --checks")
+        self.assertIn("handoff <key> --pr <PR link> [--findings", brief_path.read_text())
+        entry = lambda name: {"id": name, "argv": ["true"], "cwd": ".", "reasons": [name], "prerequisites": []}
+        # Its fallback is the configuration's gates, so the two agree.
+        gates = json.loads((m / ".agents/run-delivery.json").read_text())["gates"]
+        binding_path.write_text(json.dumps({**doctor_binding(), "fallback": [{**entry(g["id"]), "argv": g["argv"]}
+                                                                             for g in gates], "selection": {
+            "catalogue": [entry("tests.test_one"), entry("tests.test_two")]}}, indent=2))
+        try:
+            code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
+            first = brief_path.read_bytes()
+            brief = " ".join(first.decode().split())
+            self.assertIn("handoff <key> --pr <PR link> [--checks <catalogue ids you ran>] [--findings", brief)
+            self.assertIn("`--checks` names the test modules you ran by the binding's catalogue ids, comma-separated: "
+                          "the lead's acceptance proposes them for the candidate's checks. The catalogue's ids: "
+                          "`tests.test_one`, `tests.test_two`. Every `--blocked` item", brief)
+            code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
+            self.assertEqual(brief_path.read_bytes(), first, "a brief rendered twice differs")
+        finally:
+            binding_path.unlink()
+        code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
+        self.assertFalse("--checks" in brief_path.read_text(), "the brief kept --checks once the catalogue went")
+
+    def brief_names_format_only_when_declared(self, fx: Fixture) -> None:
+        """With `format` declared, step 2 of the focused lane profile names `format <key>`; without it, the brief is
+        the same bytes as before it was declared, its gate step ending where it always has."""
+        m = fx.main
+        conf_path, brief_path = m / ".agents/run-delivery.json", m / "docs/lane-brief.md"
+        before = brief_path.read_bytes()
+        self.assertIn("and hand off blocked on that gate (see Hand-off).\n3. Run the story's in-app checks",
+                      before.decode())
+        self.assertNotIn("{{format}}", before.decode())
+        conf = conf_path.read_text()
+        conf_path.write_text(json.dumps({**json.loads(conf), "format": {"check": "lint", "fix": ["fmt", "{files}"]}},
+                                        indent=2))
+        try:
+            code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
+            brief = brief_path.read_text()
+            step = brief[brief.index("2. Commit, then run the gates"):brief.index("3. Run the story's in-app checks")]
+            self.assertIn("Format before you commit: `python3 -B .agent-skills/current/skills/run-delivery/scripts/"
+                          "run_delivery.py format <key>` runs the repository's formatter over your changed files.", step)
+            self.assertIn("`lint` says the head isn't formatted, and names the same command.", step)
+        finally:
+            conf_path.write_text(conf)
+        code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
+        self.assertEqual(brief_path.read_bytes(), before, "the brief changed once format went")
+
+    def reduced_round_one(self, fx: Fixture, run_id: str | None = None) -> tuple[Path, Path, list]:
+        """FX-3 assigned and reviewed once, with one open P1, and not handed off: (lane checkout, review folder, lenses).
+        With a run id, FX-3's planned work names that product run before the round is reduced."""
+        m = fx.main
+        setup_delivery(fx)
+        fx.flow("lead-init", cwd=m)
+        fx.flow("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2", cwd=m)
+        wt = fx.lane("FX-3")
+        (wt / "src/two.txt").write_text("two\n")
+        commit(wt, "FX-3: two")
+        review = wt / ".orchestration/review/FX-3"
+        review.mkdir(parents=True)
+        (review / "context.md").write_text("- evidence")
+        code, out = fx.flow("review-prepare", "FX-3", "--round", 1, cwd=wt); expect(code == 0, out)
+        lenses = fx.lenses(wt)
+        short = lenses[0][1][0]
+        write_results(review, 1, "FX-3", lenses, findings=[{"id": f"{short}-r1-1", "severity": "P1",
+                                                            "summary": "the empty cart is not handled"}])
+        if run_id is not None:
+            record = fx.tmp / "record"
+            version = str(self.shown(record)["state"]["version"])
+            state_script = self.generation / "skills/orchestrate-work/scripts/delivery_state.py"
+            sh(sys.executable, "-B", state_script, "--dir", record, "patch", "--writer", "lead", "--version", version,
+               "--element", "planned[subject=FX-3]", "--patch", json.dumps({"runId": run_id}))
+        code, out = fx.flow("review-reduce", "FX-3", "--round", 1, cwd=wt)
+        expect(code == 0 and "unresolved" in out, out)
+        return wt, review, lenses
+
+    def shown(self, record: Path) -> dict:
+        state_script = self.generation / "skills/orchestrate-work/scripts/delivery_state.py"
+        return json.loads(sh(sys.executable, "-B", state_script, "--dir", record, "show").stdout)
+
+    def served_document(self, argv: list, cwd: Path, env: dict, expect_record: Path) -> dict:
+        """Start the tool with these arguments, a `view`, check its first two lines, and return /document; it is stopped by pid."""
+        import urllib.request
+        served = subprocess.Popen([sys.executable, "-B", str(self.tool), *map(str, argv)], cwd=cwd, env=env,
+                                  text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            address = served.stdout.readline().strip()
+            expect(re.fullmatch(r"http://127\.0\.0\.1:\d+/", address), f"the first line isn't the address: {address}")
+            expect(str(expect_record) in served.stdout.readline(), "it doesn't say which record it serves")
+            with urllib.request.urlopen(address, timeout=10) as answer:
+                expect(answer.status == 200 and b"FX-3" in answer.read(), "the page isn't served")
+            with urllib.request.urlopen(address + "document", timeout=10) as answer:
+                return json.loads(answer.read())
+        finally:
+            served.send_signal(signal.SIGTERM)
+            served.communicate(timeout=10)
+
+    def listener(self, port: int, mark: str, reuse: bool = False) -> subprocess.Popen:
+        """A real listener on `port`, started here and stopped at cleanup by the pid recorded here. `mark` rides in its
+        argv, so its command line can be told from any other's."""
+        proc = subprocess.Popen([sys.executable, "-c", LISTENER, str(port), mark, "reuse" if reuse else "plain"],
+                                stdout=subprocess.PIPE, text=True)
+
+        def stop():
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+            proc.stdout.close()
+        self.addCleanup(stop)
+        self.assertEqual(proc.stdout.readline().strip(), "listening", f"the {mark} listener didn't start")
+        return proc
+
+    def closable(self) -> Fixture:
+        """A delivery of its own, initialized and journalled closed, so lead-close runs to its in-app step."""
+        fx = self.fixture()
+        setup_delivery(fx)
+        code, out = fx.flow("lead-init", cwd=fx.main)
         self.assertEqual(code, 0, out)
-        diff = out.index(f"FX-2's review carries from {reviewed[:10]} to {queued[:10]} across:")
-        done = out.index("carried: ")
-        listed = {line.split()[-1] for line in out[diff:done].splitlines()[1:] if line.strip()}
-        # Exactly the commits between the heads: not the reviewed head's own change, nor a later one.
-        self.assertEqual(listed, {"src/one-fixture.txt"}, out)
-        doc = state_tool("show")
-        carried = [e for e in doc["journal"] if e["kind"] == "review.carried"]
-        self.assertEqual(len(carried), 1, carried)
-        [captured] = [e for e in doc["journal"] if e["kind"] == "review.recorded" and e["subject"] == "FX-2"]
-        self.assertEqual((carried[0]["subject"], carried[0]["data"]), ("FX-2", {
-            "from": reviewed, "to": queued, "digest": captured["data"]["digest"], "why": "only a fixture changed"}))
-        self.assertEqual((carried[0].get("because"), carried[0].get("answers")), (None, None))
-        # The carry is said in its kind's words: the registry's head and line, with this carry's own facts.
-        self.assertIn(f"\ncarried: The review of FX-2 was carried\n\nFrom {reviewed[:7]} to {queued[:7]}. only a fixture changed\n", out)
+        sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py", "--dir", fx.tmp / "record",
+           "journal", "--kind", "delivery.closed", "--data", "{}", cwd=fx.main)
+        home = fx.tmp / "home"
+        home.mkdir()
+        fx.env = {**fx.env, "HOME": str(home)}
+        return fx
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class ReleaseInstallTests(CharacterizationCase):
+    """The built release and its installed generation: runtime, archive bytes, imports and bytecode."""
+
+    # -- the release the cases run from ----------------------------------------------------------------
+
+    def test_the_built_release_carries_the_rebound_runtime_and_verifies(self) -> None:
+        self.assertEqual(self.descriptor["nodeMinimum"], "22.6.0")
+        self.assertEqual({k: v for k, v in self.rebound.items() if k != "workflowContentSha256"},
+                         {k: v for k, v in self.descriptor.items() if k != "workflowContentSha256"})
+        self.assertEqual(self.rebound["workflowContentSha256"], self.workflow_digest)
+        self.assertEqual(self.verified.profile_id, PROFILE)
+        with zipfile.ZipFile(self.archive) as opened:
+            names = set(opened.namelist())
+        self.assertEqual({name for name in names if name.startswith("runtime/")},
+                         {f"runtime/{name}" for name in release.RUNTIME_FILES})
+        self.assertTrue((self.generation / "runtime/loader.mjs").is_file())
+        self.assertTrue(self.tool.is_file())
+
+    def test_the_installed_generation_matches_the_verified_archive_byte_for_byte(self) -> None:
+        prefix = "skills/run-delivery/"
+        with zipfile.ZipFile(self.archive) as archive:
+            packaged = {name: archive.read(name) for name in archive.namelist() if name.startswith(prefix)}
+        self.assertIn(TOOL_RELATIVE, packaged)
+        installed = {
+            path.relative_to(self.generation).as_posix(): path.read_bytes()
+            for path in (self.generation / prefix).rglob("*") if path.is_file()
+        }
+        self.assertEqual(installed.keys(), packaged.keys())
+        for name, contents in packaged.items():
+            self.assertEqual(installed[name], contents, name)
+
+    # -- what moving the tool changed ------------------------------------------------------------------
+
+    def test_importing_the_tool_installs_no_signal_handler(self) -> None:
+        script = ("import json, signal, sys; sys.path.insert(0, sys.argv[1]); "
+                  "before = [signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP)]; import run_delivery as flow; "
+                  "print(json.dumps(before == [signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP)]))")
+        done = sh(sys.executable, "-B", "-c", script, self.tool.parent)
+        self.assertEqual(done.stdout.strip(), "true")
+
+    def test_loading_the_release_validator_writes_no_bytecode(self) -> None:
+        # Bytecode writing is on when the release's validator loads: the tool itself keeps the release's modules
+        # from writing bytecode into the generation.
+        fx = self.fixture()
+        script = ("import sys, os; sys.path.insert(0, sys.argv[1]); os.chdir(sys.argv[2]); "
+                  "sys.dont_write_bytecode = True; import run_delivery as flow; sys.dont_write_bytecode = False; "
+                  "from pathlib import Path; flow.CFG = flow.Config(Path.cwd(), need_delivery=False); flow._validator(); assert 'delivery_state' in sys.modules")
+        environment = {k: v for k, v in fx.env.items() if k != "PYTHONDONTWRITEBYTECODE"}
+        sh(sys.executable, "-c", script, self.tool.parent, fx.main, env=environment)
+        self.assertEqual(bytecode_under(self.generation), [])
+
+    def test_adapter_test_uses_the_shipped_fixture_page(self) -> None:
+        page = self.generation / "skills/run-delivery/assets/adapter-fixture/index.html"
+        self.assertEqual(hashlib.sha256(page.read_bytes()).hexdigest(), ADAPTER_FIXTURE_SHA256)
+        self.assertEqual(sorted(p.name for p in page.parent.iterdir()), ["index.html"])
+        source = self.tool.read_text(encoding="utf-8")
+        self.assertIn('TOOL / "assets/adapter-fixture"', source)
+        self.assertNotIn("fixtures/app", source)
+
+    def test_no_bytecode_is_left_under_the_source_skills(self) -> None:
+        self.assertEqual(bytecode_under(ROOT / "skills"), [])
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class ReviewRoundRulesTests(CharacterizationCase):
+    """Review rounds and their rules: lens results, findings, deferrals, grants and recorded rounds."""
 
     # -- the merge queue's review gate -----------------------------------------------------------------
 
@@ -1222,72 +1444,6 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
             code, out, err = gate("--wait")
             self.assertEqual((code, err), (0, ""), out)
             self.assertLess(time.monotonic() - started, 25, "kept waiting after the review landed")
-
-    # -- the release the cases run from ----------------------------------------------------------------
-
-    def test_the_built_release_carries_the_rebound_runtime_and_verifies(self) -> None:
-        self.assertEqual(self.descriptor["nodeMinimum"], "22.6.0")
-        self.assertEqual({k: v for k, v in self.rebound.items() if k != "workflowContentSha256"},
-                         {k: v for k, v in self.descriptor.items() if k != "workflowContentSha256"})
-        self.assertEqual(self.rebound["workflowContentSha256"], self.workflow_digest)
-        self.assertEqual(self.verified.profile_id, PROFILE)
-        with zipfile.ZipFile(self.archive) as opened:
-            names = set(opened.namelist())
-        self.assertEqual({name for name in names if name.startswith("runtime/")},
-                         {f"runtime/{name}" for name in release.RUNTIME_FILES})
-        self.assertTrue((self.generation / "runtime/loader.mjs").is_file())
-        self.assertTrue(self.tool.is_file())
-
-    def test_the_installed_generation_matches_the_verified_archive_byte_for_byte(self) -> None:
-        prefix = "skills/run-delivery/"
-        with zipfile.ZipFile(self.archive) as archive:
-            packaged = {name: archive.read(name) for name in archive.namelist() if name.startswith(prefix)}
-        self.assertIn(TOOL_RELATIVE, packaged)
-        installed = {
-            path.relative_to(self.generation).as_posix(): path.read_bytes()
-            for path in (self.generation / prefix).rglob("*") if path.is_file()
-        }
-        self.assertEqual(installed.keys(), packaged.keys())
-        for name, contents in packaged.items():
-            self.assertEqual(installed[name], contents, name)
-
-    # -- what moving the tool changed ------------------------------------------------------------------
-
-    def test_importing_the_tool_installs_no_signal_handler(self) -> None:
-        script = ("import json, signal, sys; sys.path.insert(0, sys.argv[1]); "
-                  "before = [signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP)]; import run_delivery as flow; "
-                  "print(json.dumps(before == [signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP)]))")
-        done = sh(sys.executable, "-B", "-c", script, self.tool.parent)
-        self.assertEqual(done.stdout.strip(), "true")
-
-    def test_loading_the_release_validator_writes_no_bytecode(self) -> None:
-        # Bytecode writing is on when the release's validator loads: the tool itself keeps the release's modules
-        # from writing bytecode into the generation.
-        fx = self.fixture()
-        script = ("import sys, os; sys.path.insert(0, sys.argv[1]); os.chdir(sys.argv[2]); "
-                  "sys.dont_write_bytecode = True; import run_delivery as flow; sys.dont_write_bytecode = False; "
-                  "from pathlib import Path; flow.CFG = flow.Config(Path.cwd(), need_delivery=False); flow._validator(); assert 'delivery_state' in sys.modules")
-        environment = {k: v for k, v in fx.env.items() if k != "PYTHONDONTWRITEBYTECODE"}
-        sh(sys.executable, "-c", script, self.tool.parent, fx.main, env=environment)
-        self.assertEqual(bytecode_under(self.generation), [])
-
-    def test_adapter_test_uses_the_shipped_fixture_page(self) -> None:
-        page = self.generation / "skills/run-delivery/assets/adapter-fixture/index.html"
-        self.assertEqual(hashlib.sha256(page.read_bytes()).hexdigest(), ADAPTER_FIXTURE_SHA256)
-        self.assertEqual(sorted(p.name for p in page.parent.iterdir()), ["index.html"])
-        source = self.tool.read_text(encoding="utf-8")
-        self.assertIn('TOOL / "assets/adapter-fixture"', source)
-        self.assertNotIn("fixtures/app", source)
-
-    def test_no_bytecode_is_left_under_the_source_skills(self) -> None:
-        self.assertEqual(bytecode_under(ROOT / "skills"), [])
-
-    # -- pure parts -------------------------------------------------------------------------------------
-
-    def verdict(self, rep, mode="hold", spec=None, pinned=("/a$",), head="h", allowed=()):
-        spec = spec if spec is not None else {"holds": ["/a$"], "fails": []}
-        return self.call("rules", rep, mode=mode, spec=spec, pinned=list(pinned), build_head=head,
-                         allowed_errors=list(allowed), error_pattern="^ERROR", sets=("allowed_errors",))
 
     def test_rules_accept_a_real_check_and_refuse_loose_ones(self) -> None:
         verdict = self.verdict
@@ -1569,81 +1725,156 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                       "read", out)
         self.assertNotIn("Traceback", out)
 
-    def test_lead_assign_warns_of_files_outside_the_lane_before_it_starts(self) -> None:
+    def test_a_round_past_the_grace_round_runs_only_on_the_lead_s_grant_for_that_story_and_round(self) -> None:
+        """With a bound of 1: FX-2 reaches its grace round, round 2, unresolved. The lead's grant permits round 3 of FX-2
+        alone: every refusal journals nothing, a granted round that doesn't align is blocked, and round 4 needs a
+        grant of its own."""
         fx = self.fixture()
         m = fx.main
         setup_delivery(fx)
-        plan = m / "docs/plan.md"
-        plan.write_text(plan.read_text()
-                        .replace("- Scenarios: it loads; it fails.\n",
-                                 "- Scenarios: it loads; it fails.\n- Files: `src/one.txt`, `src/two.txt`, `one.txt`, `tools/`, "
-                                 "`docs/refs/*.md`, `x/notes2.md`, `src/one-log.txt`, `x/a.md`, `./tools/fake_check.py`, "
-                                 "`Makefile`.\n")
-                        .replace("- Scenarios: it renders.\n", "- Scenarios: it renders.\n- Files: `src/two.txt`.\n")
-                        .replace("| Copy | \"Couldn't be loaded.\" |\n",
-                                 "| Copy | \"Couldn't be loaded.\" |\n| S10's files | `tools/s10.py` |\n"))
-        # A bare name or a path's end that several files share is the lane's own match; a directory and a glob resolve;
-        # a path's end matches whole folder names; a bare word with no extension, and a row naming S10, aren't S1's.
-        for path in ("src/one.txt", "docs/one.txt", "docs/refs/notes.md", "docs/deep/x/notes2.md", "docs/deep/yx/notes2.md",
-                     "src/one-dir/x/a.md", "docs/x/a.md", "docs/Makefile"):
-            (m / path).parent.mkdir(parents=True, exist_ok=True)
-            (m / path).write_text(f"{path}\n")
-        commit(m, "FX-1: the plan names FX-2's files")
-        (m / "docs/guide.md").write_text("guide\n")
-        (m / "docs/rare.md").write_text("rare\n")
-        commit(m, "FX-1: the docs")
-        # History, without the sweeping change below: src/one.txt changes 5 times, docs/refs/notes.md (named) 4.
-        # docs/pair.md changes with src/one.txt in 4 of 5 and with notes.md in 3 of 4, so its best match is the later
-        # name. docs/guide.md, z1 and z2 change with notes.md in 3 of 4, docs/rare.md twice (too few), docs/gone.md 3
-        # times but is gone from the base, and src/one-extra.txt, the lane's own, as often as docs/pair.md. Four are
-        # shown, so a fifth that shouldn't be (the lane's own, or docs/log.md below) would show.
-        named, own, zs = "docs/refs/notes.md", "src/one-extra.txt", ["docs/z1.md", "docs/z2.md"]
-        common = ["docs/guide.md", named, own, "docs/pair.md", "docs/gone.md", *zs]
-        for k, also in enumerate(([*common, "docs/rare.md"], [*common, "docs/rare.md"], common, ["docs/pair.md", own])):
-            (m / "src/one.txt").write_text(f"{k + 1}\n")
-            for path in also:
-                (m / path).write_text(f"{path} {k}\n")
-            commit(m, f"FX-1: change {k}")
-        sh("git", "rm", "-q", "docs/gone.md", cwd=m)
-        commit(m, "FX-1: docs/gone.md goes")
-        (m / "sweep").mkdir()
-        for k in range(45):
-            (m / f"sweep/{k}.txt").write_text("x\n")
-        for path in ("src/one.txt", "docs/guide.md", named):
-            (m / path).write_text("sweep\n")
-        commit(m, "FX-1: a sweeping change, which would make guide.md 4 of 5 with notes.md if it counted")
-        # src/one-log.txt changes 13 times, 3 of them with docs/log.md: often enough, but too small a share.
-        (m / "src/one-log.txt").write_text("0\n")
-        commit(m, "FX-1: a log")
-        for k in range(12):
-            (m / "src/one-log.txt").write_text(f"{k + 1}\n")
-            if k < 3:
-                (m / "docs/log.md").write_text(f"{k}\n")
-            commit(m, f"FX-1: log {k}")
-        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
-        # The lead's checkout holds a commit the base doesn't: the warning reads the base's files.
-        (m / "tools/local-only.py").write_text("x\n")
-        commit(m, "FX-1: not on the base")
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        conf["review"]["bound"] = 1
+        own = fx.tmp / "own-run-delivery.json"
+        own.write_text(json.dumps(conf, indent=2))
+        fx.env["RUN_DELIVERY_CONFIG"] = str(own)
         code, out = fx.flow("lead-init", cwd=m)
         self.assertEqual(code, 0, out)
-        code, out = fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1", cwd=m)
+        lanes, owned = {}, {"FX-2": "one", "FX-3": "two"}
+        for key, lane in (("FX-2", "lane-1"), ("FX-3", "lane-2")):
+            code, out = fx.flow("lead-assign", key, "--lane", lane, "--title", lane, cwd=m)
+            self.assertEqual(code, 0, out)
+            wt = lanes[key] = fx.lane(key)
+            (wt / ".orchestration/review" / key).mkdir(parents=True)
+            (wt / ".orchestration/review" / key / "context.md").write_text("- evidence")
+        lenses = fx.lenses(lanes["FX-2"])
+        short0 = lenses[0][1][0]
+
+        def round_of(key: str, n: int, *argv: str, aligned: bool = False) -> str:
+            wt = lanes[key]
+            (wt / f"src/{owned[key]}.txt").write_text(f"{key} {n}\n")
+            commit(wt, f"{key}: try {n}")
+            code, out = fx.flow("review-prepare", key, "--round", str(n), *argv, cwd=wt)
+            self.assertEqual(code, 0, out)
+            review = wt / ".orchestration/review" / key
+            found = [] if aligned else [{"id": f"{short0}-r{n}-1", "severity": "P1", "summary": "still wrong"}]
+            resolved = [{"id": f"{short0}-r{k}-1", "state": "fixed" if aligned else "open", "resolution": "r"}
+                        for k in range(1, n)]
+            write_results(review, n, key, lenses, findings=found, resolved=resolved or None)
+            code, out = fx.flow("review-reduce", key, "--round", str(n), cwd=wt)
+            self.assertEqual(code, 0, out)
+            return sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+
+        round_of("FX-2", 1)
+        graced = round_of("FX-2", 2, "--grace")
+        round_of("FX-3", 1)
+        journal = fx.tmp / "record/journal.jsonl"
+        code, out = fx.flow("lead-ask", "--text", "One more round for FX-2?", "--recommend", "Yes.", "--reason",
+                            "scope-change", "--option", "yes=Yes", "--option", "no=No", cwd=m)
         self.assertEqual(code, 0, out)
-        shared = "(no lane's; with docs/refs/notes.md in 3 of 4 changes)"
-        self.assertIn("Files outside lane-1's owns, before it starts (lead-accept refuses a change to any of them):\n"
-                      "  FX-2 names docs/deep/x/notes2.md (no lane's), docs/refs/notes.md (no lane's), src/two.txt (lane-2's), "
-                      "tools/fake_check.py (no lane's), tools/fake_forge.py (no lane's)\n"
-                      "  FX-2's files often change with docs/pair.md (no lane's; with src/one.txt in 4 of 5 changes), "
-                      f"docs/guide.md {shared}, docs/z1.md {shared}, docs/z2.md {shared}\n"
-                      "Grant a named file with lead-own, or plan the story on the lane that owns it; claim the "
-                      "co-changed files for lane-1 by assigning with --own-co-changed.\n", out)
-        for quiet in ("docs/rare.md", "docs/log.md", "src/one-extra.txt", "docs/gone.md", "docs/x/a.md",
-                      "yx/notes2.md", "tools/s10.py", "Makefile", "./tools", "tools/local-only.py"):
-            self.assertNotIn(quiet, out)
-        self.assertLess(out.index("Files outside"), out.index("Assignment message for lane-1"))
-        # A story that names only its lane's files gets no warning.
-        code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2", cwd=m)
+        entries = lambda: [json.loads(line) for line in journal.read_text().splitlines()]  # noqa: E731
+        asked = entries()[-1]["id"]
+        code, out = fx.flow("lead-answer", str(asked), "--text", "Yes.", "--choice", "yes", "--by", "operator",
+                            "--session", cwd=m)
         self.assertEqual(code, 0, out)
-        self.assertNotIn("Files outside", out)
+        answered = entries()[-1]["id"]
+        before = journal.read_text()
+        grant = ["lead-grant-round", "FX-2", "--from", graced, "--why", "the suite's fix"]
+        for name, argv, said in (
+                ("another head", ["lead-grant-round", "FX-2", "--from", f"{graced}~1", "--why", "w"],
+                 f"isn't the candidate of FX-2's last reduced round, round 2: {graced}"),
+                ("a story below its grace round", ["lead-grant-round", "FX-3", "--from", graced, "--why", "w"],
+                 "FX-3's last reduced round is 1: a grant follows its grace round, round 2"),
+                ("a key that isn't a story", ["lead-grant-round", "FX-9", "--from", graced, "--why", "w"],
+                 "FX-9 is not a story of FX-1"),
+                ("an empty reason", [*grant[:4], "--why", "  "], "--why is required"),
+                ("an answer that is no entry", [*grant, "--answer", "9999"], "--answer 9999 names no journal entry"),
+                ("an answer that is a question", [*grant, "--answer", str(asked)],
+                 f"--answer {asked} names a question.asked entry")):
+            with self.subTest(name):
+                code, out = fx.flow(*argv, cwd=m)
+                self.assertEqual(code, 2, out)
+                self.assertIn(said, out)
+                self.assertEqual(journal.read_text(), before)
+        # Only the lead grants: from a lane's checkout the grant is refused.
+        code, out = fx.flow(*grant, cwd=lanes["FX-2"])
+        self.assertEqual(code, 2, out)
+        self.assertIn("run this in the lead checkout", out)
+        self.assertEqual(journal.read_text(), before)
+        # FX-3 reaches its own grace round: only a grant naming FX-3 could permit its round 3.
+        round_of("FX-3", 2, "--grace")
+        code, out = fx.flow(*grant, "--answer", str(answered), cwd=m)
+        self.assertEqual(code, 0, out)
+        granted = entries()[-1]
+        self.assertEqual((granted["kind"], granted["subject"], granted["data"]),
+                         ("review.granted", "FX-2", {"round": 3, "from": graced, "why": "the suite's fix", "answer": answered}))
+        # FX-2's grant changes no other story's limit.
+        (lanes["FX-3"] / "src/two.txt").write_text("FX-3 later\n")
+        commit(lanes["FX-3"], "FX-3: later")
+        code, out = fx.flow("review-prepare", "FX-3", "--round", "3", cwd=lanes["FX-3"])
+        self.assertEqual(code, 2, out)
+        self.assertIn("round 3 is outside 1..1 (plus one grace round)", out)
+        # The granted round, unaligned, is blocked; round 4 needs a grant of its own.
+        round_of("FX-2", 3)
+        third = json.loads((lanes["FX-2"] / ".orchestration/review/FX-2/round-3.json").read_text())
+        self.assertEqual(third["outcome"], "blocked")
+        (lanes["FX-2"] / "src/one.txt").write_text("FX-2 again\n")
+        commit(lanes["FX-2"], "FX-2: again")
+        code, out = fx.flow("review-prepare", "FX-2", "--round", "4", cwd=lanes["FX-2"])
+        self.assertEqual(code, 2, out)
+        self.assertIn("round 4 is outside 1..1 (plus one grace round)", out)
+
+    def test_a_story_with_a_product_run_has_its_round_journaled_and_nothing_captured(self) -> None:
+        fx = self.fixture()
+        self.reduced_round_one(fx, run_id="run-1")
+        shown = self.shown(fx.tmp / "record")
+        kinds = [e["kind"] for e in shown["journal"] if e.get("subject") == "FX-3"
+                 and e["kind"] in ("review.round", "review.recorded")]
+        expect(kinds == ["review.round"], f"a run-backed round was recorded as {kinds}")
+        expect("FX-3" not in shown.get("reviewEvidence", {}), "a run-backed story got native evidence")
+
+    def test_changed_evals_and_discarded_rounds_are_visible(self) -> None:
+        fx = self.fixture()
+        flow_run = fx.flow
+        m = fx.main
+        setup_delivery(fx)
+        flow_run("lead-init", cwd=m)
+        flow_run("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2", cwd=m)
+        wt = fx.lane("FX-3")
+        (wt / "src/two.txt").write_text("two\n")
+        commit(wt, "FX-3: two")
+        (wt / ".orchestration/review/FX-3").mkdir(parents=True)
+        (wt / ".orchestration/review/FX-3/context.md").write_text("- evidence")
+        code, out = flow_run("gate", "FX-3", cwd=wt); expect(code == 0, out)
+        code, out = flow_run("app-check", "FX-3", "page", "--mode", "loaded", "--path", "/two", "--eval", "false", cwd=wt)
+        expect(code == 1, f"a false eval passed: {out}")
+        code, out = flow_run("app-check", "FX-3", "page", "--mode", "loaded", "--path", "/two", "--eval", "true", cwd=wt)
+        expect(code == 0, out)
+        review = wt / ".orchestration/review/FX-3"
+        code, out = flow_run("review-prepare", "FX-3", "--round", 1, cwd=wt); expect(code == 0, out)
+        brief_text = (review / "brief-r1-adversarial-testing.md").read_text()
+        expect("failed earlier with a different spec" in brief_text, "the brief hides an eval changed after failing")
+        # a lane that deletes the round's meta to dodge --restart is caught at acceptance
+        (review / "round-1.meta.json").unlink()
+        code, out = flow_run("review-prepare", "FX-3", "--round", 1, cwd=wt); expect(code == 0, out)
+        write_results(review, 1, "FX-3", fx.lenses(wt))
+        code, out = flow_run("review-reduce", "FX-3", "--round", 1, cwd=wt); expect(code == 0, out)
+        sh("git", "push", "-q", "-u", "origin", "HEAD:feature/FX-3", cwd=wt)
+        body = fx.tmp / "body.md"
+        body.write_text("x\n")
+        flow_run("open-pr", "FX-3", "--title", "FX-3: two", "--body-file", body, cwd=wt)
+        code, out = flow_run("handoff", "FX-3", "--pr", "https://forge.test/pr/1", cwd=wt)
+        expect(code == 0 and "failed earlier with a different spec" in out, f"the hand-off hides a changed eval: {out}")
+        code, out = flow_run("lead-accept", "FX-3", cwd=m)
+        expect(code == 1 and "prepared 2 time(s)" in out and "--accept-discarded 1" in out, f"a discarded round went unnoticed: {out}")
+        code, out = flow_run("lead-accept", "FX-3", "--accept-discarded", 1, cwd=m)
+        expect(code == 0, f"the lead couldn't accept a discarded round: {out}")
+        expect("accepted round 1 was prepared 2 time(s)" in (fx.tmp / "record/journal.jsonl").read_text(),
+               "the lead's decision on the discarded round wasn't journaled")
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class LensCheckoutTests(CharacterizationCase):
+    """The lens checkouts: kept across rounds, prepared again only when needed, removed at the bound."""
 
     def test_a_lens_keeps_one_checkout_across_rounds_and_is_reprepared_only_when_a_dependency_changes(self) -> None:
         fx = self.fixture()
@@ -1857,36 +2088,6 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
             self.assertEqual((checkout / "svc/out/marker").read_text(), "from-binding")
             self.assertEqual(sh("git", "status", "--porcelain", cwd=checkout).stdout, "", f"{checkout} isn't clean")
 
-    def lens_round_one(self, bound: int = 3) -> tuple:
-        """FX-2 with a counting prepare step, through round 1's prepare: (fixture, lane, review folder, lenses,
-        prepares log, each lens's checkout by short name)."""
-        fx = self.fixture()
-        m = fx.main
-        setup_delivery(fx)
-        prepares = fx.tmp / "prepares.log"
-        config = m / ".agents/run-delivery.json"
-        settings = json.loads(config.read_text())
-        settings["review"].update(bound=bound, prepare=[["sh", "-c", f"echo run >> {prepares}"]])
-        config.write_text(json.dumps(settings, indent=2))
-        commit(m, "FX-1: a prepare step")
-        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
-        code, out = fx.flow("lead-init", cwd=m)
-        self.assertEqual(code, 0, out)
-        wt = fx.lane("FX-2")
-        review = wt / ".orchestration/review/FX-2"
-        lenses = fx.lenses(wt)
-        (wt / "src/one.txt").write_text("one\n")
-        commit(wt, "FX-2: one")
-        fx.flow("review-prepare", "FX-2", "--round", "1", cwd=wt)
-        context = review / "context.md"
-        context.write_text(context.read_text().replace(next(line for line in context.read_text().splitlines()
-                                                            if line.startswith(CONTEXT_TODO)), "- evidence"))
-        code, out = fx.flow("review-prepare", "FX-2", "--round", "1", cwd=wt)
-        self.assertEqual(code, 0, out)
-        checkouts = {short: Path(re.search(r"Your private checkout: `([^`]+)`",
-                                           (review / f"brief-r1-{short}.md").read_text()).group(1)) for _, (short, _) in lenses}
-        return fx, wt, review, lenses, prepares, checkouts
-
     def test_a_review_that_reaches_its_bound_removes_the_lens_checkouts(self) -> None:
         fx, wt, review, lenses, _, checkouts = self.lens_round_one(bound=1)
         short0 = lenses[0][1][0]
@@ -1991,6 +2192,87 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                 (r / path).write_text(f"{path} changed\n")
                 commit(r, f"change {path}")
                 self.assertNotEqual(fingerprint(), last, f"a change to {path} doesn't re-prepare")
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class PlanContextAndLeadWriteTests(CharacterizationCase):
+    """The plan context a round reads, and the lead's writes to the record under a race."""
+
+    def test_lead_assign_warns_of_files_outside_the_lane_before_it_starts(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        setup_delivery(fx)
+        plan = m / "docs/plan.md"
+        plan.write_text(plan.read_text()
+                        .replace("- Scenarios: it loads; it fails.\n",
+                                 "- Scenarios: it loads; it fails.\n- Files: `src/one.txt`, `src/two.txt`, `one.txt`, `tools/`, "
+                                 "`docs/refs/*.md`, `x/notes2.md`, `src/one-log.txt`, `x/a.md`, `./tools/fake_check.py`, "
+                                 "`Makefile`.\n")
+                        .replace("- Scenarios: it renders.\n", "- Scenarios: it renders.\n- Files: `src/two.txt`.\n")
+                        .replace("| Copy | \"Couldn't be loaded.\" |\n",
+                                 "| Copy | \"Couldn't be loaded.\" |\n| S10's files | `tools/s10.py` |\n"))
+        # A bare name or a path's end that several files share is the lane's own match; a directory and a glob resolve;
+        # a path's end matches whole folder names; a bare word with no extension, and a row naming S10, aren't S1's.
+        for path in ("src/one.txt", "docs/one.txt", "docs/refs/notes.md", "docs/deep/x/notes2.md", "docs/deep/yx/notes2.md",
+                     "src/one-dir/x/a.md", "docs/x/a.md", "docs/Makefile"):
+            (m / path).parent.mkdir(parents=True, exist_ok=True)
+            (m / path).write_text(f"{path}\n")
+        commit(m, "FX-1: the plan names FX-2's files")
+        (m / "docs/guide.md").write_text("guide\n")
+        (m / "docs/rare.md").write_text("rare\n")
+        commit(m, "FX-1: the docs")
+        # History, without the sweeping change below: src/one.txt changes 5 times, docs/refs/notes.md (named) 4.
+        # docs/pair.md changes with src/one.txt in 4 of 5 and with notes.md in 3 of 4, so its best match is the later
+        # name. docs/guide.md, z1 and z2 change with notes.md in 3 of 4, docs/rare.md twice (too few), docs/gone.md 3
+        # times but is gone from the base, and src/one-extra.txt, the lane's own, as often as docs/pair.md. Four are
+        # shown, so a fifth that shouldn't be (the lane's own, or docs/log.md below) would show.
+        named, own, zs = "docs/refs/notes.md", "src/one-extra.txt", ["docs/z1.md", "docs/z2.md"]
+        common = ["docs/guide.md", named, own, "docs/pair.md", "docs/gone.md", *zs]
+        for k, also in enumerate(([*common, "docs/rare.md"], [*common, "docs/rare.md"], common, ["docs/pair.md", own])):
+            (m / "src/one.txt").write_text(f"{k + 1}\n")
+            for path in also:
+                (m / path).write_text(f"{path} {k}\n")
+            commit(m, f"FX-1: change {k}")
+        sh("git", "rm", "-q", "docs/gone.md", cwd=m)
+        commit(m, "FX-1: docs/gone.md goes")
+        (m / "sweep").mkdir()
+        for k in range(45):
+            (m / f"sweep/{k}.txt").write_text("x\n")
+        for path in ("src/one.txt", "docs/guide.md", named):
+            (m / path).write_text("sweep\n")
+        commit(m, "FX-1: a sweeping change, which would make guide.md 4 of 5 with notes.md if it counted")
+        # src/one-log.txt changes 13 times, 3 of them with docs/log.md: often enough, but too small a share.
+        (m / "src/one-log.txt").write_text("0\n")
+        commit(m, "FX-1: a log")
+        for k in range(12):
+            (m / "src/one-log.txt").write_text(f"{k + 1}\n")
+            if k < 3:
+                (m / "docs/log.md").write_text(f"{k}\n")
+            commit(m, f"FX-1: log {k}")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        # The lead's checkout holds a commit the base doesn't: the warning reads the base's files.
+        (m / "tools/local-only.py").write_text("x\n")
+        commit(m, "FX-1: not on the base")
+        code, out = fx.flow("lead-init", cwd=m)
+        self.assertEqual(code, 0, out)
+        code, out = fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1", cwd=m)
+        self.assertEqual(code, 0, out)
+        shared = "(no lane's; with docs/refs/notes.md in 3 of 4 changes)"
+        self.assertIn("Files outside lane-1's owns, before it starts (lead-accept refuses a change to any of them):\n"
+                      "  FX-2 names docs/deep/x/notes2.md (no lane's), docs/refs/notes.md (no lane's), src/two.txt (lane-2's), "
+                      "tools/fake_check.py (no lane's), tools/fake_forge.py (no lane's)\n"
+                      "  FX-2's files often change with docs/pair.md (no lane's; with src/one.txt in 4 of 5 changes), "
+                      f"docs/guide.md {shared}, docs/z1.md {shared}, docs/z2.md {shared}\n"
+                      "Grant a named file with lead-own, or plan the story on the lane that owns it; claim the "
+                      "co-changed files for lane-1 by assigning with --own-co-changed.\n", out)
+        for quiet in ("docs/rare.md", "docs/log.md", "src/one-extra.txt", "docs/gone.md", "docs/x/a.md",
+                      "yx/notes2.md", "tools/s10.py", "Makefile", "./tools", "tools/local-only.py"):
+            self.assertNotIn(quiet, out)
+        self.assertLess(out.index("Files outside"), out.index("Assignment message for lane-1"))
+        # A story that names only its lane's files gets no warning.
+        code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("Files outside", out)
 
     def test_each_round_reads_the_plan_from_the_base_and_a_ruled_round_needs_its_own_commit(self) -> None:
         fx = self.fixture()
@@ -2136,80 +2418,6 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
             sh("git", "reset", "-q", "--hard", cwd=r)
             expect(self.call("apply_patch", diff, r, cwd=r)["returncode"] == 0, "the unstripped diff did not apply")
 
-    def test_the_lease_is_exclusive_and_released_on_death(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            lock = Path(tmp) / "lock"
-            holder = subprocess.Popen([sys.executable, "-c", "import fcntl,sys,time; f=open(sys.argv[1],'a+'); "
-                                       "fcntl.flock(f, fcntl.LOCK_EX); print('held', flush=True); time.sleep(60)", str(lock)],
-                                      stdout=subprocess.PIPE, text=True)
-            holder.stdout.readline()
-            try:
-                try:
-                    self.call("Lease", lock, 1, "selftest", 1)
-                    raise AssertionError("took a held lease")
-                except Stopped as error:
-                    # Timed inside the probe, so interpreter start-up can't stand in for the lease's own wait.
-                    expect(error.elapsed >= 1, f"gave up too early: {error.elapsed:.2f}s")
-                holder.kill()
-                holder.wait()
-                self.call("Lease", lock, 1, "selftest", 5, then="close")
-            finally:
-                if holder.poll() is None:
-                    holder.kill()
-                    holder.wait()
-                holder.stdout.close()
-
-    def raced_lead(self, fx: Fixture, argv: list[str], writes: int, ownership: dict | None = None) -> tuple[int, str, list[str]]:
-        """Run a lead command in-process, with lane-1 writing its focus just before each of the command's first
-        `writes` patches: the record moves between the command's read and its patch, as a supervisor's or a lane's
-        write does. Returns (exit code, output, every patch call's first argument)."""
-        spec = importlib.util.spec_from_file_location("run_delivery_raced", ROOT / "skills/run-delivery/scripts/run_delivery.py")
-        tool = importlib.util.module_from_spec(spec)
-        previous = sys.dont_write_bytecode
-        sys.dont_write_bytecode = True
-        try:
-            spec.loader.exec_module(tool)
-        finally:
-            sys.dont_write_bytecode = previous
-        # The source entry-point probe uses the fixture's applied state writer.
-        tool.GENERATION = fx.release
-        real, patches = tool.state_tool, []
-
-        def raced(*args, check=True):
-            if args and args[0] == "patch":
-                if len(patches) < writes:
-                    state = json.loads(real("show").stdout)["state"]
-                    if ownership is not None:
-                        real("patch", "--writer", "lead", "--version", str(state["version"]), "--set",
-                             json.dumps({"/laneOwnership": ownership}))
-                    elif any(lane["id"] == "lane-1" for lane in state["lanes"]):
-                        real("focus", "--lane", "lane-1", "--text", f"lane-1 at work ({len(patches) + 1})")
-                    else:  # no lane yet: another writer moves the record's headline
-                        real("patch", "--writer", "lead", "--version", str(state["version"]), "--patch",
-                             json.dumps({"meta": {"headline": f"moved in between ({len(patches) + 1})"}}))
-                patches.append(args[0])
-            return real(*args, check=check)
-        out, code = io.StringIO(), 0
-        here = os.getcwd()
-        try:
-            os.chdir(fx.main)
-            with mock.patch.dict(os.environ, fx.env, clear=True), mock.patch.object(tool, "state_tool", raced), \
-                    mock.patch.object(tool.signal, "signal"), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-                tool.main(argv)
-        except SystemExit as stopped:
-            code = stopped.code
-        finally:
-            os.chdir(here)
-        return code, out.getvalue(), patches
-
-    def assigned_fixture(self) -> Fixture:
-        fx = self.fixture()
-        setup_delivery(fx)
-        for argv in (["lead-init"], ["lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1"]):
-            code, out = fx.flow(*argv, cwd=fx.main)
-            self.assertEqual(code, 0, out)
-        return fx
-
     def test_a_lead_write_raced_by_another_writer_reads_again_and_keeps_both(self) -> None:
         fx = self.assigned_fixture()
         code, out, patches = self.raced_lead(fx, ["lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2"], writes=1)
@@ -2289,6 +2497,204 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         expect(any("FX-2" in title for _, title, _ in sections), "no FX-2 section")
         own = next(body for _, title, body in sections if "FX-2" in title)
         expect("FX-3" not in own and "it loads" in own, own)
+
+    def test_stories_added_later_join_the_record_as_planned_work(self) -> None:
+        fx = self.fixture()
+        flow_run = fx.flow
+        m = fx.main
+        path = setup_delivery(fx)
+        code, out = flow_run("lead-init", cwd=m); expect(code == 0, out)
+        record = fx.tmp / "record"
+        state_script = fx.release / "skills/orchestrate-work/scripts/delivery_state.py"
+        show = lambda: json.loads(sh(sys.executable, "-B", state_script, "--dir", record, "show").stdout)
+        # The tracker reconcile files a ticket it finds under the parent, but not in the record, as a follow-up.
+        doc = show()
+        sh(sys.executable, "-B", state_script, "--dir", record, "patch", "--writer", "lead", "--version",
+           doc["state"]["version"], "--patch", json.dumps({"followups": [{"id": "FX-4", "title": "four", "reference": "FX-4"}]}))
+        d = json.loads(path.read_text())
+        d["stories"]["FX-4"] = {"title": "Thing four", "lane": "lane-1", "label": "S1b"}
+        path.write_text(json.dumps(d, indent=2))
+        code, out = flow_run("lead-brief", cwd=m)
+        expect(code == 0 and "registered FX-4" in out, f"lead-brief didn't register the new story: {out}")
+        state = show()["state"]
+        entry = next((p for p in state["planned"] if p["subject"] == "FX-4"), None)
+        expect(entry == {"subject": "FX-4", "title": "S1b: Thing four", "lane": "lane-1", "stage": "planned"},
+               f"the new story isn't planned work for its lane: {state['planned']}")
+        expect(not any(f["id"] == "FX-4" for f in state["followups"]), f"it's still a follow-up: {state['followups']}")
+        added = [e for e in show()["journal"] if e.get("kind") == "story.added" and e.get("subject") == "FX-4"]
+        expect(len(added) == 1 and added[0]["data"] == {"title": "Thing four", "why": "planned work for lane-1"}
+               and "because" not in added[0] and "answers" not in added[0], f"the addition isn't journaled once: {added}")
+        code, out = flow_run("lead-brief", cwd=m)
+        expect(code == 0 and "registered" not in out and len(show()["state"]["planned"]) == 3,
+               f"a second lead-brief registered it again: {out}")
+        # The reconcile sweep registers one too, before it reads the tracker.
+        d["stories"]["FX-5"] = {"title": "Thing five", "lane": "lane-2"}
+        path.write_text(json.dumps(d, indent=2))
+        code, out = flow_run("lead-reconcile", cwd=m)
+        expect(code == 0 and "registered FX-5 as planned work" in out
+               and any(p["subject"] == "FX-5" for p in show()["state"]["planned"]), f"the sweep didn't register it: {out}")
+        # And lead-assign, for a story assigned before any sweep, once the plan has its section.
+        d["stories"]["FX-6"] = {"title": "Thing six", "lane": "lane-2"}
+        path.write_text(json.dumps(d, indent=2))
+        plan = m / "docs/plan.md"
+        plan.write_text(plan.read_text() + "\n### S6 (FX-6). Thing six\n\n- Scenarios: it six.\n")
+        code, out = flow_run("lead-assign", "FX-6", "--lane", "lane-2", "--title", "six", cwd=m)
+        expect(code == 0 and any(p["subject"] == "FX-6" for p in show()["state"]["planned"]),
+               f"lead-assign didn't register it: {out}")
+
+    def test_lanes_read_the_delivery_from_the_base_not_their_checkout(self) -> None:
+        fx = self.fixture()
+        flow_run = fx.flow
+        m = fx.main
+        path = setup_delivery(fx)
+        (m / ".agents/orchestration.json").write_text(json.dumps({"base": {"remote": "origin", "ref": "feature/FX-1"},
+                                                                  "state": {"forgeSnapshot": {"argv": ["true"]}}}))
+        commit(m, "FX-1: binding")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        code, out = flow_run("lead-init", cwd=m); expect(code == 0, out)
+        wt = fx.lane("FX-2")
+        lane_head = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+        # the lead changes the plan and withdraws push authority on the base; the lane doesn't merge
+        plan = m / "docs/plan.md"
+        plan.write_text(plan.read_text().replace("- Scenarios: it loads; it fails.", "- Scenarios: it loads; it fails; NEW-SCENARIO."))
+        d = json.loads(path.read_text())
+        del d["authority"]
+        path.write_text(json.dumps(d, indent=2))
+        commit(m, "FX-1: plan and authority")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        expect("NEW-SCENARIO" in fx.call("plan_context", "FX-2", cwd=wt), "the lane read its own stale plan, not the base's")
+        (wt / "src/one.txt").write_text("one\n")
+        commit(wt, "FX-2: one")
+        code, out = flow_run("push", "FX-2", cwd=wt)
+        expect(code == 2 and "no `push` authority" in out and "origin/feature/FX-1:" in out,
+               f"the lane used its checkout's stale authority: {out}")
+        expect(sh("git", "rev-parse", "HEAD~1", cwd=wt).stdout.strip() == lane_head, "the lane's branch was moved")
+        # the lead's own checkout, on the base branch, reads its working tree (uncommitted edits included)
+        d["authority"] = {"push": True, "grantedBy": "the operator", "grantedOn": "2026-01-01"}
+        path.write_text(json.dumps(d, indent=2))
+        code, out = flow_run("lead-brief", cwd=m); expect(code == 0, out)
+        expect("the operator gave lanes authority" in (m / "docs/lane-brief.md").read_text(),
+               "the lead's checkout didn't read its own working tree")
+        brief = " ".join((m / "docs/lane-brief.md").read_text().split())
+        # Local load names the mutant command beside a mutation run, as a command that claims its own slot.
+        self.assertIn(" mutants <key> <name> --mutants <file> -- <argv>`, which claims its own slot.", brief)
+        steps = ["Hand-off refuses a head that conflicts with the current base, naming the files: merge the base "
+                 "yourself, in this order. Run `", "base-merge <key>`, which records your authorization.",
+                 "Run the merge command it prints; if it stops on a conflict, resolve it, `git add` the files, and finish "
+                 "it with the printed `git commit` command, so its message keeps the trailer.",
+                 "Rerun the gates and any required in-app and PR checks at the new head.", "Push.", "Hand off."]
+        found = [brief.find(step) for step in steps]
+        self.assertNotIn(-1, found, list(zip(steps, found)))
+        self.assertEqual(found, sorted(found), "the brief doesn't say base-merge, merge, checks, push, hand off in order")
+        self.assertIn("Once the queue holds your story, a base merge is the lead's: wait for the lead to record it with "
+                      "`lead-authorize-base-merge`, and use the lead's printed commands the same way.", brief)
+        self.assertIn("If the story's own change reads the same after each merge as before it, hand-off keeps the aligned "
+                      "review and records the merge, whoever owns what the base changed.", brief)
+        self.assertIn("A lane commit, an unauthorized merge or a merge that changes the story's own change needs a new "
+                      "review.", brief)
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class BaseMergeCarryTests(CharacterizationCase):
+    """A review carried across a base merge, and a head that conflicts with the base."""
+
+    # -- the lead's review carry ------------------------------------------------------------------------
+
+    def test_lead_carry_review_shows_the_diff_it_carries_across_and_passes_the_state_tools_refusal_through(self) -> None:
+        """`lead-carry-review` prints from..to's diffstat, naming each file, before the state tool's carry writes; a
+        refusal is the state tool's own text, and writes nothing."""
+        fx = self.fixture()
+        m = fx.main
+        setup_delivery(fx)
+        code, out = fx.flow("lead-init", cwd=m)
+        self.assertEqual(code, 0, out)
+        code, out = fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1", cwd=m)
+        self.assertEqual(code, 0, out)
+        sh("git", "checkout", "-q", "-b", "feature/FX-2", cwd=m)
+        (m / "src/one.txt").write_text("one\n")
+        commit(m, "FX-2: one")
+        reviewed = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        (m / "src/one-fixture.txt").write_text("fixture\n")
+        commit(m, "FX-2: a fixture after the last round")
+        queued = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        (m / "src/one-later.txt").write_text("later\n")
+        commit(m, "FX-2: a later commit nobody handed off")
+        later = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        sh("git", "checkout", "-q", "feature/FX-1", cwd=m)
+        state = Path(json.loads((m / ".agents/deliveries/FX-1.json").read_text())["stateDirectory"])
+        tool = fx.release / "skills/orchestrate-work/scripts/delivery_state.py"
+
+        def state_tool(*args: str) -> dict:
+            done = subprocess.run([sys.executable, "-B", str(tool), "--dir", str(state), *args], cwd=m, env=fx.env,
+                                  text=True, capture_output=True, timeout=120)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            return json.loads(done.stdout)
+
+        rounds = []
+        for number in (1, 2):
+            entries = []
+            for lens in ("lens.outcome-correctness", "lens.adversarial-testing"):
+                binding = {"subjectRef": "FX-2", "candidateRef": reviewed, "round": number}
+                entries.append({"lens": lens, "state": "obtained", "binding": binding, "result": {
+                    "schemaVersion": "review-lens-result/1", "lensId": lens, **binding, "outcome": "aligned",
+                    "findings": [], "resolvedFindings": [], "evidence": ["observed"]}})
+            rounds.append(fx.tmp / f"round-{number}.json")
+            rounds[-1].write_text(json.dumps({"round": number, "outcome": "aligned", "entries": entries}))
+        state_tool("capture-review", "--subject", "FX-2", "--candidate", reviewed,
+                   *[part for path in rounds for part in ("--outcome", str(path))])
+        state_tool("handoff", "--lane", "lane-1", "--subject", "FX-2", "--head", queued, "--change-request",
+                   "https://forge.test/pr/1", "--rounds", "2")
+        journal = lambda: [e for e in state_tool("show")["journal"] if e["kind"] == "review.carried"]
+        sh("git", "push", "-q", "origin", "feature/FX-2", cwd=m)
+        other = fx.tmp / "elsewhere"
+        sh("git", "clone", "-q", "-b", "feature/FX-2", fx.origin, other)
+        quieten(other)
+        (other / "src/one-remote.txt").write_text("remote\n")
+        sh("git", "-c", "user.name=Lane", "-c", "user.email=lane@example.test", "add", "src/one-remote.txt", cwd=other)
+        sh("git", "-c", "user.name=Lane", "-c", "user.email=lane@example.test", "commit", "-q", "-m", "FX-2: elsewhere",
+           cwd=other)
+        sh("git", "push", "-q", "origin", "feature/FX-2", cwd=other)
+        remote_only = sh("git", "rev-parse", "HEAD", cwd=other).stdout.strip()
+        self.assertNotEqual(sh("git", "cat-file", "-t", remote_only, cwd=m, check=False).returncode, 0)
+
+        with self.subTest("a --to that isn't the queued head: the state tool's own refusal, and no write"):
+            code, out = fx.flow("lead-carry-review", "FX-2", "--from", reviewed, "--to", later, "--reason", "fixture", cwd=m)
+            self.assertEqual(code, 2, out)
+            refusal = out.index(f"carry_invalid: FX-2 is queued at {queued}, not {later}")
+            shown = out.index(f"FX-2's review carries from {reviewed[:10]} to {later[:10]} across:")
+            self.assertLess(shown, refusal, "the diff is shown before the state tool is asked")
+            self.assertIn("src/one-later.txt", out[shown:refusal])
+            self.assertEqual(journal(), [])
+        with self.subTest("a head only on the story's remote branch is fetched, then judged by the state tool"):
+            code, out = fx.flow("lead-carry-review", "FX-2", "--from", reviewed, "--to", remote_only, "--reason", "x",
+                                cwd=m)
+            self.assertEqual(code, 2, out)
+            self.assertNotIn("no commit", out)
+            self.assertIn(f"carry_invalid: FX-2 is queued at {queued}, not {remote_only}", out)
+            self.assertIn("src/one-remote.txt", out)
+            self.assertEqual(journal(), [])
+        with self.subTest("a head that names no commit is refused before the state tool"):
+            code, out = fx.flow("lead-carry-review", "FX-2", "--from", reviewed, "--to", "f" * 40, "--reason", "x", cwd=m)
+            self.assertEqual(code, 2, out)
+            self.assertIn(f"no commit {'f' * 40}", out)
+            self.assertEqual(journal(), [])
+        code, out = fx.flow("lead-carry-review", "FX-2", "--from", reviewed, "--to", queued, "--reason",
+                            "only a fixture changed", cwd=m)
+        self.assertEqual(code, 0, out)
+        diff = out.index(f"FX-2's review carries from {reviewed[:10]} to {queued[:10]} across:")
+        done = out.index("carried: ")
+        listed = {line.split()[-1] for line in out[diff:done].splitlines()[1:] if line.strip()}
+        # Exactly the commits between the heads: not the reviewed head's own change, nor a later one.
+        self.assertEqual(listed, {"src/one-fixture.txt"}, out)
+        doc = state_tool("show")
+        carried = [e for e in doc["journal"] if e["kind"] == "review.carried"]
+        self.assertEqual(len(carried), 1, carried)
+        [captured] = [e for e in doc["journal"] if e["kind"] == "review.recorded" and e["subject"] == "FX-2"]
+        self.assertEqual((carried[0]["subject"], carried[0]["data"]), ("FX-2", {
+            "from": reviewed, "to": queued, "digest": captured["data"]["digest"], "why": "only a fixture changed"}))
+        self.assertEqual((carried[0].get("because"), carried[0].get("answers")), (None, None))
+        # The carry is said in its kind's words: the registry's head and line, with this carry's own facts.
+        self.assertIn(f"\ncarried: The review of FX-2 was carried\n\nFrom {reviewed[:7]} to {queued[:7]}. only a fixture changed\n", out)
 
     # -- end to end ---------------------------------------------------------------------------------------
 
@@ -3290,103 +3696,10 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
             entry = [e for e in self.shown(record)["journal"] if e["kind"] == "base.merge.authorized"][-1]
             self.assertEqual((entry["data"]["baseCommits"], entry["data"]["by"]), ([third], "lane"))
 
-    def test_a_round_past_the_grace_round_runs_only_on_the_lead_s_grant_for_that_story_and_round(self) -> None:
-        """With a bound of 1: FX-2 reaches its grace round, round 2, unresolved. The lead's grant permits round 3 of FX-2
-        alone: every refusal journals nothing, a granted round that doesn't align is blocked, and round 4 needs a
-        grant of its own."""
-        fx = self.fixture()
-        m = fx.main
-        setup_delivery(fx)
-        conf = json.loads((m / ".agents/run-delivery.json").read_text())
-        conf["review"]["bound"] = 1
-        own = fx.tmp / "own-run-delivery.json"
-        own.write_text(json.dumps(conf, indent=2))
-        fx.env["RUN_DELIVERY_CONFIG"] = str(own)
-        code, out = fx.flow("lead-init", cwd=m)
-        self.assertEqual(code, 0, out)
-        lanes, owned = {}, {"FX-2": "one", "FX-3": "two"}
-        for key, lane in (("FX-2", "lane-1"), ("FX-3", "lane-2")):
-            code, out = fx.flow("lead-assign", key, "--lane", lane, "--title", lane, cwd=m)
-            self.assertEqual(code, 0, out)
-            wt = lanes[key] = fx.lane(key)
-            (wt / ".orchestration/review" / key).mkdir(parents=True)
-            (wt / ".orchestration/review" / key / "context.md").write_text("- evidence")
-        lenses = fx.lenses(lanes["FX-2"])
-        short0 = lenses[0][1][0]
 
-        def round_of(key: str, n: int, *argv: str, aligned: bool = False) -> str:
-            wt = lanes[key]
-            (wt / f"src/{owned[key]}.txt").write_text(f"{key} {n}\n")
-            commit(wt, f"{key}: try {n}")
-            code, out = fx.flow("review-prepare", key, "--round", str(n), *argv, cwd=wt)
-            self.assertEqual(code, 0, out)
-            review = wt / ".orchestration/review" / key
-            found = [] if aligned else [{"id": f"{short0}-r{n}-1", "severity": "P1", "summary": "still wrong"}]
-            resolved = [{"id": f"{short0}-r{k}-1", "state": "fixed" if aligned else "open", "resolution": "r"}
-                        for k in range(1, n)]
-            write_results(review, n, key, lenses, findings=found, resolved=resolved or None)
-            code, out = fx.flow("review-reduce", key, "--round", str(n), cwd=wt)
-            self.assertEqual(code, 0, out)
-            return sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
-
-        round_of("FX-2", 1)
-        graced = round_of("FX-2", 2, "--grace")
-        round_of("FX-3", 1)
-        journal = fx.tmp / "record/journal.jsonl"
-        code, out = fx.flow("lead-ask", "--text", "One more round for FX-2?", "--recommend", "Yes.", "--reason",
-                            "scope-change", "--option", "yes=Yes", "--option", "no=No", cwd=m)
-        self.assertEqual(code, 0, out)
-        entries = lambda: [json.loads(line) for line in journal.read_text().splitlines()]  # noqa: E731
-        asked = entries()[-1]["id"]
-        code, out = fx.flow("lead-answer", str(asked), "--text", "Yes.", "--choice", "yes", "--by", "operator",
-                            "--session", cwd=m)
-        self.assertEqual(code, 0, out)
-        answered = entries()[-1]["id"]
-        before = journal.read_text()
-        grant = ["lead-grant-round", "FX-2", "--from", graced, "--why", "the suite's fix"]
-        for name, argv, said in (
-                ("another head", ["lead-grant-round", "FX-2", "--from", f"{graced}~1", "--why", "w"],
-                 f"isn't the candidate of FX-2's last reduced round, round 2: {graced}"),
-                ("a story below its grace round", ["lead-grant-round", "FX-3", "--from", graced, "--why", "w"],
-                 "FX-3's last reduced round is 1: a grant follows its grace round, round 2"),
-                ("a key that isn't a story", ["lead-grant-round", "FX-9", "--from", graced, "--why", "w"],
-                 "FX-9 is not a story of FX-1"),
-                ("an empty reason", [*grant[:4], "--why", "  "], "--why is required"),
-                ("an answer that is no entry", [*grant, "--answer", "9999"], "--answer 9999 names no journal entry"),
-                ("an answer that is a question", [*grant, "--answer", str(asked)],
-                 f"--answer {asked} names a question.asked entry")):
-            with self.subTest(name):
-                code, out = fx.flow(*argv, cwd=m)
-                self.assertEqual(code, 2, out)
-                self.assertIn(said, out)
-                self.assertEqual(journal.read_text(), before)
-        # Only the lead grants: from a lane's checkout the grant is refused.
-        code, out = fx.flow(*grant, cwd=lanes["FX-2"])
-        self.assertEqual(code, 2, out)
-        self.assertIn("run this in the lead checkout", out)
-        self.assertEqual(journal.read_text(), before)
-        # FX-3 reaches its own grace round: only a grant naming FX-3 could permit its round 3.
-        round_of("FX-3", 2, "--grace")
-        code, out = fx.flow(*grant, "--answer", str(answered), cwd=m)
-        self.assertEqual(code, 0, out)
-        granted = entries()[-1]
-        self.assertEqual((granted["kind"], granted["subject"], granted["data"]),
-                         ("review.granted", "FX-2", {"round": 3, "from": graced, "why": "the suite's fix", "answer": answered}))
-        # FX-2's grant changes no other story's limit.
-        (lanes["FX-3"] / "src/two.txt").write_text("FX-3 later\n")
-        commit(lanes["FX-3"], "FX-3: later")
-        code, out = fx.flow("review-prepare", "FX-3", "--round", "3", cwd=lanes["FX-3"])
-        self.assertEqual(code, 2, out)
-        self.assertIn("round 3 is outside 1..1 (plus one grace round)", out)
-        # The granted round, unaligned, is blocked; round 4 needs a grant of its own.
-        round_of("FX-2", 3)
-        third = json.loads((lanes["FX-2"] / ".orchestration/review/FX-2/round-3.json").read_text())
-        self.assertEqual(third["outcome"], "blocked")
-        (lanes["FX-2"] / "src/one.txt").write_text("FX-2 again\n")
-        commit(lanes["FX-2"], "FX-2: again")
-        code, out = fx.flow("review-prepare", "FX-2", "--round", "4", cwd=lanes["FX-2"])
-        self.assertEqual(code, 2, out)
-        self.assertIn("round 4 is outside 1..1 (plus one grace round)", out)
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class FlowShipAndCleanupTests(CharacterizationCase):
+    """The lane and lead flow end to end, ship, the lanes' grants, and cleanup."""
 
     def test_lane_and_lead_flow_end_to_end(self) -> None:
         fx = self.fixture()
@@ -3675,36 +3988,6 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         expect('"passed": true' in (fx.tmp / "flow-log/FX-1.ship-gates.jsonl").read_text(), "the ship gate run wasn't logged")
         code, out = flow_run("ship", cwd=m)
         expect(code == 2 and "already exists" in out, f"ship overwrote an existing branch: {out}")
-
-    # -- ship: the product-only branch ---------------------------------------------------------------------
-
-    def ship_fixture(self, **ship) -> tuple[Fixture, Path]:
-        """A delivery whose base is ready to ship, with `ship` overridden by `ship`, and a checkout of `main` beside."""
-        fx = self.fixture()
-        path = setup_delivery(fx)
-        if ship:
-            d = json.loads(path.read_text())
-            d["ship"].update(ship)
-            path.write_text(json.dumps(d, indent=2))
-            commit(fx.main, "FX-1: ship settings")
-            sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
-        main = fx.tmp / "default"
-        sh("git", "worktree", "add", "-q", main, "main", cwd=fx.main)
-        return fx, main
-
-    def on(self, checkout: Path, branch: str, files: dict[str, str], message: str) -> str:
-        for rel, text in files.items():
-            (checkout / rel).parent.mkdir(parents=True, exist_ok=True)
-            (checkout / rel).write_text(text)
-        commit(checkout, message)
-        sh("git", "push", "-q", "origin", branch, cwd=checkout)
-        return sh("git", "rev-parse", "HEAD", cwd=checkout).stdout.strip()
-
-    def shipped(self, fx: Fixture) -> tuple[list[str], dict[str, str]]:
-        """The ship checkout's staged files, and their staged contents."""
-        path = fx.main / "lanes/ship-FX-1"
-        names = sh("git", "diff", "--cached", "--name-only", cwd=path).stdout.split()
-        return names, {n: sh("git", "show", f":{n}", cwd=path).stdout for n in names}
 
     def test_ship_names_the_integration_review_before_the_default_branch(self) -> None:
         fx, _ = self.ship_fixture()
@@ -4049,59 +4332,6 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         brief = " ".join((m / "docs/lane-brief.md").read_text().split())
         self.assertIn("Lanes have no authority to push, open pull requests or mark one ready in this delivery", brief)
 
-    def brief_names_checks_only_with_a_catalogue(self, fx: Fixture) -> None:
-        """The brief's hand-off names --checks only for a binding with a selection catalogue, and then names its ids;
-        rendered twice, it is the same bytes. The count past twenty is `BriefChecksTests`'."""
-        m = fx.main
-        binding_path, brief_path = m / ".agents/orchestration.json", m / "docs/lane-brief.md"
-        self.assertFalse(binding_path.exists(), "the fixture gained a binding")
-        self.assertFalse("--checks" in brief_path.read_text(), "a brief with no catalogue names --checks")
-        self.assertIn("handoff <key> --pr <PR link> [--findings", brief_path.read_text())
-        entry = lambda name: {"id": name, "argv": ["true"], "cwd": ".", "reasons": [name], "prerequisites": []}
-        # Its fallback is the configuration's gates, so the two agree.
-        gates = json.loads((m / ".agents/run-delivery.json").read_text())["gates"]
-        binding_path.write_text(json.dumps({**doctor_binding(), "fallback": [{**entry(g["id"]), "argv": g["argv"]}
-                                                                             for g in gates], "selection": {
-            "catalogue": [entry("tests.test_one"), entry("tests.test_two")]}}, indent=2))
-        try:
-            code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
-            first = brief_path.read_bytes()
-            brief = " ".join(first.decode().split())
-            self.assertIn("handoff <key> --pr <PR link> [--checks <catalogue ids you ran>] [--findings", brief)
-            self.assertIn("`--checks` names the test modules you ran by the binding's catalogue ids, comma-separated: "
-                          "the lead's acceptance proposes them for the candidate's checks. The catalogue's ids: "
-                          "`tests.test_one`, `tests.test_two`. Every `--blocked` item", brief)
-            code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
-            self.assertEqual(brief_path.read_bytes(), first, "a brief rendered twice differs")
-        finally:
-            binding_path.unlink()
-        code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
-        self.assertFalse("--checks" in brief_path.read_text(), "the brief kept --checks once the catalogue went")
-
-    def brief_names_format_only_when_declared(self, fx: Fixture) -> None:
-        """With `format` declared, step 2 of the focused lane profile names `format <key>`; without it, the brief is
-        the same bytes as before it was declared, its gate step ending where it always has."""
-        m = fx.main
-        conf_path, brief_path = m / ".agents/run-delivery.json", m / "docs/lane-brief.md"
-        before = brief_path.read_bytes()
-        self.assertIn("and hand off blocked on that gate (see Hand-off).\n3. Run the story's in-app checks",
-                      before.decode())
-        self.assertNotIn("{{format}}", before.decode())
-        conf = conf_path.read_text()
-        conf_path.write_text(json.dumps({**json.loads(conf), "format": {"check": "lint", "fix": ["fmt", "{files}"]}},
-                                        indent=2))
-        try:
-            code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
-            brief = brief_path.read_text()
-            step = brief[brief.index("2. Commit, then run the gates"):brief.index("3. Run the story's in-app checks")]
-            self.assertIn("Format before you commit: `python3 -B .agent-skills/current/skills/run-delivery/scripts/"
-                          "run_delivery.py format <key>` runs the repository's formatter over your changed files.", step)
-            self.assertIn("`lint` says the head isn't formatted, and names the same command.", step)
-        finally:
-            conf_path.write_text(conf)
-        code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
-        self.assertEqual(brief_path.read_bytes(), before, "the brief changed once format went")
-
     def test_lanes_push_and_open_prs_only_as_granted(self) -> None:
         fx = self.fixture()
         flow_run = fx.flow
@@ -4142,100 +4372,10 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         code, out = flow_run("push", "FX-2", cwd=wt)
         expect(code == 2 and "grantedBy" in out, f"accepted authority without saying who granted it: {out}")
 
-    def test_stories_added_later_join_the_record_as_planned_work(self) -> None:
-        fx = self.fixture()
-        flow_run = fx.flow
-        m = fx.main
-        path = setup_delivery(fx)
-        code, out = flow_run("lead-init", cwd=m); expect(code == 0, out)
-        record = fx.tmp / "record"
-        state_script = fx.release / "skills/orchestrate-work/scripts/delivery_state.py"
-        show = lambda: json.loads(sh(sys.executable, "-B", state_script, "--dir", record, "show").stdout)
-        # The tracker reconcile files a ticket it finds under the parent, but not in the record, as a follow-up.
-        doc = show()
-        sh(sys.executable, "-B", state_script, "--dir", record, "patch", "--writer", "lead", "--version",
-           doc["state"]["version"], "--patch", json.dumps({"followups": [{"id": "FX-4", "title": "four", "reference": "FX-4"}]}))
-        d = json.loads(path.read_text())
-        d["stories"]["FX-4"] = {"title": "Thing four", "lane": "lane-1", "label": "S1b"}
-        path.write_text(json.dumps(d, indent=2))
-        code, out = flow_run("lead-brief", cwd=m)
-        expect(code == 0 and "registered FX-4" in out, f"lead-brief didn't register the new story: {out}")
-        state = show()["state"]
-        entry = next((p for p in state["planned"] if p["subject"] == "FX-4"), None)
-        expect(entry == {"subject": "FX-4", "title": "S1b: Thing four", "lane": "lane-1", "stage": "planned"},
-               f"the new story isn't planned work for its lane: {state['planned']}")
-        expect(not any(f["id"] == "FX-4" for f in state["followups"]), f"it's still a follow-up: {state['followups']}")
-        added = [e for e in show()["journal"] if e.get("kind") == "story.added" and e.get("subject") == "FX-4"]
-        expect(len(added) == 1 and added[0]["data"] == {"title": "Thing four", "why": "planned work for lane-1"}
-               and "because" not in added[0] and "answers" not in added[0], f"the addition isn't journaled once: {added}")
-        code, out = flow_run("lead-brief", cwd=m)
-        expect(code == 0 and "registered" not in out and len(show()["state"]["planned"]) == 3,
-               f"a second lead-brief registered it again: {out}")
-        # The reconcile sweep registers one too, before it reads the tracker.
-        d["stories"]["FX-5"] = {"title": "Thing five", "lane": "lane-2"}
-        path.write_text(json.dumps(d, indent=2))
-        code, out = flow_run("lead-reconcile", cwd=m)
-        expect(code == 0 and "registered FX-5 as planned work" in out
-               and any(p["subject"] == "FX-5" for p in show()["state"]["planned"]), f"the sweep didn't register it: {out}")
-        # And lead-assign, for a story assigned before any sweep, once the plan has its section.
-        d["stories"]["FX-6"] = {"title": "Thing six", "lane": "lane-2"}
-        path.write_text(json.dumps(d, indent=2))
-        plan = m / "docs/plan.md"
-        plan.write_text(plan.read_text() + "\n### S6 (FX-6). Thing six\n\n- Scenarios: it six.\n")
-        code, out = flow_run("lead-assign", "FX-6", "--lane", "lane-2", "--title", "six", cwd=m)
-        expect(code == 0 and any(p["subject"] == "FX-6" for p in show()["state"]["planned"]),
-               f"lead-assign didn't register it: {out}")
 
-    def test_lanes_read_the_delivery_from_the_base_not_their_checkout(self) -> None:
-        fx = self.fixture()
-        flow_run = fx.flow
-        m = fx.main
-        path = setup_delivery(fx)
-        (m / ".agents/orchestration.json").write_text(json.dumps({"base": {"remote": "origin", "ref": "feature/FX-1"},
-                                                                  "state": {"forgeSnapshot": {"argv": ["true"]}}}))
-        commit(m, "FX-1: binding")
-        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
-        code, out = flow_run("lead-init", cwd=m); expect(code == 0, out)
-        wt = fx.lane("FX-2")
-        lane_head = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
-        # the lead changes the plan and withdraws push authority on the base; the lane doesn't merge
-        plan = m / "docs/plan.md"
-        plan.write_text(plan.read_text().replace("- Scenarios: it loads; it fails.", "- Scenarios: it loads; it fails; NEW-SCENARIO."))
-        d = json.loads(path.read_text())
-        del d["authority"]
-        path.write_text(json.dumps(d, indent=2))
-        commit(m, "FX-1: plan and authority")
-        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
-        expect("NEW-SCENARIO" in fx.call("plan_context", "FX-2", cwd=wt), "the lane read its own stale plan, not the base's")
-        (wt / "src/one.txt").write_text("one\n")
-        commit(wt, "FX-2: one")
-        code, out = flow_run("push", "FX-2", cwd=wt)
-        expect(code == 2 and "no `push` authority" in out and "origin/feature/FX-1:" in out,
-               f"the lane used its checkout's stale authority: {out}")
-        expect(sh("git", "rev-parse", "HEAD~1", cwd=wt).stdout.strip() == lane_head, "the lane's branch was moved")
-        # the lead's own checkout, on the base branch, reads its working tree (uncommitted edits included)
-        d["authority"] = {"push": True, "grantedBy": "the operator", "grantedOn": "2026-01-01"}
-        path.write_text(json.dumps(d, indent=2))
-        code, out = flow_run("lead-brief", cwd=m); expect(code == 0, out)
-        expect("the operator gave lanes authority" in (m / "docs/lane-brief.md").read_text(),
-               "the lead's checkout didn't read its own working tree")
-        brief = " ".join((m / "docs/lane-brief.md").read_text().split())
-        # Local load names the mutant command beside a mutation run, as a command that claims its own slot.
-        self.assertIn(" mutants <key> <name> --mutants <file> -- <argv>`, which claims its own slot.", brief)
-        steps = ["Hand-off refuses a head that conflicts with the current base, naming the files: merge the base "
-                 "yourself, in this order. Run `", "base-merge <key>`, which records your authorization.",
-                 "Run the merge command it prints; if it stops on a conflict, resolve it, `git add` the files, and finish "
-                 "it with the printed `git commit` command, so its message keeps the trailer.",
-                 "Rerun the gates and any required in-app and PR checks at the new head.", "Push.", "Hand off."]
-        found = [brief.find(step) for step in steps]
-        self.assertNotIn(-1, found, list(zip(steps, found)))
-        self.assertEqual(found, sorted(found), "the brief doesn't say base-merge, merge, checks, push, hand off in order")
-        self.assertIn("Once the queue holds your story, a base merge is the lead's: wait for the lead to record it with "
-                      "`lead-authorize-base-merge`, and use the lead's printed commands the same way.", brief)
-        self.assertIn("If the story's own change reads the same after each merge as before it, hand-off keeps the aligned "
-                      "review and records the merge, whoever owns what the base changed.", brief)
-        self.assertIn("A lane commit, an unauthorized merge or a merge that changes the story's own change needs a new "
-                      "review.", brief)
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class EvidenceAndViewTests(CharacterizationCase):
+    """In-app and video evidence, and the live view that serves the record."""
 
     def test_video_evidence_is_recorded_required_and_published(self) -> None:
         missing = [tool for tool in ("ffmpeg", "ffprobe") if not shutil.which(tool)]
@@ -4421,47 +4561,6 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         fresh, why = fx.call("record_is_current", stale, head, wt, cwd=wt)
         expect(not fresh and "can't be compared" in why, f"an uncomparable head counted as current: {why}")
 
-    def reduced_round_one(self, fx: Fixture, run_id: str | None = None) -> tuple[Path, Path, list]:
-        """FX-3 assigned and reviewed once, with one open P1, and not handed off: (lane checkout, review folder, lenses).
-        With a run id, FX-3's planned work names that product run before the round is reduced."""
-        m = fx.main
-        setup_delivery(fx)
-        fx.flow("lead-init", cwd=m)
-        fx.flow("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2", cwd=m)
-        wt = fx.lane("FX-3")
-        (wt / "src/two.txt").write_text("two\n")
-        commit(wt, "FX-3: two")
-        review = wt / ".orchestration/review/FX-3"
-        review.mkdir(parents=True)
-        (review / "context.md").write_text("- evidence")
-        code, out = fx.flow("review-prepare", "FX-3", "--round", 1, cwd=wt); expect(code == 0, out)
-        lenses = fx.lenses(wt)
-        short = lenses[0][1][0]
-        write_results(review, 1, "FX-3", lenses, findings=[{"id": f"{short}-r1-1", "severity": "P1",
-                                                            "summary": "the empty cart is not handled"}])
-        if run_id is not None:
-            record = fx.tmp / "record"
-            version = str(self.shown(record)["state"]["version"])
-            state_script = self.generation / "skills/orchestrate-work/scripts/delivery_state.py"
-            sh(sys.executable, "-B", state_script, "--dir", record, "patch", "--writer", "lead", "--version", version,
-               "--element", "planned[subject=FX-3]", "--patch", json.dumps({"runId": run_id}))
-        code, out = fx.flow("review-reduce", "FX-3", "--round", 1, cwd=wt)
-        expect(code == 0 and "unresolved" in out, out)
-        return wt, review, lenses
-
-    def test_a_story_with_a_product_run_has_its_round_journaled_and_nothing_captured(self) -> None:
-        fx = self.fixture()
-        self.reduced_round_one(fx, run_id="run-1")
-        shown = self.shown(fx.tmp / "record")
-        kinds = [e["kind"] for e in shown["journal"] if e.get("subject") == "FX-3"
-                 and e["kind"] in ("review.round", "review.recorded")]
-        expect(kinds == ["review.round"], f"a run-backed round was recorded as {kinds}")
-        expect("FX-3" not in shown.get("reviewEvidence", {}), "a run-backed story got native evidence")
-
-    def shown(self, record: Path) -> dict:
-        state_script = self.generation / "skills/orchestrate-work/scripts/delivery_state.py"
-        return json.loads(sh(sys.executable, "-B", state_script, "--dir", record, "show").stdout)
-
     def test_each_reduced_round_reaches_the_live_view_before_hand_off(self) -> None:
         from tests.delivery_views_fixtures import render
         fx = self.fixture()
@@ -4505,23 +4604,6 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         expect([r["outcome"] for r in render.native_review_summaries(shown)["FX-3"]["roundDetail"]] == ["changes", "approve"],
                "the live view doesn't show both rounds")
         expect(kinds(shown) == [("review.round", "lane-2"), ("review.recorded", "lane-2")] * 2, f"rounds recorded as {kinds(shown)}")
-
-    def served_document(self, argv: list, cwd: Path, env: dict, expect_record: Path) -> dict:
-        """Start the tool with these arguments, a `view`, check its first two lines, and return /document; it is stopped by pid."""
-        import urllib.request
-        served = subprocess.Popen([sys.executable, "-B", str(self.tool), *map(str, argv)], cwd=cwd, env=env,
-                                  text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        try:
-            address = served.stdout.readline().strip()
-            expect(re.fullmatch(r"http://127\.0\.0\.1:\d+/", address), f"the first line isn't the address: {address}")
-            expect(str(expect_record) in served.stdout.readline(), "it doesn't say which record it serves")
-            with urllib.request.urlopen(address, timeout=10) as answer:
-                expect(answer.status == 200 and b"FX-3" in answer.read(), "the page isn't served")
-            with urllib.request.urlopen(address + "document", timeout=10) as answer:
-                return json.loads(answer.read())
-        finally:
-            served.send_signal(signal.SIGTERM)
-            served.communicate(timeout=10)
 
     def test_view_serves_the_live_record_from_any_checkout_of_the_repository(self) -> None:
         fx = self.fixture()
@@ -4574,44 +4656,10 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         code, out = fx.flow("view", "--archive", latest, cwd=outside)
         expect(code == 2 and "several records (another, record)" in out, f"one of several records was served: {out}")
 
-    def test_changed_evals_and_discarded_rounds_are_visible(self) -> None:
-        fx = self.fixture()
-        flow_run = fx.flow
-        m = fx.main
-        setup_delivery(fx)
-        flow_run("lead-init", cwd=m)
-        flow_run("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2", cwd=m)
-        wt = fx.lane("FX-3")
-        (wt / "src/two.txt").write_text("two\n")
-        commit(wt, "FX-3: two")
-        (wt / ".orchestration/review/FX-3").mkdir(parents=True)
-        (wt / ".orchestration/review/FX-3/context.md").write_text("- evidence")
-        code, out = flow_run("gate", "FX-3", cwd=wt); expect(code == 0, out)
-        code, out = flow_run("app-check", "FX-3", "page", "--mode", "loaded", "--path", "/two", "--eval", "false", cwd=wt)
-        expect(code == 1, f"a false eval passed: {out}")
-        code, out = flow_run("app-check", "FX-3", "page", "--mode", "loaded", "--path", "/two", "--eval", "true", cwd=wt)
-        expect(code == 0, out)
-        review = wt / ".orchestration/review/FX-3"
-        code, out = flow_run("review-prepare", "FX-3", "--round", 1, cwd=wt); expect(code == 0, out)
-        brief_text = (review / "brief-r1-adversarial-testing.md").read_text()
-        expect("failed earlier with a different spec" in brief_text, "the brief hides an eval changed after failing")
-        # a lane that deletes the round's meta to dodge --restart is caught at acceptance
-        (review / "round-1.meta.json").unlink()
-        code, out = flow_run("review-prepare", "FX-3", "--round", 1, cwd=wt); expect(code == 0, out)
-        write_results(review, 1, "FX-3", fx.lenses(wt))
-        code, out = flow_run("review-reduce", "FX-3", "--round", 1, cwd=wt); expect(code == 0, out)
-        sh("git", "push", "-q", "-u", "origin", "HEAD:feature/FX-3", cwd=wt)
-        body = fx.tmp / "body.md"
-        body.write_text("x\n")
-        flow_run("open-pr", "FX-3", "--title", "FX-3: two", "--body-file", body, cwd=wt)
-        code, out = flow_run("handoff", "FX-3", "--pr", "https://forge.test/pr/1", cwd=wt)
-        expect(code == 0 and "failed earlier with a different spec" in out, f"the hand-off hides a changed eval: {out}")
-        code, out = flow_run("lead-accept", "FX-3", cwd=m)
-        expect(code == 1 and "prepared 2 time(s)" in out and "--accept-discarded 1" in out, f"a discarded round went unnoticed: {out}")
-        code, out = flow_run("lead-accept", "FX-3", "--accept-discarded", 1, cwd=m)
-        expect(code == 0, f"the lead couldn't accept a discarded round: {out}")
-        expect("accepted round 1 was prepared 2 time(s)" in (fx.tmp / "record/journal.jsonl").read_text(),
-               "the lead's decision on the discarded round wasn't journaled")
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class SettingsTrespassAndOutsideMergeTests(CharacterizationCase):
+    """Settings from the repository's configs, trespass, merges outside the queue, and stopped processes."""
 
     def test_settings_come_from_the_repository_configs(self) -> None:
         fx = self.fixture()
@@ -4939,6 +4987,34 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                     orphan.kill()
                 orphan.wait()
 
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class InAppServerAndPortTests(CharacterizationCase):
+    """The in-app lease, its server and the port it listens on."""
+
+    def test_the_lease_is_exclusive_and_released_on_death(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "lock"
+            holder = subprocess.Popen([sys.executable, "-c", "import fcntl,sys,time; f=open(sys.argv[1],'a+'); "
+                                       "fcntl.flock(f, fcntl.LOCK_EX); print('held', flush=True); time.sleep(60)", str(lock)],
+                                      stdout=subprocess.PIPE, text=True)
+            holder.stdout.readline()
+            try:
+                try:
+                    self.call("Lease", lock, 1, "selftest", 1)
+                    raise AssertionError("took a held lease")
+                except Stopped as error:
+                    # Timed inside the probe, so interpreter start-up can't stand in for the lease's own wait.
+                    expect(error.elapsed >= 1, f"gave up too early: {error.elapsed:.2f}s")
+                holder.kill()
+                holder.wait()
+                self.call("Lease", lock, 1, "selftest", 5, then="close")
+            finally:
+                if holder.poll() is None:
+                    holder.kill()
+                    holder.wait()
+                holder.stdout.close()
+
     def test_the_in_app_server_listens_at_once_when_name_lookups_stall(self) -> None:
         """Where a reverse lookup of the loopback address goes unanswered, as on a macOS runner, a server that looks up
         its own name before it listens delays every in-app check by the lookup. The fixtures' declared serve doesn't."""
@@ -4947,34 +5023,6 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         stock = [sys.executable, "-B", "-m", "http.server", "{port}", "--bind", "127.0.0.1", "--directory", "{dir}"]
         self.assertFalse(listens_under_stalled_lookup(stock, 3), "the stalled lookup didn't hold up the stock server")
         self.assertTrue(listens_under_stalled_lookup(declared, 5), f"the fixtures' serve waited for the stalled lookup: {declared}")
-
-    def listener(self, port: int, mark: str, reuse: bool = False) -> subprocess.Popen:
-        """A real listener on `port`, started here and stopped at cleanup by the pid recorded here. `mark` rides in its
-        argv, so its command line can be told from any other's."""
-        proc = subprocess.Popen([sys.executable, "-c", LISTENER, str(port), mark, "reuse" if reuse else "plain"],
-                                stdout=subprocess.PIPE, text=True)
-
-        def stop():
-            if proc.poll() is None:
-                proc.kill()
-            proc.wait()
-            proc.stdout.close()
-        self.addCleanup(stop)
-        self.assertEqual(proc.stdout.readline().strip(), "listening", f"the {mark} listener didn't start")
-        return proc
-
-    def closable(self) -> Fixture:
-        """A delivery of its own, initialized and journalled closed, so lead-close runs to its in-app step."""
-        fx = self.fixture()
-        setup_delivery(fx)
-        code, out = fx.flow("lead-init", cwd=fx.main)
-        self.assertEqual(code, 0, out)
-        sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py", "--dir", fx.tmp / "record",
-           "journal", "--kind", "delivery.closed", "--data", "{}", cwd=fx.main)
-        home = fx.tmp / "home"
-        home.mkdir()
-        fx.env = {**fx.env, "HOME": str(home)}
-        return fx
 
     def test_lead_close_with_the_lease_held_reports_only_the_held_lease(self) -> None:
         fx = self.closable()
