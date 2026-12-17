@@ -245,10 +245,14 @@ The lead's rulings, under the operator's standing grant for this program:
    program's plans, "Acceptance criteria." points elsewhere ("Under Tracker changes before setup") rather than listing
    criteria, so reading it would show the pointer as a criterion; and a delivery's criteria are the tracker's, which
    `lead-setup` reads. The fix is the format and the template naming the two labels, and plans using them. The labels
-   become a tuple constant, `PREVIEW_CRITERIA_LABELS`, which `build_preview` iterates.
-5. **The format names the labels in one sentence a test reads.** "Plan Format for a Delivery" gains one bullet whose
-   backticked labels, in order, are the constant's. The test extracts the backticked spans from that bullet and compares
-   them to `PREVIEW_CRITERIA_LABELS`, and a second assertion patches the constant to prove `build_preview` reads it.
+   become a tuple constant, `PREVIEW_CRITERIA_LABELS`, which a new pure `preview_criteria(body) -> list[str]` iterates
+   through `plan_labelled_list`; `build_preview` calls it for each story.
+5. **The format names the labels in one bullet a test reads.** "Plan Format for a Delivery" gains one bullet whose only
+   backticked spans are the labels, in the constant's order; it writes lead-setup without backticks. The test extracts
+   the backticked spans from that bullet and compares them to `PREVIEW_CRITERIA_LABELS`. A second assertion calls
+   `preview_criteria` with the constant as shipped and as patched. A third reads `build_preview`'s source with
+   `inspect.getsource` and asserts it holds no `plan_labelled_list` call with a label literal, so a `build_preview` that
+   keeps its own literals beside the constant fails.
 6. **The template is provider-neutral and location-neutral.** It is a core output, so it names no provider, forge or
    tracker and holds no web address; it names `lead-setup`, `plan-view` and `plan-review` as `SKILL.md` already does.
    It names no plans folder: where a plan is saved is plan-work's Handoff, which epic 7 (V26-4247, plans in one place)
@@ -276,11 +280,16 @@ The lead's rulings, under the operator's standing grant for this program:
    - `## Approval handoffs`: required; the preview reads it;
    - `## Risks`: optional.
    Required means "Bound the Plan" asks for it; the dependencies and the posture are written inside `## Units and order`
-   and each story, which the template says.
-8. **The round trip is a test row, not a new module.** One case in `RunDeliverySetupTests` copies the template, fills
-   its placeholders by string replacement (two stories on two lanes, one after the other, one finish line), drafts it
-   with `lead-setup` on the class's fixture, and asserts the drafted lanes, owns, order and finish lines and that the
-   output holds none of `draft_delivery`'s notes about them.
+   and each story, which the template says. Each mark line opens with its kind, "Required", "Read by run-delivery" or
+   "Optional"; a section that is required and also read (Goal, Out of scope, Finish line, Approval handoffs) is marked
+   required, and an optional one the preview reads (Decisions recorded here) is marked optional. A corpus pin holds the
+   ordered list of `## ` headings with each one's kind to this list.
+8. **The round trip is a test row, not a new module.** Every placeholder in the template stands for one value, such as
+   `<title>`, `<KEY>`, `<lane>` or `<path>`, never a sentence, so the template supplies every sentence run-delivery
+   reads. One case in `RunDeliverySetupTests` copies the template, repeats its one story and its one units row, fills
+   the placeholders by string replacement (two stories on two lanes, one after the other, one finish line), asserts no
+   `<...>` placeholder remains, drafts it with `lead-setup` on the class's fixture, and asserts the drafted lanes, owns,
+   order and finish lines and that the output holds none of `draft_delivery`'s notes about them.
 9. **This repository's rules live in `AGENTS.md`, not in plan-work** (V26-3834, V26-3828). Both rules are this
    repository's; plan-work's "Discover Repository Authority" already sends a planner to the repository's instructions.
    One short paragraph near the catalog-and-provenance paragraph says both, pointing at `docs/own-deliveries.md` for
@@ -317,12 +326,14 @@ The lead's rulings, under the operator's standing grant for this program:
     A note whose section holds "Nothing was hard." passes. When the stub doesn't exist yet, `lead-compound` writes it
     first (through `write_friction_stub`, as the supervisor does) and then refuses the same way, so the refusal always
     names a file the lead can open.
-17. **The prompts.** When the section holds only the default (the placeholder and prompt lines), each write regenerates
-    it from the record: one `- (to confirm) ...` line per `candidate.stopped` (its story and reason), per
-    `check.retried` and `fullhealth.rerun` (what was run again), per refused tracker post (the ledger's `failed` lines
-    as `tracker_publisher` reads them), per `ownership.granted` (the path and lane) and per `base.broken`, at most ten
-    per source with "and N more" after, then the placeholder. Long waits are left out: nothing records a wait's length.
-    Once the lead edits the section, its text is kept as today.
+17. **The prompts.** When the section equals the last default a pass generated, each write regenerates it from the
+    record (`write_friction_stub` keeps that default beside the stub, as `<key>.friction-default.md` in the flow log, and
+    compares the section to it byte for byte): one `- (to confirm) ...` line per `candidate.stopped` (its story and
+    reason), per `check.retried` and `fullhealth.rerun` (what was run again), per refused tracker post (the ledger's
+    `failed` lines as `tracker_publisher` reads them), per `ownership.granted` (the path and lane) and per `base.broken`,
+    at most ten per source with "and N more" after, then the placeholder. Long waits are left out: nothing records a
+    wait's length. Once the lead edits the section, even only by deleting one prompt, it differs from that default and
+    its text is kept as today.
 18. **`lead-close` reports, never refuses, on the note** (V26-4244's "checks the same"). `lead-close` is the close for
     when the supervisor is down and takes `--without-compounding`; its result gains one line, "friction note: <path>:
     written", "... still holds its placeholder" or "... has N unconfirmed prompts". `lead-compound` is where the gate
@@ -330,7 +341,10 @@ The lead's rulings, under the operator's standing grant for this program:
 19. **`--delivery` on every lane command, always** (V26-4239's open choice). A brief written while one delivery is open
     goes wrong when a second opens, and `--delivery` is harmless with one. `lead_brief` fills `{{flow}}` with
     `flow_command()` plus `delivery_option(c)`; `{{machine}}` keeps `machine_command()`, which never carries it. The
-    assignment message's `lane-start` lines carry it too, and so does `assign_command`'s `lead-assign`.
+    assignment message's `lane-start` lines carry it too, and so do `assign_command`'s `lead-assign` and its
+    `lead-own --seed` prefix. The brief's commands that don't go through `{{flow}}`, the push and open-pr commands from
+    `authority_text`, the pr-review command from `pr_review_text` and the format command from `brief_format`, each write
+    `flow_command() + delivery_option(c)` too.
 20. **No per-lane brief is refused** (V26-4239's second want). The brief is one file per delivery and a lane is handed
     the assignment message, which only `lead-assign` prints, so nothing can hand a lane its start before its assignment;
     `lane-start` already refuses an unassigned story naming the `lead-assign`. `lead-brief` gains one line, "Hand each
@@ -361,12 +375,18 @@ The lead's rulings, under the operator's standing grant for this program:
     of scope: it moves with `lead-upgrade-writer` as a delivery does.
 25. **V26-3835 closes as a duplicate of V26-3821.** Both name the same pin and the same fix.
 26. **V26-3838 is narrowed to its four open gaps.** The wheel, touch and launcher rows exist (How it works today).
-27. **V26-3510 strengthens the pin.** A sentence of `adopting.md`'s that names a squash and "unmerged" must name one of
-    the two conditions the paragraph gives: "`get`" or "recorded change request". Two mutants are pinned red in-process,
-    on the normalized text with one sentence appended: "Cleanup reports a squashed story unmerged when the forge squashes
-    it." and "Cleanup reports a squashed story unmerged. It does so when the merge was a squash." The second reads across
-    two sentences: the check also refuses a sentence naming "unmerged" whose previous sentence names a squash, unless
-    one of the two names a condition.
+27. **V26-3510 strengthens the pin.** The check has two rules. The single-sentence rule: a sentence of `adopting.md`'s
+    that names a squash and "unmerged" must name one of the two conditions the paragraph gives: "`get`" or "recorded
+    change request". The two-sentence rule: a sentence naming "unmerged" whose previous sentence names a squash is
+    refused unless one of the two names a condition. Two mutants are pinned red in-process, on the normalized text with
+    the mutant appended: "Cleanup reports a squashed story unmerged when the forge squashes it.", which the
+    single-sentence rule refuses, and "Cleanup handles a squashed story. It reports it unmerged.", which passes the
+    single-sentence rule (its "unmerged" sentence names no squash) and fails only the two-sentence rule. Two forms are
+    pinned allowed: "Cleanup reports a squashed story unmerged when the adapter has no `get`." and "Cleanup handles a
+    squashed story. It reports it unmerged when the queue row has no recorded change request." So deleting the
+    two-sentence rule fails the second mutant, and a check that refuses every squash-and-unmerged text fails the allowed
+    forms. The guide's own text passes either way, since its "unmerged" sentence names no squash and neither does the
+    one before it.
 28. **Three lanes.** Lane 1 holds plan-work, the kernel and the docs response, whose stories edit the same skill pages
     in turn. Lane 2 holds the lead's setup, brief and close-out commands, each a different function of `run_delivery.py`
     and none of lane 1's. Lane 3 holds the preview's rebuild and the test-only rows.
@@ -392,14 +412,18 @@ Required. Each story carries its own docs:
 - V26-4214: the kernel, plan-work, execute-work's handoff, `skills/run-delivery/SKILL.md` (`lead-docs`, the plan-review
   flag), `skills/orchestrate-work/references/orchestration-guide.md` (the kinds table and close-out).
 - V26-4244, V26-4239, V26-4164, V26-4165: the `lead-compound`, `lead-close`, `lead-brief` and `lead-plan headline` rows
-  of `skills/run-delivery/SKILL.md`, and the lane brief template.
+  of `skills/run-delivery/SKILL.md`, and the lane brief template. V26-4244 also changes the close-out steps that tell the
+  lead to run `lead-compound`, in `skills/orchestrate-work/references/orchestration-guide.md` (the close-out paragraph
+  and the closing checklist's compounding bullet) and `skills/run-delivery/references/adopting.md` (the close-out
+  paragraph before its `lead-compound` example), to say it refuses while "What was hard" is unwritten.
 - V26-3821: the `plan-view` row of `skills/run-delivery/SKILL.md`.
 - V26-3838, V26-3510: none; they add tests only.
 
 ## Finish line
 
 1. `skills/plan-work/references/plan-template.md` exists, marks every section required, read by run-delivery, or
-   optional, and `SKILL.md` names it from "Bound the Plan" and "Plan Format for a Delivery".
+   optional as decision 7 lists them, and a pin holds that list; `SKILL.md` names it from "Bound the Plan" and "Plan
+   Format for a Delivery".
 2. A copy of the template with its placeholders filled drafts through `lead-setup` with its lanes, owns, order and finish
    lines, and none of `draft_delivery`'s notes about them.
 3. plan-work's delivery format names exactly the labels `build_preview` reads, and a test fails when either side gains
@@ -420,8 +444,12 @@ Required. Each story carries its own docs:
 10. A preview built under one generation is rebuilt by `plan-view` under the next applied one, with its pin moved and
     `plan.updated` journalled; under a generation that isn't the applied one it is refused as before with `plan.json`
     unchanged.
-11. The four V26-3838 rows and the strengthened squash-cleanup pin pass, and the two squash mutants fail it.
-12. Every item this epic's row names is Done, closed as a duplicate, or closed as obsolete with its reason.
+11. The four V26-3838 rows and the strengthened squash-cleanup pin pass, the two squash mutants fail it, and the two
+    allowed forms pass it.
+12. Every item this epic's row names is Done, closed as a duplicate, or closed as obsolete with its reason. The one
+    exception: if `hosted.browser` fails at the wave-4 base, V26-3831 and V26-3832 stay open as tracked follow-ups with
+    the failing run on each, outside this epic, and the finish line is met with them named that way at the close. The
+    epic does not fix the hosted viewer's tests.
 13. The full suite passes on the integration candidate inside `tests/suite-budget.json`, with no number in it raised.
 
 ## Units and order
@@ -429,7 +457,7 @@ Required. Each story carries its own docs:
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
 | 1 | 1 | V26-4179, V26-4178, V26-3834, V26-4214 | `skills/plan-work/SKILL.md`, `skills/plan-work/references/`, `skills/compound-delivery-kernel/SKILL.md`, `skills/execute-work/SKILL.md`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/wait-words.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `AGENTS.md`, `tests/test_run_delivery_plan_preview.py`, `tests/test_run_delivery_plan_review.py`, `tests/test_run_delivery.py`, `tests/test_run_delivery_compounding.py`, `tests/test_journal_kinds.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_journal_shape.py`, `tests/test_waits.py`, `tests/test_needs_kinds_docs.py`, `tests/test_core_boundary.py`, `tests/test_registry.py`, `tests/test_declared_mechanics_corpus.py`, `tests/test_run_event_emission_corpus.py`, `catalog.json`, `profiles/`, `provenance.lock.json` |
-| 1 | 2 | V26-4165, V26-4164, V26-4239, V26-4244 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/templates/lane-brief.md`, `skills/run-delivery/SKILL.md`, `tests/test_run_delivery.py`, `tests/test_run_delivery_compounding.py`, `tests/test_journal_shape.py`, `catalog.json`, `profiles/`, `provenance.lock.json` |
+| 1 | 2 | V26-4165, V26-4164, V26-4239, V26-4244 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/templates/lane-brief.md`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`, `skills/orchestrate-work/references/orchestration-guide.md`, `tests/test_run_delivery.py`, `tests/test_run_delivery_compounding.py`, `tests/test_journal_shape.py`, `tests/test_run_delivery_gaps.py`, `tests/test_run_delivery_finish.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_collab_two_machines.py`, `tests/test_run_delivery_hosted.py`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 | 1 | 3 | V26-3821, V26-3838, V26-3510 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `tests/test_run_delivery_plan_preview.py`, `tests/test_run_delivery.py`, `tests/test_delivery_views_render.py`, `tests/delivery_views_page/`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 
 `skills/plan-work/references/plan-template.md` is new; every other path exists at `12a782df`. The files three lanes
@@ -445,11 +473,13 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/run-delivery/scripts/run
 
 **Design.** Decisions 4 and 5.
 
-- `PREVIEW_CRITERIA_LABELS = ("Scenarios:", "Done when")` beside `PREVIEW_CAPS`; `build_preview` builds a story's
-  criteria from `plan_labelled_list(body, label)` for each, in order. Its output is unchanged.
+- `PREVIEW_CRITERIA_LABELS = ("Scenarios:", "Done when")` beside `PREVIEW_CAPS`; a pure `preview_criteria(body) ->
+  list[str]` joins `plan_labelled_list(body, label)` for each label, in order, and `build_preview` calls it for each
+  story in place of its two literal calls. Its output is unchanged.
 - "Plan Format for a Delivery" gains one bullet after the criteria bullet: the plan preview draws a story's criteria
   from the first list under a line that opens with `Scenarios:` or `Done when`, in that order, and a list under any
-  other label shows none; `lead-setup` reads the delivery's criteria from the tracker, as the bullet before says.
+  other label shows none; lead-setup reads the delivery's criteria from the tracker, as the bullet before says. The
+  labels are the bullet's only backticked spans; lead-setup is written without backticks there.
 - `plan_labelled_list`'s docstring names the constant instead of the two literals.
 
 Done when:
@@ -460,11 +490,13 @@ Done when:
 
 Scenarios:
 
-- In-process, in a new class in `tests/test_run_delivery_plan_preview.py` that builds no fixture: the backticked labels
+- In-process, in a new class in `tests/test_run_delivery_plan_preview.py` that builds no fixture: the backticked spans
   in the format's bullet equal `PREVIEW_CRITERIA_LABELS`; with the constant patched to add `"Acceptance criteria:"`,
   the comparison fails; a story section with an `Acceptance criteria:` list and a `Done when:` list, through
-  `build_preview`'s criteria step with the constant as shipped, gives only the `Done when` items, and with the patched
-  constant gives both.
+  `preview_criteria` with the constant as shipped, gives only the `Done when` items, and with the patched constant
+  gives both.
+- In the same class: `inspect.getsource(build_preview)` holds no `plan_labelled_list(` call with a quoted label, so a
+  `build_preview` that keeps `"Scenarios:"` or `"Done when"` literals beside the constant fails.
 - The existing rows that assert `shop-91-*` criteria from `- Scenarios:` and `Done when` pass unchanged.
 
 ### V26-4178. Give plan-work a plan template that says which sections are required, read by run-delivery, or optional
@@ -476,10 +508,11 @@ Lane 1, tier 1, after V26-4179. Sensor-only for the template and the pointer; te
 
 **Design.** Decisions 6 to 8.
 
-- The template is Markdown with `<placeholder>` text, sections in decision 7's order, each followed by its mark in one
-  italic line. Under `## Stories` it shows one story with every sentence run-delivery reads, and says the lane sentence
-  is the section's first sentence. Under `## Units and order` it shows the table with one row and says a lane's
-  lowest-tier row is its owns.
+- The template is Markdown with `<placeholder>` values (`<title>`, `<KEY>`, `<lane>`, `<path>` and the like, each one
+  value, never a sentence), sections in decision 7's order, each followed by its mark in one italic line opening with
+  its kind. No `<...>` appears in it except a placeholder. Under `## Stories` it shows one story with every sentence
+  run-delivery reads, and says the lane sentence is the section's first sentence. Under `## Units and order` it shows
+  the table with one row and says a lane's lowest-tier row is its owns.
 - "Bound the Plan" ends with one sentence naming `references/plan-template.md` as the skeleton that marks what each
   section is for; "Plan Format for a Delivery" opens its list with the same pointer.
 - The template is a new plan-work output: added to plan-work's `outputs` in `provenance.lock.json` by hand, then the
@@ -497,9 +530,14 @@ Done when:
 Scenarios:
 
 - A corpus pin in `tests/test_declared_mechanics_corpus.py` that `SKILL.md` names `references/plan-template.md` in both
-  sections, and that each `## ` heading in the template is followed by a mark line reading required, read by
-  run-delivery, or optional.
-- In `RunDeliverySetupTests`, on the class's fixture: the template filled as decision 8 says drafts two stories on
+  sections, and that the template's `## ` headings, each with the kind its following mark line opens with, equal in
+  order the list decision 7 gives: (Goal, required), (How it works today, optional), (Scope, required), (Decisions
+  recorded here, optional), (Out of scope, required), (Docs response, required), (Finish line, required), (Units and
+  order, read by run-delivery), (Stories, read by run-delivery), (Tracker changes before setup, optional), (Shared
+  resources, optional), (Record shape and release, optional), (Sensors, required), (Approval handoffs, required),
+  (Risks, optional). Deleting a section, adding one or changing a mark fails it.
+- In `RunDeliverySetupTests`, on the class's fixture: the template filled as decision 8 says holds no `<...>`
+  placeholder, and drafts two stories on
   `lane-1` and `lane-2`, the second `after` the first, each lane owning its row's paths, one finish line, and the output
   holds none of "left it unassigned", "has stories but no row", "drafted no finish lines".
 - `validate-registry.py` passes with the template listed, which proves it holds no `core.leakage` literal.
@@ -662,8 +700,12 @@ Lane 2, tier 1, after V26-4164. Test-first. Files: `skills/run-delivery/scripts/
 
 - `lead_brief`: `values["flow"]` is `flow_command() + delivery_option(c)`; `machine` is unchanged. The in-app part is
   filled with the same values. It prints decision 20's line after "wrote <path>".
+- `authority_text` (push and open-pr), `pr_review_text` (pr-review, in both its forms) and `brief_format` (format)
+  each write `flow_command() + delivery_option(c)`, using the config they already read; their commands are filled into
+  the brief directly, not through `{{flow}}`.
 - The assignment message (in epic 4's `assign_stories` at the wave-4 base; in `lead_assign` if that split moved) and
-  `assign_command` add `delivery_option(c)` after `flow_command()`.
+  `assign_command`, both its `lead-assign` and its `lead-own --seed` prefix, add `delivery_option(c)` after
+  `flow_command()`.
 - `lane-brief.md`'s opening says a lane starts only from its assignment message, which names its stories and this
   brief.
 - `Config.pick_delivery`'s refusal appends, for each delivery not known to be closed, the command as given with
@@ -679,9 +721,12 @@ Done when:
 
 Scenarios:
 
-- On the fixture the lane-brief rows already build: every line of the rendered brief that runs the run-delivery script
-  carries ` --delivery FX-1`; no line running `machine.py` does; the rows that read the brief's commands still pass with
-  the flag in place.
+- On the fixture the lane-brief rows already build, with the binding granting lanes push and draft pull requests and
+  configuring pr-review and format: every line of the rendered brief that runs the run-delivery script carries
+  ` --delivery FX-1`, and the push, open-pr, pr-review and format lines are each asserted present and carrying it; no
+  line running `machine.py` does; the rows that read the brief's commands still pass with the flag in place.
+- `assign_command` on a record with no ownership and a planned lane that differs gives a `lead-own --seed` prefix and a
+  `lead-assign` that both carry the flag.
 - A second delivery file beside the fixture's: `lane-start` from a checkout that names neither prints both corrected
   commands; with one delivery the refusal never appears.
 - `lead-assign`'s message and `lane-start`'s `lane.unassigned` refusal name commands carrying the flag.
@@ -689,18 +734,24 @@ Scenarios:
 ### V26-4244. Refuse a compounding decision over an unwritten friction note, and pre-fill it from the record
 
 Lane 2, tier 1, after V26-4239. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
-`skills/run-delivery/SKILL.md`, `tests/test_run_delivery_compounding.py`, `tests/test_run_delivery.py`, `catalog.json`,
-`profiles/` and `provenance.lock.json`.
+`skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`,
+`skills/orchestrate-work/references/orchestration-guide.md`, `tests/test_run_delivery_compounding.py`,
+`tests/test_run_delivery.py`, `tests/test_run_delivery_gaps.py`, `tests/test_run_delivery_finish.py`,
+`tests/test_run_delivery_supervisor.py`, `tests/test_collab_two_machines.py`, `tests/test_run_delivery_hosted.py`,
+`catalog.json`, `profiles/` and `provenance.lock.json`.
 
 **Design.** Decisions 16 to 18.
 
 - `friction_prompts(c, doc) -> list[str]` builds decision 17's lines; `write_friction_stub` uses them as its default
-  "What was hard" and regenerates a default it finds untouched.
+  "What was hard", keeps the default it wrote beside the stub, and regenerates the section only when it equals that
+  default.
 - `friction_unwritten(stub) -> list[str]` returns the section's placeholder and prompt lines, or nothing.
 - `lead_compound` writes the stub when it is missing, then refuses while `friction_unwritten` returns lines, before it
   journals.
 - `lead_close` adds the note's state to what it says.
-- The `lead-compound` and `lead-close` rows of `skills/run-delivery/SKILL.md` say so.
+- The `lead-compound` and `lead-close` rows of `skills/run-delivery/SKILL.md` say so, and so do the close-out steps
+  that tell the lead to run `lead-compound`: `orchestration-guide.md`'s close-out paragraph and closing checklist
+  bullet, and `adopting.md`'s close-out paragraph.
 
 Done when:
 
@@ -716,8 +767,14 @@ Scenarios:
   the placeholder line, and nothing journalled; a stub with one `(to confirm)` line left is refused naming it; with no
   stub, `lead-compound` writes it and refuses.
 - The same fixture's journal given two `candidate.stopped` entries and a ledger `failed` line: the stub's section holds
-  three `(to confirm)` lines and the placeholder; a pass after the lead edits the section keeps the lead's text.
+  three `(to confirm)` lines and the placeholder; a pass after the lead edits the section keeps the lead's text; a pass
+  after the lead deletes one prompt and leaves the others keeps that prompt deleted.
 - `lead-close --without-compounding` over an untouched stub closes and says "still holds its placeholder".
+- Each existing caller that records a decision writes "Nothing was hard." under "What was hard" in the stub before
+  `lead-compound` (writing the stub with that section if no pass has written it yet): `tests/test_run_delivery_gaps.py`,
+  `tests/test_run_delivery_finish.py`, `tests/test_run_delivery_supervisor.py` (through its `decided` helper, and its
+  direct call), `tests/test_collab_two_machines.py` and `tests/test_run_delivery_hosted.py`; the guide's end-to-end row
+  in `tests/test_run_delivery.py` does the same before its `lead-compound`. Each then passes as before.
 
 ### V26-3821. Move a plan preview's record to the applied release when plan-view rebuilds it
 
@@ -745,6 +802,13 @@ Scenarios:
 - On the fixture `tests/test_run_delivery_plan_preview.py` already builds: a built preview whose record's pin is
   rewritten to another digest is rebuilt by `plan-view` after a plan commit, says it moved the record, and holds the
   fixture generation's pin and a new `plan.updated`.
+- The same fixture, with the record's pin rewritten to another digest and `.agent-skills/active.json` rewritten so the
+  fixture generation appears only as its `previous` (as `tests/test_run_delivery.py` already rewrites receipts naming
+  other generations): `plan-view` after a plan commit runs no `writer-upgrade`, is refused, and leaves `plan.json` and
+  the pin unchanged. This row observes `preview_writer_step`'s real read of the receipt, so a step that passes the
+  running generation as the active one, reads `previous` as current, or moves on a `None` from `preview_writer_move`
+  fails it. (An in-process row on the step can't do this: outside an applied archive
+  `delivery_state.writer_generation` returns `None`.)
 
 ### V26-3838. Add the four view rows the chapter-pages integration review deferred
 
@@ -776,17 +840,24 @@ Scenarios:
 Lane 3, tier 1, after V26-3838. Test-first. Files: `tests/test_run_delivery.py`.
 
 **Design.** Decision 27, in `SquashCleanupWordingTests`, as a helper over normalized text that both the guide's test and
-the mutant rows call.
+the mutant and allowed rows call. It returns each refused sentence with the rule that refused it, so a row can assert
+which rule did.
 
 Done when:
 
 - A sentence of `adopting.md` naming a squash and "unmerged" must name the adapter's `get` or the recorded change
-  request, alone or with the sentence before it.
-- Both restatements of decision 27 fail the check, and the guide as it stands passes it.
+  request (the single-sentence rule), and a sentence naming "unmerged" after one naming a squash must have one of the
+  two name a condition (the two-sentence rule).
+- Both mutants of decision 27 fail the check, the two allowed forms pass it, and the guide as it stands passes it.
 
 Scenarios:
 
 - In-process: the guide's text passes; each mutant appended to it fails, naming the sentence.
+- The split mutant, "Cleanup handles a squashed story. It reports it unmerged.", passes the single-sentence rule on its
+  own and fails only the two-sentence rule; the row asserts both, so deleting the two-sentence rule fails it.
+- Each allowed form appended to the guide passes: "Cleanup reports a squashed story unmerged when the adapter has no
+  `get`." and "Cleanup handles a squashed story. It reports it unmerged when the queue row has no recorded change
+  request."
 
 ## Tracker changes before setup
 
@@ -813,8 +884,8 @@ Scenarios:
   finds the plan and the record agreeing on finish lines", since `303d223d`.
 - **V26-3831 and V26-3832.** `8f3ba631` rewrote the hosted viewer's tests to reach each chapter through its tab, as a
   reader does, after the chapter-pages redesign, and later deliveries edited and ran `hosted.browser`
-  (`02b4851f`). The lead runs `hosted.browser` once at the wave-4 base before closing them, and keeps either open, as a
-  base failure, if it fails.
+  (`02b4851f`). The lead runs `hosted.browser` once at the wave-4 base before closing them. If it fails, both stay open
+  as tracked follow-ups outside this epic, with the failing run on each, and finish line 12 names them that way.
 
 **Close as a duplicate:** V26-3835 of V26-3821 (decision 25).
 
@@ -831,12 +902,14 @@ Sensors from its story and Sensors:
 
 ## Shared resources
 
-- **`run_delivery.py`.** Lane 1: `PREVIEW_CRITERIA_LABELS`, `build_preview`'s criteria line, `plan_labelled_list`'s
-  docstring, `plan_brief`, `plan_review_prepare`, new `lead_docs`, `docs_decision` and `DOCS_KIND`, one item in
-  `needs_you`, one key in the needs-scope map, the parser's `lead-docs` entry and the usage text. Lane 2:
+- **`run_delivery.py`.** Lane 1: `PREVIEW_CRITERIA_LABELS`, new `preview_criteria`, `build_preview`'s criteria line,
+  `plan_labelled_list`'s docstring, `plan_brief`, `plan_review_prepare`, new `lead_docs`, `docs_decision` and
+  `DOCS_KIND`, one item in `needs_you`, one key in the needs-scope map, the parser's `lead-docs` entry and the usage
+  text. Lane 2:
   `OUTCOME_SUMMARY`'s neighbour `outcome_summary`, `setup_outcome`, `lead_plan_headline`, new `held_decisions_file`,
   `hold_setup_decision`, `journal_held_decisions`, `journal_held_before`, `replace_record`, `stale_record`'s held
-  words, the held line in `draft_delivery`, `lead_push`'s pre-record branch, `lead_brief`, `assign_command`, the
+  words, the held line in `draft_delivery`, `lead_push`'s pre-record branch, `lead_brief`, `authority_text`,
+  `pr_review_text`, `brief_format`, `assign_command` (its `lead-assign` and its `lead-own --seed` prefix), the
   assignment message, `Config.pick_delivery`, new `friction_prompts` and `friction_unwritten`, `write_friction_stub`,
   `lead_compound`, `lead_close`. Lane 3: `rebuild_preview`, new `preview_writer_move` and `preview_writer_step`. No
   function is edited by two lanes; `build_preview` (lane 1) and `rebuild_preview` (lane 3) are neighbours, and lane 1's
@@ -844,10 +917,23 @@ Sensors from its story and Sensors:
 - **`skills/run-delivery/SKILL.md`.** Lane 1: the `plan-review prepare` row and a new `lead-docs` row after
   `lead-compound`'s. Lane 2: the `lead-compound`, `lead-close`, `lead-brief` and `lead-plan headline` rows. Lane 3: the
   `plan-view` row. The second lane accepted re-runs `tests/test_declared_mechanics_corpus.py`.
+- **`skills/orchestrate-work/references/orchestration-guide.md`.** Lane 1: the kinds table row and one docs-response
+  sentence added after the close-out paragraph's "A delivery reopened after a close needs a new decision." Lane 2: the
+  close-out paragraph's `lead-compound` sentence ("which refuses while a story is still open") and the closing
+  checklist's compounding bullet. Each is claimed by region; whichever merges second re-runs
+  `tests/test_orchestration_state.py` and `tests/test_declared_mechanics_corpus.py`.
+- **`skills/run-delivery/references/adopting.md`.** Lane 2 alone, in its close-out paragraph before the `lead-compound`
+  example. Lane 3's V26-3510 reads the Merge strategy paragraph and edits nothing there; it re-runs
+  `SquashCleanupWordingTests` if lane 2 merges first.
 - **`tests/test_run_delivery.py`.** Lane 1: `RunDeliverySetupTests` (the template round trip) and the guide's
   command-exists row. Lane 2: the headline rows beside `test_lead_plan_headline_...`, the held-decision rows, the
-  lane-brief rows and a `pick_delivery` row. Lane 3: `SquashCleanupWordingTests`. Different classes or methods, no
-  fixture helper edited by two lanes.
+  lane-brief rows, an `assign_command` row, a `pick_delivery` row, and the guide's end-to-end row's write of "Nothing
+  was hard." before its `lead-compound`. Lane 3: `SquashCleanupWordingTests`. Different classes or methods, no fixture
+  helper edited by two lanes.
+- **`tests/test_run_delivery_gaps.py`, `tests/test_run_delivery_finish.py`, `tests/test_run_delivery_supervisor.py`,
+  `tests/test_collab_two_machines.py`, `tests/test_run_delivery_hosted.py`.** Lane 2 alone (V26-4244): each existing
+  `lead-compound` caller writes "Nothing was hard." first. No other lane in this plan owns them. Epics that edit them
+  before wave 4 are read at the base.
 - **`tests/test_run_delivery_compounding.py`.** Lane 1: the `lead-docs` and `docsResponse` rows; lane 2: the friction
   rows and the edit to the existing close row. Lane 2's edit of the existing row lands first only if lane 2 merges
   first; whichever merges second runs the module whole.
@@ -912,7 +998,9 @@ Discovered from `AGENTS.md`, `.agents/orchestration.json` and `.agents/run-deliv
 - **V26-4165, V26-4164, V26-4239:** `test_run_delivery.py`, `test_journal_shape.py` (V26-4164),
   `test_declared_mechanics_corpus.py`.
 - **V26-4244:** `test_run_delivery_compounding.py`, `test_run_delivery_gaps.py`, `test_run_delivery_finish.py`,
-  `test_run_delivery_supervisor.py` (its friction-step row).
+  `test_run_delivery_supervisor.py` (its friction-step row and the `decided` callers), `test_collab_two_machines.py`,
+  `test_run_delivery_hosted.py`, `test_run_delivery.py` (the guide's end-to-end row), `test_orchestration_state.py`,
+  `test_declared_mechanics_corpus.py`.
 - **V26-3821:** `test_run_delivery_plan_preview.py`.
 - **V26-3838:** `test_delivery_views_render.py`, `test_delivery_views_page.py`.
 - **V26-3510:** `test_run_delivery.py` (`SquashCleanupWordingTests`).
@@ -925,11 +1013,11 @@ Discovered from `AGENTS.md`, `.agents/orchestration.json` and `.agents/run-deliv
 
 **Staying inside the budget.** No number in `tests/suite-budget.json` is raised, and no test module is added.
 
-- The label pin, `preview_writer_move`, the squash mutants and the friction-prompt builder are in-process and start
-  nothing.
-- The template round trip is one `lead-setup` on `RunDeliverySetupTests`' fixture; the preview pin move is one
-  `plan-view` on a fixture class that already builds a preview; the docs, friction and headline rows run commands the
-  classes already run, on their fixtures.
+- The label pin, `preview_criteria`, the template's heading pin, `preview_writer_move`, the squash rows and the
+  friction-prompt builder are in-process and start nothing.
+- The template round trip is one `lead-setup` on `RunDeliverySetupTests`' fixture; the preview pin move and its refusal
+  are two `plan-view` runs on a fixture class that already builds a preview; the docs, friction and headline rows run
+  commands the classes already run, on their fixtures; the existing `lead-compound` callers gain one file write each.
 - The four view rows join page files and render classes that already build their pages and records.
 - No class is marked `run_serially`. If a full run still goes over, the story that tips it makes its own cases cheaper
   before it merges.
@@ -938,7 +1026,8 @@ Discovered from `AGENTS.md`, `.agents/orchestration.json` and `.agents/run-deliv
 
 1. The lead approves this plan under the operator's standing grant once its review aligns, and records that it did.
 2. The tracker edits above are made before `lead-setup`, and the delivery base is asked at setup.
-3. The lead runs `hosted.browser` at the wave-4 base before closing V26-3831 and V26-3832.
+3. The lead runs `hosted.browser` at the wave-4 base before closing V26-3831 and V26-3832; if it fails, they stay open
+   as tracked follow-ups (finish line 12).
 4. Wave 4's candidate, carrying this epic and epic 7, is cut, applied here, and promoted on the same commit (program
    decision 4).
 5. After the release is applied, this repository records a docs response for each later delivery with `lead-docs`.

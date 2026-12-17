@@ -322,7 +322,10 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
 17. **The hub's `page` mark.** A member read from its record or archive whose hosted identity this publisher holds
     gets `{kind: "page", since, why}` when its `hosted-status.json` says `failed`, `stopped` or
     `final-publication-pending`, or a closed member's terminal cut isn't `final-published`; `since` is the status's
-    `since` (V26-4233) or the receipt's `publishedAt`. A member from another repository, read from its hosted page,
+    `since` (V26-4233) or the receipt's `publishedAt`. It gets the same mark when its status says `current`, `pending`
+    or `retrying` and its `hosted-owner.json` no longer matches a running process (`hosted.process_matches`, as decision
+    20 reads it): a watcher that died leaves its last status, `current` included. Its `since` is then taken as decision
+    20 takes it. A member from another repository, read from its hosted page,
     gets it when the cut's `/current` confirmation is older than `STALE_SECONDS`; then its copy's "Needs you" items are
     not listed, and the line's state is computed without them. A member read from its own record keeps its items: they
     are true locally whatever its page says. A record whose list says `running: false` gives no items, as today.
@@ -336,7 +339,9 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
     kept across writes of the same stretch. `status()` accepts it. Older status files without it stay valid.
 20. **`hosted_info` reads the publisher's own state, and its liveness.** A status of `current`, `pending` or
     `retrying` whose owner record no longer matches a running process reads `stopped` with code `owner_gone`, and
-    `since` the owner record's modification time. `hosted_line` prints `hosted: <state> (<code> since <time>)
+    `since` the newest of the owner, status and identity files' modification times, or the receipt's last confirmation
+    when that is later. The owner file alone won't do: `watch` writes it once, when it starts, so a watcher that ran for
+    hours and died a moment ago would read as stopped for hours. `hosted_line` prints `hosted: <state> (<code> since <time>)
     <url>` for any state but `current` and the finals, and for `failed`, `stopped` and `owner_gone` adds the fix:
     `hosted-retry --resume`, or `lead-run --resume` when the token is unset. It never prints `current` unless the status
     says so and its owner runs.
@@ -355,8 +360,12 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
       `hosted-watch.log` beside the record it watches, as a hub's watcher does to `hosted-hub.log`; `copy_latest` and
       `mirror_hosted` don't copy it.
 22. **A pending final keeps a watcher, and is swept.** When `finalize_hosted` ends `final-publication-pending`, it
-    starts the archive's own watcher (`hosted_call(proxy, "retry", archived record, resume=True)`, as `hosted_retry
-    --archive --resume` does), so the retry outlives `lead-retire`. `hosted-retry --pending` runs that retry for every
+    first stops the live record's watcher (`hosted_call(c, "stop", c.state, c.delivery, ...)`, which writes its last
+    mirror into the archive), and only then starts the archive's own watcher (`hosted_call(proxy, "retry", archived
+    record, resume=True)`, as `hosted_retry --archive --resume` does), so the retry outlives `lead-retire` and at most
+    one watcher publishes the identity at a time. Without the stop, the live watcher keeps retrying the terminal cut
+    and its `mirror_hosted` overwrites the archive's `hosted-owner.json`, identity and status under only
+    `hosted-mirror.lock`, so the archive's owner record names the wrong pid and two writers race on one epoch. `hosted-retry --pending` runs that retry for every
     archive under the archive location whose terminal isn't `final-published` and whose watcher isn't running, and
     prints one line each. The hub's pass (`program_links`) does the same for its own archived members, beside its
     link republish. `FINAL_RETRY_SECONDS` stays 600: a viewer down longer is caught by the next sweep. The terminal
@@ -368,7 +377,8 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
 24. **The hosted cut bounds its text; the record keeps it whole.** `public_projection.project` walks the cut after
     projection and before `validate`, and cuts each string value over 65,536 characters to its first 65,000, followed
     by " … (N characters; the record holds them whole)". Keys are not cut: a key over 2,048 characters still refuses
-    the cut. A cut that was refused only for length publishes on the running watcher's next pass, on the same link.
+    the cut. A cut that was refused only for length publishes, on the same link, when its watcher runs the fixed
+    generation: a running watcher keeps the old `public_projection` loaded until the generation changes and it restarts.
 25. **The close's skip reason is the close's own.** `record_focused` composes `reason` from this delivery's facts:
     "the base declares the focused posture on <source> at <tip>; no full run at <head>". The declaration's own text is
     not copied into the skip's log entry, `fullhealth.skipped`'s `why`, the plan's `closeOut` or `closed.json`.
@@ -568,11 +578,17 @@ Lane 1, tier 1, after V26-4189. Test-first. Files: `skills/run-delivery/scripts/
   it; one appended between two follow waits (after one returns, before the next starts) wakes the next.
 - A bare `lead-wait --follow` after a wait whose restart says `--after 10`, with entry 11 a `candidate.stopped`: wakes
   at once with entry 11. With no prior wait output, it starts at the journal's end, as today.
+- The lead's own argument wins over the restart: a prior restart says `--after 10` and the lead runs
+  `lead-wait --after 5`, with entry 7 a `candidate.stopped`: it wakes with entry 7. A prior restart whose `--after`
+  exceeds the journal's last id doesn't fit: the wait starts at the journal's end.
 - A follower whose `getppid` changes logs one `listener_ended` wake and prints one line; `lead-wake` shows it and names
   the lead-wait to start; a follower whose close finished logs nothing.
-- A `candidate.stopped` with `requeued: true` wakes no wait; one without wakes.
+- A `candidate.stopped` with `requeued: true` wakes no wait; one without `requeued` wakes; one with `requeued: false`
+  set explicitly wakes.
 - A live lease with `after` 10 and a `candidate.stopped` at 11 journalled 200 s ago (`deafSeconds` 120): one
   `listenerDeaf` item naming entry 11 and the pid; at 60 s ago, none; with `after` 11, none; `deafSeconds` 0, none.
+- A live lease with `after` 10 where entry 11, journalled 200 s ago, is a kind outside `WAIT_KINDS`: no item. The same
+  with entry 11 a `candidate.stopped` with `requeued: true`: no item.
 
 ### V26-4236. Mark a lead item that stood too long, raise a quiet lane, and wake once for each
 
@@ -608,14 +624,19 @@ with its record fixture and a written `needs-you.json`; one supervisor pass in `
 on an existing pass fixture.
 
 - A `stopped` item with `since` 31 min ago: `overdue.level` `lead`; 61 min: `operator`; 29 min: none. `leadSeconds` 0:
-  none.
+  none. A `stopped` item 61 min old with `operatorSeconds` 0: overdue at `lead`, never at `operator`.
 - A `healthRunning`, `parked` or `listener` item of any age: never overdue.
 - A working lane unmoved for 61 min with `laneQuietSeconds` 3600: one `laneQuiet` item whose `since` is the last move
-  plus 3600 s; a lane `idle`: none.
+  plus 3600 s; unmoved for 59 min with `laneQuietSeconds` 3600: none; unmoved for 61 min with `laneQuietSeconds` 0:
+  none; a lane `idle`: none.
 - A wait with a `hostedStopped` item in a running, fresh list: wakes `attention` once; restarted with its `restart`,
   stays quiet; the item cleared and raised again with a new `since`: wakes again. A list with `running: false` or past
   `staleAfter`: no attention wake.
+- A wait over a running, fresh list holding a `stopped` item that isn't overdue and a `healthRunning` item: no
+  `attention` wake. A new `laneQuiet` item in the list: wakes `attention` once.
 - A `stopped` item turning overdue at `lead`, then at `operator`: two wakes, one for each level.
+- `attention_limits` given `"abc"` and 90000: each reads as its default. In `RunDeliveryDoctorTests`: `operatorSeconds`
+  600 with `leadSeconds` 1800 warns; a value of `-1` or `"abc"` warns.
 - One pass of a delivery whose only holding item is the operator's (epic 6's parked case), with a stopped publisher
   item standing: still parked, the publisher item still ages.
 
@@ -633,8 +654,9 @@ Lane 1, tier 1, after V26-4236 and V26-4233. Test-first. Files: `skills/run-deli
 **Design.** Decisions 14 to 17.
 
 - `program_state.record_facts` keeps operator-level overdue items (decision 15), worded by `need_words` through the
-  overdue phrase; `folder_facts` reads the member folder's `hosted-status.json`, `hosted-identity.json` and terminal
-  state and passes them to a new pure `page_mark(...)`; `line_marks` adds the `page` mark; for a hosted copy whose
+  overdue phrase; `folder_facts` reads the member folder's `hosted-status.json`, `hosted-identity.json`,
+  `hosted-owner.json` and terminal state, checks the owner with `hosted.process_matches` (called, not edited; the
+  liveness check is a parameter so the pure function stays testable) and passes them to a new pure `page_mark(...)`; `line_marks` adds the `page` mark; for a hosted copy whose
   confirmation is stale, `record_facts` is given no needs. `MARKS` gains `page`.
 - `program.schema.json` and `hosted-program-snapshot.schema.json` add `page` to the mark kinds; `program.js` words it
   ("page out of date since ..."); `render.program_lines` passes it as it passes the others.
@@ -656,6 +678,14 @@ takes one, and one page case in the hub page tests.
 - A member whose `hosted-status.json` says `failed` since T: a `page` mark since T, its record's items still listed. A
   hosted copy whose confirmation is two hours old: a `page` mark and no items. A closed member whose terminal is
   `final-publication-pending`: a `page` mark.
+- A member whose `hosted-status.json` says `current` and whose owner pid is gone: a `page` mark, its `since` taken as
+  decision 20 takes it.
+- The deny side, in `MarksTests`: a running member whose `hosted-status.json` says `current` with its owner running has
+  no `page` mark and its items are listed; a closed member whose terminal is `final-published` has no marks; a hosted
+  copy confirmed 5 minutes ago has no `page` mark and its operator items are listed.
+- `test_a_closed_record_has_no_waits_and_no_marks_and_adds_nothing` (`tests/test_program_state.py`) is narrowed, not
+  deleted: it keeps its pin for a closed record whose terminal is `final-published` (or that has no hosted identity),
+  and the pending-final case moves to the row above.
 - A member list with `running: false` and no items, paused: never Needs you (pinned).
 - `program-wait` over a program whose member gains an operator item between two polls: one wake, logged, printed
   under `--follow`; the same item at the next poll: no wake; `program-wake` prints it and marks it read.
@@ -708,6 +738,8 @@ Lane 2, tier 1, after V26-4030. Test-first. Files: `skills/delivery-views/script
 - An archive whose viewer already holds the terminal digest, with local state `final-publication-pending`: one retry
   reads `final-published` and sends no snapshot.
 - Two `hosted-retry --archive` while the first's watcher runs: the second starts no process and prints the status.
+- On the same fixture archive, the archived journal's `delivery.closed` entry replaced by a later one:
+  `terminal_source_changed`, no snapshot sent. The record reopened after the notice: `terminal_source_changed`.
 - A forced `writer_fenced` and a `source_missing`: one line each in `hosted-watch.log`.
 - `claim --slots 1 -- true` in a fixture repository on `main` with no open delivery: exits 0, the ledger's claim has no
   delivery and the given label.
@@ -724,7 +756,8 @@ Lane 2, tier 1, after V26-4204. Test-first. Files: `skills/delivery-views/script
 - `Publisher.reconcile`: a delivery's lapse resumes when `delivery_taken` is not `False`; the watcher passes the check
   in as a callback so `Publisher` stays testable.
 - `watch` writes `since` with each non-current status, kept across one stretch; `status()` accepts it.
-- `finalize_hosted` starts the archive watcher when it ends pending; `hosted_retry` gains `--pending` (decision 22) and
+- `finalize_hosted`, when it ends pending, stops the live record's watcher and only then starts the archive's watcher
+  with `resume=True` (decision 22); `hosted_retry` gains `--pending` (decision 22) and
   its parser entry; `program_links` sweeps its own archived members' pending finals beside `republish_archived`.
 - `config.md`'s hosted section and `SKILL.md`'s `hosted-retry` row say decision 18 and 22.
 
@@ -733,9 +766,12 @@ Lane 2, tier 1, after V26-4204. Test-first. Files: `skills/delivery-views/script
 - A delivery publisher whose fixture viewer's lease is forced to lapse: resumes on its own, `current`, no
   `resume_required`. The same on a fixture shared record whose seat passed delivery on: `failed` `resume_required`.
 - A publisher whose fixture viewer answers three 429s and then success: `current`, with `retrying` and its `since` in
-  between.
+  between; the `since` written with the first `retrying` equals the one written with the third, and `current` carries
+  none. A stretch that returns to `current` and then fails again gets a later `since`.
 - A delivery closed while the fixture viewer is down, then retired: the archive's watcher runs after the live record is
-  gone; the viewer back within the window: `final-published` with no command.
+  gone; the live record's owner is not running once the archive's watcher has started, and the archive's
+  `hosted-owner.json` names the archive watcher's pid through `lead-retire`; the viewer back within the window:
+  `final-published` with no command.
 - An archive pending past its window with no watcher: `hosted-retry --pending` starts one and it publishes; an archive
   already `final-published` is not touched; the hub's pass publishes its member's pending final.
 
@@ -798,6 +834,7 @@ Lane 2, tier 1, after V26-4110 and V26-4236. Test-first. Files: `skills/run-deli
   the fix; by Needs you: one `hostedStopped` item; by a running wait: one wake; the status then `current` with its
   owner running: no item, no line but `current`.
 - A status `current` whose owner pid is gone: `stopped` `owner_gone`, never `current`.
+- In `RunDeliveryDoctorTests`: a status `failed` / `resume_required` warns, naming the fix.
 - `retrying` for 10 minutes: no item; for 31 minutes: one.
 - On a shared record's seat that doesn't publish: no item.
 
@@ -833,7 +870,8 @@ posture.
 - A `lead-suite` run at the final head that passed: recorded as the head's result with `source: lead-suite` and its
   log; no skip, no `fullhealth.skipped`. One whose commit differs but whose tree is the head's: the same. One that
   failed: recorded as failed, and the close isn't held.
-- No run at the head: the skip, as above.
+- No run at the head, with the suite log holding a passed `lead-suite` run at an earlier commit with a different tree:
+  the skip and `fullhealth.skipped`, as above, and no result with `source: lead-suite`.
 
 ### V26-4008. Count a delivery's pieces without removed stories, and count a no-change settle as landed
 
@@ -846,6 +884,8 @@ Lane 3, tier 1, after V26-4231. Test-first. Files: `skills/orchestrate-work/scri
 
 - The V26-3993 shape (eight merged, one settled with no change, one added then removed): red today ("Eight of ten"),
   then "Nine pieces landed, one with no change needed", the digest's `pieces` 9 and `landed` 9.
+- A story settled with no change through a `handoff.accepted` with `settled` true, and no planned row at `settled`:
+  counted as landed, the same as the planned-row case.
 - A removed story with no other entries: not counted.
 - A plain delivery: every story golden byte-identical.
 
@@ -1017,7 +1057,8 @@ token to an agent's shell, and `doctor` names where it is kept when the variable
   `copy_latest`, `record_focused`, a new `suite_at`, `needs_summary`. `NEED_SCOPES` takes one entry from each of lanes 1
   and 2 at its own key; the second accepted keeps both.
 - **`delivery_state.py`.** Lane 1 alone (`wait_for_lead`, `_add_wait_arguments`, `wait_arguments`, `quiet_lanes`).
-- **`hosted.py`, `public_projection.py`.** Lane 2 alone.
+- **`hosted.py`, `public_projection.py`.** Lane 2 alone. PS-1's `folder_facts` calls `hosted.process_matches` as it
+  stands and edits nothing in `hosted.py`.
 - **`program_state.py`, `program.js`, the two program schemas, `render.program_lines`.** Lane 1 alone (PS-1). Lane 3
   edits `render.py`'s `needs_summary` and `read_forge_block` and `line_map_data`'s forge argument only.
 - **`wait-words.json`.** Lane 1 adds `listenerDeaf`, `laneQuiet` and the overdue phrase; lane 2 adds `hostedStopped`;

@@ -227,10 +227,18 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
    how the check runs. Per-path is the only per-unit allowance: a scoped path is the one unit the tool can count before
    a run. A check that selects its own tests from one widely read file (the ticket's case) still needs a larger
    `timeoutSeconds`; decision 6 is what makes that visible.
-5. **A check stops itself before it is killed.** `kill_group` sends `SIGTERM` to the group, then `SIGKILL` after
-   `STOP_GRACE_SECONDS` (5) if the leader hasn't exited. The grace is spent reading both pipes, in `_communicate` and
-   `_communicate_measured`, so a check that prints as it stops never blocks on a full pipe. The run is still
-   `timed_out` and `seconds` is its elapsed time to the end of the grace. On Windows `kill_group` is unchanged.
+5. **A check stops itself before it is killed, and nothing in its group outlives it.** On a timeout `kill_group` sends
+   `SIGTERM` to the group, then `SIGKILL` to the group once the leader exits or `STOP_GRACE_SECONDS` (5) pass, whatever
+   the leader did, as `_stop_all` in `scripts/run-tests.py` does (the leader stays unreaped until then, so its group id
+   stays reserved). A child that ignores `SIGTERM` therefore never outlives a leader that obeyed it, and today's
+   guarantee, that the children a check spawned go with it, holds. The grace is spent reading both pipes, in
+   `_communicate` and `_communicate_measured`, without reaping the leader, so a check that prints as it stops never
+   blocks on a full pipe; after the `SIGKILL` the pipes are drained for at most `DRAIN_SECONDS`, as today, and a
+   descendant outside the group that still holds them is not waited for. The run is still `timed_out` and `seconds` is
+   its elapsed time to the end of the grace. An inline gate's `run_bounded_group` (decision 7) stops its group as this
+   `kill_group` does and reads what is left of the output for at most `DRAIN_SECONDS`, so a descendant that left the
+   group never holds the gate. `stop_group`, which returns once the leader has gone, is unchanged for its other callers.
+   On Windows `kill_group` is unchanged.
 6. **A near limit is said before the run.** Before starting a check, the queue and run-checks read the slowest passed
    run the machine ledger holds for it (`Ledger.estimate`, with epic 2's slowest figure). When that reaches 90% of
    `check_limit`, run-checks prints to stderr, before the run, "<id>: its slowest passed run took Ns, P% of its Ls
@@ -242,23 +250,25 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
      `limitSeconds` and `seconds`, both optional and written only when `timedOut`; its head words become "{check} ran
      out of time[ at its {limitSeconds:seconds} limit]". The line map says "timed out at its Ns limit" for a timed-out
      row with `limitSeconds`, and "its slowest run took Ns of its Ns limit" on a pending or running row with
-     `slowestSeconds`. A report the check wrote before it stopped is read as today, and the row's `found` says it
+     `slowestSeconds`. A base re-run's `baseRerun` on the row gains `limitSeconds`, the limit `check_limit` gave it from
+     the base's scope. A report the check wrote before it stopped is read as today, and the row's `found` says it
      (V26-4199's row). A timed-out run's list is never complete (epic 2's decision 8), so nothing about flakes or known
      failures changes.
    - run-checks: a timed-out record keeps `result: failed`, so `handoff_records` and the evidence fields are unchanged,
      and gains `timedOut: true`, `limitSeconds`, and what decision 12 reads. `record_line` says "timed out at its Ls
      limit after Ns".
    - Inline gate: `gate` runs it through a new `run_bounded_group` (beside `run_group`, which keeps raising for its
-     other callers), which stops the group as `stop_group` does and returns the code, the output so far and whether it
-     timed out. A timed-out gate is a failed gate: its result has `exit: null`, `timedOut: true`, `limitSeconds`,
-     `seconds`, the kept log (decision 11), and its record `result: failed`; `gates.json` is written as for any failure,
-     and `--keep-going` goes on after it. `gates_summary` words it "<id> timed out at its Ls limit".
+     other callers), which stops the group as decision 5's `kill_group` does and reads what is left of the output for at
+     most `DRAIN_SECONDS`, and returns the code, the output so far and whether it timed out. A timed-out gate is a
+     failed gate: its result has `exit: null`, `timedOut: true`, `limitSeconds`, `seconds`, the kept log (decision 11),
+     and its record `result: failed`; `gates.json` is written as for any failure, and `--keep-going` goes on after it.
+     `gates_summary` words it "<id> timed out at its Ls limit".
 8. **Resuming a timed-out run is declined.** A rerun that skipped units the timed-out run passed would need the check
    to say what passed, which `check-failures/1` doesn't carry, and a partial pass is no evidence of a whole run under the
    queue's reuse rules. The record says what ran instead; the ticket's resume bullet is removed.
 9. **Callers are proposed, never selected by the queue.** The queue's `select`, `resolve_selection` and the base-move
    carry read only declared readers, as the 2026-11-08 note settled. A new helper in `run_delivery.py`,
-   `caller_modules(c, base, head, root)`, adds to the lane's and lead's proposal only:
+   `caller_modules(c, base, head, root, read_at=None)`, adds to the lane's and lead's proposal only:
    - For each `.py` file the diff changes outside the test folders, it parses the file at `base` and at `head` with
      `ast` and takes the changed definitions: each top-level function or class, and each method, whose source differs,
      or that was added or removed; each module-level name whose assigned value differs; and, one level up, each
@@ -269,7 +279,9 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
      changes that command too.
    - A test module at `head` reads a change when its text names the changed file (its module stem, as in
      `run_delivery`, or its path) and either names a changed definition as a whole word, or holds a changed command as a
-     quoted string. `git grep` at `head` finds them without a checkout. `main` and dunder names are never matched.
+     quoted string. `git grep` at `head` finds them without a checkout. `main` and dunder names are never matched. A
+     `read_at` argument, `head` by default, names the commit whose test modules are read; for an integration it is the
+     merged head, while the changed definitions come from one side (decision 10).
    - Each module maps to a catalogue id as `proposed_checks` already maps a changed test file (`tests/test_x.py` to
      `tests.test_x`), and is proposed with why: "names lead_assign, which the story changes in
      skills/run-delivery/scripts/run_delivery.py". A name that more than 25 test modules match isn't proposed module by
@@ -277,11 +289,14 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
    - Only Python sources are read this way. Other languages keep their declared readers (Risks).
 10. **The modules both sides touch.** `integration_proposal(c, merge)` computes, for each parent of the latest
     `integration.merged` head, its touched set from the merge base: the test modules it changes, the declared readers'
-    checks of the paths it changes (guards left out), and `caller_modules`. The set to run is the intersection: a module
-    one side changed or reads, that the other side also changed or reads. It is shaped as `story_proposal`'s result, so
-    `proposal_lines` prints it, with records from `integration/checks.jsonl` at HEAD's tree. `lead-integrate merged`
-    prints it after it journals; `check <delivery> --proposed` prints it; `lead-integrate review-prepare` prints each
-    module's state at the round's head and refuses nothing.
+    checks of the paths it changes (guards left out), and `caller_modules`. Each side's `caller_modules` reads that
+    side's changed definitions and commands (merge base to that parent) and matches them against the test modules at the
+    merged head, never at the parent's head, so a test module the other side added that names a definition this side
+    changed is in this side's set. The set to run is the intersection: a module one side changed or reads, that the
+    other side also changed or reads. It is shaped as `story_proposal`'s result, so `proposal_lines` prints it, with
+    records from `integration/checks.jsonl` at HEAD's tree. `lead-integrate merged` prints it after it journals; `check
+    <delivery> --proposed` prints it; `lead-integrate review-prepare` prints each module's state at the round's head and
+    refuses nothing.
 11. **The delivery's key under an integration step.** `check` accepts the delivery's key when the record has an
     integration step (`record_integration()`) and it runs in the lead's checkout (`require_lead_checkout`); its records
     go to `integration/checks.jsonl`. `mutants` accepts it only while an integration round is prepared: a
@@ -314,7 +329,9 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
       says "ran only <ids> at this tree, not the whole check"; `proposal_unrun` marks it `(partial)`, which the hand-off
       and `lead-accept` print; `checks_recorded` says "<id> ran only <ids> at <head>: <result>; the rest of <id> didn't
       run". Naming each class or test the run left out would need discovery, which only the runner can do; the record
-      names what ran and that the rest didn't.
+      names what ran and that the rest didn't. `handoff` passes `checks_recorded` the latest partial record per check,
+      from `kept_records`, beside `handoff_records`. A `--checks` id whose only record is partial counts as recorded for
+      epic 4's never-ran refusal, and is printed partial, never as passed.
 16. **The whole-module rule is said where lanes read.** The lane brief template's focused lane profile, step 2, says
     to run every test module the story touches whole through `check` before hand-off, that `check <key> --proposed`
     names them and ends with the command that runs the rest, and that a `--tests` run is for working and shows as
@@ -348,12 +365,13 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
       `FullHealthRerunMember`'s runner run adds `--failures` and reads it through `check_failures.read` with the
       binding's declared report, so the declaration is proved to read with no new process.
 21. **Three lanes.** Lane 1 owns a check's run and record: `run_process`, `kill_group`, `run_one`, `run_checks`,
-    `run_records`, `check_limit`, the limit keys, `gate`, `run_bounded_group`, `record_line` and `gates_summary`. Lane 2
-    owns selection and the delivery key: `caller_modules`, `story_proposal`, `proposed_checks`, the proposal printers,
-    `integration_proposal`, `check`, `mutants_cmd`, `lead_integrate`'s `merged` branch, `integration_review_prepare`'s
-    print, `handoff_records`, `checks_recorded`, `kept_records`' callers, and, in tier 2 after lane 1's stories merge,
-    `run_records`' and `run_claimed`'s `--tests` path. Lane 3 owns `scripts/run-tests.py` and the pins. No function is
-    edited by two lanes at once (see Shared resources).
+    `run_records`, `record_rerun`, `check_limit`, the limit keys, `gate`, `run_bounded_group`, `record_line` and
+    `gates_summary`. Lane 2 owns selection and the delivery key: `caller_modules`, `story_proposal`, `proposed_checks`,
+    the proposal printers, `integration_proposal`, `check`, `mutants_cmd`, `lead_integrate`'s `merged` branch,
+    `integration_review_prepare`'s print, `handoff_records`, `handoff`'s partial records, `checks_recorded`,
+    `kept_records`' callers, and, in tier 2 after lane 1's stories merge, `run_records`' and `run_claimed`'s `--tests`
+    path. Lane 3 owns `scripts/run-tests.py` and the pins. No function is edited by two lanes at once (see Shared
+    resources).
 
 ## Out of scope
 
@@ -374,36 +392,46 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
 1. A queue fixture check that hangs past a 3s limit is `timed_out`, its row carries `limitSeconds: 3`, `check.failed`
    carries `limitSeconds` and `seconds` and reads "ran out of time at its 3s limit", and the line map says "timed out at
    its 3s limit". A check that writes its report on `SIGTERM` has that report's `found` on its row and on
-   `check.failed`; one that ignores `SIGTERM` is killed after the grace and its processes are gone.
-2. A diff-scoped fixture check with `timeoutSeconds: 2` and `timeoutPerPath: 2` passes a 4s run with a two-path scope
-   and times out with a one-path scope; the limit never passes `checkTimeoutCeiling`; `timeoutPerPath` on a fixed check
-   is refused.
-3. A check whose slowest passed run in the ledger is 95% of its limit is announced on `check`'s stderr before it runs,
-   and the queue's row carries `slowestSeconds`; one at 50% isn't.
+   `check.failed`; one that ignores `SIGTERM` is killed after the grace and its processes are gone; a check whose
+   leader exits on `SIGTERM` while its child ignores it leaves no process behind: the child's pid is gone after the
+   run.
+2. A diff-scoped fixture check whose run takes 4s, with `timeoutSeconds: 1` and `timeoutPerPath: 2`, passes with a
+   two-path scope (5s) and times out with a one-path scope (3s), through both the queue and `run-checks`; a base re-run
+   whose base scope holds fewer paths than the candidate's records the base's limit as its `limitSeconds`; a fractional
+   `timeoutPerPath` rounds the limit up; the limit never passes `checkTimeoutCeiling`; `timeoutPerPath` on a fixed check
+   is refused by both `binding_errors` and `selection_errors`.
+3. Of two passed ledger costs for a check, the slowest at 90% of its limit is announced on `check`'s stderr before it
+   runs, and the queue's row carries `slowestSeconds`; with the slowest at 89%, neither.
 4. An inline gate that times out writes `gates.json` with `timedOut`, `limitSeconds`, `seconds` and a whole-output log,
-   exits 1, and the hand-off reads it "timed out at its Ns limit"; with `--keep-going` the next gate runs.
+   exits 1, and the hand-off reads it "timed out at its Ns limit"; its leader exits on `SIGTERM` while its child ignores
+   it, and the child's pid is gone after the gate; with `--keep-going` the next gate runs.
 5. A failed inline gate's kept log is byte-identical to the output it printed, invalid UTF-8 included; a failed
    run-checks record names its failing ids from a declared report and, without one, from the failure pattern; a failed
    check with neither prints the one-line hint naming `report`.
 6. `run-tests.py -p test_a.py -p test_b.py` runs both modules; `--budget` with any `-p` is refused; an empty run writes
-   no `--failures`; a run stopped by `SIGTERM` writes what its finished units found with `stopped: true`, and a queue
-   that times a run-tests check out reads it with `totals.ran` above 0.
+   no `--failures`; a run stopped by `SIGTERM` after a unit failed writes that unit's failing test id with
+   `totals.failed` 1 and `stopped: true`, and a queue that times a run-tests check out reads that id through
+   `check_failures.read`.
 7. A story changing `lead_assign`'s arguments in a fixture proposes the fixture's colead-style module that builds them
-   by hand, with why; a change to a parser entry proposes a module that runs that command by its quoted name; a module
-   that names the definition but not its file isn't proposed; `select` and the queue's selection are unchanged.
-8. After `lead-integrate merged` on a fixture where one side changes a function and the other side changes a test
-   module that names it, the printed set holds that module and the `check <delivery> ...` command; `check <delivery>
-   <id>` records under `integration/checks.jsonl`; `lead-integrate review-prepare` prints its state; the guide's
-   integration section carries the step and a pin holds it.
+   by hand, with why; a story changing only `lead_assign`'s body proposes a module that holds `"lead-assign"` and names
+   `app` but never `lead_assign`, and not a module holding a neighbouring command's quoted name; a change to a parser
+   entry proposes a module that runs that command by its quoted name; a module that names the definition but not its
+   file isn't proposed; `select` and the queue's selection are unchanged.
+8. After `lead-integrate merged` on a fixture where one side changes a function and the other side adds a test module
+   that names it, in either order of sides, the printed set is exactly that module, with the `check <delivery> ...`
+   command; `check <delivery> <id>` records under `integration/checks.jsonl`; `lead-integrate review-prepare` prints its
+   state; the guide's integration section carries the step and a pin holds it.
 9. With an integration round prepared, `mutants <delivery> <name>` writes its record under `integration/mutants/`;
    without one, the delivery's key is refused and nothing is written; a story key works unchanged.
-10. A `check <key> <id> --tests <ids>` run is recorded with `only`; the hand-off, `check --proposed` and `lead-accept`
-    show it as partial, naming what ran; the hand-off's evidence doesn't carry it; a whole `check` run at the same tree
-    shows as complete. The rendered lane brief carries the whole-module rule.
+10. A `check <key> <id> --tests <ids>` run is recorded with `only`, and fails when its report doesn't show every id ran;
+    the hand-off, `check --proposed` and `lead-accept` show it as partial, naming what ran; the hand-off's evidence
+    doesn't carry it; `gate` runs a guard whose only record at the tree is partial again rather than reusing it; a whole
+    `check` run at the same tree shows as complete. The rendered lane brief carries the whole-module rule.
 11. Each pin's test fails on the mutant its ticket names: `errors="replace"` for V26-3864, a dropped claim variable for
     V26-3706, a pass-list cost for V26-3708, a stale "(waiting for the machine)" for V26-3707, a `--delivery` with no
     delivery for V26-3709, a dropped pending branch for V26-3868, each JUnit rule changed for V26-4201, and each runner
-    rule for V26-4196, V26-4200, V26-4202 and V26-4203.
+    rule for V26-4196, V26-4200, V26-4202 and V26-4203. V26-3707's and V26-3709's absence assertions first assert that
+    what they sit beside is present, so neither passes on a missing line.
 12. Every new field and kind is in the registry, the schemas and the guide, and every journal-kinds pin passes.
 13. The full suite passes inside `tests/suite-budget.json`, with no number in it raised.
 14. After the release is applied, V26-4162's binding change is on `main` with its pins, and one deliberately failing
@@ -441,11 +469,14 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/orchestrate-work/scripts
   `run_checks` and `rerun_on_base` know from the scope files epic 2 writes; `run_records` likewise.
 - `binding_errors` and `selection_errors` accept `timeoutPerPath` with decision 4's refusals; `check_definition` in
   `delivery_state.py` digests it.
-- `kill_group` and both `_communicate` paths take decision 5's grace; `STOP_GRACE_SECONDS` sits beside
+- `kill_group` and both `_communicate` paths take decision 5's grace, leaving the leader unreaped, then `SIGKILL` the
+  group whatever the leader did, as `_stop_all` does; `STOP_GRACE_SECONDS` sits beside `DRAIN_SECONDS`.
+  `run_bounded_group` stops its group as `kill_group` does and reads what is left of the output for at most
   `DRAIN_SECONDS`.
 - `run_checks`' `begin` sets `limitSeconds` and, from `Ledger.estimate`, `slowestSeconds` when it reaches 90%;
-  `check.failed` gets `limitSeconds` and `seconds` on a time-out. `run_records` prints decision 6's line to stderr
-  before a near-limit check and writes `timedOut` and `limitSeconds`.
+  `check.failed` gets `limitSeconds` and `seconds` on a time-out; `record_rerun` writes the base run's `limitSeconds` on
+  `baseRerun`. `run_records` prints decision 6's line to stderr before a near-limit check and writes `timedOut` and
+  `limitSeconds`.
 - `gate` runs inline gates through `run_bounded_group` and records a time-out (decision 7); `record_line` and
   `gates_summary` word it.
 - The guide's binding table and `config.md` document `timeoutPerPath`, the grace, and what a timed-out run records;
@@ -453,8 +484,8 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/orchestrate-work/scripts
 
 **Extension pins this story owns.** `check.failed` gains optional `limitSeconds` and `seconds` (type `seconds`), with
 vectors for both brackets of the new head words; the binding schema's check (the three places a check is described, as
-for `report`) gains `timeoutPerPath`; the state schema's queue check gains `limitSeconds` and `slowestSeconds`.
-`ContractTests`' rows that list a check's keys move with it.
+for `report`) gains `timeoutPerPath`; the state schema's queue check gains `limitSeconds` and `slowestSeconds`, and its
+`baseRerun` gains `limitSeconds`. `ContractTests`' rows that list a check's keys move with it.
 
 **Riding pins.** V26-4199: a check declaring a report that writes it and then hangs past its limit has `found` (read)
 on its row and on `check.failed`; one that never writes it has `found.unread`. V26-4198: a prepare step that writes the
@@ -468,14 +499,23 @@ adopter it builds; run-checks and gate rows beside the existing `check` and `gat
 - A check that traps `SIGTERM`, writes its report and exits: its `found` is read (V26-4199); one that ignores
   `SIGTERM` is killed after the grace, its children gone, and the run takes at most the limit plus the grace plus the
   drain.
+- A check whose `sh -c` leader exits on `SIGTERM` while the child it started traps and ignores `SIGTERM`, writing its
+  pid to a file: after the run, that pid is gone (`os.kill(pid, 0)` raises `ProcessLookupError`).
 - A check that prints 1 MB while it stops: no hang.
 - `check_limit`, in-process: fixed limit; diff check with `timeoutPerPath` and 0, 2 and 10,000 paths (capped at the
-  ceiling); `timeoutPerPath` on a fixed check refused by `binding_errors`.
-- A diff fixture check whose run takes 4s: passes with a two-path scope, times out with a one-path scope, at
-  `timeoutSeconds: 2, timeoutPerPath: 2`.
-- A ledger cost of 2.85s for a check with a 3s limit: the row carries `slowestSeconds` and run-checks prints the line
-  before the run; 1.5s: neither.
-- An inline gate that sleeps past its limit: `gates.json` written with the time-out, exit 1, the next gate run under
+  ceiling); a fractional `timeoutPerPath` (1.5 with three paths on a 1s base: 5.5, so 6) rounds up;
+  `timeoutPerPath` on a fixed check refused by `binding_errors`, and by `selection_errors` on a selection.
+- A diff fixture check whose run takes 4s, at `timeoutSeconds: 1, timeoutPerPath: 2`: with a one-path scope (3s) it
+  times out, with a two-path scope (5s) it passes, so the boundary sits a second off the run time on each side. Both
+  scopes run through the queue and through `run-checks`.
+- A base re-run whose base scope differs from the candidate's: the candidate adds one path and changes another, so the
+  base's scope holds one path; the check fails fast on the candidate and takes 4s on the base, at `timeoutSeconds: 1,
+  timeoutPerPath: 2`. The base run times out, and its `baseRerun.limitSeconds` is 3, not the candidate's 5.
+- Two passed ledger costs for a check with a 3s limit, 1.5s and 2.7s (the slowest at 90%; their median 2.1s is
+  below): the row carries `slowestSeconds` and run-checks prints the line before the run. 1.5s and 2.67s (89%):
+  neither.
+- An inline gate that sleeps past its limit, whose `sh -c` leader exits on `SIGTERM` while its child ignores it:
+  `gates.json` written with the time-out, exit 1, the child's pid gone after the gate, the next gate run under
   `--keep-going`, and the hand-off's validation words.
 - A run-checks check that times out: `timedOut`, `limitSeconds`, `result: failed`, and `record_line`'s words.
 - V26-4198's base re-run row, in `StoppedBaseRerunTests` or `CheckVisibilityTests`, whichever holds the report rows
@@ -514,17 +554,21 @@ for run-checks' record.
 Lane 2, tier 1, not blocked. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
 `skills/run-delivery/SKILL.md`, `tests/test_run_delivery.py`, `catalog.json`, `profiles/` and `provenance.lock.json`.
 
-**Design.** Decision 9. `caller_modules(c, base, head, root)` returns `{catalogue id: why}` and the over-matched names;
-`story_proposal` merges it after the changed test modules and before `resolve_selection`, passing the ids on as named
-checks so select adds their prerequisites; its `why` keeps the caller reason. `proposed_checks` (lead-accept with no
-`--checks`) adds the same ids after the changed test modules. `proposal_lines` prints the over-matched line. The `check`
-row in `skills/run-delivery/SKILL.md` names the callers and says the queue's `select` doesn't add them.
+**Design.** Decision 9. `caller_modules(c, base, head, root, read_at=None)` returns `{catalogue id: why}` and the
+over-matched names; `story_proposal` merges it after the changed test modules and before `resolve_selection`, passing
+the ids on as named checks so select adds their prerequisites; its `why` keeps the caller reason. `proposed_checks`
+(lead-accept with no `--checks`) adds the same ids after the changed test modules. `proposal_lines` prints the
+over-matched line. The `check` row in `skills/run-delivery/SKILL.md` names the callers and says the queue's `select`
+doesn't add them.
 
 **Test scenarios.** In `StoryProposalTests`, in-process on its fixture repository, with a fixture `tools/app.py`
 holding a parser and handlers and fixture test modules.
 
 - A story changing `lead_assign`'s body: a test module naming `app` and `lead_assign` is proposed with why; one naming
   `lead_assign` but not `app` isn't; one naming `app` alone isn't.
+- A story changing only `lead_assign`'s body, not the parser: a module that holds `"lead-assign"` and names `app` but
+  never `lead_assign` is proposed, through the handler-to-command rule; a module holding a neighbouring command's
+  quoted name (`"lead-accept"`) and naming `app` isn't.
 - A story changing only a direct callee of `lead_assign`: the caller's readers are proposed.
 - A story changing the parser line of `lead-assign`: a module holding `"lead-assign"` and naming `app` is proposed.
 - A story changing a module-level constant: a module naming it is proposed.
@@ -551,9 +595,12 @@ rows say it.
 
 **Test scenarios.** In `IntegrationStepTests`, on its fixture, and one guide pin in `RunDeliveryAdoptionGuideTests`.
 
-- Side A changes `tools/app.py`'s `run_setup`; side B adds a test module naming `app` and `run_setup`: after
-  `lead-integrate merged`, the printed set holds that module, with the command.
-- A module only one side touches is not in the set.
+- Side A changes `tools/app.py`'s `run_setup`; side B adds a test module naming `app` and `run_setup`, and also changes
+  a test module of its own that A doesn't read; the fixture's binding declares a guard. After `lead-integrate merged`,
+  the printed set is exactly that one module, with the command: the guard and B's other module are not in it, so
+  including guards or taking the union instead of the intersection fails the row.
+- The mirror: side A adds the test module naming `app` and `run_setup`, and side B changes `run_setup`. The printed set
+  is the same one module.
 - `check <delivery> <id>` in the lead's checkout records under `integration/checks.jsonl`; on a record with no
   integration step it is refused and writes nothing; `check <delivery> --proposed` shows the record as passed at the
   tree.
@@ -590,22 +637,29 @@ and `provenance.lock.json`.
 
 - `merge_queue.py`: `run-checks --tests IDS` (the parser and the module-level `run_checks`), `run_records` taking the
   ids for its one check and recording `only`, `run_claimed` passing them to `run_one`. The refusals are run-checks'.
-- `run_delivery.py`: `check`'s `--tests`, passed by `check_runs`; `handoff_records`, `gate_guards` and
-  `story_proposal` leave `only` records out; `story_proposal` keeps `partial`; `proposal_state`, `proposal_unrun`,
-  `proposal_rest` and `checks_recorded` say partial.
+- `run_delivery.py`: `check`'s `--tests`, passed by `check_runs`; `handoff_records`, `gate_guards` and `story_proposal`
+  leave `only` records out; `story_proposal` keeps `partial`; `handoff` passes `checks_recorded` the latest partial
+  record per check from `kept_records`, and its never-ran refusal (epic 4) counts a partial-only `--checks` id as
+  recorded; `proposal_state`, `proposal_unrun`, `proposal_rest` and `checks_recorded` say partial.
 - The guide's lane brief template, step 2 of the focused lane profile, and the `check` and `handoff` rows, carry
   decision 16's words.
 
 **Test scenarios.** In `StoryProposalTests` in-process; one run-checks row in `CheckVisibilityTests`; one hand-off row
-beside the "named only" hand-off test; one rendered-brief assertion in the brief helper
-(`brief_names_format_only_when_declared`'s neighbour), in whichever class epic 1's split puts it.
+beside the "named only" hand-off test; one `gate` assertion in
+`test_guards_run_where_a_change_is_checked_and_the_lead_sees_what_applies`, on its fixture, wherever epic 1's split puts
+it (that case is already among the slowest, so no case is added for it); one rendered-brief assertion in the brief
+helper (`brief_names_format_only_when_declared`'s neighbour), in whichever class epic 1's split puts it.
 
 - run-checks `--tests` on a check with `namedTests` and a report: runs only those ids, passes when the report shows each
-  ran and passed, record carries `only`; a check without both keys, or two checks: refused.
+  ran and passed, record carries `only`; a report that leaves out one of the ids fails the run; a check without both
+  keys, or two checks: refused.
 - Proposal: a partial pass at the tree reads "ran only ... not the whole check" and is in `run the rest`; a whole pass
   after it reads passed.
-- Hand-off: a story whose only record of `tests.test_x` is partial prints it partial in "checks run, as recorded" and
-  in "proposed checks not passed"; its evidence carries no record for it; `lead-accept` prints the same unrun line.
+- Hand-off: a story whose only record of `tests.test_x` is partial, handed off with `--checks tests.test_x`, is not
+  refused; it prints the check partial in "checks run, as recorded" and in "proposed checks not passed"; its evidence
+  carries no record for it; `lead-accept` prints the same unrun line.
+- Gate: a guard check whose only record at the tree carries `only` (a partial record appended to the story's
+  `checks.jsonl`) is run again by `gate`, not reused; the guard's line doesn't say "reused the pass".
 - The rendered lane brief holds the whole-module rule.
 
 ### V26-3836. Honour a repeated -p in run-tests.py, and write --failures only for what ran
@@ -618,9 +672,9 @@ Lane 3, tier 1, after V26-3868 and V26-4237. Test-first. Files: `scripts/run-tes
 
 **Riding pins.** V26-4196 (an empty suite writes no `--failures` and exits 5), V26-4200 (a `setUpClass` and a
 `setUpModule` error, through a real run with `--failures`: listed under the owner's dotted id, message starting
-"setUpClass failed:" or "setUpModule failed:", a rerun that runs it), V26-4202 (a timed-out split unit
-`Hang[1/2]` is listed with no `rerun`), V26-4203 (a crashed unit's progress failure carries its kept log under
-`<record>.logs/`).
+"setUpClass failed:" or "setUpModule failed:", a rerun that runs it), V26-4202 (in one run, a timed-out split unit
+`Hang[1/2]` is listed with no `rerun`, and a timed-out unit that isn't split keeps its `rerun`), V26-4203 (a crashed
+unit's progress failure carries its kept log under `<record>.logs/`).
 
 **Test scenarios.** In `tests/test_run_tests.py`, on its temporary suites; a new case reuses the module's `module` and
 `run_runner` helpers.
@@ -628,10 +682,10 @@ Lane 3, tier 1, after V26-3868 and V26-4237. Test-first. Files: `scripts/run-tes
 - `-p test_a.py -p test_b.py`: both run, units once each; the same pattern twice: once.
 - `--budget` with one `-p`, matching the default or not: refused.
 - An empty suite with `--failures`: exit 5, no file.
-- `SIGTERM` to a run whose first unit passed and second hangs: exit 130, the file lists what ran with `totals.ran` 1 and
-  `stopped: true`; `SIGTERM` before any unit finished: no file.
-- Run through `merge_queue.run_process` with a 3s timeout (after V26-4237's grace): `check_failures.read` of the
-  report gives `totals.ran` above 0.
+- `SIGTERM` to a run whose first unit fails one test and whose second hangs: exit 130, the file lists that test's id,
+  with `totals.ran` 1, `totals.failed` 1 and `stopped: true`; `SIGTERM` before any unit finished: no file.
+- The same suite run through `merge_queue.run_process` with a 3s timeout (after V26-4237's grace):
+  `check_failures.read` of the report returns the failing test's id, with `totals.ran` above 0.
 - The four riding pins, each one row.
 
 ### V26-4201. Pin the JUnit reader's suite-file fallback and its classname-prefix id rule
@@ -651,8 +705,8 @@ writes `AGENT_SKILLS_MACHINE_CLAIM` to a file the test reads, which must equal t
 history; the fixture's `FULL_HEALTH` script does the same, read in the admitted-run test of
 `SupervisorBackgroundHealthTests`.
 
-**Riding pins.** V26-3707: in that same admitted-run test, after admission, the next pass's `fullHealth` words don't
-end with "(waiting for the machine)". V26-3708: in
+**Riding pins.** V26-3707: in that same admitted-run test, after admission, the next pass's `fullHealth` words are first
+asserted present, naming the admitted run, and then asserted not to end with "(waiting for the machine)". V26-3708: in
 `test_extra_arguments_a_budget_exit_and_a_failure_each_exit_non_zero_with_their_line`, the failing run's cost entry is
 in `failed` and not `passed`; and in a `FullHealthRerunTests` test whose run fails, its cost is in `failed`.
 
@@ -660,8 +714,8 @@ in `failed` and not `passed`; and in a `FullHealthRerunTests` test whose run fai
 
 Lane 3, tier 1, after V26-3706. Characterization-first. Files: `tests/test_run_delivery_plan_review.py`.
 
-**Design.** In `test_a_plan_with_no_delivery_binding_or_record_is_prepared_reduced_and_ended`, assert each brief's
-claim command has no `--delivery`.
+**Design.** In `test_a_plan_with_no_delivery_binding_or_record_is_prepared_reduced_and_ended`, assert first that each
+brief holds its claim command, then that the command has no `--delivery`.
 
 ### V26-3864. Pin candidate_ownership's file-system-bytes read of a changed path with no lane regions
 
@@ -740,15 +794,17 @@ a command the story changes, with why; the queue's selection is unchanged.
 
 - **`merge_queue.py`.** Lane 1: `kill_group`, `_communicate`, `_communicate_measured`, `run_process`, a new
   `check_limit`, `run_one`, `run_checks`' `begin` and `finish` and its `check.failed` write, `rerun_on_base`'s limit
-  argument, `run_records`, `binding_errors` and `selection_errors` for `timeoutPerPath`. Lane 2, tier 2 only:
-  `run_records` and `run_claimed` for `--tests`, the module-level `run_checks` and `main`'s `run-checks` parser entry.
-  Lane 2's tier 2 starts after V26-4238 merges, so no function is held by two lanes at once.
+  argument, `record_rerun`'s `limitSeconds`, `run_records`, `binding_errors` and `selection_errors` for
+  `timeoutPerPath`. Lane 2, tier 2 only: `run_records` and `run_claimed` for `--tests`, the module-level `run_checks`
+  and `main`'s `run-checks` parser entry. Lane 2's tier 2 starts after V26-4238 merges, so no function is held by two
+  lanes at once.
 - **`run_delivery.py`.** Lane 1: `gate`, a new `run_bounded_group`, `record_line`, `gates_summary`, `checkout_record`.
   Lane 2: a new `caller_modules`, `story_proposal`, `proposed_checks`, `proposal_lines`, `proposal_state`,
   `proposal_unrun`, `proposal_rest`, a new `integration_proposal`, a new `check_subject`, `check`, `check_runs` (tier
-  2), `mutants_cmd`, `lead_integrate`, `integration_review_prepare`, `handoff_records`, `gate_guards`,
-  `checks_recorded`, the integration brief's seed, and the parser entries of `check` and `mutants`. `gate_guards` is
-  lane 2's in tier 2, after lane 1's `gate` work has merged; lane 1 doesn't edit it.
+  2), `mutants_cmd`, `lead_integrate`, `integration_review_prepare`, `handoff_records`, `handoff`'s records for
+  `checks_recorded` and its never-ran refusal (tier 2), `gate_guards`, `checks_recorded`, the integration brief's seed,
+  and the parser entries of `check` and `mutants`. `gate_guards` is lane 2's in tier 2, after lane 1's `gate` work has
+  merged; lane 1 doesn't edit it.
 - **`delivery_state.py`.** Lane 1: `check_definition`.
 - **`journal-kinds.json`, `schemas.json`, `vectors.json`, `tests/test_journal_kinds.py`.** Lane 1 alone.
 - **`orchestration-guide.md`.** Lane 1: the binding table's check keys and the timed-out paragraph. Lane 2: the
@@ -761,8 +817,9 @@ a command the story changes, with why; the queue's selection is unchanged.
 - **`tests/test_merge_queue.py`.** Lane 1: `CheckVisibilityTests` and the base re-run class. Lane 2, tier 2: one row in
   `CheckVisibilityTests`, after lane 1's merge.
 - **`tests/test_run_delivery.py`.** Lane 1: rows beside the `check` and `gate` tests. Lane 2: `StoryProposalTests`,
-  `IntegrationStepTests`, `RunDeliveryAdoptionGuideTests`, the hand-off and brief rows. No method is edited by two
-  lanes.
+  `IntegrationStepTests`, `RunDeliveryAdoptionGuideTests`, the hand-off and brief rows, and in tier 2 one assertion in
+  the guards case `test_guards_run_where_a_change_is_checked_and_the_lead_sees_what_applies`, which lane 1 doesn't
+  edit. No method is edited by two lanes.
 - **`tests/test_run_delivery_supervisor.py`.** Lane 3 alone in this epic, assertions only.
 - **`scripts/run-tests.py`.** Lane 3 alone. Lane 1's grace (V26-4237) is what lets the runner's interrupt path run under
   the queue; V26-3836 waits for it for its end-to-end row.
@@ -797,7 +854,8 @@ a command the story changes, with why; the queue's selection is unchanged.
 This epic changes record shapes, so its wave goes out as a candidate first (decision 1).
 
 - **Journal fields:** `check.failed` gains optional `limitSeconds` and `seconds`.
-- **Record fields:** a queue row's check gains optional `limitSeconds` and `slowestSeconds`.
+- **Record fields:** a queue row's check gains optional `limitSeconds` and `slowestSeconds`, and its `baseRerun` an
+  optional `limitSeconds`.
 - **Binding keys:** a check's `timeoutPerPath`.
 - **Lane-side files (not the record):** run-checks records gain `timedOut`, `limitSeconds`, `found`, `failures`,
   `more`, `hint` and `only`; `gates.json` results gain `timedOut`, `limitSeconds` and `log`; `review/<delivery>/
@@ -805,7 +863,8 @@ This epic changes record shapes, so its wave goes out as a candidate first (deci
 - **Commands:** `check --tests`, `run-checks --tests`, the delivery's key for `check` and `mutants`.
 - **`run-tests.py`:** `-p` repeats; `--failures` writes nothing on an empty run and writes `stopped: true` on an
   interrupt.
-- **Behaviour:** the queue sends `SIGTERM` before `SIGKILL` on a timeout.
+- **Behaviour:** on a timeout, the queue and an inline gate send `SIGTERM` to the group, then `SIGKILL` to the whole
+  group after the grace, whatever the leader did.
 
 Every addition is optional or new, so a record or binding written before it stays valid: a minor version. A record
 written after it is refused by an older generation, as any new field is. The hosted page words the new fields once its
@@ -841,11 +900,17 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
 
 - `check_limit`, `caller_modules`' parsing and the JUnit pins are in-process. `StoryProposalTests` is in-process on a
   small repository.
-- Queue cases join `CheckVisibilityTests` and the base re-run class on their adopters, with limits of 2 to 3 seconds;
+- Queue cases join `CheckVisibilityTests` and the base re-run class on their adopters, with limits of 1 to 5 seconds;
   no class is added and none is marked `run_serially`. Supervisor pins are assertions in existing tests.
 - Each story records its modules' unit-seconds at its base and its head (`--workers 4`, nothing of its own beside it),
-  in its hand-off, as epic 1's decision 14 measures. Targets: lane 1 adds at most 90 unit-seconds, lane 2 at most 90,
-  lane 3 at most 40. A story over its share makes its own cases cheaper before it hands off.
+  in its hand-off, as epic 1's decision 14 measures. Targets: lane 1 adds at most 115 unit-seconds, lane 2 at most 100,
+  lane 3 at most 45. These were 90, 90 and 40 before round 1 of the plan review; the rows it added are about 25
+  unit-seconds for lane 1 (the leader-and-child kill row, about 8s with its grace; the diff fixture's two runs through
+  `run-checks`, about 8s; the base re-run scope row, about 6s with its checkout), about 10 for lane 2 (the mirrored
+  integration merge; the guards case running one guard again) and about 5 for lane 3 (the non-split hanging unit,
+  in the same run as the split one). The 89% and 90% rows replace the 50% and 95% rows, the gate's leader-and-child
+  case is the timed-out gate row itself, and the stopped run's failing unit replaces its passing one, so those add
+  nothing. A story over its share makes its own cases cheaper before it hands off.
 - If the integration run is over a limit, the story whose cases tipped it cuts them before the epic merges.
 
 ## Approval handoffs
