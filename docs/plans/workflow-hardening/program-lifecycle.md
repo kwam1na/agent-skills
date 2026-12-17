@@ -148,7 +148,9 @@ is tested (`test_a_closed_shared_records_archived_copy_takes_the_finished_mark_w
   (3) `program_view_command` prints the hosted hub's link but no local one; open. (4) `hosted.child_transport` passes
   its request child every variable `scrubEnv` doesn't name, plus the publishing token; a hub watcher's environment
   keeps the forge credentials (`watcher_environment`), so whether a request child of a hub watcher holds them depends
-  on `scrubEnv`, and no test says it doesn't; open.
+  on `scrubEnv`, and no test says it doesn't; open. Read at `0e386d19`, it leaks: `child_transport` builds the
+  request child's environment by removing only `scrubEnv`'s names (`scrubEnv` defaults to `[]`), so a credential the
+  forge snapshot names with `--token-env` or `--user-env` that `scrubEnv` doesn't list reaches the request child.
 - **V26-3944, V26-3945, V26-3947.** Open, in `TwoMachinesTests.test_a_delivery_two_machines_share_from_its_first_draft`
   (`tests/test_collab_two_machines.py`). `published = self.snapshots()` is read before `collab give --scope delivery`
   returns (V26-3947); `snapshots()` counts snapshots from either machine and ignores each request's auth (V26-3944);
@@ -168,7 +170,8 @@ and `best-practices/set-new-binding-keys-after-their-release-is-applied-2026-11-
 - A same-repository member's preview is found by its plan path, read from each preview folder's `preview.json`,
   without the plan file in the hub's tree.
 - A member's progress reaches any clone through a small member card on its repository's remote (decision 1). The hub
-  reads a cross-repository member's card from that repository's remote, so its row needs no link.
+  reads a cross-repository member's card from that repository's remote, so its row needs no hosted link; while the
+  member is planning, its row's key links its plan's file on the forge, the path its keyless card is matched by.
 - From `lead-init` the card names the delivery's page, and the hub follows it; an Epics row linking an older page is
   warned about.
 - A keyed member with nothing found is `Proposed` with an `unfound` mark saying why.
@@ -248,11 +251,20 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
      record of a seat that handed delivery on can lag.
    - A card-only `running` member with no readable page reads `Idle` with the `stale` mark since the card's `at`:
      the hub says it can't see it live rather than guessing.
+   - A `planning` card is never read through its `page` as a delivery cut: it draws a plan-side `Planning` line that
+     links its `page`. Only a `running`, `closed` or `ended` card's page is read through `program_hosted`.
    - The hub fetches its own remote's cards in the fetch `build_program_view` already makes. For a member from another
-     repository it fetches `refs/agent-skills/cards/*` from that repository's remote, whose address is the hub
-     remote's with the path's owner and name replaced by the row's (`owner/name`, or `name` under the hub's own owner),
-     in the same scheme. A fetch that fails is a warning and the line stays as it would today.
-   - A cross-repository member's card is matched by key, else by the plan path its row's forge link names.
+     repository it fetches `refs/agent-skills/cards/*` from that repository's remote into
+     `refs/agent-skills-peers/cards/<owner>/<name>/*` and reads them there, so another repository's `plan/<slug>`
+     never overwrites this repository's card of the same slug, and `publish_card` never builds on a foreign tip. That
+     remote's address is the hub remote's with the path's owner and name replaced by the row's (`owner/name`, or
+     `name` under the hub's own owner), in the same scheme. A fetch that fails is a warning and the line stays as it
+     would today.
+   - A cross-repository member's card is matched by key, else by plan path. A planning card has `key: null`, so it is
+     matched by the plan path its row's forge link names: the path after the link's file route and ref
+     (`blob/<ref>/<path>`, or the forge's equivalent route). So a cross-repository member is found while planning
+     only when its row's key links its plan's file on the forge. A row whose key links a tracker page and no plan
+     matches no planning card, and reads `Proposed` with `unfound` until a card with its key exists.
 3. **The link moves by itself.** From the first card naming a delivery page, the hub follows that page. An Epics row
    whose own link differs from a newer card's page is drawn from the card, with a warning naming the row and the
    newer page; the table is never edited.
@@ -261,7 +273,10 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
    validator allows `unfound` on a plan-side line, beside `stale`. The reason names what was looked for and where.
 5. **A member card read once is kept.** The hub keeps the last card it read in `members/<KEY>/card.json`, and a line
    built from a card is kept by `previous_lines`/`kept_line` as a record's or archive's is. When nothing can be read,
-   the kept line's warning names the card's `archive.machine` and `archive.path`.
+   the kept line's warning names the card's `archive.machine` and `archive.path`. This covers cross-repository lines
+   too: `build`'s kept-line lookup drops its `entry["plan"] is not None` guard, and `previous_lines` takes `card`
+   beside `record` and `archive`. A cross-repository line can't be built from a record or an archive (`validate`
+   refuses both), so the only cross-repository lines this keeps are card-built ones.
 6. **One wait mechanism for named parties and merge-gating approvals** (V26-4240, V26-4215).
    - Two journal kinds: `wait.named` (`subject` a story key or none; data `on`, `text`, `holds`: `merge` or
      `release`, and for an approval's wait `approval` and optional `stories`) and `wait.cleared`, which answers it.
@@ -273,14 +288,17 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
    - A wait holds nothing but what `holds` says. It never pauses or reassigns a lane.
 7. **A merge wait is the queue's to honour.** `delivery_state.merge_held(journal)` gives the subjects standing merge
    waits hold: a story wait's subject, an approval wait's `stories`, or every subject when an approval wait names
-   none. `merge_queue.serve` leaves held subjects out of the subjects it takes, in every place it reads the queue,
-   including epic 2's join during a slot wait (its decision 29, "with the filters it already applies"). A held row
-   stays `queued` with no new state field; the line map derives "held for" from the journal.
+   none. A release wait holds no queue subject. `merge_queue.serve` leaves held subjects out of the subjects it
+   takes, in every place it reads the queue, including epic 2's join during a slot wait (its decision 29, "with the
+   filters it already applies"). A held row stays `queued` with no new state field; the line map derives "held for"
+   from the journal.
 8. **An approval says what it gates.** Approvals gain `gates` (`start`, the default, today's meaning, or `merge`) and
    `stories` (keys). `blocking` keeps its display meaning. `lead-init` journals a `wait.named` for each waiting
    merge-gating approval; `lead-plan approval ID --state done` journals `wait.cleared` for its standing wait, and
    `--state waiting` on a merge-gating approval journals a new one; `lead-plan approval ID --gates merge [--stories
-   KEY...]` sets both and journals the wait. An approval's wait clears only through `lead-plan approval`:
+   KEY...]` sets both and journals the wait. An approval's wait has `on` set to the approval's `who`, else `approval
+   <id>`; a merge-gating approval needs an `id`, since `lead-plan approval` addresses it by one, and `lead-init`
+   refuses one without, naming it. An approval's wait clears only through `lead-plan approval`:
    `lead-wait-on --clear` refuses it, naming that command. A story an approval names that the delivery doesn't have is
    refused by `lead-plan` and `lead-init`, and doctor's new `approvals` row reports one a hand edit left.
 9. **V26-4084: an archived member's crumb is not refreshed when a neighbour later gains a page.** The archive keeps
@@ -320,10 +338,19 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
       another base refuse a change under `folder`, naming the home and saying to land it through the default branch.
     - `integration`: a delivery's plan is edited on its integration base, and the default branch gets it with the
       integration's landing. The program plan, which spans several bases, lives on the default branch either way.
+    - The workflow's own plan writes are exempt under either home. A commit the delivery's `lead-plan` or
+      `lead-add-lane` made (subject `<KEY>: plan change ...` or `<KEY>: add lane ...`) whose every changed path is in
+      the `own` set `check_lead_plan_commits` uses (the delivery's own file and its plan) or is that plan's review
+      record is not refused by `plan_home_refusal`. So `lead-plan change --amendment` and `lead-add-lane` on an
+      integration delivery under `default` still push, and the record and the base agree.
     - A default-to-integration `lead-sync` resolves every conflicted file under `folder` to the home's side (the
       default branch's for `default`, the integration base's for `integration`) and lists them, beside
       `resolve_move_provenance`; any other conflict stops for the lead as today, with the plan files already
       resolved. This is wider than the ticket's "only conflicts" and meets it.
+    - One exception keeps the workflow's amendments: under `default`, a conflict in the delivery's own plan where the
+      integration side has an exempt commit since the merge base is not resolved. The sync stops for the lead, naming
+      the plan file and that commit, rather than taking the default branch's side and dropping the amendment
+      markers the plan chapter reads.
 15. **Supersession is a decision's field.** `lead-decide --supersedes HEADING` (repeatable) names a `## ` or `### `
     heading of the delivery's plan, refused when the plan has none such; `decision.recorded` gains `supersedes`. The
     plan chapter marks a superseded story or the Finish line block "Superseded by decision <id>", and lists other
@@ -373,7 +400,8 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
       the forge's `get --url`. V26-4245's two-repository case is two follow-ups, the second naming the first's pull
       request with `--after`. Its forge calls go through epic 6's shared budget, as every adapter call does.
 21. **Three lanes, split by function** (see Units and order and Shared resources). Lane 1 owns the hub: `program.py`,
-    `program_state.py`, `program.js`, the `program_*` and `hub_*` functions, cards and `program-ready`. Lane 2 owns
+    `program_state.py`, `program.js`, the `program_*` and `hub_*` functions, cards, `program-ready` and one line of
+    `hosted.child_transport`. Lane 2 owns
     waits, approvals and plan homes: `needs_you`, `lead_close`, `lead_init`, `plan_approval`, `merge_queue.serve`,
     `push_guards`, `handoff`, `lead_sync`, `lead_decide`, the line map. Lane 3 owns sharing, bases and follow-ups:
     `collab.py`, `lead_share`, `shelf_for`, `lead_setup`'s join, `retire_lead`, `followup`, `review_gate`. PL-1 is
@@ -406,11 +434,13 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
 
 1. A same-repository member whose plan exists only in a lead worktree, with a published preview in the main checkout,
    reads Planning on the hub and its line opens the preview.
-2. A cross-repository member with a published preview and no link in its Epics row reads Planning and links the
-   preview, read from its card on its repository's remote.
+2. A cross-repository member whose Epics row's key links its plan's file on the forge, with a published preview and
+   no hosted link in the row, reads Planning and links the preview, read from its card on its repository's remote,
+   matched by that plan path.
 3. That member runs `lead-init`: within one hub pass its line links the delivery's page, with no edit to the program
    plan; a row still linking the old preview is drawn from the card, with a warning that its link is out of date.
-4. A keyed member with nothing findable reads Proposed with an `unfound` mark naming why.
+4. A keyed member with nothing findable reads Proposed with an `unfound` mark naming why, including a
+   cross-repository row whose key links a tracker page and no plan.
 5. A member closed in another clone, with its own work folder and archive, reads Closed on the hub built in the first
    clone, from its card. With its card unreadable afterwards, its line keeps what it last read and the warning names
    the card's archive machine and path.
@@ -426,7 +456,8 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
    and is given a lane; the journal's entries are byte-equal but for `origin`, and the hosted identity is unchanged.
 10. With `plans.home: default`, a plan edit pushed or handed off onto an integration base is refused naming the home;
     a default-to-integration sync conflicting in a plan file resolves it to the default branch's side and lists it;
-    a decision with `--supersedes` shows its passage marked in the plan chapter.
+    `lead-plan change --amendment` on an integration delivery still pushes; a decision with `--supersedes` shows its
+    passage marked in the plan chapter.
 11. `program-ready` on a base behind the default branch with a conflict shows both on the hub, with the conflicting
     files; a build failing at the merged tree is named with its error; a clean pass reads `ready` and goes `stale`
     when either branch moves.
@@ -442,7 +473,7 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | V26-4095, V26-4091, V26-4084, V26-4085, V26-4086, V26-4234, V26-4255, V26-4096, V26-4246, PL-1 | `skills/delivery-views/scripts/program.py`, `skills/delivery-views/scripts/program_state.py`, `skills/delivery-views/scripts/render.py`, `skills/delivery-views/scripts/views_common.py`, `skills/delivery-views/scripts/public_projection.py`, `skills/delivery-views/assets/program.js`, `skills/delivery-views/assets/program.css`, `skills/delivery-views/references/program.schema.json`, `skills/delivery-views/references/hosted-program-snapshot.schema.json`, `skills/delivery-views/references/member-card.schema.json`, `skills/delivery-views/SKILL.md`, `skills/orchestrate-work/scripts/render_state.py`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/plan-work/SKILL.md`, `hosted/delivery-viewer/`, `tests/test_program_view.py`, `tests/test_program_state.py`, `tests/test_run_delivery_plan_preview.py`, `tests/test_run_delivery_hosted.py`, `tests/test_delivery_views_hosted.py`, `tests/test_program_hub_docs.py`, `tests/test_orchestration_render.py`, `tests/test_collab_colead_runtime.py`, `tests/test_declared_mechanics_corpus.py`, `tests/delivery_views_page/`, `catalog.json`, `profiles/`, `provenance.lock.json` |
+| 1 | 1 | V26-4095, V26-4091, V26-4084, V26-4085, V26-4086, V26-4234, V26-4255, V26-4096, V26-4246, PL-1 | `skills/delivery-views/scripts/program.py`, `skills/delivery-views/scripts/program_state.py`, `skills/delivery-views/scripts/render.py`, `skills/delivery-views/scripts/views_common.py`, `skills/delivery-views/scripts/hosted.py`, `skills/delivery-views/scripts/public_projection.py`, `skills/delivery-views/assets/program.js`, `skills/delivery-views/assets/program.css`, `skills/delivery-views/references/program.schema.json`, `skills/delivery-views/references/hosted-program-snapshot.schema.json`, `skills/delivery-views/references/member-card.schema.json`, `skills/delivery-views/SKILL.md`, `skills/orchestrate-work/scripts/render_state.py`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/plan-work/SKILL.md`, `hosted/delivery-viewer/`, `tests/test_program_view.py`, `tests/test_program_state.py`, `tests/test_run_delivery_plan_preview.py`, `tests/test_run_delivery_hosted.py`, `tests/test_delivery_views_hosted.py`, `tests/test_program_hub_docs.py`, `tests/test_orchestration_render.py`, `tests/test_collab_colead_runtime.py`, `tests/test_declared_mechanics_corpus.py`, `tests/delivery_views_page/`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 | 1 | 2 | V26-4240, V26-4215, V26-4247 | `skills/run-delivery/scripts/run_delivery.py`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/wait-words.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/delivery-views/scripts/views_common.py`, `skills/delivery-views/references/delivery-plan.schema.json`, `skills/delivery-views/assets/line-map.js`, `skills/delivery-views/assets/line-map.css`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/run-delivery/references/adopting.md`, `skills/plan-work/SKILL.md`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_merge_queue.py`, `tests/test_lead_plan_changes.py`, `tests/test_delivery_views_plan.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_waits.py`, `tests/test_needs_kinds_docs.py`, `tests/test_declared_mechanics_corpus.py`, `tests/delivery_views_page/`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 | 1 | 3 | V26-4208, V26-3947, V26-3944, V26-3945, V26-4172, V26-4213, V26-4245 | `skills/orchestrate-work/scripts/collab.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`, `skills/run-delivery/references/config.md`, `tests/test_collab_partitions.py`, `tests/test_collab_two_machines.py`, `tests/test_collab_colead_runtime.py`, `tests/test_run_delivery_compounding.py`, `tests/test_run_delivery.py`, `tests/test_run_delivery_pr_review.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 
@@ -537,17 +568,29 @@ Lane 1, tier 1, after V26-4086. Test-first. Files: `skills/delivery-views/script
 
 - **Preview by plan path.** `program_found` reads `<work>/plan-preview/*/preview.json` and takes the one whose `plan`
   equals the row's plan path, when reading the plan for its slug finds no preview.
+- **Planning without the plan file.** `build` passes the row's plan path to `find` whether or not the plan file reads
+  (today it passes `None` when `read` returns nothing, and `program_found` returns `none` before any preview lookup).
+  `plan_state` takes the found source: a line whose `found` is `preview`, or a planning card (below), reads `Planning`
+  though its plan file is absent from the hub's tree. `validate`'s plan-side state rule accepts `Planning` for such a
+  line, and its "a plan or preview source needs the plan file" rule keeps only `plan`.
 - **Cards.** A new `member_card(c, phase)` builds the card; `publish_card(c, card)` commits it with `mktree` and
   `commit-tree` (as `collab.commit_partition` does) and pushes it fast-forward. Callers: `plan-view`'s hosted preview
   publish; `hub_after` for `lead-init` and `lead-close`; a new supervisor step, `card`, last in `Supervisor.one_pass`'s
   steps, which writes only when the page or phase differs from `<KEY>.card.json`. The step gets its row in the step
   table `StepTableTests` pins (`tests/test_collab_colead_runtime.py`), run on the delivery holder's machine
   (`SHARED_STEPS` gains `card: delivery`).
-- **Reading cards.** `build_program_view` adds `+refs/agent-skills/cards/*:refs/agent-skills/cards/*` to its fetch. A
-  new `program_card(c, hub, key, plan, repository)` reads the member's card (own remote, or the member repository's
-  remote by decision 2's address), keeps it in `members/<KEY>/card.json`, and, with a `page`, reads the page through
+- **Reading cards.** `build_program_view` adds `+refs/agent-skills/cards/*:refs/agent-skills/cards/*` to its fetch.
+  A new pure `card_remote(hub_remote, repository)` gives decision 2's address of a member repository's remote. A new
+  `program_card(c, hub, key, plan, repository)` reads the member's card (own remote's refs, or, for another
+  repository, the ones fetched into `refs/agent-skills-peers/cards/<owner>/<name>/*`), keeps it in
+  `members/<KEY>/card.json`, and, with a `page` on a card that isn't `planning`, reads the page through
   `program_hosted`. `program_found` gains the `card` source between archive and preview; `build` takes a card found
-  for a cross-repository row before the row's own link, and warns when they differ (decision 3).
+  for a cross-repository row before the row's own link, and warns when they differ (decision 3). A cross-repository
+  row's plan path for matching a keyless card comes from a new `forge_plan_path(link)` beside `FORGE`.
+- **A planning card is plan-side.** Its `found` is `{source: "card", phase: "planning", page}`. A new
+  `delivered(found)` (source in `DELIVERED_SOURCES` and not a planning card) replaces the bare membership test in
+  `build` and `validate`. `validate`'s cross-repository rule accepts `card` beside `hosted`, `plan` and `none`, and
+  `plan_state` gives `Planning` for a planning card, linking its `page`.
 - **State from a card.** A new pure `program_state.card_facts(card, now)` gives `record_facts`' shape from a card:
   closed and `finishMet` from `phase`, `stops`, `integration`, no needs or waits; a `running` card's `lastEntry` and
   `listAt` are its `at`, so a card older than `STALE_SECONDS` draws `stale`. `program.SOURCES` and
@@ -563,20 +606,36 @@ Lane 1, tier 1, after V26-4086. Test-first. Files: `skills/delivery-views/script
   `program-view` row says the hub reads cards; `skills/delivery-views/SKILL.md`'s hub section the same.
 
 **Extension pins this story owns.** `MARKS` and the mark-kind enums wherever `tests/test_program_state.py`,
-`tests/test_program_view.py` and the hub page tests list them; `SOURCES` in `ContractTests`; the hub doc pins in
-`tests/test_program_hub_docs.py`; the supervisor step table.
+`tests/test_program_view.py` and the hub page tests list them; `SOURCES` in `ContractTests`; `validate`'s plan-side
+state rule, its preview-needs-the-plan-file rule and its cross-repository source rule, wherever `ContractTests` and
+`CrossRepositoryTests` assert them; the hub doc pins in `tests/test_program_hub_docs.py`; the supervisor step table.
 
 **Test scenarios.**
 
 - In-process over `program.build` (`MembershipTests`, `CrossRepositoryTests`, with `Repository`'s `find` and `hosted`
-  stubs): a plan absent from the tree with a preview found by plan path reads Planning; a cross-repository card with a
-  preview page and no row link reads Planning, linking the preview; a card naming a delivery page and a row linking the
-  preview reads from the card, with the warning; a keyed member with nothing reads Proposed with `unfound` and its why.
+  stubs): a plan absent from the tree with a preview found by plan path reads Planning, and the document passes
+  `validate`; a cross-repository keyless planning card, matched by the plan path its row's forge link names, with a
+  preview page and no hosted link in the row, reads Planning, linking the preview, and its page is never read as a
+  cut; a card naming a delivery page and a row linking the preview reads from the card, with the warning; a keyed
+  member with nothing reads Proposed with `unfound` and its why; a cross-repository row whose key links a tracker page
+  and no plan, with only a keyless planning card on its remote, reads Proposed with `unfound`.
+- In-process over `program_found`, with `program_record` and `program_card` patched: a running local record and a
+  running card read from the record, with no `stale` mark.
+- `card_remote`, in-process, one `subTest` each: a row naming `owner/name` and one naming a bare `name` (under the
+  hub's own owner), over an `https://` and a `file://` hub remote, each giving the member's address in the same
+  scheme.
+- `forge_plan_path`: a `blob/<ref>/<path>` link gives the path; a tracker page gives none.
+- `card_step`, in-process in `tests/test_run_delivery_hosted.py` with `publish_card` patched: with `<KEY>.card.json`
+  naming the preview page and the delivery now holding a delivery page, it pushes one card naming the delivery page; run
+  again unchanged, it pushes nothing; with phase `running` moved to `closed`, it pushes.
 - `card_facts` (`StatesFromRecordsTests`): closed with `finishMet` true reads Closed, false Ended; running and older
   than an hour reads Idle with `stale`.
 - In `ProgramViewTests` (`tests/test_run_delivery_plan_preview.py`), on its repository and bare origin: a member clone
   runs `lead-init` with `program.cards` set; one `program-view` in the main clone reads its card and links its page.
-  A lead worktree's plan with a preview in the main checkout reads Planning and opens the preview.
+  A lead worktree's plan with a preview in the main checkout reads Planning and opens the preview. A
+  cross-repository member with no row link: its card is pushed to a second bare `file://` origin in the fixture's
+  temporary folder, which `card_remote` must derive from the hub's own remote; one `program-view` fetches it for real
+  into `refs/agent-skills-peers/cards/<owner>/<name>/` and reads the line from it.
 - `publish_card`: an unchanged card pushes nothing; a rejected push builds on the fetched tip once; a failure is said
   and the command's exit is unchanged.
 - Page (`program-page.test.mjs`): an `unfound` line says "Not found" and its why.
@@ -594,7 +653,8 @@ Lane 1, tier 1, after V26-4234. Test-first. Files: `skills/delivery-views/script
   `integration` and `archive` (`socket.gethostname()` and the archive folder).
 - `program_found` lets a closed card outrank a live record that isn't closed.
 - `previous_lines` keeps a card-built line; `kept_line`'s warning, when nothing reads, names the kept card's
-  `archive.machine` and `archive.path`.
+  `archive.machine` and `archive.path`. `build`'s kept-line lookup drops its `entry["plan"] is not None` guard, so a
+  card-built cross-repository line is kept too (decision 5).
 - plan-work's "Plan Format for a Program" says a member closed anywhere reads Closed from its card.
 
 **Test scenarios.** In `ProgramViewTests`, on its fixture's bare origin, with a second clone standing for the other
@@ -607,12 +667,15 @@ machine: its own work folder, archive folder and `HOME`.
   the other clone's machine and archive path.
 - A local record still running and a card saying closed: Closed.
 - In-process (`MembershipTests`): a `card` source with a closed card is drawn Closed with no `stale` mark.
+- In-process (`CrossRepositoryTests`): a cross-repository line built from a closed card, then a build where nothing
+  reads, keeps Closed and its warning names the card's archive machine and path; a cross-repository line built from
+  its row alone is not kept, as today.
 
 ### V26-4096. Read a hub's plans from their home, print the local hub's address, and keep forge credentials from the hub's request child
 
 Lane 1, tier 1, after V26-4255 and V26-4247. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
-`skills/run-delivery/SKILL.md`, `tests/test_run_delivery_plan_preview.py`, `tests/test_delivery_views_hosted.py`,
-`catalog.json`, `profiles/` and `provenance.lock.json`.
+`skills/delivery-views/scripts/hosted.py`, `skills/run-delivery/SKILL.md`, `tests/test_run_delivery_plan_preview.py`,
+`tests/test_delivery_views_hosted.py`, `catalog.json`, `profiles/` and `provenance.lock.json`.
 
 Items 2 to 4 of the ticket; item 1 is V26-4095's.
 
@@ -624,16 +687,20 @@ Items 2 to 4 of the ticket; item 1 is V26-4095's.
 - `program_view_command` prints `program-view: local hub: <address>/program/<folder>/` when a live server is
   registered for the repository (the `verified_entries` the live route reads), else one line naming the live view
   command that starts it.
-- No change to `hosted.py`: the pin says what holds.
+- `hosted.child_transport` also removes `forge_credentials(arguments, inputs)` from the request child's environment,
+  keeping the publishing token: one line, the environment comprehension. Read at `0e386d19`, it removes only
+  `scrubEnv`'s names, so a forge credential `scrubEnv` doesn't list leaks to the request child today.
 
 **Test scenarios.**
 
 - With `plans.home: default` and a working tree whose program plan differs from `origin/main`'s: the hub's lines
   follow `origin/main`'s. Without the key: the working tree's, as today.
 - `program-view` with a registered live server prints its hub address; with none, the start line.
-- `child_transport` under a hub watcher's environment (`watcher_environment` keeping `GITHUB_TOKEN`, `scrubEnv`
-  naming it): the request child's environment has no `GITHUB_TOKEN` and has the publishing token. In-process in
-  `tests/test_delivery_views_hosted.py`, `Popen` patched.
+- `child_transport` under a hub watcher, driven from the forge spec: the binding's `state.forgeSnapshot` argv names
+  `--token-env GH_TOKEN`, so `forge_credentials` names `GH_TOKEN`, and `scrubEnv` does not list it; with `GH_TOKEN`
+  and the publishing token in the environment, the request child's environment lacks `GH_TOKEN` and keeps
+  `tokenEnv`. In-process in `tests/test_delivery_views_hosted.py`, `Popen` patched. Read against the base, this row
+  fails, which is why the `hosted.py` line is in this story; the lane proves it red before the change.
 
 ### V26-4246. Check an integration base's release readiness and show it on the hub
 
@@ -664,7 +731,9 @@ one-liners):
 - A base two commits behind with a conflict in a source file: `behind` 2, the file listed, no build or suite run,
   the hub line names both.
 - A clean merge with one build exiting 1: `failing`, naming the build and its error's last line; the suite ran.
-- A clean pass: `ready`; a new commit on the default branch, then `program-view`: `stale`.
+- A clean merge with every build passing and a one-line `fullHealth` exiting 1: `failing`, naming the suite.
+- A clean pass: `ready`; a new commit on the default branch, then `program-view`: `stale`. Again from a clean pass, a
+  new commit on `--base`, then `program-view`: `stale`.
 - A conflict only in a plan file with `plans.home: default`: resolved to the default side and listed, and the run goes
   on.
 - `--base` omitted with two member branches: refused, naming both.
@@ -736,9 +805,14 @@ writes `wait.named` once and `wait.cleared` once); the new needs kind in `tests/
   lane's row is unchanged; a wait on the delivery; each refusal above; `--clear` answers the wait.
 - Queue (`tests/test_merge_queue.py`, `BaseRepairTests`' fixture or the class with two queued candidates): with a merge
   wait on one, `serve --until-idle` merges the other and leaves the held one `queued`; after `wait.cleared`, the next
-  turn merges it.
+  turn merges it. On the same fixture: a merge-gating approval wait with no `stories` and two queued candidates:
+  neither merges, and both merge after its clear; a standing release wait (`holds: release`) and two queued
+  candidates: both merge.
+- Queue, slot wait (`MergeSlotQueueTests`): a candidate held by a merge wait that becomes ready while another
+  delivery's turn waits on the slot stays `queued` through epic 2's join.
 - Needs you (`tests/test_run_delivery_supervisor.py`'s needs class): one `namedWait` item per standing wait, holding
-  for a merge wait and not for a release wait, `who: operator`.
+  for a merge wait and not for a release wait, `who: operator`. In the same class, `parked_by`: a delivery whose only
+  queued row is held by a merge wait is parked; the same row with no wait is in flight and not parked.
 - Close: `lead-close` with a standing release wait closes, prints the warning naming the party, and `closed.json`
   lists it.
 - `lead-hold` on a started story still refuses, and its message names `lead-wait-on`.
@@ -758,7 +832,8 @@ Lane 2, tier 1, after V26-4240. Test-first. Files: `skills/run-delivery/scripts/
 - The delivery file's approval gains `gates` and `stories`, in `delivery-plan.schema.json` and the delivery file's
   check in `views_common` (beside `blocking`'s) and in `run_delivery.py`'s.
 - `lead_init` journals a wait for each waiting merge-gating approval, after its `story.approved` loop and after epic
-  6's `backfill_assignments`.
+  6's `backfill_assignments`. Each wait's `on` is the approval's `who`, else `approval <id>`; it refuses a waiting
+  merge-gating approval with no `id` or naming a story the delivery lacks, before anything is journalled.
 - `plan_approval` journals the clear or the new wait in the same command that commits the delivery file; the
   journal write follows the commit, and a failed write is said with the `lead-wait-on` repair. `lead_plan`'s
   `approval` action takes `--gates` and `--stories`.
@@ -771,11 +846,15 @@ Lane 2, tier 1, after V26-4240. Test-first. Files: `skills/run-delivery/scripts/
 **Test scenarios.**
 
 - `tests/test_lead_plan_changes.py`, on its fixture: `--gates merge --stories FX-2` commits the delivery file and
-  journals the wait; `--state done` journals the clear; `--stories FX-99` is refused.
+  journals the wait; `--state done` journals the clear; `--state waiting` after it journals a fresh `wait.named` and
+  `merge_held` holds FX-2 again; `--stories FX-99` is refused; `lead-wait-on --clear <the approval's wait entry>` is
+  refused, naming `lead-plan approval ID --state done`, and writes nothing. A merge-gating approval with no `who`
+  journals its wait with `on` = `approval <id>`.
 - Queue: an accepted story under a waiting approval stays queued while another merges; recording it done merges it on
   the next turn, with the supervisor running (`tests/test_run_delivery_supervisor.py` is not needed: `serve
   --until-idle` twice, with the approval done between).
-- `lead-init` with a waiting merge-gating approval journals one wait.
+- `lead-init` with a waiting merge-gating approval journals one wait; with a waiting merge-gating approval naming a
+  story the delivery lacks, refused, naming it; with one that has no `id`, refused, naming it.
 - Doctor: a hand-edited approval naming a missing story is `wrong`, naming it.
 - Page: the plan chapter's approval and the held row.
 
@@ -785,17 +864,22 @@ Lane 2, tier 1, after V26-4215. Test-first. Files: `skills/run-delivery/scripts/
 `skills/delivery-views/assets/line-map.js`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`,
 `skills/run-delivery/references/adopting.md`, `skills/plan-work/SKILL.md`,
 `skills/orchestrate-work/references/journal-kinds.json`, `tests/test_run_delivery.py`,
-`tests/test_journal_kinds.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_declared_mechanics_corpus.py`,
-`tests/delivery_views_page/`, `catalog.json`, `profiles/` and `provenance.lock.json`.
+`tests/test_lead_plan_changes.py`, `tests/test_journal_kinds.py`, `tests/fixtures/journal-kinds/vectors.json`,
+`tests/test_declared_mechanics_corpus.py`, `tests/delivery_views_page/`, `catalog.json`, `profiles/` and
+`provenance.lock.json`.
 
 **Design.** Decisions 14 and 15.
 
 - `plans_home(c)` reads and checks the key; doctor's configuration row refuses an unknown `home`.
-- `plan_home_refusal(c, base, since, head)` lists the commits' paths under `folder` when the base isn't the home;
-  `push_guards` and `handoff` call it before anything is published or journalled.
+- `plan_home_refusal(c, base, since, head)` lists the commits' paths under `folder` when the base isn't the home,
+  leaving out the workflow's own plan writes (decision 14): a commit whose subject is `<KEY>: plan change ` or `<KEY>:
+  add lane ` for this delivery and whose every path is in `check_lead_plan_commits`' `own` set or is the plan's
+  review record. `push_guards` and `handoff` call it before anything is published or journalled.
 - `resolve_move_plans(c, ours, theirs, home_side)` restores each conflicted path under `folder` from the home's side
   and returns them; `lead_sync` calls it beside `resolve_move_provenance` and prints the list; the base move's journal
-  entry gains `plansResolved`.
+  entry gains `plansResolved`. Under `default`, a conflict in the delivery's own plan with such an exempt commit on
+  the integration side since the merge base is left unresolved: the sync stops for the lead, naming the plan file and
+  that commit. `program-ready`'s dry run lists it as a conflict the same way.
 - `lead_decide` takes `--supersedes`, checking each heading against the delivery's plan; `decision.recorded` gains
   optional `supersedes`.
 - `drawPlan` marks superseded stories and the Finish line block, and lists other headings.
@@ -808,11 +892,18 @@ move's entry gains `plansResolved?`; a corpus pin on plan-work's Handoff sentenc
 **Test scenarios.**
 
 - `lead-push` from an integration lead checkout whose commit edits `docs/plans/x.md`, home `default`: refused naming
-  the home, nothing pushed; with no key, pushed as today; a commit outside the folder, pushed.
+  the home, nothing pushed; with no key, pushed as today; a commit outside the folder, pushed. `subTest`s on the same
+  row: with `home: integration`, a program-plan edit pushed to the integration base is refused; with `folder: plans`,
+  an edit under `docs/plans` is pushed and one under `plans/` is refused.
+- `lead-plan change --decision N --amendment ...` on an integration delivery with `home: default`: committed, and
+  `lead-push` publishes it; the same plan edit made by hand in an ordinary commit is refused. `lead-add-lane` the same.
 - A lane's hand-off of the same change: refused before `handoff.checked`.
 - `lead-sync --merge` where both sides edited one plan file and nothing else conflicts: completes, the plan file holds
   the default side, and the output and journal list it; with a source file conflicting too, the sync stops for the
-  lead with the plan file already resolved.
+  lead with the plan file already resolved. A `subTest` with `home: integration`: the plan file holds the integration
+  side. With `home: default` and the conflict in the delivery's own plan, whose integration side carries a `lead-plan
+  change --amendment` commit: the sync stops, naming the plan file and that commit, and the amendment is not dropped.
+- Doctor: `plans.home: elsewhere` is `wrong`.
 - `lead-decide --supersedes "Finish line"`: journalled; an unknown heading refused; the page marks the block.
 
 ### V26-4208. Pin lead-close's seatless mark on a shared record's archived copy
@@ -863,9 +954,10 @@ Lane 3, tier 1, after V26-3945. Test-first. Files: `skills/orchestrate-work/scri
 **Design.** Decision 13.
 
 - `collab.share_record(directory, *, key, label)` does the in-place share under the state lock; the state tool's CLI
-  gains `share` for it.
-- `lead_share(args)`, its parser entry and usage text: from the lead checkout, refuses a shared record (naming it), a
-  record with a base move or a close in progress, and a missing remote. It shares, pushes the partition
+  gains `share` for it. It refuses, writing nothing, a shared record (naming it) and a record with a base move or a
+  close in progress, so the refusal holds under the lock whoever calls it.
+- `lead_share(args)`, its parser entry and usage text: from the lead checkout, refuses a missing remote before it
+  calls `share_record`, and passes on `share_record`'s refusals. It shares, pushes the partition
   (`collab.push`), and asks the running supervisor to restart its children, so the collab sync loop starts (the
   supervisor runs `collab` for a shared record, `Supervisor.child_argv`). It prints the `collab join --key KEY` line
   for the other machine and `collab admit`.
@@ -879,10 +971,14 @@ the skill page's commands table and `test_every_command_the_guide_names_exists`.
 
 - `tests/test_collab_partitions.py`, in-process on an unshared fixture record with queue rows and lanes: shared; every
   journal line equals its earlier bytes with `origin` added; `state.json` equals its earlier values but `meta.collab`;
-  `hosted-identity.json` untouched; `build_partition` holds every entry; sharing again refused.
+  `hosted-identity.json` untouched; `build_partition` holds every entry; each current value's field origin names
+  the first seat's last entry; sharing again refused. A record with a base move in progress, and one with a close in
+  progress: each refused, with `journal.jsonl` and `state.json` byte-equal to before.
 - `tests/test_collab_colead_runtime.py`, on `CoLeadFixture`'s two clones with the first clone's record set up
   unshared: `lead-share`, then `collab join --key` on the second clone builds the record and requests a seat; `collab
   admit` admits it; `collab give --scope lane:lane-2` gives it a lane.
+- `lead_share` in-process, in `tests/test_collab_colead_runtime.py`: with no remote, refused and nothing shared; with a
+  supervisor registered, the restart request (patched) is sent once after the partition is pushed.
 
 ### V26-4213. Join an existing integration base by command, with no checkout of the base
 
@@ -937,6 +1033,9 @@ Lane 3, tier 1, after V26-4213. Test-first. Files: `skills/run-delivery/scripts/
 - A push to A during its wait: the next read sees a new head, journals the re-arm and waits at it.
 - A blocking verdict on A: A stops with the reviewer's words; B never merges.
 - `--after` a pull request reading open: A waits; once it reads merged, A merges.
+- `--after` naming a pull request URL of a second repository, which the fake forge answers only through `get --url`:
+  A waits while it reads open and merges once it reads merged; no `find` is made for it.
+- `followup start` with a `--pr` URL of another repository: refused, naming `--after`, and no record is opened.
 - A merge the forge refuses: A stops with the forge's words.
 - `followup run` interrupted after A merged: run again, it starts at B.
 - `pr-review-current --url`: the same verdicts as `--branch`, with no `find`.
@@ -969,10 +1068,11 @@ Lane 3, tier 1, after V26-4213. Test-first. Files: `skills/run-delivery/scripts/
   and add V26-4087's timeout branch. The other two are pinned by `ReleaseContractTests` (V26-4089, #681).
 - **V26-4096.** Its title is cut off. Replace the body with its four items. Item 1 rides with V26-4095. The story's
   criteria are items 2 to 4: the hub reads plans from their home (decision 16); `program-view` prints the local hub's
-  address; a hub watcher's request child holds no forge credential.
+  address; a hub watcher's request child holds no forge credential, which takes a one-line `hosted.py` change.
 - **V26-4084.** Record decision 9 as its ruling, and its criterion as V26-4084's story's scenario.
 - **V26-4234.** Add decisions 1 to 4 to its Wanted. Criteria: the ticket's five, with "registers itself" read as "its
-  card on its repository's remote".
+  card on its repository's remote", and a cross-repository member found while planning by the plan its row's key
+  links on the forge.
 - **V26-4255.** Done when: the card (decision 1) is the mechanism; its test runs a second clone with its own work and
   archive folders.
 - **V26-4240.** Scope: `lead-wait-on` (decision 6). Criteria: a started story carries a merge wait without leaving its
@@ -1001,8 +1101,8 @@ Lane 3, tier 1, after V26-4213. Test-first. Files: `skills/run-delivery/scripts/
 - **`run_delivery.py`.** Every lane edits it, in different functions.
   - Lane 1: `program_found`, `program_hosted`'s callers, `build_program_view`, `program_view_command`, `hub_folder`,
     `hub_after`, `plan_view_command`'s hosted publish (one call), new `member_card`, `publish_card`, `program_card`,
-    `card_step` and `program_ready_command`, `Supervisor.one_pass`'s steps tuple (one entry) and `SHARED_STEPS` (one
-    key), the `program-ready` parser entry.
+    `card_remote`, `card_step` and `program_ready_command`, `Supervisor.one_pass`'s steps tuple (one entry) and
+    `SHARED_STEPS` (one key), the `program-ready` parser entry.
   - Lane 2: new `lead_wait_on`, `plans_home`, `plan_home_refusal`, `resolve_move_plans`; `needs_you` (one block),
     `lead_close` (its warning), `lead_hold` (its message), `lead_init` (one block after `backfill_assignments`),
     `plan_approval`, `lead_plan`'s approval branch, `push_guards`, `handoff`, `lead_sync` (one call), `lead_decide`,
@@ -1033,6 +1133,8 @@ Lane 3, tier 1, after V26-4213. Test-first. Files: `skills/run-delivery/scripts/
     re-runs both epics' journal-kinds, wait-words and plan-work pin modules.
 - **`program.py`, `program_state.py`, `program.js`, the program schemas, `public_projection.py`.** Lane 1 alone, in
   story order.
+- **`hosted.py`.** Lane 1 alone: one line in `child_transport` (V26-4096). Epic 3's watcher and `program_links`
+  edits are merged before wave 4 and untouched.
 - **`views_common.py`.** Lane 1: `programs_folder` (moved). Lane 2: the delivery plan's approval check. Different
   functions.
 - **`delivery_state.py`.** Lane 2: `merge_held`, `standing_waits`. Lane 3: the `share` command and its CLI entry, and
@@ -1114,8 +1216,8 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
   `test_delivery_views_page.py`.
 - **V26-4215:** `test_lead_plan_changes.py`, `test_delivery_views_plan.py`, `test_merge_queue.py`,
   `test_run_delivery.py`, `test_delivery_views_page.py`.
-- **V26-4247:** `test_run_delivery.py`, `test_journal_kinds.py`, `test_declared_mechanics_corpus.py`,
-  `test_delivery_views_page.py`.
+- **V26-4247:** `test_run_delivery.py`, `test_lead_plan_changes.py`, `test_journal_kinds.py`,
+  `test_declared_mechanics_corpus.py`, `test_delivery_views_page.py`.
 - **V26-4208, V26-3944, V26-3945, V26-3947:** `test_collab_partitions.py`, `test_run_delivery_compounding.py`,
   `test_collab_two_machines.py`, `test_collab_colead_runtime.py`.
 - **V26-4172:** `test_collab_partitions.py`, `test_collab_colead_runtime.py`, `test_collab_join.py`,
@@ -1139,6 +1241,10 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
   in-process case and one `finish_close` case on the compounding class's fixture.
 - V26-4172's runtime case joins `CoLeadFixture`; its record case is in-process.
 - V26-4245's cases share `PrReviewCase`'s fake forge, in-process.
+- V26-4234's one real cross-repository fetch reuses `ProgramViewTests`' repository with a second bare origin in its
+  temporary folder; every other card, address and kept-line row is in-process. The queue rows added for merge waits
+  join existing `tests/test_merge_queue.py` fixtures; the `parked_by` and `lead_share` restart rows are in-process.
+- `program-ready`'s suite-failing and base-moved rows run the same one-line suite and builds as its other rows.
 - V26-4213's cases join the integration setup class's repository.
 - `program-ready`'s cases run a one-line suite and builds.
 - Page cases run in the page lane's one Node run.
