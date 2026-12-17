@@ -2378,13 +2378,14 @@ from what the head changes since it forked from `--base`. A check without
 When a diff check fails, its base re-run runs over the candidate's scope, and
 the queue compares the two runs' failures by id, only from complete lists, as
 "Known failures on the main line" says. Every candidate failure the base fails
-too is pre-existing; any other is new. A check whose failures are all
-pre-existing records `pre_existing` in `base.rerun.finished`'s results, with
-`new` 0 and `preExisting`, the count, and its queue row gains `preExisting`:
-the count and the first ten ids. With every failed check so, under the default
-`"preExisting": "proceed"`, and no check skipped for want of one, the verdict is
-`pre_existing` and the candidate goes on: its check stays `failed`, and nothing
-stops. With `"preExisting": "strict"`, or any new failure, it stops as
+too is pre-existing; any other is new. A check whose two lists share a failure
+records `pre_existing` in `base.rerun.finished`'s results, with `new` and
+`preExisting`, the counts, and its queue row gains `preExisting`: the
+pre-existing count and the first ten ids. Two complete lists that share none
+record `failed`. When every failed check has pre-existing failures and none
+new, the verdict is `pre_existing`; under the default
+`"preExisting": "proceed"`, with no check skipped for want of one, the
+candidate then goes on: its check stays `failed`, and nothing stops. With `"preExisting": "strict"`, or any new failure, it stops as
 `check_failed`, and the stop says "N new, M already failing on the main line",
 naming the new failures first. Two lists that can't both be named completely
 share nothing, so the candidate stops as before. A diff check never breaks the
