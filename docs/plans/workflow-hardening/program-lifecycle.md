@@ -265,7 +265,8 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
      matched by the plan path its row's forge link names: a card matches when its `plan` is a suffix, on a path
      segment boundary, of everything after the link's file route (`blob/`, `-/blob/`, `src/`, `raw/` or `browse/`,
      the file routes `FORGE` admits). The ref is not split off, so a ref holding a slash (`blob/integrate/x/<path>`)
-     still matches. A folder route (`tree/`) names no plan. So a cross-repository member is found while planning
+     still matches. When several cards match, the longest matching `plan` wins, as the most specific. A folder
+     route (`tree/`) names no plan. So a cross-repository member is found while planning
      only when its row's key links its plan's file on the forge. A row whose key links a tracker page and no plan
      matches no planning card, and reads `Proposed` with `unfound` until a card with its key exists.
 3. **The link moves by itself.** From the first card naming a delivery page, the hub follows that page. An Epics row
@@ -645,7 +646,9 @@ state rule, its preview-needs-the-plan-file rule and its cross-repository source
   scheme.
 - `forge_plan_path`, one `subTest` per file route `FORGE` admits (`blob`, `-/blob`, `src`, `raw`, `browse`): each
   link matches a card whose `plan` is `docs/plans/x.md`. A `blob/integrate/x/docs/plans/x.md` link (a ref holding a
-  slash) matches the same card. A `tree/` (folder) link and a tracker page give none.
+  slash) matches the same card. A `tree/` (folder) link and a tracker page give none. A card whose `plan` is
+  `plans/x.md` does not match a `blob/main/docs/myplans/x.md` link (segment boundary). With cards whose `plan` is
+  `x.md` and `docs/plans/x.md`, a `blob/main/docs/plans/x.md` link reads the `docs/plans/x.md` card.
 - `card_step`, in-process in `tests/test_run_delivery_hosted.py` with `publish_card` patched: with `<KEY>.card.json`
   naming the preview page and the delivery now holding a delivery page, it pushes one card naming the delivery page; run
   again unchanged, it pushes nothing; with phase `running` moved to `closed`, it pushes.
@@ -930,7 +933,8 @@ move's entry gains `plansResolved?`; a corpus pin on plan-work's Handoff sentenc
   `subTest`s on the same row: a commit with subject `FX-1: plan change ...` that also edits `docs/plans/other.md` is
   refused, naming that path; a `FX-9: plan change ...` commit on FX-1's delivery editing FX-1's plan is refused; a
   commit adding FX-1's plan byte-equal to the default branch's blob is pushed; the same commit with one byte changed
-  is refused.
+  is refused; a commit adding FX-1's plan byte-equal to the default branch's and also editing `docs/plans/plan.md` is
+  refused, naming `docs/plans/plan.md`.
 - A lane's hand-off of the same change: refused before `handoff.checked`.
 - `lead-sync --merge` where both sides edited one plan file and nothing else conflicts: completes, the plan file holds
   the default side, and the output and journal list it; with a source file conflicting too, the sync stops for the
@@ -938,7 +942,8 @@ move's entry gains `plansResolved?`; a corpus pin on plan-work's Handoff sentenc
   side. With `home: default` and the conflict in the delivery's own plan, whose integration side carries a `lead-plan
   change --amendment` commit: the sync stops, naming the plan file and that commit, and the amendment is not dropped.
   The same conflict in the delivery's own plan with no exempt commit on the integration side: the plan file holds the
-  default side and is listed.
+  default side and is listed. The same conflict where the integration side's only plan commit since the merge base is
+  a brought copy: the plan file holds the default side and is listed, with no stop.
 - Doctor: `plans.home: elsewhere` is `wrong`.
 - `lead-decide --supersedes "Finish line"`: journalled; an unknown heading refused; the page marks the block.
 
