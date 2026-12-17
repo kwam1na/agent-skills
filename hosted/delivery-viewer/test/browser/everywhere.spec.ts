@@ -114,9 +114,10 @@ for (const kind of PAGES) {
       const text = (await response.text()).replace(/<script type="application\/json" id="hosted-cut">[\s\S]*?<\/script>/, "");
       await route.fulfill({ response, body: text });
     });
-    // Held long enough that the bar shows, and short enough that the page draws before the bar has stayed 400ms.
+    // Held until the page has reported its bar shown, then released: the page draws before the bar has stayed 400ms,
+    // so the 400ms minimum is what is measured, however long the runner takes to reach 300ms of the bar's animation.
     await page.route(`${address}/snapshots/*`, async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 380));
+      await expect.poll(async () => (await seen(page)).shownAt, { intervals: [20] }).not.toBeNull();
       await route.continue();
     });
     await watch(page, kind.drawn);
