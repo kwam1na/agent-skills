@@ -2397,6 +2397,48 @@ class MergeRefusalDetailTests(MergeQueueTestCase):
         self.assertEqual(journaled(adopter, "base.broken"), [])
 
 
+    def test_a_merge_answering_75_while_another_commit_lands_is_tried_again_not_read_as_landed(self) -> None:
+        # The base moves under the merge, but the forge merged nothing: the move alone is no landing.
+        adopter = tempfail_adopter(self, {"merge": "1"}, {"MQ_MERGE": "merge-tree"})
+        self.candidate(adopter)
+        made: list[str] = []
+        runner = adopter.runner(seams={"after_branch_moved": lambda runner, subject: made or made.append(
+            adopter.advance_base({"docs/other.txt": "other\n"}))})
+        slept = patient(runner)
+        document = runner.run_command("run", ["feature"])[-1].document()
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+        self.assertEqual(slept, [5.0])
+        self.assertEqual((adopter.log_lines().count("tempfail merge"),
+                          len([line for line in adopter.log_lines() if line.startswith("forge merge")])), (1, 1))
+        [merged] = journaled(adopter, "candidate.merged", "feature")
+        self.assertEqual(merged["data"]["beside"], made)
+        self.assertEqual(journaled(adopter, "base.broken"), [])
+
+    def test_a_pause_names_the_commit_it_left_on_a_branch_the_lane_pushed_to(self) -> None:
+        adopter = tempfail_adopter(self, {"merge": "always"}, binding_changes={"forgeRetrySeconds": 10})
+        self.candidate(adopter)
+        runner = adopter.runner()
+        slept = patient(runner)
+        waited = runner.sleep
+        pushed: list[str] = []
+
+        def push_while_waiting(seconds: float) -> None:
+            # The lane pushes a fix while the queue waits to try the merge again.
+            if not pushed:
+                pushed.append(adopter.lane_push("feature", {"src/fix.txt": "fix\n"}))
+            waited(seconds)
+
+        runner.sleep = push_while_waiting
+        document = runner.run_command("run", ["feature"])[-1].document()
+        self.assertEqual(document["stop"]["reason"], "forge_unavailable")
+        self.assertEqual(slept, [5.0, 5.0])
+        # The queue left the lane's push alone, its own synced commit beneath it, and the pause says so.
+        self.assertEqual(adopter.tip("feature"), pushed[0])
+        [paused] = journaled(adopter, "candidate.stopped", "feature")
+        self.assertEqual(paused["data"]["leftOnBranch"], document["syncedHead"])
+        self.assertTrue(paused["data"]["requeued"])
+
+
 class StepStderrTests(MergeQueueTestCase):
     """Every runner step that refuses keeps its whole output in a log and says why in the stop, bounded and scrubbed."""
 
@@ -7122,6 +7164,34 @@ class CarriedBaseMoveTests(MergeQueueTestCase):
         self.assertEqual((paused["data"]["reason"], paused["data"]["requeued"]), ("base_moved", True))
         self.assertEqual(journaled(adopter, "base.broken"), [])
         self.merged(self.run_queue(adopter, "feature"))
+
+    def test_a_known_failure_moves_with_a_merge_beside_a_move_only_from_the_moved_head(self) -> None:
+        def declare(adopter: Adopter, head: str, repair: str) -> None:
+            decision = state_tool.append_journal(adopter.state, kind="decision.recorded",
+                                                 data={"text": "suite is known to fail on main", "why": "the base fails it"})
+            known = {"baseHead": head, "check": "suite", "tests": ["test_known"], "repair": repair,
+                     "reason": "the base fails it", "decision": decision["id"]}
+            adopter.lead_write(lambda state: state_tool.patch(
+                adopter.state, writer="lead", version=state["version"],
+                changes={"knownFailures": [*state.get("knownFailures", []), known]}))
+
+        def move(adopter: Adopter) -> str:
+            moved = adopter.advance_base({"docs/other.txt": "other\n"})
+            declare(adopter, moved, "MOVED")
+            return moved
+
+        adopter = self.environment_adopter({"MQ_MERGE": "merge-tree"})
+        declare(adopter, adopter.tip("main"), "CHECKED")
+        self.candidate(adopter)
+        made: list[str] = []
+        document = self.run_queue(adopter, "feature", seams={"after_branch_moved": lambda runner, subject: made or made.append(
+            move(adopter))})[-1].document()
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+        merged = adopter.tip("main")
+        # The one declared at the moved base's head moves to the merged head; the one at the checked head lapses.
+        self.assertEqual([(entry["baseHead"], entry["repair"])
+                          for entry in state_tool.read_state(adopter.state).get("knownFailures", [])],
+                         [(merged, "MOVED")])
 
 # Another delivery's command holding a base's merge slot until the test lets it go, by its pid or its release file.
 HOLD_SLOT = """
