@@ -125,6 +125,16 @@ class FreshClone(unittest.TestCase):
         return subprocess.run(["python3", "-B", TOOL, "doctor", "--offline"], cwd=cwd or self.clone, env=environment,
                               capture_output=True, text=True, timeout=120)
 
+    def test_the_integration_recipe_s_last_step_runs_the_standing_check_as_a_pull_request_into_main(self) -> None:
+        # The step that publishes the change request to main runs the standing-base check in the pull request's mode,
+        # at the head it will carry: a binding that kept its integration base fails there, not only in CI.
+        recipe = _section("Later deliveries", "Hooks")
+        last = ("Run the integration gates and review on that exact candidate before publishing the change request to "
+                "`main`. At that exact head, the one the pull request into `main` will carry, whichever branch holds "
+                "it, run `GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main .venv/bin/python -m unittest "
+                "tests.test_own_deliveries`: it fails while that head's binding still names its integration base.")
+        self.assertTrue(recipe.rstrip().endswith(last), recipe[-600:])
+
     def test_the_setup_check_passes_from_a_fresh_clone(self) -> None:
         done = self.doctor()
         lines = done.stdout.splitlines()
