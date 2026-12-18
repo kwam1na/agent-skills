@@ -148,6 +148,11 @@ test("an excused known flake is worded as one, with its references, on the stopp
   const panel = (await open(checking)).at(-1).app.querySelector(".checking");
   expect(panel.classList.contains("failed")).toBe(false);
   expect(panel.querySelector(".ck-h-words")?.textContent).toContain("Passed, apart from known flakes");
+  const mixed = record({ queue: [item("A", "checking", { checks: [FLAKY, KNOWN] })], journal: journal([[0, "candidate.handed", "A"]]),
+    meta: { checking: { now: { subject: "A", title: "Work A", startedAt: minute(1), steps: [steps[0],
+      { label: "known", state: "failed", known: "FIX-1", startedAt: minute(1), finishedAt: minute(2) }, steps[1]] } } } });
+  expect((await open(mixed)).at(-1).app.querySelector(".checking .ck-h-words")?.textContent)
+    .toContain("Passed, apart from known failures and known flakes");
   expect([...panel.querySelectorAll(".ck-step")].map((row) => [row.className, row.textContent])).toEqual([
     ["ck-step passed", "passed: plain"],
     ["ck-step known", "failed only on known flakes: flaky · failed only on known flakes, tracked at FLAKE-1"]]);

@@ -533,6 +533,22 @@ class KnownFlakesTests(unittest.TestCase):
         self.assertEqual(check_failures.module_file("tests.test_flaky", tree.__contains__), "tests/test_flaky.py")
         self.assertIsNone(check_failures.module_file("other.test", tree.__contains__))
 
+    def test_the_owning_catalogue_check_is_the_longest_dotted_prefix(self) -> None:
+        catalogue = ["tests", "tests.test_flaky", "tests.test_flaky_more"]
+        readers = [{"paths": ["src/top/**"], "checks": ["tests"]}, {"paths": ["src/reads/**"], "checks": ["tests.test_flaky"]},
+                   {"paths": ["src/more/**"], "checks": ["tests.test_flaky_more"]}]
+        failure = "tests.test_flaky_more.Case.test_a"
+
+        def judge(changed: str) -> dict:
+            return check_failures.known_flakes(
+                [self.failed(failure)], [self.declared("suite", r".*test_a")], [changed], catalogue, readers,
+                {"tests/test_flaky_more.py"}.__contains__,
+                lambda path, patterns: any(path.startswith(pattern[:-2]) for pattern in patterns))
+        # Its readers are the longest owner's, never a shorter prefix's or one sharing only characters.
+        self.assertFalse(judge("src/more/input.txt")["proceed"])
+        self.assertTrue(judge("src/top/input.txt")["proceed"])
+        self.assertTrue(judge("src/reads/input.txt")["proceed"])
+
     def test_validation_words_name_each_flake_and_its_ticket(self) -> None:
         self.assertEqual(check_failures.flake_words([{"id": "a", "ref": "FLAKE-1"}, {"id": "b", "ref": "FLAKE-2"}]),
                          "only known flakes failed: a (FLAKE-1) and b (FLAKE-2); name each and its ticket in the "

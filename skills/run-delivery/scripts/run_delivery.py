@@ -21692,8 +21692,7 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
             flakes, held = (verdict["flakes"], []) if verdict["proceed"] else (None, verdict["held"])
         if flakes:
             result = "flaky"
-    checks = [entry["check"] for entry in failed or [] if entry.get("check") and entry["found"]["failures"]
-              and not flakes]
+    checks = suite_checks(failed, flakes)
     append_log("suite", c.delivery, {"commit": commit, "result": result, "exit": code, "argv": argv, "seconds": seconds,
                                      "output": out[-2000:], "platform": platform.platform(), "interpreter": version,
                                      **({"interpreterUnread": unread} if unread else {}),
@@ -21778,6 +21777,13 @@ def suite_changed(c, commit: str) -> list[str] | None:
     run(["git", "fetch", "-q", remote, target], cwd=c.root, check=False)
     base = run(["git", "merge-base", commit, f"{remote}/{target}"], cwd=c.root, check=False)
     return changed_between(c, base.stdout.strip(), commit) if base.returncode == 0 else None
+
+
+def suite_checks(failed: list[dict] | None, flakes: list[dict] | None) -> list[str]:
+    """The checks a failed lead-suite run names as failed; none for a run whose only failures were known flakes."""
+    if flakes:
+        return []
+    return [entry["check"] for entry in failed or [] if entry.get("check") and entry["found"]["failures"]]
 
 
 def suite_failure_words(entry: dict) -> str:

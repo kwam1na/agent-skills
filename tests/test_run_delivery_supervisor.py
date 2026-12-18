@@ -689,6 +689,13 @@ class FullHealthRerunTests(unittest.TestCase):
             self.assertEqual(judge(True)["held"], [{"check": "tests.test_flaky",
                                                     "why": "the run timed out, so its failures aren't all named"}])
 
+    def test_a_flaky_suite_names_no_check_as_failed_though_its_reports_name_the_flakes(self) -> None:
+        failed = [{"check": "web", "found": {"failures": [{"id": "web.sum.test_flaky"}]}},
+                  {"check": "api", "found": {"failures": [], "unread": "no report"}}]
+        self.assertEqual(self.tool.suite_checks(failed, None), ["web"])
+        self.assertEqual(self.tool.suite_checks(failed, [{"id": "web.sum.test_flaky", "ref": "FLAKE-1"}]), [])
+        self.assertEqual(self.tool.suite_checks(None, None), [])
+
     def test_the_merges_compared_reach_back_to_the_last_head_that_passed_or_was_flaky(self) -> None:
         started = {"kind": "record.started", "data": {"base": {"ref": "feature/FX-1", "head": "s" * 40}}}
         doc = {"journal": [started]}
@@ -8117,6 +8124,14 @@ class LeadSuiteTests(unittest.TestCase):
             sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
             declared(r"tests\.test_flaky\.Case\.test_a")
             held("the change touches its module, tests/test_flaky.py")
+        with self.subTest("what the commit changes can't be read"):
+            # An integration target the remote doesn't have: no merge base, so no failure is a known flake.
+            state = json.loads((fx.tmp / "record/state.json").read_text())
+            state["meta"]["integration"]["target"] = "no-such-target"
+            (fx.tmp / "record/state.json").write_text(json.dumps(state, indent=2) + "\n")
+            sh("git", "push", "-q", "origin", "feature/FX-1:main", cwd=m)
+            declared(r"tests\.test_flaky\.Case\.test_a")
+            held("what the commit changes can't be read, so no failure is a known flake")
 
     def test_it_runs_under_focused_journals_no_base_entry_and_an_interrupted_run_leaves_nothing(self) -> None:
         fx = self.fixture()

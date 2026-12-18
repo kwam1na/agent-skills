@@ -6310,6 +6310,15 @@ sys.exit(1 if failing else 0)
                 self.assertEqual(len(self.journal(adopter, "check.retried")), 1 if retried else 0)
                 self.assertEqual(self.journal(adopter, "candidate.merged"), [])
 
+    def test_a_flake_declared_at_a_base_head_the_base_has_left_excuses_nothing(self) -> None:
+        adopter = self.flaky_adopter()
+        self.declare_flake(adopter, r"tests\.test_flaky\.Case\.test_a")
+        adopter.advance_base({"docs/base.txt": "the base moved on\n"})
+        self.candidate(adopter)
+        self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+        self.assertEqual(self.journal(adopter, "check.excused"), [])
+        self.assertEqual(self.journal(adopter, "check.retried"), [])
+
     def test_a_declared_flake_in_an_incomplete_list_is_not_excused(self) -> None:
         listed = [f"tests.test_flaky.Case.test_{n}" for n in range(10)]
         report = json.dumps({"version": "check-failures/1", "failures": [{"id": name} for name in listed],
