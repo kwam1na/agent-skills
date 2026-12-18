@@ -310,7 +310,8 @@
               "not_started",
               "not_on_base",
               "known",
-              "pre_existing"
+              "pre_existing",
+              "unrelated"
             ]
           },
           "new": {

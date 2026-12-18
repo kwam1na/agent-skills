@@ -2261,6 +2261,22 @@ than stopping it.
   `base_broken` stop and its `base.broken` entry name the check, its failing
   tests and the re-run's log, in the words `check.failed` uses for the
   candidate's run, and `base.rerun.finished` links each re-run's log.
+- **A failure the base has beside the candidate's.** A base run that fails only
+  tests the candidate didn't fail, both runs' failures named completely (as
+  "Known failures on the main line" says), records `unrelated` in
+  `base.rerun.finished`'s results. Those failures are the base's own: they break
+  nothing, the verdict is `candidate_failed`, the candidate stops as
+  `check_failed`, and the base's failing tests stay on the row's `baseRerun` for
+  the lead to read. A base broken in those tests fails them for the next
+  candidate too, where the two lists share one, and in the post-merge full run.
+  A base run that fails a test the candidate failed, or whose failures either
+  side can't name completely, is judged as before.
+- **Exit 75 means no verdict.** A command that exits 75 (`EX_TEMPFAIL`) reached
+  no verdict, for a transient reason, such as waiting for a shared slot or a
+  forge that didn't answer. It is never a failure of the tree. That holds for a
+  check the queue re-runs on the base, and for a forge step: `candidate`,
+  `ready`, `reviewGate` and `merge`. A runner or forge command
+  that reports a transient failure another way is judged as any other failure.
 - **A check the base doesn't have.** A lead's selection carries whole checks, so
   it can run one only the candidate's binding catalogues. Under a lead's
   selection, a failed check whose id the base's binding has nowhere, in its
@@ -2277,8 +2293,11 @@ than stopping it.
   platform's highest signal number (130 or 143 from a runner that was
   interrupted or terminated), or one that ended because the runner itself was
   interrupted. A check that exits in that range with no signal sent cannot be
-  told from a stopped one and reads as stopped. An exit of 128, one above the
-  range, and a timeout are failures, as before. A stopped re-run journals
+  told from a stopped one and reads as stopped. A re-run that timed out, which
+  may be the machine's load as much as the base, or exited 75, deferred, is
+  no verdict either, and is handled the same way; a base that hangs is still
+  found by the post-merge full run. An exit of 128, or one above the range, is
+  a failure, as before. A stopped re-run journals
   `base.rerun.stopped` in place of `base.rerun.finished`, naming both heads
   in its facts, the base's in `base` and the candidate's in `head`, joins no
   `meta.baseReruns`, journals no `base.broken`, and leaves the queue free: the
