@@ -45,7 +45,7 @@ const PAGES = [
 /**
  * Watches the page from its first script on: whether loading words are ever seen (anywhere but the status node while
  * it only announces), when the pending bar's animation started and when it showed, when the bar left, and when the
- * page drew. Each frame, it samples how the bar looks: its opacity and the colour of its sweep.
+ * page drew. Each frame, and as the bar leaves, it samples how the bar looks: its opacity and the colour of its sweep.
  */
 async function watch(page: Page, drawn: string) {
   await page.addInitScript((selector: string) => {
@@ -59,11 +59,18 @@ async function watch(page: Page, drawn: string) {
       const own = (event.target as Element).getAnimations().find((a) => (a as CSSAnimation).animationName === "hosted-pending-show");
       seen.startAt = own?.startTime === null || own?.startTime === undefined ? null : Number(own.startTime);
     }, true);
+    const sample = (bar: Element) => seen.looks.push({ at: performance.now(), opacity: Number(getComputedStyle(bar).opacity),
+      sweep: getComputedStyle(bar, "::after").backgroundColor });
+    // Sampled once more as it leaves, after it has said it showed: a loaded runner can take every frame between the two.
+    const remove = Element.prototype.remove;
+    Element.prototype.remove = function (this: Element) {
+      if (this.classList.contains("hosted-pending") && seen.shownAt !== null) sample(this);
+      remove.call(this);
+    } as typeof remove;
     const look = (framed: boolean) => {
       const bar = document.querySelector(".hosted-pending");
       // Sampled in a frame, after the frame's animation events, so a bar seen showing has already said so.
-      if (framed && bar) seen.looks.push({ at: performance.now(), opacity: Number(getComputedStyle(bar).opacity),
-        sweep: getComputedStyle(bar, "::after").backgroundColor });
+      if (framed && bar) sample(bar);
       const status = document.getElementById("hosting-status");
       const app = document.getElementById("app");
       if (app && /Loading/.test(app.innerText)) seen.loadingSeen.push(`#app: ${app.innerText.slice(0, 80)}`);
