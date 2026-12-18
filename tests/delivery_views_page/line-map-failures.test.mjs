@@ -129,3 +129,23 @@ test("a piece's merge check lists its check.excused, worded as a known failure o
   expect(steps.at(-1)).toBe("suite failed only where the main line is known to fail: Known on the main line: tests.test_known; tracked at FIX-1");
   expect(/flak/i.test(steps.join(" "))).toBe(false);
 });
+
+// A diff-scoped check whose base re-run, over the candidate's paths, failed 62 of its 63 failures too.
+const SCOPED = { id: "lint-changed", state: "failed", log: "logs/lint-changed.log",
+  failures: ["src/new.ts:no-unused", ...Array.from({ length: 62 }, (_, n) => `src/old.ts:rule-${n}`)],
+  preExisting: { count: 62, ids: Array.from({ length: 10 }, (_, n) => `src/old.ts:rule-${n}`) } };
+
+test("a stopped piece says how many of a diff-scoped check's failures are new and how many the main line already has", async () => {
+  // A check whose report was read counts its listed failures and those beyond the list.
+  const reported = { id: "lint-report", state: "failed", log: "logs/lint-report.log", failures: ["a", "b", "c"],
+    found: { failures: [{ id: "a" }, { id: "b" }, { id: "c" }], more: 2, totals: { ran: 9, failed: 5, skipped: 0 } },
+    preExisting: { count: 4, ids: ["a", "b", "c"] } };
+  const document = record({ queue: [item("A", "stopped", { checks: [SCOPED, reported, PLAIN] })],
+    journal: journal([[10, "candidate.handed", "A"], [11, "candidate.stopped", "A"]]) });
+  const [, shown] = await open(document, [{ click: ':is(.stop-btn, .mg-tick)[data-subject="A"]' }]);
+  const lines = [...shown.app.querySelectorAll("#detail .d3")].map((line) => line.textContent);
+  expect(lines[0].startsWith("lint-changed failed (1 new, 62 already failing on the main line): src/new.ts:no-unused, ")).toBe(true);
+  expect(lines[1]).toBe("lint-report failed (1 new, 4 already failing on the main line): 5 of 9 failed");
+  // A check with no pre-existing failures reads as it always has.
+  expect(lines[2]).toBe("plain failed: tests.a.B.test_snake_case");
+});

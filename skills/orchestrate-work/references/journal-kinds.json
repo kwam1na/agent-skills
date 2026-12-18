@@ -280,10 +280,11 @@
       "pattern": "\\S"
     },
     "rerunVerdict": {
-      "description": "What a re-run on the main line found: the main line is broken, the failure is the piece's, the main line doesn't have the failed check, or no verdict was reached.",
+      "description": "What a re-run on the main line found: the main line is broken, the failure is the piece's, every failure was already on the main line over the same paths, the main line doesn't have the failed check, or no verdict was reached.",
       "enum": [
         "base_broken",
         "candidate_failed",
+        "pre_existing",
         "not_on_base",
         "no_verdict"
       ]
@@ -308,8 +309,18 @@
               "not_judged",
               "not_started",
               "not_on_base",
-              "known"
+              "known",
+              "pre_existing",
+              "unrelated"
             ]
+          },
+          "new": {
+            "description": "For a diff-scoped check found pre_existing: how many of its failures the main line doesn't have.",
+            "$ref": "#/$defs/count"
+          },
+          "preExisting": {
+            "description": "For a diff-scoped check found pre_existing: how many of its failures the main line fails too.",
+            "$ref": "#/$defs/count"
           },
           "retried": {
             "$ref": "#/$defs/flag"
@@ -1916,6 +1927,7 @@
           "cases": {
             "base_broken": "The main line failed it too",
             "candidate_failed": "The main line passed it",
+            "pre_existing": "The main line already fails it",
             "not_on_base": "The main line doesn't have the check"
           },
           "otherwise": "The main line gave no verdict"
@@ -3099,6 +3111,32 @@
         "heading": "Serving is held"
       },
       "instruction": "On the epic: the queue is held while its setup is fixed, and why.",
+      "messaging": null
+    },
+    "turn.joined": {
+      "altitude": "bookkeeping",
+      "tone": "note",
+      "label": "Turn joined",
+      "data": {
+        "joined": {
+          "type": "names"
+        },
+        "members": {
+          "type": "names"
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "A waiting queue turn took in {joined:list}",
+        "line": "It now takes {members:list}, as one batch"
+      },
+      "explain": "A candidate queued while the queue's turn waited for machine slots joined that turn, so they are checked and land together.",
+      "tracker": null,
+      "instruction": "None: the turn's candidates post as they land, and the join shows in the record and the views.",
       "messaging": null
     },
     "deferral.breached": {

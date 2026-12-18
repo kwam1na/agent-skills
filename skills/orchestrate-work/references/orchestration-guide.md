@@ -297,6 +297,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `fullhealth.rerun` | None: the full run's verdict posts with `base.verified`, `base.flaky`, `base.broken` or `base.repaired`. | nowhere | - |
 | `posture.changed` | On the epic: the posture it left and the one it took, what set it, and why. | the epic | Posture changed |
 | `serving.held` | On the epic: the queue is held while its setup is fixed, and why. | the epic | Serving is held |
+| `turn.joined` | None: the turn's candidates post as they land, and the join shows in the record and the views. | nowhere | - |
 | `deferral.breached` | On the ticket: the deferred review note still open past its due point, with its follow-up. | the ticket | Deferred note still open |
 | `blocker.recorded` | On the blocked ticket, or the epic when every ticket is blocked; on the epic, naming a subject that isn't a ticket of this delivery: the blocker, and whose answer or work unblocks it. | the ticket, or the epic | Blocked |
 | `gap.noted` | None: a repo gap is filed as its own follow-up at close-out, and workflow and host gaps stay in the delivery's own reports. | nowhere | - |
@@ -1471,6 +1472,9 @@ python3 -B <skill>/scripts/machine.py capacity (--slots N | --reset) --why W
   `--wait-seconds` caps it; the waiting command says on stderr what it waits behind. Its slots come from what the
   same run measured last time when it has, else from `--slots`. Capacity is the core count until someone sets it.
   The queue claims its turn before the merge slot, so its checks wait their turn on the machine too.
+  While the turn's claim waits, a candidate queued since joins the turn, unless the queue is held or its base awaits
+  repair: the claim keeps its place, its slots and label follow the larger set, and `turn.joined` names the joiner.
+  Once the claim is admitted the turn's members are fixed, and several run as one batch.
 - **Admission.** Claims start first come, first served, and an exclusive claim waits for the machine to drain. A later
   claim may pass the first waiting claim, the head, by backfill (`admittedBy: "backfill"`) when it isn't exclusive,
   fits the slots free now, has a measured cost, and either ends, by the slowest passed run it measured, before the head
@@ -1632,7 +1636,11 @@ replaces a whole argv element, or a whole environment value, and never
 substitutes inside a longer string:
 
 `{candidate}`, `{branch}`, `{head}`, `{expectedHead}`, `{base}`,
-`{baseHead}`, `{treeSha}`, `{ref}`, `{workRoot}` and `{checkMode}`.
+`{baseHead}`, `{treeSha}`, `{ref}`, `{workRoot}`, `{checkMode}` and
+`{scopeFile}`.
+
+`{scopeFile}` is available only in a diff-scoped check's argv (see
+"Diff-scoped checks").
 
 `{checkMode}` is available only to the `ready` and `merge` hooks invoked by
 `Runner.merge`. Its exact value is `single` when that merge has no batch-synced
@@ -2276,6 +2284,22 @@ its `startedAt`, and its `finishedAt` once it ends.
   `base_broken` stop and its `base.broken` entry name the check, its failing
   tests and the re-run's log, in the words `check.failed` uses for the
   candidate's run, and `base.rerun.finished` links each re-run's log.
+- **A failure the base has beside the candidate's.** A base run that fails only
+  tests the candidate didn't fail, both runs' failures named completely (as
+  "Known failures on the main line" says), records `unrelated` in
+  `base.rerun.finished`'s results. Those failures are the base's own: they break
+  nothing, the verdict is `candidate_failed`, the candidate stops as
+  `check_failed`, and the base's failing tests stay on the row's `baseRerun` for
+  the lead to read. A base broken in those tests fails them for the next
+  candidate too, where the two lists share one, and in the post-merge full run.
+  A base run that fails a test the candidate failed, or whose failures either
+  side can't name completely, is judged as before.
+- **Exit 75 means no verdict.** A command that exits 75 (`EX_TEMPFAIL`) reached
+  no verdict, for a transient reason, such as waiting for a shared slot or a
+  forge that didn't answer. It is never a failure of the tree. That holds for a
+  check the queue re-runs on the base, and for a forge step: `candidate`,
+  `ready`, `reviewGate` and `merge`. A runner or forge command
+  that reports a transient failure another way is judged as any other failure.
 - **A check the base doesn't have.** A lead's selection carries whole checks, so
   it can run one only the candidate's binding catalogues. Under a lead's
   selection, a failed check whose id the base's binding has nowhere, in its
@@ -2292,8 +2316,11 @@ its `startedAt`, and its `finishedAt` once it ends.
   platform's highest signal number (130 or 143 from a runner that was
   interrupted or terminated), or one that ended because the runner itself was
   interrupted. A check that exits in that range with no signal sent cannot be
-  told from a stopped one and reads as stopped. An exit of 128, one above the
-  range, and a timeout are failures, as before. A stopped re-run journals
+  told from a stopped one and reads as stopped. A re-run that timed out, which
+  may be the machine's load as much as the base, or exited 75, deferred, is
+  no verdict either, and is handled the same way; a base that hangs is still
+  found by the post-merge full run. An exit of 128, or one above the range, is
+  a failure, as before. A stopped re-run journals
   `base.rerun.stopped` in place of `base.rerun.finished`, naming both heads
   in its facts, the base's in `base` and the candidate's in `head`, joins no
   `meta.baseReruns`, journals no `base.broken`, and leaves the queue free: the
@@ -2413,6 +2440,47 @@ the repair arriving: then it lapses. A landing that excused the check, or didn't
 run it, carries the declaration on. Any base move the queue didn't make leaves
 every declaration at a head the base has left, read by nothing, so declare it
 again at the new head if it still holds.
+
+### Diff-scoped checks
+
+A check that runs only over what a diff selects, such as a linter of the files
+a change touches, covers nothing on the base, whose diff against itself is
+empty, so a plain base re-run always passes and blames every failure on the
+candidate. Such a check declares `"scope": "diff"` in the binding and takes its
+scope through a whole `{scopeFile}` element: the path of a file outside the
+checkout that lists the paths to check, sorted and each ended by NUL, as
+`git diff -z --name-only` prints them. A file, not arguments, since a scope can
+outgrow an argv. On the candidate's run the scope is the paths the candidate
+changes against the base head, old and new, that its synced tree has; on the
+base re-run, the same paths the base has. `run-checks` writes its own scope,
+from what the head changes since it forked from `--base`. A check without
+`scope`, or with `"fixed"`, runs as before. The runner refuses `{scopeFile}` or
+`preExisting` on a check that isn't diff-scoped. A diff check without
+`{scopeFile}` can't take a scope: it runs and is re-run as a fixed check, and
+`doctor` names it.
+
+When a diff check fails, its base re-run runs over the candidate's scope, and
+the queue compares the two runs' failures by id, only from complete lists, as
+"Known failures on the main line" says. Every candidate failure the base fails
+too is pre-existing; any other is new. A check whose two lists share a failure
+records `pre_existing` in `base.rerun.finished`'s results, with `new` and
+`preExisting`, the counts, and its queue row gains `preExisting`: the
+pre-existing count and the first ten ids. Two complete lists that share none
+record `failed`. When every failed check has pre-existing failures and none
+new, the verdict is `pre_existing`; under the default
+`"preExisting": "proceed"`, with no check skipped for want of one, the
+candidate then goes on: its check stays `failed`, and nothing stops. With `"preExisting": "strict"`, or any new failure, it stops as
+`check_failed`, and the stop says "N new, M already failing on the main line",
+naming the new failures first. Two lists that can't both be named completely
+share nothing, so the candidate stops as before. A diff check never breaks the
+base: by its own measure the base's diff covers nothing, so a base run that
+fails it journals no `base.broken`. Its result depends on the base, so no
+recorded run of it is reused or carried across a base move, and its `scope` and
+`preExisting` are part of its definition.
+
+In a batch, a first culprit whose failures were all pre-existing lands alone,
+from its own prefix run, and the rest go back to queued for the next round. A
+later culprit stops as before; its lone re-queue gets the full judgement.
 
 ### Reused checks
 

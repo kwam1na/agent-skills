@@ -327,6 +327,20 @@ and passed. Without a complete failure list the retry runs the whole check, and 
  "namedTests": ["./run-unit-tests", "--report", "reports/unit.json", "{ids}"]}
 ```
 
+**Scope a check that runs over the diff.** A check that checks only what a change touches, a linter of changed
+files or the tests changed files select, covers nothing when the queue re-runs it on the base, so every failure
+reads as the candidate's. Declare it `"scope": "diff"` and give it a whole `{scopeFile}` element: a file outside the
+checkout listing the paths to check, sorted and each ended by NUL, as `git diff -z --name-only` prints them. The base
+re-run then runs over the candidate's paths, and a candidate whose every failure the base has too goes on, with the
+count on the record, unless the check sets `"preExisting": "strict"`. Its failures are compared by id, so give it a
+report or a failure pattern that names each one. `doctor` names a diff check without `{scopeFile}`, which runs as a
+fixed one.
+
+```text example outline
+{"id": "lint-changed", "argv": ["./lint-files", "--from", "{scopeFile}"], "cwd": ".", "reasons": ["changed files"],
+ "prerequisites": [], "scope": "diff"}
+```
+
 **Say what failed in the lead's full suite.** `fullHealth` is one command, so name the reports its checks write in
 `fullHealthReports`, each `{check, path, format, rerun?}`, and a failed `lead-suite` line names each failing check and
 its failures, with the path of a log of the whole output. A runner of your own can write one `check-failures/1` file

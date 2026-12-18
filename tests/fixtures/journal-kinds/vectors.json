@@ -1396,6 +1396,52 @@
       "line": "After 0s"
     },
     {
+      "kind": "base.rerun.finished",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "base": {
+          "ref": "integrate/delivery-story",
+          "head": "9f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b"
+        },
+        "seconds": 95,
+        "verdict": "pre_existing",
+        "results": [
+          {
+            "check": "lint-changed",
+            "result": "pre_existing",
+            "new": 0,
+            "preExisting": 62,
+            "log": "logs/20261116T102000Z-004-b2c3d4e5-lint-changed.base-rerun.log"
+          }
+        ]
+      },
+      "head": "The main line already fails it",
+      "line": "After 1m 35s"
+    },
+    {
+      "kind": "base.rerun.finished",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "base": {
+          "ref": "integrate/delivery-story",
+          "head": "9f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b"
+        },
+        "seconds": 240,
+        "verdict": "candidate_failed",
+        "results": [
+          {
+            "check": "unit",
+            "result": "unrelated",
+            "log": "logs/20261116T102000Z-004-b2c3d4e5-unit.base-rerun.log"
+          }
+        ]
+      },
+      "head": "The main line passed it",
+      "line": "After 4m"
+    },
+    {
       "kind": "base.rerun.stopped",
       "lane": "lane-1",
       "subject": "APP-12",
@@ -2317,6 +2363,40 @@
       },
       "head": "The queue was held",
       "line": "The guide named a file the skill does not ship."
+    },
+    {
+      "kind": "turn.joined",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "joined": [
+          "APP-13"
+        ],
+        "members": [
+          "APP-12",
+          "APP-13"
+        ]
+      },
+      "head": "A waiting queue turn took in APP-13",
+      "line": "It now takes APP-12 and APP-13, as one batch"
+    },
+    {
+      "kind": "turn.joined",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "joined": [
+          "APP-13",
+          "APP-14"
+        ],
+        "members": [
+          "APP-12",
+          "APP-13",
+          "APP-14"
+        ]
+      },
+      "head": "A waiting queue turn took in APP-13 and APP-14",
+      "line": "It now takes APP-12, APP-13 and APP-14, as one batch"
     },
     {
       "kind": "deferral.breached",
