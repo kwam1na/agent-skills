@@ -1994,11 +1994,13 @@ class RegenerableListingTests(MergeQueueTestCase):
 
 
 REVIEW_GATE = """
-import os, subprocess, sys, time
+import os, shutil, subprocess, sys, time
 remote = os.environ["MQ_REMOTE"]
 branch, head = sys.argv[1], sys.argv[2]
 with open(os.environ["MQ_LOG"], "a") as log:
     log.write("review " + branch + " " + head + "\\n")
+if os.environ.get("MQ_STATE_FILE"):  # the record as the gate found it, for a case that reads the checking panel
+    shutil.copy(os.environ["MQ_STATE_FILE"], os.environ["MQ_LOG"] + ".at-review-" + head)
 listed = subprocess.run(["git", "ls-remote", "--heads", remote, "refs/heads/" + branch],
                         capture_output=True, text=True, check=True).stdout.split()
 mode = os.environ.get("MQ_REVIEW", "current")
@@ -2009,6 +2011,9 @@ if mode == "pause":
     time.sleep(2)
 if mode == "missing":
     sys.exit("no review by the pipeline yet; token=ghp_SECRETVALUE123")
+if mode == "pending":
+    sys.stderr.write("no current review yet (waited 1s)\\n")
+    sys.exit(4)
 if mode == "stale" or not listed or listed[0] != head:
     sys.exit("the latest review is of another head")
 """
@@ -2145,6 +2150,108 @@ class ReviewGateTests(MergeQueueTestCase):
         document = self.run_queue(adopter, "feature")[-1].document()
         self.assertEqual(document["outcome"], "merged", document.get("stop"))
 
+    def carrying(self, review: str = "current") -> Adopter:
+        """A gate that carries the review across a clean sync, and copies the record as it found it."""
+        adopter = self.environment_adopter({"MQ_REVIEW": review}, {"reviewGate": {**GATE, "carry": "clean-sync"}})
+        adopter.binding["environment"]["MQ_STATE_FILE"] = str(adopter.state / state_tool.STATE_FILE)
+        adopter.advance_base({"tools/review_gate.py": REVIEW_GATE.lstrip(),
+                              ".agents/orchestration.json": json.dumps(adopter.binding, indent=2) + "\n"})
+        return adopter
+
+    def reviewed(self, adopter: Adopter) -> list[list[str]]:
+        return [line.split()[1:] for line in adopter.log_lines() if line.startswith("review ")]
+
+    def test_a_clean_sync_carries_the_review_checked_at_the_handed_head_before_the_branch_moves(self) -> None:
+        adopter = self.carrying()
+        handed = self.candidate(adopter, {"src/app.txt": "app two\n"})
+        base = adopter.advance_base({"src/lib.txt": "lib two\n"})
+        document = self.run_queue(adopter, "feature")[-1].document()
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+        # Once, at the handed head, before ready: the branch hadn't moved, so the gate read it there.
+        self.assertEqual(self.forge_steps(adopter), ["review feature", "forge ready", "forge merge"])
+        self.assertEqual(self.reviewed(adopter), [["feature", handed]])
+        self.assertNotEqual(document["syncedHead"], handed, "the base moved, so the sync made a new head")
+        [carried] = journaled(adopter, "review.gate.carried", "feature")
+        self.assertFacts(carried, "review.gate.carried",
+                         {"from": handed, "to": document["syncedHead"], "base": {"ref": "main", "head": base}})
+        # While the gate ran, the checking panel held its step, with its start.
+        found = json.loads(Path(str(adopter.root / "log.txt") + ".at-review-" + handed).read_text())
+        panel = found["meta"]["checking"]["now"]
+        self.assertEqual(panel["subject"], "feature")
+        [step] = panel["steps"]
+        self.assertEqual((step["label"], step["state"]), (f"review at {handed[:7]}", "running"))
+        self.assertIn("startedAt", step)
+        self.assertIsNone(json.loads((adopter.state / state_tool.STATE_FILE).read_text())["meta"]["checking"]["now"], "the panel is cleared after the merge")
+
+    def test_a_sync_with_a_conflicted_regenerable_path_runs_the_gate_at_the_synced_head(self) -> None:
+        adopter = self.carrying()
+        handed = self.candidate(adopter, {"src/app.txt": "app two\n", "gen/generated.txt": "app two\nlib one\n"})
+        adopter.advance_base({"src/lib.txt": "lib two\n", "gen/generated.txt": "app one\nlib two\n"})
+        document = self.run_queue(adopter, "feature")[-1].document()
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+        self.assertEqual(self.forge_steps(adopter), ["forge ready", "review feature", "forge merge"])
+        self.assertEqual(self.reviewed(adopter), [["feature", document["syncedHead"]]])
+        self.assertNotEqual(document["syncedHead"], handed)
+        self.assertEqual(journaled(adopter, "review.gate.carried"), [])
+
+    def test_a_carried_review_no_longer_current_stops_before_the_branch_moves(self) -> None:
+        adopter = self.carrying("stale")
+        handed = self.candidate(adopter, {"src/app.txt": "app two\n"})
+        adopter.advance_base({"src/lib.txt": "lib two\n"})
+        before = adopter.tip("main")
+        document = self.assertStopped(self.run_queue(adopter, "feature"), "review_not_current")
+        self.assertIn(f"no current review at {handed}", document["stop"]["detail"])
+        self.assertNotIn("leftOnBranch", document["stop"])
+        # Neither ready nor merge ran, and the lane's branch never left its handed head.
+        self.assertEqual(self.forge_steps(adopter), ["review feature"])
+        self.assertEqual(adopter.tip("feature"), handed)
+        self.assertEqual(adopter.tip("main"), before)
+        self.assertEqual(journaled(adopter, "review.gate.carried"), [])
+
+    def test_a_gate_whose_wait_ended_before_the_review_arrived_says_so(self) -> None:
+        adopter = self.gated("pending")
+        self.candidate(adopter, {"src/app.txt": "app two\n"})
+        before = adopter.tip("main")
+        document = self.assertStopped(self.run_queue(adopter, "feature"), "review_not_current")
+        self.assertRegex(document["stop"]["detail"],
+                         rf"^the review of {document['syncedHead']} didn't arrive within \d+s: feature has no current "
+                         rf"review at {document['syncedHead']}; its output is in logs/\S+\.log under the state directory$")
+        self.assertFalse(document["stop"]["queueStopped"])
+        self.assertEqual(adopter.tip("main"), before)
+        self.assertNotIn("forge merge", self.forge_steps(adopter))
+
+    def test_a_batch_member_clean_against_the_base_it_lands_on_carries(self) -> None:
+        adopter = self.carrying()
+        one = self.candidate(adopter, {"src/one.txt": "one\n"}, name="one")
+        two = self.candidate(adopter, {"src/two.txt": "two\n"}, name="two")
+        base = adopter.tip("main")
+        documents = {result.document()["candidate"]: result.document()
+                     for result in adopter.runner().run_command("batch", ["one", "two"])}
+        self.assertEqual((documents["one"]["outcome"], documents["two"]["outcome"]), ("merged", "merged"))
+        self.assertEqual(self.reviewed(adopter), [["one", one], ["two", two]])
+        carried = journaled(adopter, "review.gate.carried")
+        self.assertEqual([entry["subject"] for entry in carried], ["one", "two"])
+        # Each against the base it landed on: two's is the base one landed as.
+        self.assertFacts(carried[0], "review.gate.carried", {
+            "from": one, "to": documents["one"]["syncedHead"], "base": {"ref": "main", "head": base}})
+        self.assertFacts(carried[1], "review.gate.carried", {
+            "from": two, "to": documents["two"]["syncedHead"],
+            "base": {"ref": "main", "head": documents["one"]["mergedHead"]}})
+
+    def test_a_batch_member_that_conflicts_with_the_one_before_it_is_reviewed_at_its_synced_head(self) -> None:
+        # Each is clean against the starting base, but both change the generated file, so the second conflicts with
+        # the first once it has landed; the conflict is in a regenerable path, so the batch still lands it.
+        adopter = self.carrying()
+        one = self.candidate(adopter, {"src/app.txt": "app two\n", "gen/generated.txt": "app two\nlib one\n"},
+                             name="one")
+        self.candidate(adopter, {"src/lib.txt": "lib two\n", "gen/generated.txt": "app one\nlib two\n"}, name="two")
+        documents = {result.document()["candidate"]: result.document()
+                     for result in adopter.runner().run_command("batch", ["one", "two"])}
+        self.assertEqual((documents["one"]["outcome"], documents["two"]["outcome"]), ("merged", "merged"),
+                         [documents["one"].get("stop"), documents["two"].get("stop")])
+        self.assertEqual(self.reviewed(adopter), [["one", one], ["two", documents["two"]["syncedHead"]]])
+        self.assertEqual([entry["subject"] for entry in journaled(adopter, "review.gate.carried")], ["one"])
+
     def test_without_a_gate_merging_is_unchanged(self) -> None:
         adopter = self.environment_adopter({"MQ_REVIEW": "missing"})
         self.candidate(adopter, {"src/app.txt": "app two\n"})
@@ -2164,6 +2271,10 @@ class ReviewGateTests(MergeQueueTestCase):
             with self.subTest(name):
                 problems = queue.binding_errors({**binding, "reviewGate": gate})
                 self.assertTrue(any(error in problem for problem in problems), problems)
+        with self.subTest("a carry other than clean-sync"):
+            problems = queue.binding_errors({**binding, "reviewGate": {**GATE, "carry": "always"}})
+            self.assertTrue(any(problem.startswith("/reviewGate/carry") for problem in problems), problems)
+        self.assertEqual(queue.binding_errors({**binding, "reviewGate": {**GATE, "carry": "clean-sync"}}), [])
         for head in ("{expectedHead}", "{head}"):
             with self.subTest(head=head):
                 self.assertEqual(queue.binding_errors({**binding, "reviewGate": {"argv": [PY, "gate.py", head]}}), [])

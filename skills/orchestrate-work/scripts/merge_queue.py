@@ -75,6 +75,7 @@ FORGE_RETRY_FIRST = 5.0
 FORGE_RETRY_LONGEST = 60.0
 # The requeued stops a pause journals with its cause: nothing was at fault, and serve takes the candidate again.
 PAUSES = frozenset({"forge_unavailable", "base_moved"})
+REVIEW_PENDING = 4  # a review gate whose wait ended before the review arrived, as pr-review-current exits
 # The highest signal number: an exit of 128 plus one up to this reports a run stopped by that signal.
 HIGHEST_SIGNAL = signal.NSIG - 1
 # Reasons for which the runner attempted nothing and leaves the queue as it was.
@@ -4379,6 +4380,14 @@ class Runner:
             checkMode="single" if batch_synced is None else "batch",
         )
         timeout = self.binding["checkTimeoutSeconds"]
+        # A clean sync carries the review the lead accepted: the gate checks it is still current at the handed head,
+        # before the branch moves, and the synced head needs no review of its own.
+        carried = self.carries(handed, base_head)
+        if carried:
+            self.review_gate(subject, handed, anchor, context.with_values(head=handed, expectedHead=handed,
+                                                                          treeSha=self.tree(handed)))
+            self.journal("review.gate.carried", subject,
+                         data={"from": handed, "to": synced, "base": {"ref": self.base, "head": base_head}})
         # The forge merges a branch and a review gate reads the branch's head, so the branch holds the synced head now.
         moved = self.move_branch(branch, handed, synced)
         if moved.returncode != 0:
@@ -4394,7 +4403,8 @@ class Runner:
             if readied.returncode != 0:
                 said, kept = self.refusal("ready", readied)
                 raise Stop("ready_refused", f"ready refused {subject}: {said}; {kept}")
-            self.review_gate(subject, synced, anchor, context)
+            if not carried:
+                self.review_gate(subject, synced, anchor, context)
 
             def landed() -> bool:
                 moved_to = self.fetch(self.base, "base")
@@ -4442,18 +4452,64 @@ class Runner:
                          answers=[entry["id"] for entry in breaks_since_repair(journal)])
         result.outcome = "merged"
 
-    def review_gate(self, subject: str, synced: str, anchor: Path, context: Context) -> None:
-        """Merge only with a review current at the synced head, when the binding declares a gate that says so."""
+    def carries(self, handed: str, base_head: str) -> bool:
+        """Whether the review at the handed head carries to its sync onto ``base_head``: the binding's gate allows a
+        clean-sync carry, and the handed head merges with that base conflicting nowhere, regenerable paths included.
+        Recomputed at merge time; the synced head already passed compare_with_review."""
+        gate = self.binding.get("reviewGate")
+        if gate is None or gate.get("carry") != "clean-sync":
+            return False
+        return self.git("merge-tree", "--write-tree", "--no-messages", handed, base_head,
+                        check=False).returncode == 0
+
+    def review_step(self, subject: str, head: str, state: str) -> None:
+        """Show the review gate on the checking panel as a step, "review at <head>", with its start, and its finish once
+        it has one. A lone candidate's merge has no panel of its own, so the step makes one."""
+        label, stamp = f"review at {head[:7]}", now()
+
+        def build(current: dict) -> tuple[dict, dict]:
+            checking = current["meta"]["checking"]["now"]
+            if state == "running":
+                step = {"label": label, "state": state, "startedAt": stamp}
+                if checking is None:
+                    return {}, {"/meta/checking/now": {"subject": subject, "title": self.item(subject)["title"],
+                                                       "startedAt": stamp, "steps": [step]}}
+                steps = [row for row in checking["steps"] if row["label"] != label] + [step]
+            elif checking is None:
+                return {}, {}
+            else:
+                steps = [{**row, "state": state, "finishedAt": stamp} if row["label"] == label else row
+                         for row in checking["steps"]]
+            return {}, {"/meta/checking/now/steps": steps}
+
+        with contextlib.suppress(Stop, delivery_state.StateError):
+            self.write(build=build)
+
+    def review_gate(self, subject: str, head: str, anchor: Path, context: Context) -> None:
+        """Merge only with a review current at ``head``, when the binding declares a gate that says so: the synced
+        head, or the handed head when the review carries across a clean sync. The checking panel shows the step."""
         gate = self.binding.get("reviewGate")
         if gate is None:
             return
-        completed = self.forge_step("review-gate", gate["argv"], anchor, context,
-                                    gate.get("timeoutSeconds", self.binding["checkTimeoutSeconds"]))
-        if completed.timed_out or completed.returncode != 0:
+        self.review_step(subject, head, "running")
+        began = self.clock()
+        try:
+            completed = self.forge_step("review-gate", gate["argv"], anchor, context,
+                                        gate.get("timeoutSeconds", self.binding["checkTimeoutSeconds"]))
+        except BaseException:
+            self.review_step(subject, head, "failed")
+            raise
+        passed = not completed.timed_out and completed.returncode == 0
+        self.review_step(subject, head, "passed" if passed else "timed_out" if completed.timed_out else "failed")
+        if not passed:
             # Its output may carry whatever the forge printed, secrets included: it stays in a log, as a failed check's does.
             log = self.save_log("review-gate", completed)
+            if completed.returncode == REVIEW_PENDING and not completed.timed_out:
+                raise Stop("review_not_current",
+                           f"the review of {head} didn't arrive within {self.clock() - began:.0f}s: {subject} has no "
+                           f"current review at {head}; its output is in {log} under the state directory")
             how = "timed out" if completed.timed_out else f"exited {completed.returncode}"
-            raise Stop("review_not_current", f"the review gate {how}: {subject} has no current review at {synced}; "
+            raise Stop("review_not_current", f"the review gate {how}: {subject} has no current review at {head}; "
                                              f"its output is in {log} under the state directory")
 
     # -- batch -------------------------------------------------------------

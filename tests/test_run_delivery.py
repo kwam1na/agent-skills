@@ -1117,7 +1117,8 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
 
     def test_pr_review_current_passes_only_a_current_passing_review_at_the_named_head(self) -> None:
         """`pr-review-current` is a ready-made reviewGate: exit 0 only for the configured review, current and passing
-        at that head; every other answer exits non-zero with one line on stderr."""
+        at that head; every other answer exits non-zero with one line on stderr: 4 for a review that hasn't arrived,
+        75 for a forge failing transiently, 2 for any other refusal."""
         fx = self.fixture()
         m = fx.main
         sh("git", "checkout", "-q", "-b", "feature/FX-2", cwd=m)
@@ -1138,9 +1139,9 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
             self.assertNotIn("Traceback", done.stderr)
             return done.returncode, done.stdout, done.stderr
 
-        def refused(answer: tuple[int, str, str], reason: str) -> None:
+        def refused(answer: tuple[int, str, str], reason: str, exit: int = 2) -> None:
             code, _, err = answer
-            self.assertNotEqual(code, 0, f"passed: {answer}")
+            self.assertEqual(code, exit, f"exited {code}, not {exit}: {answer}")
             self.assertEqual(len(err.strip().splitlines()), 1, f"the reason isn't one line: {err!r}")
             self.assertIn(reason, err)
 
@@ -1152,19 +1153,21 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
             "source": "feature/FX-2", "destination": "main", "state": "open", "title": "FX-2: one"}}))
         passed = {"name": "pipe", "state": "passed", "at": "2026-01-01T00:00:10"}
         current = {"author": "Pipeline Bot", "at": "2026-01-01T00:00:30", "body": "fine"}
+        # A review not yet in exits 4, whatever keeps it out; a failed pipeline is a refusal, 2.
         cases = [
-            ("no checks and no review", {"checks": [], "reviews": []}, "no current Pipeline Bot review"),
-            ("a pending pipeline", {"checks": [{**passed, "state": "pending"}], "reviews": [current]}, "pipe pending"),
-            ("a failed pipeline", {"checks": [{**passed, "state": "failed"}], "reviews": [current]}, "pipe failed"),
+            ("no checks and no review", {"checks": [], "reviews": []}, "no current Pipeline Bot review", 4),
+            ("a pending pipeline", {"checks": [{**passed, "state": "pending"}], "reviews": [current]}, "pipe pending",
+             4),
+            ("a failed pipeline", {"checks": [{**passed, "state": "failed"}], "reviews": [current]}, "pipe failed", 2),
             ("a review from before the pipeline", {"checks": [passed], "reviews": [{**current, "at": "2026-01-01T00:00:05"}]},
-             "no current Pipeline Bot review"),
+             "no current Pipeline Bot review", 4),
             ("someone else's review", {"checks": [passed], "reviews": [{**current, "author": "Someone"}]},
-             "no current Pipeline Bot review"),
+             "no current Pipeline Bot review", 4),
         ]
-        for what, answer, reason in cases:
+        for what, answer, reason, exit in cases:
             with self.subTest(what):
                 reviews.write_text(json.dumps(answer))
-                refused(gate(), reason)
+                refused(gate(), reason, exit)
         reviews.write_text(json.dumps({"checks": [passed], "reviews": [current]}))
         code, out, err = gate()
         self.assertEqual((code, err), (0, ""), out)
@@ -1176,13 +1179,23 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         with self.subTest("an adapter's own error, over several lines, is one line"):
             loud = {"argv": ["sh", "-c", "printf 'forge said no\\nand said why\\n' >&2; exit 3"]}
             refused(gate(conf={**conf, "forge": loud}), "and said why")
+        with self.subTest("a forge failing transiently exits 75, at once without --wait and at the deadline with it"):
+            # The forge answers every call but `reviews`, which fails as a 503 would: exit 75.
+            flaky = {"argv": ["sh", "-c", 'if [ "$1" = reviews ]; then echo "503 from the forge" >&2; exit 75; fi; '
+                              f'exec {shlex.quote(sys.executable)} -B tools/fake_forge.py "$@"', "sh"]}
+            refused(gate(conf={**conf, "forge": flaky}), "503 from the forge", 75)
+            started = time.monotonic()
+            answer = gate("--wait")
+            refused(answer, "retried until the wait's deadline", 75)
+            self.assertIn("503 from the forge", answer[2])
+            self.assertLess(time.monotonic() - started, 20, "retried past waitSeconds")
         gate(conf=conf)
         with self.subTest("without --wait it answers at once, however long waitSeconds is"):
             gate(conf={**conf, "review": {**conf["review"], "pr": {"author": "Pipeline Bot", "waitSeconds": 30}}})
             reviews.write_text(json.dumps({"checks": [{**passed, "state": "pending"}], "reviews": []}))
             started = time.monotonic()
             answer = gate()
-            refused(answer, "pipe pending")
+            refused(answer, "pipe pending", 4)
             self.assertNotIn("waited", answer[2])
             self.assertLess(time.monotonic() - started, 10, "waited without --wait")
             gate(conf=conf)
@@ -1190,7 +1203,7 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
             reviews.write_text(json.dumps({"checks": [{**passed, "state": "pending"}], "reviews": []}))
             started = time.monotonic()
             answer = gate("--wait")
-            refused(answer, "waited 1s")
+            refused(answer, "waited 1s", 4)
             self.assertLess(time.monotonic() - started, 20, "waited past waitSeconds")
         with self.subTest("--wait waits out a forge still showing the PR at its old head"):
             gate(conf={**conf, "review": {**conf["review"], "pr": {"author": "Pipeline Bot", "waitSeconds": 30}}})

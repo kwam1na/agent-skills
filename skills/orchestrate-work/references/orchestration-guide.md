@@ -256,6 +256,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `check.excused` | On the repair's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: a known failure on the main line let work through, naming the candidate, the check and the tests, as evidence for the repair. | the ticket, or the epic | Check excused |
 | `check.reused` | None: the candidate's work item already says it was handed off and is being checked; the reused check shows in the record and the views. | nowhere | - |
 | `check.carried` | None: the candidate's work item already says it was handed off and is being checked; the carried checks and the base commits they were not run on show in the record and the views. | nowhere | - |
+| `review.gate.carried` | None: the merge posts with candidate.merged; the carry shows in the record and the views. | nowhere | - |
 | `candidate.merged` | On the ticket: the merge commit, the checks run, and any check reported but not awaited; the ticket moves to its review or completed state. | the ticket | Merged |
 | `candidate.stopped` | On the ticket: the stop code and what happens next, whether returned to the lane, re-queued or pending a decision, and what each failed check's report found, with each failure's id and rerun command to copy. | the ticket | Stopped |
 | `base.rerun.started` | None: the candidate's failure already reached the lead as `check.failed`, and the record and the views show the re-run in progress. | nowhere | - |
@@ -2148,6 +2149,28 @@ from the head it landed on.
 A base that moves again under a candidate after `run` has re-synced it puts
 the candidate back to `queued` as `base_moved`, journaled the same way, rather
 than stopping it.
+
+### A review that carries across a clean sync
+
+The binding's `reviewGate` runs after `ready` and before `merge`, at the synced
+head. With `reviewGate.carry` set to `clean-sync`, the queue first asks
+whether the handed head merges with the base it lands on conflicting nowhere,
+as `git merge-tree --write-tree` sees it, regenerable paths included. When it
+does, the gate runs once at the handed head, before the lane's branch moves,
+which checks that the review the lead accepted is still current on the forge,
+and `review.gate.carried` records the carry from the handed head to the synced
+one, with the base. A gate that refuses there stops the candidate as
+`review_not_current` with its branch never moved. A sync with any conflicted
+path runs the gate at the synced head, as without `carry`. A batch member is
+judged the same way, against the base it lands on, so a member clean against
+the starting base but not against an earlier member's change is reviewed at
+its synced head.
+
+A gate that exits 4 says its wait ended before the review arrived, and the stop
+says the review of that head didn't arrive within the seconds the gate ran. A
+gate that exits 75 is tried again within `forgeRetrySeconds`, as above. While
+the gate runs, `meta.checking.now.steps` holds a step `review at <head>` with
+its `startedAt`, and its `finishedAt` once it ends.
 
 ### What the record shows about checks
 

@@ -31,7 +31,9 @@ Lead:
   lead-sync --merge | --abandon | --to-integration BRANCH --reason TEXT   [--resume]
   lead-known-failure --check ID --test REGEX [--test REGEX ...] --repair REF --why TEXT
 Merge queue:
-  pr-review-current --branch B --head H [--wait]   (a reviewGate: exit 0 only for a current, passing review.pr review)
+  pr-review-current --branch B --head H [--wait]   (a reviewGate: exit 0 only for a current, passing review.pr review;
+                                                   4 when the wait ended before it arrived, 75 for a transient forge
+                                                   failure)
 Anyone:
   view [--archive PATH] [--port N]
 
@@ -6293,7 +6295,7 @@ def retried(call: Callable[[], dict], deadline: float) -> dict:
         except Transient as error:
             left = deadline - clk.time()
             if left <= 0:
-                raise Stop(f"{error} (a transient failure, retried until the wait's deadline)") from None
+                raise Transient(f"{error} (a transient failure, retried until the wait's deadline)") from None
             clk.sleep(min(delay, left))
             delay = min(delay * 2, BACKOFF_MOST)
 
@@ -6489,13 +6491,26 @@ def pr_review(args) -> None:
           "each current review saying which.")
 
 
+class Pending(Stop):
+    """The gate's wait ended before every required review arrived: exit 4, which the merge queue words as a review
+    that didn't arrive within its wait."""
+
+
+PENDING_EXIT = 4
+
+
 def pr_review_current(args) -> None:
     """The merge queue's reviewGate: exit 0 only when review.pr's review is current and passing at --head.
 
     It runs in the queue's checkout of the base, where no delivery is named, so it reads only the repository's own
-    configuration. Every refusal is one line on stderr, an adapter's own included, for the queue's log."""
+    configuration. Every refusal is one line on stderr, an adapter's own included, for the queue's log. A wait that
+    ended before the review arrived exits 4, a last forge call that failed transiently 75 (as the adapter did), a
+    silent reviewer 3, and any other refusal 2."""
     try:
         review_gate(args)
+    except (Pending, Transient) as error:
+        print(f"run-delivery: {' '.join(str(error).split())}", file=sys.stderr)
+        sys.exit(PENDING_EXIT if isinstance(error, Pending) else TRANSIENT_EXIT)
     except Stop as error:
         raise type(error)(" ".join(str(error).split())) from None
 
@@ -6537,7 +6552,7 @@ def review_gate(args) -> None:
     if conf["legacy"]:
         author = conf["raw"]["author"]
         if read["status"] == "pending":
-            raise Stop(f"no current {author} review at {args.head[:10]}"
+            raise Pending(f"no current {author} review at {args.head[:10]}"
                        + (f" (waited {wait}s)" if args.wait else "") + f": {states}")
         review = read["reviewers"][LEGACY_REVIEWER]["review"]
         print(f"{author} review of {args.head[:10]} at {review['at']} is current: {states}")
@@ -6549,7 +6564,8 @@ def review_gate(args) -> None:
     required = [r["id"] for r in conf["reviewers"] if r["required"]]
     missing = [rid for rid in required if read["reviewers"][rid]["state"] != "current"]
     if missing or any(ch["state"] != "passed" for ch in read["checks"]) or not read["checks"]:
-        raise Stop(f"no current review at {args.head[:10]} from {', '.join(missing) or 'the pipeline'}"
+        refusal = Pending if read["status"] == "pending" else Stop
+        raise refusal(f"no current review at {args.head[:10]} from {', '.join(missing) or 'the pipeline'}"
                    + (f" (waited {wait}s)" if args.wait else "") + f": {states}")
     unmet = pr_review_gates.live_refusals(conf["reviewers"], read["reviewers"], args.head)
     if unmet:
@@ -25229,7 +25245,8 @@ def main(argv: list[str] | None = None) -> None:
     p = command(sub, "open-pr"); p.add_argument("key"); p.add_argument("--title", required=True)
     p.add_argument("--body-file", required=True); p.set_defaults(fn=open_pr)
     p = command(sub, "pr-review-current", help="a reviewGate for the merge queue: exit 0 only when review.pr's "
-                "review is current and passing at --head")
+                "review is current and passing at --head; 4 when the wait ended before it arrived, 75 for a transient "
+                "forge failure")
     p.add_argument("--branch", required=True); p.add_argument("--head", required=True)
     p.add_argument("--wait", action="store_true", help="wait up to review.pr's waitSeconds for the review")
     p.set_defaults(fn=pr_review_current)
