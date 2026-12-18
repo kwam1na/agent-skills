@@ -310,21 +310,21 @@ class LegacyCharacterizationTests(PrReviewCase):
 
     def test_pr_review_current_passes_only_a_current_review_with_one_line_refusals(self) -> None:
         cases = [
-            ("no checks and no review", [], [], f"no current Pipeline Bot review at {self.head[:10]}: no checks"),
-            ("a pending pipeline", [PENDING], [comment("Pipeline Bot", "2026-01-01T00:00:30", "x")], "pipe pending"),
-            ("a failed pipeline", [FAILED], [], f"the pipeline failed at {self.head[:10]}: pipe failed"),
+            ("no checks and no review", [], [], f"no current Pipeline Bot review at {self.head[:10]}: no checks", 4),
+            ("a pending pipeline", [PENDING], [comment("Pipeline Bot", "2026-01-01T00:00:30", "x")], "pipe pending", 4),
+            ("a failed pipeline", [FAILED], [], f"the pipeline failed at {self.head[:10]}: pipe failed", 2),
         ]
-        for what, checks, reviews, reason in cases:
+        for what, checks, reviews, reason, exit in cases:
             with self.subTest(what):
                 self.answer(checks, reviews)
                 code, out, err = self.gate()
-                self.assertEqual(code, 2, err)
+                self.assertEqual(code, exit, err)
                 self.assertEqual(len(err.strip().splitlines()), 1, err)
                 self.assertIn(reason, err)
         with self.subTest("waited"):
             self.answer([PENDING], [])
             code, _, err = self.gate("--wait")
-            self.assertEqual(code, 2, err)
+            self.assertEqual(code, 4, err)
             self.assertIn(f"no current Pipeline Bot review at {self.head[:10]} (waited 1s): pipe pending", err)
         self.answer([PASSED], [comment("Pipeline Bot", "2026-01-01T00:00:30", "fine")])
         code, out, err = self.gate()
@@ -772,7 +772,7 @@ class ReviewGateTests(PrReviewCase):
         with self.subTest("a required reviewer pending"):
             self.answer([PASSED], [by_codex()])
             code, _, err = self.gate()
-            self.assertEqual(code, 2, err)
+            self.assertEqual(code, 4, err)
             self.assertEqual(err.strip(), f"run-delivery: no current review at {self.head[:10]} from primary: pipe passed")
         with self.subTest("an optional reviewer absent"):
             self.clock(T0_EPOCH + 301)
@@ -822,7 +822,7 @@ class RetryTests(PrReviewCase):
         self.clock(T0_EPOCH + 60)
         self.scripted(find=[self.transient()])
         code, _, err = self.gate("--wait")
-        self.assertEqual(code, 2, err)
+        self.assertEqual(code, 75, err)
         self.assertIn("forge find failed transiently", err)
         self.assertEqual((self.sleeps(), self.forge_calls()), ([], ["find"]))
 
