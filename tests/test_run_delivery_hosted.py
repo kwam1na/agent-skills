@@ -1315,7 +1315,9 @@ class HubTriggerTests(unittest.TestCase):
                                          (['lead-assign','PH-1','--lane','lane-1','--title','One'],'lead_assign',False,None),
                                          # A command that is no trigger publishes no hub, even when it exits with an error.
                                          (['lead-assign','PH-1','--lane','lane-1','--title','One'],'lead_assign',False,leaves)):
+            # The configuration is cfg's stub alone: main() resolves none of this repository's deliveries.
             with self.subTest(command=command[0],exits=stub is not None), mock.patch.object(flow,name,side_effect=stub) as ran, mock.patch.object(flow,'cfg',return_value=member), \
+                    mock.patch.object(flow,'Config',side_effect=flow.Stop("this case has no configuration but cfg's")), \
                     mock.patch.object(flow,'hubs_registered',return_value=False),mock.patch.object(flow,'listener_lines',return_value=[]), \
                     mock.patch.object(flow,'open_view_lines',return_value=[]),mock.patch.object(flow,'supervisor_line',return_value=None), \
                     mock.patch.object(flow,'hosted_line',return_value=None),mock.patch.object(flow,'hosted_info',return_value={'state':'disabled'}), \
