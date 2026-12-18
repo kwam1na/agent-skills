@@ -344,14 +344,23 @@ def serve_argv(script: Path) -> list[str]:
     return [sys.executable, "-B", str(script), "{port}", "{dir}"]
 
 
-# Holds a port of its own: listens, prints the port, and never answers what it accepts.
+# Holds a port of its own: listens, prints the port, and answers every request with a 200 that isn't any marker, so
+# only a probe that checks the marker's bytes tells it from the server under test.
 SQUATTER = r'''
-import socket, time
+import socket
 s = socket.socket()
 s.bind(("127.0.0.1", 0))
 s.listen()
 print(s.getsockname()[1], flush=True)
-time.sleep(60)
+while True:
+    connection, _ = s.accept()
+    with connection:
+        connection.settimeout(1)
+        try:
+            connection.recv(65536)
+            connection.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 3\r\n\r\nnot")
+        except OSError:
+            pass
 '''
 
 
