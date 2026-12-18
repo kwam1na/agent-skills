@@ -370,12 +370,14 @@ class LeadMayStopTests(HookCase):
         self.lease(fx, os.getpid(), 5)
         self.assertEqual(self.stop(fx), {"verdict": "allow"})
         self.assertEqual(len(self.held(fx)), 2)
-        # A running wait doesn't wake on hook.held: each runs to its timeout.
+        # A running wait doesn't wake on hook.held: each runs to its timeout, having read the machine's load, so the
+        # loaded wait can't pass by skipping the reading.
         for wait, output in ((calm, "wait.json"), (loaded, "wait-loaded.json")):
             with self.subTest(wait=output):
                 wait.communicate(timeout=30)
                 result = json.loads((fx.tmp / output).read_text())
                 self.assertEqual((result["woke"], result["events"]), ("expired", []), result)
+                self.assertNotIn("load", result["unavailable"], result)
 
     def test_two_open_deliveries_in_one_checkout_warn_naming_each_without_a_listener_even_under_enforce(self) -> None:
         fx = self.fixture()
