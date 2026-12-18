@@ -253,7 +253,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `check.failed` | None: its outcome posts with `candidate.stopped` once the failure is classified. | nowhere | - |
 | `check.superseded` | None: the acceptance or the broken main line that ended the run posts on its own. | nowhere | - |
 | `check.retried` | On the flake's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: one more retry, naming the candidate and the failing tests, as evidence for fixing the flake. | the ticket, or the epic | Check retried |
-| `check.excused` | On the repair's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: a known failure on the main line let work through, naming the candidate, the check and the tests, as evidence for the repair. | the ticket, or the epic | Check excused |
+| `check.excused` | On the repair's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: a known failure on the main line, or a known flake, let work through, naming the candidate, the check and the tests, as evidence for the repair or the flake's ticket. | the ticket, or the epic | Check excused |
 | `check.reused` | None: the candidate's work item already says it was handed off and is being checked; the reused check shows in the record and the views. | nowhere | - |
 | `check.carried` | None: the candidate's work item already says it was handed off and is being checked; the carried checks and the base commits they were not run on show in the record and the views. | nowhere | - |
 | `review.gate.carried` | None: the merge posts with candidate.merged; the carry shows in the record and the views. | nowhere | - |
@@ -265,7 +265,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `base.broken` | On the epic: the stop code and its detail (the failing check, an unverified merge, a base that moved under a batch, or a batch that landed in part), and that the queue is stopped; `base.repaired` reopens it. | the epic | The delivery base is broken; the queue is stopped |
 | `base.repaired` | On the epic: the fix that landed and the gap it closed. | the epic | The delivery base is repaired |
 | `base.verified` | None: the post-merge `fullHealth` passed at the base head the named merge reached, and the result shows in the record and the views. | nowhere | - |
-| `base.flaky` | None: the post-merge `fullHealth` failed and its failing tests passed when re-run alone, so the base isn't broken; the flaky tests show in the record, the views and "Needs you". | nowhere | - |
+| `base.flaky` | None: the post-merge `fullHealth` failed only on known flakes, named tests a flake declaration names that the merges since its last pass don't touch, or its failing tests passed when re-run alone, so the base isn't broken; the flaky tests show in the record, the views and "Needs you". | nowhere | - |
 | `base.moved` | On the epic, record the previous and published base heads and the default branch commit. | the epic | Delivery base updated |
 | `base.switched` | On the epic, record the branch the delivery left, its new integration base, the base's first commit and why. | the epic | Delivery moved onto its integration base |
 | `integration.merged` | None: the integration step shows in the record and the live view. | nowhere | - |
@@ -695,6 +695,11 @@ declares `fullHealthRerun` has a failed run re-checked once, in the checkout it
 ran in, before it breaks the base: when the tests its output names pass alone,
 and nothing in it is a failure the rerun cannot re-check, the run is flaky. It
 journals `base.flaky`, naming the tests and the head, and no `base.broken`. A
+failed run whose failures are all known flakes (see "Known flakes") is flaky
+with no rerun: compared from the last head whose run passed or was flaky, else
+from the base head the delivery started on, it journals `base.flaky` with
+`flakes`, the references of the declarations that name them. Any other failure
+goes to the rerun. A
 flaky run is that head's result: it pauses nothing and holds nothing at the close,
 and "Needs you" lists its tests without holding. It is not a pass either: it
 repairs nothing, so a `base.broken` that still stands keeps serve paused, and the
@@ -826,8 +831,14 @@ three steps, with the supervisor or without it:
    delivery with an `integrationTarget`, whose record `lead-init` gives an
    integration step, it also journals the run as `integration.suite` at that
    commit: `passed`, `over-budget` when every test passed and a run held to
-   the suite's own budget file with `--budget` went over it, `failed`, or
-   `unreadable` when its checkout or a prepare step failed first. Before its
+   the suite's own budget file with `--budget` went over it, `flaky` when its
+   only failures are known flakes (see "Known flakes"), `failed`, or
+   `unreadable` when its checkout or a prepare step failed first. A `flaky`
+   run passes for the next step and exits 0, naming each flake and its
+   reference on its suite line and in `integration.suite`'s `flakes`; name
+   each and its ticket in the change request's Validation. Nothing reruns it.
+   Any other failure holds the step until it is diagnosed, and `lead-suite`
+   prints why each one holds. Before its
    checkout is made it journals the run's start as `integration.suite.started`,
    with the commit, when it began and how long the last finished run under the
    same budget took, so the live view shows the suite running; its finish, a
@@ -858,7 +869,8 @@ three steps, with the supervisor or without it:
    prepared is refused at reduce: merge the target in and prepare the round
    again with `--restart`. A grace round past the bound takes `--grace --why
    <reason>`, and `--answer <id>` names the operator's answer it follows.
-3. **Merge to the default branch** only once that review is aligned. Record
+3. **Merge to the default branch** only once that review is aligned, and the
+   suite at its head passed, went over its budget, or was `flaky`. Record
    the change request into the target with `lead-integrate requested
    --change-request <address> --head <head>` when it opens, and again each time
    a fix moves its head, then its merge with `lead-integrate landed --head
@@ -1671,7 +1683,7 @@ it is not a freshness proof or permission to skip any admission check.
 | `checkTimeoutCeiling` | The maximum any check may ask for. |
 | `forgeRetrySeconds` | Optional. How long the queue tries a forge step again while it exits 75: the candidate step, `ready`, `reviewGate` and `merge`. A whole number of seconds from 1 to 3600, 300 when absent. See "A forge that answers 75". |
 | `checkOutput` | Optional. `{failurePattern}`: a regular expression with a named group `id` and an optional named group `message`, matched line by line against a failed check's output. Each match is a failing test or step, shown in the record, the journal and the views. A check whose declared `report` was read takes its failing tests from the report instead; see "A check's report". |
-| `flakes` | Optional. Known flakes, each `{check, tests?, ref}`: the check's id, the regular expressions its flaky failure ids match in full (leave `tests` out when the whole check is flaky), and the reference that tracks the flake. See "Flakes and retries". |
+| `flakes` | Optional. Known flakes, each `{check, tests?, ref}`: the check's id, the regular expressions its flaky failure ids match in full (leave `tests` out when the whole check is flaky), and the reference that tracks the flake. Only a declaration with `tests` makes a failure a known flake; one without earns the check a retry. See "Known flakes" and "Flakes and retries". |
 | `parallelChecks` | Optional. How many checks marked `parallelSafe` may run at once; 1 when absent. A check without `parallelSafe` always runs alone. |
 | `selection` | Optional. `{lead, refusalStops?, catalogue?, guards?, readers?, unread?}`: `lead: true` lets the lead choose a candidate's checks with the state tool's `select` command, in place of the provider's answer and `fallback`. `refusalStops: true`, which needs `lead: true`, makes a provider that exits non-zero stop the candidate with `provider_refused` instead of widening to `fallback`. `catalogue` names checks the lead selects by id, `guards` lists catalogue ids added to every lead selection, `readers` maps paths to the catalogue checks that read them, and `unread` names paths no check reads. Each is off when absent, so every candidate is checked as before. See "Lead-selected checks" and "The check catalogue". |
 | `batch` | Optional. `{culpritSearch}`: how `batch` finds the member that failed a batch's checks, `bisect` (the default, fewest check runs) or `serial` (each prefix in order). |
@@ -2366,10 +2378,46 @@ its `startedAt`, and its `finishedAt` once it ends.
   history by its own clock, and draws itself again each half minute, so a
   quiet record never shows a start that has already passed.
 
+### Known flakes
+
+A known flake is a named test that a declaration with `tests` names, the
+binding's `flakes` or `lead-flake --test`, in a module the change doesn't touch:
+neither the module's file nor a path `selection.readers` maps to the catalogue
+check whose id prefixes the test's. A declaration without `tests` names a whole
+check and excuses nothing. A failed run whose failures are all known flakes goes
+on with no rerun: the merge queue lets the candidate through, `lead-suite`
+records `flaky` and exits 0, and the supervisor's full run journals
+`base.flaky`. Any other failure holds. One judgement, `known_flakes` in the
+skill's `check_failures.py`, decides it for all three. It reads a failure's
+check as the one the run names, else as the catalogue id that is a dotted
+prefix of the failure's id; a failure no catalogue check owns holds. It finds a
+test's module as the longest dotted prefix of its id that is a `.py` file in the
+tree the run checked; a failure whose module isn't there holds, since what it
+reads is unknown. Only a complete list is judged, as "Known failures on the main
+line" says: a run that timed out, a report that is `unread` or lists fewer
+failures than it counts, and a failed run that names no test all hold.
+
+Each caller compares its own change. The queue: the candidate's changes against
+the base head, with the binding's declarations and `liveFlakes` at that head.
+`lead-suite`: the commit against its merge base with the integration target,
+else with the delivery's base branch, so every commit the delivery carries is
+compared, with the binding's declarations and `liveFlakes` as the record holds
+them. The full run: the base head against the last head whose run passed or was
+flaky, else the base head the delivery started on, so a merge that touched a
+flaky test keeps it held until a run passes.
+
+The queue excuses first and retries second. A failed check whose failures are
+all known flakes passes the candidate with no retry: its row keeps `state:
+failed` and gains `flake`, the declarations' references, and the runner
+journals `check.excused` with `flake` in place of `repair`. On the base re-run,
+failures that are all known flakes read as the base passing, as a known failure
+does there. A release tag is the repository's own rule: no delivery's
+declaration applies there.
+
 ### Flakes and retries
 
-A failed check is retried once, and only once, when every failure it shows
-is a declared flake: the binding's `flakes` names the check without `tests`,
+A failed check that is no known flake is retried once, and only once, when
+every failure it shows is a declared flake: the binding's `flakes` names the check without `tests`,
 or every failing id matches one of its `tests` patterns in full. The runner
 journals `check.retried` with the failing ids and the flake's reference
 before it retries, and counts the retry in the check's history. A retry that

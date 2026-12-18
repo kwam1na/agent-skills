@@ -124,6 +124,10 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
     ),
     "docs/product-generation.md": (
         "Tag a commit merged to `main`; a merge commit is the usual one",
+        "A known flake does not hold a release either, and needs no rerun: a named test an open flake ticket names, in"
+        " a test module the release doesn't change since the previous version tag and reading no path it changes, is"
+        " named in the annotation with its ticket. A whole check or module named flaky excuses nothing, no delivery's"
+        " flake declaration applies at a tag",
         "The publish command reads no CI result and runs no suite",
         "it does not block a release, because the publish command does not read it",
         "A run that passes every test and goes over the suite's time budget does not hold the release",
@@ -209,8 +213,11 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
         "It never raises a number in the budget; only the operator does",
         "is marked `run_quietly`, never `run_serially`",
         "A run over its budget does not hold the release: the tag's annotation says the run went over",
-        "A flaky test does not hold a release: it is one the release doesn't change, and it passes when rerun on its"
-        " own at the tagged commit",
+        "unless every failure is a known flake: a named test that an open flake ticket names, in a test module the"
+        " release doesn't change since the previous version tag, reading no path the release changes",
+        "A whole check or module named flaky excuses nothing. A known flake does not hold a release, and no rerun is"
+        " needed: the tag's annotation names each such failure and its ticket. Any other failure holds the tag until"
+        " it is diagnosed. No delivery's flake declaration applies at a tag",
         "A lens's follow-up does not outrank a binding ruling",
         "must include the case where nothing observes the clear",
         "by mutating a file `provenance.lock.json` covers takes the digests"
@@ -378,6 +385,32 @@ WITHDRAWN_RELEASE_GATE_CLAIMS = (
 )
 
 
+# A known flake once held a release until it passed when rerun on its own at the tagged commit, and the annotation named
+# that rerun. That is withdrawn: a known flake proceeds with no rerun, named with its ticket. Each pattern is one way of
+# saying the withdrawn requirement, matched in any case against the whitespace-normalized release documents and every
+# skill page, so a synonym that comes back is caught wherever it lands. A rerun of a failure that is no known flake,
+# fullHealthRerun's, stays: no pattern names it.
+WITHDRAWN_FLAKE_RERUN_CLAIMS = (
+    r"pass\w* when re-?run on its own",
+    r"re-?run on its own at the tag",
+    r"its passing re-?run",
+    r"a passing re-?run",
+    r"(holds?|waits?) (for|on) a (passing )?re-?run",
+    r"flak\w*[^.]* re-?run alone at the tag",
+)
+
+
+def flake_rerun_texts(root: Path) -> dict[str, str]:
+    paths = ["AGENTS.md", "docs/product-generation.md",
+             *sorted(path.relative_to(root).as_posix() for path in (root / "skills").rglob("*.md"))]
+    return {relative: " ".join((root / relative).read_text(encoding="utf-8").split()) for relative in paths}
+
+
+def withdrawn_flake_rerun_claims(texts: dict[str, str]) -> set[tuple[str, str]]:
+    return {(relative, pattern) for relative, text in texts.items() for pattern in WITHDRAWN_FLAKE_RERUN_CLAIMS
+            if re.search(pattern, text, re.IGNORECASE)}
+
+
 def withdrawn_release_gate_claims(texts: dict[str, str]) -> set[tuple[str, str]]:
     return {
         (relative, pattern)
@@ -446,6 +479,27 @@ class DeclaredMechanicsCorpusTests(unittest.TestCase):
                 found = withdrawn_release_gate_claims({**texts, "AGENTS.md": texts["AGENTS.md"] + " " + sentence})
                 self.assertIn(("AGENTS.md", pattern), found)
                 self.assertEqual({relative for relative, _ in found}, {"AGENTS.md"})
+
+    def test_no_release_document_or_skill_asks_for_a_passing_rerun_of_a_known_flake(self) -> None:
+        self.assertEqual(withdrawn_flake_rerun_claims(flake_rerun_texts(ROOT)), set())
+
+    def test_each_withdrawn_flake_rerun_claim_is_caught_when_it_comes_back(self) -> None:
+        texts = flake_rerun_texts(ROOT)
+        returned = {
+            r"pass\w* when re-?run on its own": "A flaky test is one that passes when rerun on its own at the tagged commit.",
+            r"re-?run on its own at the tag": "It is rerun on its own at the tagged commit first.",
+            r"its passing re-?run": "The tag's annotation names each such failure and its passing rerun.",
+            r"a passing re-?run": "A known flake proceeds only after a passing rerun.",
+            r"(holds?|waits?) (for|on) a (passing )?re-?run": "The release waits for a passing re-run of the flake.",
+            r"flak\w*[^.]* re-?run alone at the tag": "Each flaky failure is re-run alone at the tagged commit.",
+        }
+        for pattern, sentence in returned.items():
+            for relative in ("docs/product-generation.md", "skills/orchestrate-work/references/orchestration-guide.md"):
+                with self.subTest(sentence=sentence, file=relative):
+                    self.assertIn(pattern, WITHDRAWN_FLAKE_RERUN_CLAIMS)
+                    found = withdrawn_flake_rerun_claims({**texts, relative: texts[relative] + " " + sentence})
+                    self.assertIn((relative, pattern), found)
+                    self.assertEqual({where for where, _ in found}, {relative})
 
     def test_relocating_a_phrase_within_its_file_preserves_membership(self) -> None:
         texts = corpus_texts(ROOT)

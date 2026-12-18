@@ -1844,12 +1844,13 @@ class Runner:
         the batch's checks. A step carries its times and its expected duration;
         a queue row's check carries its failing tests, what its report found,
         its log, and the environment and host facts of its run. A reused check carries the head
-        of the lane's run it was reused from, and an excused one the repair of the known failure it matched.
+        of the lane's run it was reused from, and an excused one the repair of the known failure it matched, or the
+        references of the known flakes it failed only on.
         """
         steps = [
             {"label": record["id"], "state": record["state"],
-             **{key: record[key] for key in ("title", "startedAt", "finishedAt", "expectedSeconds", "reusedFrom", "known")
-                if key in record}}
+             **{key: record[key] for key in ("title", "startedAt", "finishedAt", "expectedSeconds", "reusedFrom", "known",
+                                             "flake") if key in record}}
             for record in states
         ]
         rows = [
@@ -1859,6 +1860,7 @@ class Runner:
              **({"log": record["log"]} if "log" in record else {}),
              **({"reusedFrom": record["reusedFrom"]} if "reusedFrom" in record else {}),
              **({"known": record["known"]} if "known" in record else {}),
+             **({"flake": record["flake"]} if "flake" in record else {}),
              **{key: record[key] for key in ("node", "nodeBelowMinimum", "environment", "host") if key in record}}
             for record in states
         ]
@@ -1985,6 +1987,32 @@ class Runner:
                 return None
             refs += [flake["ref"] for flake in covering if flake["ref"] not in refs]
         return refs
+
+    def flaky_refs(self, check_id: str, failures: list[dict], found: dict | None, tree: Path, base_head: str | None,
+                   changed: list[str]) -> list[str] | None:
+        """The references of the known flakes every failure of this failed run is, or None (check_failures.known_flakes).
+
+        The declarations are the binding's and the record's at the base head; a test's module is read in ``tree``, the
+        checkout the run checked, and ``changed`` is what the candidate changes against the base head, nothing on the
+        base. A declaration without tests excuses nothing.
+        """
+        declared = [*self.binding.get("flakes", []), *(flake for flake in self.state().get("liveFlakes", [])
+                                                         if base_head and flake["baseHead"] == base_head)]
+        if not any(flake.get("tests") for flake in declared):
+            return None
+        selection = self.binding.get("selection") or {}
+        verdict = check_failures.known_flakes(
+            [{"check": check_id, "failures": failures, "found": found, "timedOut": False}], declared, changed,
+            [check["id"] for check in selection.get("catalogue") or []], selection.get("readers") or [],
+            lambda path: (tree / path).is_file(), matches_any)
+        return list(dict.fromkeys(flake["ref"] for flake in verdict["flakes"])) if verdict["proceed"] else None
+
+    def changed_paths_since(self, base_head: str | None, head: str | None) -> list[str]:
+        """Every path the head changes against the base head, a renamed one under both its names."""
+        if not base_head or not head or base_head == head:
+            return []
+        return list(dict.fromkeys(path for change in self.changes(base_head, head)
+                                  for path in (change.get("oldPath"), change["path"]) if path))
 
     def known_cover(self, check_id: str, state: str, failures: list[dict], found: dict | None,
                     base_head: str | None) -> dict | None:
@@ -3722,6 +3750,8 @@ class Runner:
                 records[check["id"]]["expectedSeconds"] = expected
         passed: dict[str, int] = {}
         flaked: dict[str, int] = {}
+        # What the candidate changes against the base head, read once a check fails.
+        changed: list[str] | None = None
         began = time.monotonic()
         minimum = node_minimum()
         guarding, ordered = start_order(checks, (self.binding.get("selection") or {}).get("guards") or [], history)
@@ -3733,7 +3763,8 @@ class Runner:
         def begin(check: dict) -> None:
             record = records[check["id"]]
             record.update(state="running", startedAt=now())
-            for key in ("finishedAt", "failures", "found", "log", "known", "node", "nodeBelowMinimum", "environment", "host"):
+            for key in ("finishedAt", "failures", "found", "log", "known", "flake", "node", "nodeBelowMinimum", "environment",
+                        "host"):
                 record.pop(key, None)
             if check.get("report"):
                 # No run reads a report another run left.
@@ -3864,12 +3895,18 @@ class Runner:
                     completed = future.result()
                     assert completed is not None
                     entry = finish(check, completed)
+                    # Failures that are all known flakes the candidate doesn't touch let it through with no retry.
+                    if entry["state"] == "failed" and changed is None:
+                        changed = self.changed_paths_since(context.values.get("baseHead"), context.values.get("head"))
+                    excused = (self.flaky_refs(check["id"], entry["failures"], entry.get("found"), checkout,
+                                               context.values.get("baseHead"), changed or [])
+                               if entry["state"] == "failed" else None)
                     refs = (self.flake_refs(check["id"], entry["failures"], context.values.get("baseHead"))
-                            if entry["state"] == "failed" else None)
+                            if entry["state"] == "failed" and excused is None else None)
                     flake = None if refs is None else ", ".join(refs)
                     known = (self.known_cover(check["id"], entry["state"], entry["failures"], entry.get("found"),
                                               context.values.get("baseHead"))
-                             if flake is None and entry["state"] == "failed" else None)
+                             if flake is None and excused is None and entry["state"] == "failed" else None)
                     if flake is not None:
                         # Every failure is a declared flake: one retry, on the record, of only the failing tests
                         # where the check says how to run them and its report named every failure.
@@ -3894,19 +3931,24 @@ class Runner:
                             concurrent.futures.wait(running)
                             raise self.superseded_stop(ended)
                         entry = {**finish(check, again, only), "retried": first}
-                    if known is not None:
-                        # Every failure is one the base is known to have: the check stays failed, with the repair on
-                        # its row, and the run goes on as if it passed. No check.failed, so no wait wakes on it.
-                        entry["known"] = records[check["id"]]["known"] = known["repair"]
+                    if known is not None or excused is not None:
+                        # Every failure is one the base is known to have, or a known flake: the check stays failed,
+                        # with the repair or the flakes' references on its row, and the run goes on as if it passed.
+                        # No check.failed, so no wait wakes on it.
+                        if known is not None:
+                            entry["known"] = records[check["id"]]["known"] = known["repair"]
+                        else:
+                            entry["flake"] = records[check["id"]]["flake"] = excused
                         for subject in subjects:
-                            # The declaring decision is its cause.
+                            # The declaring decision is its cause; a flake's, the run it belongs to.
                             self.journal("check.excused", subject,
                                          data={"check": check["id"], "tests": [failure["id"] for failure in entry["failures"]],
-                                               "repair": known["repair"], "onBase": False},
-                                         because=[known.get("decision")])
-                    outcomes[check["id"]] = "excused" if known is not None else entry["state"]
+                                               **({"repair": known["repair"]} if known is not None else {"flake": excused}),
+                                               "onBase": False},
+                                         because=[known.get("decision") if known is not None else self.started.get(subject)])
+                    outcomes[check["id"]] = "excused" if known is not None or excused is not None else entry["state"]
                     result.checks.append(entry)
-                    if entry["state"] != "passed" and known is None:
+                    if entry["state"] != "passed" and known is None and excused is None:
                         failing.append(entry)
                         if check["id"] in guarding:
                             guard_failed.append(check["id"])
@@ -4070,8 +4112,11 @@ class Runner:
                     stopped = f"{deferred} (log {log})"
                     break
                 retried = False
+                # Failures that are all known flakes read as the base passing, with no retry: the base changes nothing.
+                excused = (self.flaky_refs(check["id"], failures, found, base_checkout, base_head, [])
+                           if failed_run(completed) and not completed.timed_out else None)
                 refs = (self.flake_refs(check["id"], failures, base_head)
-                        if failed_run(completed) and not completed.timed_out else None)
+                        if failed_run(completed) and not completed.timed_out and excused is None else None)
                 flake = None if refs is None else ", ".join(refs)
                 if flake is not None:
                     # As on the candidate: a failure made only of declared flakes is retried once, on the record.
@@ -4103,13 +4148,16 @@ class Runner:
                 # A base run whose every failure is declared known reads as the base passing: the failure stays the
                 # candidate's, and the queue stays free.
                 known = (self.known_cover(check["id"], "failed", failures, found, base_head)
-                         if failed_run(completed) and not completed.timed_out else None)
-                if known is not None:
+                         if failed_run(completed) and not completed.timed_out and excused is None else None)
+                if known is not None or excused is not None:
                     self.journal("check.excused", subject,
                                  data={"check": check["id"], "tests": [failure["id"] for failure in failures],
-                                       "repair": known["repair"], "onBase": True},
-                                 because=[known.get("decision")])
-                outcome = "known" if known is not None else "failed" if failed_run(completed) else "passed"
+                                       **({"repair": known["repair"]} if known is not None else {"flake": excused}),
+                                       "onBase": True},
+                                 because=[known.get("decision") if known is not None
+                                          else failures_seen.get(check["id"], self.rerun_started[subject])])
+                outcome = ("known" if known is not None or excused is not None
+                           else "failed" if failed_run(completed) else "passed")
                 counts: dict = {}
                 already: list[str] = []
                 if scoped(check) and outcome == "failed":

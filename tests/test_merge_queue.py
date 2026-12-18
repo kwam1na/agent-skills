@@ -5907,7 +5907,7 @@ class KnownFailureTests(MergeQueueTestCase):
         row = next(check for check in adopter.item("feature")["checks"] if check["id"] == "suite")
         self.assertEqual((row["state"], row["known"], row["failures"]), ("failed", "FIX-1", ["test_known_one", "test_known_two"]))
         words = state_tool.journal_words.words(excused)
-        self.assertEqual(words, {"head": "suite failed only where the main line is known to fail",
+        self.assertEqual(words, {"head": "suite failed only where it is known to fail",
                                  "line": "Known on the main line: test_known_one and test_known_two; tracked at FIX-1"})
         self.assertNotIn("flak", json.dumps(words).lower())
         # The landing excused the check, so its declaration stands at the merged head, as does the one no run read.
@@ -6253,6 +6253,91 @@ sys.exit(1 if failing else 0)
         self.assertEqual(self.journal(adopter, "base.rerun.finished")[-1]["data"]["verdict"], "pre_existing")
         self.assertEqual(self.journal(adopter, "base.broken"), [])
 
+
+    # A test of a real module the candidate's tree has, failing only with the candidate's change; the base passes.
+    FLAKY = "tests.test_flaky.Case.test_a"
+    FLAKY_BASE = {"tests/test_flaky.py": "# the flaky test's module\n", "src/reads/input.txt": "read\n"}
+    READERS = {"lead": True, "catalogue": [check_entry("tests.test_flaky")],
+               "readers": [{"paths": ["src/reads/**"], "checks": ["tests.test_flaky"]}]}
+
+    def flaky_adopter(self, check: dict | None = None) -> Adopter:
+        adopter = self.known_adopter([check or check_entry("suite", "--fail-with", self.FLAKY)], selection=self.READERS)
+        adopter.advance_base(self.FLAKY_BASE)
+        return adopter
+
+    def declare_flake(self, adopter: Adopter, *tests: str, ref: str = "FLAKE-1") -> None:
+        """Declare a live flake at the base head as lead-flake does, with --test for each pattern given."""
+        flake = {"baseHead": adopter.tip("main"), "check": "suite", "ref": ref, **({"tests": list(tests)} if tests else {})}
+        adopter.lead_write(lambda state: state_tool.patch(adopter.state, writer="lead", version=state["version"],
+                                                          changes={"liveFlakes": [flake]}))
+
+    def test_a_candidate_failing_only_a_known_flake_it_doesnt_touch_merges_with_no_retry(self) -> None:
+        adopter = self.flaky_adopter()
+        self.declare_flake(adopter, r"tests\.test_flaky\.Case\.test_a")
+        self.candidate(adopter)
+        results = self.run_queue(adopter, "feature")
+        self.assertMerged(results)
+        [excused] = self.journal(adopter, "check.excused")
+        [started] = self.journal(adopter, "check.started")
+        # The run it belongs to is its cause: no lead decision declared a flake.
+        self.assertFacts(excused, "check.excused", {"check": "suite", "tests": [self.FLAKY], "flake": ["FLAKE-1"],
+                                                    "onBase": False}, because=[started])
+        self.assertEqual(state_tool.journal_words.words(excused), {
+            "head": "suite failed only where it is known to fail",
+            "line": f"Known flakes: {self.FLAKY}; tracked at FLAKE-1"})
+        self.assertEqual(self.journal(adopter, "check.retried"), [])
+        self.assertEqual(self.journal(adopter, "base.rerun.started"), [])
+        self.assertEqual(self.journal(adopter, "check.failed"), [])
+        row = self.checked(results)["suite"]
+        self.assertEqual((row["state"], row["flake"]), ("failed", ["FLAKE-1"]))
+        row = next(check for check in adopter.item("feature")["checks"] if check["id"] == "suite")
+        self.assertEqual((row["state"], row["flake"], row["failures"]), ("failed", ["FLAKE-1"], [self.FLAKY]))
+
+    def test_a_known_flake_s_deny_side_retries_as_today_and_stops_when_the_retry_fails(self) -> None:
+        exact = r"tests\.test_flaky\.Case\.test_a"
+        for name, tests, files, retried in (
+                ("a whole-check declaration", (), {}, True),
+                ("the candidate changes the test's module", (exact,), {"tests/test_flaky.py": "# changed\n"}, True),
+                ("the candidate changes a path its readers name", (exact,), {"src/reads/input.txt": "changed\n"}, True),
+                ("no declaration matches the failure", (r"tests\.test_flaky\.Case\.test_b",), {}, False)):
+            with self.subTest(name):
+                self.fresh()
+                adopter = self.flaky_adopter()
+                self.declare_flake(adopter, *tests)
+                self.candidate(adopter, {"src/app.txt": "app two\n", **files})
+                self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+                self.assertEqual(self.journal(adopter, "check.excused"), [])
+                self.assertEqual(len(self.journal(adopter, "check.retried")), 1 if retried else 0)
+                self.assertEqual(self.journal(adopter, "candidate.merged"), [])
+
+    def test_a_declared_flake_in_an_incomplete_list_is_not_excused(self) -> None:
+        listed = [f"tests.test_flaky.Case.test_{n}" for n in range(10)]
+        report = json.dumps({"version": "check-failures/1", "failures": [{"id": name} for name in listed],
+                             "totals": {"ran": 40, "failed": 11, "skipped": 0}})
+        adopter = self.flaky_adopter(check_entry("suite", "--report-says", "reports/suite.json", report,
+                                                 *(f"FAIL: {name} boom" for name in listed),
+                                                 report={"path": "reports/suite.json", "format": "check-failures/1"}))
+        self.declare_flake(adopter, r"tests\.test_flaky\..*")
+        self.candidate(adopter)
+        self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+        self.assertEqual(self.journal(adopter, "check.excused"), [])
+
+    def test_a_base_rerun_failing_only_known_flakes_reads_as_the_base_passing(self) -> None:
+        # The candidate fails for real on a test it changes, so its failure holds; the base fails only the flake.
+        both = r"tests\.test_flaky\.Case\.test_a"
+        adopter = self.flaky_adopter(check_entry("suite", "--fails-listed"))
+        adopter.advance_base({"notes/suite.txt": f"{self.FLAKY}\n"})
+        self.declare_flake(adopter, both)
+        self.candidate(adopter, {"tests/test_flaky.py": "# changed\n"})
+        self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+        finished = self.journal(adopter, "base.rerun.finished")[-1]
+        self.assertEqual(finished["data"]["verdict"], "candidate_failed")
+        self.assertEqual([result["result"] for result in finished["data"]["results"]], ["known"])
+        [excused] = self.journal(adopter, "check.excused")
+        self.assertEqual(excused["data"], {"check": "suite", "tests": [self.FLAKY], "flake": ["FLAKE-1"], "onBase": True})
+        # The candidate touches the test, so its own failure is retried as today; the base's is excused unretried.
+        self.assertEqual([entry["data"]["onBase"] for entry in self.journal(adopter, "check.retried")], [False])
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
 
 class StoppedBaseRerunTests(MergeQueueTestCase):
     """A base re-run that was stopped says nothing of the base: the candidate is checked again, once a pair of heads."""
