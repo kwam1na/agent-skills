@@ -363,8 +363,8 @@ python3 -B <skill>/scripts/merge_queue.py [--repo <checkout top level>] --state 
   named tests a declaration with `tests` names in a module the candidate doesn't touch by its file or a path
   its readers name, is excused with no retry: the row names the references in `flake`, and `check.excused`
   is journaled with them; a whole-check declaration excuses nothing. `lead-suite` records such a run `flaky`
-  and exits 0, and the supervisor's full run journals `base.flaky` with no rerun, so neither a merge, the
-  integration nor its change request waits on a rerun; any other failure holds until it is diagnosed. Any
+  and exits 0, and the supervisor's full run journals `base.flaky` with no rerun, so a merge, the
+  integration and its change request go on with no rerun; any other failure holds until it is diagnosed. Any
   other failure made only of the binding's declared flakes is retried once and journaled as
   `check.retried`; any other failure is never retried. A failure made only of tests the lead declared the
   base known to fail, at the base head, is excused: the check stays failed, its

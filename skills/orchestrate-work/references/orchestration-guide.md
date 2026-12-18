@@ -2391,7 +2391,7 @@ records `flaky` and exits 0, and the supervisor's full run journals
 skill's `check_failures.py`, decides it for all three. It reads a failure's
 check as the one the run names, else as the catalogue id that is a dotted
 prefix of the failure's id; a failure no catalogue check owns holds. It finds a
-test's module as the longest dotted prefix of its id that is a `.py` file in the
+test's module as the longest dotted prefix of its id that is a Python file in the
 tree the run checked; a failure whose module isn't there holds, since what it
 reads is unknown. Only a complete list is judged, as "Known failures on the main
 line" says: a run that timed out, a report that is `unread` or lists fewer
