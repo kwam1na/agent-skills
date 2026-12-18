@@ -2101,7 +2101,13 @@ class OneListenerTests(unittest.TestCase):
 
     def test_main_lifts_follow_out_of_the_waits_arguments(self) -> None:
         taken = []
-        with mock.patch.object(flow, "lead_wait", lambda args: taken.append((args.wait_args, args.follow))):
+
+        # A configuration of the case's own, none: main() never resolves this repository's deliveries, nor asks each
+        # one's tracker.
+        def no_configuration(*args, **kwargs):
+            raise flow.Stop("this case has no configuration")
+        with mock.patch.object(flow, "lead_wait", lambda args: taken.append((args.wait_args, args.follow))), \
+                mock.patch.object(flow, "Config", no_configuration):
             flow.main(["--delivery", "FX-1", "lead-wait", "--after", "3", "--follow", "--poll", "1"])
             flow.main(["lead-wait", "--after", "3"])
         self.assertEqual(taken, [(["--after", "3", "--poll", "1"], True), (["--after", "3"], False)])
