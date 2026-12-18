@@ -21640,7 +21640,10 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
 
     reports = binding.get("fullHealthReports") or []
 
+    timed_out = False
+
     def suite(checkout: Path) -> tuple[int, str, tuple[str | None, str | None], float | None, list]:
+        nonlocal timed_out
         asked = program_version(argv[0], checkout)
         for report in reports:
             # No run reads a report something else left.
@@ -21648,7 +21651,7 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
         try:
             code, out = run_group(argv, checkout, full_health_timeout(binding), env=environment)
         except Stop as error:  # its timeout: a failure, with the version already read
-            code, out = 1, str(error)
+            code, out, timed_out = 1, str(error), True
         # Read before the checkout goes, and only for a run that failed.
         found = check_failures.read_shared(checkout, reports) if code else []
         return code, out, asked, suite_budget(argv, checkout), found
@@ -21684,7 +21687,8 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
         if changed is None:
             held = [{"why": "what the commit changes can't be read, so no failure is a known flake"}]
         else:
-            verdict = suite_flakes(binding, flake_declarations(binding, state), changed, failed, tree_has(c, commit))
+            verdict = suite_flakes(binding, flake_declarations(binding, state), changed, failed, tree_has(c, commit),
+                                   timed_out)
             flakes, held = (verdict["flakes"], []) if verdict["proceed"] else (None, verdict["held"])
         if flakes:
             result = "flaky"
@@ -21755,11 +21759,12 @@ def tree_has(c, commit: str) -> Callable[[str], bool]:
 
 
 def suite_flakes(binding: dict, declarations: list[dict], changed: list[str], failed: list[dict],
-                 exists: Callable[[str], bool]) -> dict:
-    """check_failures.known_flakes of a failed fullHealth run's failures, as suite_failures names them."""
+                 exists: Callable[[str], bool], timed_out: bool = False) -> dict:
+    """check_failures.known_flakes of a failed fullHealth run's failures, as suite_failures names them. A run that
+    timed out names no complete list, whatever a report written before the stop lists."""
     selection = binding.get("selection") or {}
     runs = [{**({"check": entry["check"]} if entry.get("check") else {}), "failures": entry["found"]["failures"],
-             "found": entry["found"], "timedOut": False} for entry in failed]
+             "found": entry["found"], "timedOut": timed_out} for entry in failed]
     return check_failures.known_flakes(runs, declarations, changed,
                                        [check["id"] for check in selection.get("catalogue") or []],
                                        selection.get("readers") or [], exists, _merge_queue().matches_any)

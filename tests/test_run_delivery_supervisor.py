@@ -652,8 +652,12 @@ class FullHealthRerunTests(unittest.TestCase):
         binding = {"fullHealthRerun": self.member, "selection": {
             "catalogue": [{"id": "tests.test_flaky"}],
             "readers": [{"paths": ["src/reads/**"], "checks": ["tests.test_flaky"]}]}}
-        return self.tool.full_health_flakes(binding, declarations, None if changed is None else list(changed), out,
-                                            self.checkout)
+        # The checkout's own merge queue, so the judgement needs no delivery configured around the test: a detached
+        # checkout, as the queue's own check runs in, names none.
+        from tests.test_merge_queue import queue
+        with mock.patch.object(self.tool, "_merge_queue", lambda: queue):
+            return self.tool.full_health_flakes(binding, declarations, None if changed is None else list(changed), out,
+                                                self.checkout)
 
     def test_a_failure_that_is_only_known_flakes_needs_no_rerun(self) -> None:
         self.assertEqual(self.known(f"FAIL: {self.FLAKY}\n", [self.DECLARED]), [{"id": self.FLAKY, "ref": "FLAKE-1"}])
@@ -672,6 +676,18 @@ class FullHealthRerunTests(unittest.TestCase):
                 ("what the merges changed can't be read", f"FAIL: {self.FLAKY}\n", [self.DECLARED], None)):
             with self.subTest(name):
                 self.assertIsNone(self.known(out, declarations, changed))
+
+    def test_a_timed_out_run_is_never_only_known_flakes_whatever_its_report_lists(self) -> None:
+        failed = [{"check": "tests.test_flaky", "found": {"failures": [{"id": self.FLAKY}]}}]
+        (self.checkout / "tests").mkdir(exist_ok=True)
+        (self.checkout / "tests/test_flaky.py").write_text("")
+        from tests.test_merge_queue import queue
+        with mock.patch.object(self.tool, "_merge_queue", lambda: queue):
+            judge = lambda timed_out: self.tool.suite_flakes(
+                {}, [self.DECLARED], [], failed, lambda path: (self.checkout / path).is_file(), timed_out=timed_out)
+            self.assertTrue(judge(False)["proceed"])
+            self.assertEqual(judge(True)["held"], [{"check": "tests.test_flaky",
+                                                    "why": "the run timed out, so its failures aren't all named"}])
 
     def test_the_merges_compared_reach_back_to_the_last_head_that_passed_or_was_flaky(self) -> None:
         started = {"kind": "record.started", "data": {"base": {"ref": "feature/FX-1", "head": "s" * 40}}}
