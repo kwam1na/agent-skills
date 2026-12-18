@@ -10,19 +10,21 @@ A peer's record is read from its files, never asked to ingest.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import json
 import os
 import re
 import signal
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
 
 from tests import test_delivery_views_hosted as publisher_fixtures
 from tests.collab_remotes import assert_fast_forwards_only
-from tests.quiet_git import quieten
+from tests.quiet_git import quiet_clone, quieten
 from tests.test_planning_record import B_SECTION, KEY, PlanningRecordCase, journal, record
 from tests.test_run_delivery import POSIX_ONLY, commit, plan_delivery, sh, write_results
 from tests.test_run_delivery_supervisor import hand_off, supervised
@@ -53,6 +55,20 @@ def tracker_publisher_entry() -> dict:
     """The binding's tracker publisher, from the release the fixture runs, as lead-setup adds it."""
     return {"id": "tracker", "argv": [sys.executable, "-B", ".agent-skills/current/skills/run-delivery/scripts/"
                                       "tracker_publisher.py", "--state-dir", "{stateDirectory}"], "timeoutSeconds": 600}
+
+
+def fetch_branch(root: Path, branch: str) -> str:
+    """Fetch the remote's `branch` into the clone at `root`: the ref it landed in. It lands in a ref of the test's own,
+    since the running supervisors' sync loops fetch `refs/remotes/origin/*` and hold its locks. The empty refmap stops
+    git also updating the remote-tracking ref a fetch of a named remote's branch would."""
+    ref = f"refs/test/{branch}"
+    sh("git", "fetch", "-q", "--refmap=", "origin", f"+refs/heads/{branch}:{ref}", cwd=root)
+    return ref
+
+
+def fetch_base(root: Path) -> str:
+    """Fetch the delivery base into the clone at `root`: the ref to add a worktree from."""
+    return fetch_branch(root, "feature/FX-1")
 
 
 def alive(pid: int) -> bool:
@@ -289,7 +305,8 @@ class TwoMachinesTests(PlanningRecordCase):
         self.converged("after the feedback")
         # Plan review aligns on the plan as it stands, and both approver seats endorse that commit.
         self.review(fx)
-        sh("git", "pull", "-q", "--ff-only", cwd=b_repo)
+        branch = sh("git", "symbolic-ref", "--short", "HEAD", cwd=b_repo).stdout.strip()
+        sh("git", "merge", "-q", "--ff-only", fetch_branch(b_repo, branch), cwd=b_repo)
         current = sh("git", "rev-list", "-1", "HEAD", "--", "docs/plan.md", cwd=fx.main).stdout.strip()
         # b endorses first; a, endorsing once b's has reached it, rebuilds the plan's view with both.
         self.run_at(b_repo, "lead-plan", "endorse", "--plan", "docs/plan.md")
@@ -379,10 +396,10 @@ class TwoMachinesTests(PlanningRecordCase):
 
     def base_build(self, root: Path) -> Path:
         """A stamped build of the merged delivery base, as the lead builds it in its own checkout at `root`."""
-        sh("git", "fetch", "-q", "origin", cwd=root)
+        base = fetch_base(root)
         self.builds = getattr(self, "builds", 0) + 1
         wt = self.fx.tmp / f"base-{self.builds}"
-        sh("git", "worktree", "add", "-q", "--detach", wt, "origin/feature/FX-1", cwd=root)
+        sh("git", "worktree", "add", "-q", "--detach", wt, base, cwd=root)
         sh("sh", "-c", "mkdir -p out && cp src/*.txt out/", cwd=wt)
         head = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
         tree = sh("git", "rev-parse", "HEAD^{tree}", cwd=wt).stdout.strip()
@@ -456,9 +473,9 @@ class TwoMachinesTests(PlanningRecordCase):
         """A lane's whole flow for `key` in the clone at `root`: its checkout, its change, its gate, one approved
         review round, its draft pull request and its hand-off, as the fixture's lanes run it on the first clone."""
         fx = self.fx
-        sh("git", "fetch", "-q", "origin", cwd=root)
+        base = fetch_base(root)
         wt = root / "lanes" / key
-        sh("git", "worktree", "add", "-q", "--no-track", "-b", f"feature/{key}", wt, "origin/feature/FX-1", cwd=root)
+        sh("git", "worktree", "add", "-q", "--no-track", "-b", f"feature/{key}", wt, base, cwd=root)
         name = {"lane-1": "one", "lane-2": "two"}[lane]
         (wt / f"src/{name}.txt").write_text(f"{name}\n")
         commit(wt, f"{key}: {name}")
@@ -502,6 +519,51 @@ class TwoMachinesTests(PlanningRecordCase):
         found = sh("git", "config", "--local", "--get", f"agent-skills.seat.{KEY}", cwd=folder).stdout.strip()
         self.assertRegex(found, r"^s-[0-9a-f]{12}$")
         return found
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class BaseFetchTests(unittest.TestCase):
+    """The test's own fetch of the delivery base never takes a ref a running supervisor's sync loop writes."""
+
+    def test_the_base_fetch_leaves_the_supervisors_remote_refs_alone(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            remote, seed, clone = tmp / "remote.git", tmp / "seed", tmp / "clone"
+            sh("git", "init", "-q", "--bare", "--initial-branch=main", remote)
+            quieten(remote)
+            sh("git", "init", "-q", "--initial-branch=main", seed)
+            quieten(seed)
+            sh("git", "remote", "add", "origin", remote, cwd=seed)
+            for name in ("main", "feature/FX-1"):
+                sh("git", "commit", "-q", "--allow-empty", "-m", name, cwd=seed)
+                sh("git", "push", "-q", "origin", f"HEAD:refs/heads/{name}", cwd=seed)
+            quiet_clone(remote, clone)
+            tracking = sh("git", "rev-parse", "refs/remotes/origin/feature/FX-1", cwd=clone).stdout.strip()
+            sh("git", "commit", "-q", "--allow-empty", "-m", "the base moves", cwd=seed)
+            sh("git", "push", "-q", "origin", "HEAD:refs/heads/feature/FX-1", cwd=seed)
+            moved = sh("git", "rev-parse", "HEAD", cwd=seed).stdout.strip()
+            # A supervisor's fetch is part-way through updating the remote-tracking ref, and holds its lock.
+            lock = clone / ".git/refs/remotes/origin/feature/FX-1.lock"
+            lock.write_text(tracking + "\n")
+            base = fetch_base(clone)
+            self.assertEqual(sh("git", "rev-parse", f"{base}^{{commit}}", cwd=clone).stdout.strip(), moved)
+            self.assertEqual(sh("git", "rev-parse", "refs/remotes/origin/feature/FX-1", cwd=clone).stdout.strip(),
+                             tracking, "the test's fetch moved a ref the supervisor writes")
+            self.assertTrue(lock.is_file(), "the supervisor's lock was taken")
+
+    def test_the_module_fetches_only_through_fetch_branch(self) -> None:
+        """Every call in this module that names a fetch or a pull, however it is spelled, is `fetch_branch`'s own, and
+        nothing adds a worktree from the remote-tracking ref the supervisors write. (The names are built here, so the
+        pin's own words aren't among the module's strings.)"""
+        tree = ast.parse(Path(__file__).read_text())
+        fetches, tracking = {"fet" + "ch", "pu" + "ll"}, "origin/" + "feature/FX-1"
+        found = [(function.name, call.lineno) for function in ast.walk(tree) if isinstance(function, ast.FunctionDef)
+                 for call in ast.walk(function) if isinstance(call, ast.Call)
+                 if any(isinstance(arg, ast.Constant) and arg.value in fetches for arg in call.args)]
+        self.assertEqual([name for name, _ in found], ["fetch_branch"],
+                         f"another fetch in this module can take a supervisor's ref: {found}")
+        named = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Constant) and node.value == tracking]
+        self.assertEqual(named, [], "a worktree added from the supervisors' remote-tracking ref")
 
 
 if __name__ == "__main__":
