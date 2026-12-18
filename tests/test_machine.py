@@ -461,6 +461,40 @@ class AdmissionTests(LedgerCase):
         outside = self.request(1, "outside")
         self.assertFalse(outside.poll())
 
+    def test_a_waiting_claim_resizes_either_way_and_takes_a_new_label_keeping_its_place(self) -> None:
+        holder = self.request(4, "suite")
+        turn = self.request(1, "turn: a")
+        later = self.request(1, "later")
+        enqueued = turn.record["enqueuedAt"]
+        # No merge slot is held: a waiting claim holds nothing yet, so it may grow.
+        turn.resize(3, label="turn: a, b", story=None)
+        [mine] = [claim for claim in self.ledger.reading()["waiting"] if claim["id"] == turn.id]
+        self.assertEqual((mine["slots"], mine["label"], mine["story"], mine["enqueuedAt"], mine["state"]),
+                         (3, "turn: a, b", None, enqueued, "waiting"))
+        self.assertEqual(turn.record["slots"], 3)
+        self.assertEqual([claim["id"] for claim in self.ledger.reading()["waiting"]], [turn.id, later.id])
+        turn.resize(2)
+        self.assertEqual(self.ledger.reading()["waiting"][0]["slots"], 2)
+        # A new label at the same slots is still written.
+        self.assertTrue(turn.resize(2, label="turn: a, b, c", story="c"))
+        self.assertEqual([(claim["slots"], claim["label"], claim["story"]) for claim in self.ledger.reading()["waiting"]
+                          if claim["id"] == turn.id], [(2, "turn: a, b, c", "c")])
+        holder.release()
+        # Still first in the line: it is admitted before the later claim, by capacity.
+        self.assertTrue(turn.poll())
+        self.assertEqual((turn.record["admittedBy"], turn.record["slots"]), ("capacity", 2))
+
+    def test_a_claim_admitted_since_its_last_poll_is_left_as_it_was_admitted(self) -> None:
+        self.request(4, "suite")
+        turn = self.request(1, "turn: a")
+        self.assertFalse(turn.poll())
+        self.ledger.admit(turn.id, "the operator let it in")
+        # Its holder last saw it waiting; what it was admitted for is fixed, so nothing changes and it says so.
+        self.assertFalse(turn.resize(3, label="turn: a, b", story=None))
+        self.assertTrue(turn.admitted)
+        [mine] = [claim for claim in self.ledger.reading()["running"] if claim["id"] == turn.id]
+        self.assertEqual((mine["slots"], mine["label"], mine["admittedBy"]), (1, "turn: a", "admit"))
+
     def test_a_capped_wait_gives_up_with_75_runs_nothing_and_names_the_holders(self) -> None:
         holder = self.request(4, "suite", delivery="V26-1")
         marker = self.root / "marker"

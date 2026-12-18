@@ -121,6 +121,7 @@ TABLE = {
     "fullhealth.rerun": ("S", "decision", "head *why* at?", "", "-"),
     "posture.changed": ("H", "decision", "from to source *why*", "", "epic: Posture changed"),
     "serving.held": ("H", "problem", "*why*", "", "epic: Serving is held"),
+    "turn.joined": ("B", "note", "joined members", "", "-"),
     "deferral.breached": ("H", "problem", "finding *title*", "", "ticket: Deferred note still open"),
     "blocker.recorded": ("H", "problem", "*text*", "opens", "ticket-or-epic: Blocked"),
     "gap.noted": ("S", "note", "class *text* *why* by release? generation? command? evidence? occurrenceOf?", "", "-"),

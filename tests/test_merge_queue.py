@@ -11585,6 +11585,182 @@ class MachineClaimQueueTests(MergeQueueTestCase):
         self.assertEqual(self.admissions()[-1]["admittedBy"], "capacity")
         self.assertEqual(self.claim_files(), [])
 
+    def served_behind_a_full_machine(self, adopter: Adopter, during: Callable[[], None]) -> tuple[list, str, list]:
+        """Serve until idle while another run holds the whole machine of 4. Once the turn's claim waits, ``during``
+        runs; then the holder lets go. Returns serve's results, what it said and each turn's command and members."""
+        holder = self.ledger().acquire("run", "full", slots=4)
+        results: list = []
+        said = io.StringIO()
+        commands = mock.patch.object(queue.Runner, "run_command", autospec=True, side_effect=queue.Runner.run_command)
+        with commands as ran, contextlib.redirect_stderr(said):
+            served = threading.Thread(target=lambda: results.extend(queue.serve(
+                adopter.operator, adopter.state, remote="origin", base="main", until_idle=True, poll=0)))
+            served.start()
+            try:
+                self.until(lambda: [claim["state"] for claim in self.turns()] == ["waiting"])
+                during()
+            finally:
+                holder.release()
+                served.join(120)
+        self.assertFalse(served.is_alive())
+        return results, said.getvalue(), [(call.args[1], call.args[2]) for call in ran.call_args_list]
+
+    def test_a_candidate_accepted_while_a_turn_waits_for_slots_joins_it_and_both_land_as_one_batch(self) -> None:
+        self.capacity(4)
+        adopter = self.adopter({"selection": {"lead": True}})
+        self.candidate(adopter)
+        # The first candidate's selection takes 1 slot; the second, unselected, counts always-run's 3.
+        state_tool.select_checks(adopter.state, "feature", binding=adopter.binding, head=adopter.item("feature")["head"],
+                                 checks=[check_entry("x")], reason="one")
+        self.measured(adopter, "x", 1)
+        self.measured(adopter, "always", 3)
+        waited: list[dict] = []
+
+        def accepted() -> None:
+            waited.extend(self.turns())
+            self.candidate(adopter, {"src/lib.txt": "lib two\n"}, name="second")
+            self.until(lambda: self.turns()[0]["label"] == "queue turn: feature, second")
+
+        results, said, turns = self.served_behind_a_full_machine(adopter, accepted)
+        self.assertEqual([adopter.item(name)["stage"] for name in ("feature", "second")], ["merged", "merged"],
+                         [result.document()["stop"] for result in results])
+        self.assertEqual(turns, [("batch", ["feature", "second"])])
+        [first] = waited
+        self.assertEqual((first["slots"], first["label"], first["story"]), (1, "queue turn: feature", "feature"))
+        # The claim that waited is the one admitted, keeping its place, resized and relabelled for the batch.
+        [admitted] = self.admissions()
+        self.assertEqual((admitted["claim"], admitted["slots"], admitted["label"], admitted["story"]),
+                         (first["id"], 3, "queue turn: feature, second", None))
+        [joined] = journaled(adopter, "turn.joined")
+        self.assertEqual(joined["data"], {"joined": ["second"], "members": ["feature", "second"]})
+        self.assertIn("serve: second joined the waiting queue turn, which now takes feature, second\n", said)
+        self.assertEqual(self.claim_files(), [])
+
+    def test_a_candidate_accepted_once_the_turns_claim_is_admitted_waits_for_the_next_turn(self) -> None:
+        self.capacity(4)
+        adopter = self.adopter()
+        self.candidate(adopter)
+
+        def accepted(runner, subject) -> None:
+            if subject == "feature":
+                self.candidate(adopter, {"src/lib.txt": "lib two\n"}, name="second")
+
+        with mock.patch.object(queue.Runner, "run_command", autospec=True,
+                               side_effect=queue.Runner.run_command) as ran:
+            queue.serve(adopter.operator, adopter.state, remote="origin", base="main", until_idle=True, poll=0,
+                        seams={"after_sync": accepted})
+        self.assertEqual([adopter.item(name)["stage"] for name in ("feature", "second")], ["merged", "merged"])
+        self.assertEqual([(call.args[1], call.args[2]) for call in ran.call_args_list],
+                         [("run", ["feature"]), ("run", ["second"])])
+        self.assertEqual(journaled(adopter, "turn.joined"), [])
+        self.assertEqual([entry["label"] for entry in self.admissions()], ["queue turn: feature", "queue turn: second"])
+
+    def test_a_candidate_accepted_while_the_base_awaits_repair_does_not_join_the_repairs_turn(self) -> None:
+        self.capacity(4)
+        adopter = self.adopter()
+        self.candidate(adopter, {"src/fix.txt": "fixed\n"}, name="fix")
+        state_tool.append_journal(adopter.state, kind="base.broken", data={"source": "lead", "detail": "broken"})
+        state_tool.name_repair(adopter.state, "fix")
+        looked: list[int] = []
+        takeable = queue.takeable
+
+        def counted(*args, **options):
+            looked.append(1)
+            return takeable(*args, **options)
+
+        def accepted() -> None:
+            self.candidate(adopter, {"src/lib.txt": "lib two\n"}, name="other")
+            seen = len(looked)
+            # Serve reads the queue twice more while the repair's turn waits, and takes nothing into it.
+            self.until(lambda: len(looked) >= seen + 2)
+            self.assertEqual([claim["label"] for claim in self.turns()], ["queue turn: fix"])
+
+        with mock.patch.object(queue, "takeable", side_effect=counted):
+            results, said, turns = self.served_behind_a_full_machine(adopter, accepted)
+        self.assertEqual(turns[0], ("run", ["fix"]))
+        self.assertEqual(adopter.item("fix")["stage"], "merged", [result.document()["stop"] for result in results])
+        self.assertEqual(journaled(adopter, "turn.joined"), [])
+        self.assertNotIn("joined", said)
+
+    def test_a_candidate_accepted_as_the_waiting_turn_is_admitted_waits_for_the_next_turn(self) -> None:
+        self.capacity(4)
+        adopter = self.adopter()
+        self.candidate(adopter)
+        takeable = queue.takeable
+
+        def admitted_first(state, journal):
+            found = takeable(state, journal)
+            for turn in self.turns():
+                if "second" in found and turn["state"] == "waiting" and turn["label"] == "queue turn: feature":
+                    # The operator admits the turn between serve's poll and its join.
+                    self.ledger().admit(turn["id"], "the operator let it in")
+            return found
+
+        def accepted() -> None:
+            self.candidate(adopter, {"src/lib.txt": "lib two\n"}, name="second")
+            self.until(lambda: self.turns()[0]["state"] == "running")
+
+        with mock.patch.object(queue, "takeable", side_effect=admitted_first):
+            results, said, turns = self.served_behind_a_full_machine(adopter, accepted)
+        self.assertEqual([adopter.item(name)["stage"] for name in ("feature", "second")], ["merged", "merged"],
+                         [result.document()["stop"] for result in results])
+        self.assertEqual(turns, [("run", ["feature"]), ("run", ["second"])])
+        self.assertEqual(journaled(adopter, "turn.joined"), [])
+        self.assertEqual([(entry["label"], entry["admittedBy"]) for entry in self.admissions()][0],
+                         ("queue turn: feature", "admit"))
+
+    def test_a_candidate_accepted_while_the_queue_is_held_does_not_join_the_waiting_turn(self) -> None:
+        self.capacity(4)
+        adopter = self.adopter()
+        self.candidate(adopter)
+        looked: list[int] = []
+        takeable = queue.takeable
+
+        def counted(*args, **options):
+            looked.append(1)
+            return takeable(*args, **options)
+
+        def accepted() -> None:
+            current = state_tool.read_state(adopter.state)
+            state_tool.patch(adopter.state, writer="lead", version=current["version"],
+                             changes={"meta": {"hold": {"reason": "release in progress", "since": "2026-10-21T10:00:00Z"}}})
+            self.candidate(adopter, {"src/lib.txt": "lib two\n"}, name="second")
+            seen = len(looked)
+            self.until(lambda: len(looked) >= seen + 2)
+            self.assertEqual([claim["label"] for claim in self.turns()], ["queue turn: feature"])
+
+        with mock.patch.object(queue, "takeable", side_effect=counted):
+            self.served_behind_a_full_machine(adopter, accepted)
+        self.assertEqual(journaled(adopter, "turn.joined"), [])
+        self.assertEqual(adopter.item("second")["stage"], "queued")
+
+    def test_a_repair_named_while_a_turn_waits_does_not_join_it(self) -> None:
+        self.capacity(4)
+        adopter = self.adopter()
+        self.candidate(adopter)
+        looked: list[int] = []
+        hidden: set[str] = set()
+        takeable = queue.takeable
+
+        def counted(*args, **options):
+            looked.append(1)
+            return [subject for subject in takeable(*args, **options) if subject not in hidden]
+
+        def accepted() -> None:
+            # The repair shows to serve only once the base is broken and the repair named.
+            hidden.add("fix")
+            self.candidate(adopter, {"src/fix.txt": "fixed\n"}, name="fix")
+            state_tool.append_journal(adopter.state, kind="base.broken", data={"source": "lead", "detail": "broken"})
+            state_tool.name_repair(adopter.state, "fix")
+            hidden.clear()
+            seen = len(looked)
+            self.until(lambda: len(looked) >= seen + 2)
+            self.assertEqual([claim["label"] for claim in self.turns()], ["queue turn: feature"])
+
+        with mock.patch.object(queue, "takeable", side_effect=counted):
+            self.served_behind_a_full_machine(adopter, accepted)
+        self.assertEqual(journaled(adopter, "turn.joined"), [])
+
     def kept_through_a_retry(self, adopter: Adopter, between: Callable[[], None]) -> tuple[dict, list[dict]]:
         """Serve a queued candidate while another command holds the slot. At the retry, ``between`` runs and the slot
         is let go; the next pause ends serve. Returns the kept claim and what a later arrival was given."""
