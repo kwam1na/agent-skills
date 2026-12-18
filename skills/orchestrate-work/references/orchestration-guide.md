@@ -2270,8 +2270,8 @@ than stopping it.
 - **Exit 75 means no verdict.** A command that exits 75 (`EX_TEMPFAIL`) reached
   no verdict, for a transient reason, such as waiting for a shared slot or a
   forge that didn't answer. It is never a failure of the tree. That holds for a
-  check the queue runs on the base, for the post-merge full run, and for a forge
-  step: `candidate`, `ready`, `reviewGate` and `merge`. A runner or forge command
+  check the queue re-runs on the base, and for a forge step: `candidate`,
+  `ready`, `reviewGate` and `merge`. A runner or forge command
   that reports a transient failure another way is judged as any other failure.
 - **A check the base doesn't have.** A lead's selection carries whole checks, so
   it can run one only the candidate's binding catalogues. Under a lead's

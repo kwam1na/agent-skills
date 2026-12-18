@@ -6388,6 +6388,46 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
         self.assertEqual(self.journal(adopter, "base.rerun.finished"), [])
         self.assertEqual(state_tool.read_state(adopter.state)["meta"].get("baseReruns") or [], [])
 
+    def assert_flake_retry_put_back(self, adopter: Adopter, document: dict, ended: str) -> None:
+        """The base's first run failed only a declared flake, and its retry reached no verdict: put back, not broken."""
+        [stopped] = self.journal(adopter, "base.rerun.stopped")
+        why = stopped["data"]["why"]
+        self.assertRegex(why, rf"^stop {re.escape(ended)} on the main line, which says nothing of it on its flake "
+                              r"retry \(log logs/\S+\.base-rerun\.log\)$")
+        self.assert_put_back(adopter, document, why)
+        [retried] = self.journal(adopter, "check.retried")
+        self.assertTrue(retried["data"]["onBase"])
+        self.assertLess(retried["id"], stopped["id"])
+        self.assertEqual(adopter.item("feature")["stage"], "queued")
+
+    def test_a_base_flake_retry_that_times_out_gives_no_verdict(self) -> None:
+        adopter = self.adopter({"alwaysRun": [check_entry("stop", "--stoppable", "flake", timeoutSeconds=2)],
+                                "checkOutput": FAILURE_OUTPUT, "flakes": self.FLAKES})
+        self.candidate(adopter, {"src/candidate.txt": "candidate\n"})
+        # The first base run fails the declared flake; its retry, armed, hangs past the deadline.
+        self.arm(adopter, 1)
+        results = self.run_queue(adopter, "feature")
+        self.assert_flake_retry_put_back(adopter, results[-1].document(), "timed out")
+
+    def test_a_base_flake_retry_that_exits_75_gives_no_verdict(self) -> None:
+        adopter = self.stoppable("flake", armed=0)
+        real = queue.Runner.run_one
+        base_runs: list[str] = []
+
+        def run_one(runner, check, checkout, context, ids=None):
+            completed = real(runner, check, checkout, context, ids)
+            if "base-rerun" in checkout.name:
+                base_runs.append(checkout.name)
+                if len(base_runs) == 2:
+                    # The retry, which would pass, defers instead.
+                    return queue.Completed(queue.TRANSIENT_EXIT, completed.stdout, completed.stderr, False, completed.seconds)
+            return completed
+
+        with mock.patch.object(queue.Runner, "run_one", run_one):
+            results = self.run_queue(adopter, "feature")
+        self.assertEqual(len(base_runs), 2)
+        self.assert_flake_retry_put_back(adopter, results[-1].document(), f"deferred (exit {queue.TRANSIENT_EXIT})")
+
     def test_a_batch_culprit_whose_rerun_is_stopped_goes_back_to_queued_and_the_rest_goes_on(self) -> None:
         adopter = self.stoppable("die")
         self.candidate(adopter, {"src/other.txt": "other\n"}, name="other")
