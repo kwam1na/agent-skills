@@ -5663,6 +5663,19 @@ class CheckVisibilityTests(MergeQueueTestCase):
                 self.candidate(adopter)
                 self.assertStopped(self.run_queue(adopter, "feature"), "binding_invalid")
 
+    def test_a_diff_check_reads_the_candidate_s_paths_and_its_base_re_run_only_those_the_base_has(self) -> None:
+        area = KnownFailureTests.AREA
+        adopter = KnownFailureTests.scoped_adopter(self, {area: "bad1\n"})
+        # The candidate adds a path: its own run reads it, the base's re-run doesn't, and the failure there is new.
+        self.candidate(adopter, {area: "bad1\nmore\n", "notes/added.txt": "bad9\n"})
+        document = self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+        self.assertIn("scoped (1 new, 1 already failing on the main line; failing notes/added.txt:bad9, "
+                      "notes/area.txt:bad1; log ", document["stop"]["detail"])
+        self.assertEqual([scope["paths"] for scope in KnownFailureTests.scopes(adopter)],
+                         [["notes/added.txt", area], [area]])
+        row = next(check for check in adopter.item("feature")["checks"] if check["id"] == "scoped")
+        self.assertEqual(row["preExisting"], {"count": 1, "ids": ["notes/area.txt:bad1"]})
+
 
 class KnownFailureTests(MergeQueueTestCase):
     """A check the base itself fails, declared by the lead at a base head: a candidate whose only failures of it are the
@@ -5922,6 +5935,154 @@ class KnownFailureTests(MergeQueueTestCase):
         self.assertMerged(results)
         self.assertEqual({cid: (entry["state"], entry.get("known")) for cid, entry in self.checked(results).items()},
                          {"guard": ("failed", "FIX-1"), "focused": ("passed", None), "always": ("passed", None)})
+
+    # A diff-scoped check: it reads the paths its {scopeFile} lists, NUL-terminated, and fails once for each word
+    # starting "bad" in each listed file the tree has, as <path>:<word>. It notes each run's scope, and with a second
+    # argument writes check-failures/1 there, which bounds its list at ten.
+    SCOPED = """
+import json, os, pathlib, sys
+args = sys.argv[1:]
+paths = [path for path in pathlib.Path(args[0]).read_bytes().decode().split("\\0") if path]
+with open(os.environ["MQ_LOG"] + ".scopes", "a") as log:
+    log.write(json.dumps({"file": args[0], "cwd": os.getcwd(), "paths": paths}) + "\\n")
+failing = [path + ":" + word for path in paths if pathlib.Path(path).is_file()
+           for word in pathlib.Path(path).read_text().split() if word.startswith("bad")]
+for name in failing:
+    print("FAIL: " + name + " boom")
+if len(args) > 1:
+    report = pathlib.Path(args[1])
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(json.dumps({"version": "check-failures/1", "failures": [{"id": name} for name in failing],
+                                  "totals": {"ran": len(failing) + 1, "failed": len(failing), "skipped": 0}}))
+sys.exit(1 if failing else 0)
+"""
+    AREA = "notes/area.txt"
+
+    @classmethod
+    def scoped_adopter(cls, case: MergeQueueTestCase, base: dict[str, str], *, report: bool = False,
+                       more: tuple[dict, ...] = (), **declared: object) -> Adopter:
+        """An adopter whose one alwaysRun check, scoped, is diff-scoped, with ``base`` committed on main."""
+        argv = [PY, "tools/scoped.py", "{scopeFile}", *(["reports/scoped.json"] if report else [])]
+        scoped = {"id": "scoped", "argv": argv, "cwd": ".", "reasons": ["scoped"], "prerequisites": [], "scope": "diff",
+                  **({"report": {"path": "reports/scoped.json", "format": "check-failures/1"}} if report else {}),
+                  **declared}
+        adopter = case.adopter({"alwaysRun": [scoped, *more], "checkOutput": FAILURE_OUTPUT})
+        adopter.advance_base({"tools/scoped.py": cls.SCOPED.lstrip(), ".gitignore": "reports/\n", **base})
+        return adopter
+
+    @staticmethod
+    def scopes(adopter: Adopter) -> list[dict]:
+        """Each run of the scoped check, in order: its scope file, its folder and the paths it read, less the
+        fixture's postSync output, which every synced head changes and the base has once one lands."""
+        noted = Path(str(adopter.log) + ".scopes")
+        runs = [json.loads(line) for line in noted.read_text().splitlines()] if noted.exists() else []
+        return [{**run, "paths": [path for path in run["paths"] if path != "notes/fingerprint.txt"]} for run in runs]
+
+    @staticmethod
+    def rerun_result(entry: dict) -> dict:
+        [result] = entry["data"]["results"]
+        return {key: value for key, value in result.items() if key != "log"}
+
+    def test_a_diff_check_failing_only_where_the_main_line_does_merges_a_new_failure_stops_and_strict_stops(self) -> None:
+        adopter = self.scoped_adopter(self, {self.AREA: "bad1 bad2\n", "notes/clean.txt": "fine\n"})
+        self.candidate(adopter, {self.AREA: "bad1 bad2\nfine\n"})
+        self.assertMerged(self.run_queue(adopter, "feature"))
+        [finished] = self.journal(adopter, "base.rerun.finished")
+        self.assertEqual(finished["data"]["verdict"], "pre_existing")
+        self.assertEqual(self.rerun_result(finished),
+                         {"check": "scoped", "result": "pre_existing", "new": 0, "preExisting": 2})
+        for kind in ("base.broken", "candidate.stopped"):
+            self.assertEqual(self.journal(adopter, kind), [], kind)
+        row = next(check for check in adopter.item("feature")["checks"] if check["id"] == "scoped")
+        self.assertEqual((row["state"], row["preExisting"]),
+                         ("failed", {"count": 2, "ids": ["notes/area.txt:bad1", "notes/area.txt:bad2"]}))
+        self.assertEqual(state_tool.state_errors(state_tool.read_state(adopter.state)), [])
+        # Its base failure is over the candidate's paths, so it says nothing of the base at large: no baseReruns.
+        self.assertEqual(state_tool.read_state(adopter.state)["meta"].get("baseReruns") or [], [])
+        # The candidate's run and the base's re-run each read the candidate's one path, from a file outside the
+        # checkout they ran in.
+        scopes = self.scopes(adopter)
+        self.assertEqual([scope["paths"] for scope in scopes], [[self.AREA], [self.AREA]])
+        for scope in scopes:
+            self.assertFalse(Path(scope["file"]).resolve().is_relative_to(Path(scope["cwd"]).resolve()), scope)
+        # A new failure beside them stops the candidate, naming it first and counting the rest.
+        self.candidate(adopter, {self.AREA: "bad1 bad3 bad2\n"}, name="new-failure")
+        document = self.assertStopped(self.run_queue(adopter, "new-failure"), "check_failed")
+        self.assertFalse(document["stop"]["queueStopped"])
+        self.assertIn("scoped (1 new, 2 already failing on the main line; failing notes/area.txt:bad3, "
+                      "notes/area.txt:bad1, notes/area.txt:bad2; log ", document["stop"]["detail"])
+        new = self.journal(adopter, "base.rerun.finished")[-1]
+        self.assertEqual(new["data"]["verdict"], "candidate_failed")
+        self.assertEqual(self.rerun_result(new), {"check": "scoped", "result": "pre_existing", "new": 1, "preExisting": 2})
+        # strict stops a candidate that fails only where the main line does. Twelve failures, all already on the
+        # main line: the row counts them all and names the first ten.
+        twelve = " ".join(f"bad{number:02d}" for number in range(12))
+        binding = json.loads(json.dumps(adopter.binding))
+        binding["alwaysRun"][0]["preExisting"] = "strict"
+        adopter.advance_base({".agents/orchestration.json": json.dumps(binding, indent=2) + "\n", self.AREA: twelve + "\n"})
+        self.candidate(adopter, {self.AREA: twelve + "\nstrict\n"}, name="strict")
+        document = self.assertStopped(self.run_queue(adopter, "strict"), "check_failed")
+        self.assertIn("scoped (0 new, 12 already failing on the main line; failing notes/area.txt:bad00, ",
+                      document["stop"]["detail"])
+        row = next(check for check in adopter.item("strict")["checks"] if check["id"] == "scoped")
+        self.assertEqual(row["preExisting"], {"count": 12, "ids": [f"notes/area.txt:bad{number:02d}" for number in range(10)]})
+        self.assertEqual(self.journal(adopter, "base.rerun.finished")[-1]["data"]["verdict"], "pre_existing")
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
+
+    def test_a_diff_check_compares_only_complete_lists_and_never_breaks_the_base(self) -> None:
+        eleven = " ".join(f"bad{number:02d}" for number in range(11))
+        other = "notes/other.txt"
+        adopter = self.scoped_adopter(self, {self.AREA: eleven + "\n", other: "bad01 bad02\n",
+                                             "notes/clean.txt": "fine\n"}, report=True)
+
+        def judged(name: str) -> dict:
+            """The candidate stopped, its base re-run's one result, and no pre-existing count on its row."""
+            document = self.assertStopped(self.run_queue(adopter, name), "check_failed")
+            self.assertFalse(document["stop"]["queueStopped"])
+            finished = self.journal(adopter, "base.rerun.finished")[-1]
+            self.assertEqual(finished["data"]["verdict"], "candidate_failed")
+            self.assertNotIn("preExisting", next(check for check in adopter.item(name)["checks"]
+                                                 if check["id"] == "scoped"))
+            return self.rerun_result(finished)
+
+        # The candidate's list is complete and the base's report lists ten of eleven: nothing is pre-existing, and the
+        # base failing too breaks nothing.
+        self.candidate(adopter, {self.AREA: "bad00\n"})
+        self.assertEqual(judged("feature"), {"check": "scoped", "result": "failed"})
+        # The other way about: the base's list is complete, and the candidate's report lists ten of eleven.
+        self.candidate(adopter, {other: eleven + "\n"}, name="incomplete")
+        self.assertEqual(judged("incomplete"), {"check": "scoped", "result": "failed"})
+        # Both complete, sharing no failure: the base's failures are its own, not the candidate's.
+        self.candidate(adopter, {other: "bad99\n"}, name="disjoint")
+        self.assertEqual(judged("disjoint"), {"check": "scoped", "result": "failed"})
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
+        # The base passes the candidate's path: the failure is the candidate's.
+        self.candidate(adopter, {"notes/clean.txt": "bad1\n"}, name="clean")
+        self.assertStopped(self.run_queue(adopter, "clean"), "check_failed")
+        passed = self.journal(adopter, "base.rerun.finished")[-1]
+        self.assertEqual((passed["data"]["verdict"], self.rerun_result(passed)),
+                         ("candidate_failed", {"check": "scoped", "result": "passed"}))
+
+    def test_a_fixed_check_failing_for_real_beside_a_pre_existing_diff_check_stops_the_candidate(self) -> None:
+        adopter = self.scoped_adopter(self, {self.AREA: "bad1\n"}, more=(check_entry("fixed", "--fail-with", "test_real"),))
+        self.candidate(adopter, {self.AREA: "bad1\nfine\n", "src/app.txt": "app two\n"})
+        document = self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+        self.assertIn("fixed (failing test_real; log ", document["stop"]["detail"])
+        finished = self.journal(adopter, "base.rerun.finished")[-1]
+        self.assertEqual(finished["data"]["verdict"], "candidate_failed")
+        self.assertEqual({result["check"]: result["result"] for result in finished["data"]["results"]},
+                         {"fixed": "passed", "scoped": "pre_existing"})
+        self.assertEqual(self.journal(adopter, "candidate.merged"), [])
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
+
+    def test_a_pre_existing_diff_check_another_check_needs_stops_since_its_dependants_were_skipped(self) -> None:
+        adopter = self.scoped_adopter(self, {self.AREA: "bad1\n"}, more=(check_entry("needs", prerequisites=["scoped"]),))
+        self.candidate(adopter, {self.AREA: "bad1\nfine\n"})
+        results = self.run_queue(adopter, "feature")
+        self.assertStopped(results, "check_failed")
+        self.assertEqual(self.checked(results)["needs"]["state"], "skipped")
+        self.assertEqual(self.journal(adopter, "base.rerun.finished")[-1]["data"]["verdict"], "pre_existing")
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
 
 
 class StoppedBaseRerunTests(MergeQueueTestCase):
@@ -6446,6 +6607,39 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
                     self.assertEqual(results[-1].document()["stop"]["reason"], "superseded")
                     [rerun] = self.journal(adopter, "base.rerun.stopped")
                     self.assertIn(f"for entry {lead['id']}", rerun["data"]["why"])
+
+    def test_a_batch_s_first_culprit_failing_only_where_the_main_line_does_lands_alone_from_its_prefix_run(self) -> None:
+        area = KnownFailureTests.AREA
+        adopter = KnownFailureTests.scoped_adopter(self, {area: "bad1\n"})
+        self.candidate(adopter, {area: "bad1\nfirst\n"}, name="first")
+        self.candidate(adopter, {"notes/second.txt": "second\n"}, name="second")
+        results = adopter.runner().run_command("batch", ["first", "second"])
+        documents = {result.document()["candidate"]: result.document() for result in results}
+        self.assertEqual(documents["first"]["outcome"], "merged", documents["first"].get("stop"))
+        # The culprit landed alone, from its prefix run, whose re-run found its one failure already on the main line.
+        self.assertEqual(self.journal(adopter, "base.rerun.finished")[-1]["data"]["verdict"], "pre_existing")
+        self.assertEqual([entry["subject"] for entry in self.journal(adopter, "base.rerun.finished")], ["first"])
+        landed = [entry for entry in self.journal(adopter, "candidate.merged")]
+        self.assertEqual(landed[0]["subject"], "first")
+        self.assertEqual(adopter.show("origin/main", area), "bad1\nfirst")
+        # The rest went back to queued, then on, alone, at the new base: second merges on its own run.
+        self.assertEqual(documents["second"]["outcome"], "merged", documents["second"].get("stop"))
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
+        self.assertEqual(KnownFailureTests.scopes(adopter)[-1]["paths"], ["notes/second.txt"])
+
+    def test_a_later_culprit_failing_only_where_the_main_line_does_stops_and_doesn_t_land_from_its_prefix(self) -> None:
+        area = KnownFailureTests.AREA
+        adopter = KnownFailureTests.scoped_adopter(self, {area: "bad1\n"})
+        self.candidate(adopter, {"notes/one.txt": "one\n"}, name="one")
+        self.candidate(adopter, {area: "bad1\ntwo\n"}, name="two")
+        self.candidate(adopter, {"notes/three.txt": "three\n"}, name="three")
+        results = adopter.runner().run_command("batch", ["one", "two", "three"])
+        documents = {result.document()["candidate"]: result.document() for result in results}
+        self.assertEqual(documents["two"]["stop"]["reason"], "check_failed", documents["two"])
+        self.assertEqual(adopter.item("two")["stage"], "stopped")
+        self.assertEqual(self.journal(adopter, "base.rerun.started"), [])
+        self.assertNotIn("two", [entry["subject"] for entry in self.journal(adopter, "candidate.merged")])
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
 
 
 class BaseRepairTests(MergeQueueTestCase):
@@ -8985,6 +9179,35 @@ class ContractTests(unittest.TestCase):
             binding = Adopter(Path(temporary)).binding
         binding["ready"] = [PY, "tools/forge.py", "ready", "{nope}"]
         self.assertTrue(any("{nope}" in error for error in queue.binding_errors(binding)))
+
+    def test_a_diff_check_takes_its_scope_through_scope_file_and_only_a_diff_check_takes_either_key(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            binding = Adopter(Path(temporary)).binding
+        self.assertIn("scopeFile", queue.PLACEHOLDERS)
+        diff = {"id": "scoped", "argv": [PY, "tools/scoped.py", "{scopeFile}"], "cwd": ".", "reasons": ["scoped"],
+                "prerequisites": [], "scope": "diff", "preExisting": "strict"}
+        binding["alwaysRun"] = [diff]
+        self.assertEqual(queue.binding_errors(binding), [])
+        self.assertEqual(queue.scopeless(binding), [])
+        # A diff check that can't take a scope is valid, and runs as a fixed one: doctor names it.
+        scopeless = {**diff, "id": "unscoped", "argv": [PY, "tools/scoped.py"]}
+        binding["fallback"] = [scopeless]
+        self.assertEqual(queue.binding_errors(binding), [])
+        self.assertEqual(queue.scopeless(binding), ["unscoped"])
+        for changed, words in (({"scope": "fixed"}, "{scopeFile} is given only to a diff-scoped check"),
+                               ({"argv": [PY, "x"], "scope": "fixed"}, "preExisting applies only to a diff-scoped check")):
+            with self.subTest(words):
+                wrong = json.loads(json.dumps(binding))
+                wrong["alwaysRun"] = [{**diff, **changed}]
+                self.assertIn(f"/alwaysRun: scoped: {words}; fix: set scope to diff, or remove it",
+                              queue.binding_errors(wrong))
+        # Its result depends on the base, so no recorded run stands for it, and its keys are part of its definition.
+        for check in (diff, scopeless):
+            self.assertTrue(queue.undetermined(check, binding), check)
+        plain = {key: value for key, value in diff.items() if key not in ("scope", "preExisting")}
+        definitions = {queue.check_definition(check, binding) for check in
+                       (plain, {**plain, "scope": "diff"}, {**plain, "scope": "diff", "preExisting": "strict"})}
+        self.assertEqual(len(definitions), 3)
 
     def test_placeholders_replace_whole_elements_only(self) -> None:
         context = queue.Context({"head": "h" * 40})

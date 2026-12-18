@@ -8910,7 +8910,7 @@ def troubleshooting_section() -> str:
 
 
 # One line per declared lens follows the configuration: the fixture declares the workflow's two.
-DOCTOR_LABELS = ["host and tools", "orchestration binding", "merge queue candidate step", "configuration",
+DOCTOR_LABELS = ["host and tools", "orchestration binding", "merge queue candidate step", "diff-scoped checks", "configuration",
                  "lens lens.outcome-correctness", "lens lens.adversarial-testing", "release generation",
                  "host hooks", "release on the delivery base", "gates", "lane checkouts ignored", "tracker issue URL",
                  "pipeline PR review", "gh", "forge find", "forge write access", "tracker snapshot scope", "tracker snapshot token",
@@ -13690,6 +13690,24 @@ class RunDeliveryDoctorTests(unittest.TestCase):
         self.assertEqual(lines["orchestration binding"][0], "wrong")
         self.assertIn("/candidate: the candidate argv must use {candidate} as a whole element", lines["orchestration binding"][1])
         self.assertEqual(lines["merge queue candidate step"], ("skipped", "(needs binding)"))
+
+    def test_the_scopes_row_names_a_diff_scoped_check_that_can_t_take_a_scope(self) -> None:
+        fx = self.fixture()
+        path = fx.main / ".agents/orchestration.json"
+        self.assertEqual(doctor_lines(self.doctor(fx, "--offline"))["diff-scoped checks"],
+                         ("ok", "every diff-scoped check takes its scope through {scopeFile}, or none is declared"))
+        binding = json.loads(path.read_text())
+        diff = {"id": "lint-changed", "argv": ["true"], "cwd": ".", "reasons": ["changed files"], "prerequisites": [],
+                "scope": "diff"}
+        scoped = {**diff, "id": "lint-scoped", "argv": ["true", "{scopeFile}"]}
+        path.write_text(json.dumps({**binding, "fallback": [*binding["fallback"], diff, scoped]}, indent=2))
+        lines = doctor_lines(self.doctor(fx, "--offline"))
+        # A warning, not a failure: the binding is valid, and the check runs as a fixed one.
+        self.assertEqual(lines["orchestration binding"][0], "ok")
+        self.assertEqual(lines["diff-scoped checks"], ("warn", (
+            "lint-changed is diff-scoped with no {scopeFile} in its argv, so it runs, and is re-run on the base, as a "
+            "fixed check, whose base re-run covers nothing; fix: give it a whole {scopeFile} element and read its paths "
+            "from that file, or declare it fixed")))
 
     def test_the_plan_row_checks_the_plan_a_delivery_with_criteria_makes(self) -> None:
         fx = self.fixture()

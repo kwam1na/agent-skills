@@ -1635,7 +1635,11 @@ replaces a whole argv element, or a whole environment value, and never
 substitutes inside a longer string:
 
 `{candidate}`, `{branch}`, `{head}`, `{expectedHead}`, `{base}`,
-`{baseHead}`, `{treeSha}`, `{ref}`, `{workRoot}` and `{checkMode}`.
+`{baseHead}`, `{treeSha}`, `{ref}`, `{workRoot}`, `{checkMode}` and
+`{scopeFile}`.
+
+`{scopeFile}` is available only in a diff-scoped check's argv (see
+"Diff-scoped checks").
 
 `{checkMode}` is available only to the `ready` and `merge` hooks invoked by
 `Runner.merge`. Its exact value is `single` when that merge has no batch-synced
@@ -2394,6 +2398,47 @@ the repair arriving: then it lapses. A landing that excused the check, or didn't
 run it, carries the declaration on. Any base move the queue didn't make leaves
 every declaration at a head the base has left, read by nothing, so declare it
 again at the new head if it still holds.
+
+### Diff-scoped checks
+
+A check that runs only over what a diff selects, such as a linter of the files
+a change touches, covers nothing on the base, whose diff against itself is
+empty, so a plain base re-run always passes and blames every failure on the
+candidate. Such a check declares `"scope": "diff"` in the binding and takes its
+scope through a whole `{scopeFile}` element: the path of a file outside the
+checkout that lists the paths to check, sorted and each ended by NUL, as
+`git diff -z --name-only` prints them. A file, not arguments, since a scope can
+outgrow an argv. On the candidate's run the scope is the paths the candidate
+changes against the base head, old and new, that its synced tree has; on the
+base re-run, the same paths the base has. `run-checks` writes its own scope,
+from what the head changes since it forked from `--base`. A check without
+`scope`, or with `"fixed"`, runs as before. The runner refuses `{scopeFile}` or
+`preExisting` on a check that isn't diff-scoped. A diff check without
+`{scopeFile}` can't take a scope: it runs and is re-run as a fixed check, and
+`doctor` names it.
+
+When a diff check fails, its base re-run runs over the candidate's scope, and
+the queue compares the two runs' failures by id, only from complete lists, as
+"Known failures on the main line" says. Every candidate failure the base fails
+too is pre-existing; any other is new. A check whose two lists share a failure
+records `pre_existing` in `base.rerun.finished`'s results, with `new` and
+`preExisting`, the counts, and its queue row gains `preExisting`: the
+pre-existing count and the first ten ids. Two complete lists that share none
+record `failed`. When every failed check has pre-existing failures and none
+new, the verdict is `pre_existing`; under the default
+`"preExisting": "proceed"`, with no check skipped for want of one, the
+candidate then goes on: its check stays `failed`, and nothing stops. With `"preExisting": "strict"`, or any new failure, it stops as
+`check_failed`, and the stop says "N new, M already failing on the main line",
+naming the new failures first. Two lists that can't both be named completely
+share nothing, so the candidate stops as before. A diff check never breaks the
+base: by its own measure the base's diff covers nothing, so a base run that
+fails it journals no `base.broken`. Its result depends on the base, so no
+recorded run of it is reused or carried across a base move, and its `scope` and
+`preExisting` are part of its definition.
+
+In a batch, a first culprit whose failures were all pre-existing lands alone,
+from its own prefix run, and the rest go back to queued for the next round. A
+later culprit stops as before; its lone re-queue gets the full judgement.
 
 ### Reused checks
 
