@@ -725,6 +725,20 @@ def stopped_run(completed: Completed) -> bool:
     return not completed.timed_out and code is not None and (code < 0 or 128 < code <= 128 + HIGHEST_SIGNAL)
 
 
+# EX_TEMPFAIL: a run that exits with it reached no verdict, for a transient reason, and says nothing of the tree.
+TRANSIENT_EXIT = 75
+
+
+def no_verdict_words(check_id: str, completed: Completed) -> str | None:
+    """How a base re-run that reached no verdict on the main line ended, or None when it reached one: a timeout, which
+    may be the machine's load as much as the base, or exit 75, a run that deferred for a transient reason."""
+    if completed.timed_out:
+        return f"{check_id} timed out on the main line, which says nothing of it"
+    if completed.returncode == TRANSIENT_EXIT:
+        return f"{check_id} deferred (exit {TRANSIENT_EXIT}) on the main line, which says nothing of it"
+    return None
+
+
 def stopped_words(check_id: str, completed: Completed) -> str:
     """How a stopped run ended, as the journal names it."""
     code = completed.returncode
@@ -3974,8 +3988,11 @@ class Runner:
         The candidate already failed, so the checking panel says it waits on the
         re-run, and the journal reads failure, re-run start, verdict, stop.
         Raises base_broken when a check also fails on the base. A re-run that was
-        stopped, or that the runner's own interruption ended, has no verdict and
-        raises base_rerun_stopped instead (see rerun_stopped). A check in
+        stopped, timed out or exited 75, or that the runner's own interruption
+        ended, has no verdict and raises base_rerun_stopped instead (see
+        rerun_stopped). A failed base run whose failures and the candidate's are
+        both complete lists sharing no test is unrelated: the base's own, which
+        break nothing, and the failure stays the candidate's. A check in
         ``absent``, which the base's binding doesn't have, is recorded as
         not_on_base and not run; with nothing else to run, no base checkout is made.
 
@@ -4035,6 +4052,11 @@ class Runner:
                     self.record_rerun(subject, check["id"], failures, log)
                     stopped = f"{stopped_words(check['id'], completed)} (log {log})"
                     break
+                deferred = no_verdict_words(check["id"], completed)
+                if deferred is not None:
+                    self.record_rerun(subject, check["id"], failures, log)
+                    stopped = f"{deferred} (log {log})"
+                    break
                 retried = False
                 refs = (self.flake_refs(check["id"], failures, base_head)
                         if failed_run(completed) and not completed.timed_out else None)
@@ -4061,6 +4083,11 @@ class Runner:
                         self.record_rerun(subject, check["id"], failures, log)
                         stopped = f"{stopped_words(check['id'], completed)} on its flake retry (log {log})"
                         break
+                    deferred = no_verdict_words(check["id"], completed)
+                    if deferred is not None:
+                        self.record_rerun(subject, check["id"], failures, log)
+                        stopped = f"{deferred} on its flake retry (log {log})"
+                        break
                 # A base run whose every failure is declared known reads as the base passing: the failure stays the
                 # candidate's, and the queue stays free.
                 known = (self.known_cover(check["id"], "failed", failures, found, base_head)
@@ -4084,6 +4111,13 @@ class Runner:
                         self.pre_existing.setdefault(subject, {})[check["id"]] = {"new": new, "already": already}
                     else:
                         already = []
+                elif outcome == "failed":
+                    theirs = self.candidate_ids(check["id"], result)
+                    ours = check_failures.complete_ids(failures, found, completed.timed_out)
+                    if theirs is not None and ours is not None and not set(theirs) & set(ours):
+                        # The base fails only tests the candidate didn't: those are the base's own, and the candidate's
+                        # failure stays its own. A base broken in them fails them for the next candidate too.
+                        outcome = "unrelated"
                 # A diff check's base failure is over the candidate's scope, so it says nothing of the base at large:
                 # no verdict joins baseReruns for it.
                 self.record_rerun(subject, check["id"], failures, log,
@@ -4092,7 +4126,7 @@ class Runner:
                                   already=already)
                 results.append({"check": check["id"], "result": outcome, **counts,
                                 **({"retried": True} if retried else {}), "log": log})
-                if failed_run(completed) and known is None and not scoped(check):
+                if outcome == "failed" and not scoped(check):
                     named = failure_words(check["id"], [failure["id"] for failure in failures], log)
                     broken = Stop("base_broken", f"{named} also fails on {self.base} at {base_head}; it could also be "
                                                  "cross-talk with another run on the same machine (a shared port, "
@@ -4120,7 +4154,7 @@ class Runner:
         # The verdict is journaled with the stop it leads to, in one write that re-reads the row (see stopped), or by
         # classify when every failure was already on the main line. Not on the base when no check was judged there
         # and one wasn't the base's to run. A known failure there is judged: it reads as the base passing.
-        judged = any(result["result"] in ("passed", "failed", "known", "pre_existing") for result in results)
+        judged = any(result["result"] in ("passed", "failed", "known", "pre_existing", "unrelated") for result in results)
         lacking = any(result["result"] == "not_on_base" for result in results)
         verdict_code = ("base_broken" if broken is not None else "not_on_base" if lacking and not judged
                         else "candidate_failed")

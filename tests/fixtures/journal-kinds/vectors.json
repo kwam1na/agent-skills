@@ -1405,6 +1405,28 @@
       "line": "After 1m 35s"
     },
     {
+      "kind": "base.rerun.finished",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "base": {
+          "ref": "integrate/delivery-story",
+          "head": "9f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b"
+        },
+        "seconds": 240,
+        "verdict": "candidate_failed",
+        "results": [
+          {
+            "check": "unit",
+            "result": "unrelated",
+            "log": "logs/20261116T102000Z-004-b2c3d4e5-unit.base-rerun.log"
+          }
+        ]
+      },
+      "head": "The main line passed it",
+      "line": "After 4m"
+    },
+    {
       "kind": "base.rerun.stopped",
       "lane": "lane-1",
       "subject": "APP-12",
