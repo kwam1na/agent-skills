@@ -143,6 +143,15 @@ with open(str(verdict) + ".runs", "a") as runs:
 said = verdict.read_text().strip() if verdict.exists() else ""
 if said == "slow":
     time.sleep(float(os.environ.get("FX_HEALTH_SECONDS", "30")))
+if said == "gated":
+    # Held open until the test writes the release file beside the verdict; a gate never opened fails the run.
+    bound = float(os.environ.get("FX_GATE_SECONDS", "300"))
+    release, deadline = pathlib.Path(str(verdict) + ".release"), time.monotonic() + bound
+    while not release.exists():
+        if time.monotonic() >= deadline:
+            print(f"fullHealth: the gate was never opened within {bound:g}s")
+            sys.exit(1)
+        time.sleep(0.1)
 if said == "lane-done":
     # The lane's last word lands while the pass waits on fullHealth: after its cleanup, before it reads the close.
     import subprocess
@@ -1004,10 +1013,12 @@ class SupervisorProcessTests(unittest.TestCase):
         self.assertIn(f"supervisor: running; live view {first['address']}", out)
         self.assertTrue(first["address"].startswith("http://127.0.0.1:"))
         log = fx.tmp / "flow-log/FX-1.supervisor.log"
-        self.assertEqual(log.read_text().splitlines()[0], first["address"], "the first line isn't the live view")
+        lines = wait_for(lambda: log.exists() and log.read_text().splitlines(), "the supervisor log's first line", 30)
+        self.assertEqual(lines[0], first["address"], "the first line isn't the live view")
         with urllib.request.urlopen(first["address"], timeout=10) as page:
             self.assertEqual(page.status, 200)
-        self.assertEqual(sorted(child["name"] for child in first["children"]), ["live", "serve"])
+        # `lead-init` returns once the lock holds the address, before `serve` starts; the log's first line comes after.
+        self.assertEqual(sorted(child["name"] for child in settled_lock(fx)["children"]), ["live", "serve"])
         # Each pass reconciles, renders and copies the record to `latest`.
         done = wait_for(lambda: [p for p in passes(fx) if p.get("render") == "rendered"], "a rendered pass")[0]
         self.assertTrue(any(line.startswith("forgeSnapshot:") for line in done["reconcile"]), done)
@@ -1925,6 +1936,29 @@ class HeldRunLockTests(unittest.TestCase):
         self.assertEqual(self.run_lock(fx, seconds=0.5), {"held": True})
         self.assertGreaterEqual(time.monotonic() - started, 0.5)
         self.assertLess(time.monotonic() - started, 5)
+
+
+class GatedFullHealthTests(unittest.TestCase):
+    """The fixture's `gated` fullHealth run: it passes once the test opens its gate, and fails rather than hangs or
+    passes when a test never does."""
+
+    def run_gated(self, opened: bool) -> subprocess.CompletedProcess:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        script, verdict = Path(folder.name) / "full_health.py", Path(folder.name) / "health"
+        script.write_text(FULL_HEALTH)
+        verdict.write_text("gated")
+        if opened:
+            Path(str(verdict) + ".release").touch()
+        return subprocess.run([sys.executable, "-B", str(script)], capture_output=True, text=True, timeout=60,
+                              env={**os.environ, "FX_HEALTH": str(verdict), "FX_GATE_SECONDS": "0.3"})
+
+    def test_a_gate_never_opened_fails_the_run_within_its_bound(self) -> None:
+        shut = self.run_gated(opened=False)
+        self.assertEqual((shut.returncode, shut.stdout.strip()),
+                         (1, "fullHealth: the gate was never opened within 0.3s"), shut.stderr)
+        opened = self.run_gated(opened=True)
+        self.assertEqual((opened.returncode, opened.stdout), (0, ""), opened.stderr)
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
@@ -7011,10 +7045,14 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
                 return {**recorded, "held": held}
             time.sleep(0.02)
 
-    def slow_run_under_a_supervisor(self, seconds: str = "60") -> Fixture:
-        """FX-2 merged by hand, then a running supervisor whose first pass starts a slow fullHealth after it."""
+    def slow_run_under_a_supervisor(self, seconds: str = "60", verdict: str = "slow") -> Fixture:
+        """FX-2 merged by hand, then a running supervisor whose first pass starts a slow fullHealth after it: one that
+        sleeps `seconds`, or with `verdict` "gated", one held open until the test writes `health.release`."""
         fx = self.merged_fixture()
-        (fx.tmp / "health").write_text("slow")
+        (fx.tmp / "health").write_text(verdict)
+        if verdict == "gated":
+            # A case that fails before it opens the gate still lets the run end, before the fixture goes.
+            self.addCleanup(lambda: (fx.tmp / "health.release").touch())
         fx.env["FX_HEALTH_SECONDS"] = seconds
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
@@ -7178,14 +7216,16 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
         self.assertEqual([e["kind"] for e in self.base_events(fx)], ["base.verified"])
 
     def test_a_merge_during_a_run_is_checked_by_the_next_run_at_its_head(self) -> None:
-        fx = self.slow_run_under_a_supervisor("15")
+        fx = self.slow_run_under_a_supervisor(verdict="gated")
         first = self.run_lock(fx)["head"]
         hand_off(fx, "FX-3", "lane-2")
         code, out = fx.flow("lead-accept", "FX-3", cwd=fx.main)
         self.assertEqual(code, 0, out)
         wait_for(lambda: [e for e in kinds(fx, "candidate.merged") if e.get("subject") == "FX-3"], "serve merging FX-3", 90)
         self.assertTrue(self.run_lock(fx)["held"], "the first run ended before FX-3 landed")
+        # The next run passes at once; then the gate opens and the first run ends.
         (fx.tmp / "health").write_text("pass")
+        (fx.tmp / "health.release").touch()
         wait_for(lambda: len(self.results(fx)) == 2, "a run at FX-3's head", 120)
         second = self.results(fx)[-1]
         self.assertNotEqual(second["head"], first)
