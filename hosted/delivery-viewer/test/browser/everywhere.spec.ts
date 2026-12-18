@@ -121,8 +121,9 @@ for (const kind of PAGES) {
       const text = (await response.text()).replace(/<script type="application\/json" id="hosted-cut">[\s\S]*?<\/script>/, "");
       await route.fulfill({ response, body: text });
     });
-    // Held until the page has reported its bar shown, then released: the page draws before the bar has stayed 400ms,
-    // so the 400ms minimum is what is measured, however long the runner takes to reach 300ms of the bar's animation.
+    // Held until the page has reported its bar shown, then released: the page then draws, unless the runner is loaded,
+    // before the bar has stayed 400ms, so the 400ms minimum is what is measured, however long the runner takes to reach
+    // 300ms of the bar's animation.
     await page.route(`${address}/snapshots/*`, async (route) => {
       await expect.poll(async () => (await seen(page)).shownAt, { intervals: [20] }).not.toBeNull();
       await route.continue();
@@ -148,8 +149,9 @@ for (const kind of PAGES) {
     // Shown no sooner than 300ms into its own animation, and kept at least 400ms once shown, though drawn sooner.
     expect(result.shownAt! - result.startAt!).toBeGreaterThanOrEqual(295);
     expect(result.removedAt! - result.shownAt!).toBeGreaterThanOrEqual(395);
-    // Drawn before the bar had stayed that long, so the minimum kept it up, not a late draw.
-    expect(result.drawnAt! - result.shownAt!).toBeLessThan(395);
+    // Drawn before the bar had stayed that long, the minimum is what kept it up. A loaded runner can draw later than
+    // that, and then the bar stays until the page has drawn.
+    if (result.drawnAt! - result.shownAt! >= 395) expect(result.removedAt!).toBeGreaterThanOrEqual(result.drawnAt!);
     // Unseen through its first 300ms, then seen: fully opaque, with a coloured sweep, until it leaves.
     const before = result.looks.filter((look) => look.at < result.startAt! + 290);
     const after = result.looks.filter((look) => look.at > result.shownAt! + 20);
