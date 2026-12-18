@@ -2015,10 +2015,14 @@ the merge base's, the base's and the candidate's.
 
 - The candidate lists what the merge base did: it takes the base side.
 - Only the candidate changed the listing, and the base left it as the merge
-  base had it: it takes the candidate's whole file. The regenerators then
-  refresh its digests, so the merged file lists the candidate's outputs with
-  the digests of the merged tree. Any other edit the base made to that file is
-  dropped without a stop.
+  base had it: it takes the candidate's whole file, but only when the base's
+  version is what the regenerators make of the base's tree from the merge
+  base's version, checked as "Shared outputs" checks a candidate's, without
+  lead inputs. The regenerators then refresh its digests, so the merged file
+  lists the candidate's outputs with the digests of the merged tree. When the
+  base changed that file beyond what the regenerators write, it stops with
+  `source_conflict` naming the path, rather than drop the base's edit; resolve
+  it by hand, keeping the base's change, and hand off again.
 - Both sides changed the listing, even to the same outputs: it stops with
   `source_conflict`, saying what each side added or removed. Resolve it by hand,
   keeping both sides' outputs, and hand off again.

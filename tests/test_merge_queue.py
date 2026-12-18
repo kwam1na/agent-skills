@@ -1751,6 +1751,16 @@ class RegenerableListingTests(MergeQueueTestCase):
         self.assertEqual(self.digests(adopter)["src/new.txt"], hashlib.sha256(b"new\n").hexdigest())
         self.assertEqual(adopter.show("origin/main", "gen/generated.txt"), "app one\nlib two\nnew")
 
+    def test_a_candidate_that_adds_an_output_stops_when_the_base_changed_more_than_digests(self) -> None:
+        # Decision 26: the base also set a field no regenerator writes, so taking the candidate's lock whole would drop it.
+        adopter = self.lock_adopter()
+        head = self.candidate(adopter, self.side({"src/new.txt": "new\n"}, listed={**self.START, "src/new.txt": "new\n"}))
+        base = adopter.advance_base(self.side({"src/lib.txt": "lib two\n"}, note="set by hand on the base"))
+        results = self.run_queue(adopter, "feature")
+        self.stopped_naming_the_lock(adopter, results, base, head,
+                                     "the base changed gen/lock.json beyond what the regenerators write")
+        self.assertFalse([line for line in adopter.log_lines() if line.startswith("check ")], "no check ran")
+
     def test_a_candidate_that_removes_an_output_merges_when_the_base_changed_only_digests(self) -> None:
         adopter = self.lock_adopter()
         listed = {path: text for path, text in self.START.items() if path != "src/lib.txt"}
@@ -1915,6 +1925,18 @@ class RegenerableListingTests(MergeQueueTestCase):
                 got = self.batched(adopter, self.side({"src/lib.txt": "lib two\n"}), self.side(member, listed=listed))
                 self.assertEqual(got["document"]["outcome"], "merged", got["document"].get("stop"))
                 self.assertCurrentDigests(adopter, list(listed))
+        with self.subTest("only the member adds an output, and the batch's side changed more than digests"):
+            self.fresh()
+            adopter = self.lock_adopter()
+            first = self.side({"src/lib.txt": "lib two\n"}, note="set by hand in the batch")
+            got = self.batched(adopter, first, self.side({"src/new.txt": "new\n"}, listed={**self.START, "src/new.txt": "new\n"}))
+            self.assertEqual(got["document"]["stop"]["reason"], "source_conflict")
+            for said in ("dropped from the batch", "the batch built so far changed gen/lock.json beyond what the regenerators write"):
+                self.assertIn(said, got["document"]["stop"]["detail"])
+            self.assertEqual(got["document"]["stop"]["paths"], ["gen/lock.json"])
+            self.assertEqual(adopter.tip("member"), got["head"])
+            # What landed is the first member's lock, its hand-set field kept.
+            self.assertEqual(adopter.show("origin/main", "gen/lock.json").rstrip("\n"), first["gen/lock.json"].rstrip("\n"))
         with self.subTest("only the batch's side added an output"):
             self.fresh()
             adopter = self.lock_adopter()
