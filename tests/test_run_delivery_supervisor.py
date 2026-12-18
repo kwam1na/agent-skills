@@ -2369,6 +2369,7 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
                  "reasons": ["the story's own module"], "prerequisites": []}
 
 
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class HandOffNamesChecksTests(unittest.TestCase):
     """Under selection.lead, the proposal names the checks the change's readers and guards need, and the lane's hand-off names the ones it ran."""
 
@@ -2584,6 +2585,7 @@ class HandOffNamesChecksTests(unittest.TestCase):
         self.assertEqual(ran.read_text(), "ran", "the queue ran the story's own check at its head")
 
 
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class LeadRequeueChecksTests(unittest.TestCase):
     """Under selection.lead, a re-queue records its checks at the handed head, and says which the stopped run lets the queue reuse; a binding without the option accepts as before."""
 
@@ -3906,6 +3908,7 @@ class SupervisorPassTests(unittest.TestCase):
         return self.once(fx)["closeHeldBy"]
 
 
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class SupervisorCloseHoldTests(unittest.TestCase):
     """One pass at a time, with `lead-run --once`: what holds the close, each on its own, and what lets it go."""
 
@@ -4086,6 +4089,7 @@ class SupervisorCloseHoldTests(unittest.TestCase):
         self.assertFalse(any("Serving is held" in h for h in self.once(fx)["closeHeldBy"]))
 
 
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class SupervisorDraftRequeueTests(unittest.TestCase):
     """One pass at a time, with `lead-run --once`: drafts the merge step refuses, and a stopped candidate the lead re-queues."""
 
@@ -4248,6 +4252,7 @@ class SupervisorDraftRequeueTests(unittest.TestCase):
         self.assertEqual(story["digest"]["setbacks"], {"closed": 1, "cost": cost, "standing": []})
 
 
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class SupervisorFinishLineTests(unittest.TestCase):
     """One pass at a time, with `lead-run --once`: the finish lines, and the close waiting for its condition."""
 
@@ -4492,6 +4497,7 @@ class SupervisorFinishLineTests(unittest.TestCase):
         self.assertEqual(json.loads((fx.tmp / "flow-log/FX-1.closed.json").read_text())["archive"], str(archive))
 
 
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class SupervisorLaneMovedOffTests(unittest.TestCase):
     """One pass at a time, with `lead-run --once`: when a lane has moved off its merged story, and its checkout goes."""
 
@@ -5324,6 +5330,7 @@ class SupervisorTrackerTests(unittest.TestCase):
         self.assertEqual(len([t for t in epic_comments(backend) if "the API is down" in t]), 1, "posted twice")
 
 
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class SupervisorFollowUpTests(unittest.TestCase):
     """What the supervisor reads of the tracker publisher's follow-up filings, and what holds the close while they wait."""
 
@@ -5632,25 +5639,6 @@ class SupervisorPostureTests(unittest.TestCase):
                 self.assertNotIn("fullHealth", closed_of(fx))
                 self.assertNotIn("skipped", json.dumps(closed_of(fx)))
 
-    def test_the_base_moving_to_focused_after_a_failed_run_frees_the_close_and_is_recorded_once(self) -> None:
-        fx = self.fixture()
-        (fx.tmp / "health").write_text("fail")
-        self.once(fx)
-        self.assertTrue(any(h.startswith("fullHealth failed at") for h in self.once(fx)["closeHeldBy"]))
-        self.assertEqual(health_runs(fx), 1)
-        declare(fx, declaration())
-        last = self.once(fx)
-        self.assertEqual(last["closeHeldBy"], [], last)
-        self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
-        self.once(fx)
-        self.assertEqual(health_runs(fx), 1, "a run started once the base said focused")
-        changed = posture_moves(fx)
-        self.assertEqual(len(changed), 1, changed)
-        assert_facts(self, changed[0], "posture.changed",
-                     {"from": "gate", "to": "focused", "source": "origin/feature/FX-1", "why": FOCUSED_REASON})
-        self.assertEqual(len(skips(fx)), 1)
-        self.assertEqual(plan_of(fx)["closeOut"]["fullHealth"], "skipped")
-
     def test_a_failed_run_at_exactly_the_tip_that_says_focused_holds_nothing(self) -> None:
         fx = self.fixture()
         tip = declare(fx, declaration())
@@ -5688,21 +5676,6 @@ class SupervisorPostureTests(unittest.TestCase):
         self.assertEqual(closed_of(fx)["fullHealth"]["reason"], shown)
         self.assertEqual(len(skips(fx)), 1)
 
-    def test_focused_anywhere_but_the_tip_of_the_remote_base_gets_nothing(self) -> None:
-        fx = self.fixture()
-        declare(fx, declaration("gate", "The gate is on."))
-        # A candidate's branch, the lead's working tree, and a local commit nobody pushed.
-        sh("git", "checkout", "-q", "-b", "feature/candidate", "origin/feature/FX-1", cwd=fx.tmp / "declaring")
-        (fx.tmp / "declaring/.agents/delivery-posture.json").write_text(declaration())
-        commit(fx.tmp / "declaring", "a candidate says focused")
-        sh("git", "push", "-q", "origin", "feature/candidate", cwd=fx.tmp / "declaring")
-        (fx.main / ".agents/delivery-posture.json").write_text(declaration())
-        commit(fx.main, "a local commit nobody pushed")
-        (fx.main / ".agents/delivery-posture.json").write_text(declaration("focused", "And the working tree."))
-        self.once(fx)
-        self.assertEqual(health_runs(fx), 1, "fullHealth didn't run under the base's gate")
-        self.assertEqual(skips(fx), [])
-
     def test_a_malformed_declaration_runs_with_the_reason_named_once(self) -> None:
         fx = self.fixture()
         declare(fx, '{"schemaVersion": "delivery-posture/1", "posture": "focused", "reason": "   "}\n')
@@ -5720,33 +5693,6 @@ class SupervisorPostureTests(unittest.TestCase):
             "from": "gate", "to": "gate", "source": "origin/feature/FX-1",
             "why": "posture_malformed: .agents/delivery-posture.json on origin/feature/FX-1: its reason is missing or blank; the posture is gate."})
         self.assertNotIn("closeOut", plan_of(fx))
-
-    def test_the_delivery_s_base_decides_when_the_binding_names_another(self) -> None:
-        for delivery_says, binding_says, runs in (("gate", "focused", 1), ("focused", "gate", 0)):
-            with self.subTest(delivery=delivery_says, binding=binding_says):
-                fx = Fixture(self.generation, self.receipt)
-                self.addCleanup(fx.close)
-                self.addCleanup(stop_supervisors, fx.tmp)
-                path = supervised(fx)
-                fix_criteria(path)
-                d = json.loads(path.read_text())
-                d["baseBranch"] = "feature/FX-1"
-                path.write_text(json.dumps(d, indent=2))
-                binding_path = fx.main / ".agents/orchestration.json"
-                binding = json.loads(binding_path.read_text())
-                binding["base"]["ref"] = "main"
-                binding["bases"] = ["feature/FX-1"]
-                binding_path.write_text(json.dumps(binding, indent=2))
-                commit(fx.main, "FX-1: a binding based elsewhere")
-                sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
-                fx.env["RUN_DELIVERY_BASE"] = "feature/FX-1"
-                code, out = fx.flow("lead-init", cwd=fx.main)
-                self.assertEqual(code, 0, out)
-                self.closable(fx)
-                declare(fx, declaration(delivery_says, "Said on the delivery's base."))
-                declare(fx, declaration(binding_says, "Said on the binding's base."), branch="main")
-                self.once(fx)
-                self.assertEqual(health_runs(fx), runs)
 
     def test_lead_close_with_the_supervisor_down_records_the_skip_the_same_way(self) -> None:
         fx = self.fixture()
@@ -5782,6 +5728,80 @@ class SupervisorPostureTests(unittest.TestCase):
         self.assertNotIn("fullHealth", closed_of(fx))
         self.assertFalse((fx.tmp / "flow-log/FX-1.full-health.jsonl").exists())
         self.assertNotIn("closeOut", plan_of(fx))
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class SupervisorPostureTipTests(unittest.TestCase):
+    """The posture is read at the tip of the delivery's own remote base, and a running supervisor follows that tip as it moves."""
+
+    run_quietly = True
+    setUpClass = classmethod(SupervisorPostureTests.setUpClass.__func__)
+    build_fixture = SupervisorPostureTests.build_fixture
+    closable = SupervisorPostureTests.closable
+    fixture = SupervisorPostureTests.fixture
+    merged = SupervisorPostureTests.merged
+    once = SupervisorPostureTests.once
+
+    def test_the_base_moving_to_focused_after_a_failed_run_frees_the_close_and_is_recorded_once(self) -> None:
+        fx = self.fixture()
+        (fx.tmp / "health").write_text("fail")
+        self.once(fx)
+        self.assertTrue(any(h.startswith("fullHealth failed at") for h in self.once(fx)["closeHeldBy"]))
+        self.assertEqual(health_runs(fx), 1)
+        declare(fx, declaration())
+        last = self.once(fx)
+        self.assertEqual(last["closeHeldBy"], [], last)
+        self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
+        self.once(fx)
+        self.assertEqual(health_runs(fx), 1, "a run started once the base said focused")
+        changed = posture_moves(fx)
+        self.assertEqual(len(changed), 1, changed)
+        assert_facts(self, changed[0], "posture.changed",
+                     {"from": "gate", "to": "focused", "source": "origin/feature/FX-1", "why": FOCUSED_REASON})
+        self.assertEqual(len(skips(fx)), 1)
+        self.assertEqual(plan_of(fx)["closeOut"]["fullHealth"], "skipped")
+
+    def test_focused_anywhere_but_the_tip_of_the_remote_base_gets_nothing(self) -> None:
+        fx = self.fixture()
+        declare(fx, declaration("gate", "The gate is on."))
+        # A candidate's branch, the lead's working tree, and a local commit nobody pushed.
+        sh("git", "checkout", "-q", "-b", "feature/candidate", "origin/feature/FX-1", cwd=fx.tmp / "declaring")
+        (fx.tmp / "declaring/.agents/delivery-posture.json").write_text(declaration())
+        commit(fx.tmp / "declaring", "a candidate says focused")
+        sh("git", "push", "-q", "origin", "feature/candidate", cwd=fx.tmp / "declaring")
+        (fx.main / ".agents/delivery-posture.json").write_text(declaration())
+        commit(fx.main, "a local commit nobody pushed")
+        (fx.main / ".agents/delivery-posture.json").write_text(declaration("focused", "And the working tree."))
+        self.once(fx)
+        self.assertEqual(health_runs(fx), 1, "fullHealth didn't run under the base's gate")
+        self.assertEqual(skips(fx), [])
+
+    def test_the_delivery_s_base_decides_when_the_binding_names_another(self) -> None:
+        for delivery_says, binding_says, runs in (("gate", "focused", 1), ("focused", "gate", 0)):
+            with self.subTest(delivery=delivery_says, binding=binding_says):
+                fx = Fixture(self.generation, self.receipt)
+                self.addCleanup(fx.close)
+                self.addCleanup(stop_supervisors, fx.tmp)
+                path = supervised(fx)
+                fix_criteria(path)
+                d = json.loads(path.read_text())
+                d["baseBranch"] = "feature/FX-1"
+                path.write_text(json.dumps(d, indent=2))
+                binding_path = fx.main / ".agents/orchestration.json"
+                binding = json.loads(binding_path.read_text())
+                binding["base"]["ref"] = "main"
+                binding["bases"] = ["feature/FX-1"]
+                binding_path.write_text(json.dumps(binding, indent=2))
+                commit(fx.main, "FX-1: a binding based elsewhere")
+                sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+                fx.env["RUN_DELIVERY_BASE"] = "feature/FX-1"
+                code, out = fx.flow("lead-init", cwd=fx.main)
+                self.assertEqual(code, 0, out)
+                self.closable(fx)
+                declare(fx, declaration(delivery_says, "Said on the delivery's base."))
+                declare(fx, declaration(binding_says, "Said on the binding's base."), branch="main")
+                self.once(fx)
+                self.assertEqual(health_runs(fx), runs)
 
     def test_one_running_supervisor_honours_the_new_tip_with_no_help(self) -> None:
         fx = self.fixture()
