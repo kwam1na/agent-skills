@@ -19,18 +19,21 @@ import argparse
 import ast
 import atexit
 import base64
+import concurrent.futures
 import contextlib
 import copy
 import datetime
 import fcntl
 import gc
 import hashlib
+import http.client
 import io
 import importlib.util
 import inspect
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
 import signal
@@ -42,6 +45,7 @@ import threading
 import time
 import types
 import unittest
+import urllib.request
 import warnings
 import zipfile
 from pathlib import Path
@@ -340,28 +344,62 @@ def serve_argv(script: Path) -> list[str]:
     return [sys.executable, "-B", str(script), "{port}", "{dir}"]
 
 
-def listens_under_stalled_lookup(argv: list[str], seconds: float) -> bool:
-    """Whether a serve `argv` ({port}, {dir}) listens within `seconds` while every reverse lookup of a loopback address
-    stalls for a minute. The server is started here and stopped by the pid recorded here."""
+# Holds a port of its own: listens, prints the port, and never answers what it accepts.
+SQUATTER = r'''
+import socket, time
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+s.listen()
+print(s.getsockname()[1], flush=True)
+time.sleep(60)
+'''
+
+
+def serves(port: int, name: str, body: bytes, seconds: float) -> bool:
+    """Whether the server on `port` answers a GET of `name` with `body` within `seconds`: a listener that isn't the one
+    started with `body` to serve doesn't count."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(f"http://127.0.0.1:{port}/{name}", timeout=seconds) as answer:
+            return answer.read() == body
+    except (OSError, http.client.HTTPException):
+        return False
+
+
+def listens_under_stalled_lookup(argv: list[str], seconds: float, occupied: bool = False) -> bool:
+    """Whether a serve `argv` ({port}, {dir}) serves its own directory within `seconds` while every reverse lookup of a
+    loopback address stalls for a minute. Only an answer carrying a marker file with a random name counts, so another
+    listener on the port, `occupied` starts one first, is never taken for the server. Every process is started here and
+    stopped by the pid recorded here."""
     with tempfile.TemporaryDirectory() as tmp:
         stalled = Path(tmp) / "stalled"
         stalled.mkdir()
         (stalled / "sitecustomize.py").write_text(STALLED_LOOKUP % 60)
-        port = free_port()
-        argv = [part.replace("{port}", str(port)).replace("{dir}", tmp) for part in argv]
-        server = subprocess.Popen(argv, env={**clean_environment(), "PYTHONPATH": str(stalled)},
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        name, body = f"{secrets.token_hex(8)}.txt", secrets.token_hex(16).encode()
+        (Path(tmp) / name).write_bytes(body)
+        squatter = None
+        if occupied:
+            squatter = subprocess.Popen([sys.executable, "-B", "-c", SQUATTER], stdout=subprocess.PIPE, text=True)
         try:
-            deadline = time.monotonic() + seconds
-            while time.monotonic() < deadline:
-                with socket.socket() as probe:
-                    if probe.connect_ex(("127.0.0.1", port)) == 0:
+            port = int(squatter.stdout.readline()) if squatter else free_port()
+            argv = [part.replace("{port}", str(port)).replace("{dir}", tmp) for part in argv]
+            server = subprocess.Popen(argv, env={**clean_environment(), "PYTHONPATH": str(stalled)},
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                deadline = time.monotonic() + seconds
+                while (left := deadline - time.monotonic()) > 0:
+                    if serves(port, name, body, min(left, 1)):
                         return True
-                time.sleep(0.05)
-            return False
+                    time.sleep(0.05)
+                return False
+            finally:
+                server.kill()
+                server.wait()
         finally:
-            server.kill()
-            server.wait()
+            if squatter:
+                squatter.kill()
+                squatter.wait()
+                squatter.stdout.close()
 
 
 # A real listener: argv is the port, a mark that names it in its command line, and "reuse" to share the port.
@@ -5051,8 +5089,13 @@ class InAppServerAndPortTests(CharacterizationCase):
         fx = self.fixture()
         declared = json.loads((fx.main / ".agents/run-delivery.json").read_text())["inApp"]["serve"]["argv"]
         stock = [sys.executable, "-B", "-m", "http.server", "{port}", "--bind", "127.0.0.1", "--directory", "{dir}"]
-        self.assertFalse(listens_under_stalled_lookup(stock, 3), "the stalled lookup didn't hold up the stock server")
-        self.assertTrue(listens_under_stalled_lookup(declared, 5), f"the fixtures' serve waited for the stalled lookup: {declared}")
+        # Side by side, so the case waits the stock bound once. Another listener on the port isn't the stock server.
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            alone = pool.submit(listens_under_stalled_lookup, stock, 3)
+            beside = pool.submit(listens_under_stalled_lookup, stock, 3, occupied=True)
+            self.assertTrue(listens_under_stalled_lookup(declared, 5), f"the fixtures' serve waited for the stalled lookup: {declared}")
+            self.assertFalse(alone.result(), "the stalled lookup didn't hold up the stock server")
+            self.assertFalse(beside.result(), "another listener on the port was taken for the stock server")
 
     def test_lead_close_with_the_lease_held_reports_only_the_held_lease(self) -> None:
         fx = self.closable()
