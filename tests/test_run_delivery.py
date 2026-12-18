@@ -382,7 +382,11 @@ def listens_under_stalled_lookup(argv: list[str], seconds: float, occupied: bool
             squatter = subprocess.Popen([sys.executable, "-B", "-c", SQUATTER], stdout=subprocess.PIPE, text=True)
         try:
             port = int(squatter.stdout.readline()) if squatter else free_port()
-            argv = [part.replace("{port}", str(port)).replace("{dir}", tmp) for part in argv]
+            if occupied:
+                with socket.socket() as probe:  # the scenario holds only while another listener has the port
+                    if probe.connect_ex(("127.0.0.1", port)) != 0:
+                        raise AssertionError(f"nothing else listens on port {port}")
+            argv =[part.replace("{port}", str(port)).replace("{dir}", tmp) for part in argv]
             server = subprocess.Popen(argv, env={**clean_environment(), "PYTHONPATH": str(stalled)},
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
