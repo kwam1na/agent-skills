@@ -2898,8 +2898,9 @@ class Runner:
         merges a candidate into the tree it has accumulated. A conflicted path
         with a listing compares the three versions' listings: it takes the base
         side when the candidate left its listing as the merge base had it, the
-        candidate's side when only the candidate changed it, and stops when both
-        did. The regenerators then refresh the digests of whichever side it took.
+        candidate's side when only the candidate changed it and the base's side
+        is what the regenerators make of it, and stops otherwise. The
+        regenerators then refresh the digests of whichever side it took.
         """
         merged = self.git("merge", "--no-ff", "--no-commit", "--no-edit", other, cwd=checkout, check=False)
         conflicts = sorted(set(filter(None, self.git(
@@ -2921,6 +2922,7 @@ class Runner:
                 for path in conflicts:
                     if path in listings and self.listing_side(
                             checkout, path, listings[path], merge_base, base_side, candidate, against, context) == "candidate":
+                        self.base_side_regenerable(merge_base, base_side, path, against, context)
                         taken[path] = (candidate, candidate_side)
             except Stop:
                 self.git("merge", "--abort", cwd=checkout, check=False)
@@ -2936,6 +2938,20 @@ class Runner:
         if self.git("rev-parse", "-q", "--verify", "MERGE_HEAD", cwd=checkout, check=False).returncode == 0:
             # Committed before anything else runs, so every later step sees the new merge base.
             self.git("commit", "--quiet", "-m", message, cwd=checkout)
+
+    def base_side_regenerable(self, merge_base: str, base_side: str, path: str, against: str,
+                              context: Context | None) -> None:
+        """Decision 26: the candidate's side of a listed ``path`` drops whatever the base's side changed in it, so it
+        is taken only when the base's version is what the regenerators make of the base's tree from the merge base's.
+        Lead inputs aren't run for the base's side; a generator that fails stops as it does for the candidate's."""
+        try:
+            self.verify_shared_outputs(merge_base, base_side, [path], context or Context(), [])
+        except Stop as stop:
+            if stop.reason != "shared_output_irreproducible":
+                raise
+            raise Stop("source_conflict", f"{against} changed {path} beyond what the regenerators write, so taking the "
+                       f"candidate's side would drop it; resolve it by hand, keeping {against}'s change, and hand off "
+                       "again", [path]) from None
 
     def listed_outputs(self, checkout: Path, path: str, argv: list[str], commit: str, which: str,
                        context: Context | None) -> list[str]:
