@@ -67,15 +67,16 @@ A small repair change on the default branch, with the full suite once:
 
 Two of the repairs bring one epic's tests into line with the other's code, which neither
 epic could have done alone. The other three bring older pins into line with the second
-epic's intended changes. A full suite on a candidate holding both epics is the first run
-that can see all five.
+epic's intended changes. Only a run holding both epics can see the two clashes; the three
+own breaks showed on the second epic's own integration suite, which found one before it
+was stopped.
 
 ## Prevention
 
-- Finish the integration suite on the candidate that holds the default branch whenever
-  another epic has merged into it since the delivery began. Skipping it moves these
-  failures to the default branch and to the release, where every delivery's base reruns
-  meet them.
+- Finish the integration suite on every delivery before it merges, and run it on the
+  candidate that holds the default branch whenever another epic has merged into it since
+  the delivery began. Skipping it moves these failures to the default branch and to the
+  release, where every delivery's base reruns meet them.
 - Select a change's readers as `select-by-what-reads-a-change-2026-11-08.md` says,
   corpus and schema pins included: a guide sentence's pin and a schema field's walker
   read the change just as code does.
