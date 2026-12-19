@@ -39,6 +39,18 @@ With selection enabled use the pinned explorer decision and qualify the
 final host response before using the work, even if either observation fails.
 Record an optional skip and hand off required work without an eligible pair.
 
+With registered policy follow the kernel's model-policy guide and run
+`model_policy.py assignment WORK DIGEST` before starting or resuming work.
+Check lead and integration duties. As lead, run the executor check
+before the first launch even for a waiting lane (empty tasks if unassigned).
+Include all preassigned stories with the highest floor and union of tools.
+Recheck the confirmed binding before every later assignment or return,
+including work released after a dependency clears. Keep the same lane session
+and use each story's own lane-start checkout, branch, claims, leases and
+evidence. When model controls conflict with required isolation, isolation wins.
+Report the limitation. Pause affected selected work before sending it and
+offer the operator native restart or reassignment under existing ownership.
+
 ## Dependencies
 
 - `$plan-work` produces the plan and its contract decisions before any lane

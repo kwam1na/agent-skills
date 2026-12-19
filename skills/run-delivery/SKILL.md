@@ -494,6 +494,14 @@ Each lane runs as **its own session, linked to the lead's**, by default, never a
 as the lead working in its own session. The operator can then open, watch and steer each lane, and stop it on its
 own.
 
+With registered policy follow the kernel's model-policy guide and run
+`model_policy.py assignment WORK DIGEST` before starting or resuming work.
+Check the lead and each lane before launch and before every later assignment or return.
+Use all preassigned stories at launch, including blocked work. Recheck the
+same confirmed binding on continuation. A handoff pauses affected selected
+work before sending the assignment or starting its checkout. The dispatcher
+enforces this boundary. Neither lead-assign nor lane-start launches an agent.
+
 Record each session or subagent lane launch under the delivery subject with
 role lane and stage delivery. For later stories record the assignment to the
 same lane with surface existing. Include lane and story when known. A message

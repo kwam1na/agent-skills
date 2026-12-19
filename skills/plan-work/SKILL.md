@@ -18,6 +18,11 @@ With selection enabled use the pinned explorer decision and qualify the
 final host response before using the work, even if either observation fails.
 Record an optional skip and hand off required work without an eligible pair.
 
+With registered policy follow the kernel's model-policy guide and run
+`model_policy.py assignment WORK DIGEST` before starting or resuming work.
+Record each subject's observable risks and required tools before dispatch.
+Check planner and decomposition duties, then recheck newly discovered risks.
+
 ## Purpose
 
 Turn an approved outcome into the smallest plan that can be executed without

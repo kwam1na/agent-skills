@@ -18,6 +18,10 @@ With selection enabled use the pinned explorer decision and qualify the
 final host response before using the work, even if either observation fails.
 Record an optional skip and hand off required work without an eligible pair.
 
+With registered policy follow the kernel's model-policy guide and run
+`model_policy.py assignment WORK DIGEST` before starting or resuming work.
+Check diagnostician for causal work and evidence for read-only collection.
+
 ## Evidence first
 
 Use diagnosis for unknown-cause work before assuming a plan or implementation
