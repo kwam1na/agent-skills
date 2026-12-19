@@ -74,7 +74,9 @@ class OutsideAdopter:
         self.state = self.repository / self.binding["state"]["directory"]
 
     def git(self, *args: str) -> None:
-        subprocess.run(["git", *args], cwd=self.repository, check=True, capture_output=True)
+        # No automatic maintenance: a detached run after a commit races the fixture's removal of the folder.
+        subprocess.run(["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", *args], cwd=self.repository, check=True,
+                       capture_output=True)
 
     def installed(self, relative: str) -> Path:
         return self.repository / INSTALLED / relative

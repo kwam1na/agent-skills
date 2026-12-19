@@ -1029,6 +1029,10 @@ read them.
   no turn holding the queue lock. Busy past that, it refuses with
   `scope.handover_busy`, naming the check or merge. Idle, holding the queue
   lock, it journals `queue.stopped` and then `scope.transferred`.
+  run-delivery's `collab give --scope queue` waits first, within the same
+  `--wait`, for this machine's fullHealth run to record its result, and
+  keeps it in this seat's partition before the transfer, so full health runs
+  once a base head across the seats.
 - **Delivery's handover.** `scope give --scope delivery` here refuses with
   `scope.handover_unparked` and writes nothing: delivery moves only through
   run-delivery's `collab give --scope delivery`, which parks this machine's

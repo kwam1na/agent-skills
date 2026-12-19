@@ -19,8 +19,9 @@ ADOPTING_FIXTURE = CORPUS_ROOT / "tests" / "fixtures" / "adopting-repos"
 
 
 def run_git(root: Path, *arguments: str) -> str:
+    # No automatic maintenance: a detached run after a commit races the fixture's removal of the folder.
     return subprocess.run(
-        ["git", *arguments],
+        ["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", *arguments],
         cwd=root,
         check=True,
         capture_output=True,

@@ -10,22 +10,29 @@ A peer's record is read from its files, never asked to ingest.
 
 from __future__ import annotations
 
+import ast
 import contextlib
+import fcntl
+import importlib.util
 import json
 import os
 import re
 import signal
+import subprocess
 import sys
+import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests import test_delivery_views_hosted as publisher_fixtures
 from tests.collab_remotes import assert_fast_forwards_only
-from tests.quiet_git import quieten
+from tests.quiet_git import quiet_clone, quieten
 from tests.test_planning_record import B_SECTION, KEY, PlanningRecordCase, journal, record
-from tests.test_run_delivery import POSIX_ONLY, commit, plan_delivery, sh, write_results
-from tests.test_run_delivery_supervisor import hand_off, supervised
+from tests.test_run_delivery import CACHED_MAIN, POSIX_ONLY, commit, plan_delivery, sh, write_results
+from tests.test_run_delivery_supervisor import hand_off, supervised, wait_for
 from tests.test_run_delivery_plan_review import OC, results, slug_store
 from tests.test_run_delivery_tracker import FAKE_ADAPTER, WORKFLOW, blank_store
 
@@ -55,6 +62,20 @@ def tracker_publisher_entry() -> dict:
                                       "tracker_publisher.py", "--state-dir", "{stateDirectory}"], "timeoutSeconds": 600}
 
 
+def fetch_branch(root: Path, branch: str) -> str:
+    """Fetch the remote's `branch` into the clone at `root`: the ref it landed in. It lands in a ref of the test's own,
+    since the running supervisors' sync loops fetch `refs/remotes/origin/*` and hold its locks. The empty refmap stops
+    git also updating the remote-tracking ref a fetch of a named remote's branch would."""
+    ref = f"refs/test/{branch}"
+    sh("git", "fetch", "-q", "--refmap=", "origin", f"+refs/heads/{branch}:{ref}", cwd=root)
+    return ref
+
+
+def fetch_base(root: Path) -> str:
+    """Fetch the delivery base into the clone at `root`: the ref to add a worktree from."""
+    return fetch_branch(root, "feature/FX-1")
+
+
 def alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -67,6 +88,19 @@ def alive(pid: int) -> bool:
         if os.waitpid(pid, os.WNOHANG)[0] == pid:
             return False
     return True
+
+
+def tracker_publisher(generation: Path):
+    """The installed generation's tracker publisher, in process: the kinds it posts and the markers it writes."""
+    script = generation / "skills/run-delivery/scripts/tracker_publisher.py"
+    spec = importlib.util.spec_from_file_location("tracker_publisher_of_the_generation", script)
+    module = importlib.util.module_from_spec(spec)
+    previous, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
 
 
 def origins(folder: Path) -> list[tuple[str, int]]:
@@ -88,6 +122,20 @@ def own_log(folder: Path, name: str) -> list[dict]:
     """This machine's own entries of a flow log, never the copies its peers carried to it."""
     path = folder.parent / "flow-log" / f"{KEY}.{name}.jsonl"
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.is_file() else []
+
+
+def run_in_flight(folder: Path) -> bool:
+    """Whether a process holds this machine's fullHealth run lock: its run at a head is still going."""
+    lock = folder.parent / "flow-log" / f"{KEY}.full-health.lock"
+    if not lock.is_file():
+        return False
+    with open(lock, "a+") as probe:
+        try:
+            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(probe, fcntl.LOCK_UN)
+    return False
 
 
 def shared_state(folder: Path) -> dict:
@@ -182,7 +230,9 @@ class TwoMachinesTests(PlanningRecordCase):
     # -- driving the two machines ---------------------------------------------------------------------------------
 
     def run_at(self, where: Path, *argv, code: int = 0) -> str:
+        """The command's output; `ran` keeps the moment it ended, which a step's reach is measured from."""
         done, out = self.fx.flow(*argv, cwd=where, env=self.env)
+        self.ran = time.monotonic()
         self.assertEqual(done, code, out)
         return out
 
@@ -204,9 +254,10 @@ class TwoMachinesTests(PlanningRecordCase):
                 except ProcessLookupError:
                     pass
 
-    def converged(self, what: str) -> None:
-        """Within the reach bound, both records hold the same origins, causally ordered, and the same shared state."""
-        deadline = time.monotonic() + REACH_SECONDS
+    def converged(self, what: str, since: float) -> None:
+        """Within the reach bound of `since`, the moment the step's last command ended, both records hold the same
+        origins, causally ordered, and the same shared state."""
+        deadline = since + REACH_SECONDS
         while True:
             same = sorted(origins(self.a)) == sorted(origins(self.b)) and shared_state(self.a) == shared_state(self.b)
             if same and causal(self.a) and causal(self.b):
@@ -255,15 +306,15 @@ class TwoMachinesTests(PlanningRecordCase):
         self.reaches(self.a, "seat.requested", "b's request reaches a", seat=seat_b)
         self.run_at(fx.main, "collab", "admit", "--seat", seat_b)
         self.reaches(self.b, "seat.admitted", "a's admission reaches b", seat=seat_b)
-        self.converged("after the admission")
+        self.converged("after the admission", self.ran)
         # b asks for a section nobody was given, and a's supervisor, holding delivery with autoGrant on, grants it.
         self.run_at(b_repo, "collab", "request", "--scope", f"plan:{A_SECTION}", "--reason", "I'll write story one")
         self.reaches(self.b, "scope.transferred", "a's grant reaches b", scope=f"plan:{A_SECTION}", to=seat_b)
-        self.converged("after the grant")
+        self.converged("after the grant", self.ran)
         # a passes b a section; each seat edits a section it holds, concurrently, and both edits compose.
         self.run_at(fx.main, "collab", "give", "--scope", f"plan:{B_SECTION}", "--to", seat_b)
         self.reaches(self.b, "scope.transferred", "the section reaches b", scope=f"plan:{B_SECTION}")
-        self.converged("after the section's transfer")
+        self.converged("after the section's transfer", self.ran)
         self.edit(fx.main, '| Copy | "Couldn\'t be loaded." |', "| Copy | a's copy |")
         self.edit(b_repo, "- Scenarios: it renders.", "- Scenarios: it renders, b says.")
         self.run_at(fx.main, "plan-sync", "--plan", "docs/plan.md", "--message", "a's decision")
@@ -286,16 +337,17 @@ class TwoMachinesTests(PlanningRecordCase):
         self.run_at(fx.main, "collab", "feedback", "resolve", "--id", raised["id"], "--outcome", "answered", "--reason",
                     "The old copy blamed the shopper.")
         self.reaches(self.b, "feedback.resolved", "a's settlement reaches b")
-        self.converged("after the feedback")
+        self.converged("after the feedback", self.ran)
         # Plan review aligns on the plan as it stands, and both approver seats endorse that commit.
         self.review(fx)
-        sh("git", "pull", "-q", "--ff-only", cwd=b_repo)
+        branch = sh("git", "symbolic-ref", "--short", "HEAD", cwd=b_repo).stdout.strip()
+        sh("git", "merge", "-q", "--ff-only", fetch_branch(b_repo, branch), cwd=b_repo)
         current = sh("git", "rev-list", "-1", "HEAD", "--", "docs/plan.md", cwd=fx.main).stdout.strip()
         # b endorses first; a, endorsing once b's has reached it, rebuilds the plan's view with both.
         self.run_at(b_repo, "lead-plan", "endorse", "--plan", "docs/plan.md")
         self.reaches(self.a, "plan.endorsed", "b's endorsement reaches a", commit=current)
         self.run_at(fx.main, "lead-plan", "endorse", "--plan", "docs/plan.md")
-        self.converged("after both endorsements")
+        self.converged("after both endorsements", self.ran)
         plan = json.loads((self.a / "plan.json").read_text())["preview"]
         self.assertEqual(plan["approval"], "endorsed")
         # lead-init adopts the planning record in place: one record, one journal, the same seats.
@@ -306,42 +358,60 @@ class TwoMachinesTests(PlanningRecordCase):
         self.assertEqual(record(self.a)["meta"]["phase"], "delivery")
         self.assertEqual(link(), hosted)
         # lead-init writes the delivery's seed over the record in place; b's record shows it, as a delivery.
-        self.converged("after lead-init")
+        self.converged("after lead-init", self.ran)
         self.assertEqual(record(self.b)["meta"]["phase"], "delivery")
         # The two lanes split between the seats: a, holding delivery, assigns both and passes lane-2 to b.
         for key, lane in (("FX-2", "lane-1"), ("FX-3", "lane-2")):
             self.run_at(fx.main, "lead-assign", key, "--lane", lane, "--title", lane)
         self.run_at(fx.main, "collab", "give", "--scope", "lane:lane-2", "--to", seat_b)
         self.reaches(self.b, "scope.transferred", "lane-2 reaches b", scope="lane:lane-2")
-        self.converged("after the lanes split")
+        self.converged("after the lanes split", self.ran)
         # b's lane works in b's clone, and b, holding its lane, accepts its hand-off; a's queue merges it.
         self.lane_on(b_repo, "FX-3", "lane-2")
+        # a's fullHealth run at the head FX-3's merge reaches is held open until the test opens its gate.
+        (fx.tmp / "health").write_text("gated")
         self.run_at(b_repo, "lead-accept", "FX-3")
-        self.assertEqual(self.merged("FX-3"), seat_a, "a's queue merges b's candidate")
-        self.converged("after a's queue merged b's candidate")
+        seat, at = self.merged("FX-3")
+        self.assertEqual(seat, seat_a, "a's queue merges b's candidate")
+        self.converged("after a's queue merged b's candidate", at)
         # Only the delivery holder records evidence: b's recording is refused while a holds delivery.
         out = self.run_at(b_repo, "lead-evidence", "record", "FX-3", "--after-build", self.base_build(b_repo), code=2)
         self.assertIn("scope.not_held: only the holder of delivery", out)
-        # The queue moves to b, whose supervisor starts serving it; a's lane hands off, a accepts, and b's queue merges.
-        self.run_at(fx.main, "collab", "give", "--scope", "queue", "--to", seat_b, "--wait", "60")
+        # The queue moves to b while a's run is still going: the give waits for it to record, and keeps its result in
+        # a's partition before the transfer, so b, taking the queue, finds that head run and doesn't run it again.
+        wait_for(lambda: run_in_flight(self.a), "a's fullHealth run at FX-3's merge", 120)
+        said = fx.tmp / "give-queue.out"
+        with open(said, "w") as out:
+            give = subprocess.Popen([sys.executable, "-B", CACHED_MAIN, str(fx.tool), "collab", "give", "--scope", "queue",
+                                     "--to", seat_b, "--wait", "120"], cwd=fx.main, env=self.env, text=True,
+                                    stdout=out, stderr=subprocess.STDOUT)
+        self.addCleanup(lambda: give.poll() is None and (give.kill(), give.wait()))
+        wait_for(lambda: "to record before the queue moves" in said.read_text() or give.poll() is not None,
+                 "the queue's give to wait for a's run", 60)
+        self.assertIsNone(give.poll(), f"the queue moved while a's run was in flight: {said.read_text()}")
+        self.assertNotIn("queue", [e["data"]["scope"] for e in journal(self.a) if e["kind"] == "scope.transferred"])
+        (fx.tmp / "health.release").touch()
+        self.assertEqual(give.wait(timeout=180), 0, said.read_text())
         self.reaches(self.b, "scope.transferred", "the queue reaches b", scope="queue")
+        # The queue moves to b, whose supervisor starts serving it; a's lane hands off, a accepts, and b's queue merges.
         hand_off(fx, "FX-2", "lane-1", assign=False)
         self.run_at(fx.main, "lead-accept", "FX-2")
-        self.assertEqual(self.merged("FX-2"), seat_b, "b's queue merges a's candidate")
-        self.converged("after b's queue merged a's candidate")
+        seat, at = self.merged("FX-2")
+        self.assertEqual(seat, seat_b, "b's queue merges a's candidate")
+        self.converged("after b's queue merged a's candidate", at)
         # delivery moves to b, whose supervisor takes the hosted identity a carried and publishes as it: the public
         # link is unchanged, and no tracker update is posted twice.
         identity = json.loads((self.a / "hosted-identity.json").read_text())
         published = self.snapshots()
         self.run_at(fx.main, "collab", "give", "--scope", "delivery", "--to", seat_b, "--wait", "60")
         self.reaches(self.b, "scope.transferred", "delivery reaches b", scope="delivery")
-        self.converged("after delivery moved to b")
+        self.converged("after delivery moved to b", self.ran)
         self.taken(identity, published)
         self.posted_once()
         for scope in ("delivery", "queue", "lane:lane-2"):
             self.run_at(b_repo, "collab", "give", "--scope", scope, "--to", seat_a, "--wait", "60")
             self.reaches(self.a, "scope.transferred", f"{scope} comes back to a", scope=scope, to=seat_a)
-        self.converged("after the hand-back")
+        self.converged("after the hand-back", self.ran)
         # a, holding delivery again, records FX-3's loading clip on the merged base from the hold b's lane ran, which
         # reached a in b's carried app-checks log.
         build = self.base_build(fx.main)
@@ -352,8 +422,7 @@ class TwoMachinesTests(PlanningRecordCase):
                          [("hold", "/two", ["/api/two$"], base)], out)
         # The close: both lanes done and the learning decided, a's supervisor closes the delivery and pushes the
         # archived close, b counts it closed and its supervisor stops.
-        self.close()
-        self.converged("after the close")
+        self.converged("after the close", self.close())
         self.posted_once()
         # Full health ran once a head, across both machines: whichever seat held the queue ran it, and neither ran a
         # head the other had.
@@ -379,19 +448,20 @@ class TwoMachinesTests(PlanningRecordCase):
 
     def base_build(self, root: Path) -> Path:
         """A stamped build of the merged delivery base, as the lead builds it in its own checkout at `root`."""
-        sh("git", "fetch", "-q", "origin", cwd=root)
+        base = fetch_base(root)
         self.builds = getattr(self, "builds", 0) + 1
         wt = self.fx.tmp / f"base-{self.builds}"
-        sh("git", "worktree", "add", "-q", "--detach", wt, "origin/feature/FX-1", cwd=root)
+        sh("git", "worktree", "add", "-q", "--detach", wt, base, cwd=root)
         sh("sh", "-c", "mkdir -p out && cp src/*.txt out/", cwd=wt)
         head = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
         tree = sh("git", "rev-parse", "HEAD^{tree}", cwd=wt).stdout.strip()
         self.fx.call("write_stamp", wt / "out", head, tree, cwd=wt)
         return wt / "out"
 
-    def close(self) -> None:
+    def close(self) -> float:
         """Both lanes done and the learning decided on a: a's supervisor closes the delivery and archives it, and b,
-        seeing the archived close a pushed, counts it closed and its supervisor stops."""
+        seeing the archived close a pushed, counts it closed and its supervisor stops. The moment a's close was
+        seen, which the close's reach is measured from."""
         fx = self.fx
         for lane in ("lane-1", "lane-2"):
             sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py", "--dir", self.a,
@@ -404,6 +474,7 @@ class TwoMachinesTests(PlanningRecordCase):
                 passes = (self.a.parent / "flow-log" / f"{KEY}.supervisor.jsonl").read_text().splitlines()
                 self.fail(f"a's supervisor didn't close the delivery within 120s: {passes[-1:]}")
             time.sleep(0.5)
+        at = time.monotonic()
         self.reaches(self.b, "delivery.closed", "a's close reaches b")
         lock = self.b.parent / "flow-log" / f"{KEY}.supervisor.lock"
         pid = json.loads(lock.read_text() or "{}").get("pid") if lock.is_file() else None
@@ -412,6 +483,7 @@ class TwoMachinesTests(PlanningRecordCase):
             if time.monotonic() >= deadline:
                 self.fail(f"b's supervisor ({pid}) didn't stop once a's archived close reached it")
             time.sleep(0.5)
+        return at
 
     def snapshots(self) -> int:
         """How many snapshots the hosted origin has received, from either machine."""
@@ -431,34 +503,68 @@ class TwoMachinesTests(PlanningRecordCase):
             time.sleep(0.5)
 
     def posted_once(self) -> None:
-        """Every tracker marker, a comment's or a transition's, was posted once, by whichever seat held delivery."""
-        store = json.loads(self.tracker.read_text())
-        posted = [marker for issue in store["issues"].values()
-                  for marker in [*issue["markers"], *(m for comment in issue["comments"] for m in comment["markers"])]]
-        self.assertTrue(posted, "the tracker publisher posted nothing")
-        self.assertEqual(sorted(posted), sorted(set(posted)), "a tracker update was posted twice")
+        """Every tracker marker, a comment's or a transition's, was posted once, by whichever seat held delivery; and
+        within the publisher's next passes, every journal entry the tracker takes an update for has its comment: the
+        comment markers are those entries' markers, each exactly once. A story's assignment takes one only once a
+        start is recorded for the story, as the publisher's start rule has it; this fixture's lanes record none."""
+        publisher = tracker_publisher(self.generation)
+        updates = publisher.kind_updates()
+        deadline = time.monotonic() + 60
+        while True:
+            store = json.loads(self.tracker.read_text())
+            posted = [marker for issue in store["issues"].values()
+                      for marker in [*issue["markers"], *(m for comment in issue["comments"] for m in comment["markers"])]]
+            self.assertTrue(posted, "the tracker publisher posted nothing")
+            self.assertEqual(sorted(posted), sorted(set(posted)), "a tracker update was posted twice")
+            entries, state = journal(self.a), record(self.a)
+            started = {start.get("subject") for start in
+                       publisher.read_flow(self.a.parent / "flow-log", KEY, publisher.LANE_STARTS)}
+            init = publisher.init_id(entries)
+            eligible = sorted(publisher.marker(KEY, init, publisher.entry_ref(entry), "comment") for entry in entries
+                              if publisher.posts_on(state, entry["kind"], entry.get("subject"), updates)[0]
+                              and (entry["kind"] != "lane.assigned" or entry.get("subject") in started))
+            comments = sorted(marker for marker in posted if marker.endswith(":comment"))
+            if comments == eligible:
+                return
+            if time.monotonic() >= deadline:
+                kinds = {publisher.marker(KEY, init, publisher.entry_ref(entry), "comment"):
+                         f"{entry['kind']} {entry.get('subject')}" for entry in entries}
+                self.fail(f"the tracker's comments aren't the eligible entries' within 60s: missing "
+                          f"{[(marker, kinds.get(marker)) for marker in sorted(set(eligible) - set(comments))]}, "
+                          f"not eligible {[(marker, kinds.get(marker)) for marker in sorted(set(comments) - set(eligible))]}")
+            time.sleep(0.5)
 
-    def merged(self, key: str) -> str:
-        """`key`'s candidate merges on the base and its merge reaches both machines, within the queue's own time: the
-        seat whose queue merged it."""
+    def merged(self, key: str) -> tuple[str, float]:
+        """`key`'s candidate merges on the base within the queue's own time, and the merge reaches the other machine
+        within the reach bound of the moment the merging seat's own record held it: that seat, and that moment."""
+        def merges(folder: Path) -> list[dict]:
+            return [entry for entry in journal(folder) if entry["kind"] == "candidate.merged" and entry.get("subject") == key]
+
+        seats = {folder: self.tool_seat(folder) for folder in (self.a, self.b)}
         deadline = time.monotonic() + 120
         while True:
-            found = [[entry for entry in journal(folder) if entry["kind"] == "candidate.merged" and entry.get("subject") == key]
-                     for folder in (self.a, self.b)]
-            if all(found):
-                self.assertEqual(found[0][0]["origin"], found[1][0]["origin"])
-                return found[0][0]["origin"]["seat"]
+            own = [(folder, entry) for folder in (self.a, self.b) for entry in merges(folder)
+                   if entry["origin"]["seat"] == seats[folder]]
+            if own:
+                break
             if time.monotonic() >= deadline:
-                self.fail(f"{key} didn't merge and reach both machines within 120s")
-            time.sleep(0.5)
+                self.fail(f"{key} didn't merge within 120s")
+            time.sleep(0.25)
+        (folder, entry), at = own[0], time.monotonic()
+        peer = self.b if folder == self.a else self.a
+        while not any(found["origin"] == entry["origin"] for found in merges(peer)):
+            if time.monotonic() >= at + REACH_SECONDS:
+                self.fail(f"{key}'s merge didn't reach {peer} within {REACH_SECONDS}s of its seat's record")
+            time.sleep(0.25)
+        return entry["origin"]["seat"], at
 
     def lane_on(self, root: Path, key: str, lane: str) -> Path:
         """A lane's whole flow for `key` in the clone at `root`: its checkout, its change, its gate, one approved
         review round, its draft pull request and its hand-off, as the fixture's lanes run it on the first clone."""
         fx = self.fx
-        sh("git", "fetch", "-q", "origin", cwd=root)
+        base = fetch_base(root)
         wt = root / "lanes" / key
-        sh("git", "worktree", "add", "-q", "--no-track", "-b", f"feature/{key}", wt, "origin/feature/FX-1", cwd=root)
+        sh("git", "worktree", "add", "-q", "--no-track", "-b", f"feature/{key}", wt, base, cwd=root)
         name = {"lane-1": "one", "lane-2": "two"}[lane]
         (wt / f"src/{name}.txt").write_text(f"{name}\n")
         commit(wt, f"{key}: {name}")
@@ -502,6 +608,104 @@ class TwoMachinesTests(PlanningRecordCase):
         found = sh("git", "config", "--local", "--get", f"agent-skills.seat.{KEY}", cwd=folder).stdout.strip()
         self.assertRegex(found, r"^s-[0-9a-f]{12}$")
         return found
+
+
+class ReachBoundTests(unittest.TestCase):
+    """`TwoMachinesTests`' reach bound over two record folders a timer writes: no fixture, no supervisor."""
+
+    SEAT_A, SEAT_B = "s-aaaaaaaaaaaa", "s-bbbbbbbbbbbb"
+
+    def setUp(self) -> None:
+        self.enterContext(mock.patch(f"{__name__}.REACH_SECONDS", 0.5))
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.case = TwoMachinesTests("test_a_delivery_two_machines_share_from_its_first_draft")
+        self.case.a, self.case.b = tmp / "a", tmp / "b"
+        for folder in (self.case.a, self.case.b):
+            folder.mkdir()
+            (folder / "state.json").write_text(json.dumps({"meta": {}}))
+            self.write(folder, [])
+        self.case.tool_seat = {self.case.a: self.SEAT_A, self.case.b: self.SEAT_B}.get
+
+    def write(self, folder: Path, entries: list[dict]) -> None:
+        (folder / "journal.jsonl").write_text("".join(json.dumps(entry) + "\n" for entry in entries))
+
+    def later(self, seconds: float, folder: Path, entries: list[dict]) -> None:
+        timer = threading.Timer(seconds, self.write, (folder, entries))
+        timer.start()
+        self.addCleanup(timer.cancel)
+
+    def merge(self, seat: str) -> dict:
+        return {"id": 1, "kind": "candidate.merged", "subject": "FX-3", "data": {}, "origin": {"seat": seat, "seq": 1}}
+
+    def test_the_merge_reaches_the_peer_within_the_bound_of_the_merging_seat_s_own_record(self) -> None:
+        self.write(self.case.a, [self.merge(self.SEAT_A)])
+        self.later(0.3, self.case.b, [self.merge(self.SEAT_A)])
+        called = time.monotonic()
+        seat, at = self.case.merged("FX-3")
+        self.assertEqual(seat, self.SEAT_A)
+        # The moment returned is the merging seat's, taken before the peer's copy arrived 0.3s later.
+        self.assertLess(at - called, 0.2)
+        # The peer's copy coming later than the bound fails, however soon the queue merged.
+        self.write(self.case.b, [])
+        self.later(1.5, self.case.b, [self.merge(self.SEAT_A)])
+        with self.assertRaisesRegex(AssertionError, "within 0.5s"):
+            self.case.merged("FX-3")
+
+    def test_convergence_is_measured_from_the_step_s_last_command(self) -> None:
+        self.write(self.case.a, [self.merge(self.SEAT_A)])
+        self.later(0.3, self.case.b, [self.merge(self.SEAT_A)])
+        # 0.4s already spent since the command, and 0.3s more before b holds it: past the 0.5s bound.
+        with self.assertRaisesRegex(AssertionError, "didn't converge within 0.5s"):
+            self.case.converged("after the step", since=time.monotonic() - 0.4)
+        # Measured from the command just run, the same reach is inside it.
+        self.write(self.case.b, [])
+        self.later(0.3, self.case.b, [self.merge(self.SEAT_A)])
+        self.case.converged("after the step", since=time.monotonic())
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class BaseFetchTests(unittest.TestCase):
+    """The test's own fetch of the delivery base never takes a ref a running supervisor's sync loop writes."""
+
+    def test_the_base_fetch_leaves_the_supervisors_remote_refs_alone(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            remote, seed, clone = tmp / "remote.git", tmp / "seed", tmp / "clone"
+            sh("git", "init", "-q", "--bare", "--initial-branch=main", remote)
+            quieten(remote)
+            sh("git", "init", "-q", "--initial-branch=main", seed)
+            quieten(seed)
+            sh("git", "remote", "add", "origin", remote, cwd=seed)
+            for name in ("main", "feature/FX-1"):
+                sh("git", "commit", "-q", "--allow-empty", "-m", name, cwd=seed)
+                sh("git", "push", "-q", "origin", f"HEAD:refs/heads/{name}", cwd=seed)
+            quiet_clone(remote, clone)
+            tracking = sh("git", "rev-parse", "refs/remotes/origin/feature/FX-1", cwd=clone).stdout.strip()
+            sh("git", "commit", "-q", "--allow-empty", "-m", "the base moves", cwd=seed)
+            sh("git", "push", "-q", "origin", "HEAD:refs/heads/feature/FX-1", cwd=seed)
+            moved = sh("git", "rev-parse", "HEAD", cwd=seed).stdout.strip()
+            # A supervisor's fetch is part-way through updating the remote-tracking ref, and holds its lock.
+            lock = clone / ".git/refs/remotes/origin/feature/FX-1.lock"
+            lock.write_text(tracking + "\n")
+            base = fetch_base(clone)
+            self.assertEqual(sh("git", "rev-parse", f"{base}^{{commit}}", cwd=clone).stdout.strip(), moved)
+            self.assertEqual(sh("git", "rev-parse", "refs/remotes/origin/feature/FX-1", cwd=clone).stdout.strip(),
+                             tracking, "the test's fetch moved a ref the supervisor writes")
+            self.assertTrue(lock.is_file(), "the supervisor's lock was taken")
+
+    def test_the_module_fetches_only_through_fetch_branch(self) -> None:
+        """Every call in this module that names a fetch or a pull, however it is spelled, is `fetch_branch`'s own, and
+        nothing adds a worktree from the remote-tracking ref the supervisors write. (The names are built here, so the
+        pin's own words aren't among the module's strings.)"""
+        tree = ast.parse(Path(__file__).read_text())
+        fetches, tracking = {"fet" + "ch", "pu" + "ll"}, "origin/" + "feature/FX-1"
+        found = [(function.name, call.lineno) for function in ast.walk(tree) if isinstance(function, ast.FunctionDef)
+                 for call in ast.walk(function) if isinstance(call, ast.Call)
+                 if any(isinstance(arg, ast.Constant) and arg.value in fetches for arg in call.args)]
+        self.assertEqual([name for name, _ in found], ["fetch_branch"],
+                         f"another fetch in this module can take a supervisor's ref: {found}")
+        named = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Constant) and node.value == tracking]
+        self.assertEqual(named, [], "a worktree added from the supervisors' remote-tracking ref")
 
 
 if __name__ == "__main__":

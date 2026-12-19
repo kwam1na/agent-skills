@@ -1,0 +1,281 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4174",
+  "headline": "Bring the full suite inside its budget, and keep it steady on a busy machine",
+  "outcome": {
+    "summary": "Bring the full suite inside its budget, and keep it steady on a busy machine",
+    "text": "The full suite runs inside every ceiling `tests/suite-budget.json` sets, on its reference machine with nothing else running, without raising a number, and no test's verdict depends on how loaded the machine is:"
+  },
+  "baseBranch": "integrate/suite-budget",
+  "integrationTarget": "main",
+  "plan": "docs/plans/workflow-hardening/suite-budget.md",
+  "laneBrief": "docs/plans/workflow-hardening/suite-budget.lane-brief.md",
+  "brief": {
+    "notes": null
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "tests/test_run_delivery_supervisor.py",
+        "tests/test_merge_queue.py"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        "tests/__init__.py",
+        "tests/cached_main.py",
+        "tests/test_test_environment.py",
+        "tests/test_run_delivery.py",
+        "tests/test_run_delivery_questions.py",
+        "tests/test_lead_wait.py",
+        "tests/test_run_delivery_hooks.py",
+        "tests/test_measure_test_writes.py",
+        "scripts/measure-test-writes.py",
+        "tests/test_run_delivery_pr_review.py",
+        "tests/test_run_delivery_tracker.py",
+        "tests/test_run_delivery_hosted.py",
+        "tests/test_run_delivery_pr_review_gates.py",
+        "tests/test_region_claims.py",
+        "tests/test_lane_rows.py",
+        "tests/test_delivery_posture_vectors.py"
+      ]
+    },
+    "lane-3": {
+      "owns": [
+        "tests/test_collab_two_machines.py",
+        "tests/test_planning_record.py",
+        "tests/test_collab_colead.py",
+        "tests/test_collab_colead_runtime.py",
+        "tests/test_collab_join.py",
+        "hosted/delivery-viewer/test/*",
+        "docs/own-deliveries.md",
+        "tests/test_own_deliveries.py",
+        "tests/delivery_views_page/*"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4191": {
+      "title": "Hold the first full-health run open until the merge lands, and read the supervisor's first log line once it is written",
+      "lane": "lane-1"
+    },
+    "V26-4137": {
+      "title": "Win back the re-queue tests' time",
+      "lane": "lane-1",
+      "after": [
+        "V26-4191"
+      ]
+    },
+    "V26-4256": {
+      "title": "Cut the supervisor and merge-queue modules' time, and fit their units under 450s",
+      "lane": "lane-1",
+      "after": [
+        "V26-4137",
+        "V26-3595"
+      ]
+    },
+    "V26-4140": {
+      "title": "Prove or fix the supervisor module's other load-flakes",
+      "lane": "lane-1",
+      "after": [
+        "V26-4256"
+      ]
+    },
+    "V26-3595": {
+      "title": "Bring the full suite back inside its 1,740s budget",
+      "lane": "lane-2"
+    },
+    "V26-3679": {
+      "title": "Make the stalled-lookup in-app server test steady under load",
+      "lane": "lane-2",
+      "after": [
+        "V26-3595"
+      ]
+    },
+    "V26-3699": {
+      "title": "Pin the swap baseline in the quiet-lane restart tests",
+      "lane": "lane-2",
+      "after": [
+        "V26-3679"
+      ]
+    },
+    "V26-3478": {
+      "title": "Prove the hook-held wait under load",
+      "lane": "lane-2",
+      "after": [
+        "V26-3699"
+      ]
+    },
+    "V26-3659": {
+      "title": "Count writes under load, or say the count is low",
+      "lane": "lane-2",
+      "after": [
+        "V26-3478"
+      ]
+    },
+    "V26-3429": {
+      "title": "Guard that every fixture Git repository turns off auto maintenance",
+      "lane": "lane-2",
+      "after": [
+        "V26-3659",
+        "V26-3595",
+        "V26-4140"
+      ]
+    },
+    "V26-4094": {
+      "title": "Fetch the two-machine test's own refs, not the supervisor's",
+      "lane": "lane-3"
+    },
+    "V26-3919": {
+      "title": "Tighten the shared-delivery tests the integration review deferred",
+      "lane": "lane-3",
+      "after": [
+        "V26-4094"
+      ]
+    },
+    "V26-3550": {
+      "title": "Catch a leaked integration base before an integration PR",
+      "lane": "lane-3",
+      "after": [
+        "V26-3919"
+      ]
+    },
+    "V26-4218": {
+      "title": "Make the hosted viewer's skeleton-bar WebKit test steady on the Ubuntu CI runner",
+      "lane": "lane-3",
+      "after": [
+        "V26-3550"
+      ]
+    },
+    "V26-3833": {
+      "title": "Prove the siblings chapter test under load",
+      "lane": "lane-3",
+      "after": [
+        "V26-4218"
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "On the integration candidate, `.venv/bin/python scripts/run-tests.py --workers 4 --budget tests/suite-budget.json`, on the reference machine (macOS, 10-core M1 Pro, Python 3.11) with nothing else running, exits 0, and its three budget lines each read inside their limit.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-2",
+      "text": "`tests/suite-budget.json` and `CEILINGS` in `tests/test_suite_budget.py` are byte-identical to `faf58bc3`.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-3",
+      "text": "On the same candidate, a second full suite run while another full suite occupies the machine passes, apart from the five `serial` units, whose time isn't held to the budget.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-4",
+      "text": "Each load-flake item is Done with its decision-4 evidence, closed as a duplicate (V26-3698), closed as obsolete with its positive control and ten passes, or still open in the epic with what was run. V26-4218 is Done on decision 6's evidence.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-5",
+      "text": "The V26-3429 guard fails on a fixture function that makes a repository without the quiet settings, naming its module and function, and passes on the tree.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-6",
+      "text": "With `base.ref` left at an integration base, the recipe's command fails; with it restored, it passes. The command sits in the recipe's last step, run at the exact candidate before the change request to `main` is published.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-7",
+      "text": "Each V26-3919 finding's test fails on the mutant the finding names and passes on the candidate.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-8",
+      "text": "V26-4137's re-queue cases cost at most a quarter of what they cost at `5dcc2dfd`, measured as decision 14 says, and each fails on the two mutants of the stopped-run reader its ticket names.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "kwamina",
+    "grantedOn": "2026-12-17"
+  },
+  "approvals": [
+    {
+      "id": "approval-1",
+      "text": "The lead approves this plan under the operator's standing grant once its review aligns.",
+      "state": "waiting"
+    },
+    {
+      "id": "approval-2",
+      "text": "The tracker edits above are made before `lead-setup`.",
+      "state": "waiting"
+    },
+    {
+      "id": "approval-3",
+      "text": "The operator is told before each lane's load session (decision 4), since it takes most of the machine for its length; epic 2's queue and checks wait behind it under the machine's claims.",
+      "state": "waiting"
+    },
+    {
+      "id": "approval-4",
+      "text": "If the checkpoint (decision 18) is over 1,740s, the lead brings the operator the measured gap, what each cut saved, and the levers left (Risks), before tier 2. Only the operator rules on a product change to the tool's start cost, on cutting end-to-end cases, or on the budget.",
+      "state": "waiting"
+    },
+    {
+      "id": "approval-5",
+      "text": "The checkpoint and the finish line's idle full suite run with nothing else on Olorin: epic 2's lanes and queue are parked for their length, by the two leads' agreement.",
+      "state": "waiting"
+    },
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/suite-budget, its own integration base, reviewed into main at close-out",
+      "state": "done",
+      "who": "lead, under the operator's standing grant (program decision 1)"
+    }
+  ],
+  "outOfScope": [
+    "Raising any number in `tests/suite-budget.json` or any ceiling in `tests/test_suite_budget.py`.",
+    "Adding a unit to `serial`.",
+    "`run_delivery.py`, `merge_queue.py` and every other skill script: the queue's known-flake verdict is epic 2's, and a check's evidence epic 5's.",
+    "A product fault a load-flake's evidence uncovers (decision 12): filed, not fixed here.",
+    "V26-3550's items 2 and 3 (decision 11).",
+    "Windows."
+  ],
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}

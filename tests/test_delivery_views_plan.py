@@ -23,6 +23,7 @@ import unittest
 from pathlib import Path
 
 import agent_skills
+from tests.quiet_git import quieten
 
 
 # The product under test: this repository, or the extracted release candidate that qualification puts first.
@@ -915,6 +916,7 @@ class LivePlanTests(unittest.TestCase):
 
     def start(self, folder: Path) -> str:
         subprocess.run(["git", "init", "-q"], check=True, cwd=folder)
+        quieten(folder)
         state = folder / "state"
         state.mkdir()
         (folder / "views.json").write_text(json.dumps({"spec": "delivery-views-config/1"}))
@@ -1006,6 +1008,7 @@ class MissingViewInputTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.folder = Path(os.path.realpath(temporary.name))
         subprocess.run(["git", "init", "-q"], check=True, cwd=self.folder)
+        quieten(self.folder)
         self.state = self.folder / "state"
         self.state.mkdir()
         (self.folder / "views.json").write_text(json.dumps({"spec": "delivery-views-config/1"}))

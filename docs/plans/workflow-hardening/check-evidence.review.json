@@ -1,0 +1,111 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/workflow-hardening/check-evidence.md",
+  "planSha256": "59e7c9cc4ef3071b1f90f4991ada7e0f6a8b88e57d992cfe713110a7c7a63be8",
+  "planCommit": "d2b0507325bc9a54a354dda0739d00b7b1f1118b",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "0707cf4312a208d3fed5adb46eea05035b01674b",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T03:59:14.681958Z",
+      "finishedAt": "2026-12-17T04:12:12.450065Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T04:13:40.256152Z",
+      "finishedAt": "2026-12-17T04:27:54.398019Z",
+      "open": [
+        "outcome-correctness-r2-1"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "d2b0507325bc9a54a354dda0739d00b7b1f1118b",
+      "outcome": "aligned",
+      "startedAt": "2026-12-17T04:29:41.893496Z",
+      "finishedAt": "2026-12-17T04:31:42.329962Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "workflow-hardening-check-evidence.plan",
+        "candidateRef": "d2b0507325bc9a54a354dda0739d00b7b1f1118b",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "outcome-correctness-r2-1",
+            "state": "fixed",
+            "resolution": "Adopted as written. Decision 5 (docs/plans/workflow-hardening/check-evidence.md:230-235) now sends `SIGKILL` to the group once the leader has exited and both pipes have reached end of file, or once `STOP_GRACE_SECONDS` pass, and says a runner under an `sh -c` leader keeps the grace to write its report. The V26-4237 design restates the same trigger (docs/plans/workflow-hardening/check-evidence.md:473-476). `run_bounded_group` still stops as `kill_group` does, so it inherits the trigger. The scenarios add the wrapped-runner report row (docs/plans/workflow-hardening/check-evidence.md:505-506) and keep the orphaned-child row (docs/plans/workflow-hardening/check-evidence.md:503-504), so `outcome-correctness-r1-1`'s guarantee still holds."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree 2b70a186f9978678c28e9d120762209a266ffa5a. The start identity check passed: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty. The same check passed again at the end. No probe was made.",
+          "Verification round. I derived the delta myself with `git diff 200ffa2df9b6cb37e91ee76ad0369ac4d293fba2..d2b0507325bc9a54a354dda0739d00b7b1f1118b`. In docs/plans/workflow-hardening/check-evidence.md it changes 15 lines: decision 5, the V26-4237 design bullet, and the V26-4237 scenarios. The delta's other files (plans-docs.md, plans-docs.review.json, program-lifecycle.md, push-stops.md) are outside this subject and were not reviewed.",
+          "Re-checked outcome-correctness-r2-1: fixed, adopted as its approval condition states. The new kill trigger kills nothing early under a wrapper leader. A child that ignores `SIGTERM` and holds the pipes is still killed when the grace ends. A child that has closed the pipes is killed as soon as the leader exits, and the orphan row's \"polled briefly\" absorbs that ordering.",
+          "Reviewed the rest of the delta. The fractional `timeoutPerPath` row now uses 1.1 with three paths on a 1s base. In Python, 1.1*3+1 is 4.300000000000001, `math.ceil` gives 5 and `round` gives 4 (checked), so the row tells ceiling apart from both truncation and rounding, as it claims.",
+          "P3 note: decision 5 still says the trigger works \"as `_stop_all` in `scripts/run-tests.py` does\" (docs/plans/workflow-hardening/check-evidence.md:231-232). `_stop_all` waits only on leader exit, not on pipe end of file, so that sentence matches only the kill-whatever-the-leader-did half of the rule. Lines 231-233 and 474 also run past the plan's usual wrap width. Neither changes the outcome.",
+          "Model class: Claude Opus (claude-opus-5-5). Realization basis: host-convention. Host: a native subagent with no progress or permission signals, a limitation recorded here. Plan review: no sensors, test modules, mutants or fault injection were run. Every claim was checked by reading the plan and the code at the candidate.",
+          "Approval conditions: no finding is raised this round, so none applies. Every carried finding is fixed."
+        ]
+      },
+      "resultSha256": "33706ff417724c79776b8cb9951dfbbcd2204ad447250c25e19fbffc249c37fe"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "workflow-hardening-check-evidence.plan",
+        "candidateRef": "d2b0507325bc9a54a354dda0739d00b7b1f1118b",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Reviewed tree SHA 2b70a186f9978678c28e9d120762209a266ffa5a: the start check (`git rev-parse HEAD^{tree}` matched, `git status --porcelain` empty) and the end check (same tree, clean) both succeeded in the lens's private checkout.",
+          "Delta: derived with `git diff 200ffa2df9b6cb37e91ee76ad0369ac4d293fba2..d2b0507325bc9a54a354dda0739d00b7b1f1118b`. Only docs/plans/workflow-hardening/check-evidence.md (15 lines) is in this subject. The diff also touches plans-docs.md, plans-docs.review.json, program-lifecycle.md and push-stops.md, which belong to other subjects and were not reviewed here.",
+          "Carried findings: none are still open. adversarial-testing-r1-1 to adversarial-testing-r1-6 closed in an earlier round. The delta leaves their resolving rows intact; decision 5's group `SIGKILL` after the grace and the leader-and-child row both remain (docs/plans/workflow-hardening/check-evidence.md:230-241, 503-504).",
+          "Model class: Claude Opus (claude-opus-5-5), as a native subagent; no progress or permission signals are exposed to this host. Realization basis: host-convention.",
+          "Scope: a plan review. The brief names no scoped sensors or test files, so no checks and no mutants ran, and nothing was written in the checkout. The mutants are paper mutants against the delta's changed lines only.",
+          "Round 2 P2 notes: one is resolved and one remains. Resolved: the fractional case is now 1.1 x 3 + 1 = 4.3, so a limit of 5 (docs/plans/workflow-hardening/check-evidence.md:509), which kills both a truncation mutant and a `round` mutant. Remains (deferrable): no row plants a descendant that leaves the group and keeps the inline gate's pipes open; the delta doesn't touch it. Round 2's P3 is resolved: the 'pid gone' rows now poll briefly before `os.kill(pid, 0)`.",
+          "Delta review: decision 5 now sends `SIGKILL` once the leader has exited and both pipes are at end of file, or once the grace passes. A new row has an `sh -c` leader exit on `SIGTERM` while its child traps `SIGTERM`, writes the report and exits, and asserts `found` is read (docs/plans/workflow-hardening/check-evidence.md:505-506). Two mutants are killed. Waiting only for pipe EOF, with no grace cap, makes the existing ignoring-child row overrun its bound. Killing at leader exit while the pipes are still open is caught by the new row, but only when the child's write comes after the leader's exit. P2 (not filed): if the child's trap writes at once, it can finish before the leader exits and is reaped, so that mutant may survive by timing. Have the child's trap sleep about 1s before writing the report so the row kills it every time.",
+          "Approval conditions: this round raises no findings, so none apply."
+        ]
+      },
+      "resultSha256": "54c2c2f832f92264674a98c3f58e3105794c59bf7150601c2f3093a1a12235dc"
+    }
+  ],
+  "residualRisks": [
+    "3 review rounds; findings open after each round: 8, 1, 0."
+  ]
+}

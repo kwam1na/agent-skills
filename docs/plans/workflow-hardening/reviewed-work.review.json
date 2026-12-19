@@ -1,0 +1,116 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/workflow-hardening/reviewed-work.md",
+  "planSha256": "fa86d4305ae2b26cda4ca952e85bb833d530e6cf49f1f9b37bf58207ae1774fb",
+  "planCommit": "b13960eff8a753d2dd4d4b60f6fee82e234b3dd1",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "e8344fee9f170b4e71990f8b1f1710f089d5b480",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T03:26:33.524095Z",
+      "finishedAt": "2026-12-17T03:33:13.478519Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6",
+        "adversarial-testing-r1-7"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "25d95ff8b66f4bfb25390e3f46a842eefe78fa02",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T03:33:45.762541Z",
+      "finishedAt": "2026-12-17T03:37:01.534472Z",
+      "open": [
+        "adversarial-testing-r2-1"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "b13960eff8a753d2dd4d4b60f6fee82e234b3dd1",
+      "outcome": "aligned",
+      "startedAt": "2026-12-17T03:37:36.949897Z",
+      "finishedAt": "2026-12-17T03:38:50.280985Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "workflow-hardening-reviewed-work.plan",
+        "candidateRef": "b13960eff8a753d2dd4d4b60f6fee82e234b3dd1",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Reviewed tree 063403af4d1f4f8f62f3b3224732fdadded2fc7a at b13960eff8a753d2dd4d4b60f6fee82e234b3dd1. At the start and the end, `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty. Nothing was modified, and no probes or mutants were run.",
+          "Re-check of carried findings: none are open. outcome-correctness-r1-1 and outcome-correctness-r1-2 were closed as fixed in round 2. The delta leaves their resolutions intact: decision 4's `before_carries`, finish lines 1 and 3, and the V26-4185 scenarios are unchanged.",
+          "I derived the delta with `git diff 25d95ff8b66f4bfb25390e3f46a842eefe78fa02..b13960eff8a753d2dd4d4b60f6fee82e234b3dd1`. It adds three test rows to docs/plans/workflow-hardening/reviewed-work.md and changes docs/plans/workflow-hardening/forge-tracker.md, which is another plan's subject and outside this review.",
+          "New `LandingTests` row (a) (docs/plans/workflow-hardening/reviewed-work.md:403-405) follows from decision 4. A line inside the carried `to` span but outside the `from` span, at the fork's coordinates, is judged against the pre-carry claim through `before_carries`, so `writer_not_owned` is the right outcome. This row pins that the substitution doesn't widen what the in-flight story may change.",
+          "New `LandingTests` row (b) (docs/plans/workflow-hardening/reviewed-work.md:405-406) is also consistent. A story forked after the landing has the carry's `base.head` as an ancestor of its base, so `before_carries` leaves the claim at the merge commit, where the landed lines sit inside it.",
+          "The new V26-4227 row (docs/plans/workflow-hardening/reviewed-work.md:524-525) tests decision 10's wait while `merge_commit` returns None, which matches how `settle_landings` resolves a landing (skills/run-delivery/scripts/run_delivery.py:14188-14192, 14216-14223).",
+          "The P3 notes from round 2 stand and are not filed: `before_carries` needs the journal, not only `c.record_state()`, and the unauthorized-merge row in V26-4241 needs a stale `c.base_ref`.",
+          "No checks were run: the brief names no scoped sensors and no test files for a plan review. All evidence comes from reading the plan and the code at the candidate.",
+          "Model class: Claude Opus. Realization basis: host-convention. The host is a native subagent with no progress or permission signals exposed, a limitation recorded here.",
+          "Approval conditions: this round raises no findings, so none apply."
+        ]
+      },
+      "resultSha256": "18d2f73c31be32e6dfa5fc7ba3ebfe8d82cbf873eb5f0c03d9a77fe3015d28d7"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "workflow-hardening-reviewed-work.plan",
+        "candidateRef": "b13960eff8a753d2dd4d4b60f6fee82e234b3dd1",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "evidence": [
+          "Reviewed tree SHA 063403af4d1f4f8f62f3b3224732fdadded2fc7a: at the start, `git rev-parse HEAD^{tree}` matched (HEAD b13960eff8a753d2dd4d4b60f6fee82e234b3dd1) and `git status --porcelain` was empty in /Users/kwamina/agent-skills/.orchestration/plan-review/workflow-hardening-reviewed-work/checkouts/lens.adversarial-testing. Both checks passed again at the end.",
+          "Delta derived with `git diff 25d95ff8b66f4bfb25390e3f46a842eefe78fa02..b13960eff8a753d2dd4d4b60f6fee82e234b3dd1`. It changes 7 lines of docs/plans/workflow-hardening/reviewed-work.md and docs/plans/workflow-hardening/forge-tracker.md. The second is another epic's plan, outside this subject, and was not reviewed here.",
+          "Re-check adversarial-testing-r2-1: adopted as written (docs/plans/workflow-hardening/reviewed-work.md:403-406). Case (a) is a line outside the claim's `from` span but inside its carried `to` span, and `review-reduce` is refused `writer_not_owned` naming it. That kills Mutant A, the substitution that keeps `to` at the `was` anchor. Case (b) is a story forked after the landing that edits a landed line inside the carried claim and reduces. That kills Mutant B, the dropped ancestor guard. Both cases sit on the existing `LandingTests` fixture.",
+          "Delta review: round 2's P2 note on the `merge_commit` wait was adopted (docs/plans/workflow-hardening/reviewed-work.md:524-525). The blocker's `candidate.merged` is journaled before `c.base_ref` holds the merge: the pass assigns nothing, and once the base holds it the next pass assigns with `base` the merge commit. The pending side and the later fire are both pinned, so the mutant that fires with the entry's `head` dies. No new surviving mutant was found in the delta.",
+          "Earlier closed findings adversarial-testing-r1-1 to adversarial-testing-r1-7 were not re-listed. Round 1's remaining P2 and P3 notes stand as recorded; none rises to P0 or P1.",
+          "Late findings: none.",
+          "Model class: Claude Opus (claude-opus-5-5), a native subagent. Realization basis: host-convention. Host limitation: the host exposes no progress or permission signals to this lens.",
+          "Scope: this was a plan review, and the brief names no sensors and no test files. No check or mutant was run, and no `run_delivery.py mutants` record exists. The checkout was not modified.",
+          "Approval conditions: no finding is raised this round. The carried finding adversarial-testing-r2-1 is resolved by its change, adopted as written."
+        ],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r2-1",
+            "state": "fixed",
+            "resolution": "Adopted as written: the `LandingTests` V26-4192 row gains (a) a line in `to` outside `from` refused `writer_not_owned` and (b) a story forked after the landing that reduces after editing a landed line in the carried claim (docs/plans/workflow-hardening/reviewed-work.md:403-406)."
+          }
+        ]
+      },
+      "resultSha256": "56981d51d99645ce0e7ea87cab2df2d0c09f1e5d051572d97a1af5da48832bdb"
+    }
+  ],
+  "residualRisks": [
+    "3 review rounds; findings open after each round: 9, 1, 0."
+  ]
+}
