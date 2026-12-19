@@ -16858,8 +16858,10 @@ class LaneStartAndReadinessTests(unittest.TestCase):
                     effortControl=True, capabilities=["read", "tools", "vision"],
                     available=[dict(model=row["model"], effort="native") for row in rows])
 
-        def assign(*tasks, mode="select", flags=(), waiting=False, **changes):
-            payload = dict(tasks=tasks, live=dict(live, **changes), waiting=waiting)
+        def assign(*tasks, mode="select", flags=(), waiting=None, **changes):
+            payload = dict(tasks=tasks, live=dict(live, **changes))
+            if waiting is not None:
+                payload["waiting"] = waiting
             return json.loads(sh(sys.executable, "-B", tool, "assignment", mode, pinned[mode], *flags,
                                  input=json.dumps(payload), cwd=m).stdout)
 
@@ -16918,7 +16920,8 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "current single-subject"):
             assign(task("raise"), flags=("--owner-replan", raised["requirementsDigest"], "--reason", "stale"))
         a, b = task("FX-2", tools=["tools"]), task("FX-3", "cross-system", tools=["vision"])
-        start = assign(a, b)
+        launch = ("--lane-launch",)
+        start = assign(a, b, flags=launch)
         selected(start, "advanced", "both")
         reverse = assign(b, a)
         selected(reverse, "advanced", "both")
@@ -16927,19 +16930,39 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         for denied in (assign(a, b, available=live["available"][:2]), assign(a, b, fresh=False)):
             self.assertEqual((denied["status"], denied["arguments"]), ("handoff", {}))
         only_agent = live["available"][-1:]
-        subagent = assign(a, b, surface="subagent", available=only_agent)
+        subagent = assign(a, b, flags=launch, surface="subagent", available=only_agent)
         selected(subagent, "advanced", "agent")
         self.assertEqual(assign(a, b, surface="session", available=only_agent)["status"], "handoff")
         self.assertEqual(subagent["selected"]["surface"], "subagent")
         self.assertNotEqual(start["selected"]["bindingDigest"], subagent["selected"]["bindingDigest"])
         with self.assertRaisesRegex(AssertionError, "waiting: use"):
             assign()
-        waiting = assign(waiting=True)
+        selected(assign(a, waiting=False), "standard", "small")
+        for invalid in ({}, {"waiting": False}, {"waiting": 1}):
+            with self.assertRaisesRegex(AssertionError, "waiting: use"):
+                assign(flags=launch, **invalid)
+        with self.assertRaisesRegex(AssertionError, "waiting: omit"):
+            assign(a, flags=launch, waiting=True)
+        with self.assertRaisesRegex(AssertionError, "lane-launch: use"):
+            assign(flags=launch, waiting=True, role="lead")
+        waiting = assign(flags=launch, waiting=True)
         selected(waiting, "standard", "small")
         solo = dict(inherited=waiting["expected"], modelControl=False)
         binding = waiting["selected"]["bindingDigest"]
         with self.assertRaisesRegex(AssertionError, "waiting: use"):
-            assign(waiting=True, resume=binding, **solo)
+            assign(waiting=True, **solo)
+        with self.assertRaisesRegex(AssertionError, "lane-launch: use"):
+            assign(waiting=True, flags=launch, resume=binding)
+        with self.assertRaisesRegex(AssertionError, "lane-launch: use"):
+            assign(waiting=True, flags=launch, resume=binding, **solo)
+        inherited = assign(flags=launch, waiting=True, surface="subagent", effortControl=False, **solo)
+        self.assertEqual((inherited["status"], inherited["arguments"], inherited["expected"]),
+                         ("selected", {}, waiting["expected"]))
+        self.assertEqual(inherited["selected"]["surface"], "subagent")
+        self.assertEqual(inherited["selected"]["disposition"], "inherited")
+        for unavailable in (dict(modelControl=False), dict(**solo, fresh=False), dict(**solo, available=[])):
+            refusal = assign(flags=launch, waiting=True, surface="subagent", **unavailable)
+            self.assertEqual((refusal["status"], refusal["arguments"]), ("handoff", {}))
         self.assertEqual(assign(a, resume=binding, **solo)["status"], "selected")
         floor_only = task("higher", "design")
         for denied in (assign(floor_only, **solo), assign(floor_only, resume=binding, **solo),

@@ -124,8 +124,11 @@ After registration and pinning, run `assignment WORK DIGEST` with JSON on
 stdin before dispatch or continuing affected work. Use a single pinned work
 id across the whole delivery, including returns, retries and reassignments.
 Use the same command for an existing operator session or solo executor.
-Only a waiting lane with no work may launch with `"tasks":[]` and
-`"waiting":true`. Repeat all applicable subjects on continuation.
+Pass `--lane-launch` for a new native executor lane, including an isolated
+subagent inheriting a host-confirmed pairing. Only an unassigned lane at
+that launch may use `"tasks":[]` with `"waiting":true`. Omit the flag on
+solo work or continuation and repeat all applicable subjects. The dispatcher
+verifies that the host is starting a lane before supplying this flag.
 An example for a new lane follows.
 
 ```json

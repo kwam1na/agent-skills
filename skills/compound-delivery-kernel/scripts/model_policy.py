@@ -362,9 +362,14 @@ def assignment(args, payload):
     live, tasks = payload["live"], payload["tasks"]
     validate_launch(live)
     require(isinstance(tasks, list), "tasks", "list every assigned subject")
-    require(payload.get("waiting", False) is (not tasks) and
-            (tasks or (live["role"] == "executor" and "resume" not in live and "inherited" not in live)),
-            "waiting", "use waiting=true only for an unassigned launch, otherwise list the work")
+    if args.lane_launch:
+        require(live["role"] == "executor" and "resume" not in live,
+                "lane-launch", "use only for a new executor lane")
+    if tasks:
+        require(payload.get("waiting", False) is False, "waiting", "omit when work is assigned")
+    else:
+        require(args.lane_launch and payload.get("waiting") is True,
+                "waiting", "use --lane-launch and waiting=true only for an unassigned lane")
     require(not args.owner_replan or (len(tasks) == 1 and args.reason and args.reason.strip()),
             "owner-replan", "name one subject and give the owner's reason")
     path = snapshot_path(args.work).with_suffix(".sqlite")
@@ -444,6 +449,7 @@ def main():
     assign = commands.add_parser("assignment", help="check work requirements before launch or continuation")
     assign.add_argument("work")
     assign.add_argument("digest")
+    assign.add_argument("--lane-launch", action="store_true", help="check a new native executor lane")
     assign.add_argument("--owner-replan")
     assign.add_argument("--reason")
     args = parser.parse_args()

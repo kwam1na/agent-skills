@@ -45,7 +45,7 @@
         },
         {
           "path": "skills/compound-delivery-kernel/references/model-policy.md",
-          "sha256": "3e3117cd1ff71b94b729b21b920a15ec8bc25d125db78502c0e007566c1d68b9"
+          "sha256": "0228a0e9c2bea899741a40e5c70107326e9059beb98c0677c2676cf6a14d25f2"
         },
         {
           "path": "skills/compound-delivery-kernel/scripts/model_observation.py",
@@ -53,7 +53,7 @@
         },
         {
           "path": "skills/compound-delivery-kernel/scripts/model_policy.py",
-          "sha256": "b963cf3c11dff139b4548fdc24af333af79af74486d0dbfa768f080179de5f6c"
+          "sha256": "7ff5b1a1d61a6080a499a035b230c2cc34f235c4a527ed38d8ee6c272a10d10f"
         }
       ],
       "owner": "agent-skills-corpus",
@@ -562,7 +562,7 @@
       "outputs": [
         {
           "path": "skills/orchestrate-work/SKILL.md",
-          "sha256": "ceb28f83390ce0d990ef9123b81da9455ac9320e4912647f21579fedaf80760a"
+          "sha256": "a1c0368b7cdaab5b03dcc6b097d6153628e88058af73f990df2a4e729a5b1348"
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",

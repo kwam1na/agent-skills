@@ -42,7 +42,8 @@ Record an optional skip and hand off required work without an eligible pair.
 With registered policy follow the kernel's model-policy guide and run
 `model_policy.py assignment WORK DIGEST` before starting or resuming work.
 Check lead and integration duties. As lead, run the executor check
-before the first launch even for a waiting lane (empty tasks if unassigned).
+before the first launch even for a waiting lane. Use `--lane-launch` at
+that boundary and supply `"waiting":true` with empty tasks only if unassigned.
 Include all preassigned stories with the highest floor and union of tools.
 Recheck the confirmed binding before every later assignment or return,
 including work released after a dependency clears. Keep the same lane session
