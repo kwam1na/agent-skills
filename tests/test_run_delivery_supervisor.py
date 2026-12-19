@@ -3004,6 +3004,7 @@ class SupervisorBlockerTests(unittest.TestCase):
         self.repo = self.tmp / "repo"
         self.repo.mkdir()
         sh("git", "init", "-q", "-b", "main", cwd=self.repo)
+        quieten(self.repo)
         (self.repo / "a.txt").write_text("a\n")
         commit(self.repo, "a")
         self.head = sh("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()

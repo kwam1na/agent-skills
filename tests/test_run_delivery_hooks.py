@@ -24,6 +24,7 @@ from unittest import mock
 
 from tests.test_run_delivery import (POSIX_ONLY, TOOL_RELATIVE, Fixture, bytecode_under, commit, installed_release,
                                      setup_delivery, sh)
+from tests.quiet_git import quieten
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ".orchestration/state"
@@ -267,6 +268,7 @@ class LeadMayStopTests(HookCase):
         other.mkdir()
         self.assertEqual(self.stop(fx, other), {"verdict": "allow"})
         sh("git", "init", "-q", other)
+        quieten(other)
         self.assertEqual(self.stop(fx, other), {"verdict": "allow"})
 
     def test_another_worktree_of_the_repository_neither_lead_nor_lane_is_allowed_and_told_nothing(self) -> None:

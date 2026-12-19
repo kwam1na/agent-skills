@@ -23,6 +23,7 @@ from agent_skills.release import (
 )
 from agent_skills.validate import canonical_json
 from corpus_copy import copy_corpus
+from tests.quiet_git import quieten
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -405,6 +406,7 @@ class ReleaseArchiveTests(unittest.TestCase):
             adopting = directory / "adopting"
             adopting.mkdir()
             subprocess.run(["git", "init", "-q"], cwd=adopting, check=True)
+            quieten(adopting)
             install = subprocess.run(
                 [
                     sys.executable,
