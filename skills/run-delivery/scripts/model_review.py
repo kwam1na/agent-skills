@@ -1,0 +1,293 @@
+"""Private dispatch state. Only the originating dispatcher deals with live host evidence."""
+import contextlib
+import fcntl
+import functools
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import stat
+import tempfile
+import uuid
+
+# Load only the helper paired with these installed commands.
+_spec = importlib.util.spec_from_file_location(
+    "model_policy", Path(__file__).resolve().parents[2] / "compound-delivery-kernel/scripts/model_policy.py")
+policy = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(policy)
+
+
+class Refusal(ValueError):
+    pass
+
+
+def require(condition, reason):
+    if not condition:
+        raise Refusal(reason)
+
+
+@contextlib.contextmanager
+def lock():
+    # The lock belongs to the clone, including worktrees and a lead acting for a lane.
+    directory = policy.store()
+    try:
+        directory.lstat()
+    except FileNotFoundError:
+        yield
+        return
+    fd = os.open(directory / ".review.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def serialized(fn):
+    @functools.wraps(fn)
+    def run(*args, **kwargs):
+        with lock():
+            return fn(*args, **kwargs)
+    return run
+
+
+def state_path(stage, subject):
+    return policy.store() / ("review-" + policy.digest([stage, subject]) + ".json")
+
+
+def atomic_json(path, state):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        stream.write((json.dumps(state, indent=2) + "\n").encode())
+    os.replace(stream.name, path)
+
+
+def write(state):
+    atomic_json(state_path(state["stage"], state["subject"]), state)
+
+
+def publish(path, meta, state, *, on_publish=None):
+    """Keep the exact meta recoverable while exposing its corresponding trusted state."""
+    if state is not None:
+        state["pending"] = meta
+        write(state)
+    finish_publication(path, meta, state, on_publish)
+
+
+def finish_publication(path, meta, state, on_publish):
+    atomic_json(path, meta)
+    if on_publish:
+        on_publish(meta)  # idempotent, even if interrupted before clearing pending
+    if state is not None:
+        del state["pending"]
+        write(state)
+
+
+def recover(path, stage, subject, n, *, on_publish=None):
+    try:
+        state = policy.read_json(state_path(stage, subject), "review state")
+    except FileNotFoundError:
+        return None
+    meta = state.get("pending")
+    if meta is None:
+        return None
+    require(meta["round"] == n and path.parent.resolve() == Path(state["folder"])
+            and state["identity"] == identity(meta), "restore the interrupted preparation in its original checkout")
+    policy.resume(state["work"], state["policyDigest"])
+    finish_publication(path, meta, state, on_publish)
+    return meta
+
+
+def identity(meta):
+    return {k: meta[k] for k in ("round", "candidate", "tree", "lenses", "selection")}
+
+
+def current(meta, stage, subject, n=None):
+    path = state_path(stage, subject)
+    marker = meta.get("selection")
+    try:
+        state = policy.read_json(path, "review state")
+    except FileNotFoundError:
+        require("selection" not in meta, "missing selection state: restore the original preparation")
+        return None
+    require("pending" not in state, "interrupted preparation: repeat prepare before dispatch")
+    require(marker and state["stage"] == stage and state["subject"] == subject
+            and state["identity"] == identity(meta), "stale or missing selection preparation")
+    require(n is None or n == meta["round"], "selection preparation belongs to a different round")
+    policy.resume(state["work"], state["policyDigest"])
+    return state
+
+
+def prepare(folder, stage, subject, meta, previous, lenses):
+    """Keep a pre-adoption review inherited. Never repin an active review."""
+    n = meta["round"]
+    prior = previous or (policy.read_json(folder / f"round-{n-1}.meta.json", "prior preparation")
+                         if n > 1 else None)
+    if prior:
+        state = current(prior, stage, subject, n if previous else n - 1)
+        if not state:
+            return
+        require(not previous or state["consumed"] is None,
+                "round consumed: finish its reduction before another preparation")
+        state.pop("verdict", None)
+        require(all(a["status"] not in ("pending", "interrupted") for a in state["active"].values()),
+                "reconcile pending launches before restarting")
+        state["history"].append(dict(identity=state["identity"], active=state["active"],
+                                     consumed=state["consumed"]))
+    else:
+        path = state_path(stage, subject)
+        require(not os.path.lexists(path), "existing selected review: restore its preparation before continuing")
+        if policy.trusted()["mode"] != "select":
+            return
+        work = uuid.uuid4().hex
+        pinned = policy.pin(work)
+        require(pinned["mode"] == "select", "registration changed during preparation")
+        state = dict(stage=stage, subject=subject, work=work, policyDigest=pinned["policyDigest"],
+                     floors={}, reviewers={}, history=[])
+    meta["selection"] = dict(stage=stage, subject=subject, preparation=uuid.uuid4().hex,
+                             policyDigest=state["policyDigest"])
+    state["shorts"] = {lens: lenses[lens][0] for lens in meta["lenses"]}
+    state.update(identity=identity(meta), active={}, consumed=None, folder=str(folder.resolve()),
+                 continuations=dict(state["reviewers"]))
+    return state
+
+
+def attempt(state, lens, identifier):
+    active = state["active"].get(lens)
+    require(active and active["attempt"] == identifier, "stale or missing attempt")
+    return active
+
+
+def review_file(state, active):
+    return Path(state["folder"]) / f"result-{active['attempt']}.json"
+
+
+def stage_path(folder, meta, stage, subject, lens, identifier, legacy):
+    state = current(meta, stage, subject)
+    if state is None:
+        require(identifier is None, "this review is inherited")
+        return legacy
+    active = attempt(state, lens, identifier)
+    require(active["status"] in ("pending", "interrupted"), "attempt already closed")
+    require(folder.resolve() == Path(state["folder"]), "wrong preparation folder")
+    return review_file(state, active)
+
+
+def read_bytes(path):
+    require(stat.S_ISREG(path.lstat().st_mode), "use a regular result file")
+    return path.read_bytes()
+
+
+def sha(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def dispatch(state, lens, short, live, replace, resume):
+    previous = state["active"].get(lens)
+    if previous:
+        attempt(state, lens, replace)
+        require(previous["status"] not in ("pending", "interrupted"), "reconcile the pending attempt first")
+    else:
+        require(not replace, "stale replacement")
+    spec = policy.resume(state["work"], state["policyDigest"])
+    policy.fields(live, "launch", "host surface fresh modelControl effortControl capabilities available",
+                  "floor ceiling effort exact required pin inherited")
+    live["role"] = "adversarial" if lens == "lens.adversarial-testing" else "reviewer"
+    if lens in state["floors"]:
+        live["floor"] = max(state["floors"][lens], live.get("floor", "fast"), key=policy.CLASSES.index)
+    if resume:
+        require(lens in state["reviewers"], "no previous reviewer to resume")
+        live["resume"] = state["reviewers"][lens]
+    elif lens in state["continuations"]:
+        raise Refusal("resume the same reviewer or hand off")
+    if previous and previous["status"] == "refused":
+        require(not previous.get("retry"), "refusal retry exhausted: hand off")
+        live["exclude"] = previous["decision"]["selected"]["bindingDigest"]
+    decision = policy.resolve(spec, live)
+    if decision["status"] != "selected":
+        return decision
+    active = dict(attempt=uuid.uuid4().hex, decision=decision, status="pending",
+                  retry=bool(previous and previous["status"] == "refused"),
+                  previous=previous["attempt"] if previous else None)
+    if previous:
+        state["history"].append(dict(identity=state["identity"], active={lens: previous}))
+    state["active"][lens] = active
+    folder, n = Path(state["folder"]), state["identity"]["round"]
+    result = review_file(state, active)
+    brief = folder / f"brief-r{n}-{short}.md"
+    selected = folder / f"brief-{active['attempt']}.md"
+    text = brief.read_text()
+    # Only the result destination in the generated instructions changes. Preserve the charter.
+    legacy = str(folder / f"result-r{n}-{short}.json")
+    selected.write_text(str(result).join(text.rsplit(legacy, 1)))
+    prompt = f"Read {selected} and follow it exactly. "
+    if state["stage"] == "plan":
+        prompt += "Your final message is only the JSON it asks for."
+    else:
+        prompt += f"As your last step, write your final JSON to {result}, then reply with only that same JSON."
+    write(state)
+    return dict(decision, attempt=active["attempt"], previous=active["previous"], result=str(result), prompt=prompt)
+
+
+def binding(state, lens, active, raw):
+    return policy.digest([state["identity"], lens, active["attempt"], active["decision"], sha(raw)])
+
+
+def qualify(state, lens, identifier, response, invalid=False):
+    active = attempt(state, lens, identifier)
+    require(active["status"] in ("pending", "interrupted"), "attempt already closed")
+    decision = active["decision"]
+    require(isinstance(response, dict), "supply a final response object")
+    facts = response.copy()
+    expected = facts.pop("resultDigest", None)
+    status = policy.disposition(decision, facts)
+    if response["status"] == "completed" and not invalid:
+        require(expected, "supply resultDigest from the dispatcher's checked result bytes")
+        raw = read_bytes(review_file(state, active))
+        require(expected == sha(raw), "resultDigest differs from the final response: reconcile the attempt")
+        active["digest"] = expected
+    if invalid:
+        require(response["status"] == "completed", "only a completed response can lack a valid result")
+        status = "invalid"
+    if status == "refused":
+        require(not os.path.lexists(review_file(state, active)), "result exists: reconcile the launch")
+    if status == "qualified":
+        active["qualification"] = binding(state, lens, active, raw)
+    if status not in ("refused", "interrupted"):
+        state["floors"].setdefault(lens, decision["assessment"])
+        if status == "qualified":
+            state["reviewers"][lens] = decision["selected"]["bindingDigest"]
+    active["status"] = status
+    write(state)
+    return dict(status=status, attempt=identifier, resultDigest=active.get("digest"))
+
+
+def qualified(state, lens):
+    active = state["active"].get(lens)
+    require(active and active["status"] == "qualified", f"{lens}: awaiting qualified final host response")
+    raw = read_bytes(review_file(state, active))
+    require(active["qualification"] == binding(state, lens, active, raw)
+            and active["digest"] == sha(raw), f"{lens}: result changed after qualification")
+    return raw
+
+
+def invalidate(state, lenses):
+    """Keep all bytes, but a failed result may no longer make wait report ready."""
+    for lens in lenses:
+        state["active"][lens]["status"] = "invalid"
+    write(state)
+
+
+def consume(state, outcome):
+    """Seal the exact attempts before publishing a verdict. Replacement shares the caller's lock."""
+    if state is None:
+        return
+    used = {}
+    for lens, digest in outcome["resultDigests"].items():
+        active = state["active"][lens]
+        require(active["digest"] == digest, "consumption digest mismatch")
+        used[lens] = dict(attempt=active["attempt"], digest=digest)
+    require(state["consumed"] in (None, used), "attempt already superseded")
+    state["verdict"] = outcome
+    state["consumed"] = used
+    write(state)

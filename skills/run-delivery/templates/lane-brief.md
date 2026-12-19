@@ -103,6 +103,12 @@ lens above runs. The set and its reason are fixed at round 1: later rounds keep 
 refused, and the lead sees both at hand-off and at acceptance. A lens declared for plan review only is never a story
 lens. If the lead asks for a set in the delivery notes, choose it.
 
+When preparation prints `review-model dispatch`, the actual dispatcher (including a lead acting for a lane)
+must first follow the installed run-delivery skill's Selected reviewer dispatch instructions. Use the returned
+prompt and arguments, add `--attempt ID` to save, and qualify the final host response with `review-model qualify`
+before counting the result. Resume only after rechecking the same reviewer with `--resume` and fresh permissions.
+Hand off on refusal to resume. Observation failure never substitutes for qualification.
+
 1. Before round 1, fill in "Evidence so far" in `{{work}}/review/<key>/context.md`. `review-prepare` seeds it
    from the plan the first time it runs and refuses until you replace the TODO line. Update it before each later round.
 2. `{{flow}} review-prepare <key> --round <n>` (at round 1, with your `--lenses` and `--lenses-reason`) makes one private, prepared checkout per lens at your HEAD and one filled

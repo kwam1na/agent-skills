@@ -13,8 +13,14 @@ Apply the kernel’s private model observation even without a run. At standalone
 entry use `start` for the existing session (stage `review`, role `executor`), then
 `receipt` on return. Reuse an enclosing assignment across stage changes.
 For any already planned exploration, the invoker records `start` before each
-explorer launch or resume and `receipt` on return. Preserve inherited arguments
-and continue unchanged if either write fails.
+explorer launch or resume and `receipt` on return. For inherited dispatch follow this rule.
+Preserve inherited arguments and continue unchanged if either write fails.
+
+Before a fresh read-only explorer launch apply the installed kernel's
+`$compound-delivery-kernel/references/model-policy.md`.
+With selection enabled use the pinned explorer decision and qualify the
+final host response before using the work, even if either observation fails.
+Record an optional skip and hand off required work without an eligible pair.
 
 ## Before realization
 
@@ -71,6 +77,14 @@ caller-retained material; they are not inline transcripts, arbitrary execution
 payloads, or authority grants. Host realization
 may be sequential. Launching, permissions, retries, and scheduling remain with
 the active host and harness.
+
+For selected manual review follow the kernel's **Selected exploration and manual review**
+instructions before dispatch and before accepting evidence. The actual dispatcher
+retains the original assessment floor, binds the final host response to the exact
+attempt and result digest, and admits only qualified bytes. A save or direct
+write alone never suffices. Keep existing and unregistered reviews on their
+original helper-free path. For generated rounds use the printed review-model
+commands. Keep selection outside the verbatim charter.
 
 For each native lens launch or resume, the dispatcher alone uses the installed
 kernel’s `model_observation.py` script in the originating checkout. Run `start`
