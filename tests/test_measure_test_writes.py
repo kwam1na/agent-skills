@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -103,6 +104,40 @@ class CountingTests(unittest.TestCase):
                          {"events": 12, "filesWritten": 5, "foldersCreated": 1, "left": 2, "leftFolders": ["left-behind"]})
         self.assertEqual(list(summary["modules"]), ["tests.test_b", "tests.test_a"], "the largest writer comes first")
         self.assertEqual(summary["total"], {"events": 112, "filesWritten": 95, "foldersCreated": 10, "left": 2})
+
+
+class SettleTests(unittest.TestCase):
+    """A settle waits for an event of a marker it wrote just then, never for one an earlier write left in flight."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name)
+        self.settle = measure.Settle(self.folder)
+        for name, value in (("SETTLE_SECONDS", 0.2), ("SETTLE_ATTEMPTS", 2)):
+            patch = mock.patch.object(measure, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def deliver(self, *names: str, after: float = 0.05) -> threading.Timer:
+        """Delivers events for these markers ``after`` seconds from now, while the settle waits."""
+        timer = threading.Timer(after, lambda: [self.settle.saw(os.fsencode(self.folder / name)) for name in names])
+        timer.start()
+        self.addCleanup(timer.cancel)
+        return timer
+
+    def test_its_own_markers_event_settles_it_and_each_write_is_a_new_file(self) -> None:
+        self.deliver("marker-0")
+        self.assertTrue(self.settle())
+        self.deliver("marker-2", after=0.3)  # during the second write's wait
+        self.assertTrue(self.settle(), "the second write of a settle counts too")
+        self.assertEqual(sorted(path.name for path in self.folder.iterdir()), ["marker-0", "marker-1", "marker-2"])
+
+    def test_a_late_event_from_an_earlier_marker_does_not_settle_it(self) -> None:
+        self.deliver("marker-0")
+        self.assertTrue(self.settle())
+        self.deliver("marker-0", "unrelated")
+        self.assertFalse(self.settle(), "an event from before the suite ran stood in for one after it")
 
 
 class CompareTests(unittest.TestCase):
