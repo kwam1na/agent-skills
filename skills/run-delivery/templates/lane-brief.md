@@ -90,6 +90,15 @@ resume and `receipt` after return. If the lead dispatches for you, only the
 lead records those attempts. Preserve inherited arguments and outcomes even
 on failure. Keep the private fields out of prompts, results and evidence.
 
+## Focused advice
+
+For selected work follow run-delivery's Focused advice before seeking help
+with an unresolved design choice, conflicting conclusions or two distinct
+failed repairs of the same obligation. Use
+`{{flow}} consult KEY OBLIGATION WORK DIGEST`. Only launch on `launch`.
+Keep the consultant read-only and separate from reviewers. The owner keeps
+authority. Never repeat the consultation on a later candidate.
+
 ## Review
 
 The story's lenses, through `obtain-review`/`review-work`, realized by host convention as reviewers the lane starts and

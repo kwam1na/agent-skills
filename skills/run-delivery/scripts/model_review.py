@@ -291,3 +291,116 @@ def consume(state, outcome):
     state["verdict"] = outcome
     state["consumed"] = used
     write(state)
+
+
+def consultation_pair(spec, owner, live):
+    """Derive the owner's actual class from a confirmed pairing, never a reported tier."""
+    policy.fields(owner, "owner", "host surface fresh modelControl effortControl capabilities available",
+                  "floor ceiling required pin inherited resume effort exact")
+    require(not owner["modelControl"], "confirm the current owner with modelControl false")
+    current = policy.resolve(spec, dict(owner, role="executor"))
+    if current["status"] != "selected":
+        return None
+    classes = policy.CLASSES
+    higher = max(classes.index("advanced"), classes.index(current["assessment"]) + 1)
+    if higher == len(classes):
+        return None
+    policy.fields(live, "consultant", "host surface fresh modelControl effortControl capabilities available",
+                  "floor ceiling required pin inherited effort exact")
+    launch = dict(live, role="specialist")
+    policy.validate_launch(launch)
+    if owner["host"] != live["host"] or "write" in live["capabilities"]:
+        return None
+    launch["floor"] = max(classes[higher], live.get("floor", "fast"), key=classes.index)
+    decision = policy.resolve(spec, launch)
+    return decision if decision["status"] == "selected" else None
+
+
+def consultation_result(decision, data):
+    """Read only a qualified answer. Extra authority fields invalidate the answer."""
+    try:
+        policy.fields(data, "return", "caller event attempt response advice")
+        if policy.disposition(decision, data["response"]) != "qualified":
+            return None
+        answer = data["advice"]
+        policy.fields(answer, "advice", "decision evidence checks")
+        for key in ("evidence", "checks"):
+            if not isinstance(answer[key], list) or not answer[key]:
+                return None
+        if all(isinstance(item, str) and item.strip()
+               for item in [answer["decision"], *answer["evidence"], *answer["checks"]]):
+            return answer
+    except (ValueError, TypeError, KeyError):
+        pass
+    return None
+
+
+def consult(spec, work, delivery, story, obligation, candidate, tree, data):
+    """One locked transition per request. Only the first launch returns dispatch arguments."""
+    policy.token(obligation, "obligation")
+    policy.fields(data, "consult", "caller event", "question owner live repair attempt response advice")
+    require(data["caller"] == "owner", "owner only: no recursive consultation or reviewer access")
+    if spec["mode"] != "select":
+        return dict(status="inherited", arguments={}, authority="owner")
+    identity = dict(delivery=delivery, story=story, obligation=obligation)
+    path = policy.store() / ("consult-" + policy.digest(identity) + ".json")
+    binding = dict(work=work, policyDigest=policy.digest(spec), **identity)
+    try:
+        state = policy.read_json(path, "consultation")
+        require(state["binding"] == binding, "restore the original consultation work and policy")
+    except FileNotFoundError:
+        state = dict(binding=binding, repairs={}, phase="open")
+    event = data["event"]
+    endings = ("return", "timeout", "failed", "disagreement", "interrupted")
+    excluded = ("credential", "infrastructure", "permission", "incomplete", "passed")
+    policy.enum(event, (*endings, *excluded, "repair-failed", "design", "conflict", "status"), "event")
+
+    def result(status, **fields):
+        atomic_json(path, state)
+        return dict(dict(status=status, arguments={}, authority="owner", failures=len(state["repairs"]),
+                         attempt=state.get("attempt"), candidate=state.get("candidate"), **identity), **fields)
+
+    def stop(reason):
+        state["phase"] = "closed"
+        return result("handoff", reason=reason, to="lead")
+
+    if state["phase"] == "closed":
+        return stop("exhausted")
+    if event in endings:
+        require(state["phase"] == "pending" and state["attempt"] == data.get("attempt"),
+                "wrong or missing consultation attempt")
+    if state["phase"] == "pending":
+        if candidate != state["candidate"]:
+            return stop("stale")
+        if event not in endings:
+            return result("pending")
+        if event != "return":
+            return stop(event)
+        advice = consultation_result(state["decision"], data)
+        if advice is None:
+            return stop("unqualified")
+        state["phase"] = "closed"
+        return result("advice", advice=advice)
+    if event in excluded or event == "status":
+        return result("continue")
+    require(candidate, "commit the repair or design candidate before requesting advice")
+    if event == "repair-failed":
+        policy.token(data["repair"], "repair")
+        repairs = state["repairs"]
+        if data["repair"] in repairs or tree in repairs.values():
+            return result("continue")
+        repairs[data["repair"]] = tree
+        if len(repairs) < 2:
+            return result("continue")
+
+    question = data["question"]
+    require(isinstance(question, str) and question.strip(), "provide a focused question")
+    decision = consultation_pair(spec, data["owner"], data["live"])
+    if decision is None:
+        return stop("no-stronger-pair")
+    state.update(phase="pending", attempt=uuid.uuid4().hex, candidate=candidate, decision=decision)
+    prompt = (f"Read only. Advise the owner of {story} on {obligation} at {candidate}. "
+              "Never edit, accept, close findings, review this work or request another consultation. "
+              "Return only JSON with decision (text), evidence and checks (nonempty lists of text). "
+              f"Question: {question}")
+    return result("launch", dispatch=decision, arguments=decision["arguments"], prompt=prompt)

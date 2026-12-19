@@ -1126,6 +1126,219 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
     def call(self, fn: str, *args, cwd: Path | None = None, **kwargs):
         return call(self.tool, fn, *args, cwd=cwd or Path(tempfile.gettempdir()), **kwargs)
 
+    def test_installed_consultation_is_bounded_and_read_only(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        fx = self.fixture()
+        setup_delivery(fx)
+        lane = fx.lane("FX-2")
+        other = fx.lane("FX-3")
+        kernel = fx.release / "skills/compound-delivery-kernel/scripts/model_policy.py"
+        folder = fx.main / ".git/model-selection"
+        folder.mkdir()
+        rows = [dict(model=name, effort="native", portable="high", capabilities=["read"],
+                     surfaces=["session", "subagent"], **{"class": name})
+                for name in ("standard", "advanced", "frontier")]
+        policy = dict(version=1, mode="select", posture="economy", requireConfirmed=True,
+                      hosts={"codex": rows, "claude-code": rows})
+
+        def pinned(mode):
+            (fx.main / ".agents/model-policy.json").write_text(json.dumps(dict(policy, mode=mode)))
+            commit(fx.main, "Operator policy")
+            (folder / "source.json").write_text(json.dumps(dict(
+                commit=sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip())))
+            return json.loads(sh(sys.executable, "-B", kernel, "pin", mode, cwd=fx.main).stdout)["policyDigest"]
+
+        pins = {"select": pinned("select")}
+        pins["repin"] = json.loads(sh(sys.executable, "-B", kernel, "pin", "repin", cwd=fx.main).stdout)["policyDigest"]
+        self.assertEqual(pins["select"], pins["repin"])
+        pins.update({mode: pinned(mode) for mode in ("observe", "off")})
+        available = [dict(model=r["model"], effort="native") for r in rows]
+        live = dict(host="codex", surface="subagent", fresh=True, modelControl=True,
+                    effortControl=True, capabilities=["read"], available=available)
+        owner = dict(live, surface="session", inherited=available[0], modelControl=False)
+        advice = dict(decision="Keep the invariant.", evidence=["src/one.txt:1"], checks=["rerun the check"])
+        completed = dict(status="completed", **available[1])
+        request = dict(question="Which invariant holds?", owner=owner, live=live)
+
+        # A scheduler may serialize both contenders on its own. Check the actual lock
+        # at both boundaries as well as launching two independent processes.
+        probe = """
+import fcntl, sys
+sys.path.insert(0, sys.argv[1])
+import run_delivery as flow
+review = flow.model_review
+def guarded(fn):
+    def check(path, *args):
+        if path.name.startswith("consult-"):
+            with (path.parent / ".review.lock").open("a") as second:
+                try:
+                    fcntl.flock(second, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    pass
+                else:
+                    raise AssertionError("unlocked consultation")
+        return fn(path, *args)
+    return check
+review.policy.read_json = guarded(review.policy.read_json)
+review.atomic_json = guarded(review.atomic_json)
+flow.main(sys.argv[2:])
+"""
+        def event(name, obligation="one", *, cwd=lane, mode="select", error=None, caller="owner", **data):
+            story = "FX-3" if cwd == other else "FX-2"
+            args = [sys.executable, "-B", fx.tool, "consult", story, obligation, mode, pins[mode]]
+            if data.get("repair") == "second":
+                args[2:3] = ["-c", probe, fx.tool.parent]
+            result = sh(*args, cwd=cwd, env=fx.env, input=json.dumps(dict(event=name, caller=caller, **data)),
+                        check=False)
+            if error:
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(error, result.stderr)
+                return
+            self.assertEqual(result.returncode, 0, result.stderr)
+            out = json.loads(result.stdout)
+            if out["status"] != "launch":
+                self.assertNotIn("dispatch", out)
+                self.assertEqual(out["arguments"], {})
+            if out["status"] != "advice":
+                self.assertNotIn("advice", out)
+            self.assertEqual(out["authority"], "owner")
+            return out
+
+        def launch(out, model="advanced", obligation="one", checkout=lane):
+            self.assertEqual(out["status"], "launch")
+            self.assertEqual(out["arguments"], dict(model=model, effort="native"))
+            self.assertEqual(out["dispatch"]["assessment"], model)
+            self.assertEqual(out["dispatch"]["requested"]["floor"], model)
+            self.assertEqual(out["dispatch"]["requested"]["policyDigest"], pins["select"])
+            self.assertEqual(out["obligation"], obligation)
+            self.assertEqual(out["story"], checkout.name)
+            self.assertEqual(out["candidate"], sh("git", "rev-parse", "HEAD", cwd=checkout).stdout.strip())
+            self.assertIn("Read only", out["prompt"])
+            self.assertIn("Never edit, accept, close findings, review this work or request another consultation", out["prompt"])
+            self.assertIn(out["candidate"], out["prompt"])
+            self.assertIn(obligation, out["prompt"])
+            self.assertIn(request["question"], out["prompt"])
+            self.assertIsInstance(out["attempt"], str)
+            self.assertTrue(out["attempt"].strip())
+            return out["attempt"]
+
+        def fail(attempt, obligation="one", cwd=lane):
+            return event("repair-failed", obligation, repair=attempt, cwd=cwd, **request)
+
+        for mode in ("off", "observe"):
+            self.assertEqual(event("design", mode=mode, **request)["status"], "inherited")
+        for cause in ("credential", "infrastructure", "permission", "incomplete", "passed"):
+            ignored = event(cause)
+            self.assertEqual((ignored["status"], ignored["failures"]), ("continue", 0))
+        for caller in ("consultant", "reviewer"):
+            event("design", caller=caller, error="owner only", **request)
+        event("design", cwd=fx.main, error="story branch", **request)
+        event("design", error="focused question", **dict(request, question="   "))
+        for result in (fail("first"), fail("rerun"), fail("first", "different"), fail("first", cwd=other)):
+            self.assertEqual((result["status"], result["failures"]), ("continue", 1))
+        sh("git", "-c", "user.name=test", "-c", "user.email=t@t", "commit", "--allow-empty", "-qm", "rerun", cwd=lane)
+        self.assertEqual(fail("new-head")["failures"], 1)
+        (lane / "src/one.txt").write_text("new repair")
+        commit(lane, "distinct repair")
+        self.assertEqual(fail("first")["failures"], 1)
+        for cause in ("credential", "infrastructure", "permission", "incomplete", "passed"):
+            ignored = event(cause)
+            self.assertEqual((ignored["status"], ignored["failures"]), ("continue", 1))
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(fail, ["second", "second"]))
+        self.assertEqual(sorted(o["status"] for o in results), ["launch", "pending"])
+        active = next(o for o in results if o["status"] == "launch")
+        attempt = launch(active)
+        self.assertEqual(active["failures"], 2)
+        event("design", mode="repin", error="restore the original consultation", **request)
+        concurrent = launch(event("conflict", "parallel", **request), obligation="parallel")
+        self.assertNotEqual(attempt, concurrent)
+        event("return", "parallel", mode="repin", attempt=concurrent, response=completed, advice=advice,
+              error="restore the original consultation")
+        event("return", "parallel", response=completed, advice=advice, error="attempt")
+        event("return", "parallel", attempt=attempt, response=completed, advice=advice, error="attempt")
+        event("return", attempt=concurrent, response=completed, advice=advice, error="attempt")
+        self.assertEqual(event("status", "parallel")["attempt"], concurrent)
+        self.assertEqual(event("return", "parallel", attempt=concurrent,
+                               response=completed, advice=advice)["advice"], advice)
+        pending = event("conflict", **request)
+        self.assertEqual((pending["status"], pending["attempt"]), ("pending", attempt))
+        self.assertEqual(event("status", "different")["status"], "continue")
+        event("return", "different", attempt=attempt, response=completed, advice=advice, error="attempt")
+        event("return", attempt="wrong", response=completed, advice=advice, error="attempt")
+        event("return", response=completed, advice=advice, error="attempt")
+        self.assertEqual(event("status")["status"], "pending")
+        (lane / "src/one.txt").write_text("different candidate")
+        commit(lane, "stale advice")
+        stale = event("return", attempt=attempt, response=completed, advice=advice)
+        self.assertEqual((stale["status"], stale["reason"]), ("handoff", "stale"))
+        exhausted = fail("third")
+        self.assertEqual((exhausted["status"], exhausted["reason"], exhausted["to"]), ("handoff", "exhausted", "lead"))
+        self.assertEqual(event("design", **request)["status"], "handoff")
+        launch(event("design", cwd=other, **request), checkout=other)
+
+        dirty = launch(event("design", "dirty", **request), obligation="dirty")
+        pending_dirty = launch(event("design", "dirty-return", **request), obligation="dirty-return")
+        untouched = lane / "untracked"
+        untouched.write_text("pending edit")
+        event("design", "uncommitted", error="commit the repair", **request)
+        for outdated in (event("return", "dirty-return", attempt=pending_dirty, response=completed, advice=advice),
+                         event("status", "dirty")):
+            self.assertEqual((outdated["status"], outdated["reason"], outdated["to"]), ("handoff", "stale", "lead"))
+        self.assertEqual(event("return", "dirty", attempt=dirty, response=completed, advice=advice)["reason"], "exhausted")
+        untouched.unlink()
+        event("design", "uncommitted", error="focused question", **dict(request, question=" "))
+        launch(event("design", "uncommitted", **request), obligation="uncommitted")
+        for obligation, identifier in (("dirty", dirty), ("dirty-return", pending_dirty)):
+            retry = event("return", obligation, attempt=identifier, response=completed, advice=advice)
+            self.assertEqual((retry["status"], retry["reason"], retry["to"]), ("handoff", "exhausted", "lead"))
+        self.assertEqual(fail("one", "stable")["failures"], 1)
+        (lane / "src/one.txt").write_text("repair stable")
+        commit(lane, "stable repair")
+        stable = launch(fail("two", "stable"), obligation="stable")
+        result = event("return", "stable", attempt=stable, response=completed, advice=advice)
+        self.assertEqual((result["status"], result["advice"], result["attempt"]), ("advice", advice, stable))
+        self.assertEqual(result["candidate"], sh("git", "rev-parse", "HEAD", cwd=lane).stdout.strip())
+        self.assertEqual(event("return", "stable", attempt=stable, response=completed, advice=advice)["reason"],
+                         "exhausted")
+        self.assertEqual(event("disagreement", "stable", attempt=stable)["status"], "handoff")
+        explicit = dict(request, live=dict(live, floor="frontier"))
+        launch(event("design", "raised", **explicit), "frontier", "raised")
+        stronger = dict(request, owner=dict(owner, inherited=available[1]))
+        launch(event("conflict", "conflict", **stronger), "frontier", "conflict")
+        for key, changes in (("ceiling", dict(owner=dict(owner, inherited=available[2]))),
+                             ("missing", dict(live=dict(live, available=available[:1]))),
+                             ("isolation", dict(live=dict(live, fresh=False))),
+                             ("write", dict(live=dict(live, capabilities=["read", "write"]))),
+                             ("owner", dict(owner=dict(owner, available=[]))),
+                             ("cross-host", dict(live=dict(live, host="claude-code"))),
+                             ("restricted", dict(live=dict(live, ceiling="standard"))),
+                             ("visual", dict(live=dict(live, required=["vision"]))),
+                             ("denied", dict(live=dict(live, pin="standard")))):
+            denied = event("design", key, **dict(request, **changes))
+            self.assertEqual((denied["status"], denied["to"]), ("handoff", "lead"))
+        for name in ("timeout", "failed", "disagreement", "interrupted"):
+            identifier = launch(event("design", name, **request), obligation=name)
+            failed = event(name, name, attempt=identifier)
+            self.assertEqual((failed["status"], failed["to"]), ("handoff", "lead"))
+            self.assertEqual(event("design", name, **request)["reason"], "exhausted")
+        for key, response, content in (
+                ("unconfirmed", dict(status="completed"), advice),
+                ("wrong-model", dict(completed, model="standard"), advice),
+                ("wrong-effort", dict(completed, effort="low"), advice),
+                ("refused", dict(status="refused"), advice),
+                ("close", completed, dict(advice, verdict="approved")),
+                ("decision", completed, dict(advice, decision=" ")),
+                ("checks", completed, dict(advice, checks=[""])),
+                ("scalar", completed, dict(advice, evidence="file")),
+                ("scalar-checks", completed, dict(advice, checks="test")),
+                ("empty", completed, dict(advice, evidence=[]))):
+            identifier = launch(event("design", key, **request), obligation=key)
+            held = event("return", key, attempt=identifier, response=response, advice=content)
+            self.assertEqual((held["status"], held["to"]), ("handoff", "lead"))
+        self.assertEqual(sh("git", "status", "--porcelain", cwd=lane).stdout, "")
+
     def test_private_receipts_preserve_inherited_runless_review(self):
         fx = self.fixture()
         path = plan_delivery(fx)

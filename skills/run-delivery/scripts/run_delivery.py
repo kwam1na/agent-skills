@@ -10,6 +10,7 @@ and lens charters), found in the installed generation it runs from. It reads the
 
 Lane:
   lane-start     <key> [--base B]
+  consult        <key> <obligation> <work> <digest>   (owner event JSON on stdin)
   review-prepare <key> --round N [--grace] [--restart] [--why TEXT] [--lenses IDS --lenses-reason TEXT]
   review-save    <key> --round N --lens ID [--from FILE]   (a lens's final message, checked, to its result path)
   review-reduce  <key> --round N
@@ -2494,6 +2495,21 @@ def selection_handoff(meta_path, meta):
         print(f"- {lens}\n  {flow_command()} review-model dispatch {suffix}\n"
               f"  {flow_command()} review-model qualify {suffix} --attempt ID")
     return True
+
+
+def consult(args):
+    data = model_review.policy.decode(sys.stdin.read())
+    c = cfg()
+    key = c.require(args.key)
+    with model_review.lock():
+        if claim_story(c) != key:
+            raise Stop("request advice from the owning story branch")
+        spec = model_review.policy.resume(args.work, args.digest)
+        head = git("rev-parse", "HEAD")
+        candidate = None if git("status", "--porcelain", "--untracked-files=all") else head
+        tree = git("rev-parse", head + "^{tree}")
+        result = model_review.consult(spec, args.work, c.delivery, key, args.obligation, candidate, tree, data)
+    print(json.dumps(result, indent=2))
 
 
 @model_review.serialized
@@ -25262,6 +25278,10 @@ def main(argv: list[str] | None = None) -> None:
     after.add_argument("--delivery", dest="delivery_after", default=argparse.SUPPRESS,
                        help="the delivery key, when the repository has several")
     command = lambda group, name, **kw: group.add_parser(name, parents=[after], **kw)
+    p = command(sub, "consult", help="owner consultation event JSON on stdin")
+    for name in ("key", "obligation", "work", "digest"):
+        p.add_argument(name)
+    p.set_defaults(fn=consult)
     p = command(sub, "review-model", help="select or qualify one prepared lens using JSON on stdin")
     actions = p.add_subparsers(dest="action", required=True)
     for action in ("dispatch", "qualify"):
@@ -25916,7 +25936,7 @@ def main(argv: list[str] | None = None) -> None:
                 hub_after(args)
             raise
     except (ValueError, OSError, KeyError, TypeError, RecursionError) as error:
-        if args.command not in ("review-model", "review-prepare", "review-wait", "review-save", "review-reduce",
+        if args.command not in ("consult", "review-model", "review-prepare", "review-wait", "review-save", "review-reduce",
                                 "plan-review", "lead-integrate"):
             raise
         parser.error(str(error))
