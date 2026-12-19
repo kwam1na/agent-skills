@@ -223,6 +223,9 @@ class ReaderTests(unittest.TestCase):
                 subprocess.run(f"git -C {path} clone origin copy", shell=True)
             def reads(path):
                 subprocess.run(["git", "log"], cwd=path)
+            def not_git(path):
+                subprocess.run(["npm", "init", "-y"], cwd=path)
+                subprocess.run(["echo", "clone", "before", "git"])
         """)
         self.assertEqual(loud_functions(self.folder),
                          ["test_loud:Fixture.setUp (line 5)", "test_loud:make (line 7)"])
@@ -230,7 +233,11 @@ class ReaderTests(unittest.TestCase):
     def test_a_function_with_a_quiet_setting_passes(self) -> None:
         self.plant("test_quiet", """
             import subprocess
+            import tests.quiet_git as quiet_git
             from tests.quiet_git import QUIET, quiet_clone, quieten
+            def through_the_module(path):
+                subprocess.run(["git", "init", path])
+                quiet_git.quieten(path)
             def initialised(path):
                 subprocess.run(["git", "init", path])
                 quieten(path)
@@ -251,8 +258,13 @@ class ReaderTests(unittest.TestCase):
                     subprocess.run(["git", "init", path])
                 quieten(path)
                 inner()
+            def loud_outer(path):
+                def inner():
+                    subprocess.run(["git", "init", path])
+                inner()
         """)
-        self.assertEqual(loud_functions(self.folder), ["test_nested:outer.inner (line 6)"])
+        self.assertEqual(loud_functions(self.folder),
+                         ["test_nested:outer.inner (line 6)", "test_nested:loud_outer.inner (line 11)"])
 
     def test_a_helper_making_a_repository_is_quiet_only_when_its_definition_passes_both_settings(self) -> None:
         self.plant("test_helpers", """
@@ -290,13 +302,15 @@ class ReaderTests(unittest.TestCase):
                 support.run_git(path, "init")
             def quiet(path):
                 quiet_git(path, "init")
+            def attribute_quiet(path):
+                support.quiet_git(path, "init")
             def nowhere(path):
                 from elsewhere import sh_git
                 sh_git(path, "init")
         """)
         self.assertEqual(loud_functions(self.folder),
                          ["test_imports:plain (line 6)", "test_imports:relative (line 8)",
-                          "test_imports:attribute (line 10)", "test_imports:nowhere (line 15)"])
+                          "test_imports:attribute (line 10)", "test_imports:nowhere (line 17)"])
 
     def test_an_allowlisted_function_passes_and_its_class_must_share_nothing(self) -> None:
         self.plant("test_allowed", """
