@@ -766,6 +766,39 @@ class FullHealthRerunTests(unittest.TestCase):
         log.append({"head": self.HEAD, "result": "failed"})
         self.deferral(log, journaled, out="")
         self.assertEqual(json.loads(journaled[-1][4])["detail"], "no output")
+        # A long runner log is said by its end, where it says why it deferred.
+        log.append({"head": self.HEAD, "result": "failed"})
+        _, line = self.deferral(log, journaled, out="x" * 400 + "\ndeferred: no slot came")
+        self.assertTrue(json.loads(journaled[-1][4])["detail"].endswith("x\ndeferred: no slot came"))
+        self.assertEqual(len(json.loads(journaled[-1][4])["detail"]), 300)
+        self.assertTrue(line.endswith("x\ndeferred: no slot came; it runs again on the next pass"), line)
+
+    def test_a_deferred_run_reads_no_known_flake_and_rechecks_nothing_though_its_output_names_a_failure(self) -> None:
+        out = "FAIL: tests.fx.T.test_flaky\ndeferred: behind lane-9's suite"
+        read: list = []
+        recorded: list = []
+        with mock.patch.multiple(
+                self.tool, load_state=lambda: {"journal": [], "state": {}}, read_log=lambda name, key: [],
+                merge_words=lambda c, doc, head, since: ({"subject": "FX-2"}, ""),
+                flake_declarations=lambda binding, state: [{"tests": [{"id": "tests.fx.T.test_flaky"}]}],
+                changed_between=lambda c, since, head: [], run_group=lambda argv, cwd, timeout, started=None: (75, out),
+                in_detached_checkout=lambda c, head, checkout, work, timeout: work(checkout),
+                full_health_flakes=lambda *args: read.append("known"),
+                flaky_tests=lambda *args, **kwargs: read.append("rerun"),
+                record_full_health=lambda c, head, result, *rest: recorded.append(result) or (False, result)):
+            self.tool.run_full_health(types.SimpleNamespace(delivery="FX-1"), {"fullHealth": ["run"],
+                                      "fullHealthRerun": self.member}, self.HEAD, {"code": "declared"}, "",
+                                      checkout=self.checkout)
+        self.assertEqual((read, recorded), ([], ["unverified"]))
+
+    def test_a_rerun_that_deferred_at_a_failed_head_is_said_as_not_yet_verified(self) -> None:
+        failed = {"head": self.HEAD, "result": "failed", "at": "2026-01-01T00:00:00Z"}
+        deferred = {"head": self.HEAD, "result": "unverified", "at": "2026-01-02T00:00:00Z", "output": "no slot came"}
+        with mock.patch.multiple(self.tool, read_log=lambda name, key: [failed, deferred], shared_seat=lambda c: None,
+                                 lead_file=lambda c, name: self.tmp / name, start_full_health=lambda c, head, wait: None):
+            said = self.tool.launch_full_health(types.SimpleNamespace(delivery="FX-1"), self.HEAD, "", False)
+        self.assertEqual(said, f"fullHealth not yet verified at {self.HEAD[:10]}: its runner deferred it (exit 75): "
+                               "no slot came; it runs again on the next pass")
 
     def test_a_head_whose_runs_all_deferred_reads_as_unrun_and_otherwise_its_last_verdict_stands(self) -> None:
         def results(log: list[dict]):

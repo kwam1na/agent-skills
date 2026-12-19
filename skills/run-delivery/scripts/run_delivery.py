@@ -19344,11 +19344,14 @@ def launch_full_health(c, head: str, named: str, wait: bool) -> str:
     started = start_full_health(c, head, wait)
     if started is not None:
         return running_words(started)
+    # A run that deferred says so, though an earlier verdict, one a rerun was asked of, stands at the head.
+    said = unverified_words(c, head, named)
+    if said:
+        return said
     last, _ = full_health_results(c, head)
     if last:
         return f"fullHealth {last['result']} at {head[:10]}{named}"
-    return unverified_words(c, head, named) or (
-        f"fullHealth at {head[:10]} ended with no result; its log is {lead_file(c, 'full-health.log')}")
+    return f"fullHealth at {head[:10]} ended with no result; its log is {lead_file(c, 'full-health.log')}"
 
 
 def post_merge_step(c, wait: bool = False) -> str:
