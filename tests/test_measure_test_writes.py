@@ -320,8 +320,12 @@ class ProbeTests(unittest.TestCase):
             case.unless_refused(2, "measure-test-writes: file events never arrived\n")
         self.assertIn("FSEvents delivered no file event to the script", str(skipped.exception))
         for code, stderr in ((2, "usage: bad\n"), (1, "file events never arrived\n"), (None, "")):
+            # A skip raised here would skip the subtest too, so it turns one into a failure.
             with self.subTest(code=code, stderr=stderr):
-                case.unless_refused(code, stderr)
+                try:
+                    case.unless_refused(code, stderr)
+                except unittest.SkipTest as skipped:
+                    self.fail(f"skipped a run the script didn't refuse for want of events: {skipped}")
 
     def test_with_events_arriving_a_measuring_case_runs(self) -> None:
         # A skip raised here would skip this row too, so the row turns one into its failure.
