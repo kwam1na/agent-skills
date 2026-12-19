@@ -309,7 +309,7 @@ def consultation_pair(spec, owner, live):
                   "floor ceiling required pin inherited effort exact")
     launch = dict(live, role="specialist")
     policy.validate_launch(launch)
-    if "write" in live["capabilities"]:
+    if owner["host"] != live["host"] or "write" in live["capabilities"]:
         return None
     launch["floor"] = max(classes[higher], live.get("floor", "fast"), key=classes.index)
     decision = policy.resolve(spec, launch)

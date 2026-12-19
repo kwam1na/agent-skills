@@ -45,7 +45,7 @@ For a trigger supply `caller` of `owner`, the `event`, one focused `question`,
 and two current launch objects from the kernel model-policy guide without
 the role field. Use `owner` for the current executor with modelControl false
 and the host-confirmed inherited pairing. Use `live` for the isolated
-consultant with only permitted read-only capabilities. Include applicable
+consultant on the same host with only permitted read-only capabilities. Include applicable
 floors, required tools, pins and ceilings. The tool checks the current
 executor, then raises the specialist floor to the next class, at least
 Advanced. A consultation never satisfies an executor requirement.

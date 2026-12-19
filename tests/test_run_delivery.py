@@ -1139,7 +1139,8 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         rows = [dict(model=name, effort="native", portable="high", capabilities=["read"],
                      surfaces=["session", "subagent"], **{"class": name})
                 for name in ("standard", "advanced", "frontier")]
-        policy = dict(version=1, mode="select", posture="economy", requireConfirmed=True, hosts={"codex": rows})
+        policy = dict(version=1, mode="select", posture="economy", requireConfirmed=True,
+                      hosts={"codex": rows, "claude-code": rows})
 
         def pinned(mode):
             (fx.main / ".agents/model-policy.json").write_text(json.dumps(dict(policy, mode=mode)))
@@ -1278,6 +1279,7 @@ flow.main(sys.argv[2:])
                              ("isolation", dict(live=dict(live, fresh=False))),
                              ("write", dict(live=dict(live, capabilities=["read", "write"]))),
                              ("owner", dict(owner=dict(owner, available=[]))),
+                             ("cross-host", dict(live=dict(live, host="claude-code"))),
                              ("restricted", dict(live=dict(live, ceiling="standard"))),
                              ("visual", dict(live=dict(live, required=["vision"]))),
                              ("denied", dict(live=dict(live, pin="standard")))):
