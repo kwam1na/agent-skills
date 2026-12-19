@@ -58,6 +58,7 @@
   ],
   "expectedFiles": [
     "skills/compound-delivery-kernel/SKILL.md",
+    "skills/compound-delivery-kernel/scripts/model_observation.py",
     "skills/compound-learning/SKILL.md",
     "skills/create-jira-ticket/SKILL.md",
     "skills/create-jira-ticket/agents/openai.yaml",

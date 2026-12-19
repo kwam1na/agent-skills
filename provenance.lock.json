@@ -41,7 +41,11 @@
       "outputs": [
         {
           "path": "skills/compound-delivery-kernel/SKILL.md",
-          "sha256": "7adc4684034580a9379aaa8f6d1769eed885bcdfbfab030f0194a6f3363486c7"
+          "sha256": "42f08204a1258a7a8827f6e5cbd915ec6c11271a817c9fd32ba12b6ef12debe3"
+        },
+        {
+          "path": "skills/compound-delivery-kernel/scripts/model_observation.py",
+          "sha256": "0d3f2e87ead96d1fdab45e48368bf33f359a4b53319a68a976cbf064782b7ade"
         }
       ],
       "owner": "agent-skills-corpus",
