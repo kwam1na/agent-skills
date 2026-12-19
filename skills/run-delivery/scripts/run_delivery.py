@@ -19381,6 +19381,12 @@ def full_health_run(args) -> None:
         if record_identity(c) != args.record:
             print("the record was replaced since this run was started; it runs nothing")
             return
+        found = shared_seat(c)
+        if found is not None and not found[0].holds(found[1], found[2], "queue"):
+            # Started before the queue moved and holding its lock only after: the new holder's machine runs this head.
+            print(f"the queue moved to seat {found[0].holder(found[1], 'queue')}, whose machine runs fullHealth at "
+                  f"{args.head[:10]}; this start runs nothing")
+            return
         binding = c.shelf.json(".agents/orchestration.json") or {}
         if not binding.get("fullHealth"):
             print("fullHealth: the binding declares none")
@@ -24312,6 +24318,40 @@ def give_delivery(c, key: str, folder: Path, to: str, wait: float) -> dict:
         raise Stop(f"{error.code}: {error}") from None
 
 
+def give_queue(c, folder: Path, to: str, wait: float) -> dict:
+    """Pass the queue to seat `to` once this machine's fullHealth run, if one is in flight, has recorded its result.
+    Full health runs once a base head, on the queue holder's machine (D12): holding the run's lock, so no run starts
+    here meanwhile, keep what this seat carries, the result with it, then hand the queue over as the state tool does,
+    once it is idle. The seat taking it finds the result with the transfer and runs nothing at that head. A run still
+    going past `wait` seconds is refused with scope.handover_busy, naming it, having written nothing."""
+    path = full_health_lock_path(c)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + wait
+    with open(path, "a+") as handle:
+        # A pass's probe holds the lock for an instant, so only a lock held across a start's retries is a run.
+        held_since, said = None, False
+        while True:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                held_since = held_since or time.monotonic()
+                running = read_lock(path)[1]
+                if time.monotonic() >= deadline:
+                    raise Stop(f"scope.handover_busy: {running_words(running)} on this machine; the queue moves once "
+                               "it has recorded, so hand it over then, or wait longer") from None
+                if not said and time.monotonic() - held_since >= FULL_HEALTH_LOCK_SECONDS:
+                    print(f"waiting for {running_words(running)} to record before the queue moves", flush=True)
+                    said = True
+                time.sleep(0.05)
+        try:
+            inputs_step(c)
+            return state_tool_at(c, folder, "scope", "give", "--scope", "queue", "--to", to, "--wait",
+                                 str(max(0.0, deadline - time.monotonic())))
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 def collab_settings(c) -> dict:
     """`collab.pollSeconds` (default 5, at least 2: each tick is one git fetch) and `collab.autoGrant` (default
     false), refused when out of range."""
@@ -24987,6 +25027,10 @@ def collab_scope(args) -> None:
                        f"merged or settled; {flow_command()} lead-cleanup removes it, then hand the lane over")
     if args.collab_action == "give" and args.scope == "delivery":
         entry = give_delivery(c, key, folder, args.to, args.wait)
+        print(f"{entry['kind']} (entry {entry['id']}): {json.dumps(entry['data'], sort_keys=True)}")
+        return
+    if args.collab_action == "give" and args.scope == "queue":
+        entry = give_queue(c, folder, args.to, args.wait)
         print(f"{entry['kind']} (entry {entry['id']}): {json.dumps(entry['data'], sort_keys=True)}")
         return
     if args.collab_action == "give":
