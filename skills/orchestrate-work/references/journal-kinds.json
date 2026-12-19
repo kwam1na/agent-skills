@@ -625,13 +625,34 @@
       "type": "integer"
     },
     "suiteResult": {
-      "description": "What one run of the lead's suite found: every test passed; every test passed and the run went over its budget; a test failed or the run stopped; or the run never started, its checkout or a prepare step failing first.",
+      "description": "What one run of the lead's suite found: every test passed; every test passed and the run went over its budget; every failure was a known flake, a named test a flake declaration names that the change doesn't touch; a test failed or the run stopped; or the run never started, its checkout or a prepare step failing first.",
       "enum": [
         "passed",
         "over-budget",
+        "flaky",
         "failed",
         "unreadable"
       ]
+    },
+    "flakes": {
+      "description": "The known flakes a run failed only on: each failing test's id and the reference of the flake declaration that names it.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "ref"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/name"
+          },
+          "ref": {
+            "$ref": "#/$defs/name"
+          }
+        }
+      }
     },
     "seat": {
       "description": "A seat of a shared record: s- and 12 lowercase hex characters.",
@@ -1660,7 +1681,12 @@
           "type": "names"
         },
         "repair": {
-          "type": "name"
+          "type": "name",
+          "optional": true
+        },
+        "flake": {
+          "type": "names",
+          "optional": true
         },
         "onBase": {
           "type": "flag"
@@ -1677,16 +1703,16 @@
           "cases": {
             "true": "{check} fails on the main line as it is known to"
           },
-          "otherwise": "{check} failed only where the main line is known to fail"
+          "otherwise": "{check} failed only where it is known to fail"
         },
-        "line": "Known on the main line: {tests:list}; tracked at {repair}"
+        "line": "[Known on the main line: {tests:list}; tracked at {repair}][Known flakes: {tests:list}; tracked at {flake:list}]"
       },
-      "explain": "A check failed only on tests the lead declared the main line known to fail, so the failure didn't hold the work.",
+      "explain": "A check failed only on tests the lead declared the main line known to fail, or on known flakes the change doesn't touch, so the failure didn't hold the work.",
       "tracker": {
         "posts": "ticket-or-epic",
         "heading": "Check excused"
       },
-      "instruction": "On the repair's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: a known failure on the main line let work through, naming the candidate, the check and the tests, as evidence for the repair.",
+      "instruction": "On the repair's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: a known failure on the main line, or a known flake, let work through, naming the candidate, the check and the tests, as evidence for the repair or the flake's ticket.",
       "messaging": null
     },
     "check.reused": {
@@ -2118,6 +2144,10 @@
         },
         "failing": {
           "type": "names"
+        },
+        "flakes": {
+          "type": "names",
+          "optional": true
         }
       },
       "because": {
@@ -2127,11 +2157,11 @@
       "opensThread": false,
       "words": {
         "head": "The main line's full run was flaky",
-        "line": "{failing:list} failed and then passed[, after {after} landed]"
+        "line": "{failing:list} failed[ only as known flakes, tracked at {flakes:list}][, after {after} landed]"
       },
-      "explain": "The full run failed, but its failures passed when run alone, so the main line is not broken.",
+      "explain": "The full run failed only on known flakes the merges since its last pass don't touch, or its failures passed when run alone, so the main line is not broken.",
       "tracker": null,
-      "instruction": "None: the post-merge `fullHealth` failed and its failing tests passed when re-run alone, so the base isn't broken; the flaky tests show in the record, the views and \"Needs you\".",
+      "instruction": "None: the post-merge `fullHealth` failed only on known flakes, named tests a flake declaration names that the merges since its last pass don't touch, or its failing tests passed when re-run alone, so the base isn't broken; the flaky tests show in the record, the views and \"Needs you\".",
       "messaging": null
     },
     "base.moved": {
@@ -2261,6 +2291,10 @@
         "checks": {
           "type": "names",
           "optional": true
+        },
+        "flakes": {
+          "type": "flakes",
+          "optional": true
         }
       },
       "because": {
@@ -2274,11 +2308,12 @@
           "cases": {
             "passed": "The integration suite passed",
             "over-budget": "The integration suite passed over its budget",
-            "unreadable": "The integration suite could not start"
+            "unreadable": "The integration suite could not start",
+            "flaky": "The integration suite failed only on known flakes"
           },
           "otherwise": "The integration suite failed"
         },
-        "line": "At {head:commit}, in {seconds:duration}[ against a budget of {budgetSeconds:duration}][; {checks:list} failed]"
+        "line": "At {head:commit}, in {seconds:duration}[ against a budget of {budgetSeconds:duration}][; {checks:list} failed][; only {flakes:count:known flake} failed, which need no rerun]"
       },
       "explain": "The lead ran the full suite on the integration at one head.",
       "tracker": null,

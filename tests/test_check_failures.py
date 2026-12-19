@@ -400,3 +400,156 @@ class CompleteListTests(unittest.TestCase):
     def test_a_timed_out_run_is_never_complete(self) -> None:
         self.assertIsNone(check_failures.complete_ids(self.PATTERN, None, True))
         self.assertIsNone(check_failures.complete_ids([], self.found(["a"]), True))
+
+
+class KnownFlakesTests(unittest.TestCase):
+    """One judgement of whether a failed run's failures are all known flakes: named tests a test-scoped declaration
+    matches, in a module the change touches neither by its file nor by a path its readers name. Anything else holds,
+    saying why."""
+
+    FLAKY = "tests.test_flaky.Case.test_a"
+    OTHER = "tests.test_flaky.Case.test_b"
+    TREE = {"tests/test_flaky.py", "tests/test_other.py"}
+    CATALOGUE = ["tests.test_flaky", "tests.test_other"]
+    READERS = [{"paths": ["src/reads/**"], "checks": ["tests.test_flaky"]},
+               {"paths": ["src/other/**"], "checks": ["tests.test_other"]}]
+
+    @staticmethod
+    def declared(check: str, *tests: str, ref: str = "FLAKE-1") -> dict:
+        return {"check": check, "ref": ref, **({"tests": list(tests)} if tests else {})}
+
+    @staticmethod
+    def failed(*ids: str, check: str | None = "suite", found: dict | None = None, timed_out: bool = False) -> dict:
+        return {**({"check": check} if check else {}), "failures": [{"id": name} for name in ids], "found": found,
+                "timedOut": timed_out}
+
+    def judge(self, runs: list[dict], declarations: list[dict], changed: list[str] = ("src/app.txt",),
+              tree: set[str] | None = None) -> dict:
+        tree = self.TREE if tree is None else tree
+        return check_failures.known_flakes(
+            runs, declarations, list(changed), self.CATALOGUE, self.READERS, tree.__contains__,
+            lambda path, patterns: any(path.startswith(pattern[:-2]) for pattern in patterns))
+
+    def assertHeld(self, verdict: dict, why: str) -> None:
+        self.assertFalse(verdict["proceed"], verdict)
+        self.assertIn(why, " ".join(item["why"] for item in verdict["held"]))
+
+    def test_every_failure_a_declared_test_the_change_doesnt_touch_proceeds_naming_each_reference(self) -> None:
+        verdict = self.judge([self.failed(self.FLAKY, self.OTHER)], [
+            self.declared("suite", r"tests\.test_flaky\.Case\.test_a"),
+            self.declared("suite", r"tests\.test_flaky\.Case\.test_b", ref="FLAKE-2")])
+        self.assertEqual(verdict, {"proceed": True, "held": [], "flakes": [
+            {"id": self.FLAKY, "ref": "FLAKE-1"}, {"id": self.OTHER, "ref": "FLAKE-2"}]})
+
+    def test_a_run_naming_no_check_takes_the_catalogue_id_that_prefixes_the_failure_as_its_check(self) -> None:
+        verdict = self.judge([self.failed(self.FLAKY, check=None)], [self.declared("tests.test_flaky", r".*test_a")])
+        self.assertEqual(verdict["flakes"], [{"id": self.FLAKY, "ref": "FLAKE-1"}])
+        self.assertTrue(verdict["proceed"])
+
+    def test_a_whole_check_declaration_excuses_nothing(self) -> None:
+        self.assertHeld(self.judge([self.failed(self.FLAKY)], [self.declared("suite")]),
+                        "only a whole-check declaration names suite, which excuses no test")
+
+    def test_a_declared_test_whose_module_the_change_touches_holds(self) -> None:
+        self.assertHeld(self.judge([self.failed(self.FLAKY)], [self.declared("suite", r".*test_a")],
+                                   changed=["tests/test_flaky.py"]),
+                        "the change touches its module, tests/test_flaky.py")
+
+    def test_a_declared_test_whose_readers_path_the_change_touches_holds(self) -> None:
+        self.assertHeld(self.judge([self.failed(self.FLAKY)], [self.declared("suite", r".*test_a")],
+                                   changed=["src/reads/input.txt"]),
+                        "the change touches src/reads/input.txt, which it reads")
+        # Another module's readers path is not this test's.
+        self.assertTrue(self.judge([self.failed(self.FLAKY)], [self.declared("suite", r".*test_a")],
+                                   changed=["src/other/input.txt"])["proceed"])
+
+    def test_a_failure_no_declaration_matches_holds_beside_a_matched_one(self) -> None:
+        verdict = self.judge([self.failed(self.FLAKY, self.OTHER)], [self.declared("suite", r".*test_a")])
+        self.assertEqual(verdict["flakes"], [{"id": self.FLAKY, "ref": "FLAKE-1"}])
+        self.assertEqual(verdict["held"], [{"check": "suite", "id": self.OTHER, "why": "no flake declaration names it"}])
+        self.assertFalse(verdict["proceed"])
+
+    def test_an_incomplete_list_holds(self) -> None:
+        listed = [f"tests.test_flaky.Case.test_{n}" for n in range(10)]
+        found = {"failures": [{"id": name} for name in listed], "totals": {"ran": 40, "failed": 11, "skipped": 0}}
+        self.assertHeld(self.judge([self.failed(*listed, found=found)], [self.declared("suite", r"tests\..*")]),
+                        "its report lists 10 of 11 failures")
+        more = {"failures": [{"id": name} for name in listed], "more": 1}
+        self.assertHeld(self.judge([self.failed(*listed, found=more)], [self.declared("suite", r"tests\..*")]),
+                        "its report lists 10 of 11 failures")
+
+    def test_an_unread_report_holds(self) -> None:
+        found = {"failures": [], "unread": "reports/suite.xml is not XML"}
+        self.assertHeld(self.judge([self.failed(self.FLAKY, found=found)], [self.declared("suite", r".*test_a")]),
+                        "its report could not be read: reports/suite.xml is not XML")
+
+    def test_a_timed_out_run_holds(self) -> None:
+        self.assertHeld(self.judge([self.failed(self.FLAKY, timed_out=True)], [self.declared("suite", r".*test_a")]),
+                        "the run timed out")
+
+    def test_a_failure_whose_module_file_isnt_in_the_tree_holds(self) -> None:
+        self.assertHeld(self.judge([self.failed(self.FLAKY)], [self.declared("suite", r".*test_a")], tree=set()),
+                        "its module isn't in the tree, so what it reads is unknown")
+
+    def test_a_declaration_on_another_check_holds(self) -> None:
+        self.assertHeld(self.judge([self.failed(self.FLAKY)], [self.declared("lint", r".*test_a")]),
+                        "it is declared a flake of lint, not of suite")
+
+    def test_a_pattern_matching_only_a_prefix_of_the_id_holds(self) -> None:
+        self.assertHeld(self.judge([self.failed(self.FLAKY + "_more")], [self.declared("suite", r".*test_a")]),
+                        "no flake declaration names it")
+
+    def test_a_run_naming_no_check_holds_a_declaration_on_another_catalogue_check(self) -> None:
+        self.assertHeld(self.judge([self.failed(self.FLAKY, check=None)], [self.declared("tests.test_other", r".*test_a")]),
+                        "it is declared a flake of tests.test_other, not of tests.test_flaky")
+
+    def test_a_complete_report_listing_no_failure_from_a_failed_run_holds(self) -> None:
+        found = {"failures": [], "totals": {"ran": 5, "failed": 0, "skipped": 0}}
+        self.assertHeld(self.judge([self.failed(found=found)], [self.declared("suite", r".*")]),
+                        "the run failed naming no test")
+        self.assertHeld(self.judge([self.failed()], [self.declared("suite", r".*")]), "the run failed naming no test")
+        self.assertHeld(self.judge([], [self.declared("suite", r".*")]), "the run failed naming no test")
+
+    def test_a_failure_no_catalogue_check_owns_holds_in_a_run_naming_no_check(self) -> None:
+        verdict = self.judge([self.failed("tools.test_tool.Case.test_a", check=None)],
+                             [self.declared("tests.test_flaky", r"tools\.test_tool\.Case\.test_a")],
+                             tree={"tools/test_tool.py"})
+        self.assertHeld(verdict, "no catalogue check owns it")
+
+    def test_a_pattern_that_does_not_compile_matches_nothing(self) -> None:
+        self.assertHeld(self.judge([self.failed(self.FLAKY)], [self.declared("suite", "(")]),
+                        "no flake declaration names it")
+
+    def test_every_run_must_proceed(self) -> None:
+        verdict = self.judge([self.failed(self.FLAKY), self.failed(self.FLAKY, check="lint")],
+                             [self.declared("suite", r".*test_a")])
+        self.assertFalse(verdict["proceed"])
+        self.assertEqual(verdict["held"], [{"check": "lint", "id": self.FLAKY,
+                                            "why": "it is declared a flake of suite, not of lint"}])
+
+    def test_the_module_is_the_longest_dotted_prefix_that_is_a_file(self) -> None:
+        tree = {"tests.py", "tests/test_flaky.py"}
+        self.assertEqual(check_failures.module_file(self.FLAKY, tree.__contains__), "tests/test_flaky.py")
+        self.assertEqual(check_failures.module_file("tests.test_flaky", tree.__contains__), "tests/test_flaky.py")
+        self.assertIsNone(check_failures.module_file("other.test", tree.__contains__))
+
+    def test_the_owning_catalogue_check_is_the_longest_dotted_prefix(self) -> None:
+        catalogue = ["tests", "tests.test_flaky", "tests.test_flaky_more"]
+        readers = [{"paths": ["src/top/**"], "checks": ["tests"]}, {"paths": ["src/reads/**"], "checks": ["tests.test_flaky"]},
+                   {"paths": ["src/more/**"], "checks": ["tests.test_flaky_more"]}]
+        failure = "tests.test_flaky_more.Case.test_a"
+
+        def judge(changed: str) -> dict:
+            return check_failures.known_flakes(
+                [self.failed(failure)], [self.declared("suite", r".*test_a")], [changed], catalogue, readers,
+                {"tests/test_flaky_more.py"}.__contains__,
+                lambda path, patterns: any(path.startswith(pattern[:-2]) for pattern in patterns))
+        # Its readers are the longest owner's, never a shorter prefix's or one sharing only characters.
+        self.assertFalse(judge("src/more/input.txt")["proceed"])
+        self.assertTrue(judge("src/top/input.txt")["proceed"])
+        self.assertTrue(judge("src/reads/input.txt")["proceed"])
+
+    def test_validation_words_name_each_flake_and_its_ticket(self) -> None:
+        self.assertEqual(check_failures.flake_words([{"id": "a", "ref": "FLAKE-1"}, {"id": "b", "ref": "FLAKE-2"}]),
+                         "only known flakes failed: a (FLAKE-1) and b (FLAKE-2); name each and its ticket in the "
+                         "PR's Validation")

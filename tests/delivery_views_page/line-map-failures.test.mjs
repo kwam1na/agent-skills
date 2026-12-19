@@ -126,8 +126,41 @@ test("a piece's merge check lists its check.excused, worded as a known failure o
     [12, "check.excused", "A", { data: { check: "suite", tests: ["tests.test_known"], repair: "FIX-1", onBase: false } }]]) });
   const [, card] = await open(document, [{ click: ':is(.stop-btn, .mg-tick)[data-subject="A"]' }]);
   const steps = [...card.app.querySelectorAll("#detail .mh li span")].map((row) => row.textContent);
-  expect(steps.at(-1)).toBe("suite failed only where the main line is known to fail: Known on the main line: tests.test_known; tracked at FIX-1");
+  expect(steps.at(-1)).toBe("suite failed only where it is known to fail: Known on the main line: tests.test_known; tracked at FIX-1");
   expect(/flak/i.test(steps.join(" "))).toBe(false);
+});
+
+// A check that failed only on known flakes the candidate doesn't touch: failed on the record, with the flakes' references.
+const FLAKY = { id: "flaky", state: "failed", failures: ["tests.test_flaky.Case.test_a"], flake: ["FLAKE-1"], log: "logs/flaky.log" };
+
+test("an excused known flake is worded as one, with its references, on the stopped piece, the panel and the merge check", async () => {
+  const stopped = record({ queue: [item("A", "stopped", { checks: [FLAKY, PLAIN] })],
+    journal: journal([[10, "candidate.handed", "A"], [11, "candidate.stopped", "A"]]) });
+  const [, shown] = await open(stopped, [{ click: ':is(.stop-btn, .mg-tick)[data-subject="A"]' }]);
+  expect([...shown.app.querySelectorAll("#detail .d3")].map((line) => [line.className, line.textContent])).toEqual([
+    ["d3 d-known", "flaky failed only on known flakes, tracked at FLAKE-1: tests.test_flaky.Case.test_a"],
+    ["d3", "plain failed: tests.a.B.test_snake_case"]]);
+  const steps = [{ label: "flaky", state: "failed", flake: ["FLAKE-1"], startedAt: minute(1), finishedAt: minute(3) },
+    { label: "plain", state: "passed", startedAt: minute(1), finishedAt: minute(2) }];
+  const checking = record({ queue: [item("A", "checking", { checks: [FLAKY, { id: "plain", state: "passed" }] })],
+    journal: journal([[0, "candidate.handed", "A"]]),
+    meta: { checking: { now: { subject: "A", title: "Work A", startedAt: minute(1), steps } } } });
+  const panel = (await open(checking)).at(-1).app.querySelector(".checking");
+  expect(panel.classList.contains("failed")).toBe(false);
+  expect(panel.querySelector(".ck-h-words")?.textContent).toContain("Passed, apart from known flakes");
+  const mixed = record({ queue: [item("A", "checking", { checks: [FLAKY, KNOWN] })], journal: journal([[0, "candidate.handed", "A"]]),
+    meta: { checking: { now: { subject: "A", title: "Work A", startedAt: minute(1), steps: [steps[0],
+      { label: "known", state: "failed", known: "FIX-1", startedAt: minute(1), finishedAt: minute(2) }, steps[1]] } } } });
+  expect((await open(mixed)).at(-1).app.querySelector(".checking .ck-h-words")?.textContent)
+    .toContain("Passed, apart from known failures and known flakes");
+  expect([...panel.querySelectorAll(".ck-step")].map((row) => [row.className, row.textContent])).toEqual([
+    ["ck-step passed", "passed: plain"],
+    ["ck-step known", "failed only on known flakes: flaky · failed only on known flakes, tracked at FLAKE-1"]]);
+  const merging = record({ queue: [item("A", "queued")], journal: journal([[10, "candidate.handed", "A"], [11, "check.started", "A"],
+    [12, "check.excused", "A", { data: { check: "suite", tests: ["tests.test_flaky.Case.test_a"], flake: ["FLAKE-1"], onBase: false } }]]) });
+  const [, card] = await open(merging, [{ click: ':is(.stop-btn, .mg-tick)[data-subject="A"]' }]);
+  expect([...card.app.querySelectorAll("#detail .mh li span")].map((row) => row.textContent).at(-1))
+    .toBe("suite failed only where it is known to fail: Known flakes: tests.test_flaky.Case.test_a; tracked at FLAKE-1");
 });
 
 // A diff-scoped check whose base re-run, over the candidate's paths, failed 62 of its 63 failures too.

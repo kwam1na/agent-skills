@@ -315,6 +315,105 @@ def complete_ids(failures: list[dict], found: dict | None, timed_out: bool) -> l
     return ids or None
 
 
+def module_file(identifier: str, exists) -> str | None:
+    """The file of a test's module: the longest dotted prefix of its id that ``exists`` says is a ``.py`` file in the
+    tree the run checked, or None."""
+    parts = identifier.split(".")
+    for end in range(len(parts), 0, -1):
+        path = "/".join(parts[:end]) + ".py"
+        if exists(path):
+            return path
+    return None
+
+
+def _incomplete(run: dict) -> str:
+    """Why a failed run's list doesn't name every failure, as complete_ids reads it."""
+    found = run.get("found")
+    if run.get("timedOut"):
+        return "the run timed out, so its failures aren't all named"
+    if found is not None and "unread" in found:
+        return f"its report could not be read: {found['unread']}"
+    listed = (found or {}).get("failures") or run.get("failures") or []
+    if not listed:
+        return "the run failed naming no test"
+    total = (found.get("totals") or {}).get("failed", len(listed) + (found.get("more") or 0))
+    return f"its report lists {len(listed)} of {total} failures"
+
+
+def _flake(identifier: str, check: str | None, declarations: list[dict], changed: list[str], catalogue: list[str],
+           readers: list[dict], exists, matches) -> tuple[str | None, str | None]:
+    """(the reference of the declaration that makes one failure a known flake, None) or (None, why it holds)."""
+    owner = max((name for name in catalogue if identifier.startswith(name + ".")), key=len, default=None)
+    check = check or owner
+    if check is None:
+        return None, "no catalogue check owns it"
+
+    def names(declaration: dict) -> bool:
+        for pattern in declaration.get("tests") or []:
+            try:
+                if re.fullmatch(pattern, identifier):
+                    return True
+            except re.error:
+                continue
+        return False
+    matched = [declaration for declaration in declarations if names(declaration)]
+    mine = [declaration for declaration in matched if declaration["check"] == check]
+    if not mine:
+        if matched:
+            return None, f"it is declared a flake of {matched[0]['check']}, not of {check}"
+        if any(declaration["check"] == check and not declaration.get("tests") for declaration in declarations):
+            return None, f"only a whole-check declaration names {check}, which excuses no test"
+        return None, "no flake declaration names it"
+    module = module_file(identifier, exists)
+    if module is None:
+        return None, "its module isn't in the tree, so what it reads is unknown"
+    if module in changed:
+        return None, f"the change touches its module, {module}"
+    patterns = [pattern for entry in readers if owner in entry["checks"] for pattern in entry["paths"]] if owner else []
+    read = [path for path in changed if patterns and matches(path, patterns)]
+    if read:
+        return None, f"the change touches {read[0]}, which it reads"
+    return mine[0]["ref"], None
+
+
+def known_flakes(runs: list[dict], declarations: list[dict], changed: list[str], catalogue: list[str],
+                 readers: list[dict], exists, matches) -> dict:
+    """Whether a failed run's failures are all known flakes: ``{proceed, flakes: [{id, ref}], held: [{check?, id?,
+    why}]}``. Pure: what it reads of a tree or a pattern it asks of the caller.
+
+    Each of ``runs`` is one check's failures, ``{check?, failures, found, timedOut}``; a run naming no check is the
+    catalogue id that is a dotted prefix of the failure's. A failure is a known flake when a declaration with
+    ``tests`` on its check fully matches its id, and ``changed`` holds neither its module's file, which ``exists``
+    finds in the tree the run checked, nor a path ``matches`` finds among the patterns ``readers`` map to the
+    catalogue check owning it. A declaration without ``tests`` excuses nothing. It proceeds only when every list is
+    complete (complete_ids), every failure is a known flake, and at least one failed.
+    """
+    flakes: list[dict] = []
+    held: list[dict] = []
+    if not runs:
+        held.append({"why": "the run failed naming no test"})
+    for run in runs:
+        named = {"check": run["check"]} if run.get("check") else {}
+        ids = complete_ids(run.get("failures") or [], run.get("found"), bool(run.get("timedOut")))
+        if ids is None:
+            held.append({**named, "why": _incomplete(run)})
+            continue
+        for identifier in ids:
+            ref, why = _flake(identifier, run.get("check"), declarations, changed, catalogue, readers, exists, matches)
+            if ref is not None:
+                flakes.append({"id": identifier, "ref": ref})
+            else:
+                held.append({**named, "id": identifier, "why": why})
+    return {"proceed": not held and bool(flakes), "flakes": flakes, "held": held}
+
+
+def flake_words(flakes: list[dict]) -> str:
+    """A run that proceeds on known flakes, as the lead cites it: each flake and its reference."""
+    named = [f"{flake['id']} ({flake['ref']})" for flake in flakes]
+    listed = named[0] if len(named) == 1 else ", ".join(named[:-1]) + " and " + named[-1]
+    return f"only known flakes failed: {listed}; name each and its ticket in the PR's Validation"
+
+
 def clear(checkout: Path, cwd: str, report: dict) -> None:
     """Remove the file or link at a check's report path, so no run reads a file another run left.
 

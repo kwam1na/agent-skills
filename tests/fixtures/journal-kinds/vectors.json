@@ -1000,7 +1000,7 @@
         "repair": "https://github.com/example/app/issues/9",
         "onBase": false
       },
-      "head": "unit failed only where the main line is known to fail",
+      "head": "unit failed only where it is known to fail",
       "line": "Known on the main line: tests.test_guide.test_names_shipped_files; tracked at https://github.com/example/app/issues/9"
     },
     {
@@ -1018,6 +1018,41 @@
       },
       "head": "unit fails on the main line as it is known to",
       "line": "Known on the main line: tests.test_guide.test_names_shipped_files and tests.test_guide.test_lists; tracked at FIX-9"
+    },
+    {
+      "kind": "check.excused",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "tests": [
+          "tests.test_flaky.Case.test_a"
+        ],
+        "flake": [
+          "FLAKE-4",
+          "https://github.com/example/app/issues/12"
+        ],
+        "onBase": false
+      },
+      "head": "unit failed only where it is known to fail",
+      "line": "Known flakes: tests.test_flaky.Case.test_a; tracked at FLAKE-4 and https://github.com/example/app/issues/12"
+    },
+    {
+      "kind": "check.excused",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "tests": [
+          "tests.test_flaky.Case.test_a"
+        ],
+        "flake": [
+          "FLAKE-4"
+        ],
+        "onBase": true
+      },
+      "head": "unit fails on the main line as it is known to",
+      "line": "Known flakes: tests.test_flaky.Case.test_a; tracked at FLAKE-4"
     },
     {
       "kind": "check.reused",
@@ -1617,7 +1652,7 @@
         ]
       },
       "head": "The main line's full run was flaky",
-      "line": "tests.test_guide.test_names_shipped_files failed and then passed, after APP-23 landed"
+      "line": "tests.test_guide.test_names_shipped_files failed, after APP-23 landed"
     },
     {
       "kind": "base.flaky",
@@ -1631,7 +1666,25 @@
         ]
       },
       "head": "The main line's full run was flaky",
-      "line": "tests.test_guide.test_names_shipped_files failed and then passed"
+      "line": "tests.test_guide.test_names_shipped_files failed"
+    },
+    {
+      "kind": "base.flaky",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "source": "fullHealth",
+        "head": "4e66a0571b2c3d4e5f60718293a4b5c6d7e8f901",
+        "after": "APP-23",
+        "failing": [
+          "tests.test_flaky.Case.test_a"
+        ],
+        "flakes": [
+          "FLAKE-4"
+        ]
+      },
+      "head": "The main line's full run was flaky",
+      "line": "tests.test_flaky.Case.test_a failed only as known flakes, tracked at FLAKE-4, after APP-23 landed"
     },
     {
       "kind": "base.moved",
@@ -1752,6 +1805,28 @@
       },
       "head": "The integration suite failed",
       "line": "At aaaaaaa, in 30m; web and api failed"
+    },
+    {
+      "kind": "integration.suite",
+      "lane": "lead",
+      "subject": "APP-10",
+      "data": {
+        "head": "7a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d",
+        "result": "flaky",
+        "seconds": 1250,
+        "flakes": [
+          {
+            "id": "tests.test_flaky.Case.test_a",
+            "ref": "FLAKE-4"
+          },
+          {
+            "id": "tests.test_flaky.Case.test_b",
+            "ref": "FLAKE-5"
+          }
+        ]
+      },
+      "head": "The integration suite failed only on known flakes",
+      "line": "At 7a1b2c3, in 20m; only 2 known flakes failed, which need no rerun"
     },
     {
       "kind": "integration.suite.started",
