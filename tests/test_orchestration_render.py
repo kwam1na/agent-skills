@@ -30,7 +30,7 @@ from unittest import mock
 
 import agent_skills
 from agent_skills.validate import LEAKAGE_PATTERNS
-from tests.quiet_git import quieten
+from quiet_git import quieten
 
 
 ROOT = Path(__file__).resolve().parents[1]

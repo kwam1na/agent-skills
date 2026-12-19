@@ -70,7 +70,6 @@ SKILL = ROOT / "skills/run-delivery"
 sys.path.insert(0, str(ROOT / "skills/orchestrate-work/scripts"))
 import machine  # noqa: E402  (the machine ledger the fixtures' commands claim in, read and held from the case)
 import check_failures  # noqa: E402  (the reader a lead-suite line's found is pinned against)
-from tests.quiet_git import quieten
 PROFILE = "run-delivery"
 TOOL_RELATIVE = "skills/run-delivery/scripts/run_delivery.py"
 # Fixtures start the tool through this, which keeps its compiled code across starts; see tests/cached_main.py.
