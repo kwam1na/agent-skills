@@ -36,7 +36,7 @@ Under Economy vary the Standard edit one risk at a time. For each risk alone, th
 
 ### V26-4292. Classify assignment risk and preserve lane continuity
 
-Lane 1, tier 1, not blocked. Characterization-first. Files: `skills/compound-delivery-kernel/`, `skills/plan-work/`, `skills/diagnose-work/`, `skills/compound-learning/`, `skills/execute-work/`, `skills/orchestrate-work/`, `tests/test_lane_ruling_corpus.py`, `tests/test_lead_assign_owns.py`, `catalog.json`, `profiles/` and `provenance.lock.json`.
+Lane 1, tier 1, not blocked. Characterization-first. Files: `skills/run-delivery/`, `tests/test_run_delivery.py`, `skills/compound-delivery-kernel/`, `skills/plan-work/`, `skills/diagnose-work/`, `skills/compound-learning/`, `skills/execute-work/`, `skills/orchestrate-work/`, `tests/test_lane_ruling_corpus.py`, `tests/test_lead_assign_owns.py`, `catalog.json`, `profiles/` and `provenance.lock.json`.
 
 Exercise each isolated trigger, resumed sessions, A to B to A checkout ownership and hard-floor handoffs. Include tests with passing controls, failure injection and regression cases for this part of the scope.
 
@@ -45,6 +45,15 @@ Exercise each isolated trigger, resumed sessions, A to B to A checkout ownership
 Lane 1, tier 1, after V26-4292. Characterization-first. Files: `skills/run-delivery/`, `tests/test_run_delivery.py`, `catalog.json`, `profiles/` and `provenance.lock.json`.
 
 Deduplicate across restarts, discard stale advice, maintain authority and distinguish infrastructure failures from two failed repairs. Prove the integrated behavior through the installed archive and check every related scope example.
+
+## Additional acceptance checks
+
+The first story owns the lead launch and follow-up instructions before the second story uses the same files. In `test_run_delivery.py` require resolver checks at both boundaries, including a blocked lane started up front and later assigned work above its floor. Pause before that work begins.
+
+- In Economy remove each Frontier prerequisite separately from the disputed material cross-system example, retaining an Advanced trigger. Assert an Advanced floor and launch each time.
+- Preassign Standard A and Advanced B with different tools. Offer a preferred Advanced pairing lacking A's tool and a second covering both. Economy must launch the second. Remove it and require handoff without launch.
+- Raise a Standard story to Advanced with a reason. Across resume with unchanged ordinary inputs, an unauthorized reduction leaves Economy at Advanced. Only an explicit owner replan can return it to Standard.
+- For the second story in `test_run_delivery.py`, repeat the advice return with an unchanged candidate. Verify the owner receives the exact decision, evidence and checks from a qualified stronger pairing and retains authority.
 
 ## Shared resources and sensors
 
