@@ -1,0 +1,112 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/model-selection/plan.md",
+  "planSha256": "7f716c058f3c06ba6113ee64b9cd673e24149091634a428ad288af34cef01e2a",
+  "planCommit": "594f063349a874dc974773aa0f2e88d038ab6f4f",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "77a9ad32735cb01f7e7d7b1c7b8517d675347fc5",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-19T03:24:42.235849Z",
+      "finishedAt": "2026-12-19T03:27:14.262396Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "outcome-correctness-r1-4",
+        "outcome-correctness-r1-5",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "f8920093aed0b6790315a4ca688ee11138086a9a",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-19T03:28:03.403933Z",
+      "finishedAt": "2026-12-19T03:29:19.811078Z",
+      "open": [
+        "adversarial-testing-r2-1"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "594f063349a874dc974773aa0f2e88d038ab6f4f",
+      "outcome": "aligned",
+      "startedAt": "2026-12-19T03:29:51.427387Z",
+      "finishedAt": "2026-12-19T03:30:50.073626Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "model-selection.plan",
+        "candidateRef": "594f063349a874dc974773aa0f2e88d038ab6f4f",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Start identity check passed. `git rev-parse HEAD^{tree}` returned `132943ea1f67d0b2fa7db51533f0c17de024df5d` and `git status --porcelain` was empty.",
+          "Derived the verification delta with `git diff f8920093aed0b6790315a4ca688ee11138086a9a..594f063349a874dc974773aa0f2e88d038ab6f4f`. The sole change adds a synchronized replacement test to the program plan (docs/plans/model-selection/plan.md:92).",
+          "No carried findings remain open. The five prior resolutions retain their trusted policy source, portable effort ordering, dispatcher qualification, resumed reviewer eligibility and per-story checkout requirements (docs/plans/model-selection/plan.md:64-100).",
+          "The proposed `tests/test_run_delivery.py` barrier exercises replacement between qualification and consumption with conflicting verdicts. Both permitted serial outcomes preserve agreement between the journal, digest and verdict, and neither permits unqualified B to count. I declined a concern about allowing either ordering because both respect the existing atomic consumption requirement (docs/plans/model-selection/plan.md:89-92).",
+          "No sensors, mutations or fault injections ran. The scope was the plan revision only.",
+          "End identity check passed. `git rev-parse HEAD^{tree}` returned `132943ea1f67d0b2fa7db51533f0c17de024df5d` and `git status --porcelain` was empty.",
+          "Model class self-report is GPT-6 Codex. Realization basis is `host-convention` under the Realize a lens by convention section of `skills/obtain-review/SKILL.md`. The native subagent exposes no progress or permission signals and no independent model or effort receipt.",
+          "Approval conditions remain satisfied. This lens raises no new findings and has no outstanding conditions."
+        ]
+      },
+      "resultSha256": "3403f3130529bcd27180b22ca8d9f663415ae3e115fbc077822dd4c5160507ea"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "model-selection.plan",
+        "candidateRef": "594f063349a874dc974773aa0f2e88d038ab6f4f",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r2-1",
+            "state": "fixed",
+            "resolution": "The `tests/test_run_delivery.py` scenario now synchronizes replacement after eligibility and before consumption. It requires a serial outcome, agreement among journal, digest and verdict, and independent qualification before B counts (docs/plans/model-selection/plan.md:92)."
+          }
+        ],
+        "evidence": [
+          "Start and end `git rev-parse HEAD^{tree}` checks both returned 132943ea1f67d0b2fa7db51533f0c17de024df5d and both `git status --porcelain` checks were empty.",
+          "Derived `git diff f8920093aed0b6790315a4ca688ee11138086a9a..594f063349a874dc974773aa0f2e88d038ab6f4f`. The only addition addresses adversarial-testing-r2-1. Rechecked the split-read mutation against the required interleaving. Consuming B under A's disposition violates both allowed outcomes (docs/plans/model-selection/plan.md:92).",
+          "Declined a vacuity finding because `tests/test_run_delivery.py` must confirm the writer reached the barrier, and a valid replacement must count once (docs/plans/model-selection/plan.md:91-92).",
+          "No scoped checks or test files were assigned. Mutation reasoning stayed within changed lines and their callers. No executable mutants were run in this plan review.",
+          "Model class GPT-6 Codex, self-reported. Realization basis host-convention. Native subagent progress and permission signals were unavailable.",
+          "The approval condition for adversarial-testing-r2-1 is satisfied as written. No new findings or outstanding approval conditions."
+        ]
+      },
+      "resultSha256": "53044c83a509e187c9b61372d997e5a6706403fb6a6ac01c8a168076e403ecfc"
+    }
+  ],
+  "residualRisks": [
+    "3 review rounds; findings open after each round: 10, 1, 0."
+  ]
+}
