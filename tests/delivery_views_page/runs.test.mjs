@@ -341,11 +341,13 @@ test("local choices on both live pages retain the open attempt through receipt u
       consultations: [{ delivery: row.delivery, story: row.subject, obligation: "correctness", assessment: "frontier", outcome: "timeout" }] };
     return page.replace("</head>", '<script type="application/json" id="delivery-models">' + JSON.stringify(data) + "</script></head>");
   }
-  const shared = pageWithRuns({ ...doc, state: { ...state, meta: { ...state.meta, collab: { key: "shared" } } } });
+  const shared = pageWithRuns({ ...doc, state: { ...state, meta: { collab: { key: row.delivery } }, queue: [], planned: [] } });
   const empty = { attempts: [], consultations: [], delivery: row.delivery, coverage: "incomplete" };
   const [missing] = await openPage(shared.replace("</head>", '<script type="application/json" id="delivery-models">' +
     JSON.stringify(empty) + "</script></head>"), { layout: {} });
   assert.match(missing.text, /No model choices recorded in this clone · Incomplete coverage/);
+  const [present] = await openPage(local(shared, true), { layout: {} });
+  assert.match(present.text, /Reported by host/);
   for (const base of [PAGE, map]) {
     function identity(w) {
       const boxes = w.document.querySelectorAll(".model-choices");
@@ -410,7 +412,10 @@ test("local choices on both live pages retain the open attempt through receipt u
     const token = "1111111111-" + "f".repeat(64);
     const pathName = base === PAGE ? "/view/runs.html" : "/view/line-map.html";
     const reported = local(base, false).replace('"receipt":null', '"receipt":{"status":"completed","reported":{"model":"claim","effort":"low"}}');
-    const answers = [local(base, false), local(base, true), reported, { refuse: 403, body: "" }];
+    let finishFailure;
+    const delayedFailure = new Promise((resolve) => { finishFailure = resolve; });
+    const answers = [local(base, false), local(base, true), reported, { refuse: 403, body: "" },
+      reported, delayedFailure, local(base, true)];
     const result = await openPage(served(base), { server: { document: doc }, address: "http://localhost" + pathName + "#local-models=" + token,
       layout: {}, fetchAt: pathName, rendered: () => answers.shift(), steps: [
         { asked: 1 }, { wait: 60 },
@@ -427,6 +432,15 @@ test("local choices on both live pages retain the open attempt through receipt u
         } },
         { tick: true }, { asked: 4 }, { wait: 60 },
         { run(w) { assert.equal(w.document.querySelector(".model-choices"), null); } },
+        { tick: true }, { asked: 5 }, { wait: 60 },
+        { run(w) { assert.match(w.document.querySelector(".model-choices").textContent, /Self-reportclaim/); } },
+        { tick: true }, { asked: 6 }, { tick: true }, { asked: 7 }, { wait: 60 },
+        { run(w) {
+          assert.match(w.document.querySelector(".model-choices").textContent, /Reported by host/);
+          finishFailure({ refuse: 403, body: "" });
+        } },
+        { wait: 50 },
+        { run(w) { assert.match(w.document.querySelector(".model-choices").textContent, /Reported by host/); } },
       ] });
     for (const options of result.fetchOptions) {
       assert.equal(options.headers["X-Local-Models"], token);

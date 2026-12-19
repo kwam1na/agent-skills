@@ -4216,6 +4216,7 @@
   function drawWho(doc, all) {
     whoDrawn = [doc, all];
     var inner = parts.who;
+    var delivery = (doc.state.meta || {}).trackerParent || (collabOf(doc) || {}).key || null;
     var lanes = list(doc.state.lanes).filter(isObject);
     var colours = laneColours(doc, all);
     var focus = isObject(doc.focus) ? doc.focus : {};
@@ -4291,7 +4292,7 @@
       }
     }
     function choicesFor(laneId) {
-      if (!models || models.delivery !== ((doc.state.meta || {}).trackerParent || null)) { return null; }
+      if (!models || models.delivery !== delivery) { return null; }
       function belongs(entry) {
         var piece = all.find(function (p) { return p.item.subject === (entry.story || entry.subject); });
         var owner = entry.lane || (piece && piece.item.lane);
@@ -4301,7 +4302,7 @@
     }
     var choices = choicesFor(null);
     if (choices) { nodes.push(choices); }
-    if (models && models.delivery === (doc.state.meta || {}).trackerParent && collabOf(doc)
+    if (models && models.delivery === delivery && collabOf(doc)
         && !list(models.attempts).length && !list(models.consultations).length) {
       nodes.push(el("p", "say", "No model choices recorded in this clone · Incomplete coverage"));
     }
@@ -6410,7 +6411,12 @@
   }
   // Relative times and running checks follow the page's own clock between writes.
   // Each tick also re-reads the served page: a supervisor's pass rewrites its Needs you list without a record push.
-  if (typeof setInterval === "function") { setInterval(function () { refreshRuns(); safely(lastGood || shown, "tick"); }, 30000); }
+  if (typeof setInterval === "function") {
+    setInterval(function () {
+      if (!store || !store.readLocalPage) { refreshRuns(); } // Private visits already poll more often.
+      safely(lastGood || shown, "tick");
+    }, 30000);
+  }
   // The run line is drawn at the page's width, so a new width redraws it.
   var resizing = null;
   if (typeof addEventListener === "function") {

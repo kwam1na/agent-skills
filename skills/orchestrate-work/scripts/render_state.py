@@ -1335,7 +1335,7 @@ _LIVE_ADAPTER = """
     onRuns: function (fn) { runs.push(fn); }
   };
   if (grant) {
-    // Keep the bearer in this closure only. Never send it to a redirected URL.
+    /* Keep the bearer in this closure only. Never send it to a redirected URL. */
     globalThis.deliveryStateStore.readLocalPage = function () {
       return fetch(location.pathname, { cache: "no-store", mode: "same-origin", redirect: "error",
         headers: { "X-Local-Models": grant[1] } });
@@ -2197,14 +2197,16 @@ def _local_models(common: Path, page: str) -> dict:
         return json.loads(match[1]) if match else {}
 
     state = embedded("state").get("state", {})
-    parent = state.get("meta", {}).get("trackerParent")
+    meta = state.get("meta", {})
+    shared = meta.get("collab")
+    parent = meta.get("trackerParent") or (shared.get("key") if isinstance(shared, dict) else None)
     run_ids = {row.get("runId") for row in embedded("run-page").get("runs", [])}
     if state:
         run_ids.update(embedded("runs"))
         for key in ("planned", "queue", "lanes"):
             run_ids.update(row.get("runId") for row in state.get(key, []))
     run_ids.discard(None)
-    if not (parent or run_ids):
+    if not (parent or run_ids or isinstance(shared, dict)):
         return {}
     spec = importlib.util.spec_from_file_location("model_observation", Path(__file__).resolve().parents[2]
                                                  / "compound-delivery-kernel/scripts/model_observation.py")
@@ -2236,7 +2238,7 @@ def _local_models(common: Path, page: str) -> dict:
     deliveries = {parent} if parent else {delivery for delivery, _ in pairs if delivery}
     advice = [row for row in _consultations(common, observer, deliveries)
               if parent or (row["delivery"], row["story"]) in pairs]
-    if not attempts and not advice and not isinstance(state.get("meta", {}).get("collab"), dict):
+    if not attempts and not advice and not isinstance(shared, dict):
         return {}
     return dict(attempts=attempts, consultations=advice, delivery=parent, coverage="incomplete")
 

@@ -1794,10 +1794,13 @@ class LiveRunsPageTests(unittest.TestCase):
                 self.assertNotIn("private-sentinel", page)
 
                 def link(name):
+                    start = int(time.time())
                     url = json.loads(subprocess.check_output([sys.executable, "-B", wrapper, "models",
                                                               root / "state" / name, "--live"], cwd=root))["local"]
                     self.assertTrue(url.startswith(f"http://{address}/view/{name}#local-models="))
-                    return url.partition("#local-models=")[2]
+                    grant = url.partition("#local-models=")[2]
+                    self.assertTrue(start + 1800 <= int(grant.partition("-")[0]) <= int(time.time()) + 1800)
+                    return grant
 
                 def read(name, grant):
                     request = urllib.request.Request(f"http://{address}/view/{name}", headers={"X-Local-Models": grant})
@@ -1862,6 +1865,12 @@ for host in ("127.0.0.1", "192.0.2.1"):
                 line_path.write_text(render.render_line_map(doc, {}, config(), theme_key="k", history=None))
                 empty = block(read("line-map.html", line_token), "delivery-models")
                 self.assertEqual((empty["attempts"], empty["coverage"]), ([], "incomplete"))
+                for key, count in [("OTHER", 0), ("APP", 2)]:
+                    plan = {"state": {"meta": {"collab": {"key": key}}, "planned": [], "queue": []}}
+                    line_path.write_text(render.render_line_map(plan, {}, config(), theme_key="k", history=None))
+                    shared = block(read("line-map.html", line_token), "delivery-models")
+                    self.assertEqual((shared["delivery"], len(shared["attempts"]), shared["coverage"]),
+                                     (key, count, "incomplete"))
                 self.assertFalse(any(b"private-sentinel" in p.read_bytes()
                                      for p in (root / "state").rglob("*") if p.is_file()))
                 observe("receipt", **ids, status="interrupted")
