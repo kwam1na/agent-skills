@@ -172,7 +172,7 @@ Each may contain model and effort. Optional host meters usage and cost each
 take value, unit (tokens, input-tokens, output-tokens, seconds or a
 three-letter currency for cost) and coverage (full or partial). Time is in
 milliseconds. Use only public identifiers for these fields, never prompts,
-environment values, credentials, tool output or hidden reasoning.
+environment values, secrets, tool output or hidden reasoning.
 
 Use `list [SUBJECT]`, `inspect SUBJECT` or `export SUBJECT` for local JSON on
 stdout. Pending starts remain visible. Conflicting receipts count separately

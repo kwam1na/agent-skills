@@ -41,7 +41,7 @@
       "outputs": [
         {
           "path": "skills/compound-delivery-kernel/SKILL.md",
-          "sha256": "42f08204a1258a7a8827f6e5cbd915ec6c11271a817c9fd32ba12b6ef12debe3"
+          "sha256": "3ef150f37bcb14a266d3e3dcb91c3fd6cb762f201ecea0e8ffff8404c0eb78c6"
         },
         {
           "path": "skills/compound-delivery-kernel/scripts/model_observation.py",
