@@ -149,6 +149,10 @@ class SettleTests(unittest.TestCase):
             self.assertTrue(self.settle(), "the second write of a settle counts too")
         self.assertEqual(sorted(path.name for path in self.folder.iterdir()), ["marker-0", "marker-1", "marker-2"])
 
+    def test_a_late_event_for_an_earlier_marker_of_the_same_settle_settles_it(self) -> None:
+        with self.delivering({"marker-1": ("marker-0",)}):
+            self.assertTrue(self.settle(), "marker-0's late event was written in this settle, so it counts")
+
     def test_a_late_event_from_an_earlier_marker_does_not_settle_it(self) -> None:
         with self.delivering({"marker-0": ("marker-0",), "marker-1": ("marker-0", "unrelated"),
                               "marker-2": ("marker-0",)}):
@@ -188,6 +192,14 @@ class CompareTests(unittest.TestCase):
                 out = io.StringIO()
                 measure.compare({**clean, **field}, clean, out=out)
                 self.assertRegex(out.getvalue(), rf"before: .*{word}")
+
+    def test_no_units_events_is_a_caveat_only_when_a_test_ran(self) -> None:
+        self.assertEqual(measure.caveats({"testsRun": 4, "total": {"events": 0}}),
+                         ["no unit's file events arrived: no unit wrote a file, or the system lost them"])
+        for summary in ({"testsRun": 0, "total": {"events": 0}}, {"total": {"events": 0}},
+                        {"testsRun": 4, "total": {"events": 3}}):
+            with self.subTest(summary=summary):
+                self.assertEqual(measure.caveats(summary), [])
 
     def test_an_output_it_could_not_write_is_refused_before_the_run(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -289,7 +301,8 @@ class ProbeTests(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def watching(self, delivers: bool):
-        """A stand-in for the stream: it reports each file written under its root, or nothing at all."""
+        """A stand-in for the stream: it reports each file written under its root by its canonical path, as FSEvents
+        does, or nothing at all."""
 
         class Watch:
             def __init__(self, root: Path, add) -> None:
@@ -300,7 +313,7 @@ class ProbeTests(unittest.TestCase):
             def deliver(self, root: Path, add) -> None:
                 while not self.stopped.wait(0.01):
                     for path in root.iterdir():
-                        add(os.fsencode(path), measure.ITEM_IS_FILE | measure.ITEM_CREATED)
+                        add(os.fsencode(os.path.realpath(path)), measure.ITEM_IS_FILE | measure.ITEM_CREATED)
 
             def stop(self) -> None:
                 self.stopped.set()
@@ -390,7 +403,8 @@ class WholeRunTests(unittest.TestCase):
         case = self.case(empty, never, empty)
         with self.assertRaises(unittest.SkipTest) as skipped, mock.patch("sys.stderr", io.StringIO()) as err:
             case.whole_run()
-        self.assertIn("run 1 of 3 isn't whole: no unit's file events arrived, so the counts are low", err.getvalue())
+        self.assertIn("run 1 of 3 isn't whole: no unit's file events arrived: no unit wrote a file, or the system lost "
+                      "them", err.getvalue())
         self.assertIn("each refused or with no unit's events", str(skipped.exception))
         # A run where any unit's events arrived was measured, so with no whole run the case fails.
         case = self.case(empty, ("", {**self.WHOLE, "testsRun": 4, "settled": False, "total": {"events": 3}}), empty)
