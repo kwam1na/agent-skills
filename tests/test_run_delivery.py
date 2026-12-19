@@ -2330,6 +2330,16 @@ tool.main(sys.argv[5:])
         self.assertEqual(sum(e["kind"] == "review.round" for e in journal), 1)
         self.assertEqual(sum(e["kind"] == "review.lens.returned" for e in journal), len(lenses))
 
+        (folder / "round-2.meta.json").write_bytes(review.meta.read_bytes())
+        for action, args in (("wait", ["--seconds", "0"]), ("prepare", ["--restart"]), ("reduce", [])):
+            with self.subTest(action=action):
+                if action == "prepare":
+                    sh("git", "commit", "--allow-empty", "-m", "FX-2: new candidate", cwd=wt)
+                code, out = fx.flow("review-" + action, "FX-2", "--round", "2", *args, cwd=wt)
+                self.assertEqual(code, 2, out)
+                self.assertIn("different round", out)
+                self.assertFalse((folder / "round-2.json").exists())
+
     def lens_round_one(self, bound: int = 3, selected=False, interrupt=False) -> tuple:
         """FX-2 with a counting prepare step, through round 1's prepare: (fixture, lane, review folder, lenses,
         prepares log, each lens's checkout by short name)."""
@@ -19773,6 +19783,12 @@ class IntegrationStepTests(unittest.TestCase):
         second.assert_consumed(lens, active)
         second.run("dispatch", lens, "--replace", active["attempt"], "--resume", data=inherited,
                    error="consumed")
+
+        (folder / "round-2.meta.json").write_bytes(second.meta.read_bytes())
+        code, out = self.integration(fx, "reduce", 2)
+        self.assertEqual(code, 2, out)
+        self.assertIn("different round", out)
+        self.assertFalse((folder / "round-2.json").exists())
 
     def test_an_integration_review_prepares_reduces_journals_and_posts_each_round_end_to_end(self) -> None:
         fx = self.fixture()
