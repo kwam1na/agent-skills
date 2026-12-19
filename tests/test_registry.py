@@ -210,7 +210,9 @@ def test_core_profile_is_exact_and_deterministic() -> None:
     require(json.loads(first.stdout) == {
         "files": [
             "skills/compound-delivery-kernel/SKILL.md",
+            "skills/compound-delivery-kernel/references/model-policy.md",
             "skills/compound-delivery-kernel/scripts/model_observation.py",
+            "skills/compound-delivery-kernel/scripts/model_policy.py",
             "skills/compound-learning/SKILL.md",
             "skills/deliver-work/SKILL.md",
             "skills/deliver-work/agents/openai.yaml",

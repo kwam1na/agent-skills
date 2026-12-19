@@ -21,7 +21,8 @@
       ],
       "degradedBehavior": [
         "Delivery review retains its declared bound; plan review is unbounded and may end by operator decision.",
-        "Unavailable local model observation leaves dispatch and review unchanged."
+        "Unavailable local model observation leaves dispatch and review unchanged.",
+        "Without registered model policy, keep inherited dispatch. An invalid registered policy stops affected selection."
       ],
       "dependencies": [],
       "externalTools": [],
