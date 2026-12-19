@@ -88,7 +88,8 @@
           "review",
           "merged"
         ]
-      }
+      },
+      "label": "Model records stay private"
     },
     {
       "id": "finish-2",
@@ -102,7 +103,8 @@
           "review",
           "merged"
         ]
-      }
+      },
+      "label": "Reviews work even if recording fails"
     },
     {
       "id": "finish-3",
@@ -113,7 +115,8 @@
           "review",
           "merged"
         ]
-      }
+      },
+      "label": "Both changes reviewed and merged"
     },
     {
       "id": "finish-4",
@@ -121,7 +124,8 @@
       "covers": {
         "criteria": [],
         "proofs": []
-      }
+      },
+      "label": "Existing workflows still work"
     }
   ],
   "authority": {
