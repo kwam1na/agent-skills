@@ -1,0 +1,151 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4285",
+  "headline": "Observe model use",
+  "outcome": {
+    "summary": "Observe model use",
+    "text": "Deliver step 1 of the [approved program](plan.md) on `integrate/model-selection`. Keep dispatch inherited. The program's evidence boundaries, exclusions, approvals and acceptance criteria apply throughout."
+  },
+  "baseBranch": "integrate/model-selection",
+  "plan": "docs/plans/model-selection/observe.md",
+  "laneBrief": "docs/plans/model-selection/observe.lane-brief.md",
+  "brief": {
+    "notes": null
+  },
+  "context": {
+    "sections": [
+      "Scope"
+    ]
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/compound-delivery-kernel/*",
+        "tests/test_workflow_observation.py",
+        "tests/test_core_boundary.py",
+        "tests/test_registry.py",
+        "tests/test_release_integration.py",
+        "skills/execute-work/*",
+        "skills/plan-work/*",
+        "skills/diagnose-work/*",
+        "skills/compound-learning/*",
+        "skills/obtain-review/*",
+        "skills/orchestrate-work/*",
+        "skills/run-delivery/*",
+        "tests/test_runless_reviews.py",
+        "tests/test_run_event_emission_corpus.py",
+        "tests/test_round_brief_template_corpus.py",
+        "tests/test_run_delivery.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4286": {
+      "title": "Record and inspect private model assignment receipts across worktrees",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4286-1",
+          "text": "Handle retries, interrupted attempts, expiry, purge and export without leaking raw data."
+        },
+        {
+          "id": "v26-4286-2",
+          "text": "Preserve current behavior for adopters without selection."
+        }
+      ]
+    },
+    "V26-4287": {
+      "title": "Record inherited sessions and reviewer launches without changing outcomes",
+      "lane": "lane-1",
+      "after": [
+        "V26-4286"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4287-1",
+          "text": "Preserve verdicts, findings and launch traces when recording fails, including runless reviews."
+        },
+        {
+          "id": "v26-4287-2",
+          "text": "Preserve current behavior for adopters without selection."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "Handle retries, interrupted attempts, expiry, purge and export without leaking raw data.",
+      "covers": {
+        "criteria": [
+          "v26-4286-1",
+          "v26-4286-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "finish-2",
+      "text": "Preserve verdicts, findings and launch traces when recording fails, including runless reviews.",
+      "covers": {
+        "criteria": [
+          "v26-4287-1",
+          "v26-4287-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "finish-3",
+      "text": "Both stories land with aligned correctness and testing review and their required checks at the accepted candidates.",
+      "covers": {
+        "criteria": "all",
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      }
+    },
+    {
+      "id": "finish-4",
+      "text": "The integration branch preserves the preceding work and the program's compatibility boundaries.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "Operator authorized end-to-end delivery",
+    "grantedOn": "2026-12-19"
+  },
+  "approvals": [
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/model-selection",
+      "state": "done",
+      "who": "Operator approved integrate/model-selection"
+    }
+  ],
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  },
+  "outOfScope": [
+    "Changes to review authority, new providers, hosted model disclosure and automatic changes to policy defaults."
+  ]
+}
