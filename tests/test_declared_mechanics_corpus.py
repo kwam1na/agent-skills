@@ -139,6 +139,8 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
         "Stop only processes you started, by the pid you recorded, never by pattern",
     ),
     "skills/orchestrate-work/references/orchestration-guide.md": (
+        # The runner's own queue fields, a stopped run's record among them.
+        "Only the runner writes `stage`, `syncedHead`, `checks`, `checkSelection`, `stoppedRun`,",
         "The one other checkout `workRoot` may hold is a run-delivery `lead-suite` checkout at"
         " `workRoot/suite/<commit>-<random>/checkout` whose run is alive",
         "Stop only processes you started, by the pid you recorded, never by pattern",

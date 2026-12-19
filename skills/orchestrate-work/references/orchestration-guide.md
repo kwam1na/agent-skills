@@ -33,10 +33,10 @@ archive, and lists every gap in the friction stub.
 
 - **Ownership is enforced.** The lead adds each handed candidate to `queue[]`
   as `queued`, with `syncedHead` null and `checks` empty. Only the runner
-  writes `stage`, `syncedHead`, `checks`, `checkSelection`, `meta.baseHead`,
-  `meta.releasedHead`, `meta.checking` and `meta.baseReruns`; a lead attempt is refused with
-  `field_not_owned`. Only the `select` command writes a queue element's
-  `leadSelection`.
+  writes `stage`, `syncedHead`, `checks`, `checkSelection`, `stoppedRun`,
+  `meta.baseHead`, `meta.releasedHead`, `meta.checking` and `meta.baseReruns`;
+  a lead attempt is refused with `field_not_owned`. Only the `select` command
+  writes a queue element's `leadSelection`.
 - **Planned work and change requests are the lead's.** The optional
   `planned[]` list holds work under way but not yet handed to the queue,
   `{subject, title, lane, stage: planned|building|review, changeRequest?, runId?, trackerStarted?}`, selected
