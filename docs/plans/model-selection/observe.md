@@ -39,13 +39,15 @@ Concurrent worktrees cannot overwrite each other's receipts. Legacy review reduc
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | V26-4286, V26-4287 | `skills/compound-delivery-kernel/`, `tests/test_workflow_observation.py`, `tests/test_core_boundary.py`, `tests/test_release_integration.py`, `skills/execute-work/`, `skills/plan-work/`, `skills/diagnose-work/`, `skills/compound-learning/`, `skills/obtain-review/`, `skills/orchestrate-work/`, `skills/run-delivery/`, `tests/test_runless_reviews.py`, `tests/test_run_event_emission_corpus.py`, `tests/test_round_brief_template_corpus.py`, `tests/test_run_delivery.py`, `catalog.json`, `profiles/` and `provenance.lock.json` |
+| 1 | 1 | V26-4286, V26-4287 | `skills/compound-delivery-kernel/`, `tests/test_workflow_observation.py`, `tests/test_core_boundary.py`, `tests/test_registry.py`, `tests/test_release_integration.py`, `skills/execute-work/`, `skills/plan-work/`, `skills/diagnose-work/`, `skills/compound-learning/`, `skills/obtain-review/`, `skills/orchestrate-work/`, `skills/run-delivery/`, `tests/test_runless_reviews.py`, `tests/test_run_event_emission_corpus.py`, `tests/test_round_brief_template_corpus.py`, `tests/test_run_delivery.py`, `catalog.json`, `profiles/` and `provenance.lock.json` |
 
 ## Stories
 
 ### V26-4286. Record and inspect private model assignment receipts across worktrees
 
-Lane 1, tier 1, not blocked. Characterization-first. Files: `skills/compound-delivery-kernel/`, `tests/test_workflow_observation.py`, `tests/test_core_boundary.py`, `tests/test_release_integration.py`, `catalog.json`, `profiles/` and `provenance.lock.json`.
+Lane 1, tier 1, not blocked. Characterization-first. Files: `skills/compound-delivery-kernel/`, `tests/test_workflow_observation.py`, `tests/test_core_boundary.py`, `tests/test_registry.py`, `tests/test_release_integration.py`, `catalog.json`, `profiles/` and `provenance.lock.json`.
+
+Update the exact core inventory in `tests/test_registry.py` and run it. In `test_workflow_observation.py` supply a host-confirmed model without effort and a conflicting agent report with effort. Check the exact host identity, source, unknown host effort and separate report in storage and export. Reverse the missing field and verify both sources again.
 
 Handle retries, interrupted attempts, expiry, purge and export without leaking raw data. Include tests with passing controls, failure injection and regression cases for this part of the scope.
 
@@ -53,7 +55,7 @@ Handle retries, interrupted attempts, expiry, purge and export without leaking r
 
 Lane 1, tier 1, after V26-4286. Characterization-first. Files: `skills/execute-work/`, `skills/plan-work/`, `skills/diagnose-work/`, `skills/compound-learning/`, `skills/obtain-review/`, `skills/orchestrate-work/`, `skills/run-delivery/`, `tests/test_runless_reviews.py`, `tests/test_run_event_emission_corpus.py`, `tests/test_round_brief_template_corpus.py`, `tests/test_run_delivery.py`, `catalog.json`, `profiles/` and `provenance.lock.json`.
 
-Preserve verdicts, findings and launch traces when recording fails, including runless reviews. Prove the integrated behavior through the installed archive and check every related scope example.
+Preserve verdicts, findings and launch traces when recording fails, including runless reviews. In `test_run_delivery.py` check installed dispatch instructions and generated handoff for start and receipt obligations. Drive the host transcript from that boundary. Assert matching start before launch, completed receipt after success, each injected failure actually firing in its own comparison and pending start after receipt failure. Require a unique valid observation ID in local inspection and known review evidence in both acquired result and reduced journal with that ID absent from both. Pin the installed instruction excluding private fields from evidence. Prove the integrated behavior through the installed archive and check every related scope example.
 
 ## Shared resources and sensors
 
