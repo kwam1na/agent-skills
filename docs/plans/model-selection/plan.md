@@ -5,7 +5,8 @@ date: 2026-12-19
 topic: model-selection
 reviewSlug: model-selection
 execution: code
-status: proposed
+status: approved
+approved: 2026-12-19
 ---
 
 # Choose models for delivery work - Plan
@@ -16,7 +17,7 @@ A lead can explain why a routine report filter and an offline reconciliation cha
 
 Start by observing ordinary work. Pilot explicit selection on fresh, independently verifiable assignments. Keep the existing host defaults for an adopter who does nothing. Keep every current gate, ownership boundary, review obligation and approval throughout.
 
-This is a program plan. Its four proposed epics have no tracker keys yet. Each gets a delivery plan in this folder with its stories, lane assignments and acceptance criteria before execution. The execution posture is **characterization-first**. Capture today's inherited behavior on the same inputs before introducing each new choice.
+This is a program plan. Its four epics share the integration branch `integrate/model-selection`. Each gets a delivery plan in this folder with its stories, lane assignments and acceptance criteria before execution. The execution posture is **characterization-first**. Capture today's inherited behavior on the same inputs before introducing each new choice.
 
 ## Evidence and constraints
 
@@ -31,10 +32,10 @@ At `a95095ff`, 52 of 60 committed `docs/plans/**/*.review.json` records contain 
 
 | # | Epic | Scope | Depends on |
 | --- | --- | --- | --- |
-| 1 | Observe model use | Record inherited assignments and unknowns, expose a local inspection command and establish the baseline. | none |
-| 2 | Select models for fresh assignments | Resolve portable requirements and pilot native selection for review lenses and read-only exploration on both existing hosts. | 1 |
-| 3 | Adapt work and request help | Extend allocation to planning, execution and persistent lanes, with bounded consultation and explicit handoffs. | 2 |
-| 4 | Compare outcomes and show decisions | Add operator views and evaluate the pilot against inherited dispatch before recommending any changes to defaults. | 2 and 3 |
+| 1 | [V26-4285](observe.md): Observe model use | Record inherited assignments and unknowns, expose a local inspection command and establish the baseline. | none |
+| 2 | [V26-4288](select.md): Select models for reviewers and explorers | Resolve portable requirements and pilot native selection for review lenses and read-only exploration on both existing hosts. | 1 |
+| 3 | [V26-4291](adapt.md): Adapt model requirements and request focused help | Extend allocation to planning, execution and persistent lanes, with bounded consultation and explicit handoffs. | 2 |
+| 4 | [V26-4294](evaluate.md): Compare model outcomes and display decisions | Add operator views and evaluate the pilot against inherited dispatch before recommending any changes to defaults. | 2 and 3 |
 
 The first usable milestone is epics 1 and 2. Freeze the evaluation protocol before the first pilot dispatch. Collect pilot data while building epic 3. Epic 4 owns the comparison and the final display.
 
