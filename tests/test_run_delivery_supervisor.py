@@ -40,7 +40,6 @@ from tests.test_run_delivery import (PATTERN, POSIX_ONLY, Fixture, add_story, co
                                      write_results)
 from tests.test_run_delivery import stop_and_reap  # a process the case started: stopped, then waited for
 from tests.test_run_delivery import CACHED_MAIN, kept_fixture, watch_case
-from tests.quiet_git import quieten
 from tests.test_run_delivery import case_machine, machine, set_capacity  # the case's own machine ledger
 from tests.quiet_git import quieten
 from tests.test_run_delivery_tracker import FileBackend, JiraBackend

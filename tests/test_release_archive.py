@@ -406,6 +406,7 @@ class ReleaseArchiveTests(unittest.TestCase):
             adopting = directory / "adopting"
             adopting.mkdir()
             subprocess.run(["git", "init", "-q"], cwd=adopting, check=True)
+            quieten(adopting)
             install = subprocess.run(
                 [
                     sys.executable,
@@ -460,7 +461,6 @@ class ReleaseArchiveTests(unittest.TestCase):
                 json.loads(first_status.stdout)["schemaVersion"],
                 "agent-skills-status/1",
             )
-        quieten(adopting)
 
     @staticmethod
     def _rewrite_archive(path: Path, entries: dict[str, bytes]) -> None:

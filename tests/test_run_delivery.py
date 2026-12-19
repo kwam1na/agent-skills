@@ -2249,6 +2249,7 @@ class LensCheckoutTests(CharacterizationCase):
         with tempfile.TemporaryDirectory() as tmp:
             r = Path(tmp)
             sh("git", "init", "-q", cwd=r)
+            quieten(r)
             (r / "src").mkdir()
             (r / "src/app.txt").write_text("app\n")
             (r / "tools").mkdir()
@@ -2268,7 +2269,6 @@ class LensCheckoutTests(CharacterizationCase):
                 (r / path).write_text(f"{path} changed\n")
                 commit(r, f"change {path}")
                 self.assertNotEqual(fingerprint(), last, f"a change to {path} doesn't re-prepare")
-        quieten(r)
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
@@ -2486,6 +2486,7 @@ class PlanContextAndLeadWriteTests(CharacterizationCase):
         with tempfile.TemporaryDirectory() as tmp:
             r = Path(tmp)
             sh("git", "init", "-q", cwd=r)
+            quieten(r)
             (r / "a.txt").write_text("one\ntwo\n\nthree\n\n")
             commit(r, "a")
             (r / "a.txt").write_text("one\nTWO\n\nthree\n\n")
@@ -2495,7 +2496,6 @@ class PlanContextAndLeadWriteTests(CharacterizationCase):
                    "the fixture doesn't exercise the stripped case")
             sh("git", "reset", "-q", "--hard", cwd=r)
             expect(self.call("apply_patch", diff, r, cwd=r)["returncode"] == 0, "the unstripped diff did not apply")
-        quieten(r)
 
     def test_a_lead_write_raced_by_another_writer_reads_again_and_keeps_both(self) -> None:
         fx = self.assigned_fixture()
@@ -9655,6 +9655,7 @@ class LiveLeadChangesTests(unittest.TestCase):
         with self.subTest("a remote base tip this checkout lacks stops the push with the fix, publishing nothing"):
             other = fx.tmp / "other-lead"
             sh("git", "clone", "-q", "-b", "feature/FX-1", fx.origin, other)
+            quieten(other)
             (other / "docs/elsewhere.txt").write_text("elsewhere\n")
             commit(other, "elsewhere: a commit this checkout hasn't fetched")
             sh("git", "push", "-q", "origin", "feature/FX-1", cwd=other)
@@ -9672,7 +9673,6 @@ class LiveLeadChangesTests(unittest.TestCase):
                 sh("git", "fetch", "-q", "origin", cwd=m)
                 sh("git", "reset", "-q", "--hard", moved, cwd=m)
                 published = moved
-        quieten(other)
         with self.subTest("--now --why runs the setup checks with the guards"):
             change_binding(lambda selection: selection["catalogue"][-1]["reasons"].append("now"))
             commit(m, "lead: a setup change pushed at once")

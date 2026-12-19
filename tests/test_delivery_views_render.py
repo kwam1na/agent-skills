@@ -1916,10 +1916,10 @@ class ProgramHubRedrawTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        quieten(self.root)
         self.root = Path(self.temporary.name).resolve() / "repo"
         self.root.mkdir()
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        quieten(self.root)
         self.programs = self.root / ".orchestration" / "program"
 
     def record(self, name: str, queue: list, journal: list = (), needs: dict | None = None) -> Path:
