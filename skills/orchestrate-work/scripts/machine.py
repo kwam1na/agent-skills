@@ -69,6 +69,8 @@ HISTORY_LIMIT = 1000
 COST_RUNS = 5
 # A waiter checks again this often, and sooner whenever a claim is released or its own claim changes.
 POLL_SECONDS = 2.0
+# How long the first waiting claim may be passed by later claims that end before it could start.
+BACKFILL_SECONDS = 1800.0
 WAKE_SECONDS = 0.1
 # One try at the ledger's lock. A try that times out is ordinary contention, retried as part of the wait.
 LEDGER_TRY_SECONDS = 5.0
@@ -192,12 +194,26 @@ def _order(claim: dict) -> tuple[str, str]:
     return (claim.get("enqueuedAt") or "", claim["id"])
 
 
-def admission(mine: dict, live: list[dict], capacity: int) -> str | None:
-    """How a waiting claim is admitted now, or None: strictly first come, first served, with no backfill."""
-    others = [claim for claim in live if claim["id"] != mine["id"]]
-    if any(claim["state"] == "waiting" and _order(claim) < _order(mine) for claim in others):
+def _moment(text: object) -> float | None:
+    try:
+        return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%S.%fZ").replace(  # type: ignore[arg-type]
+            tzinfo=datetime.timezone.utc).timestamp()
+    except (TypeError, ValueError):
         return None
+
+
+def _needs_all(claim: dict, capacity: int) -> bool:
+    return bool(claim.get("exclusive")) or claim["slots"] > capacity
+
+
+def admission(mine: dict, live: list[dict], capacity: int, now: float) -> str | None:
+    """How a waiting claim is admitted now, or None: first come, first served, except that a later claim may pass
+    the first waiting claim, the head, by backfill when it ends before the head could start (``backfill``)."""
+    others = [claim for claim in live if claim["id"] != mine["id"]]
     running = [claim for claim in others if claim["state"] == "running"]
+    ahead = [claim for claim in others if claim["state"] == "waiting" and _order(claim) < _order(mine)]
+    if ahead:
+        return "backfill" if _backfills(mine, ahead[0], running, capacity, now) else None
     if mine.get("exclusive"):
         return None if running else "alone"
     if not running:
@@ -208,17 +224,70 @@ def admission(mine: dict, live: list[dict], capacity: int) -> str | None:
     return "capacity" if used + mine["slots"] <= capacity else None
 
 
+def shadow(head: dict, running: list[dict], capacity: int, now: float) -> tuple[float, int]:
+    """When the head could start, by the running claims' expected ends, and how many slots it leaves spare then. A
+    running claim with no expected end counts as ending ``BACKFILL_SECONDS`` after the head was enqueued. One past its
+    expected end makes that moment past, so nothing ends before it."""
+    enqueued = _moment(head.get("enqueuedAt"))
+    bound = (enqueued if enqueued is not None else now) + BACKFILL_SECONDS
+    ends = sorted((_moment(claim.get("expectedEnd")) or bound, claim["slots"]) for claim in running)
+    free = capacity - sum(slots for _, slots in ends)
+    needs = capacity if _needs_all(head, capacity) else head["slots"]
+    moment = now
+    for end, slots in ends:
+        if free >= needs:
+            break
+        moment = end
+        free += slots
+    return moment, max(free - needs, 0)
+
+
+def _backfills(mine: dict, head: dict, running: list[dict], capacity: int, now: float) -> bool:
+    """Whether ``mine`` may start ahead of ``head``: it is measured, fits the slots free now, and ends, by its slowest
+    passed run, before the head could start, or fits in the slots the head leaves spare then; never once the head has
+    waited ``BACKFILL_SECONDS``."""
+    slowest = (mine.get("estimate") or {}).get("slowest")
+    enqueued = _moment(head.get("enqueuedAt"))
+    if mine.get("exclusive") or slowest is None or enqueued is None or now - enqueued >= BACKFILL_SECONDS:
+        return False
+    if any(claim.get("exclusive") for claim in running):
+        return False
+    if sum(claim["slots"] for claim in running) + mine["slots"] > capacity:
+        return False
+    starts, spare = shadow(head, running, capacity, now)
+    return now + slowest <= starts or mine["slots"] <= spare
+
+
+def blocked_by(mine: dict, live: list[dict], capacity: int) -> dict:
+    """What a waiting claim waits on: the head it waits behind, if another, and what that head waits on, the running
+    claims holding the slots, with those facts in words."""
+    others = [claim for claim in live if claim["id"] != mine["id"]]
+    running = [claim for claim in others if claim["state"] == "running"]
+    ahead = [claim for claim in others if claim["state"] == "waiting" and _order(claim) < _order(mine)]
+    head = ahead[0] if ahead else None
+    names = ", ".join(_named(claim) for claim in running) or "nothing"
+    words = f"waits on {names}" if head is None else (
+        f"waits behind {_named(head)} (delivery {head.get('delivery') or 'none'}), which waits on {names}")
+    return {"behind": head["id"] if head else None, "waitsOn": [claim["id"] for claim in running], "words": words}
+
+
+def _named(claim: dict) -> str:
+    return f"{'exclusive ' if claim.get('exclusive') else ''}{claim.get('label')}"
+
+
 def estimate_from(passed: list[dict], default_slots: int, capacity: int) -> dict:
-    """A run's estimate from its kind's passed runs: medians, never means, and never from a failed run."""
+    """A run's estimate from its kind's passed runs: medians, never means, and never from a failed run, with the
+    slowest of them, which backfill judges a claim's end by."""
     if not passed:
         return {"seconds": None, "slots": default_slots, "from": "none"}
     seconds = statistics.median(run["seconds"] for run in passed)
+    slowest = max(run["seconds"] for run in passed)
     ratios = [math.ceil(run["cpuSeconds"] / run["seconds"]) for run in passed
               if run.get("cpuSeconds") is not None and run["seconds"] > 0]
     slots = default_slots
     if ratios:
         slots = min(max(math.ceil(statistics.median(ratios)), 1), max(capacity, 1))
-    return {"seconds": round(seconds, 3), "slots": slots, "from": "measured"}
+    return {"seconds": round(seconds, 3), "slots": slots, "from": "measured", "slowest": round(slowest, 3)}
 
 
 @dataclass
@@ -327,7 +396,7 @@ class Claim:
                 self.record = mine
                 return True
             capacity = ledger.capacity()
-            how = admission(mine, live, capacity)
+            how = admission(mine, live, capacity, ledger.clock())
             if how is not None:
                 self.record = ledger.start(self, mine, how, waited=ledger.clock() - self._wait_started)
                 return True
@@ -344,14 +413,29 @@ class Claim:
                 continue
             self.ledger.pause(self, deadline)
 
-    def resize(self, slots: int) -> None:
-        """Change a running claim's slots. It grows at once only inside ``holding_slot()``."""
-        if self.record is None or slots == self.record["slots"]:
-            return
+    def resize(self, slots: int, **names: str | None) -> bool:
+        """Change a claim's slots, and its ``label`` or ``story`` when given. A waiting claim changes either way and
+        keeps its place in the line; a running one grows at once only inside ``holding_slot()``. False, changing
+        nothing, when a claim last seen waiting was admitted since: what it was admitted for is fixed."""
+        if self.record is None:
+            return True
+        unknown = set(names) - {"label", "story"}
+        if unknown:
+            raise TypeError(f"resize names only a label or a story, not {', '.join(sorted(unknown))}")
+        if slots == self.record["slots"] and all(self.record.get(key) == value for key, value in names.items()):
+            return True
         ledger = self.ledger
         with ledger.locked():
-            record = dict(self.record)
-            if slots > record["slots"]:
+            if self.record["state"] == "waiting":
+                # Read again under the lock: the line, or an admit, may have started it since its last poll.
+                current = next((claim for claim in ledger.live() if claim["id"] == self.id), None)
+                if current is None:
+                    raise LedgerUnavailable(f"claim {self.id} left the ledger while it waited")
+                self.record = current
+                if current["state"] == "running":
+                    return False
+            record = {**self.record, **names}
+            if record["state"] == "running" and slots > record["slots"]:
                 if not slot_held():
                     raise ValueError("a claim grows only while its process holds a merge slot")
                 record["admittedBy"] = "slot"
@@ -359,6 +443,7 @@ class Claim:
             record["slots"] = slots
             _write_in_place(ledger.claim_path(record["id"]), record)
             self.record = record
+        return True
 
     def record_cost(self, measured: Measured) -> None:
         """Keep a finished run's cost under its own kind and subject, nested or not."""
@@ -399,7 +484,7 @@ class Claim:
         if signature == self._shown:
             return
         self._shown = signature
-        self.ledger.say(waiting_line(mine, running, ahead, capacity))
+        self.ledger.say(waiting_line(mine, live, capacity))
 
     def _give_up(self) -> None:
         ledger = self.ledger
@@ -426,7 +511,9 @@ def _described(claim: dict) -> str:
             f"expected end {claim.get('expectedEnd') or 'unknown'})")
 
 
-def waiting_line(mine: dict, running: list[dict], ahead: list[dict], capacity: int) -> str:
+def waiting_line(mine: dict, live: list[dict], capacity: int) -> str:
+    running = [claim for claim in live if claim["state"] == "running"]
+    ahead = [claim for claim in live if claim["state"] == "waiting" and _order(claim) < _order(mine)]
     used = sum(claim["slots"] for claim in running)
     free = max(capacity - used, 0)
     if any(claim.get("exclusive") for claim in running):
@@ -437,7 +524,7 @@ def waiting_line(mine: dict, running: list[dict], ahead: list[dict], capacity: i
     line += f"{_plural(free, 'slot')} {'is' if free == 1 else 'are'} free now"
     if free and not ahead:
         line += f"; a run of at most {free} would start at once"
-    return line + "."
+    return line + f". It {blocked_by(mine, live, capacity)['words']}."
 
 
 def _identity(record: dict) -> dict:
@@ -690,7 +777,7 @@ class Ledger:
             claim = Claim(self, record, stack=stack)
             how = "slot" if slot_held() else ("now" if now_why is not None else None)
             if how is None:
-                how = admission(record, self.live(), self.capacity())
+                how = admission(record, self.live(), self.capacity(), self.clock())
             if how is not None:
                 claim.record = self.start(claim, record, how, waited=0.0, why=now_why if how == "now" else None)
         return claim
@@ -754,13 +841,15 @@ class Ledger:
             return {"directory": str(self.directory), "unavailable": str(error)}
         running = [claim for claim in live if claim["state"] == "running"]
         setting = self.capacity_setting()
+        capacity = self.capacity()
         return {
             "directory": str(self.directory),
-            "capacity": self.capacity(),
+            "capacity": capacity,
             "capacitySetting": setting,
             "used": sum(claim["slots"] for claim in running),
             "running": running,
-            "waiting": [claim for claim in live if claim["state"] == "waiting"],
+            "waiting": [{**claim, "blockedBy": blocked_by(claim, live, capacity)}
+                        for claim in live if claim["state"] == "waiting"],
             "overrides": [entry for entry in self.read_history() if entry.get("event") == "override"][-5:],
         }
 
@@ -812,7 +901,8 @@ def _status_text(reading: dict, pressure: dict) -> str:
                          f"admitted by {claim.get('admittedBy')}")
         for position, claim in enumerate(reading["waiting"], start=1):
             lines.append(f"waiting {position}: {claim['id']} {claim.get('label')} for "
-                         f"{_plural(claim['slots'], 'slot')}, since {claim.get('enqueuedAt')}")
+                         f"{_plural(claim['slots'], 'slot')}, since {claim.get('enqueuedAt')}; "
+                         f"it {claim['blockedBy']['words']}")
         for entry in reading["overrides"]:
             lines.append(f"override: {entry.get('label')} by {entry.get('admittedBy')} at {entry.get('at')}: "
                          f"{entry.get('why')}")

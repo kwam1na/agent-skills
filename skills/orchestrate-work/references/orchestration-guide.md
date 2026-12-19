@@ -33,10 +33,17 @@ archive, and lists every gap in the friction stub.
 
 - **Ownership is enforced.** The lead adds each handed candidate to `queue[]`
   as `queued`, with `syncedHead` null and `checks` empty. Only the runner
-  writes `stage`, `syncedHead`, `checks`, `checkSelection`, `meta.baseHead`,
-  `meta.releasedHead`, `meta.checking` and `meta.baseReruns`; a lead attempt is refused with
-  `field_not_owned`. Only the `select` command writes a queue element's
-  `leadSelection`.
+  writes `stage`, `syncedHead`, `checks`, `checkSelection`, `stoppedRun`,
+  `meta.baseHead`, `meta.releasedHead`, `meta.checking` and `meta.baseReruns`;
+  a lead attempt is refused with `field_not_owned`. Only the `select` command
+  writes a queue element's `leadSelection`. `stoppedRun` holds the checks a
+  run passed before a failed check stopped it, each with its definition and
+  its run's facts, and the handed head, base head and tree of that run: a lone
+  candidate's own run, a batch culprit's failing prefix run, or, for each
+  member a batch puts back, the whole batch's run. A re-queue at the same
+  handed head, on the same base head and at the same tree runs only what
+  didn't pass; a new hand-off, a base move or another tree runs every check,
+  and a check whose definition or facts changed runs again.
 - **Planned work and change requests are the lead's.** The optional
   `planned[]` list holds work under way but not yet handed to the queue,
   `{subject, title, lane, stage: planned|building|review, changeRequest?, runId?, trackerStarted?}`, selected
@@ -253,9 +260,10 @@ the lead and the lanes make them instead, as the commands print them.
 | `check.failed` | None: its outcome posts with `candidate.stopped` once the failure is classified. | nowhere | - |
 | `check.superseded` | None: the acceptance or the broken main line that ended the run posts on its own. | nowhere | - |
 | `check.retried` | On the flake's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: one more retry, naming the candidate and the failing tests, as evidence for fixing the flake. | the ticket, or the epic | Check retried |
-| `check.excused` | On the repair's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: a known failure on the main line let work through, naming the candidate, the check and the tests, as evidence for the repair. | the ticket, or the epic | Check excused |
+| `check.excused` | On the repair's tracking reference, or the epic, naming a subject that isn't a ticket of this delivery: a known failure on the main line, or a known flake, let work through, naming the candidate, the check and the tests, as evidence for the repair or the flake's ticket. | the ticket, or the epic | Check excused |
 | `check.reused` | None: the candidate's work item already says it was handed off and is being checked; the reused check shows in the record and the views. | nowhere | - |
 | `check.carried` | None: the candidate's work item already says it was handed off and is being checked; the carried checks and the base commits they were not run on show in the record and the views. | nowhere | - |
+| `review.gate.carried` | None: the merge posts with candidate.merged; the carry shows in the record and the views. | nowhere | - |
 | `candidate.merged` | On the ticket: the merge commit, the checks run, and any check reported but not awaited; the ticket moves to its review or completed state. | the ticket | Merged |
 | `candidate.stopped` | On the ticket: the stop code and what happens next, whether returned to the lane, re-queued or pending a decision, and what each failed check's report found, with each failure's id and rerun command to copy. | the ticket | Stopped |
 | `base.rerun.started` | None: the candidate's failure already reached the lead as `check.failed`, and the record and the views show the re-run in progress. | nowhere | - |
@@ -264,7 +272,8 @@ the lead and the lanes make them instead, as the commands print them.
 | `base.broken` | On the epic: the stop code and its detail (the failing check, an unverified merge, a base that moved under a batch, or a batch that landed in part), and that the queue is stopped; `base.repaired` reopens it. | the epic | The delivery base is broken; the queue is stopped |
 | `base.repaired` | On the epic: the fix that landed and the gap it closed. | the epic | The delivery base is repaired |
 | `base.verified` | None: the post-merge `fullHealth` passed at the base head the named merge reached, and the result shows in the record and the views. | nowhere | - |
-| `base.flaky` | None: the post-merge `fullHealth` failed and its failing tests passed when re-run alone, so the base isn't broken; the flaky tests show in the record, the views and "Needs you". | nowhere | - |
+| `base.flaky` | None: the post-merge `fullHealth` failed only on known flakes, named tests a flake declaration names that the merges since its last pass don't touch, or its failing tests passed when re-run alone, so the base isn't broken; the flaky tests show in the record, the views and "Needs you". | nowhere | - |
+| `base.unverified` | None: the post-merge `fullHealth` runner deferred the run with exit 75, so it reached no verdict; it breaks and repairs nothing, and runs again at the same head on the next pass. | nowhere | - |
 | `base.moved` | On the epic, record the previous and published base heads and the default branch commit. | the epic | Delivery base updated |
 | `base.switched` | On the epic, record the branch the delivery left, its new integration base, the base's first commit and why. | the epic | Delivery moved onto its integration base |
 | `integration.merged` | None: the integration step shows in the record and the live view. | nowhere | - |
@@ -296,6 +305,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `fullhealth.rerun` | None: the full run's verdict posts with `base.verified`, `base.flaky`, `base.broken` or `base.repaired`. | nowhere | - |
 | `posture.changed` | On the epic: the posture it left and the one it took, what set it, and why. | the epic | Posture changed |
 | `serving.held` | On the epic: the queue is held while its setup is fixed, and why. | the epic | Serving is held |
+| `turn.joined` | None: the turn's candidates post as they land, and the join shows in the record and the views. | nowhere | - |
 | `deferral.breached` | On the ticket: the deferred review note still open past its due point, with its follow-up. | the ticket | Deferred note still open |
 | `blocker.recorded` | On the blocked ticket, or the epic when every ticket is blocked; on the epic, naming a subject that isn't a ticket of this delivery: the blocker, and whose answer or work unblocks it. | the ticket, or the epic | Blocked |
 | `gap.noted` | None: a repo gap is filed as its own follow-up at close-out, and workflow and host gaps stay in the delivery's own reports. | nowhere | - |
@@ -562,9 +572,10 @@ supervisor's.
   | `check_failed` | Return the failing check's output to the lane. |
   | `base_broken` | Stop and follow the base-broken rules. |
   | `base_rerun_stopped` | The base re-run of the candidate's failing check was stopped twice at the same candidate and base heads, so its failure is neither the base's nor known to be its own. Find what stopped the re-run, then re-queue. |
-  | `base_moved` | The base moved after the candidate was synced. `run` re-syncs and re-checks once and stops on a second move; a standalone `check` or `merge` stops at once. A move that carries at least one passed check (see "Carried over a base move") is re-synced without spending that one retry. Re-queue. |
+  | `base_moved` | The base moved after the candidate was synced. `run` re-syncs and re-checks once, and on a second move puts the candidate back to `queued`, journaling `candidate.stopped` with `requeued`, so serve takes it again on a later turn with nothing for you to do; a standalone `check` or `merge` stops at once, and you re-queue. A move that carries at least one passed check (see "Carried over a base move") is re-synced without spending that one retry. |
   | `not_synced` | Run `sync` before `check` or `merge`. |
   | `push_refused`, `ready_refused`, `merge_refused` | The forge refused the push, the `ready` gate, or the merge. Read the output, resolve it, and re-queue. |
+  | `forge_unavailable` | A forge step kept answering 75 for `forgeRetrySeconds`. Nothing to do: the candidate is back at `queued`, journaled `candidate.stopped` with `requeued` and the step's last words, the base is untouched, and serve takes it again on a later turn. See "A forge that answers 75". |
   | `merged_unverified` | Stop the queue and confirm the base by hand before anything else merges. |
   | `batch_tree_mismatch` | The base's tree is no longer the one the batch recorded, so something landed that the batch did not check. Stop the queue, confirm the base by hand, then batch the members that did not land again; they are back at `queued`. |
   | `binding_invalid` | Fix the binding on the base branch. |
@@ -692,11 +703,23 @@ declares `fullHealthRerun` has a failed run re-checked once, in the checkout it
 ran in, before it breaks the base: when the tests its output names pass alone,
 and nothing in it is a failure the rerun cannot re-check, the run is flaky. It
 journals `base.flaky`, naming the tests and the head, and no `base.broken`. A
+failed run whose failures are all known flakes (see "Known flakes") is flaky
+with no rerun: compared from the last head whose run passed or was flaky, else
+from the base head the delivery started on, it journals `base.flaky` with
+`flakes`, the references of the declarations that name them. Any other failure
+goes to the rerun. A
 flaky run is that head's result: it pauses nothing and holds nothing at the close,
 and "Needs you" lists its tests without holding. It is not a pass either: it
 repairs nothing, so a `base.broken` that still stands keeps serve paused, and the
 first pass after it journals `base.repaired` when a `fullHealth` break still
-stands, and `base.verified` when none does. When the failed head is no longer the
+stands, and `base.verified` when none does. A run whose runner defers, giving up
+a slot it waited on, exits 75 and reaches no verdict: it journals
+`base.unverified` once at that head, with the runner's last words, and breaks,
+repairs and holds nothing by itself. The head reads as one with no run, so the
+next pass runs it again there, and the close-out names it as not yet verified
+until a verdict comes. The first verdict after it reads past it: a pass after a
+failure journals `base.repaired`, and the merges it names reach back to the last
+verdict. When the failed head is no longer the
 base head, `lead-resolve full-health` says so and names what stands at the new
 head: a run running there, a run due there, a `base.broken` that still awaits
 `base.repaired`, or none of these. The run is a
@@ -823,8 +846,14 @@ three steps, with the supervisor or without it:
    delivery with an `integrationTarget`, whose record `lead-init` gives an
    integration step, it also journals the run as `integration.suite` at that
    commit: `passed`, `over-budget` when every test passed and a run held to
-   the suite's own budget file with `--budget` went over it, `failed`, or
-   `unreadable` when its checkout or a prepare step failed first. Before its
+   the suite's own budget file with `--budget` went over it, `flaky` when its
+   only failures are known flakes (see "Known flakes"), `failed`, or
+   `unreadable` when its checkout or a prepare step failed first. A `flaky`
+   run passes for the next step and exits 0, naming each flake and its
+   reference on its suite line and in `integration.suite`'s `flakes`; name
+   each and its ticket in the change request's Validation. Nothing reruns it.
+   Any other failure holds the step until it is diagnosed, and `lead-suite`
+   prints why each one holds. Before its
    checkout is made it journals the run's start as `integration.suite.started`,
    with the commit, when it began and how long the last finished run under the
    same budget took, so the live view shows the suite running; its finish, a
@@ -855,7 +884,8 @@ three steps, with the supervisor or without it:
    prepared is refused at reduce: merge the target in and prepare the round
    again with `--restart`. A grace round past the bound takes `--grace --why
    <reason>`, and `--answer <id>` names the operator's answer it follows.
-3. **Merge to the default branch** only once that review is aligned. Record
+3. **Merge to the default branch** only once that review is aligned, and the
+   suite at its head passed, went over its budget, or was `flaky`. Record
    the change request into the target with `lead-integrate requested
    --change-request <address> --head <head>` when it opens, and again each time
    a fix moves its head, then its merge with `lead-integrate landed --head
@@ -1413,7 +1443,8 @@ file, and reads no CI or forge. It returns on the first thing needing the lead:
 - one of this delivery's own machine claims that has waited longer than `--claim-wait-seconds` (900 by default), once
   per waiting stretch. A claim is this delivery's when its `delivery` is the record's headline, its tracker parent or
   its state folder's name, and its repository is this one or none. Another delivery's wait never wakes it, and nothing
-  is admitted for the lead: it decides whether to admit (see [the machine ledger](#the-machine-ledger)).
+  is admitted for the lead: it decides whether to admit (see [the machine ledger](#the-machine-ledger)). The wake says
+  what the claim waits on, as the ledger's `blockedBy` words it.
 
 It exits 0 on a wake, 1 on an error, such as a malformed journal or a missing
 state directory, 2 on a usage error, and exits 3 when `--timeout` passes, 30
@@ -1468,6 +1499,17 @@ python3 -B <skill>/scripts/machine.py capacity (--slots N | --reset) --why W
   `--wait-seconds` caps it; the waiting command says on stderr what it waits behind. Its slots come from what the
   same run measured last time when it has, else from `--slots`. Capacity is the core count until someone sets it.
   The queue claims its turn before the merge slot, so its checks wait their turn on the machine too.
+  While the turn's claim waits, a candidate queued since joins the turn, unless the queue is held or its base awaits
+  repair: the claim keeps its place, its slots and label follow the larger set, and `turn.joined` names the joiner.
+  Once the claim is admitted the turn's members are fixed, and several run as one batch.
+- **Admission.** Claims start first come, first served, and an exclusive claim waits for the machine to drain. A later
+  claim may pass the first waiting claim, the head, by backfill (`admittedBy: "backfill"`) when it isn't exclusive,
+  fits the slots free now, has a measured cost, and either ends, by the slowest passed run it measured, before the head
+  could start by the running claims' expected ends, or fits in the slots the head leaves spare then. A running claim
+  with no expected end counts as ending 1800 seconds after the head was enqueued. Once the head has waited 1800
+  seconds, nothing passes it until it starts. A backfilled claim that runs long is never stopped: the head waits for
+  it. `status`, a waiting line and the ledger's `blockedBy` on each waiter say what it waits on: the head it waits
+  behind and what that head waits on, or the running claims holding the slots.
 - **Overrides.** An agent steps off a default with a reason, and the reason is recorded in the history: `--now --why`
   runs at once whatever the machine holds, `admit --why` admits another agent's waiting claim, and `capacity --why`
   sets or resets the capacity. Inside a delivery the lead records the call as a `decision.recorded` entry too.
@@ -1621,7 +1663,11 @@ replaces a whole argv element, or a whole environment value, and never
 substitutes inside a longer string:
 
 `{candidate}`, `{branch}`, `{head}`, `{expectedHead}`, `{base}`,
-`{baseHead}`, `{treeSha}`, `{ref}`, `{workRoot}` and `{checkMode}`.
+`{baseHead}`, `{treeSha}`, `{ref}`, `{workRoot}`, `{checkMode}` and
+`{scopeFile}`.
+
+`{scopeFile}` is available only in a diff-scoped check's argv (see
+"Diff-scoped checks").
 
 `{checkMode}` is available only to the `ready` and `merge` hooks invoked by
 `Runner.merge`. Its exact value is `single` when that merge has no batch-synced
@@ -1650,8 +1696,9 @@ it is not a freshness proof or permission to skip any admission check.
 | `fallback` | Checks in the affected-check entry shape, added when impact is unknown. |
 | `checkTimeoutSeconds` | The default check timeout. |
 | `checkTimeoutCeiling` | The maximum any check may ask for. |
+| `forgeRetrySeconds` | Optional. How long the queue tries a forge step again while it exits 75: the candidate step, `ready`, `reviewGate` and `merge`. A whole number of seconds from 1 to 3600, 300 when absent. See "A forge that answers 75". |
 | `checkOutput` | Optional. `{failurePattern}`: a regular expression with a named group `id` and an optional named group `message`, matched line by line against a failed check's output. Each match is a failing test or step, shown in the record, the journal and the views. A check whose declared `report` was read takes its failing tests from the report instead; see "A check's report". |
-| `flakes` | Optional. Known flakes, each `{check, tests?, ref}`: the check's id, the regular expressions its flaky failure ids match in full (leave `tests` out when the whole check is flaky), and the reference that tracks the flake. See "Flakes and retries". |
+| `flakes` | Optional. Known flakes, each `{check, tests?, ref}`: the check's id, the regular expressions its flaky failure ids match in full (leave `tests` out when the whole check is flaky), and the reference that tracks the flake. Only a declaration with `tests` makes a failure a known flake; one without earns the check a retry. See "Known flakes" and "Flakes and retries". |
 | `parallelChecks` | Optional. How many checks marked `parallelSafe` may run at once; 1 when absent. A check without `parallelSafe` always runs alone. |
 | `selection` | Optional. `{lead, refusalStops?, catalogue?, guards?, readers?, unread?}`: `lead: true` lets the lead choose a candidate's checks with the state tool's `select` command, in place of the provider's answer and `fallback`. `refusalStops: true`, which needs `lead: true`, makes a provider that exits non-zero stop the candidate with `provider_refused` instead of widening to `fallback`. `catalogue` names checks the lead selects by id, `guards` lists catalogue ids added to every lead selection, `readers` maps paths to the catalogue checks that read them, and `unread` names paths no check reads. Each is off when absent, so every candidate is checked as before. See "Lead-selected checks" and "The check catalogue". |
 | `batch` | Optional. `{culpritSearch}`: how `batch` finds the member that failed a batch's checks, `bisect` (the default, fewest check runs) or `serial` (each prefix in order). |
@@ -1995,10 +2042,14 @@ the merge base's, the base's and the candidate's.
 
 - The candidate lists what the merge base did: it takes the base side.
 - Only the candidate changed the listing, and the base left it as the merge
-  base had it: it takes the candidate's whole file. The regenerators then
-  refresh its digests, so the merged file lists the candidate's outputs with
-  the digests of the merged tree. Any other edit the base made to that file is
-  dropped without a stop.
+  base had it: it takes the candidate's whole file, but only when the base's
+  version is what the regenerators make of the base's tree from the merge
+  base's version, checked as "Shared outputs" checks a candidate's, without
+  lead inputs. The regenerators then refresh its digests, so the merged file
+  lists the candidate's outputs with the digests of the merged tree. When the
+  base changed that file beyond what the regenerators write, it stops with
+  `source_conflict` naming the path, rather than drop the base's edit; resolve
+  it by hand, keeping the base's change, and hand off again.
 - Both sides changed the listing, even to the same outputs: it stops with
   `source_conflict`, saying what each side added or removed. Resolve it by hand,
   keeping both sides' outputs, and hand off again.
@@ -2102,6 +2153,55 @@ other stop omits the field. The queue deletes the ref once the story merges.
 
 So a stopped candidate's branch is at its handed head: the lane's fix, or its
 authorized merge of the base, pushes as a fast-forward, with no forced push.
+
+### A forge that answers 75, and a base that moves beside a merge
+
+A forge step that exits 75 (`EX_TEMPFAIL`) reached no verdict for a transient
+reason, such as a rate limit, a timeout or the forge's 5xx, and says nothing of
+the candidate or the base. The queue runs the candidate step, `ready`, the
+review gate and `merge` again while they exit 75, after 5 seconds doubling to
+at most 60, until `forgeRetrySeconds` have passed. Still 75, the candidate goes
+back to `queued` as `forge_unavailable`, the branch moved back as after any
+refusal, and `candidate.stopped` with `requeued` says which step and its last
+words; nothing is broken, and serve takes it again on a later turn. Before it
+tries a `merge` that exited 75 again, the queue reads the base: a base that
+already holds the merge, as below, is the candidate merged.
+
+A commit can land on the base from outside the queue between the merge's
+fetch of the base and the forge's merge. When the merged head's first parent
+descends from the base head the queue checked, and the merged tree is what
+`git merge-tree --write-tree` makes of that first parent and the synced head,
+the candidate is merged and `candidate.merged` names those commits as `beside`;
+the post-merge full run checks the combination at the new head. Any other first
+parent, a rewritten base among them, or any other tree is `merged_unverified`,
+which stops the queue as before. A known failure moves with such a merge only
+from the head it landed on.
+
+A base that moves again under a candidate after `run` has re-synced it puts
+the candidate back to `queued` as `base_moved`, journaled the same way, rather
+than stopping it.
+
+### A review that carries across a clean sync
+
+The binding's `reviewGate` runs after `ready` and before `merge`, at the synced
+head. With `reviewGate.carry` set to `clean-sync`, the queue first asks
+whether the handed head merges with the base it lands on conflicting nowhere,
+as `git merge-tree --write-tree` sees it, regenerable paths included. When it
+does, the gate runs once at the handed head, before the lane's branch moves,
+which checks that the review the lead accepted is still current on the forge,
+and `review.gate.carried` records the carry from the handed head to the synced
+one, with the base. A gate that refuses there stops the candidate as
+`review_not_current` with its branch never moved. A sync with any conflicted
+path runs the gate at the synced head, as without `carry`. A batch member is
+judged the same way, against the base it lands on, so a member clean against
+the starting base but not against an earlier member's change is reviewed at
+its synced head.
+
+A gate that exits 4 says its wait ended before the review arrived, and the stop
+says the review of that head didn't arrive within the seconds the gate ran. A
+gate that exits 75 is tried again within `forgeRetrySeconds`, as above. While
+the gate runs, `meta.checking.now.steps` holds a step `review at <head>` with
+its `startedAt`, and its `finishedAt` once it ends.
 
 ### What the record shows about checks
 
@@ -2215,6 +2315,23 @@ authorized merge of the base, pushes as a fast-forward, with no forced push.
   `base_broken` stop and its `base.broken` entry name the check, its failing
   tests and the re-run's log, in the words `check.failed` uses for the
   candidate's run, and `base.rerun.finished` links each re-run's log.
+- **A failure the base has beside the candidate's.** A base run that fails only
+  tests the candidate didn't fail, both runs' failures named completely (as
+  "Known failures on the main line" says), records `unrelated` in
+  `base.rerun.finished`'s results. Those failures are the base's own: they break
+  nothing, the verdict is `candidate_failed`, the candidate stops as
+  `check_failed`, and the base's failing tests stay on the row's `baseRerun` for
+  the lead to read. A base broken in those tests fails them for the next
+  candidate too, where the two lists share one, and in the post-merge full run.
+  A base run that fails a test the candidate failed, or whose failures either
+  side can't name completely, is judged as before.
+- **Exit 75 means no verdict.** A command that exits 75 (`EX_TEMPFAIL`) reached
+  no verdict, for a transient reason, such as waiting for a shared slot or a
+  forge that didn't answer. It is never a failure of the tree. That holds for a
+  check the queue re-runs on the base, for the post-merge `fullHealth` run
+  (journaled `base.unverified`), and for a forge step: `candidate`, `ready`,
+  `reviewGate` and `merge`. A runner or forge command
+  that reports a transient failure another way is judged as any other failure.
 - **A check the base doesn't have.** A lead's selection carries whole checks, so
   it can run one only the candidate's binding catalogues. Under a lead's
   selection, a failed check whose id the base's binding has nowhere, in its
@@ -2231,8 +2348,11 @@ authorized merge of the base, pushes as a fast-forward, with no forced push.
   platform's highest signal number (130 or 143 from a runner that was
   interrupted or terminated), or one that ended because the runner itself was
   interrupted. A check that exits in that range with no signal sent cannot be
-  told from a stopped one and reads as stopped. An exit of 128, one above the
-  range, and a timeout are failures, as before. A stopped re-run journals
+  told from a stopped one and reads as stopped. A re-run that timed out, which
+  may be the machine's load as much as the base, or exited 75, deferred, is
+  no verdict either, and is handled the same way; a base that hangs is still
+  found by the post-merge full run. An exit of 128, or one above the range, is
+  a failure, as before. A stopped re-run journals
   `base.rerun.stopped` in place of `base.rerun.finished`, naming both heads
   in its facts, the base's in `base` and the candidate's in `head`, joins no
   `meta.baseReruns`, journals no `base.broken`, and leaves the queue free: the
@@ -2278,10 +2398,46 @@ authorized merge of the base, pushes as a fast-forward, with no forced push.
   history by its own clock, and draws itself again each half minute, so a
   quiet record never shows a start that has already passed.
 
+### Known flakes
+
+A known flake is a named test that a declaration with `tests` names, the
+binding's `flakes` or `lead-flake --test`, in a module the change doesn't touch:
+neither the module's file nor a path `selection.readers` maps to the catalogue
+check whose id prefixes the test's. A declaration without `tests` names a whole
+check and excuses nothing. A failed run whose failures are all known flakes goes
+on with no rerun: the merge queue lets the candidate through, `lead-suite`
+records `flaky` and exits 0, and the supervisor's full run journals
+`base.flaky`. Any other failure holds. One judgement, `known_flakes` in the
+skill's `check_failures.py`, decides it for all three. It reads a failure's
+check as the one the run names, else as the catalogue id that is a dotted
+prefix of the failure's id; a failure no catalogue check owns holds. It finds a
+test's module as the longest dotted prefix of its id that is a Python file in the
+tree the run checked; a failure whose module isn't there holds, since what it
+reads is unknown. Only a complete list is judged, as "Known failures on the main
+line" says: a run that timed out, a report that is `unread` or lists fewer
+failures than it counts, and a failed run that names no test all hold.
+
+Each caller compares its own change. The queue: the candidate's changes against
+the base head, with the binding's declarations and `liveFlakes` at that head.
+`lead-suite`: the commit against its merge base with the integration target,
+else with the delivery's base branch, so every commit the delivery carries is
+compared, with the binding's declarations and `liveFlakes` as the record holds
+them. The full run: the base head against the last head whose run passed or was
+flaky, else the base head the delivery started on, so a merge that touched a
+flaky test keeps it held until a run passes.
+
+The queue excuses first and retries second. A failed check whose failures are
+all known flakes passes the candidate with no retry: its row keeps `state:
+failed` and gains `flake`, the declarations' references, and the runner
+journals `check.excused` with `flake` in place of `repair`. On the base re-run,
+failures that are all known flakes read as the base passing, as a known failure
+does there. A release tag is the repository's own rule: no delivery's
+declaration applies there.
+
 ### Flakes and retries
 
-A failed check is retried once, and only once, when every failure it shows
-is a declared flake: the binding's `flakes` names the check without `tests`,
+A failed check that is no known flake is retried once, and only once, when
+every failure it shows is a declared flake: the binding's `flakes` names the check without `tests`,
 or every failing id matches one of its `tests` patterns in full. The runner
 journals `check.retried` with the failing ids and the flake's reference
 before it retries, and counts the retry in the check's history. A retry that
@@ -2352,6 +2508,47 @@ the repair arriving: then it lapses. A landing that excused the check, or didn't
 run it, carries the declaration on. Any base move the queue didn't make leaves
 every declaration at a head the base has left, read by nothing, so declare it
 again at the new head if it still holds.
+
+### Diff-scoped checks
+
+A check that runs only over what a diff selects, such as a linter of the files
+a change touches, covers nothing on the base, whose diff against itself is
+empty, so a plain base re-run always passes and blames every failure on the
+candidate. Such a check declares `"scope": "diff"` in the binding and takes its
+scope through a whole `{scopeFile}` element: the path of a file outside the
+checkout that lists the paths to check, sorted and each ended by NUL, as
+`git diff -z --name-only` prints them. A file, not arguments, since a scope can
+outgrow an argv. On the candidate's run the scope is the paths the candidate
+changes against the base head, old and new, that its synced tree has; on the
+base re-run, the same paths the base has. `run-checks` writes its own scope,
+from what the head changes since it forked from `--base`. A check without
+`scope`, or with `"fixed"`, runs as before. The runner refuses `{scopeFile}` or
+`preExisting` on a check that isn't diff-scoped. A diff check without
+`{scopeFile}` can't take a scope: it runs and is re-run as a fixed check, and
+`doctor` names it.
+
+When a diff check fails, its base re-run runs over the candidate's scope, and
+the queue compares the two runs' failures by id, only from complete lists, as
+"Known failures on the main line" says. Every candidate failure the base fails
+too is pre-existing; any other is new. A check whose two lists share a failure
+records `pre_existing` in `base.rerun.finished`'s results, with `new` and
+`preExisting`, the counts, and its queue row gains `preExisting`: the
+pre-existing count and the first ten ids. Two complete lists that share none
+record `failed`. When every failed check has pre-existing failures and none
+new, the verdict is `pre_existing`; under the default
+`"preExisting": "proceed"`, with no check skipped for want of one, the
+candidate then goes on: its check stays `failed`, and nothing stops. With `"preExisting": "strict"`, or any new failure, it stops as
+`check_failed`, and the stop says "N new, M already failing on the main line",
+naming the new failures first. Two lists that can't both be named completely
+share nothing, so the candidate stops as before. A diff check never breaks the
+base: by its own measure the base's diff covers nothing, so a base run that
+fails it journals no `base.broken`. Its result depends on the base, so no
+recorded run of it is reused or carried across a base move, and its `scope` and
+`preExisting` are part of its definition.
+
+In a batch, a first culprit whose failures were all pre-existing lands alone,
+from its own prefix run, and the rest go back to queued for the next round. A
+later culprit stops as before; its lone re-queue gets the full judgement.
 
 ### Reused checks
 

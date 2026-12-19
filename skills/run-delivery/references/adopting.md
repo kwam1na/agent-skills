@@ -327,11 +327,29 @@ and passed. Without a complete failure list the retry runs the whole check, and 
  "namedTests": ["./run-unit-tests", "--report", "reports/unit.json", "{ids}"]}
 ```
 
+**Scope a check that runs over the diff.** A check that checks only what a change touches, a linter of changed
+files or the tests changed files select, covers nothing when the queue re-runs it on the base, so every failure
+reads as the candidate's. Declare it `"scope": "diff"` and give it a whole `{scopeFile}` element: a file outside the
+checkout listing the paths to check, sorted and each ended by NUL, as `git diff -z --name-only` prints them. The base
+re-run then runs over the candidate's paths, and a candidate whose every failure the base has too goes on, with the
+count on the record, unless the check sets `"preExisting": "strict"`. Its failures are compared by id, so give it a
+report or a failure pattern that names each one. `doctor` names a diff check without `{scopeFile}`, which runs as a
+fixed one.
+
+```text example outline
+{"id": "lint-changed", "argv": ["./lint-files", "--from", "{scopeFile}"], "cwd": ".", "reasons": ["changed files"],
+ "prerequisites": [], "scope": "diff"}
+```
+
 **Say what failed in the lead's full suite.** `fullHealth` is one command, so name the reports its checks write in
 `fullHealthReports`, each `{check, path, format, rerun?}`, and a failed `lead-suite` line names each failing check and
 its failures, with the path of a log of the whole output. A runner of your own can write one `check-failures/1` file
 for several checks, `{"version": "check-failures/1", "checks": {"web": {"failures": [...]}, "api": {"failures": []}}}`,
 named by each check's entry. Without reports, the line names the failures the binding's failure pattern reads.
+
+**Let the full run defer.** A `fullHealth` runner that gives up a shared slot it waited on exits 75 (`EX_TEMPFAIL`), as
+`machine.py`'s capped wait does. The supervisor then journals `base.unverified` for that head, breaks and repairs
+nothing, and runs it again at the same head on its next pass. Any other non-zero exit is a failure of the tree.
 
 ### A knowledge library (optional)
 
@@ -946,7 +964,9 @@ lane. The binding's `reviewGate` checks it once more just before each merge:
 `pr-review-current --branch {branch} --head {expectedHead} --wait` exits 0 only when `review.pr`'s review is current and its pipeline passed at the head the queue
 is about to merge. It waits up to `waitSeconds` for a review still to come, and otherwise exits non-zero with one line
 on stderr saying why: no `review.pr`, an adapter with no `reviews` command, no open PR, the PR at another head, a failed
-pipeline, or no review after a passing one. The queue then stops the candidate with `review_not_current`. Give the gate
+pipeline, or no review after a passing one. The queue then stops the candidate with `review_not_current`. An adapter
+step that exits 75, a transient forge failure, is tried again for the binding's `forgeRetrySeconds` and then puts the
+candidate back to the queue as `forge_unavailable`, never stopping it or the base. Give the gate
 a `timeoutSeconds` at least 120 above `waitSeconds`, within the binding's `checkTimeoutCeiling`, so that a slow review
 is reported as missing rather than killed and the wait's last retry of a transient forge failure fits. With several
 reviewers (`review.pr.reviewers`, in the configuration reference), the gate passes once every required reviewer is
@@ -1052,6 +1072,8 @@ refused, naming Bitbucket as the forge that has them.
   and checks the base again before publishing. If the queue or another writer moved the base, update your checkout and
   run it again. Use `lead-flake --check ID --ref REF --test REGEX` to cover a flaky test during a check.
   The declaration applies to the exact remote base commit and check id, and the binding takes precedence for that check.
+  With `--test`, a failure it names in a module the change doesn't touch is a known flake: the queue, `lead-suite` and
+  the post-merge full run go on with no rerun, naming it and its reference. Without `--test` it only earns a retry.
   A test the base itself fails every time is no flake: `lead-known-failure --check ID --test REGEX --repair REF --why
   TEXT` declares it known at the exact remote base commit, and the queue's own landings carry it on until one passes
   the check. A

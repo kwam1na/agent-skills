@@ -31,7 +31,9 @@ Lead:
   lead-sync --merge | --abandon | --to-integration BRANCH --reason TEXT   [--resume]
   lead-known-failure --check ID --test REGEX [--test REGEX ...] --repair REF --why TEXT
 Merge queue:
-  pr-review-current --branch B --head H [--wait]   (a reviewGate: exit 0 only for a current, passing review.pr review)
+  pr-review-current --branch B --head H [--wait]   (a reviewGate: exit 0 only for a current, passing review.pr review;
+                                                   4 when the wait ended before it arrived, 75 for a transient forge
+                                                   failure)
 Anyone:
   view [--archive PATH] [--port N]
 
@@ -6293,7 +6295,7 @@ def retried(call: Callable[[], dict], deadline: float) -> dict:
         except Transient as error:
             left = deadline - clk.time()
             if left <= 0:
-                raise Stop(f"{error} (a transient failure, retried until the wait's deadline)") from None
+                raise Transient(f"{error} (a transient failure, retried until the wait's deadline)") from None
             clk.sleep(min(delay, left))
             delay = min(delay * 2, BACKOFF_MOST)
 
@@ -6489,13 +6491,26 @@ def pr_review(args) -> None:
           "each current review saying which.")
 
 
+class Pending(Stop):
+    """The gate's wait ended before every required review arrived: exit 4, which the merge queue words as a review
+    that didn't arrive within its wait."""
+
+
+PENDING_EXIT = 4
+
+
 def pr_review_current(args) -> None:
     """The merge queue's reviewGate: exit 0 only when review.pr's review is current and passing at --head.
 
     It runs in the queue's checkout of the base, where no delivery is named, so it reads only the repository's own
-    configuration. Every refusal is one line on stderr, an adapter's own included, for the queue's log."""
+    configuration. Every refusal is one line on stderr, an adapter's own included, for the queue's log. A wait that
+    ended before the review arrived exits 4, a last forge call that failed transiently 75 (as the adapter did), a
+    silent reviewer 3, and any other refusal 2."""
     try:
         review_gate(args)
+    except (Pending, Transient) as error:
+        print(f"run-delivery: {' '.join(str(error).split())}", file=sys.stderr)
+        sys.exit(PENDING_EXIT if isinstance(error, Pending) else TRANSIENT_EXIT)
     except Stop as error:
         raise type(error)(" ".join(str(error).split())) from None
 
@@ -6537,7 +6552,7 @@ def review_gate(args) -> None:
     if conf["legacy"]:
         author = conf["raw"]["author"]
         if read["status"] == "pending":
-            raise Stop(f"no current {author} review at {args.head[:10]}"
+            raise Pending(f"no current {author} review at {args.head[:10]}"
                        + (f" (waited {wait}s)" if args.wait else "") + f": {states}")
         review = read["reviewers"][LEGACY_REVIEWER]["review"]
         print(f"{author} review of {args.head[:10]} at {review['at']} is current: {states}")
@@ -6549,7 +6564,8 @@ def review_gate(args) -> None:
     required = [r["id"] for r in conf["reviewers"] if r["required"]]
     missing = [rid for rid in required if read["reviewers"][rid]["state"] != "current"]
     if missing or any(ch["state"] != "passed" for ch in read["checks"]) or not read["checks"]:
-        raise Stop(f"no current review at {args.head[:10]} from {', '.join(missing) or 'the pipeline'}"
+        refusal = Pending if read["status"] == "pending" else Stop
+        raise refusal(f"no current review at {args.head[:10]} from {', '.join(missing) or 'the pipeline'}"
                    + (f" (waited {wait}s)" if args.wait else "") + f": {states}")
     unmet = pr_review_gates.live_refusals(conf["reviewers"], read["reviewers"], args.head)
     if unmet:
@@ -17217,7 +17233,8 @@ def wake_words(wake: dict) -> list[str]:
     for signal_ in wake.get("pressure") or []:
         lines.append(f"- machine pressure: {signal_.get('signal')} at {signal_.get('value')}, limit {signal_.get('limit')}")
     for claim in wake.get("claimWaits") or []:
-        lines.append(f"- claim {claim.get('label')} has waited {claim.get('waitedSeconds')} seconds")
+        blocked = f"; it {claim['blockedBy']}" if claim.get("blockedBy") else ""
+        lines.append(f"- claim {claim.get('label')} has waited {claim.get('waitedSeconds')} seconds{blocked}")
     return lines
 
 
@@ -17685,10 +17702,31 @@ def full_health_skip(c) -> dict | None:
     return latest if latest and latest.get("skipped") else None
 
 
+# A fullHealth runner's exit for a deferral, a slot it waited on and gave up, as machine.py's capped wait exits: no
+# verdict on the tree (EX_TEMPFAIL).
+DEFERRED_EXIT = 75
+
+
+def full_health_verdict(entry: dict) -> bool:
+    """Whether a full-health log entry is a run's verdict: it has a result, and the run wasn't deferred."""
+    return bool(entry.get("result")) and entry["result"] != "unverified"
+
+
+def unverified_words(c, head: str, named: str) -> str | None:
+    """What a head whose latest run deferred says, with no verdict there: not yet verified, and the runner's own words."""
+    entries = [e for e in read_log("full-health", c.delivery) if e.get("head") == head and e.get("result")]
+    if not entries or entries[-1]["result"] != "unverified":
+        return None
+    said = entries[-1].get("output", "").strip()[-300:]
+    return (f"fullHealth not yet verified at {head[:10]}{named}: its runner deferred it (exit {DEFERRED_EXIT})"
+            f"{': ' + said if said else ''}; it runs again on the next pass")
+
+
 def full_health_results(c, head: str) -> tuple[dict | None, bool]:
     """(the latest fullHealth result at this base head, whether the lead asked for a rerun after it)."""
     entries = read_log("full-health", c.delivery)
-    results = [e for e in entries if e.get("head") == head and e.get("result")]
+    # A deferred run reached no verdict, so a head whose runs all deferred reads as one with no run.
+    results = [e for e in entries if e.get("head") == head and full_health_verdict(e)]
     last = results[-1] if results else None
     found = shared_seat(c)
     if found is not None:
@@ -17840,9 +17878,12 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                       "kind": "healthFailed", "who": "lead",
                       "fields": {"head": head, "detail": last.get("output", "")[-300:]}})
     if last and last["result"] == "flaky":
+        tracked = ", ".join(f"{flake['id']} ({flake['ref']})" for flake in last.get("flakes") or [])
+        said = (f"only on known flakes, so the base isn't broken: {tracked}. They are tracked: fix them" if tracked else
+                f"and its failing tests passed alone, so the base isn't broken: {', '.join(last.get('tests', []))}. "
+                "They are flaky: fix them")
         items.append({"holding": False, "source": "fullHealth",
-                      "text": f"fullHealth failed at {head[:10]}, and its failing tests passed alone, so the base isn't "
-                      f"broken: {', '.join(last.get('tests', []))}. They are flaky: fix them",
+                      "text": f"fullHealth failed at {head[:10]}, {said}",
                       "clears": "a fullHealth pass at a later base head", "kind": "healthFlaky", "who": "lead",
                       "fields": {"head": head, "tests": list(last.get("tests", []))}})
     events = [e for e in doc["journal"] if e["kind"] in ("base.broken", "base.repaired")]
@@ -19083,6 +19124,28 @@ def in_detached_checkout(c, commit: str, checkout: Path, work: Callable[[Path], 
         shutil.rmtree(checkout.parent, ignore_errors=True)
 
 
+def full_health_since(doc: dict, before: list[dict]) -> str | None:
+    """The head a full run's known flakes are compared from: the latest that passed or was flaky, else the base head
+    the delivery started on."""
+    last = next((entry["head"] for entry in reversed(before) if entry.get("result") in ("passed", "flaky")), None)
+    if last:
+        return last
+    started = next((entry for entry in doc["journal"] if entry["kind"] == "record.started"), None)
+    base = (started or {}).get("data", {}).get("base") or {}
+    return base.get("head") if isinstance(base, dict) else None
+
+
+def full_health_flakes(binding: dict, declarations: list[dict], changed: list[str] | None, out: str,
+                       checkout: Path) -> list[dict] | None:
+    """A failed fullHealth run's known flakes, each ``{id, ref}``, when they are all its failures, read in the run's
+    checkout while it is there; None otherwise, and when what the merges changed can't be read."""
+    if changed is None:
+        return None
+    failed = suite_failures(binding, out, check_failures.read_shared(checkout, binding.get("fullHealthReports") or []))
+    verdict = suite_flakes(binding, declarations, changed, failed, lambda path: (checkout / path).is_file())
+    return verdict["flakes"] if verdict["proceed"] else None
+
+
 def run_full_health(c, binding: dict, head: str, posture: dict, named: str,
                     started: Callable[[int], None] | None = None, checkout: Path | None = None) -> tuple[bool, str]:
     """One gate run of fullHealth at this base head, in a fresh checkout of it. Its result goes to the full-health log,
@@ -19090,49 +19153,76 @@ def run_full_health(c, binding: dict, head: str, posture: dict, named: str,
     base.broken on a failure, and base.repaired on the first pass after a failed run. The result and its journal entry
     are written with SIGTERM held off, so a stop never leaves one without the other."""
     doc = load_state()
-    before = [e for e in read_log("full-health", c.delivery) if e.get("result")]
+    # The verdicts before this run: a deferred run reached none, so the repair test and the merges named read the last.
+    before = [e for e in read_log("full-health", c.delivery) if full_health_verdict(e)]
     merge, after = merge_words(c, doc, head, before[-1].get("journalThrough", 0) if before else 0)
     checkout = checkout or Path(tempfile.mkdtemp(prefix="run-delivery-full-health-")) / "base"
+    declarations = flake_declarations(binding, doc["state"])
+    # The merges since the last head that passed or was flaky, else since the delivery's start: what a known flake's
+    # test must not have changed in.
+    changed = (changed_between(c, full_health_since(doc, before), head)
+               if any(declaration.get("tests") for declaration in declarations) else None)
 
-    def gate(checkout: Path) -> tuple[int, str, list[str] | None]:
+    def gate(checkout: Path) -> tuple[int, str, list[str] | None, list[dict] | None]:
         code, out = run_group(list(binding["fullHealth"]), checkout, full_health_timeout(binding), started=started)
-        # A failure is re-checked once, in this same checkout, before it can break the base.
-        flaky = None if code == 0 else flaky_tests(binding.get("fullHealthRerun"), out, checkout,
-                                                   full_health_timeout(binding), started=started)
-        return code, out, flaky
+        if code == DEFERRED_EXIT:
+            # The runner deferred: no verdict, so nothing to read as a known flake or re-check.
+            return code, out, None, None
+        # Failures that are all known flakes the merges don't touch need no rerun: read while the checkout is here.
+        known = None if code == 0 else full_health_flakes(binding, declarations, changed, out, checkout)
+        # Any other failure is re-checked once, in this same checkout, before it can break the base.
+        flaky = None if code == 0 or known else flaky_tests(binding.get("fullHealthRerun"), out, checkout,
+                                                            full_health_timeout(binding), started=started)
+        return code, out, flaky, known
     try:
-        code, out, flaky = in_detached_checkout(c, head, checkout, gate, full_health_timeout(binding))
+        code, out, flaky, known = in_detached_checkout(c, head, checkout, gate, full_health_timeout(binding))
     except Stop as error:
-        code, out, flaky = 1, str(error), None
-    result = "passed" if code == 0 else "flaky" if flaky else "failed"
+        code, out, flaky, known = 1, str(error), None, None
+    result = ("passed" if code == 0 else "unverified" if code == DEFERRED_EXIT else "flaky" if flaky or known
+              else "failed")
     through = max((e["id"] for e in doc["journal"]), default=0)
     # Held off through the journal entry, and in the state tool it starts, which inherits the mask.
     signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
     try:
-        return record_full_health(c, head, result, out, posture, merge, after, through, before, doc, named, flaky)
+        return record_full_health(c, head, result, out, posture, merge, after, through, before, doc, named, flaky, known)
     finally:
         signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
 
 
 def record_full_health(c, head: str, result: str, out: str, posture: dict, merge: dict | None, after: str,
                        through: int, before: list[dict], doc: dict, named: str,
-                       flaky: list[str] | None = None) -> tuple[bool, str]:
+                       flaky: list[str] | None = None, flakes: list[dict] | None = None) -> tuple[bool, str]:
     """A run's result in the full-health log, and the journal entry that says what it means for the base. A flaky run,
-    whose failing tests passed alone, is the head's result and journals base.flaky: it breaks nothing and repairs
-    nothing."""
+    whose failures were all known flakes (``flakes``, each ``{id, ref}``) or whose failing tests passed alone
+    (``flaky``), is the head's result and journals base.flaky: it breaks nothing and repairs nothing. A deferred run
+    (``unverified``) is no result: it journals base.unverified once at a head until a verdict comes there, and breaks,
+    repairs and holds nothing."""
+    if flakes:
+        flaky = [flake["id"] for flake in flakes]
+    # A deferral already journaled at this head, with no verdict there since, goes only to the log.
+    at_head = [e for e in read_log("full-health", c.delivery) if e.get("head") == head and e.get("result")]
+    deferred_before = bool(at_head) and at_head[-1]["result"] == "unverified"
     with plan_lock(c):
         append_full_health(c, {"head": head, "result": result, "output": out[-2000:], "posture": "gate",
                                "code": posture["code"], "merge": merge, "journalThrough": through,
-                               **({"tests": flaky} if flaky else {})})
+                               **({"tests": flaky} if flaky else {}), **({"flakes": flakes} if flakes else {})})
     # The facts name the full head and the merge the run follows.
     facts: dict = {"source": "fullHealth", "head": head, **({"after": merge["subject"]} if merge and merge.get("subject") else {})}
     answers: list[int] = []
-    if result == "failed":
+    if result == "unverified":
+        said = unverified_words(c, head, named) or f"fullHealth not yet verified at {head[:10]}{named}"
+        if deferred_before:
+            return False, said
+        kind = "base.unverified"
+        facts["detail"] = out.strip()[-300:] or "no output"
+    elif result == "failed":
         kind = "base.broken"
         facts["detail"] = out.strip()[-300:] or "no output"
     elif result == "flaky":
         kind = "base.flaky"
         facts["failing"] = list(flaky or [])
+        if flakes:
+            facts["flakes"] = list(dict.fromkeys(flake["ref"] for flake in flakes))
     else:
         # A repair only of a break fullHealth found: a pass never confirms a break the queue found, which the lead does.
         # After a flaky run, which repairs nothing, a pass repairs the fullHealth break that still stands, if one does.
@@ -19147,6 +19237,8 @@ def record_full_health(c, head: str, result: str, out: str, posture: dict, merge
     state_tool("journal", "--kind", kind, "--data", json.dumps(facts),
                *(["--answers", ",".join(map(str, answers))] if answers else []),
                *(["--subject", merge["subject"]] if merge and merge.get("subject") else []))
+    if result == "unverified":
+        return False, said
     return result == "passed", f"fullHealth {result} at {head[:10]}{named}"
 
 
@@ -19252,6 +19344,10 @@ def launch_full_health(c, head: str, named: str, wait: bool) -> str:
     started = start_full_health(c, head, wait)
     if started is not None:
         return running_words(started)
+    # A run that deferred says so, though an earlier verdict, one a rerun was asked of, stands at the head.
+    said = unverified_words(c, head, named)
+    if said:
+        return said
     last, _ = full_health_results(c, head)
     if last:
         return f"fullHealth {last['result']} at {head[:10]}{named}"
@@ -21593,7 +21689,10 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
 
     reports = binding.get("fullHealthReports") or []
 
+    timed_out = False
+
     def suite(checkout: Path) -> tuple[int, str, tuple[str | None, str | None], float | None, list]:
+        nonlocal timed_out
         asked = program_version(argv[0], checkout)
         for report in reports:
             # No run reads a report something else left.
@@ -21601,7 +21700,7 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
         try:
             code, out = run_group(argv, checkout, full_health_timeout(binding), env=environment)
         except Stop as error:  # its timeout: a failure, with the version already read
-            code, out = 1, str(error)
+            code, out, timed_out = 1, str(error), True
         # Read before the checkout goes, and only for a run that failed.
         found = check_failures.read_shared(checkout, reports) if code else []
         return code, out, asked, suite_budget(argv, checkout), found
@@ -21629,15 +21728,30 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
     # A failed run names what failed and keeps its whole output; any other line is as it always was.
     failed = suite_failures(binding, out, found) if result == "failed" else None
     log = suite_log(c, commit, out) if result == "failed" else None
-    checks = [entry["check"] for entry in failed or [] if entry.get("check") and entry["found"]["failures"]]
+    # A run whose only failures are known flakes passes for the next step: nothing reruns anything.
+    flakes, held = None, []
+    if failed is not None:
+        state = load_state()["state"] if (c.state / "state.json").exists() else None
+        changed = suite_changed(c, commit)
+        if changed is None:
+            held = [{"why": "what the commit changes can't be read, so no failure is a known flake"}]
+        else:
+            verdict = suite_flakes(binding, flake_declarations(binding, state), changed, failed, tree_has(c, commit),
+                                   timed_out)
+            flakes, held = (verdict["flakes"], []) if verdict["proceed"] else (None, verdict["held"])
+        if flakes:
+            result = "flaky"
+    checks = suite_checks(failed, flakes)
     append_log("suite", c.delivery, {"commit": commit, "result": result, "exit": code, "argv": argv, "seconds": seconds,
                                      "output": out[-2000:], "platform": platform.platform(), "interpreter": version,
                                      **({"interpreterUnread": unread} if unread else {}),
-                                     **({"failed": failed, "log": str(log)} if failed is not None else {})})
+                                     **({"failed": failed, "log": str(log)} if failed is not None else {}),
+                                     **({"flakes": flakes} if flakes else {})})
     if integration:
         state_tool("journal", "--kind", "integration.suite", "--subject", c.delivery, "--data", json.dumps(
             {"head": commit, "result": result, "seconds": seconds,
-             **({"budgetSeconds": budget} if budget is not None else {}), **({"checks": checks} if checks else {})}))
+             **({"budgetSeconds": budget} if budget is not None else {}), **({"checks": checks} if checks else {}),
+             **({"flakes": flakes} if flakes else {})}))
     # A check's report's failures are printed in place of the tail; ids a pattern read name no check, so the tail
     # stays beside them. The log holds the rest.
     if not checks:
@@ -21646,9 +21760,13 @@ def suite_run(c, binding: dict, commit: str, argv: list[str]) -> int:
         print(suite_failure_words(entry))
     if log is not None:
         print(f"lead-suite: the whole output is in {log}")
+    if flakes:
+        print(f"lead-suite: {check_failures.flake_words(flakes)}")
+    for item in held:
+        print(f"lead-suite: {item.get('id') or item.get('check') or 'the run'} holds: {item['why']}")
     print(f"lead-suite: {result} at {commit[:10]} (exit {code}, {seconds}s); "
           f"recorded in {flow_log('suite', c.delivery)}" + ("" if not integration else " and the journal"))
-    return code
+    return 0 if flakes else code
 def suite_failures(binding: dict, out: str, found: list[tuple[dict, dict]]) -> list[dict]:
     """What a failed fullHealth run names, each ``{check?, found}``: with declared reports, each check whose report
     lists a failure or could not be read; without, the failures fullHealthRerun's failurePattern reads in the whole
@@ -21667,6 +21785,54 @@ def suite_failures(binding: dict, out: str, found: list[tuple[dict, dict]]) -> l
         ids = []
     named = check_failures.from_pattern(ids)
     return [{"found": named}] if named["failures"] else []
+
+
+def flake_declarations(binding: dict, state: dict | None) -> list[dict]:
+    """The flake declarations lead-suite and the full run read: the binding's and the record's live ones, as it holds
+    them. Only one naming tests can make a failure a known flake (check_failures.known_flakes)."""
+    return [*(binding.get("flakes") or []), *((state or {}).get("liveFlakes") or [])]
+
+
+def changed_between(c, since: str | None, head: str) -> list[str] | None:
+    """Every path ``head`` changes since ``since``, a renamed one under both its names; None when that can't be read."""
+    if not since:
+        return None
+    done = run(["git", "diff", "--name-only", "--no-renames", "-z", since, head], cwd=c.root, check=False)
+    return [path for path in done.stdout.split("\0") if path] if done.returncode == 0 else None
+
+
+def tree_has(c, commit: str) -> Callable[[str], bool]:
+    """Whether a file is in a commit's tree, read with git cat-file: the run's checkout is gone when it is asked."""
+    return lambda path: run(["git", "cat-file", "-e", f"{commit}:{path}"], cwd=c.root, check=False).returncode == 0
+
+
+def suite_flakes(binding: dict, declarations: list[dict], changed: list[str], failed: list[dict],
+                 exists: Callable[[str], bool], timed_out: bool = False) -> dict:
+    """check_failures.known_flakes of a failed fullHealth run's failures, as suite_failures names them. A run that
+    timed out names no complete list, whatever a report written before the stop lists."""
+    selection = binding.get("selection") or {}
+    runs = [{**({"check": entry["check"]} if entry.get("check") else {}), "failures": entry["found"]["failures"],
+             "found": entry["found"], "timedOut": timed_out} for entry in failed]
+    return check_failures.known_flakes(runs, declarations, changed,
+                                       [check["id"] for check in selection.get("catalogue") or []],
+                                       selection.get("readers") or [], exists, _merge_queue().matches_any)
+
+
+def suite_changed(c, commit: str) -> list[str] | None:
+    """What lead-suite's commit changes: since its merge base with the record's integration target, else with the
+    delivery's base branch, so every commit the delivery carries is compared."""
+    integration = record_integration()
+    remote, target = (integration["remote"], integration["target"]) if integration else (c.remote, c.base_branch)
+    run(["git", "fetch", "-q", remote, target], cwd=c.root, check=False)
+    base = run(["git", "merge-base", commit, f"{remote}/{target}"], cwd=c.root, check=False)
+    return changed_between(c, base.stdout.strip(), commit) if base.returncode == 0 else None
+
+
+def suite_checks(failed: list[dict] | None, flakes: list[dict] | None) -> list[str]:
+    """The checks a failed lead-suite run names as failed; none for a run whose only failures were known flakes."""
+    if flakes:
+        return []
+    return [entry["check"] for entry in failed or [] if entry.get("check") and entry["found"]["failures"]]
 
 
 def suite_failure_words(entry: dict) -> str:
@@ -21716,7 +21882,7 @@ def budget_seconds(text: str) -> float | None:
 # run of the integration suite that finished under the same budget, how long it usually takes. A run that never
 # started, or one stopped part way, did not finish. The budget is read
 # from the commit itself, as the run will read it in its checkout. A start the journal refuses never holds the run.
-SUITE_FINISHED = ("passed", "over-budget", "failed")
+SUITE_FINISHED = ("passed", "over-budget", "flaky", "failed")
 
 
 def suite_started(c, commit: str, argv: list[str]) -> None:
@@ -23027,6 +23193,7 @@ class Doctor:
             ("platform", "host and tools", (), self.platform),
             ("binding", "orchestration binding", ("platform",), self.check_binding),
             ("candidate", "merge queue candidate step", ("binding",), self.candidate_step),
+            ("scopes", "diff-scoped checks", ("binding",), self.diff_scopes),
             ("config", "configuration", ("platform",), self.config),
             ("lenses", "review lenses", ("config",), self.review_lenses),
             ("generation", "release generation", ("platform",), self.generation),
@@ -23266,6 +23433,16 @@ class Doctor:
             return "wrong", (f"the binding's candidate step can't run: {'; '.join(problems)}; fix: correct its argv in "
                              ".agents/orchestration.json, then run it once by hand with a branch that exists")
         return "ok", f"{' '.join(argv)} resolves"
+
+    def diff_scopes(self):
+        import merge_queue  # noqa: E402  (the installed release's own, which check_binding put on the path)
+        unscoped = merge_queue.scopeless(self.binding)
+        if not unscoped:
+            return "ok", "every diff-scoped check takes its scope through {scopeFile}, or none is declared"
+        return "warn", (f"{', '.join(unscoped)} {'is' if len(unscoped) == 1 else 'are'} diff-scoped with no "
+                        "{scopeFile} in its argv, so it runs, and is re-run on the base, as a fixed check, whose base "
+                        "re-run covers nothing; fix: give it a whole {scopeFile} element and read its paths from that "
+                        "file, or declare it fixed")
 
     def base(self) -> str | None:
         """The delivery base: the named delivery file's baseBranch, or the binding's base.ref (also when the file
@@ -25261,7 +25438,8 @@ def main(argv: list[str] | None = None) -> None:
     p = command(sub, "open-pr"); p.add_argument("key"); p.add_argument("--title", required=True)
     p.add_argument("--body-file", required=True); p.set_defaults(fn=open_pr)
     p = command(sub, "pr-review-current", help="a reviewGate for the merge queue: exit 0 only when review.pr's "
-                "review is current and passing at --head")
+                "review is current and passing at --head; 4 when the wait ended before it arrived, 75 for a transient "
+                "forge failure")
     p.add_argument("--branch", required=True); p.add_argument("--head", required=True)
     p.add_argument("--wait", action="store_true", help="wait up to review.pr's waitSeconds for the review")
     p.set_defaults(fn=pr_review_current)

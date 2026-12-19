@@ -359,9 +359,14 @@ python3 -B <skill>/scripts/merge_queue.py [--repo <checkout top level>] --state 
   re-run start, verdict, stop. A re-run that was stopped, not failed, is no
   verdict: it journals `base.rerun.stopped`, breaks no base and puts the
   candidate back to `queued`, once for each pair of candidate and base heads;
-  a second stop at the same pair stops it as `base_rerun_stopped`. A failure made only of the binding's
-  declared flakes is retried once and journaled as `check.retried`; any other
-  failure is never retried. A failure made only of tests the lead declared the
+  a second stop at the same pair stops it as `base_rerun_stopped`. A failure made only of known flakes,
+  named tests a declaration with `tests` names in a module the candidate doesn't touch by its file or a path
+  its readers name, is excused with no retry: the row names the references in `flake`, and `check.excused`
+  is journaled with them; a whole-check declaration excuses nothing. `lead-suite` records such a run `flaky`
+  and exits 0, and the supervisor's full run journals `base.flaky` with no rerun, so a merge, the
+  integration and its change request go on with no rerun; any other failure holds until it is diagnosed. Any
+  other failure made only of the binding's declared flakes is retried once and journaled as
+  `check.retried`; any other failure is never retried. A failure made only of tests the lead declared the
   base known to fail, at the base head, is excused: the check stays failed, its
   row names the repair in `known`, `check.excused` is journaled in place of
   `check.failed`, and the candidate merges when nothing else failed. Only a

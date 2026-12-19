@@ -296,6 +296,12 @@ if args[:1] == ["--flaky-once"]:
             print("FAIL: " + test + " flaked")
         sys.exit(1)
     sys.exit(0)
+if args[:1] == ["--fails-with"]:
+    # Fails on a tree carrying the named file until the test marks it fixed; the base and other trees pass.
+    if pathlib.Path(args[1]).exists() and not pathlib.Path(os.environ["MQ_LOG"] + ".fixed-" + name).exists():
+        print("FAIL: test_" + name + " boom")
+        sys.exit(1)
+    sys.exit(0)
 if args[:1] == ["--hang-once"]:
     # Says it started, then hangs while the hang flag exists, so a test can kill the runner mid-check.
     pathlib.Path(os.environ["MQ_LOG"] + ".started").write_text(str(os.getpid()))
@@ -465,6 +471,9 @@ git("fetch", "--quiet", remote, "+refs/heads/" + onto + ":refs/forge/main", "+re
 tree = git("rev-parse", expected + "^{tree}")
 if os.environ.get("MQ_MERGE") == "unverified":
     tree = git("rev-parse", base + "^{tree}")
+if os.environ.get("MQ_MERGE") == "merge-tree":
+    # A forge that merges onto whatever the base holds now, as a real one does.
+    tree = git("merge-tree", "--write-tree", "--no-messages", base, expected).splitlines()[0]
 parents = ["-p", expected, "-p", base] if os.environ.get("MQ_MERGE") == "swapped" else ["-p", base, "-p", expected]
 if os.environ.get("MQ_MERGE") == "squash":
     # One new commit on the base with the candidate's tree, as a squash merge makes.
@@ -1789,6 +1798,16 @@ class RegenerableListingTests(MergeQueueTestCase):
         self.assertEqual(self.digests(adopter)["src/new.txt"], hashlib.sha256(b"new\n").hexdigest())
         self.assertEqual(adopter.show("origin/main", "gen/generated.txt"), "app one\nlib two\nnew")
 
+    def test_a_candidate_that_adds_an_output_stops_when_the_base_changed_more_than_digests(self) -> None:
+        # Decision 26: the base also set a field no regenerator writes, so taking the candidate's lock whole would drop it.
+        adopter = self.lock_adopter()
+        head = self.candidate(adopter, self.side({"src/new.txt": "new\n"}, listed={**self.START, "src/new.txt": "new\n"}))
+        base = adopter.advance_base(self.side({"src/lib.txt": "lib two\n"}, note="set by hand on the base"))
+        results = self.run_queue(adopter, "feature")
+        self.stopped_naming_the_lock(adopter, results, base, head,
+                                     "the base changed gen/lock.json beyond what the regenerators write")
+        self.assertFalse([line for line in adopter.log_lines() if line.startswith("check ")], "no check ran")
+
     def test_a_candidate_that_removes_an_output_merges_when_the_base_changed_only_digests(self) -> None:
         adopter = self.lock_adopter()
         listed = {path: text for path, text in self.START.items() if path != "src/lib.txt"}
@@ -1953,6 +1972,18 @@ class RegenerableListingTests(MergeQueueTestCase):
                 got = self.batched(adopter, self.side({"src/lib.txt": "lib two\n"}), self.side(member, listed=listed))
                 self.assertEqual(got["document"]["outcome"], "merged", got["document"].get("stop"))
                 self.assertCurrentDigests(adopter, list(listed))
+        with self.subTest("only the member adds an output, and the batch's side changed more than digests"):
+            self.fresh()
+            adopter = self.lock_adopter()
+            first = self.side({"src/lib.txt": "lib two\n"}, note="set by hand in the batch")
+            got = self.batched(adopter, first, self.side({"src/new.txt": "new\n"}, listed={**self.START, "src/new.txt": "new\n"}))
+            self.assertEqual(got["document"]["stop"]["reason"], "source_conflict")
+            for said in ("dropped from the batch", "the batch built so far changed gen/lock.json beyond what the regenerators write"):
+                self.assertIn(said, got["document"]["stop"]["detail"])
+            self.assertEqual(got["document"]["stop"]["paths"], ["gen/lock.json"])
+            self.assertEqual(adopter.tip("member"), got["head"])
+            # What landed is the first member's lock, its hand-set field kept.
+            self.assertEqual(adopter.show("origin/main", "gen/lock.json").rstrip("\n"), first["gen/lock.json"].rstrip("\n"))
         with self.subTest("only the batch's side added an output"):
             self.fresh()
             adopter = self.lock_adopter()
@@ -2036,11 +2067,13 @@ class RegenerableListingTests(MergeQueueTestCase):
 
 
 REVIEW_GATE = """
-import os, subprocess, sys, time
+import os, shutil, subprocess, sys, time
 remote = os.environ["MQ_REMOTE"]
 branch, head = sys.argv[1], sys.argv[2]
 with open(os.environ["MQ_LOG"], "a") as log:
     log.write("review " + branch + " " + head + "\\n")
+if os.environ.get("MQ_STATE_FILE"):  # the record as the gate found it, for a case that reads the checking panel
+    shutil.copy(os.environ["MQ_STATE_FILE"], os.environ["MQ_LOG"] + ".at-review-" + head)
 listed = subprocess.run(["git", "ls-remote", "--heads", remote, "refs/heads/" + branch],
                         capture_output=True, text=True, check=True).stdout.split()
 mode = os.environ.get("MQ_REVIEW", "current")
@@ -2051,11 +2084,65 @@ if mode == "pause":
     time.sleep(2)
 if mode == "missing":
     sys.exit("no review by the pipeline yet; token=ghp_SECRETVALUE123")
+if mode == "pending":
+    sys.stderr.write("no current review yet (waited 1s)\\n")
+    sys.exit(4)
 if mode == "stale" or not listed or listed[0] != head:
     sys.exit("the latest review is of another head")
 """
 
 GATE = {"argv": [PY, "tools/review_gate.py", "{branch}", "{expectedHead}"], "timeoutSeconds": 10}
+
+
+# A forge step that answers 75 (try again later) by a plan, then runs the step: "N" times before it answers, "always",
+# "after" (the step runs, then answers 75 the first time), or "file", which reads the plan from MQ_LOG.plan-<step>.
+TEMPFAIL = """
+import os, pathlib, subprocess, sys
+step, plan = sys.argv[1], sys.argv[2]
+log = os.environ["MQ_LOG"]
+if plan == "file":
+    plan = pathlib.Path(log + ".plan-" + step).read_text().strip()
+counter = pathlib.Path(log + ".tempfail-" + step)
+seen = int(counter.read_text()) if counter.exists() else 0
+counter.write_text(str(seen + 1))
+if plan == "after":
+    code = subprocess.run(sys.argv[3:]).returncode
+    sys.exit(75 if code == 0 and seen == 0 else code)
+if plan == "always" or seen < int(plan):
+    with open(log, "a") as out:
+        out.write("tempfail " + step + "\\n")
+    sys.stderr.write("forge: HTTP 429, rate limited; try again later\\n")
+    sys.exit(75)
+sys.exit(subprocess.run(sys.argv[3:]).returncode)
+"""
+
+
+def tempfailing(argv: list[str], step: str, plan: str) -> list[str]:
+    """A binding step that answers 75 by ``plan`` before it runs ``argv`` (see TEMPFAIL)."""
+    return [PY, "tools/tempfail.py", step, plan, *argv]
+
+
+def tempfail_adopter(case: "MergeQueueTestCase", steps: dict[str, str], environment: dict[str, str] | None = None,
+                     binding_changes: dict | None = None, files: dict[str, str] | None = None) -> Adopter:
+    """An adopter whose named forge steps answer 75 by their plans, with the wrapper and ``files`` on its base."""
+    adopter = case.environment_adopter(environment or {}, binding_changes)
+    adopter.binding.update({step: tempfailing(adopter.binding[step], step, plan) for step, plan in steps.items()})
+    adopter.advance_base({"tools/tempfail.py": TEMPFAIL.lstrip(), **(files or {}),
+                          ".agents/orchestration.json": json.dumps(adopter.binding, indent=2) + "\n"})
+    return adopter
+
+
+def patient(runner: "queue.Runner") -> list[float]:
+    """Give a runner a clock its own sleeps advance, so a retry waits no real time; returns the waits it took."""
+    slept: list[float] = []
+    now = [0.0]
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    runner.clock, runner.sleep = (lambda: now[0]), sleep
+    return slept
 
 
 class ReviewGateTests(MergeQueueTestCase):
@@ -2136,6 +2223,108 @@ class ReviewGateTests(MergeQueueTestCase):
         document = self.run_queue(adopter, "feature")[-1].document()
         self.assertEqual(document["outcome"], "merged", document.get("stop"))
 
+    def carrying(self, review: str = "current") -> Adopter:
+        """A gate that carries the review across a clean sync, and copies the record as it found it."""
+        adopter = self.environment_adopter({"MQ_REVIEW": review}, {"reviewGate": {**GATE, "carry": "clean-sync"}})
+        adopter.binding["environment"]["MQ_STATE_FILE"] = str(adopter.state / state_tool.STATE_FILE)
+        adopter.advance_base({"tools/review_gate.py": REVIEW_GATE.lstrip(),
+                              ".agents/orchestration.json": json.dumps(adopter.binding, indent=2) + "\n"})
+        return adopter
+
+    def reviewed(self, adopter: Adopter) -> list[list[str]]:
+        return [line.split()[1:] for line in adopter.log_lines() if line.startswith("review ")]
+
+    def test_a_clean_sync_carries_the_review_checked_at_the_handed_head_before_the_branch_moves(self) -> None:
+        adopter = self.carrying()
+        handed = self.candidate(adopter, {"src/app.txt": "app two\n"})
+        base = adopter.advance_base({"src/lib.txt": "lib two\n"})
+        document = self.run_queue(adopter, "feature")[-1].document()
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+        # Once, at the handed head, before ready: the branch hadn't moved, so the gate read it there.
+        self.assertEqual(self.forge_steps(adopter), ["review feature", "forge ready", "forge merge"])
+        self.assertEqual(self.reviewed(adopter), [["feature", handed]])
+        self.assertNotEqual(document["syncedHead"], handed, "the base moved, so the sync made a new head")
+        [carried] = journaled(adopter, "review.gate.carried", "feature")
+        self.assertFacts(carried, "review.gate.carried",
+                         {"from": handed, "to": document["syncedHead"], "base": {"ref": "main", "head": base}})
+        # While the gate ran, the checking panel held its step, with its start.
+        found = json.loads(Path(str(adopter.root / "log.txt") + ".at-review-" + handed).read_text())
+        panel = found["meta"]["checking"]["now"]
+        self.assertEqual(panel["subject"], "feature")
+        [step] = panel["steps"]
+        self.assertEqual((step["label"], step["state"]), (f"review at {handed[:7]}", "running"))
+        self.assertIn("startedAt", step)
+        self.assertIsNone(json.loads((adopter.state / state_tool.STATE_FILE).read_text())["meta"]["checking"]["now"], "the panel is cleared after the merge")
+
+    def test_a_sync_with_a_conflicted_regenerable_path_runs_the_gate_at_the_synced_head(self) -> None:
+        adopter = self.carrying()
+        handed = self.candidate(adopter, {"src/app.txt": "app two\n", "gen/generated.txt": "app two\nlib one\n"})
+        adopter.advance_base({"src/lib.txt": "lib two\n", "gen/generated.txt": "app one\nlib two\n"})
+        document = self.run_queue(adopter, "feature")[-1].document()
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+        self.assertEqual(self.forge_steps(adopter), ["forge ready", "review feature", "forge merge"])
+        self.assertEqual(self.reviewed(adopter), [["feature", document["syncedHead"]]])
+        self.assertNotEqual(document["syncedHead"], handed)
+        self.assertEqual(journaled(adopter, "review.gate.carried"), [])
+
+    def test_a_carried_review_no_longer_current_stops_before_the_branch_moves(self) -> None:
+        adopter = self.carrying("stale")
+        handed = self.candidate(adopter, {"src/app.txt": "app two\n"})
+        adopter.advance_base({"src/lib.txt": "lib two\n"})
+        before = adopter.tip("main")
+        document = self.assertStopped(self.run_queue(adopter, "feature"), "review_not_current")
+        self.assertIn(f"no current review at {handed}", document["stop"]["detail"])
+        self.assertNotIn("leftOnBranch", document["stop"])
+        # Neither ready nor merge ran, and the lane's branch never left its handed head.
+        self.assertEqual(self.forge_steps(adopter), ["review feature"])
+        self.assertEqual(adopter.tip("feature"), handed)
+        self.assertEqual(adopter.tip("main"), before)
+        self.assertEqual(journaled(adopter, "review.gate.carried"), [])
+
+    def test_a_gate_whose_wait_ended_before_the_review_arrived_says_so(self) -> None:
+        adopter = self.gated("pending")
+        self.candidate(adopter, {"src/app.txt": "app two\n"})
+        before = adopter.tip("main")
+        document = self.assertStopped(self.run_queue(adopter, "feature"), "review_not_current")
+        self.assertRegex(document["stop"]["detail"],
+                         rf"^the review of {document['syncedHead']} didn't arrive within \d+s: feature has no current "
+                         rf"review at {document['syncedHead']}; its output is in logs/\S+\.log under the state directory$")
+        self.assertFalse(document["stop"]["queueStopped"])
+        self.assertEqual(adopter.tip("main"), before)
+        self.assertNotIn("forge merge", self.forge_steps(adopter))
+
+    def test_a_batch_member_clean_against_the_base_it_lands_on_carries(self) -> None:
+        adopter = self.carrying()
+        one = self.candidate(adopter, {"src/one.txt": "one\n"}, name="one")
+        two = self.candidate(adopter, {"src/two.txt": "two\n"}, name="two")
+        base = adopter.tip("main")
+        documents = {result.document()["candidate"]: result.document()
+                     for result in adopter.runner().run_command("batch", ["one", "two"])}
+        self.assertEqual((documents["one"]["outcome"], documents["two"]["outcome"]), ("merged", "merged"))
+        self.assertEqual(self.reviewed(adopter), [["one", one], ["two", two]])
+        carried = journaled(adopter, "review.gate.carried")
+        self.assertEqual([entry["subject"] for entry in carried], ["one", "two"])
+        # Each against the base it landed on: two's is the base one landed as.
+        self.assertFacts(carried[0], "review.gate.carried", {
+            "from": one, "to": documents["one"]["syncedHead"], "base": {"ref": "main", "head": base}})
+        self.assertFacts(carried[1], "review.gate.carried", {
+            "from": two, "to": documents["two"]["syncedHead"],
+            "base": {"ref": "main", "head": documents["one"]["mergedHead"]}})
+
+    def test_a_batch_member_that_conflicts_with_the_one_before_it_is_reviewed_at_its_synced_head(self) -> None:
+        # Each is clean against the starting base, but both change the generated file, so the second conflicts with
+        # the first once it has landed; the conflict is in a regenerable path, so the batch still lands it.
+        adopter = self.carrying()
+        one = self.candidate(adopter, {"src/app.txt": "app two\n", "gen/generated.txt": "app two\nlib one\n"},
+                             name="one")
+        self.candidate(adopter, {"src/lib.txt": "lib two\n", "gen/generated.txt": "app one\nlib two\n"}, name="two")
+        documents = {result.document()["candidate"]: result.document()
+                     for result in adopter.runner().run_command("batch", ["one", "two"])}
+        self.assertEqual((documents["one"]["outcome"], documents["two"]["outcome"]), ("merged", "merged"),
+                         [documents["one"].get("stop"), documents["two"].get("stop")])
+        self.assertEqual(self.reviewed(adopter), [["one", one], ["two", documents["two"]["syncedHead"]]])
+        self.assertEqual([entry["subject"] for entry in journaled(adopter, "review.gate.carried")], ["one"])
+
     def test_without_a_gate_merging_is_unchanged(self) -> None:
         adopter = self.environment_adopter({"MQ_REVIEW": "missing"})
         self.candidate(adopter, {"src/app.txt": "app two\n"})
@@ -2155,11 +2344,68 @@ class ReviewGateTests(MergeQueueTestCase):
             with self.subTest(name):
                 problems = queue.binding_errors({**binding, "reviewGate": gate})
                 self.assertTrue(any(error in problem for problem in problems), problems)
+        with self.subTest("a carry other than clean-sync"):
+            problems = queue.binding_errors({**binding, "reviewGate": {**GATE, "carry": "always"}})
+            self.assertTrue(any(problem.startswith("/reviewGate/carry") for problem in problems), problems)
+        self.assertEqual(queue.binding_errors({**binding, "reviewGate": {**GATE, "carry": "clean-sync"}}), [])
         for head in ("{expectedHead}", "{head}"):
             with self.subTest(head=head):
                 self.assertEqual(queue.binding_errors({**binding, "reviewGate": {"argv": [PY, "gate.py", head]}}), [])
         self.assertEqual(queue.binding_errors({**binding, "reviewGate": {**GATE, "timeoutSeconds": 60}}), [],
                          "a gate may take the whole ceiling")
+
+
+    def test_a_ready_that_answers_75_twice_is_tried_again_and_merges(self) -> None:
+        adopter = tempfail_adopter(self, {"ready": "2"})
+        self.candidate(adopter)
+        runner = adopter.runner()
+        slept = patient(runner)
+        document = runner.run_command("run", ["feature"])[-1].document()
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+        # Tried again after 5 seconds, then 10: the waits double.
+        self.assertEqual(slept, [5.0, 10.0])
+        self.assertEqual([line for line in adopter.log_lines() if line.startswith(("tempfail", "forge ready"))],
+                         ["tempfail ready", "tempfail ready", "forge ready feature"])
+        self.assertEqual((journaled(adopter, "base.broken"), journaled(adopter, "candidate.stopped")), ([], []))
+
+    def test_a_review_gate_that_answers_75_is_tried_again_and_one_that_keeps_answering_it_pauses(self) -> None:
+        for plan, outcome in (("1", "merged"), ("always", "stopped")):
+            with self.subTest(plan=plan):
+                self.fresh()
+                gate = {**GATE, "argv": tempfailing(GATE["argv"], "review", plan)}
+                adopter = tempfail_adopter(self, {}, {"MQ_REVIEW": "current"},
+                                           {"reviewGate": gate, "forgeRetrySeconds": 30},
+                                           files={"tools/review_gate.py": REVIEW_GATE.lstrip()})
+                self.candidate(adopter)
+                before = adopter.tip("main")
+                runner = adopter.runner()
+                slept = patient(runner)
+                document = runner.run_command("run", ["feature"])[-1].document()
+                self.assertEqual(document["outcome"], outcome, document.get("stop"))
+                self.assertEqual(journaled(adopter, "base.broken"), [])
+                if plan == "1":
+                    self.assertEqual(slept, [5.0])
+                    continue
+                # Within forgeRetrySeconds (30): waits of 5 and 10, then the 15 left.
+                self.assertEqual(slept, [5.0, 10.0, 15.0])
+                self.assertEqual(document["stop"]["reason"], "forge_unavailable")
+                self.assertFalse(document["stop"]["queueStopped"])
+                self.assertIn("review-gate answered 75, try again later, for 30s: forge: HTTP 429", document["stop"]["detail"])
+                self.assertEqual(adopter.tip("main"), before)
+                # The lane's branch is back at its handed head, and the candidate is queued again.
+                self.assertEqual(adopter.tip("feature"), adopter.item("feature")["head"])
+                self.assertEqual(adopter.item("feature")["stage"], "queued")
+
+    def test_the_binding_takes_forge_retry_seconds_within_an_hour(self) -> None:
+        binding = Adopter.default_binding(type("Fixture", (), {"work": Path("/work"), "state": Path("/state"),
+                                                                "remote": Path("/r"), "log": Path("/l")})())
+        for seconds in (1, 300, 3600):
+            with self.subTest(seconds=seconds):
+                self.assertEqual(queue.binding_errors({**binding, "forgeRetrySeconds": seconds}), [])
+        for seconds in (0, 3601, 2.5, "300"):
+            with self.subTest(seconds=seconds):
+                problems = queue.binding_errors({**binding, "forgeRetrySeconds": seconds})
+                self.assertTrue(any(problem.startswith("/forgeRetrySeconds") for problem in problems), problems)
 
 
 class MergeRefusalDetailTests(MergeQueueTestCase):
@@ -2261,6 +2507,120 @@ class MergeRefusalDetailTests(MergeQueueTestCase):
         tail = queue.scrubbed_tail(straddling, environment, limit=25)
         self.assertEqual(tail, ("[redacted]" + "y" * 20)[-25:])
         self.assertFalse(any(part in tail for part in ("value", "the-token", "of-the")))
+
+
+    def test_a_refusing_forge_step_stops_only_the_candidate_and_a_wrong_merged_tree_stops_the_queue(self) -> None:
+        for environment, reason in (({"MQ_READY": "refuse"}, "ready_refused"), ({"MQ_MERGE": "refuse"}, "merge_refused"),
+                                    ({"MQ_MERGE": "unverified"}, "merged_unverified")):
+            with self.subTest(reason=reason):
+                self.fresh()
+                adopter = self.environment_adopter(environment)
+                self.candidate(adopter)
+                document = self.assertStopped(self.run_queue(adopter, "feature"), reason)
+                stops_queue = reason == "merged_unverified"
+                self.assertEqual(document["stop"]["queueStopped"], stops_queue)
+                self.assertEqual([entry["data"]["reason"] for entry in journaled(adopter, "base.broken")],
+                                 [reason] if stops_queue else [])
+                self.assertEqual(adopter.item("feature")["stage"], "stopped")
+                [stopped] = journaled(adopter, "candidate.stopped", "feature")
+                self.assertNotIn("requeued", stopped["data"])
+
+    def test_a_merge_that_keeps_answering_75_pauses_the_candidate_and_a_later_turn_merges_it(self) -> None:
+        adopter = tempfail_adopter(self, {"merge": "file"})
+        (Path(str(adopter.log) + ".plan-merge")).write_text("always\n")
+        self.candidate(adopter)
+        self.candidate(adopter, {"src/lib.txt": "lib two\n"}, name="other")
+        before = adopter.tip("main")
+        runner = adopter.runner()
+        slept = patient(runner)
+        document = runner.run_command("run", ["feature"])[-1].document()
+        Draft202012Validator(schema("merge-queue-result")).validate(document)
+        self.assertEqual(document["stop"]["reason"], "forge_unavailable")
+        self.assertFalse(document["stop"]["queueStopped"])
+        # The default forgeRetrySeconds, 300: waits doubling from 5 to at most 60, the last cut to what is left.
+        self.assertEqual(slept, [5.0, 10.0, 20.0, 40.0, 60.0, 60.0, 60.0, 45.0])
+        self.assertEqual(adopter.log_lines().count("tempfail merge"), 9)
+        self.assertEqual(adopter.tip("main"), before)
+        self.assertEqual(adopter.tip("feature"), adopter.item("feature")["head"])
+        self.assertEqual(adopter.item("feature")["stage"], "queued")
+        # The pause is journaled with its cause, and nothing is broken.
+        [paused] = journaled(adopter, "candidate.stopped", "feature")
+        self.assertEqual((paused["data"]["reason"], paused["data"]["requeued"]), ("forge_unavailable", True))
+        self.assertIn("merge answered 75, try again later, for 300s: forge: HTTP 429", paused["data"]["detail"])
+        self.assertEqual(journaled(adopter, "base.broken"), [])
+        # The queue goes on serving: another candidate merges once the forge answers.
+        (Path(str(adopter.log) + ".plan-merge")).write_text("0\n")
+        self.assertEqual(self.run_queue(adopter, "other")[-1].document()["outcome"], "merged")
+        # And a later turn takes the paused candidate again and merges it.
+        document = self.run_queue(adopter, "feature")[-1].document()
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+
+    def test_a_merge_that_lands_and_answers_75_is_merged_and_not_tried_again(self) -> None:
+        adopter = tempfail_adopter(self, {"merge": "after"})
+        self.candidate(adopter)
+        runner = adopter.runner()
+        slept = patient(runner)
+        document = runner.run_command("run", ["feature"])[-1].document()
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+        self.assertEqual(slept, [])
+        self.assertEqual([line for line in adopter.log_lines() if line.startswith("forge merge")],
+                         [f"forge merge feature {document['syncedHead']}"])
+        self.assertEqual(adopter.item("feature")["landedSha"], adopter.tip("main"))
+        self.assertEqual(journaled(adopter, "candidate.stopped"), [])
+
+    def test_a_candidate_step_that_keeps_answering_75_pauses_rather_than_stopping_unresolved(self) -> None:
+        adopter = tempfail_adopter(self, {"candidate": "always"}, binding_changes={"forgeRetrySeconds": 10})
+        self.candidate(adopter)
+        runner = adopter.runner()
+        slept = patient(runner)
+        document = runner.run_command("run", ["feature"])[-1].document()
+        self.assertEqual(document["stop"]["reason"], "forge_unavailable")
+        self.assertIn("candidate answered 75", document["stop"]["detail"])
+        self.assertEqual(slept, [5.0, 5.0])
+        self.assertEqual(adopter.item("feature")["stage"], "queued")
+        self.assertEqual(journaled(adopter, "base.broken"), [])
+
+
+    def test_a_merge_answering_75_while_another_commit_lands_is_tried_again_not_read_as_landed(self) -> None:
+        # The base moves under the merge, but the forge merged nothing: the move alone is no landing.
+        adopter = tempfail_adopter(self, {"merge": "1"}, {"MQ_MERGE": "merge-tree"})
+        self.candidate(adopter)
+        made: list[str] = []
+        runner = adopter.runner(seams={"after_branch_moved": lambda runner, subject: made or made.append(
+            adopter.advance_base({"docs/other.txt": "other\n"}))})
+        slept = patient(runner)
+        document = runner.run_command("run", ["feature"])[-1].document()
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+        self.assertEqual(slept, [5.0])
+        self.assertEqual((adopter.log_lines().count("tempfail merge"),
+                          len([line for line in adopter.log_lines() if line.startswith("forge merge")])), (1, 1))
+        [merged] = journaled(adopter, "candidate.merged", "feature")
+        self.assertEqual(merged["data"]["beside"], made)
+        self.assertEqual(journaled(adopter, "base.broken"), [])
+
+    def test_a_pause_names_the_commit_it_left_on_a_branch_the_lane_pushed_to(self) -> None:
+        adopter = tempfail_adopter(self, {"merge": "always"}, binding_changes={"forgeRetrySeconds": 10})
+        self.candidate(adopter)
+        runner = adopter.runner()
+        slept = patient(runner)
+        waited = runner.sleep
+        pushed: list[str] = []
+
+        def push_while_waiting(seconds: float) -> None:
+            # The lane pushes a fix while the queue waits to try the merge again.
+            if not pushed:
+                pushed.append(adopter.lane_push("feature", {"src/fix.txt": "fix\n"}))
+            waited(seconds)
+
+        runner.sleep = push_while_waiting
+        document = runner.run_command("run", ["feature"])[-1].document()
+        self.assertEqual(document["stop"]["reason"], "forge_unavailable")
+        self.assertEqual(slept, [5.0, 5.0])
+        # The queue left the lane's push alone, its own synced commit beneath it, and the pause says so.
+        self.assertEqual(adopter.tip("feature"), pushed[0])
+        [paused] = journaled(adopter, "candidate.stopped", "feature")
+        self.assertEqual(paused["data"]["leftOnBranch"], document["syncedHead"])
+        self.assertTrue(paused["data"]["requeued"])
 
 
 class StepStderrTests(MergeQueueTestCase):
@@ -4872,10 +5232,13 @@ class CheckVisibilityTests(MergeQueueTestCase):
                                                          "log": rerun["log"]}]}, because=[started])
         self.assertNotIn("flaked on the base", (adopter.state / rerun["log"]).read_text(encoding="utf-8"))
 
-    def test_a_declared_flake_failing_its_base_retry_too_breaks_the_base_naming_its_tests_and_log(self) -> None:
+    def test_a_declared_flake_failing_its_base_retry_too_is_the_base_s_own_and_breaks_nothing(self) -> None:
         adopter = self.base_flake_adopter("always")
         results = self.run_queue(adopter, "feature")
-        document = self.assertStopped(results, "base_broken")
+        # The base's retry fails only test_launcher_cancel and the candidate only test_real: unrelated, the failure
+        # stays the candidate's, and the base's tests and log stay on the row.
+        document = self.assertStopped(results, "check_failed")
+        self.assertFalse(document["stop"]["queueStopped"])
         self.assertEqual(len(self.journal(adopter, "check.retried")), 1)
         row = next(check for check in adopter.item("feature")["checks"] if check["id"] == "suite")
         rerun = row["baseRerun"]
@@ -4884,15 +5247,12 @@ class CheckVisibilityTests(MergeQueueTestCase):
         # The candidate's own run keeps its tests and log beside the re-run's.
         self.assertEqual(row["failures"], ["test_real"])
         self.assertNotEqual(row["log"], rerun["log"])
-        words = f"suite (failing test_launcher_cancel; log {rerun['log']})"
-        self.assertIn(words, document["stop"]["detail"])
-        [broken] = self.journal(adopter, "base.broken")
+        self.assertIn(f"suite (failing test_real; log {row['log']})", document["stop"]["detail"])
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
         [finished] = self.journal(adopter, "base.rerun.finished")
-        self.assertFacts(broken, "base.broken", {"source": "queue", "reason": "base_broken",
-                                                 "detail": document["stop"]["detail"],
-                                                 "head": finished["data"]["base"]["head"]}, because=[finished])
+        self.assertEqual(finished["data"]["verdict"], "candidate_failed")
         self.assertEqual(finished["data"]["results"],
-                         [{"check": "suite", "result": "failed", "retried": True, "log": rerun["log"]}])
+                         [{"check": "suite", "result": "unrelated", "retried": True, "log": rerun["log"]}])
 
     def test_a_base_rerun_failure_keeps_its_log_and_names_its_tests_like_a_check_failure(self) -> None:
         adopter = self.visible_adopter([check_entry("suite", "--fail-with", "test_alpha", "test_beta")])
@@ -4918,15 +5278,16 @@ class CheckVisibilityTests(MergeQueueTestCase):
         # No flake is declared, so nothing is retried.
         self.assertEqual(self.journal(adopter, "check.retried"), [])
 
-    def test_a_base_rerun_that_times_out_is_never_retried_even_under_a_whole_check_flake(self) -> None:
+    def test_a_base_rerun_that_times_out_is_never_retried_even_under_a_whole_check_flake_and_gives_no_verdict(self) -> None:
         adopter = self.visible_adopter([check_entry("hang", "--sleep-child", timeoutSeconds=2)],
                                        flakes=[{"check": "hang", "ref": "FLAKE-3"}])
         self.candidate(adopter, {"src/candidate.txt": "candidate\n"})
-        document = self.assertStopped(self.run_queue(adopter, "feature"), "base_broken")
-        self.assertIn("hang", document["stop"]["detail"])
-        # A timeout is a failure, never a stop: the base is broken.
-        self.assertEqual(len(self.journal(adopter, "base.broken")), 1)
-        self.assertEqual(self.journal(adopter, "base.rerun.stopped"), [])
+        document = self.assertStopped(self.run_queue(adopter, "feature"), "base_rerun_stopped")
+        self.assertIn("hang timed out on the main line, which says nothing of it", document["stop"]["detail"])
+        self.assertIn("queued again", document["stop"]["detail"])
+        # A timeout on the main line may be the machine's load as much as the base: no verdict, and nothing broken.
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
+        self.assertEqual(len(self.journal(adopter, "base.rerun.stopped")), 1)
         self.assertEqual(self.journal(adopter, "check.retried"), [])
         history = state_tool.read_state(adopter.state)["meta"]["checkHistory"]["checks"]
         self.assertEqual(history.get("hang", {}).get("flakes", 0), 0)
@@ -5492,6 +5853,74 @@ class CheckVisibilityTests(MergeQueueTestCase):
                 self.candidate(adopter)
                 self.assertStopped(self.run_queue(adopter, "feature"), "binding_invalid")
 
+    def test_a_diff_check_reads_the_candidate_s_paths_and_its_base_re_run_only_those_the_base_has(self) -> None:
+        area = KnownFailureTests.AREA
+        adopter = KnownFailureTests.scoped_adopter(self, {area: "bad1\n"})
+        # The candidate adds a path: its own run reads it, the base's re-run doesn't, and the failure there is new.
+        self.candidate(adopter, {area: "bad1\nmore\n", "notes/added.txt": "bad9\n"})
+        document = self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+        self.assertIn("scoped (1 new, 1 already failing on the main line; failing notes/added.txt:bad9, "
+                      "notes/area.txt:bad1; log ", document["stop"]["detail"])
+        self.assertEqual([scope["paths"] for scope in KnownFailureTests.scopes(adopter)],
+                         [["notes/added.txt", area], [area]])
+        row = next(check for check in adopter.item("feature")["checks"] if check["id"] == "scoped")
+        self.assertEqual(row["preExisting"], {"count": 1, "ids": ["notes/area.txt:bad1"]})
+
+    # A fixed check failing on each test its tree's notes/<id>.txt lists, on the base and the candidate alike, and
+    # writing check-failures/1 at its second argument, which bounds its list at ten. "silent" fails naming nothing.
+    LISTED = """
+import json, pathlib, sys
+name, report = sys.argv[1], pathlib.Path(sys.argv[2])
+listing = pathlib.Path("notes/" + name + ".txt")
+words = listing.read_text().split() if listing.exists() else []
+failing = [word for word in words if word != "silent"]
+for test in failing:
+    print("FAIL: " + test + " boom")
+report.parent.mkdir(parents=True, exist_ok=True)
+report.write_text(json.dumps({"version": "check-failures/1", "failures": [{"id": test} for test in failing],
+                              "totals": {"ran": len(failing) + 1, "failed": len(failing), "skipped": 0}}))
+sys.exit(1 if words else 0)
+"""
+
+    def test_a_base_re_run_failing_only_tests_the_candidate_didn_t_is_unrelated_and_breaks_nothing(self) -> None:
+        listed = {"id": "suite", "argv": [PY, "tools/listed.py", "suite", "reports/suite.json"], "cwd": ".",
+                  "reasons": ["suite"], "prerequisites": [],
+                  "report": {"path": "reports/suite.json", "format": "check-failures/1"}}
+        adopter = self.adopter({"alwaysRun": [listed], "checkOutput": FAILURE_OUTPUT})
+        adopter.advance_base({"tools/listed.py": self.LISTED.lstrip(), ".gitignore": "reports/\n",
+                              "notes/suite.txt": "test_b\n"})
+        self.candidate(adopter, {"notes/suite.txt": "test_a\n"})
+        document = self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+        self.assertFalse(document["stop"]["queueStopped"])
+        [finished] = journaled(adopter, "base.rerun.finished")
+        self.assertEqual(finished["data"]["verdict"], "candidate_failed")
+        self.assertEqual([(result["check"], result["result"]) for result in finished["data"]["results"]],
+                         [("suite", "unrelated")])
+        self.assertEqual(journaled(adopter, "base.broken"), [])
+        # The base's own failing tests stay on the row for the lead to read.
+        row = next(check for check in adopter.item("feature")["checks"] if check["id"] == "suite")
+        self.assertEqual(row["baseRerun"]["failures"], ["test_b"])
+        # Whatever the base fails beside the candidate's own test, or can't name completely, breaks it as before.
+        eleven = lambda prefix: " ".join(f"{prefix}{number:02d}" for number in range(11)) + "\n"
+        for name, base, candidate in (("shares a test", "test_a test_b\n", "test_a\n"),
+                                      ("the base lists ten of eleven", eleven("test_b"), "test_a\n"),
+                                      ("the candidate lists ten of eleven", "test_b\n", eleven("test_a")),
+                                      ("the base names nothing", "silent\n", "test_a\n")):
+            with self.subTest(name):
+                self.fresh()
+                adopter = self.adopter({"alwaysRun": [listed], "checkOutput": FAILURE_OUTPUT})
+                adopter.advance_base({"tools/listed.py": self.LISTED.lstrip(), ".gitignore": "reports/\n",
+                                      "notes/suite.txt": base})
+                self.candidate(adopter, {"notes/suite.txt": candidate})
+                document = self.assertStopped(self.run_queue(adopter, "feature"), "base_broken")
+                self.assertNotIn("unrelated", [result["result"] for entry in journaled(adopter, "base.rerun.finished")
+                                               for result in entry["data"]["results"]])
+                [broken] = journaled(adopter, "base.broken")
+                self.assertEqual(broken["data"]["detail"], document["stop"]["detail"])
+                if name == "shares a test":
+                    # The break names the base's failing tests and its log, as check.failed names the candidate's.
+                    self.assertIn("suite (failing test_a, test_b; log logs/", document["stop"]["detail"])
+
 
 class KnownFailureTests(MergeQueueTestCase):
     """A check the base itself fails, declared by the lead at a base head: a candidate whose only failures of it are the
@@ -5556,7 +5985,7 @@ class KnownFailureTests(MergeQueueTestCase):
         row = next(check for check in adopter.item("feature")["checks"] if check["id"] == "suite")
         self.assertEqual((row["state"], row["known"], row["failures"]), ("failed", "FIX-1", ["test_known_one", "test_known_two"]))
         words = state_tool.journal_words.words(excused)
-        self.assertEqual(words, {"head": "suite failed only where the main line is known to fail",
+        self.assertEqual(words, {"head": "suite failed only where it is known to fail",
                                  "line": "Known on the main line: test_known_one and test_known_two; tracked at FIX-1"})
         self.assertNotIn("flak", json.dumps(words).lower())
         # The landing excused the check, so its declaration stands at the merged head, as does the one no run read.
@@ -5641,9 +6070,11 @@ class KnownFailureTests(MergeQueueTestCase):
                 adopter.advance_base({".gitignore": "reports/\n"})
                 self.declare(adopter, "suite", ["test_known"])
                 self.candidate(adopter, {"notes/feature.txt": "feature\n"})
-                # The base re-run names only the declared test, yet can't be excused: the base is broken.
-                document = self.assertStopped(self.run_queue(adopter, "feature"), "base_broken")
-                self.assertTrue(document["stop"]["queueStopped"])
+                # The base re-run names only the declared test, yet can't be excused. A timed-out one reached no
+                # verdict, so the candidate goes back; the other is broken.
+                reason = "base_rerun_stopped" if name == "a timed-out run" else "base_broken"
+                document = self.assertStopped(self.run_queue(adopter, "feature"), reason)
+                self.assertEqual(document["stop"]["queueStopped"], reason == "base_broken")
                 self.assertEqual(self.journal(adopter, "check.excused"), [])
 
     def test_only_a_complete_list_of_declared_failures_is_excused_and_its_dependants_run(self) -> None:
@@ -5752,6 +6183,248 @@ class KnownFailureTests(MergeQueueTestCase):
         self.assertEqual({cid: (entry["state"], entry.get("known")) for cid, entry in self.checked(results).items()},
                          {"guard": ("failed", "FIX-1"), "focused": ("passed", None), "always": ("passed", None)})
 
+    # A diff-scoped check: it reads the paths its {scopeFile} lists, NUL-terminated, and fails once for each word
+    # starting "bad" in each listed file the tree has, as <path>:<word>. It notes each run's scope, and with a second
+    # argument writes check-failures/1 there, which bounds its list at ten.
+    SCOPED = """
+import json, os, pathlib, sys
+args = sys.argv[1:]
+paths = [path for path in pathlib.Path(args[0]).read_bytes().decode().split("\\0") if path]
+with open(os.environ["MQ_LOG"] + ".scopes", "a") as log:
+    log.write(json.dumps({"file": args[0], "cwd": os.getcwd(), "paths": paths}) + "\\n")
+failing = [path + ":" + word for path in paths if pathlib.Path(path).is_file()
+           for word in pathlib.Path(path).read_text().split() if word.startswith("bad")]
+for name in failing:
+    print("FAIL: " + name + " boom")
+if len(args) > 1:
+    report = pathlib.Path(args[1])
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(json.dumps({"version": "check-failures/1", "failures": [{"id": name} for name in failing],
+                                  "totals": {"ran": len(failing) + 1, "failed": len(failing), "skipped": 0}}))
+sys.exit(1 if failing else 0)
+"""
+    AREA = "notes/area.txt"
+
+    @classmethod
+    def scoped_adopter(cls, case: MergeQueueTestCase, base: dict[str, str], *, report: bool = False,
+                       more: tuple[dict, ...] = (), **declared: object) -> Adopter:
+        """An adopter whose one alwaysRun check, scoped, is diff-scoped, with ``base`` committed on main."""
+        argv = [PY, "tools/scoped.py", "{scopeFile}", *(["reports/scoped.json"] if report else [])]
+        scoped = {"id": "scoped", "argv": argv, "cwd": ".", "reasons": ["scoped"], "prerequisites": [], "scope": "diff",
+                  **({"report": {"path": "reports/scoped.json", "format": "check-failures/1"}} if report else {}),
+                  **declared}
+        adopter = case.adopter({"alwaysRun": [scoped, *more], "checkOutput": FAILURE_OUTPUT})
+        adopter.advance_base({"tools/scoped.py": cls.SCOPED.lstrip(), ".gitignore": "reports/\n", **base})
+        return adopter
+
+    @staticmethod
+    def scopes(adopter: Adopter) -> list[dict]:
+        """Each run of the scoped check, in order: its scope file, its folder and the paths it read, less the
+        fixture's postSync output, which every synced head changes and the base has once one lands."""
+        noted = Path(str(adopter.log) + ".scopes")
+        runs = [json.loads(line) for line in noted.read_text().splitlines()] if noted.exists() else []
+        return [{**run, "paths": [path for path in run["paths"] if path != "notes/fingerprint.txt"]} for run in runs]
+
+    @staticmethod
+    def rerun_result(entry: dict) -> dict:
+        [result] = entry["data"]["results"]
+        return {key: value for key, value in result.items() if key != "log"}
+
+    def test_a_diff_check_failing_only_where_the_main_line_does_merges_a_new_failure_stops_and_strict_stops(self) -> None:
+        adopter = self.scoped_adopter(self, {self.AREA: "bad1 bad2\n", "notes/clean.txt": "fine\n"})
+        self.candidate(adopter, {self.AREA: "bad1 bad2\nfine\n"})
+        self.assertMerged(self.run_queue(adopter, "feature"))
+        [finished] = self.journal(adopter, "base.rerun.finished")
+        self.assertEqual(finished["data"]["verdict"], "pre_existing")
+        self.assertEqual(self.rerun_result(finished),
+                         {"check": "scoped", "result": "pre_existing", "new": 0, "preExisting": 2})
+        for kind in ("base.broken", "candidate.stopped"):
+            self.assertEqual(self.journal(adopter, kind), [], kind)
+        row = next(check for check in adopter.item("feature")["checks"] if check["id"] == "scoped")
+        self.assertEqual((row["state"], row["preExisting"]),
+                         ("failed", {"count": 2, "ids": ["notes/area.txt:bad1", "notes/area.txt:bad2"]}))
+        self.assertEqual(state_tool.state_errors(state_tool.read_state(adopter.state)), [])
+        # Its base failure is over the candidate's paths, so it says nothing of the base at large: no baseReruns.
+        self.assertEqual(state_tool.read_state(adopter.state)["meta"].get("baseReruns") or [], [])
+        # The candidate's run and the base's re-run each read the candidate's one path, from a file outside the
+        # checkout they ran in.
+        scopes = self.scopes(adopter)
+        self.assertEqual([scope["paths"] for scope in scopes], [[self.AREA], [self.AREA]])
+        for scope in scopes:
+            self.assertFalse(Path(scope["file"]).resolve().is_relative_to(Path(scope["cwd"]).resolve()), scope)
+        # A new failure beside them stops the candidate, naming it first and counting the rest.
+        self.candidate(adopter, {self.AREA: "bad1 bad3 bad2\n"}, name="new-failure")
+        document = self.assertStopped(self.run_queue(adopter, "new-failure"), "check_failed")
+        self.assertFalse(document["stop"]["queueStopped"])
+        self.assertIn("scoped (1 new, 2 already failing on the main line; failing notes/area.txt:bad3, "
+                      "notes/area.txt:bad1, notes/area.txt:bad2; log ", document["stop"]["detail"])
+        new = self.journal(adopter, "base.rerun.finished")[-1]
+        self.assertEqual(new["data"]["verdict"], "candidate_failed")
+        self.assertEqual(self.rerun_result(new), {"check": "scoped", "result": "pre_existing", "new": 1, "preExisting": 2})
+        # strict stops a candidate that fails only where the main line does. Twelve failures, all already on the
+        # main line: the row counts them all and names the first ten.
+        twelve = " ".join(f"bad{number:02d}" for number in range(12))
+        binding = json.loads(json.dumps(adopter.binding))
+        binding["alwaysRun"][0]["preExisting"] = "strict"
+        adopter.advance_base({".agents/orchestration.json": json.dumps(binding, indent=2) + "\n", self.AREA: twelve + "\n"})
+        self.candidate(adopter, {self.AREA: twelve + "\nstrict\n"}, name="strict")
+        document = self.assertStopped(self.run_queue(adopter, "strict"), "check_failed")
+        self.assertIn("scoped (0 new, 12 already failing on the main line; failing notes/area.txt:bad00, ",
+                      document["stop"]["detail"])
+        row = next(check for check in adopter.item("strict")["checks"] if check["id"] == "scoped")
+        self.assertEqual(row["preExisting"], {"count": 12, "ids": [f"notes/area.txt:bad{number:02d}" for number in range(10)]})
+        self.assertEqual(self.journal(adopter, "base.rerun.finished")[-1]["data"]["verdict"], "pre_existing")
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
+
+    def test_a_diff_check_compares_only_complete_lists_and_never_breaks_the_base(self) -> None:
+        eleven = " ".join(f"bad{number:02d}" for number in range(11))
+        other = "notes/other.txt"
+        adopter = self.scoped_adopter(self, {self.AREA: eleven + "\n", other: "bad01 bad02\n",
+                                             "notes/clean.txt": "fine\n"}, report=True)
+
+        def judged(name: str) -> dict:
+            """The candidate stopped, its base re-run's one result, and no pre-existing count on its row."""
+            document = self.assertStopped(self.run_queue(adopter, name), "check_failed")
+            self.assertFalse(document["stop"]["queueStopped"])
+            finished = self.journal(adopter, "base.rerun.finished")[-1]
+            self.assertEqual(finished["data"]["verdict"], "candidate_failed")
+            self.assertNotIn("preExisting", next(check for check in adopter.item(name)["checks"]
+                                                 if check["id"] == "scoped"))
+            return self.rerun_result(finished)
+
+        # The candidate's list is complete and the base's report lists ten of eleven: nothing is pre-existing, and the
+        # base failing too breaks nothing.
+        self.candidate(adopter, {self.AREA: "bad00\n"})
+        self.assertEqual(judged("feature"), {"check": "scoped", "result": "failed"})
+        # The other way about: the base's list is complete, and the candidate's report lists ten of eleven.
+        self.candidate(adopter, {other: eleven + "\n"}, name="incomplete")
+        self.assertEqual(judged("incomplete"), {"check": "scoped", "result": "failed"})
+        # Both complete, sharing no failure: the base's failures are its own, not the candidate's.
+        self.candidate(adopter, {other: "bad99\n"}, name="disjoint")
+        self.assertEqual(judged("disjoint"), {"check": "scoped", "result": "failed"})
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
+        # The base passes the candidate's path: the failure is the candidate's.
+        self.candidate(adopter, {"notes/clean.txt": "bad1\n"}, name="clean")
+        self.assertStopped(self.run_queue(adopter, "clean"), "check_failed")
+        passed = self.journal(adopter, "base.rerun.finished")[-1]
+        self.assertEqual((passed["data"]["verdict"], self.rerun_result(passed)),
+                         ("candidate_failed", {"check": "scoped", "result": "passed"}))
+
+    def test_a_fixed_check_failing_for_real_beside_a_pre_existing_diff_check_stops_the_candidate(self) -> None:
+        adopter = self.scoped_adopter(self, {self.AREA: "bad1\n"}, more=(check_entry("fixed", "--fail-with", "test_real"),))
+        self.candidate(adopter, {self.AREA: "bad1\nfine\n", "src/app.txt": "app two\n"})
+        document = self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+        self.assertIn("fixed (failing test_real; log ", document["stop"]["detail"])
+        finished = self.journal(adopter, "base.rerun.finished")[-1]
+        self.assertEqual(finished["data"]["verdict"], "candidate_failed")
+        self.assertEqual({result["check"]: result["result"] for result in finished["data"]["results"]},
+                         {"fixed": "passed", "scoped": "pre_existing"})
+        self.assertEqual(self.journal(adopter, "candidate.merged"), [])
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
+
+    def test_a_pre_existing_diff_check_another_check_needs_stops_since_its_dependants_were_skipped(self) -> None:
+        adopter = self.scoped_adopter(self, {self.AREA: "bad1\n"}, more=(check_entry("needs", prerequisites=["scoped"]),))
+        self.candidate(adopter, {self.AREA: "bad1\nfine\n"})
+        results = self.run_queue(adopter, "feature")
+        self.assertStopped(results, "check_failed")
+        self.assertEqual(self.checked(results)["needs"]["state"], "skipped")
+        self.assertEqual(self.journal(adopter, "base.rerun.finished")[-1]["data"]["verdict"], "pre_existing")
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
+
+
+    # A test of a real module the candidate's tree has, failing only with the candidate's change; the base passes.
+    FLAKY = "tests.test_flaky.Case.test_a"
+    FLAKY_BASE = {"tests/test_flaky.py": "# the flaky test's module\n", "src/reads/input.txt": "read\n"}
+    READERS = {"lead": True, "catalogue": [check_entry("tests.test_flaky")],
+               "readers": [{"paths": ["src/reads/**"], "checks": ["tests.test_flaky"]}]}
+
+    def flaky_adopter(self, check: dict | None = None) -> Adopter:
+        adopter = self.known_adopter([check or check_entry("suite", "--fail-with", self.FLAKY)], selection=self.READERS)
+        adopter.advance_base(self.FLAKY_BASE)
+        return adopter
+
+    def declare_flake(self, adopter: Adopter, *tests: str, ref: str = "FLAKE-1") -> None:
+        """Declare a live flake at the base head as lead-flake does, with --test for each pattern given."""
+        flake = {"baseHead": adopter.tip("main"), "check": "suite", "ref": ref, **({"tests": list(tests)} if tests else {})}
+        adopter.lead_write(lambda state: state_tool.patch(adopter.state, writer="lead", version=state["version"],
+                                                          changes={"liveFlakes": [flake]}))
+
+    def test_a_candidate_failing_only_a_known_flake_it_doesnt_touch_merges_with_no_retry(self) -> None:
+        adopter = self.flaky_adopter()
+        self.declare_flake(adopter, r"tests\.test_flaky\.Case\.test_a")
+        self.candidate(adopter)
+        results = self.run_queue(adopter, "feature")
+        self.assertMerged(results)
+        [excused] = self.journal(adopter, "check.excused")
+        [started] = self.journal(adopter, "check.started")
+        # The run it belongs to is its cause: no lead decision declared a flake.
+        self.assertFacts(excused, "check.excused", {"check": "suite", "tests": [self.FLAKY], "flake": ["FLAKE-1"],
+                                                    "onBase": False}, because=[started])
+        self.assertEqual(state_tool.journal_words.words(excused), {
+            "head": "suite failed only where it is known to fail",
+            "line": f"Known flakes: {self.FLAKY}; tracked at FLAKE-1"})
+        self.assertEqual(self.journal(adopter, "check.retried"), [])
+        self.assertEqual(self.journal(adopter, "base.rerun.started"), [])
+        self.assertEqual(self.journal(adopter, "check.failed"), [])
+        row = self.checked(results)["suite"]
+        self.assertEqual((row["state"], row["flake"]), ("failed", ["FLAKE-1"]))
+        row = next(check for check in adopter.item("feature")["checks"] if check["id"] == "suite")
+        self.assertEqual((row["state"], row["flake"], row["failures"]), ("failed", ["FLAKE-1"], [self.FLAKY]))
+
+    def test_a_known_flake_s_deny_side_retries_as_today_and_stops_when_the_retry_fails(self) -> None:
+        exact = r"tests\.test_flaky\.Case\.test_a"
+        for name, tests, files, retried in (
+                ("a whole-check declaration", (), {}, True),
+                ("the candidate changes the test's module", (exact,), {"tests/test_flaky.py": "# changed\n"}, True),
+                ("the candidate changes a path its readers name", (exact,), {"src/reads/input.txt": "changed\n"}, True),
+                ("no declaration matches the failure", (r"tests\.test_flaky\.Case\.test_b",), {}, False)):
+            with self.subTest(name):
+                self.fresh()
+                adopter = self.flaky_adopter()
+                self.declare_flake(adopter, *tests)
+                self.candidate(adopter, {"src/app.txt": "app two\n", **files})
+                self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+                self.assertEqual(self.journal(adopter, "check.excused"), [])
+                self.assertEqual(len(self.journal(adopter, "check.retried")), 1 if retried else 0)
+                self.assertEqual(self.journal(adopter, "candidate.merged"), [])
+
+    def test_a_flake_declared_at_a_base_head_the_base_has_left_excuses_nothing(self) -> None:
+        adopter = self.flaky_adopter()
+        self.declare_flake(adopter, r"tests\.test_flaky\.Case\.test_a")
+        adopter.advance_base({"docs/base.txt": "the base moved on\n"})
+        self.candidate(adopter)
+        self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+        self.assertEqual(self.journal(adopter, "check.excused"), [])
+        self.assertEqual(self.journal(adopter, "check.retried"), [])
+
+    def test_a_declared_flake_in_an_incomplete_list_is_not_excused(self) -> None:
+        listed = [f"tests.test_flaky.Case.test_{n}" for n in range(10)]
+        report = json.dumps({"version": "check-failures/1", "failures": [{"id": name} for name in listed],
+                             "totals": {"ran": 40, "failed": 11, "skipped": 0}})
+        adopter = self.flaky_adopter(check_entry("suite", "--report-says", "reports/suite.json", report,
+                                                 *(f"FAIL: {name} boom" for name in listed),
+                                                 report={"path": "reports/suite.json", "format": "check-failures/1"}))
+        self.declare_flake(adopter, r"tests\.test_flaky\..*")
+        self.candidate(adopter)
+        self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+        self.assertEqual(self.journal(adopter, "check.excused"), [])
+
+    def test_a_base_rerun_failing_only_known_flakes_reads_as_the_base_passing(self) -> None:
+        # The candidate fails for real on a test it changes, so its failure holds; the base fails only the flake.
+        both = r"tests\.test_flaky\.Case\.test_a"
+        adopter = self.flaky_adopter(check_entry("suite", "--fails-listed"))
+        adopter.advance_base({"notes/suite.txt": f"{self.FLAKY}\n"})
+        self.declare_flake(adopter, both)
+        self.candidate(adopter, {"tests/test_flaky.py": "# changed\n"})
+        self.assertStopped(self.run_queue(adopter, "feature"), "check_failed")
+        finished = self.journal(adopter, "base.rerun.finished")[-1]
+        self.assertEqual(finished["data"]["verdict"], "candidate_failed")
+        self.assertEqual([result["result"] for result in finished["data"]["results"]], ["known"])
+        [excused] = self.journal(adopter, "check.excused")
+        self.assertEqual(excused["data"], {"check": "suite", "tests": [self.FLAKY], "flake": ["FLAKE-1"], "onBase": True})
+        # The candidate touches the test, so its own failure is retried as today; the base's is excused unretried.
+        self.assertEqual([entry["data"]["onBase"] for entry in self.journal(adopter, "check.retried")], [False])
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
 
 class StoppedBaseRerunTests(MergeQueueTestCase):
     """A base re-run that was stopped says nothing of the base: the candidate is checked again, once a pair of heads."""
@@ -5969,6 +6642,74 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
                 self.assertEqual(adopter.item("feature")["stage"], "stopped")
                 [entry] = state_tool.read_state(adopter.state)["meta"]["baseReruns"]
                 self.assertEqual(entry["result"], "failed")
+
+    def test_a_rerun_that_exits_75_is_deferred_and_puts_the_candidate_back(self) -> None:
+        adopter = self.stoppable("exit:75")
+        results = self.run_queue(adopter, "feature")
+        [log] = [f"logs/{path.name}" for path in (adopter.state / "logs").glob("*-stop.base-rerun.log")]
+        self.assert_put_back(adopter, results[-1].document(),
+                             f"stop deferred (exit 75) on the main line, which says nothing of it (log {log})")
+        self.assertEqual(adopter.item("feature")["stage"], "queued")
+        self.assert_checked_again(adopter, self.serve(adopter))
+
+    def test_a_rerun_that_times_out_puts_the_candidate_back_once_and_twice_stops_it_without_breaking_the_base(self) -> None:
+        adopter = self.adopter({"alwaysRun": [check_entry("stop", "--stoppable", "die", timeoutSeconds=2)],
+                                "checkOutput": FAILURE_OUTPUT})
+        self.candidate(adopter, {"src/candidate.txt": "candidate\n"})
+        self.arm(adopter, 2)
+        served = self.serve(adopter)
+        last = served[-1].document()
+        self.assertEqual(last["stop"]["reason"], "base_rerun_stopped", last["stop"])
+        self.assertIn("again at the same heads", last["stop"]["detail"])
+        self.assertFalse(last["stop"]["queueStopped"])
+        self.assertEqual(adopter.item("feature")["stage"], "stopped")
+        stopped = self.journal(adopter, "base.rerun.stopped")
+        self.assertEqual(len(stopped), 2)
+        for entry in stopped:
+            self.assertIn("stop timed out on the main line, which says nothing of it (log ", entry["data"]["why"])
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
+        self.assertEqual(self.journal(adopter, "base.rerun.finished"), [])
+        self.assertEqual(state_tool.read_state(adopter.state)["meta"].get("baseReruns") or [], [])
+
+    def assert_flake_retry_put_back(self, adopter: Adopter, document: dict, ended: str) -> None:
+        """The base's first run failed only a declared flake, and its retry reached no verdict: put back, not broken."""
+        [stopped] = self.journal(adopter, "base.rerun.stopped")
+        why = stopped["data"]["why"]
+        self.assertRegex(why, rf"^stop {re.escape(ended)} on the main line, which says nothing of it on its flake "
+                              r"retry \(log logs/\S+\.base-rerun\.log\)$")
+        self.assert_put_back(adopter, document, why)
+        [retried] = self.journal(adopter, "check.retried")
+        self.assertTrue(retried["data"]["onBase"])
+        self.assertLess(retried["id"], stopped["id"])
+        self.assertEqual(adopter.item("feature")["stage"], "queued")
+
+    def test_a_base_flake_retry_that_times_out_gives_no_verdict(self) -> None:
+        adopter = self.adopter({"alwaysRun": [check_entry("stop", "--stoppable", "flake", timeoutSeconds=2)],
+                                "checkOutput": FAILURE_OUTPUT, "flakes": self.FLAKES})
+        self.candidate(adopter, {"src/candidate.txt": "candidate\n"})
+        # The first base run fails the declared flake; its retry, armed, hangs past the deadline.
+        self.arm(adopter, 1)
+        results = self.run_queue(adopter, "feature")
+        self.assert_flake_retry_put_back(adopter, results[-1].document(), "timed out")
+
+    def test_a_base_flake_retry_that_exits_75_gives_no_verdict(self) -> None:
+        adopter = self.stoppable("flake", armed=0)
+        real = queue.Runner.run_one
+        base_runs: list[str] = []
+
+        def run_one(runner, check, checkout, context, ids=None):
+            completed = real(runner, check, checkout, context, ids)
+            if "base-rerun" in checkout.name:
+                base_runs.append(checkout.name)
+                if len(base_runs) == 2:
+                    # The retry, which would pass, defers instead.
+                    return queue.Completed(queue.TRANSIENT_EXIT, completed.stdout, completed.stderr, False, completed.seconds)
+            return completed
+
+        with mock.patch.object(queue.Runner, "run_one", run_one):
+            results = self.run_queue(adopter, "feature")
+        self.assertEqual(len(base_runs), 2)
+        self.assert_flake_retry_put_back(adopter, results[-1].document(), f"deferred (exit {queue.TRANSIENT_EXIT})")
 
     def test_a_batch_culprit_whose_rerun_is_stopped_goes_back_to_queued_and_the_rest_goes_on(self) -> None:
         adopter = self.stoppable("die")
@@ -6275,6 +7016,39 @@ class StoppedBaseRerunTests(MergeQueueTestCase):
                     self.assertEqual(results[-1].document()["stop"]["reason"], "superseded")
                     [rerun] = self.journal(adopter, "base.rerun.stopped")
                     self.assertIn(f"for entry {lead['id']}", rerun["data"]["why"])
+
+    def test_a_batch_s_first_culprit_failing_only_where_the_main_line_does_lands_alone_from_its_prefix_run(self) -> None:
+        area = KnownFailureTests.AREA
+        adopter = KnownFailureTests.scoped_adopter(self, {area: "bad1\n"})
+        self.candidate(adopter, {area: "bad1\nfirst\n"}, name="first")
+        self.candidate(adopter, {"notes/second.txt": "second\n"}, name="second")
+        results = adopter.runner().run_command("batch", ["first", "second"])
+        documents = {result.document()["candidate"]: result.document() for result in results}
+        self.assertEqual(documents["first"]["outcome"], "merged", documents["first"].get("stop"))
+        # The culprit landed alone, from its prefix run, whose re-run found its one failure already on the main line.
+        self.assertEqual(self.journal(adopter, "base.rerun.finished")[-1]["data"]["verdict"], "pre_existing")
+        self.assertEqual([entry["subject"] for entry in self.journal(adopter, "base.rerun.finished")], ["first"])
+        landed = [entry for entry in self.journal(adopter, "candidate.merged")]
+        self.assertEqual(landed[0]["subject"], "first")
+        self.assertEqual(adopter.show("origin/main", area), "bad1\nfirst")
+        # The rest went back to queued, then on, alone, at the new base: second merges on its own run.
+        self.assertEqual(documents["second"]["outcome"], "merged", documents["second"].get("stop"))
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
+        self.assertEqual(KnownFailureTests.scopes(adopter)[-1]["paths"], ["notes/second.txt"])
+
+    def test_a_later_culprit_failing_only_where_the_main_line_does_stops_and_doesn_t_land_from_its_prefix(self) -> None:
+        area = KnownFailureTests.AREA
+        adopter = KnownFailureTests.scoped_adopter(self, {area: "bad1\n"})
+        self.candidate(adopter, {"notes/one.txt": "one\n"}, name="one")
+        self.candidate(adopter, {area: "bad1\ntwo\n"}, name="two")
+        self.candidate(adopter, {"notes/three.txt": "three\n"}, name="three")
+        results = adopter.runner().run_command("batch", ["one", "two", "three"])
+        documents = {result.document()["candidate"]: result.document() for result in results}
+        self.assertEqual(documents["two"]["stop"]["reason"], "check_failed", documents["two"])
+        self.assertEqual(adopter.item("two")["stage"], "stopped")
+        self.assertEqual(self.journal(adopter, "base.rerun.started"), [])
+        self.assertNotIn("two", [entry["subject"] for entry in self.journal(adopter, "candidate.merged")])
+        self.assertEqual(self.journal(adopter, "base.broken"), [])
 
 
 class BaseRepairTests(MergeQueueTestCase):
@@ -6916,6 +7690,114 @@ class CarriedBaseMoveTests(MergeQueueTestCase):
         self.assertEqual(len(syncs), 3)
 
 
+    def beside_merge(self, environment: dict[str, str], move: Callable[[Adopter], str]) -> tuple[Adopter, dict, str]:
+        """A candidate merged while ``move`` lands on the base between the merge's fetch of it and the forge's merge."""
+        adopter = self.environment_adopter(environment)
+        self.candidate(adopter)
+        made: list[str] = []
+
+        def lands(runner, subject):
+            if not made:
+                made.append(move(adopter))
+
+        document = self.run_queue(adopter, "feature", seams={"after_branch_moved": lands})[-1].document()
+        return adopter, document, made[0]
+
+    def test_a_commit_landing_beside_the_merge_is_recorded_beside_it_and_breaks_nothing(self) -> None:
+        adopter, document, beside = self.beside_merge(
+            {"MQ_MERGE": "merge-tree"}, lambda adopter: adopter.advance_base({"docs/other.txt": "other\n"}))
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+        [merged] = journaled(adopter, "candidate.merged", "feature")
+        self.assertEqual(merged["data"], {"head": document["syncedHead"], "beside": [beside]})
+        self.assertEqual(journaled(adopter, "base.broken"), [])
+        run("fetch", "--quiet", "origin", cwd=adopter.lane)
+        self.assertEqual(run("rev-parse", "origin/main^1", cwd=adopter.lane), beside)
+        self.assertEqual(adopter.show("origin/main", "docs/other.txt"), "other")
+        self.assertEqual(adopter.show("origin/main", "src/app.txt"), "app two")
+        # The queue goes on serving.
+        self.candidate(adopter, {"src/lib.txt": "lib two\n"}, name="second")
+        self.merged(self.run_queue(adopter, "second"))
+
+    def test_a_forge_that_drops_the_commit_landing_beside_the_merge_is_unverified(self) -> None:
+        adopter, document, _ = self.beside_merge(
+            {}, lambda adopter: adopter.advance_base({"docs/other.txt": "other\n"}))
+        self.assertEqual(document["stop"]["reason"], "merged_unverified", document)
+        self.assertTrue(document["stop"]["queueStopped"])
+        self.assertEqual([entry["data"]["reason"] for entry in journaled(adopter, "base.broken")], ["merged_unverified"])
+        self.assertEqual(journaled(adopter, "candidate.merged"), [])
+
+    def test_a_base_rewritten_under_the_merge_is_unverified_though_the_tree_is_its_merge(self) -> None:
+        def rewrite(adopter: Adopter) -> str:
+            # Force-push the base to drop the commit the candidate was synced and checked on, with another on top.
+            run("fetch", "--quiet", "origin", cwd=adopter.lane)
+            run("checkout", "--quiet", "-B", "base-work", "origin/main~1", cwd=adopter.lane)
+            adopter.write(adopter.lane, "docs/other.txt", "other\n")
+            run("add", "--all", cwd=adopter.lane)
+            run("commit", "--quiet", "-m", "rewrite the base", cwd=adopter.lane)
+            run("push", "--quiet", "--force", "origin", "base-work:main", cwd=adopter.lane)
+            return run("rev-parse", "HEAD", cwd=adopter.lane)
+
+        adopter = self.environment_adopter({"MQ_MERGE": "merge-tree"})
+        dropped = adopter.advance_base({"docs/dropped.txt": "dropped\n"})
+        self.candidate(adopter)
+        made: list[str] = []
+        results = self.run_queue(adopter, "feature",
+                                 seams={"after_branch_moved": lambda runner, subject: made or made.append(rewrite(adopter))})
+        document = self.assertStopped(results, "merged_unverified")
+        run("fetch", "--quiet", "origin", cwd=adopter.lane)
+        parent = run("rev-parse", "origin/main^1", cwd=adopter.lane)
+        self.assertEqual(parent, made[0])
+        self.assertNotEqual(run("merge-base", parent, dropped, cwd=adopter.lane), dropped, "the first parent kept the dropped commit")
+        # The tree is the merge of its first parent and the synced head, yet the base it was checked on is gone.
+        written = run("merge-tree", "--write-tree", "--no-messages", parent, document["syncedHead"], cwd=adopter.lane)
+        self.assertEqual(written.splitlines()[0], run("rev-parse", "origin/main^{tree}", cwd=adopter.lane))
+        self.assertEqual(journaled(adopter, "candidate.merged"), [])
+
+    def test_a_base_moved_twice_puts_the_candidate_back_and_the_next_turn_merges_it(self) -> None:
+        adopter = self.adopter()
+        self.candidate(adopter)
+        results, made = self.moved(adopter, self.base_files(adopter, {"docs/one.txt": "one\n"}),
+                                   self.base_files(adopter, {"docs/two.txt": "two\n"}))
+        self.assertEqual(len(made), 2)
+        document = self.assertStopped(results, "base_moved")
+        self.assertFalse(document["stop"]["queueStopped"])
+        self.assertIn("so the candidate is queued again", document["stop"]["detail"])
+        self.assertEqual(adopter.item("feature")["stage"], "queued")
+        # The first move's stop, which the re-sync answered, then the pause.
+        first, paused = journaled(adopter, "candidate.stopped", "feature")
+        self.assertEqual(first["data"]["reason"], "base_moved")
+        self.assertEqual((paused["data"]["reason"], paused["data"]["requeued"]), ("base_moved", True))
+        self.assertEqual(journaled(adopter, "base.broken"), [])
+        self.merged(self.run_queue(adopter, "feature"))
+
+    def test_a_known_failure_moves_with_a_merge_beside_a_move_only_from_the_moved_head(self) -> None:
+        def declare(adopter: Adopter, head: str, repair: str) -> None:
+            decision = state_tool.append_journal(adopter.state, kind="decision.recorded",
+                                                 data={"text": "suite is known to fail on main", "why": "the base fails it"})
+            known = {"baseHead": head, "check": "suite", "tests": ["test_known"], "repair": repair,
+                     "reason": "the base fails it", "decision": decision["id"]}
+            adopter.lead_write(lambda state: state_tool.patch(
+                adopter.state, writer="lead", version=state["version"],
+                changes={"knownFailures": [*state.get("knownFailures", []), known]}))
+
+        def move(adopter: Adopter) -> str:
+            moved = adopter.advance_base({"docs/other.txt": "other\n"})
+            declare(adopter, moved, "MOVED")
+            return moved
+
+        adopter = self.environment_adopter({"MQ_MERGE": "merge-tree"})
+        declare(adopter, adopter.tip("main"), "CHECKED")
+        self.candidate(adopter)
+        made: list[str] = []
+        document = self.run_queue(adopter, "feature", seams={"after_branch_moved": lambda runner, subject: made or made.append(
+            move(adopter))})[-1].document()
+        self.assertEqual(document["outcome"], "merged", document.get("stop"))
+        merged = adopter.tip("main")
+        # The one declared at the moved base's head moves to the merged head; the one at the checked head lapses.
+        self.assertEqual([(entry["baseHead"], entry["repair"])
+                          for entry in state_tool.read_state(adopter.state).get("knownFailures", [])],
+                         [(merged, "MOVED")])
+
 # Another delivery's command holding a base's merge slot until the test lets it go, by its pid or its release file.
 HOLD_SLOT = """
 import pathlib, sys, time
@@ -6970,10 +7852,10 @@ class StoppedRunReuseTests(MergeQueueTestCase):
         return self.kept(build_stopped)
 
     @staticmethod
-    def requeue(adopter: Adopter) -> None:
+    def requeue(adopter: Adopter, subject: str = "feature") -> None:
         """What lead-accept --requeue writes: the stopped item back at queued, its rows cleared, as the runner."""
         state = state_tool.read_state(adopter.state)
-        queue_rows = [{**item, "stage": "queued", "checks": []} if item["subject"] == "feature" else item
+        queue_rows = [{**item, "stage": "queued", "checks": []} if item["subject"] == subject else item
                       for item in state["queue"]]
         state_tool.patch(adopter.state, writer="runner", version=state["version"], changes={"queue": queue_rows})
 
@@ -7119,6 +8001,129 @@ class StoppedRunReuseTests(MergeQueueTestCase):
         self.assertTrue(seen)
         self.assertFalse(any(seen), seen)
         self.assertNotIn("stoppedRun", adopter.item("feature"))
+
+    # A batch of feature and second, b failing on a tree with feature's file and d on one with second's: the round stops
+    # feature as its culprit and puts second back, and each keeps the passes of the run it was in. d passes on the
+    # culprit's prefix and fails on the whole batch, so the two records differ.
+    BATCH = [check_entry("a"), check_entry("b", "--fails-with", "src/feature.txt"), check_entry("c"),
+             check_entry("d", "--fails-with", "src/second.txt")]
+
+    def stopped_batch(self, names: tuple[str, ...] = ("feature", "second"), fixed: tuple[str, ...] = ("b", "d")
+                      ) -> Adopter:
+        # No postSync: the fixture's fingerprint names the batch's commit so far, which no later batch rebuilds.
+        adopter = self.adopter({"selection": {"lead": True, "catalogue": self.BATCH}, "postSync": []})
+        for name in names:
+            self.candidate(adopter, {f"src/{name}.txt": f"{name}\n"}, name=name)
+        run("fetch", "--quiet", "origin", cwd=adopter.operator)
+        for subject in names:
+            state_tool.select_checks(adopter.state, subject, binding=adopter.binding,
+                                     head=adopter.item(subject)["head"], checks=["a", "b", "c", "d"],
+                                     reason="the lead's reason", repo=adopter.operator, base_head=adopter.tip("main"))
+        self.batch_round(adopter, list(names))
+        self.assertEqual([adopter.item(name)["stage"] for name in names], ["stopped"] + ["queued"] * (len(names) - 1))
+        for name in fixed:
+            Path(f"{adopter.log}.fixed-{name}").write_text("")
+        adopter.log.write_text("")
+        return adopter
+
+    def batch_round(self, adopter: Adopter, names: list[str]) -> None:
+        """One round, so the members put back are not run alone at once."""
+        runner = adopter.runner()
+        with runner.locked():
+            self.assertEqual(runner.batch_round(names, []), names[1:])
+
+    def test_a_stopped_batch_keeps_each_member_s_passes_at_the_tree_its_run_checked(self) -> None:
+        adopter = self.stopped_batch()
+        culprit, put_back = adopter.item("feature"), adopter.item("second")
+        [started] = [entry["id"] for entry in self.journal(adopter, "check.started") if entry["subject"] == "second"]
+        # The member put back keeps the whole batch run's passes, at the whole batch's tree: d failed there.
+        whole = put_back["stoppedRun"]
+        self.assertEqual((whole["head"], whole["baseHead"], whole["started"]),
+                         (put_back["head"], adopter.tip("main"), started))
+        self.assertEqual([row["id"] for row in whole["checks"]], ["a", "c"])
+        # The culprit's record is its failing prefix run's, at the tree that run checked: the base with feature alone,
+        # where d passed.
+        prefix = culprit["stoppedRun"]
+        self.assertEqual((prefix["head"], prefix["baseHead"]), (culprit["head"], adopter.tip("main")))
+        self.assertEqual([row["id"] for row in prefix["checks"]], ["a", "c", "d"])
+        self.assertNotEqual(prefix["tree"], whole["tree"])
+        self.assertEqual(run("rev-parse", f"{prefix['syncedHead']}^{{tree}}", cwd=adopter.operator), prefix["tree"])
+
+    def test_each_member_a_batch_of_three_puts_back_keeps_the_whole_batch_s_tree(self) -> None:
+        adopter = self.stopped_batch(("feature", "second", "third"))
+        second, third = adopter.item("second")["stoppedRun"], adopter.item("third")["stoppedRun"]
+        # The middle member's record is the whole batch's, not its own prefix's, which a pair of them would rebuild.
+        self.assertEqual((second["tree"], second["syncedHead"]), (third["tree"], third["syncedHead"]))
+        self.assertEqual([row["id"] for row in second["checks"]], ["a", "c"])
+
+    def test_a_stopped_batch_re_queued_at_the_same_heads_and_base_runs_only_the_failed_checks(self) -> None:
+        adopter = self.stopped_batch()
+        whole = adopter.item("second")["stoppedRun"]
+        self.requeue(adopter)
+        results = adopter.runner().run_command("batch", ["feature", "second"])
+        self.assertEqual({result.document()["candidate"]: result.document()["outcome"] for result in results},
+                         {"feature": "merged", "second": "merged"}, [result.document() for result in results])
+        self.assertEqual(self.runs(adopter), {"always": 1, "b": 1, "d": 1})
+        reused = self.journal(adopter, "check.reused")
+        # Each member's record of the batch journals the reuse, from the record that stood: second's.
+        self.assertEqual([(entry["subject"], entry["data"]["check"], entry["data"]["from"]) for entry in reused],
+                         [(subject, name, "second") for name in ("a", "c") for subject in ("feature", "second")])
+        self.assertTrue(all(entry["data"]["head"] == whole["checks"][0]["head"] for entry in reused), reused)
+        notes = " ".join(note for result in results for note in result.document()["notes"])
+        self.assertIn("nothing was reused from feature's stopped run: the synced tree is not the one it checked", notes)
+
+    def test_a_batch_that_stops_again_keeps_the_passes_it_reused(self) -> None:
+        adopter = self.stopped_batch(fixed=("d",))
+        first = adopter.item("second")["stoppedRun"]["started"]
+        self.requeue(adopter)
+        # b still fails: the batch stops on feature again, having reused a and c from second's record.
+        self.batch_round(adopter, ["feature", "second"])
+        again = adopter.item("second")["stoppedRun"]
+        self.assertNotEqual(again["started"], first)
+        self.assertEqual({row["id"]: row["started"] for row in again["checks"]},
+                         {"a": first, "c": first, "d": again["started"]})
+
+    def test_a_stopped_batch_re_queued_after_the_base_moved_runs_every_check_and_says_why(self) -> None:
+        adopter = self.stopped_batch()
+        before = adopter.tip("main")
+        after = adopter.advance_base({"docs/other.txt": "other\n"})
+        self.requeue(adopter)
+        results = adopter.runner().run_command("batch", ["feature", "second"])
+        self.assertEqual(self.runs(adopter), {"always": 1, "a": 1, "b": 1, "c": 1, "d": 1})
+        self.assertEqual(self.journal(adopter, "check.reused"), [])
+        notes = " ".join(note for result in results for note in result.document()["notes"])
+        for subject in ("feature", "second"):
+            self.assertIn(f"nothing was reused from {subject}'s stopped run: the base moved from {before[:10]} to "
+                          f"{after[:10]}", notes)
+
+    def test_a_stopped_batch_re_queued_under_changed_check_definitions_runs_every_check(self) -> None:
+        adopter = self.stopped_batch()
+        # The selected checks' definitions changed since the run: each kept pass stands for another check, so none does.
+        kept = adopter.item("second")["stoppedRun"]
+        rows = [{**row, "definition": "sha256:" + "0" * 64} for row in kept["checks"]]
+        state = state_tool.read_state(adopter.state)
+        state_tool.patch(adopter.state, writer="runner", version=state["version"],
+                         selector="queue[subject=second]", changes={"stoppedRun": {**kept, "checks": rows}})
+        self.requeue(adopter)
+        results = adopter.runner().run_command("batch", ["feature", "second"])
+        self.assertEqual(self.runs(adopter), {"always": 1, "a": 1, "b": 1, "c": 1, "d": 1})
+        self.assertEqual(self.journal(adopter, "check.reused"), [])
+        notes = " ".join(note for result in results for note in result.document()["notes"])
+        for name in ("a", "c"):
+            self.assertIn(f"{name} was run, not reused from second's stopped run: its definition changed since the "
+                          "stopped run", notes)
+
+    def test_a_batch_culprit_re_queued_alone_reuses_its_prefix_run_s_passes(self) -> None:
+        adopter = self.stopped_batch()
+        prefix = adopter.item("feature")["stoppedRun"]
+        self.requeue(adopter)
+        results = self.run_queue(adopter, "feature")
+        self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document()["stop"])
+        # Alone on the same base, its sync reproduces the prefix's tree.
+        self.assertEqual(run("rev-parse", f"{adopter.item('feature')['syncedHead']}^{{tree}}", cwd=adopter.operator),
+                         prefix["tree"])
+        self.assertEqual([entry["data"]["check"] for entry in self.journal(adopter, "check.reused")], ["a", "c", "d"])
+        self.assertEqual(self.runs(adopter), {"always": 1, "b": 1})
 
     def test_a_new_hand_off_at_another_head_reuses_nothing_from_the_stopped_run(self) -> None:
         adopter = self.stopping()
@@ -8739,6 +9744,35 @@ class ContractTests(unittest.TestCase):
             binding = Adopter(Path(temporary)).binding
         binding["ready"] = [PY, "tools/forge.py", "ready", "{nope}"]
         self.assertTrue(any("{nope}" in error for error in queue.binding_errors(binding)))
+
+    def test_a_diff_check_takes_its_scope_through_scope_file_and_only_a_diff_check_takes_either_key(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            binding = Adopter(Path(temporary)).binding
+        self.assertIn("scopeFile", queue.PLACEHOLDERS)
+        diff = {"id": "scoped", "argv": [PY, "tools/scoped.py", "{scopeFile}"], "cwd": ".", "reasons": ["scoped"],
+                "prerequisites": [], "scope": "diff", "preExisting": "strict"}
+        binding["alwaysRun"] = [diff]
+        self.assertEqual(queue.binding_errors(binding), [])
+        self.assertEqual(queue.scopeless(binding), [])
+        # A diff check that can't take a scope is valid, and runs as a fixed one: doctor names it.
+        scopeless = {**diff, "id": "unscoped", "argv": [PY, "tools/scoped.py"]}
+        binding["fallback"] = [scopeless]
+        self.assertEqual(queue.binding_errors(binding), [])
+        self.assertEqual(queue.scopeless(binding), ["unscoped"])
+        for changed, words in (({"scope": "fixed"}, "{scopeFile} is given only to a diff-scoped check"),
+                               ({"argv": [PY, "x"], "scope": "fixed"}, "preExisting applies only to a diff-scoped check")):
+            with self.subTest(words):
+                wrong = json.loads(json.dumps(binding))
+                wrong["alwaysRun"] = [{**diff, **changed}]
+                self.assertIn(f"/alwaysRun: scoped: {words}; fix: set scope to diff, or remove it",
+                              queue.binding_errors(wrong))
+        # Its result depends on the base, so no recorded run stands for it, and its keys are part of its definition.
+        for check in (diff, scopeless):
+            self.assertTrue(queue.undetermined(check, binding), check)
+        plain = {key: value for key, value in diff.items() if key not in ("scope", "preExisting")}
+        definitions = {queue.check_definition(check, binding) for check in
+                       (plain, {**plain, "scope": "diff"}, {**plain, "scope": "diff", "preExisting": "strict"})}
+        self.assertEqual(len(definitions), 3)
 
     def test_placeholders_replace_whole_elements_only(self) -> None:
         context = queue.Context({"head": "h" * 40})
@@ -11066,6 +12100,182 @@ class MachineClaimQueueTests(MergeQueueTestCase):
         self.assertEqual(adopter.item("next")["stage"], "merged")
         self.assertEqual(self.admissions()[-1]["admittedBy"], "capacity")
         self.assertEqual(self.claim_files(), [])
+
+    def served_behind_a_full_machine(self, adopter: Adopter, during: Callable[[], None]) -> tuple[list, str, list]:
+        """Serve until idle while another run holds the whole machine of 4. Once the turn's claim waits, ``during``
+        runs; then the holder lets go. Returns serve's results, what it said and each turn's command and members."""
+        holder = self.ledger().acquire("run", "full", slots=4)
+        results: list = []
+        said = io.StringIO()
+        commands = mock.patch.object(queue.Runner, "run_command", autospec=True, side_effect=queue.Runner.run_command)
+        with commands as ran, contextlib.redirect_stderr(said):
+            served = threading.Thread(target=lambda: results.extend(queue.serve(
+                adopter.operator, adopter.state, remote="origin", base="main", until_idle=True, poll=0)))
+            served.start()
+            try:
+                self.until(lambda: [claim["state"] for claim in self.turns()] == ["waiting"])
+                during()
+            finally:
+                holder.release()
+                served.join(120)
+        self.assertFalse(served.is_alive())
+        return results, said.getvalue(), [(call.args[1], call.args[2]) for call in ran.call_args_list]
+
+    def test_a_candidate_accepted_while_a_turn_waits_for_slots_joins_it_and_both_land_as_one_batch(self) -> None:
+        self.capacity(4)
+        adopter = self.adopter({"selection": {"lead": True}})
+        self.candidate(adopter)
+        # The first candidate's selection takes 1 slot; the second, unselected, counts always-run's 3.
+        state_tool.select_checks(adopter.state, "feature", binding=adopter.binding, head=adopter.item("feature")["head"],
+                                 checks=[check_entry("x")], reason="one")
+        self.measured(adopter, "x", 1)
+        self.measured(adopter, "always", 3)
+        waited: list[dict] = []
+
+        def accepted() -> None:
+            waited.extend(self.turns())
+            self.candidate(adopter, {"src/lib.txt": "lib two\n"}, name="second")
+            self.until(lambda: self.turns()[0]["label"] == "queue turn: feature, second")
+
+        results, said, turns = self.served_behind_a_full_machine(adopter, accepted)
+        self.assertEqual([adopter.item(name)["stage"] for name in ("feature", "second")], ["merged", "merged"],
+                         [result.document()["stop"] for result in results])
+        self.assertEqual(turns, [("batch", ["feature", "second"])])
+        [first] = waited
+        self.assertEqual((first["slots"], first["label"], first["story"]), (1, "queue turn: feature", "feature"))
+        # The claim that waited is the one admitted, keeping its place, resized and relabelled for the batch.
+        [admitted] = self.admissions()
+        self.assertEqual((admitted["claim"], admitted["slots"], admitted["label"], admitted["story"]),
+                         (first["id"], 3, "queue turn: feature, second", None))
+        [joined] = journaled(adopter, "turn.joined")
+        self.assertEqual(joined["data"], {"joined": ["second"], "members": ["feature", "second"]})
+        self.assertIn("serve: second joined the waiting queue turn, which now takes feature, second\n", said)
+        self.assertEqual(self.claim_files(), [])
+
+    def test_a_candidate_accepted_once_the_turns_claim_is_admitted_waits_for_the_next_turn(self) -> None:
+        self.capacity(4)
+        adopter = self.adopter()
+        self.candidate(adopter)
+
+        def accepted(runner, subject) -> None:
+            if subject == "feature":
+                self.candidate(adopter, {"src/lib.txt": "lib two\n"}, name="second")
+
+        with mock.patch.object(queue.Runner, "run_command", autospec=True,
+                               side_effect=queue.Runner.run_command) as ran:
+            queue.serve(adopter.operator, adopter.state, remote="origin", base="main", until_idle=True, poll=0,
+                        seams={"after_sync": accepted})
+        self.assertEqual([adopter.item(name)["stage"] for name in ("feature", "second")], ["merged", "merged"])
+        self.assertEqual([(call.args[1], call.args[2]) for call in ran.call_args_list],
+                         [("run", ["feature"]), ("run", ["second"])])
+        self.assertEqual(journaled(adopter, "turn.joined"), [])
+        self.assertEqual([entry["label"] for entry in self.admissions()], ["queue turn: feature", "queue turn: second"])
+
+    def test_a_candidate_accepted_while_the_base_awaits_repair_does_not_join_the_repairs_turn(self) -> None:
+        self.capacity(4)
+        adopter = self.adopter()
+        self.candidate(adopter, {"src/fix.txt": "fixed\n"}, name="fix")
+        state_tool.append_journal(adopter.state, kind="base.broken", data={"source": "lead", "detail": "broken"})
+        state_tool.name_repair(adopter.state, "fix")
+        looked: list[int] = []
+        takeable = queue.takeable
+
+        def counted(*args, **options):
+            looked.append(1)
+            return takeable(*args, **options)
+
+        def accepted() -> None:
+            self.candidate(adopter, {"src/lib.txt": "lib two\n"}, name="other")
+            seen = len(looked)
+            # Serve reads the queue twice more while the repair's turn waits, and takes nothing into it.
+            self.until(lambda: len(looked) >= seen + 2)
+            self.assertEqual([claim["label"] for claim in self.turns()], ["queue turn: fix"])
+
+        with mock.patch.object(queue, "takeable", side_effect=counted):
+            results, said, turns = self.served_behind_a_full_machine(adopter, accepted)
+        self.assertEqual(turns[0], ("run", ["fix"]))
+        self.assertEqual(adopter.item("fix")["stage"], "merged", [result.document()["stop"] for result in results])
+        self.assertEqual(journaled(adopter, "turn.joined"), [])
+        self.assertNotIn("joined", said)
+
+    def test_a_candidate_accepted_as_the_waiting_turn_is_admitted_waits_for_the_next_turn(self) -> None:
+        self.capacity(4)
+        adopter = self.adopter()
+        self.candidate(adopter)
+        takeable = queue.takeable
+
+        def admitted_first(state, journal):
+            found = takeable(state, journal)
+            for turn in self.turns():
+                if "second" in found and turn["state"] == "waiting" and turn["label"] == "queue turn: feature":
+                    # The operator admits the turn between serve's poll and its join.
+                    self.ledger().admit(turn["id"], "the operator let it in")
+            return found
+
+        def accepted() -> None:
+            self.candidate(adopter, {"src/lib.txt": "lib two\n"}, name="second")
+            self.until(lambda: self.turns()[0]["state"] == "running")
+
+        with mock.patch.object(queue, "takeable", side_effect=admitted_first):
+            results, said, turns = self.served_behind_a_full_machine(adopter, accepted)
+        self.assertEqual([adopter.item(name)["stage"] for name in ("feature", "second")], ["merged", "merged"],
+                         [result.document()["stop"] for result in results])
+        self.assertEqual(turns, [("run", ["feature"]), ("run", ["second"])])
+        self.assertEqual(journaled(adopter, "turn.joined"), [])
+        self.assertEqual([(entry["label"], entry["admittedBy"]) for entry in self.admissions()][0],
+                         ("queue turn: feature", "admit"))
+
+    def test_a_candidate_accepted_while_the_queue_is_held_does_not_join_the_waiting_turn(self) -> None:
+        self.capacity(4)
+        adopter = self.adopter()
+        self.candidate(adopter)
+        looked: list[int] = []
+        takeable = queue.takeable
+
+        def counted(*args, **options):
+            looked.append(1)
+            return takeable(*args, **options)
+
+        def accepted() -> None:
+            current = state_tool.read_state(adopter.state)
+            state_tool.patch(adopter.state, writer="lead", version=current["version"],
+                             changes={"meta": {"hold": {"reason": "release in progress", "since": "2026-10-21T10:00:00Z"}}})
+            self.candidate(adopter, {"src/lib.txt": "lib two\n"}, name="second")
+            seen = len(looked)
+            self.until(lambda: len(looked) >= seen + 2)
+            self.assertEqual([claim["label"] for claim in self.turns()], ["queue turn: feature"])
+
+        with mock.patch.object(queue, "takeable", side_effect=counted):
+            self.served_behind_a_full_machine(adopter, accepted)
+        self.assertEqual(journaled(adopter, "turn.joined"), [])
+        self.assertEqual(adopter.item("second")["stage"], "queued")
+
+    def test_a_repair_named_while_a_turn_waits_does_not_join_it(self) -> None:
+        self.capacity(4)
+        adopter = self.adopter()
+        self.candidate(adopter)
+        looked: list[int] = []
+        hidden: set[str] = set()
+        takeable = queue.takeable
+
+        def counted(*args, **options):
+            looked.append(1)
+            return [subject for subject in takeable(*args, **options) if subject not in hidden]
+
+        def accepted() -> None:
+            # The repair shows to serve only once the base is broken and the repair named.
+            hidden.add("fix")
+            self.candidate(adopter, {"src/fix.txt": "fixed\n"}, name="fix")
+            state_tool.append_journal(adopter.state, kind="base.broken", data={"source": "lead", "detail": "broken"})
+            state_tool.name_repair(adopter.state, "fix")
+            hidden.clear()
+            seen = len(looked)
+            self.until(lambda: len(looked) >= seen + 2)
+            self.assertEqual([claim["label"] for claim in self.turns()], ["queue turn: feature"])
+
+        with mock.patch.object(queue, "takeable", side_effect=counted):
+            self.served_behind_a_full_machine(adopter, accepted)
+        self.assertEqual(journaled(adopter, "turn.joined"), [])
 
     def kept_through_a_retry(self, adopter: Adopter, between: Callable[[], None]) -> tuple[dict, list[dict]]:
         """Serve a queued candidate while another command holds the slot. At the retry, ``between`` runs and the slot

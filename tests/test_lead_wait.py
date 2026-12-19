@@ -1044,6 +1044,19 @@ class ClaimWaitTests(MachineCase):
                 self.assertEqual([said["id"] for said in result["claimWaits"]], [named.id])
                 named.release()
 
+    def test_a_long_wait_behind_another_deliverys_exclusive_claim_says_what_blocks_it(self) -> None:
+        self.claim(4, "V26-4070-suite", delivery="Another delivery")
+        head = machine.Ledger(self.machine, clock=lambda: ENQUEUED - 1).request(
+            "run", "full-suite", label="full-suite", slots=1, exclusive=True, delivery="Another delivery")
+        self.addCleanup(head.release)
+        self.claim(1, "lens", delivery="Fixture")
+        code, result = self.wait_at(ENQUEUED + 901, claim_wait_seconds=900)
+        self.assertEqual((code, result["woke"]), (0, "claim"))
+        [said] = result["claimWaits"]
+        words = "waits behind exclusive full-suite (delivery Another delivery), which waits on V26-4070-suite"
+        self.assertEqual(said["blockedBy"], words)
+        self.assertIn(f"- claim lens has waited 901.0 seconds; it {words}", flow.wake_words({"wake": 1, **result}))
+
     def test_a_claim_at_exactly_the_limit_stays_quiet_and_a_restart_keeps_its_limit(self) -> None:
         self.claim(4, "suite", delivery="Another delivery")
         self.claim(1, "lead-suite", delivery="Fixture")
