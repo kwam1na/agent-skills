@@ -347,6 +347,10 @@ its failures, with the path of a log of the whole output. A runner of your own c
 for several checks, `{"version": "check-failures/1", "checks": {"web": {"failures": [...]}, "api": {"failures": []}}}`,
 named by each check's entry. Without reports, the line names the failures the binding's failure pattern reads.
 
+**Let the full run defer.** A `fullHealth` runner that gives up a shared slot it waited on exits 75 (`EX_TEMPFAIL`), as
+`machine.py`'s capped wait does. The supervisor then journals `base.unverified` for that head, breaks and repairs
+nothing, and runs it again at the same head on its next pass. Any other non-zero exit is a failure of the tree.
+
 ### A knowledge library (optional)
 
 A team that keeps reviewed lessons in a shared hive-mined library can have deliveries consult it: `plan-work`,

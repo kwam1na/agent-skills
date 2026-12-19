@@ -2164,6 +2164,39 @@
       "instruction": "None: the post-merge `fullHealth` failed only on known flakes, named tests a flake declaration names that the merges since its last pass don't touch, or its failing tests passed when re-run alone, so the base isn't broken; the flaky tests show in the record, the views and \"Needs you\".",
       "messaging": null
     },
+    "base.unverified": {
+      "altitude": "story",
+      "tone": "note",
+      "label": "Main line not yet verified",
+      "data": {
+        "source": {
+          "type": "baseSource"
+        },
+        "head": {
+          "type": "commit"
+        },
+        "after": {
+          "type": "name",
+          "optional": true
+        },
+        "detail": {
+          "type": "prose"
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "The main line's full run was deferred",
+        "line": "Not yet verified at {head:commit}[, after {after} landed]: {detail}"
+      },
+      "explain": "The full run's own runner deferred it, so it reached no verdict: the main line is neither broken nor repaired, and the run goes again at the same head.",
+      "tracker": null,
+      "instruction": "None: the post-merge `fullHealth` runner deferred the run with exit 75, so it reached no verdict; it breaks and repairs nothing, and runs again at the same head on the next pass.",
+      "messaging": null
+    },
     "base.moved": {
       "altitude": "story",
       "tone": "note",

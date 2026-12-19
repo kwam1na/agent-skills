@@ -266,6 +266,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `base.repaired` | On the epic: the fix that landed and the gap it closed. | the epic | The delivery base is repaired |
 | `base.verified` | None: the post-merge `fullHealth` passed at the base head the named merge reached, and the result shows in the record and the views. | nowhere | - |
 | `base.flaky` | None: the post-merge `fullHealth` failed only on known flakes, named tests a flake declaration names that the merges since its last pass don't touch, or its failing tests passed when re-run alone, so the base isn't broken; the flaky tests show in the record, the views and "Needs you". | nowhere | - |
+| `base.unverified` | None: the post-merge `fullHealth` runner deferred the run with exit 75, so it reached no verdict; it breaks and repairs nothing, and runs again at the same head on the next pass. | nowhere | - |
 | `base.moved` | On the epic, record the previous and published base heads and the default branch commit. | the epic | Delivery base updated |
 | `base.switched` | On the epic, record the branch the delivery left, its new integration base, the base's first commit and why. | the epic | Delivery moved onto its integration base |
 | `integration.merged` | None: the integration step shows in the record and the live view. | nowhere | - |
@@ -704,7 +705,14 @@ flaky run is that head's result: it pauses nothing and holds nothing at the clos
 and "Needs you" lists its tests without holding. It is not a pass either: it
 repairs nothing, so a `base.broken` that still stands keeps serve paused, and the
 first pass after it journals `base.repaired` when a `fullHealth` break still
-stands, and `base.verified` when none does. When the failed head is no longer the
+stands, and `base.verified` when none does. A run whose runner defers, giving up
+a slot it waited on, exits 75 and reaches no verdict: it journals
+`base.unverified` once at that head, with the runner's last words, and breaks,
+repairs and holds nothing by itself. The head reads as one with no run, so the
+next pass runs it again there, and the close-out names it as not yet verified
+until a verdict comes. The first verdict after it reads past it: a pass after a
+failure journals `base.repaired`, and the merges it names reach back to the last
+verdict. When the failed head is no longer the
 base head, `lead-resolve full-health` says so and names what stands at the new
 head: a run running there, a run due there, a `base.broken` that still awaits
 `base.repaired`, or none of these. The run is a
@@ -2313,8 +2321,9 @@ its `startedAt`, and its `finishedAt` once it ends.
 - **Exit 75 means no verdict.** A command that exits 75 (`EX_TEMPFAIL`) reached
   no verdict, for a transient reason, such as waiting for a shared slot or a
   forge that didn't answer. It is never a failure of the tree. That holds for a
-  check the queue re-runs on the base, and for a forge step: `candidate`,
-  `ready`, `reviewGate` and `merge`. A runner or forge command
+  check the queue re-runs on the base, for the post-merge `fullHealth` run
+  (journaled `base.unverified`), and for a forge step: `candidate`, `ready`,
+  `reviewGate` and `merge`. A runner or forge command
   that reports a transient failure another way is judged as any other failure.
 - **A check the base doesn't have.** A lead's selection carries whole checks, so
   it can run one only the candidate's binding catalogues. Under a lead's

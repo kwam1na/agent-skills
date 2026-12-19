@@ -153,6 +153,10 @@ if said == "fail":
 if said == "flaky":
     # A failure the binding's fullHealthRerun names, which the rerun decides.
     print("FAIL: tests.fx.T.test_flaky")
+if said == "defer":
+    # The runner's own deferral: a slot it waited on and gave up, with the holder's label.
+    print("deferred: a slot waited on behind lane-9's suite")
+    sys.exit(75)
 sys.exit(1 if said in ("fail", "flaky") else 0)
 '''
 
@@ -729,6 +733,83 @@ class FullHealthRerunTests(unittest.TestCase):
         self.assertIsNone(self.known(f"FAIL: {self.FLAKY}\n", [self.DECLARED], changed))
         self.assertIsNone(self.tool.changed_between(c, None, second))
         self.assertIsNone(self.tool.changed_between(c, "f" * 40, second))
+
+
+    # A deferred run, which its runner ends with exit 75, reached no verdict: the log keeps it, a head whose runs all
+    # deferred reads as unrun, and the journal says it once at a head until a verdict comes there.
+    HEAD = "d" * 40
+
+    def deferral(self, log: list[dict], journaled: list, out: str = "deferred: behind lane-9's suite") -> tuple[bool, str]:
+        with mock.patch.multiple(self.tool, read_log=lambda name, key: list(log),
+                                 append_full_health=lambda c, entry: log.append(entry),
+                                 plan_lock=lambda c: contextlib.nullcontext(),
+                                 state_tool=lambda *argv: journaled.append(argv)):
+            return self.tool.record_full_health(types.SimpleNamespace(delivery="FX-1"), self.HEAD, "unverified", out,
+                                                {"code": "declared"}, {"subject": "FX-2"}, "", 3, [], {"journal": []}, "")
+
+    def test_a_deferral_journals_base_unverified_once_at_a_head_until_a_verdict_comes_there(self) -> None:
+        log: list[dict] = []
+        journaled: list = []
+        passed, line = self.deferral(log, journaled)
+        self.assertFalse(passed)
+        self.assertEqual(line, f"fullHealth not yet verified at {self.HEAD[:10]}: its runner deferred it (exit 75): "
+                               "deferred: behind lane-9's suite; it runs again on the next pass")
+        [(_, _, kind, _, data, *rest)] = journaled
+        self.assertEqual((kind, json.loads(data), rest), ("base.unverified", {
+            "source": "fullHealth", "head": self.HEAD, "after": "FX-2", "detail": "deferred: behind lane-9's suite"},
+            ["--subject", "FX-2"]))
+        self.assertEqual(log[-1]["result"], "unverified")
+        # A second deferral at the head goes only to the log.
+        self.assertFalse(self.deferral(log, journaled)[0])
+        self.assertEqual((len(journaled), len(log)), (1, 2))
+        # Once a verdict stands at the head, a later deferral there is said again.
+        log.append({"head": self.HEAD, "result": "failed"})
+        self.deferral(log, journaled, out="")
+        self.assertEqual(json.loads(journaled[-1][4])["detail"], "no output")
+        # A long runner log is said by its end, where it says why it deferred.
+        log.append({"head": self.HEAD, "result": "failed"})
+        _, line = self.deferral(log, journaled, out="x" * 400 + "\ndeferred: no slot came")
+        self.assertTrue(json.loads(journaled[-1][4])["detail"].endswith("x\ndeferred: no slot came"))
+        self.assertEqual(len(json.loads(journaled[-1][4])["detail"]), 300)
+        self.assertTrue(line.endswith("x\ndeferred: no slot came; it runs again on the next pass"), line)
+
+    def test_a_deferred_run_reads_no_known_flake_and_rechecks_nothing_though_its_output_names_a_failure(self) -> None:
+        out = "FAIL: tests.fx.T.test_flaky\ndeferred: behind lane-9's suite"
+        read: list = []
+        recorded: list = []
+        with mock.patch.multiple(
+                self.tool, load_state=lambda: {"journal": [], "state": {}}, read_log=lambda name, key: [],
+                merge_words=lambda c, doc, head, since: ({"subject": "FX-2"}, ""),
+                flake_declarations=lambda binding, state: [{"tests": [{"id": "tests.fx.T.test_flaky"}]}],
+                changed_between=lambda c, since, head: [], run_group=lambda argv, cwd, timeout, started=None: (75, out),
+                in_detached_checkout=lambda c, head, checkout, work, timeout: work(checkout),
+                full_health_flakes=lambda *args: read.append("known"),
+                flaky_tests=lambda *args, **kwargs: read.append("rerun"),
+                record_full_health=lambda c, head, result, *rest: recorded.append(result) or (False, result)):
+            self.tool.run_full_health(types.SimpleNamespace(delivery="FX-1"), {"fullHealth": ["run"],
+                                      "fullHealthRerun": self.member}, self.HEAD, {"code": "declared"}, "",
+                                      checkout=self.checkout)
+        self.assertEqual((read, recorded), ([], ["unverified"]))
+
+    def test_a_rerun_that_deferred_at_a_failed_head_is_said_as_not_yet_verified(self) -> None:
+        failed = {"head": self.HEAD, "result": "failed", "at": "2026-01-01T00:00:00Z"}
+        deferred = {"head": self.HEAD, "result": "unverified", "at": "2026-01-02T00:00:00Z", "output": "no slot came"}
+        with mock.patch.multiple(self.tool, read_log=lambda name, key: [failed, deferred], shared_seat=lambda c: None,
+                                 lead_file=lambda c, name: self.tmp / name, start_full_health=lambda c, head, wait: None):
+            said = self.tool.launch_full_health(types.SimpleNamespace(delivery="FX-1"), self.HEAD, "", False)
+        self.assertEqual(said, f"fullHealth not yet verified at {self.HEAD[:10]}: its runner deferred it (exit 75): "
+                               "no slot came; it runs again on the next pass")
+
+    def test_a_head_whose_runs_all_deferred_reads_as_unrun_and_otherwise_its_last_verdict_stands(self) -> None:
+        def results(log: list[dict]):
+            with mock.patch.multiple(self.tool, read_log=lambda name, key: log, shared_seat=lambda c: None):
+                return self.tool.full_health_results(types.SimpleNamespace(delivery="FX-1"), self.HEAD)
+        deferred = {"head": self.HEAD, "result": "unverified", "at": "2026-01-02T00:00:00Z"}
+        self.assertEqual(results([deferred, dict(deferred)]), (None, False))
+        failed = {"head": self.HEAD, "result": "failed", "at": "2026-01-01T00:00:00Z"}
+        self.assertEqual(results([failed, deferred]), (failed, False))
+        self.assertFalse(self.tool.full_health_verdict(deferred))
+        self.assertTrue(self.tool.full_health_verdict(failed))
 
 
 class MovedHeadTests(unittest.TestCase):
@@ -6368,7 +6449,7 @@ class SupervisorPostMergeTests(unittest.TestCase):
 
     def base_events(self, fx: Fixture) -> list[dict]:
         return [e for e in record(fx)["journal"] if e["kind"] in ("base.verified", "base.broken", "base.repaired",
-                                                                   "base.flaky")]
+                                                                   "base.flaky", "base.unverified")]
 
     def serve_until_idle(self, fx: Fixture) -> None:
         """The merge queue's serve, until nothing more can be taken: what a held queue takes, and what it leaves."""
@@ -6608,6 +6689,47 @@ class SupervisorPostMergeTests(unittest.TestCase):
         self.assertEqual([e["kind"] for e in self.base_events(fx)], ["base.verified", "base.flaky", "base.flaky"])
         self.assertNotIn("flakes", kinds(fx, "base.flaky")[-1]["data"])
         self.assertEqual(len((fx.tmp / "reruns.jsonl").read_text().splitlines()), 1)
+
+    def test_a_deferred_run_is_unverified_runs_again_at_its_head_and_only_a_pass_repairs(self) -> None:
+        fx = self.fixture()
+        # The runner defers with exit 75 after FX-2's merge: no verdict, so nothing breaks and the queue keeps merging.
+        (fx.tmp / "health").write_text("defer")
+        self.merged(fx, "FX-2", "lane-1")
+        head = self.base_tip(fx)
+        last = self.once(fx)
+        self.assertEqual([e["kind"] for e in self.base_events(fx)], ["base.unverified"])
+        [unverified] = kinds(fx, "base.unverified")
+        self.assertEqual({key: unverified["data"][key] for key in ("source", "head", "after", "detail")},
+                         {"source": "fullHealth", "head": head, "after": "FX-2",
+                          "detail": "deferred: a slot waited on behind lane-9's suite"})
+        self.assertEqual(self.results(fx)[-1]["result"], "unverified")
+        self.assertTrue(last["fullHealth"].startswith(f"fullHealth not yet verified at {head[:10]}: its runner deferred "
+                                                      "it (exit 75): deferred: a slot waited on"), last)
+        self.queued(fx, "FX-3", "lane-2")
+        self.serve_until_idle(fx)
+        self.assertEqual(self.stage(fx, "FX-3"), "merged")
+        # A failure at FX-3's head breaks the base, as it always has.
+        (fx.tmp / "health").write_text("fail")
+        self.once(fx)
+        [broken] = kinds(fx, "base.broken")
+        # A repair lands at a new head, where the runner defers: that repairs nothing.
+        (fx.tmp / "health").write_text("defer")
+        declare(fx, "landed by hand\n", path="src/landed.txt")
+        head, runs = self.base_tip(fx), health_runs(fx)
+        self.once(fx)
+        self.assertEqual([e["kind"] for e in self.base_events(fx)],
+                         ["base.unverified", "base.broken", "base.unverified"])
+        # The next pass at the same head runs it again, and a second deferral there goes only to the log.
+        self.once(fx)
+        self.assertEqual(health_runs(fx), runs + 2)
+        self.assertEqual([e["result"] for e in self.results(fx) if e["head"] == head], ["unverified", "unverified"])
+        self.assertEqual(len(kinds(fx, "base.unverified")), 2)
+        # A pass at that head is the first verdict since the failure: it repairs the break.
+        (fx.tmp / "health").write_text("pass")
+        self.once(fx)
+        self.assertEqual([e["kind"] for e in self.base_events(fx)],
+                         ["base.unverified", "base.broken", "base.unverified", "base.repaired"])
+        self.assertEqual(kinds(fx, "base.repaired")[0].get("answers"), [broken["id"]])
 
     def test_a_failure_that_passes_alone_is_flaky_holds_nothing_and_the_next_pass_verifies(self) -> None:
         fx = self.fixture(fullHealthRerun=FLAKY_RERUN)

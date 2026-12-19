@@ -151,7 +151,7 @@ INVENTORY = {
         _key("lead_may_stop", {"hook.held"}): 1,
         _key("note_posture", {"posture.changed"}): 2,
         _key("record_focused", {"fullhealth.skipped"}): 1,
-        _key("record_full_health", {"base.broken", "base.flaky", "base.repaired", "base.verified"}): 1,
+        _key("record_full_health", {"base.broken", "base.flaky", "base.repaired", "base.unverified", "base.verified"}): 1,
         _key("deferral_breaches", {"deferral.breached"}): 1,
         _key("journal_deferrals", {"deferral.held"}): 1,
         _key("followups_step", {"followup.filed"}): 1,
