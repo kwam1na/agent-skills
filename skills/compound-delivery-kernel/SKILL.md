@@ -55,6 +55,54 @@ one item per shippable outcome. Where no tracker is configured, those follow-up
 items are the actionable tracking handoff in the executor's delivery result
 rather than a blocker.
 
+## Private model observation
+
+Use the installed kernel’s `scripts/model_observation.py` with `python3 -B`
+from the invoking checkout, even for a result from another clone. Only the
+invoker writes the attempt. If Python, owner-only storage, locking or a write
+is unavailable, continue unchanged. Never retry work, qualify evidence or
+change a verdict because of observation. Keep all observation fields outside
+briefs, results, run events, journals and published views. Pass only essential
+opaque correlation IDs privately.
+
+Send one JSON object on stdin to `start` on entry to an existing session or
+immediately before a native launch. A prepared brief proves no launch.
+For example,
+
+```json
+{"subject":"plan-a","stage":"plan-review","role":"reviewer","reviewSlug":"plan-a","round":1,"lens":"lens.correctness","selected":{"host":"codex","surface":"subagent"}}
+```
+
+- Use a stable subject identifier. Add run, delivery, story, lane, reviewSlug,
+  positive round, lens, candidate commit and parent assignment ID where known.
+  The command returns assignmentId and attemptId. For another attempt of the
+  same assignment include the previous attemptId as `previous`.
+- Stage is plan, execute, diagnose, learn, review, plan-review, story-review,
+  integration-review, delivery or explore. Role is lead, planner, executor,
+  diagnostician, learner, reviewer, lane or explorer. Host is codex or
+  claude-code. Surface is existing, session, subagent or resume.
+- Leave requested absent for inherited work. Record only actual model and
+  effort arguments under selected. Omitted arguments stay null.
+
+When known, send `receipt` the attemptId and status completed, interrupted
+or refused. Add observed only for host-confirmed model or effort, with
+source host-response, host-metadata or host-session. On either host leave
+unavailable fields null. Keep agent claims separately under reported.
+Each may contain model and effort. Optional host meters usage and cost each
+take value, unit (tokens, input-tokens, output-tokens, seconds or a
+three-letter currency for cost) and coverage (full or partial). Time is in
+milliseconds. Use only public identifiers for these fields, never prompts,
+environment values, secrets, tool output or hidden reasoning.
+
+Use `list [SUBJECT]`, `inspect SUBJECT` or `export SUBJECT` for local JSON on
+stdout. Pending starts remain visible. Conflicting receipts count separately
+and contribute no attempts. No record means no evidence. Expected coverage
+is unknown. Compare unique assignments by slug, round and lens only with
+an independent manifest. The owner-private Git common directory holds
+`model-observations/v1.json` across worktrees. Ended attempts expire after
+30 days on the next write. Use `purge SUBJECT` to remove a subject including
+pending starts.
+
 ## Report the Run
 
 Every delivery workflow that applies this kernel reports its run through the
@@ -134,54 +182,6 @@ address means opening it in the same turn: in the host's in-app browser pane,
 with a card that opens it there where the host can show one; without such a
 pane, in the operator's own browser; and printing it only when it can be opened
 in neither.
-
-## Private model observation
-
-Use the installed kernel’s `scripts/model_observation.py` with `python3 -B`
-from the invoking checkout, even for a result from another clone. Only the
-invoker writes the attempt. If Python, owner-only storage, locking or a write
-is unavailable, continue unchanged. Never retry work, qualify evidence or
-change a verdict because of observation. Keep all observation fields outside
-briefs, results, run events, journals and published views. Pass only essential
-opaque correlation IDs privately.
-
-Send one JSON object on stdin to `start` on entry to an existing session or
-immediately before a native launch. A prepared brief proves no launch.
-For example,
-
-```json
-{"subject":"plan-a","stage":"plan-review","role":"reviewer","reviewSlug":"plan-a","round":1,"lens":"lens.correctness","selected":{"host":"codex","surface":"subagent"}}
-```
-
-- Use a stable subject identifier. Add run, delivery, story, lane, reviewSlug,
-  positive round, lens, candidate commit and parent assignment ID where known.
-  The command returns assignmentId and attemptId. For another attempt of the
-  same assignment include the previous attemptId as `previous`.
-- Stage is plan, execute, diagnose, learn, review, plan-review, story-review,
-  integration-review, delivery or explore. Role is lead, planner, executor,
-  diagnostician, learner, reviewer, lane or explorer. Host is codex or
-  claude-code. Surface is existing, session, subagent or resume.
-- Leave requested absent for inherited work. Record only actual model and
-  effort arguments under selected. Omitted arguments stay null.
-
-When known, send `receipt` the attemptId and status completed, interrupted
-or refused. Add observed only for host-confirmed model or effort, with
-source host-response, host-metadata or host-session. On either host leave
-unavailable fields null. Keep agent claims separately under reported.
-Each may contain model and effort. Optional host meters usage and cost each
-take value, unit (tokens, input-tokens, output-tokens, seconds or a
-three-letter currency for cost) and coverage (full or partial). Time is in
-milliseconds. Use only public identifiers for these fields, never prompts,
-environment values, secrets, tool output or hidden reasoning.
-
-Use `list [SUBJECT]`, `inspect SUBJECT` or `export SUBJECT` for local JSON on
-stdout. Pending starts remain visible. Conflicting receipts count separately
-and contribute no attempts. No record means no evidence. Expected coverage
-is unknown. Compare unique assignments by slug, round and lens only with
-an independent manifest. The owner-private Git common directory holds
-`model-observations/v1.json` across worktrees. Ended attempts expire after
-30 days on the next write. Use `purge SUBJECT` to remove a subject including
-pending starts.
 
 ## Handoff
 

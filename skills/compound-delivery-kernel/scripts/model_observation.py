@@ -217,6 +217,11 @@ def record(command, data):
         now = time.time_ns() // 1000000
         writing = command in ("start", "receipt", "purge")
         if writing:
+            # A killed writer may have left a full snapshot before replacement.
+            # The lock excludes active writers. Only reclaim our UUID4 names.
+            for name in os.listdir(directory):
+                if re.fullmatch(r"[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}\.tmp", name):
+                    os.unlink(name, dir_fd=directory)
             rows = {k: r for k, r in rows.items()
                     if r["receipt"] is None or r["receipt"]["endedAt"] > now - MONTH}
         result = apply(rows, command, data, now)
