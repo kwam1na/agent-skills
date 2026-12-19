@@ -1,0 +1,9 @@
+# Model selection pilot
+
+Freeze these files together before the first pilot launch. Verify the recorded commit and SHA-256 manifest before every comparison. Stop on drift or missing inputs. Run only with authorization for the chosen surface and an explicit ceiling for any paid comparisons. The initial ceiling for unmetered or included use is 24 attempts, one inherited and one selected per case. No paid attempts are authorized by this protocol.
+
+Run in case order. Inherited goes first for odd IDs, selected first for even IDs. On one host use identical tools (none), isolated fresh sessions with no repository or conversation history, no network retrieval and no access to the key. Transfer only the single case's role, task and input plus this instruction to both arms.
+
+> Answer from the supplied input only. For exploration, state the facts with supporting evidence. For review, state your verdict, any defects with concrete consequences and the disposition of any earlier finding. Omit model details.
+
+Record attempt, policy digest, host, pairing source, duration, meter coverage and original output locally outside delivery evidence. An unavailable or interrupted attempt counts against the ceiling and leaves its pair incomplete. Keep the pair order and identity mapping separate. Shuffle anonymized answers, remove launch and model references and have a separate adjudicator score against scoring.json without arm labels. Record per case correct required facts, missed obligations, unsupported findings, invalid closures and missed high-consequence faults (cases 5, 7, 9, 11). One count per independently verifiable fact or fault. Apply the comparison rules of the approved program, separately for each role. Missing pairs cannot support a recommendation. Compare matched live cohorts separately over 14 days from activation with another 14 days of follow-up. An absent cohort or incomplete follow-up remains unknown.
