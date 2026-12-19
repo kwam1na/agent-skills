@@ -135,7 +135,7 @@ class PlanReviewWithoutDeliveryTests(PlanReviewCase):
     """`plan-review --plan` reviews any plan, keyed by its `reviewSlug`, and a later delivery adopts the store."""
 
     def test_interrupted_preparation_keeps_its_policy_and_refusal_bound(self):
-        from tests.test_run_delivery import SelectedRound, register_selection
+        from tests.test_run_delivery import SelectedRound, interrupt_preparation, register_selection
 
         fx = self.fixture()
         register_selection(fx)
@@ -143,26 +143,9 @@ class PlanReviewWithoutDeliveryTests(PlanReviewCase):
         with_slug(fx, relative, "x-plan", "# X")
         folder = slug_store(fx, "x-plan")
         argv = ["plan-review", "prepare", "--plan", relative, "--lenses", OC]
-        fault = """
-import sys
-sys.path.insert(0, sys.argv[1])
-import run_delivery as flow
-publish = flow.model_review.atomic_json
-def interrupted(path, data):
-    if path.name.endswith('.meta.json'):
-        raise OSError('injected metadata write failure')
-    publish(path, data)
-flow.model_review.atomic_json = interrupted
-flow.main(sys.argv[2:])
-"""
         for restart in (False, True):
             cmd = argv + (["--restart"] if restart else [])
-            p = subprocess.run([sys.executable, "-B", "-c", fault, str(fx.tool.parent), *cmd],
-                               cwd=fx.main, env=fx.env, text=True, capture_output=True, timeout=90)
-            self.assertEqual(p.returncode, 2, p.stderr)
-            self.assertIn("injected metadata write failure", p.stderr)
-            state_path = next((fx.main / ".git/model-selection").glob("review-*.json"))
-            pending = json.loads(state_path.read_text())["pending"]
+            pending = interrupt_preparation(self, fx, fx.main, cmd)
             (fx.main / ".git/model-selection/source.json").unlink(missing_ok=True)
             code, output = fx.flow(*cmd, cwd=fx.main)
             self.assertEqual(code, 0, output)
@@ -227,6 +210,9 @@ flow.main(sys.argv[2:])
         self.assertEqual(record["reviews"][0]["result"], json.loads(message.read_text()))
         self.assertEqual(record["reviews"][0]["resultSha256"], hashlib.sha256(message.read_bytes()).hexdigest())
         self.assertNotIn(third["attempt"], json.dumps(record))
+        (folder / "round-2.meta.json").write_bytes(review.meta.read_bytes())
+        self.assertIn("different round", flow("reduce", code=2))
+        self.assertFalse((folder / "round-2.json").exists())
         review.assert_consumed(OC, third)
         review.run("dispatch", OC, "--replace", third["attempt"], error="consumed")
 

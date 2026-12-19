@@ -926,6 +926,36 @@ def register_selection(fx, confirmed=False):
     commit(fx.main, "Candidate deletes model policy")
 
 
+def interrupt_preparation(case, fx, cwd, cmd, *, after_log=False):
+    fault = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import run_delivery as flow
+publish = flow.model_review.atomic_json
+log = flow.append_log
+def interrupted(path, data):
+    if path.name.endswith('.meta.json'):
+        raise OSError('injected metadata write failure')
+    publish(path, data)
+def after(name, *args):
+    log(name, *args)
+    if name == 'prepares':
+        raise OSError('injected preparation log failure')
+if sys.argv[2] == 'log':
+    flow.append_log = after
+else:
+    flow.model_review.atomic_json = interrupted
+flow.main(sys.argv[3:])
+"""
+    p = subprocess.run([sys.executable, "-B", "-c", fault, str(fx.tool.parent),
+                        "log" if after_log else "metadata", *cmd],
+                       cwd=cwd, env=fx.env, text=True, capture_output=True, timeout=90)
+    case.assertEqual(p.returncode, 2, p.stderr)
+    case.assertIn("injected preparation log failure" if after_log else "injected metadata write failure", p.stderr)
+    state_path = next((fx.main / ".git/model-selection").glob("review-*.json"))
+    return json.loads(state_path.read_text())["pending"]
+
+
 class SelectedRound:
     """Exercise the installed command as the dispatcher, with no observation dependency."""
     def __init__(self, fx, folder, n=1):
@@ -2190,7 +2220,7 @@ tool.main(sys.argv[5:])
         self.assertIn("aligned", out)
 
     def test_selected_review_results_are_bound_to_live_attempts(self):
-        fx, wt, folder, lenses, _, _ = self.lens_round_one(selected=True)
+        fx, wt, folder, lenses, _, _ = self.lens_round_one(selected=True, interrupt=True)
         review = SelectedRound(fx, folder)
         lens = lenses[0][0]
         other = lenses[1][0]
@@ -2199,6 +2229,17 @@ tool.main(sys.argv[5:])
             got, text = fx.flow("review-" + action, "FX-2", "--round", "1", *args, cwd=wt)
             self.assertEqual(got, code, text)
             return text
+
+        restart = ["review-prepare", "FX-2", "--round", "1", "--restart"]
+        pending = interrupt_preparation(self, fx, wt, restart)
+        self.assertEqual(interrupt_preparation(self, fx, wt, restart, after_log=True), pending)
+        self.assertIn("review-model dispatch", command("prepare", "--restart"))
+        review = SelectedRound(fx, folder)
+        self.assertEqual(review.data, pending)
+        log = next(fx.tmp.rglob("FX-2.prepares.jsonl"))
+        entries = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertEqual([(e["round"], e["candidate"], e["restart"]) for e in entries],
+                         [(1, pending["candidate"], False), (1, pending["candidate"], True)])
 
         # The lead in the main checkout dispatches on behalf of a lane.
         first = review.run("dispatch", lens)
@@ -2289,7 +2330,7 @@ tool.main(sys.argv[5:])
         self.assertEqual(sum(e["kind"] == "review.round" for e in journal), 1)
         self.assertEqual(sum(e["kind"] == "review.lens.returned" for e in journal), len(lenses))
 
-    def lens_round_one(self, bound: int = 3, selected=False) -> tuple:
+    def lens_round_one(self, bound: int = 3, selected=False, interrupt=False) -> tuple:
         """FX-2 with a counting prepare step, through round 1's prepare: (fixture, lane, review folder, lenses,
         prepares log, each lens's checkout by short name)."""
         fx = self.fixture()
@@ -2315,8 +2356,13 @@ tool.main(sys.argv[5:])
         context = review / "context.md"
         context.write_text(context.read_text().replace(next(line for line in context.read_text().splitlines()
                                                             if line.startswith(CONTEXT_TODO)), "- evidence"))
-        code, out = fx.flow("review-prepare", "FX-2", "--round", "1", cwd=wt)
+        cmd = ["review-prepare", "FX-2", "--round", "1"]
+        if interrupt:
+            pending = interrupt_preparation(self, fx, wt, cmd)
+        code, out = fx.flow(*cmd, cwd=wt)
         self.assertEqual(code, 0, out)
+        if interrupt:
+            self.assertEqual(SelectedRound(fx, review).data, pending)
         checkouts = {short: Path(re.search(r"Your private checkout: `([^`]+)`",
                                            (review / f"brief-r1-{short}.md").read_text()).group(1)) for _, (short, _) in lenses}
         return fx, wt, review, lenses, prepares, checkouts
@@ -19687,9 +19733,12 @@ class IntegrationStepTests(unittest.TestCase):
         self.move_target(fx, "src/other.txt", "new target\n")
         self.assertIn("moved", self.integration(fx, "reduce", 1)[1])
         self.merge_target(fx)
+        restart = ["lead-integrate", "review-prepare", "--round", "1", "--restart"]
+        pending = interrupt_preparation(self, fx, fx.main, restart)
         code, out = self.integration(fx, "prepare", 1, "--restart")
         self.assertEqual(code, 0, out)
         second = SelectedRound(fx, folder)
+        self.assertEqual(second.data, pending)
         self.assertNotEqual(second.marker["preparation"], first.marker["preparation"])
         first.finish(lens, dispatch, error="stale")
         inherited = dict(second.live, inherited=dispatch["expected"])

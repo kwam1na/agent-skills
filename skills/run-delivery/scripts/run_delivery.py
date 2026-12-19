@@ -2540,7 +2540,19 @@ def review_prepare(args) -> None:
         if not (folder / f"round-{k}.json").exists():
             raise Stop(f"round {k} has no round file; reduce it before preparing round {n}")
     meta_path = folder / f"round-{n}.meta.json"
-    recovered = model_review.recover(meta_path, "story", key, n)
+
+    def record_preparation(meta):
+        # A retry after logging but before committing publication must preserve the
+        # exact restart count lead-accept checks. Same-head restarts still count.
+        entry = {"round": n, "candidate": meta["candidate"], "restart": bool(meta["restarts"])}
+        if "selection" in meta:
+            token = meta["selection"]["preparation"]
+            if any(e.get("preparation") == token for e in read_log("prepares", key)):
+                return
+            entry["preparation"] = token
+        append_log("prepares", key, entry)
+
+    recovered = model_review.recover(meta_path, "story", key, n, on_publish=record_preparation)
     if recovered:
         if recovered["candidate"] != clean_head():
             raise Stop("restored interrupted preparation for another candidate: prepare with --restart")
@@ -2630,8 +2642,8 @@ def review_prepare(args) -> None:
               "the views won't show it as under way")
     model_review.publish(meta_path, {**preparation, "startedAt": now(), **({"lensesReason": reason, "requested": requested}
                                                           if reason else {}),
-                                     "attempts": attempts, "restarts": restarts}, selection)
-    append_log("prepares", key, {"round": n, "candidate": candidate, "restart": bool(previous)})
+                                     "attempts": attempts, "restarts": restarts}, selection,
+                         on_publish=record_preparation)
     state_tool("focus", "--lane", lane, "--text", f"{key} review round {n}", "--state", "reviewing", check=False)
     print(f"{key} round {n}: candidate {candidate[:10]}, tree {tree[:10]}" + (f" (restart {len(restarts)})" if restarts else ""))
     print(f"lenses: {lenses_text(lenses, reason, requested)}")
@@ -2753,7 +2765,7 @@ def review_wait(args) -> None:
     deadline = watch.time() + args.seconds
     while True:
         with model_review.lock():
-            state = model_review.current(meta, "story", key)
+            state = model_review.current(meta, "story", key, n)
             if state and state.get("verdict"):
                 print("Round consumed. Repeat reduction to finish publication.")
                 return
@@ -3165,7 +3177,7 @@ def review_reduce(args) -> None:
     if meta["lenses"] != expected:
         raise Stop(f"round {n} was prepared for {meta['lenses']}, not the story's lenses {expected}")
     lenses = expected
-    selection = model_review.current(meta, "story", key)
+    selection = model_review.current(meta, "story", key, n)
     outcome = selection and selection.get("verdict")
     if not outcome:
         outcome = reduce_outcome(c, key, n, folder, meta, meta_path, lenses,
@@ -3764,7 +3776,7 @@ def plan_review_reduce(args) -> None:
             return
         raise Stop(f"no plan review round is prepared: run {plan_review_command(c, 'prepare')} first")
     subject = plan_review_subject(c)
-    selection = model_review.current(meta, "plan", subject)
+    selection = model_review.current(meta, "plan", subject, n)
     outcome = selection and selection.get("verdict")
     warnings = []
     if not outcome:
@@ -3785,7 +3797,7 @@ def plan_review_reduce(args) -> None:
 
 
 def plan_review_outcome(c, folder, rounds, meta, subject, selection):
-    n = meta["round"]
+    n = len(rounds) + 1
     opened = plan_review_open(rounds)
     known = {f["id"]: e["lens"] for r in rounds for e in r["entries"] for f in e["result"].get("findings", [])}
     rel, graph = release_tuple(), graph_digest()
@@ -22219,7 +22231,7 @@ def integration_review_reduce(args, c, integration: dict) -> None:
     meta = load_json(meta_path)
     if meta is None:
         raise Stop(f"round {n} was never prepared: run {integration_command('prepare', n)} first")
-    selection = model_review.current(meta, "integration", c.delivery)
+    selection = model_review.current(meta, "integration", c.delivery, n)
     outcome = selection and selection.get("verdict")
     lenses = integration_lenses(c, folder)
     if not outcome:

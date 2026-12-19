@@ -66,19 +66,24 @@ def write(state):
     atomic_json(state_path(state["stage"], state["subject"]), state)
 
 
-def publish(path, meta, state):
+def publish(path, meta, state, *, on_publish=None):
     """Keep the exact meta recoverable while exposing its corresponding trusted state."""
-    if state is None:
-        atomic_json(path, meta)
-        return
-    state["pending"] = meta
-    write(state)
+    if state is not None:
+        state["pending"] = meta
+        write(state)
+    finish_publication(path, meta, state, on_publish)
+
+
+def finish_publication(path, meta, state, on_publish):
     atomic_json(path, meta)
-    del state["pending"]
-    write(state)
+    if on_publish:
+        on_publish(meta)  # idempotent, even if interrupted before clearing pending
+    if state is not None:
+        del state["pending"]
+        write(state)
 
 
-def recover(path, stage, subject, n):
+def recover(path, stage, subject, n, *, on_publish=None):
     try:
         state = policy.read_json(state_path(stage, subject), "review state")
     except FileNotFoundError:
@@ -89,9 +94,7 @@ def recover(path, stage, subject, n):
     require(meta["round"] == n and path.parent.resolve() == Path(state["folder"])
             and state["identity"] == identity(meta), "restore the interrupted preparation in its original checkout")
     policy.resume(state["work"], state["policyDigest"])
-    atomic_json(path, meta)
-    del state["pending"]
-    write(state)
+    finish_publication(path, meta, state, on_publish)
     return meta
 
 
@@ -99,7 +102,7 @@ def identity(meta):
     return {k: meta[k] for k in ("round", "candidate", "tree", "lenses", "selection")}
 
 
-def current(meta, stage, subject):
+def current(meta, stage, subject, n=None):
     path = state_path(stage, subject)
     marker = meta.get("selection")
     try:
@@ -110,6 +113,7 @@ def current(meta, stage, subject):
     require("pending" not in state, "interrupted preparation: repeat prepare before dispatch")
     require(marker and state["stage"] == stage and state["subject"] == subject
             and state["identity"] == identity(meta), "stale or missing selection preparation")
+    require(n is None or n == meta["round"], "selection preparation belongs to a different round")
     policy.resume(state["work"], state["policyDigest"])
     return state
 
@@ -120,7 +124,7 @@ def prepare(folder, stage, subject, meta, previous, lenses):
     prior = previous or (policy.read_json(folder / f"round-{n-1}.meta.json", "prior preparation")
                          if n > 1 else None)
     if prior:
-        state = current(prior, stage, subject)
+        state = current(prior, stage, subject, n if previous else n - 1)
         if not state:
             return
         require(not previous or state["consumed"] is None,
