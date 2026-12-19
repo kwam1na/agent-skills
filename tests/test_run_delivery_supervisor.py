@@ -791,6 +791,7 @@ class FullHealthRerunTests(unittest.TestCase):
         repo.mkdir()
         git = lambda *args: subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout
         git("init", "-q")
+        quieten(repo)
         (repo / "tests").mkdir()
 
         def landed(path: str, text: str) -> str:

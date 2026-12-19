@@ -643,7 +643,8 @@ class ReportEndToEndTests(PrReviewCase):
         self.assertIn("lint pending", out)
         self.clock(T0_EPOCH + 60)
         code, _, err = self.gate("--wait")
-        self.assertEqual(code, 2, err)
+        # The gate's own wait ends on a review still to come, which it exits 4 for, not as a refusal.
+        self.assertEqual(code, 4, err)
         self.assertNotEqual(self.sleeps(), [])
         self.assertIn("lint pending", err)
 

@@ -16323,7 +16323,8 @@ class DeliveryPostureReaderTests(unittest.TestCase):
             "A delivery whose integration changed nothing beyond removing the delivery-only files still runs it, on that removal",
             "Findings are triaged as a lane's are",
             "each round is journaled under the delivery as `review.round`, with the delivery's key as its subject",
-            "3. **Merge to the default branch** only once that review is aligned.",
+            "3. **Merge to the default branch** only once that review is aligned, and the suite at its head passed, "
+            "went over its budget, or was `flaky`.",
             "Where the lead closes by hand, take these steps before journaling `delivery.closed`, so the review's rounds "
             "reach the archived record. Under the supervisor, which archives the record once nothing holds the close, "
             "the rounds land in the live record after the archive, and the lead's post of each round on the epic is "

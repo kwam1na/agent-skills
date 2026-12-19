@@ -7882,8 +7882,8 @@ class StoppedRunReuseTests(MergeQueueTestCase):
         # A check with no kept row has no recorded facts: the reader then judges it on what it holds.
         runner.run_facts = lambda check, checkout, context: facts.get(check["id"])
         checks = checks or adopter.binding["selection"]["catalogue"]
-        found = runner.stopped_reuse("feature", item, checks, checks, kept["tree"], kept["baseHead"], adopter.operator,
-                                     None)
+        found = runner.stopped_reuse([("feature", item)], checks, checks, kept["tree"], kept["baseHead"],
+                                     adopter.operator, None)
         return sorted(found), runner.notes
 
     def test_a_re_queue_at_the_same_head_runs_only_the_failed_check_and_journals_each_reuse(self) -> None:
@@ -7927,9 +7927,9 @@ class StoppedRunReuseTests(MergeQueueTestCase):
         read_at: list[str] = []
         reader = queue.Runner.stopped_reuse
 
-        def reading(runner, subject, item, candidates, checks, tree, *rest):
+        def reading(runner, members, candidates, checks, tree, *rest):
             read_at.append(tree)
-            return reader(runner, subject, item, candidates, checks, tree, *rest)
+            return reader(runner, members, candidates, checks, tree, *rest)
 
         with mock.patch.object(queue.Runner, "stopped_reuse", reading):
             results = self.run_queue(adopter, "feature")
