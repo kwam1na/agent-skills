@@ -1051,6 +1051,8 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                          "Never change launch arguments, retry work or change a verdict because observation failed"):
                 self.assertIn(rule, skill)
                 self.assertIn(rule, handoff)
+            self.assertIn("Run start before each native launch or resume and run receipt after the host returns "
+                          "with the returned attemptId and status", handoff)
             prefix, = re.findall(r"Recorder: (python3 -B [^\n]+)", handoff)
             self.assertEqual(prefix, "python3 -B .agent-skills/current/skills/compound-delivery-kernel/scripts/model_observation.py")
             template, = re.findall(r"Private start fields: (.+)", handoff)
@@ -1099,7 +1101,7 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                         seen.add(identity)
                 result = launch(prompt=text)
                 if ids:
-                    record("receipt", dict(ids, status="completed"))
+                    record("receipt", dict(attemptId=ids["attemptId"], status="completed"))
                 message = fx.tmp / "message.json"
                 message.write_text(json.dumps(result))
                 flow("save", "--lens", name, "--from", message)

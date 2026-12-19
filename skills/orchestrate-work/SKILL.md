@@ -194,8 +194,9 @@ candidate needs, and any expensive non-blocking findings for the lead. The lead 
 `head` and `leadInputs`. Brief each lane with
 [the lane brief template](references/orchestration-guide.md#lane-brief-template).
 
-For either a session or a subagent lane, the lead records the lane launch and
-each subsequent story assignment to the same lane. Use the delivery as subject,
+The lead records each session lane launch and subsequent story assignment.
+Apply the same rule to subagent lanes only where the host cannot start or
+message sessions. Use the delivery as subject,
 lane and story identifiers, and the existing surface for messages to an active
 session. Keep one writer per attempt. A waiting lane launch has no story yet.
 Use the kernel’s `start` before dispatch and `receipt` on return, including for

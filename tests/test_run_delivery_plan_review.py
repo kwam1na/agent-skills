@@ -154,6 +154,10 @@ class PlanReviewWithoutDeliveryTests(PlanReviewCase):
         code, out = self.flow(fx, "prepare", "--plan", "docs/plans/x.md", "--lenses", f"{OC},{AT}")
         self.assertEqual(code, 0, out)
         self.assertIn("plan docs/plans/x.md plan review round 1", out)
+        fields = json.loads(re.search(r"Private start fields: (.+)", out).group(1))
+        self.assertEqual(fields, dict(subject="x-plan.plan", reviewSlug="x-plan", stage="plan-review",
+                                      role="reviewer", round=1,
+                                      candidate=sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()))
         self.assertIn("Then: python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py plan-review "
                       "reduce --plan docs/plans/x.md", out)
         meta = json.loads((folder / "round-1.meta.json").read_text())

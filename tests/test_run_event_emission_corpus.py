@@ -408,6 +408,7 @@ class RunEventEmissionCorpusTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         archived: dict[str, str] = {}
+        cls.paragraphs = {}
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             # Every releasable profile, because a skill only one of them ships
@@ -432,9 +433,9 @@ class RunEventEmissionCorpusTests(unittest.TestCase):
                             continue
                         if relative in archived:
                             continue
-                        archived[relative] = " ".join(
-                            release.read(relative).decode("utf-8").split()
-                        )
+                        text = release.read(relative).decode("utf-8")
+                        cls.paragraphs[relative] = [" ".join(p.split()) for p in text.split("\n\n")]
+                        archived[relative] = " ".join(text.split())
         cls.archived = archived
 
     def test_private_observation_applies_without_a_run_and_adds_no_event(self):
@@ -442,15 +443,13 @@ class RunEventEmissionCorpusTests(unittest.TestCase):
                  "plan-work": ("plan", "planner"), "compound-learning": ("learn", "learner"),
                  "obtain-review": ("review", "executor"), "orchestrate-work": ("delivery", "lead")}
         for skill, (stage, role) in roles.items():
-            text = self.archived[f"skills/{skill}/SKILL.md"]
-            self.assertIn("private model observation even without a run", text)
-            self.assertIn(f"existing session (stage `{stage}`, role `{role}`)", text)
-            self.assertIn("explorer launch or resume and `receipt` on return", text)
+            paragraphs = self.paragraphs[f"skills/{skill}/SKILL.md"]
+            text, = (p for p in paragraphs if "private model observation even without a run" in p)
+            self.assertIn(f"At standalone entry use `start` for the existing session (stage `{stage}`, role `{role}`), "
+                          "then `receipt` on return.", text)
+            self.assertIn("the invoker records `start` before each explorer launch or resume and `receipt` on return.", text)
             self.assertIn("Preserve inherited arguments and continue unchanged if either write fails", text)
-        self.assertEqual({kind for group in EMITTED_KINDS.values() for kind in group}, {
-            "`run.started`", "`decision.recorded`", "`blocker.recorded`", "`run.ended`",
-            "`ticket.read`", "`posture.declared`", "`gate.reported`", "`pr.opened`",
-            "`review.round.closed`", "`review.round.opened`", "`lens.selected`", "`compounding.recorded`"})
+            self.assertNotRegex(text, r"(?i)\b(?:emit|emits|emitting|publish|event|events)\b|`[a-z]+\.[a-z.]+`")
 
     def test_each_skill_names_the_kinds_it_emits(self) -> None:
         for relative, kinds in EMITTED_KINDS.items():
