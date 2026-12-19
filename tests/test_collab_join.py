@@ -20,9 +20,12 @@ import re
 import select
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from tests.quiet_git import quieten
 from tests.test_planning_record import KEY, PlanningRecordCase, generation_tools, journal, record
@@ -288,15 +291,26 @@ class WatchTests(JoinCase):
         self.assertTrue(ready, f"no line within {within:g}s")
         return proc.stdout.readline(), time.monotonic() - started
 
+    READY_WITHIN = 5.0  # seconds for a relabel's line before the next relabel is tried
+
     def ready(self, fx, a: Path, b: Path, proc: subprocess.Popen) -> None:
         """Until the watcher prints one: a relabels itself and the change reaches b. A relabel ingested before the
-        watcher read its baseline prints nothing, so the next one is tried."""
+        watcher read its baseline prints nothing, so the next one is tried. Once one prints, every line up to the
+        last relabel b holds is read too: one that came late would otherwise be the next line the test reads."""
         for attempt in range(10):
             self.ok(fx, "collab", "label", "--key", KEY, "--label", f"Ann {attempt}", cwd=fx.main)
             self.exchange(a, b)
-            if select.select([proc.stdout], [], [], 5)[0]:
-                self.assertIn("seat.labeled", proc.stdout.readline())
-                return
+            if select.select([proc.stdout], [], [], self.READY_WITHIN)[0]:
+                line = proc.stdout.readline()
+                own = self.tool.local_seat(b, KEY)
+                last = max(entry["id"] for entry in journal(b) if entry["kind"] == "seat.labeled"
+                           and (entry.get("origin") or {}).get("seat") not in (None, own))
+                # A blocking read: the watcher prints the last relabel, or exits at its --timeout and reads "".
+                while True:
+                    self.assertIn("seat.labeled", line)
+                    if line.startswith(f"#{last} "):
+                        return
+                    line = proc.stdout.readline()
         self.fail("the watcher printed none of a's relabels")
 
     def test_one_flushed_line_per_peer_entry_and_its_three_exits(self) -> None:
@@ -332,6 +346,46 @@ class WatchTests(JoinCase):
         proc = self.watching(fx, b_repo, "--timeout", 3, "--until", "never")
         out, err = proc.communicate(timeout=30)
         self.assertEqual((proc.returncode, out), (3, ""), err)
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class ReadyDrainTests(unittest.TestCase):
+    """`WatchTests.ready` over a pipe it reads and stand-ins for the commands: no fixture, no watcher process."""
+
+    def test_a_relabel_line_that_came_late_is_read_before_the_test_s_first_read(self) -> None:
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        a_seat, b_seat = "s-aaaaaaaaaaaa", "s-bbbbbbbbbbbb"
+        # b's own relabel is the newest: the watcher never prints it, so the drain mustn't wait for it.
+        labels = [(5, b_seat), (6, a_seat), (7, a_seat), (8, a_seat), (9, b_seat)]
+        (folder / "journal.jsonl").write_text("".join(
+            json.dumps({"id": number, "kind": "seat.labeled", "origin": {"seat": seat}}) + "\n"
+            for number, seat in labels))
+        read_end, write_end = os.pipe()
+        stdout, writer = open(read_end, encoding="utf-8"), open(write_end, "w", encoding="utf-8")
+        self.addCleanup(stdout.close)
+        self.addCleanup(writer.close)
+        watch = WatchTests("test_one_flushed_line_per_peer_entry_and_its_three_exits")
+        watch.READY_WITHIN = 0.05
+        relabels = []
+
+        def ok(fx, *argv, cwd):
+            relabels.append(argv)
+            if len(relabels) == 3:  # the first two relabels' lines come late, beside the third's
+                writer.write("".join(f"#{6 + n} seat.labeled by Ann {n}: Relabeled.\n" for n in range(3)))
+                writer.flush()
+
+        watch.ok = ok
+        watch.exchange = lambda *folders: None
+        watch.tool = SimpleNamespace(local_seat=lambda at, key: b_seat)
+        # A drain waiting for a line that never comes reads "" once the write end closes, and fails.
+        cutoff = threading.Timer(5, writer.close)
+        cutoff.start()
+        self.addCleanup(cutoff.cancel)
+        watch.ready(SimpleNamespace(main=folder), folder, folder, SimpleNamespace(stdout=stdout))
+        cutoff.cancel()
+        writer.write("#9 feedback.raised by Ann: Feedback on ## Stories.\n")
+        writer.flush()
+        self.assertEqual(stdout.readline(), "#9 feedback.raised by Ann: Feedback on ## Stories.\n")
 
 
 class NarratorAttributionTests(unittest.TestCase):
