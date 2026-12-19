@@ -99,6 +99,15 @@ def project_full(**kw):
 
 
 class ProjectionTests(unittest.TestCase):
+    def test_local_attempts_and_consultations_do_not_travel_with_a_named_run(self):
+        doc, runs = source()
+        rows = [{"attemptId": "private-sentinel", "selected": {"model": "never-public"}}]
+        runs["run-1"].update(models={"attempts": rows}, attempts=rows, consultations=rows)
+        cut = public.project(doc, runs, config(), source_fingerprint="1"*64)
+        self.assertEqual(cut["runs"]["run-1"]["runId"], "run-1")
+        self.assertNotIn("private-sentinel", json.dumps(cut))
+        self.assertNotIn("never-public", json.dumps(cut))
+
     def project(self, **kw):
         doc, runs = source()
         return public.project(doc, runs, config(), source_fingerprint='1' * 64, **kw)

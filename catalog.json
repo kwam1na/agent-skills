@@ -235,7 +235,8 @@
         "The line map's runs refresh redraws only when a block it reads has changed, What happened eases its height only on the reader's own depth or filter change, and a plan first published to the hosted page mid-visit gets its chapter as every chapter is made, watched and arriving like the others.",
         "The runs and history pages follow the line map's page rules: a push or runs event keeps the runs page's place, open panels and focus, each row opens through the one fold, a link to a run or a history row opens it, and neither page keeps anything in the browser's storage.",
         "While the integration suite runs at the integration's head, Now's Suite mark is live with its clock and its sentence names the head and what follows; a finished run that failed stops the mark until a later run there passes, whatever a round says. A row under the marks draws the run with its clock, a bar with the budget marked and its over-budget state, and the last finished run is one line; a start with no usual time or budget draws no bar, and a finished run that names no tests or log says what it has. While the run goes the local page draws its progress under the row, units done of all, tests passed and each failure as it lands with its first line and log, from the suite-progress.json its fullHealth keeps beside the record, read only while its commit is the running head and it is not final; without one the row draws its clock alone, and the hosted page never carries it.",
-        "On the program hub a member from another repository whose hosted page can't be read keeps the copy from its last read, or reads plan-side without one, and a keyed row that names neither a plan in the program's folder nor a repository is warned about; a program plan that declares no groups lists its lines flat in plan order."
+        "On the program hub a member from another repository whose hosted page can't be read keeps the copy from its last read, or reads plan-side without one, and a keyed row that names neither a plan in the program's folder nor a repository is warned about; a program plan that declares no groups lists its lines flat in plan order.",
+        "Local runs and the line map show requested class and evidence source with incomplete clone coverage when available."
       ],
       "dependencies": [
         {
@@ -615,7 +616,8 @@
         "workRoot may hold a lead-suite checkout whose run is alive, by its folder's owner.json naming the pid and when that pid started, so the queue keeps running beside the lead's suite; one whose run has ended, whose pid another process now holds, or whose folder names no start is refused as a checkout left behind, with the command that removes it.",
         "Private model observation is optional and never gates this workflow.",
         "Skip unavailable optional exploration and hand off unavailable required assignments under selection.",
-        "Selected work pauses for operator handoff when its assignment requirements cannot be met."
+        "Selected work pauses for operator handoff when its assignment requirements cannot be met.",
+        "Only loopback responses and local inspection show private model choices. Rendered files and archives omit them."
       ],
       "dependencies": [
         {
@@ -793,7 +795,8 @@
         "Private model observation is optional and never gates this workflow.",
         "Selected reviews hold results until the dispatcher qualifies the final host response.",
         "Selected work pauses for operator handoff when its assignment requirements cannot be met.",
-        "Unavailable, stale or exhausted read-only consultation routes to the lead with the owner still in control."
+        "Unavailable, stale or exhausted read-only consultation routes to the lead with the owner still in control.",
+        "Closed consultations retain the original outcome code without advice or host responses."
       ],
       "dependencies": [
         {

@@ -36,7 +36,8 @@
     "The local line map's corner names the checkout's git identity beside the theme switch, as an icon that shows it on a tap on a phone, and the hosted page never carries it; the files view stays hidden until a branch read lists a file or fails; and the kicker's start and close read as a person says them, on a short line with the run between.",
     "A per-machine ledger, shared by every repository on the machine, records each heavy run's claim on a capacity of slots and its measured cost; heavy commands claim and wait by default when the machine is full, an agent steps off a default with a recorded reason, and the Machine view shows who is using the machine.",
     "A binding may declare regenerable.shared outputs, which a lane changes with no claim: the queue verifies a candidate's shared outputs on its own commit, in a temporary worktree, with the base binding's prepare, lead inputs, regenerators and postSync, before it merges the base in, and stops with shared_output_irreproducible or shared_output_generator_failed; a binding without shared behaves as before.",
-    "Registered model policy checks assignment risks and required tools across lane launches and returns."
+    "Registered model policy checks assignment risks and required tools across lane launches and returns.",
+    "Only loopback responses and local inspection show private model choices. Rendered files and archives omit them."
   ],
   "expectedFiles": [
     "skills/compound-delivery-kernel/SKILL.md",

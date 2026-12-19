@@ -1275,6 +1275,40 @@ flow.main(sys.argv[2:])
         self.assertEqual((stale["status"], stale["reason"]), ("handoff", "stale"))
         exhausted = fail("third")
         self.assertEqual((exhausted["status"], exhausted["reason"], exhausted["to"]), ("handoff", "exhausted", "lead"))
+        closed = {state.get("attempt"): state for path in folder.glob("consult-*.json")
+                  for state in [json.loads(path.read_text())]}
+        self.assertEqual(closed[attempt]["outcome"], "stale")
+        self.assertEqual(closed[concurrent]["outcome"], "advice")
+        self.assertNotIn(advice["decision"], json.dumps(closed))
+        wrapper = fx.release / "skills/orchestrate-work/scripts/render_state.py"
+        observer = kernel.with_name("model_observation.py")
+        identity = dict(delivery=active["delivery"], subject="FX-2", story="FX-2", run="run-1", stage="execute",
+                        role="lane", selected=dict(host="codex", surface="session", model="installed-sentinel"))
+        attempts = []
+        for _ in range(2):
+            ids = json.loads(sh(sys.executable, "-B", observer, "start", input=json.dumps(identity), cwd=lane).stdout)
+            attempts.append(ids["attemptId"])
+            sh(sys.executable, "-B", observer, "receipt", input=json.dumps(dict(ids, status="completed")), cwd=lane)
+        for name, data in [("state", {"state": {"meta": {"trackerParent": active["delivery"]}}}),
+                           ("run-page", {"runs": [{"runId": "run-1"}]})]:
+            page = folder / "test.html"
+            page.write_text(f'<script type="application/json" id="delivery-{name}">{json.dumps(data)}</script>')
+            inspected = json.loads(sh(sys.executable, "-B", wrapper, "models", page, cwd=lane).stdout)
+            self.assertEqual(inspected["attempts"][0]["selected"]["model"], "installed-sentinel")
+            self.assertEqual([row["attemptId"] for row in inspected["attempts"]], attempts)
+            self.assertEqual({r["outcome"] for r in inspected["consultations"]}, {"stale", "advice"})
+            self.assertNotIn(advice["decision"], json.dumps(inspected))
+        store = folder.parent / "model-observations/v1.json"
+        kept = json.loads(store.read_text())
+        kept["attempts"][0]["receipt"]["endedAt"] = 1
+        store.write_text(json.dumps(kept))
+        for path in folder.glob("consult-*.json"):
+            entry = json.loads(path.read_text())
+            if entry.get("attempt") == attempt:
+                path.write_text(json.dumps(dict(entry, endedAt=1)))
+        recent = json.loads(sh(sys.executable, "-B", wrapper, "models", page, cwd=lane).stdout)
+        self.assertEqual([r["attemptId"] for r in recent["attempts"]], attempts[1:])
+        self.assertEqual([r["outcome"] for r in recent["consultations"]], ["advice"])
         self.assertEqual(event("design", **request)["status"], "handoff")
         launch(event("design", cwd=other, **request), checkout=other)
 

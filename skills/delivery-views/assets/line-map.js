@@ -256,6 +256,8 @@
   // The running suite's progress, as lead-suite's fullHealth keeps it beside the record: suite-progress/1, its commit,
   // units done of all, tests passed and what has failed so far. Without it the suite's row draws its clock alone.
   var suiteBlock = document.getElementById("delivery-suite");
+  var modelBlock = document.getElementById("delivery-models");
+  var models = modelBlock ? readNeeds(modelBlock.textContent) : null;
   var SUITE = suiteBlock ? readNeeds(suiteBlock.textContent) : null;
   var integrationBlock = document.getElementById("delivery-integration");
   var FORGE = integrationBlock ? readForge(integrationBlock.textContent) : null;
@@ -3848,18 +3850,25 @@
   // moved comes once their views are written, so that re-read waits for nothing.
   var runsAsked = null;
   // The blocks a refresh reads, and each as the page now has it, so a refresh that finds nothing new draws nothing.
-  var REFRESHED = ["runs", "links", "reviews", "needs", "files", "left-open", "integration", "suite"];
+  var REFRESHED = ["runs", "links", "reviews", "needs", "files", "left-open", "integration", "suite", "models"];
   var inUse = {};
   REFRESHED.forEach(function (name) {
     var block = document.getElementById("delivery-" + name);
     inUse[name] = block ? block.textContent : null;
   });
+  var readNumber = 0;
   function refreshRuns(wait) {
     if (typeof fetch !== "function" || typeof location !== "object" || !/^https?:$/.test(location.protocol)) { return; }
     clearTimeout(runsAsked);
     runsAsked = setTimeout(function () {
-      fetch(location.href, { cache: "no-store" }).then(function (answer) { return answer.text(); }).then(function (page) {
-        // The eight blocks the served page carries for the line map, each read as written: only one that differs from the
+      var number = ++readNumber;
+      var request = store && store.readLocalPage ? store.readLocalPage() : fetch(location.href, { cache: "no-store" });
+      request.then(function (answer) {
+        if (!answer.ok) { throw new Error(); }
+        return answer.text();
+      }).then(function (page) {
+        if (number !== readNumber) { return; }
+        // The blocks the served page carries for the line map, each read as written: only one that differs from the
         // block in use is taken, and the page redraws only when one did.
         var read = {};
         REFRESHED.forEach(function (name) {
@@ -3877,9 +3886,16 @@
         LEFT_OPEN = read["left-open"] !== null ? readNeeds(read["left-open"]) : null;
         FORGE = read.integration !== null ? readForge(read.integration) : null;
         SUITE = read.suite !== null ? readNeeds(read.suite) : null;
+        models = read.models !== null ? readNeeds(read.models) : null;
         if (isObject(next)) { runs = next; }
         safely(lastGood || shown, "runs");
-      }).catch(function () { /* the runs already shown stay */ });
+      }).catch(function () {
+        if (number === readNumber && models) {
+          models = null;
+          inUse.models = null;
+          safely(lastGood || shown, "runs");
+        }
+      });
     }, typeof wait === "number" ? wait : 3000);
   }
 
@@ -4200,6 +4216,7 @@
   function drawWho(doc, all) {
     whoDrawn = [doc, all];
     var inner = parts.who;
+    var delivery = (doc.state.meta || {}).trackerParent || (collabOf(doc) || {}).key || null;
     var lanes = list(doc.state.lanes).filter(isObject);
     var colours = laneColours(doc, all);
     var focus = isObject(doc.focus) ? doc.focus : {};
@@ -4212,6 +4229,7 @@
     var nodes = [el("div", "kicker", "Who's doing what"), figures(el("h2", "title"), "who", heading)];
     var seen = Object.create(null);
     if (lanes.length) {
+      // A story may outlive its lane. Keep unassigned and delivery-wide rows below the roster.
       nodes.push(el("p", "say", "Each lane " + (closed ? "was" : "is") + " a separate session working in parallel on its own part of the work."));
       var people = el("div", "people");
       lanes.forEach(function (lane) {
@@ -4238,6 +4256,8 @@
           else if (heldFor(lane.since)) { st.appendChild(el("span", "on", heldFor(lane.since))); }
         }
         add(row, add(el("span", "swatch"), persona("lane")), who, st);
+        var local = choicesFor(lane.id);
+        if (local) { row.appendChild(local); }
         if (next && next.blockers.length) { row.appendChild(nextBlock(doc, next, colours)); }
         people.appendChild(row);
       });
@@ -4270,6 +4290,21 @@
         });
         nodes.push(waiting);
       }
+    }
+    function choicesFor(laneId) {
+      if (!models || models.delivery !== delivery) { return null; }
+      function belongs(entry) {
+        var piece = all.find(function (p) { return p.item.subject === (entry.story || entry.subject); });
+        var owner = entry.lane || (piece && piece.item.lane);
+        return (owner && lanes.some(function (lane) { return lane.id === owner; }) ? owner : null) === laneId;
+      }
+      return modelChoices({ attempts: list(models.attempts).filter(belongs), consultations: list(models.consultations).filter(belongs) });
+    }
+    var choices = choicesFor(null);
+    if (choices) { nodes.push(choices); }
+    if (models && models.delivery === delivery && collabOf(doc)
+        && !list(models.attempts).length && !list(models.consultations).length) {
+      nodes.push(el("p", "say", "No model choices recorded in this clone · Incomplete coverage"));
     }
     if (list(doc.state.laneRegions).filter(isObject).length && filesToShow()) { nodes.push(filesView(doc, colours)); }
     var leases = list(doc.state.leases).filter(isObject);
@@ -6376,7 +6411,12 @@
   }
   // Relative times and running checks follow the page's own clock between writes.
   // Each tick also re-reads the served page: a supervisor's pass rewrites its Needs you list without a record push.
-  if (typeof setInterval === "function") { setInterval(function () { refreshRuns(); safely(lastGood || shown, "tick"); }, 30000); }
+  if (typeof setInterval === "function") {
+    setInterval(function () {
+      if (!store || !store.readLocalPage) { refreshRuns(); } // Private visits already poll more often.
+      safely(lastGood || shown, "tick");
+    }, 30000);
+  }
   // The run line is drawn at the page's width, so a new width redraws it.
   var resizing = null;
   if (typeof addEventListener === "function") {
