@@ -247,6 +247,9 @@ def caveats(summary: dict) -> list[str]:
         found.append(f"{summary['droppedBatches']} event batches were dropped, so the counts are low")
     if not summary.get("settled", True):
         found.append("the last events never arrived, so the counts are low")
+    # A busy system can lose a whole suite's events and still deliver the markers around them.
+    if summary.get("testsRun") and not summary.get("total", {}).get("events", 1):
+        found.append("no unit's file events arrived, so the counts are low")
     return found
 
 

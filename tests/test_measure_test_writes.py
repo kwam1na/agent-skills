@@ -297,10 +297,24 @@ class WholeRunTests(unittest.TestCase):
         case = self.case(never, never, never)
         with self.assertRaises(unittest.SkipTest) as skipped, mock.patch("sys.stderr", io.StringIO()):
             case.whole_run()
-        self.assertIn("FSEvents delivered no file events in 3 runs", str(skipped.exception))
+        self.assertIn("FSEvents delivered none of the suite's file events in 3 runs", str(skipped.exception))
         # One run that read counts, however low, means the case fails rather than skips: a skip raised here would skip
         # this row too, so the row catches any exception and checks which.
         case = self.case(never, ("", {**self.WHOLE, "settled": False}), never)
+        with self.assertRaises(Exception) as stopped, mock.patch("sys.stderr", io.StringIO()):
+            case.whole_run()
+        self.assertIsInstance(stopped.exception, case.failureException)
+
+    def test_runs_with_no_units_events_measure_again_and_skip_and_say_so(self) -> None:
+        never = ("measure-test-writes: file events never arrived\n", None)
+        empty = ("", {**self.WHOLE, "testsRun": 4, "total": {"events": 0}})
+        case = self.case(empty, never, empty)
+        with self.assertRaises(unittest.SkipTest) as skipped, mock.patch("sys.stderr", io.StringIO()) as err:
+            case.whole_run()
+        self.assertIn("run 1 of 3 isn't whole: no unit's file events arrived, so the counts are low", err.getvalue())
+        self.assertIn("each refused or with no unit's events", str(skipped.exception))
+        # A run where any unit's events arrived was measured, so with no whole run the case fails.
+        case = self.case(empty, ("", {**self.WHOLE, "testsRun": 4, "settled": False, "total": {"events": 3}}), empty)
         with self.assertRaises(Exception) as stopped, mock.patch("sys.stderr", io.StringIO()):
             case.whole_run()
         self.assertIsInstance(stopped.exception, case.failureException)
@@ -345,9 +359,9 @@ class MeasuringTests(unittest.TestCase):
     def whole_run(self) -> tuple[subprocess.CompletedProcess, dict]:
         """The first of up to ``WHOLE_ATTEMPTS`` runs whose counts are whole, else the case fails with the last's.
 
-        When every run was refused because no file event arrived at all, nothing was measured, so the case skips.
+        When every run was refused or had no unit's events, nothing was measured, so the case skips.
         """
-        refused = 0
+        unmeasured = 0
         for attempt in range(1, WHOLE_ATTEMPTS + 1):
             result = self.measure()
             counts = json.loads(self.output.read_text(encoding="utf-8")) if self.output.exists() else None
@@ -355,11 +369,12 @@ class MeasuringTests(unittest.TestCase):
             why = not_whole(result, counts)
             if not why:
                 return result, counts
-            refused += counts is None
+            unmeasured += counts is None or not counts.get("total", {}).get("events", 1)
             print(f"measure-test-writes run {attempt} of {WHOLE_ATTEMPTS} isn't whole: {'; '.join(why)}",
                   file=sys.stderr)
-        if refused == WHOLE_ATTEMPTS:
-            self.skipTest(f"FSEvents delivered no file events in {WHOLE_ATTEMPTS} runs, so nothing was measured")
+        if unmeasured == WHOLE_ATTEMPTS:
+            self.skipTest(f"FSEvents delivered none of the suite's file events in {WHOLE_ATTEMPTS} runs, each refused "
+                          "or with no unit's events, so nothing was measured")
         self.fail(f"no whole run in {WHOLE_ATTEMPTS}; the last: {'; '.join(why)}\n"
                   f"{json.dumps(counts, indent=2)}\n{result.stdout}{result.stderr}")
 
