@@ -46,6 +46,14 @@ Lane 1, tier 1, not blocked. Characterization-first. Files: `skills/compound-del
 
 Reproduce quality, cost and duration comparisons, including unknown meters. Document host limitations and rehearse rollback. Prove the integrated behavior through the installed archive and check every related scope example.
 
+## Comparison acceptance checks
+
+Use the frozen [protocol](pilot/protocol.md) and inputs from `5ffc3637745a5f9684c972fb4f9db931ad817eaf`. Report the inherited-first order for the high-consequence subset as a potential order effect.
+
+- In `tests/test_workflow_observation.py`, start from a fully measured, complete offline cohort that earns a recommendation. Mark only the same seeded critical obligation missed in both arms. Assert the veto and its reason. Independently introduce an additional selected miss, false positive, invalid closure, missing pair and slower median despite a cost win. Each blocks broadening. Mixed or missing evidence yields an inconclusive result.
+- Change only the selected host. Require unmatched coverage. Separately change only currency and require separate measured totals. Neither permits savings or broadening. Repeat for each other matching dimension and the observation window.
+- In `tests/fixtures/model-selection/`, include distinctive self-report, launch and arm markers with a scoreable fact. Check the actual offline adjudicator input retains the fact and excludes all three markers. Originals must retain the markers. Neither dispatch input may include the scoring key or expected answer.
+
 ## Shared resources and sensors
 
 One lane serializes generated profile and provenance changes. Use private environments, temporary git common directories and separate dynamic ports per lens. The lead serializes live account exercises through confirmed completion. Each story owns the affected catalog, profile inventories and provenance entries and uses the provenance writer. Extend existing modules. Run test_delivery_views_render, test_delivery_views_hosted_projection, test_delivery_views_page and every affected module in full, registry and provenance checks, and the installed product smoke tests. Refresh ownership and diff-based selection on base movement. The program's sensor table assigns additional literal and inventory pins. Run the full budgeted suite before tagging.

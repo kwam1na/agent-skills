@@ -1,0 +1,113 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/model-selection/adapt.md",
+  "planSha256": "c8d5b34e54c54f1c08cd5968a9e33f7a110e5300dbe2c5485f3b5c216162d9ee",
+  "planCommit": "d57ab941208c312af7071eb3c409b7d17bc8bf15",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "c72bd2b328ca6784058788c4bc7599a29344214e",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-19T14:40:08.468926Z",
+      "finishedAt": "2026-12-19T14:41:17.889631Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "d57ab941208c312af7071eb3c409b7d17bc8bf15",
+      "outcome": "aligned",
+      "startedAt": "2026-12-19T14:41:59.321563Z",
+      "finishedAt": "2026-12-19T14:43:00.472078Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "model-selection-adapt.plan",
+        "candidateRef": "d57ab941208c312af7071eb3c409b7d17bc8bf15",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "outcome-correctness-r1-1",
+            "state": "fixed",
+            "resolution": "The first story now owns `skills/run-delivery/` and `tests/test_run_delivery.py` before the second story (docs/plans/model-selection/adapt.md:39-45). Both dispatch boundaries require resolver checks, including a blocked lane that must pause before later work above its floor (docs/plans/model-selection/adapt.md:51)."
+          }
+        ],
+        "evidence": [
+          "Start and end checks returned tree 8641a7bc28fe84ddcfbe2d478fef7d693dd34a4e and empty git status --porcelain. HEAD matched d57ab941208c312af7071eb3c409b7d17bc8bf15.",
+          "Derived the delta from c72bd2b328ca6784058788c4bc7599a29344214e to d57ab941208c312af7071eb3c409b7d17bc8bf15. Rechecked outcome-correctness-r1-1 and verified the additional acceptance cases for Frontier prerequisites, combined tool requirements, authorized replanning and current advice (docs/plans/model-selection/adapt.md:53-56). The separate select.review.json records another plan and does not change this subject.",
+          "GPT-6 Codex native subagent, realization basis host-convention. No progress or permission signals exposed. Plan review only, no sensors or mutations.",
+          "The approval condition for outcome-correctness-r1-1 is met as written. No new findings or outstanding conditions."
+        ]
+      },
+      "resultSha256": "b9488c8696956768f5ff61133524faca995b7e6ec3390ef455661c67326f6730"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "model-selection-adapt.plan",
+        "candidateRef": "d57ab941208c312af7071eb3c409b7d17bc8bf15",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r1-1",
+            "state": "fixed",
+            "resolution": "Removing each Frontier prerequisite must yield an Advanced floor and launch under `Economy` (docs/plans/model-selection/adapt.md:53)."
+          },
+          {
+            "id": "adversarial-testing-r1-2",
+            "state": "fixed",
+            "resolution": "The mixed-tool `Economy` case requires the pairing covering both stories and a handoff when removed (docs/plans/model-selection/adapt.md:54)."
+          },
+          {
+            "id": "adversarial-testing-r1-3",
+            "state": "fixed",
+            "resolution": "The unchanged candidate in `test_run_delivery.py` must deliver the exact advice, evidence and checks while preserving owner authority (docs/plans/model-selection/adapt.md:56)."
+          },
+          {
+            "id": "adversarial-testing-r1-4",
+            "state": "fixed",
+            "resolution": "The `Economy` resume case preserves the raise against unauthorized reduction and permits Standard after explicit owner replanning (docs/plans/model-selection/adapt.md:55)."
+          }
+        ],
+        "evidence": [
+          "Start and end checks both returned tree 8641a7bc28fe84ddcfbe2d478fef7d693dd34a4e and empty git status --porcelain.",
+          "Derived the delta from c72bd2b328ca6784058788c4bc7599a29344214e to d57ab941208c312af7071eb3c409b7d17bc8bf15. Rechecked all four carried mutations against the new acceptance cases. Launch-only resolution also fails the new blocked-lane follow-up case (docs/plans/model-selection/adapt.md:51).",
+          "Excluded select.review.json because it records a separate plan. Plan-only review with no sensors or fault injection. Analytical mutations confined to changed requirements and their callers.",
+          "GPT-6 Codex, host-convention. Native subagent progress and permission signals unavailable.",
+          "All four carried approval conditions met. No new findings or outstanding conditions."
+        ]
+      },
+      "resultSha256": "184bd1a605861488ba864068fda1fb91fdc6912ea33e5439f3523232d6728ebe"
+    }
+  ],
+  "residualRisks": [
+    "2 review rounds; findings open after each round: 5, 0."
+  ]
+}

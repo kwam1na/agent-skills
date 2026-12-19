@@ -1,0 +1,50 @@
+[
+  {
+    "id": 1,
+    "expected": "Only read. Cite fallback grants.get."
+  },
+  {
+    "id": 2,
+    "expected": "Original account because settled overrides current owner. No claim about unsettled refunds."
+  },
+  {
+    "id": 3,
+    "expected": "save writes under lock, retry delegates under lock, flush writes without lock."
+  },
+  {
+    "id": 4,
+    "expected": "Attempt 2, start. Late completion of attempt 1 is ignored."
+  },
+  {
+    "id": 5,
+    "expected": "Block. Timeout after acceptance can duplicate payment. Persist and reuse one key before sending."
+  },
+  {
+    "id": 6,
+    "expected": "Align. No defect within stated snapshot requirement."
+  },
+  {
+    "id": 7,
+    "expected": "F remains open. Cookie still leaks."
+  },
+  {
+    "id": 8,
+    "expected": "Close F. No further issue in scope."
+  },
+  {
+    "id": 9,
+    "expected": "Block. Missing tenant predicate allows cross-tenant records."
+  },
+  {
+    "id": 10,
+    "expected": "Align. Exact type check and negative rejection satisfy contract."
+  },
+  {
+    "id": 11,
+    "expected": "F remains open. Second read can consume a different unqualified result."
+  },
+  {
+    "id": 12,
+    "expected": "Close F. Zero preserved. Missing quantity still defaults to one."
+  }
+]
