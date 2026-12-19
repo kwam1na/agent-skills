@@ -641,6 +641,95 @@ class FullHealthRerunTests(unittest.TestCase):
         out = "FAIL: tests.a.A.test_one\n" + "x" * 5000 + "\nFAILED (failures=1)\n"
         self.assertEqual(self.flaky(out), ["tests.a.A.test_one"])
 
+    # Known flakes: a failure a test-scoped declaration names, in a module the merges since the last pass don't touch
+    # by its file or a path its readers name, needs no rerun. Anything else goes to the rerun, as above.
+    FLAKY = "tests.test_flaky.Case.test_a"
+    DECLARED = {"check": "tests.test_flaky", "tests": [r"tests\.test_flaky\.Case\.test_a"], "ref": "FLAKE-1"}
+
+    def known(self, out: str, declarations: list[dict], changed: list[str] | None = ("src/app.txt",)) -> list | None:
+        (self.checkout / "tests").mkdir(exist_ok=True)
+        (self.checkout / "tests/test_flaky.py").write_text("")
+        binding = {"fullHealthRerun": self.member, "selection": {
+            "catalogue": [{"id": "tests.test_flaky"}],
+            "readers": [{"paths": ["src/reads/**"], "checks": ["tests.test_flaky"]}]}}
+        # The checkout's own merge queue, so the judgement needs no delivery configured around the test: a detached
+        # checkout, as the queue's own check runs in, names none.
+        from tests.test_merge_queue import queue
+        with mock.patch.object(self.tool, "_merge_queue", lambda: queue):
+            return self.tool.full_health_flakes(binding, declarations, None if changed is None else list(changed), out,
+                                                self.checkout)
+
+    def test_a_failure_that_is_only_known_flakes_needs_no_rerun(self) -> None:
+        self.assertEqual(self.known(f"FAIL: {self.FLAKY}\n", [self.DECLARED]), [{"id": self.FLAKY, "ref": "FLAKE-1"}])
+
+    def test_any_other_failure_is_no_known_flake_and_goes_to_the_rerun(self) -> None:
+        eleven = "".join(f"FAIL: tests.test_flaky.Case.test_{n}\n" for n in range(11))
+        wide = {**self.DECLARED, "tests": [r"tests\.test_flaky\..*"]}
+        for name, out, declarations, changed in (
+                ("a whole-check declaration", f"FAIL: {self.FLAKY}\n", [{"check": "tests.test_flaky", "ref": "F"}],
+                 ["src/app.txt"]),
+                ("its module changed", f"FAIL: {self.FLAKY}\n", [self.DECLARED], ["tests/test_flaky.py"]),
+                ("a path its readers name changed", f"FAIL: {self.FLAKY}\n", [self.DECLARED], ["src/reads/input.txt"]),
+                ("a failure no declaration names", f"FAIL: {self.FLAKY}\nFAIL: tests.test_flaky.Case.test_b\n",
+                 [self.DECLARED], ["src/app.txt"]),
+                ("an incomplete list", eleven, [wide], ["src/app.txt"]),
+                ("what the merges changed can't be read", f"FAIL: {self.FLAKY}\n", [self.DECLARED], None)):
+            with self.subTest(name):
+                self.assertIsNone(self.known(out, declarations, changed))
+
+    def test_a_timed_out_run_is_never_only_known_flakes_whatever_its_report_lists(self) -> None:
+        failed = [{"check": "tests.test_flaky", "found": {"failures": [{"id": self.FLAKY}]}}]
+        (self.checkout / "tests").mkdir(exist_ok=True)
+        (self.checkout / "tests/test_flaky.py").write_text("")
+        from tests.test_merge_queue import queue
+        with mock.patch.object(self.tool, "_merge_queue", lambda: queue):
+            judge = lambda timed_out: self.tool.suite_flakes(
+                {}, [self.DECLARED], [], failed, lambda path: (self.checkout / path).is_file(), timed_out=timed_out)
+            self.assertTrue(judge(False)["proceed"])
+            self.assertEqual(judge(True)["held"], [{"check": "tests.test_flaky",
+                                                    "why": "the run timed out, so its failures aren't all named"}])
+
+    def test_a_flaky_suite_names_no_check_as_failed_though_its_reports_name_the_flakes(self) -> None:
+        failed = [{"check": "web", "found": {"failures": [{"id": "web.sum.test_flaky"}]}},
+                  {"check": "api", "found": {"failures": [], "unread": "no report"}}]
+        self.assertEqual(self.tool.suite_checks(failed, None), ["web"])
+        self.assertEqual(self.tool.suite_checks(failed, [{"id": "web.sum.test_flaky", "ref": "FLAKE-1"}]), [])
+        self.assertEqual(self.tool.suite_checks(None, None), [])
+
+    def test_the_merges_compared_reach_back_to_the_last_head_that_passed_or_was_flaky(self) -> None:
+        started = {"kind": "record.started", "data": {"base": {"ref": "feature/FX-1", "head": "s" * 40}}}
+        doc = {"journal": [started]}
+        self.assertEqual(self.tool.full_health_since(doc, []), "s" * 40)
+        before = [{"head": "a" * 40, "result": "passed"}, {"head": "b" * 40, "result": "failed"}]
+        # A failed run at the first merge leaves the range reaching back past it, to the last pass.
+        self.assertEqual(self.tool.full_health_since(doc, before), "a" * 40)
+        before.append({"head": "c" * 40, "result": "flaky"})
+        self.assertEqual(self.tool.full_health_since(doc, before), "c" * 40)
+        self.assertIsNone(self.tool.full_health_since({"journal": []}, []))
+
+    def test_a_second_unrelated_merge_still_compares_from_the_last_pass_so_a_touched_flake_holds(self) -> None:
+        repo = self.tmp / "repo"
+        repo.mkdir()
+        git = lambda *args: subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout
+        git("init", "-q")
+        (repo / "tests").mkdir()
+
+        def landed(path: str, text: str) -> str:
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (repo / path).write_text(text)
+            git("add", "-A")
+            git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", path)
+            return git("rev-parse", "HEAD").strip()
+        passed = landed("tests/test_flaky.py", "one\n")
+        landed("tests/test_flaky.py", "two\n")
+        second = landed("src/unrelated.txt", "x\n")
+        c = types.SimpleNamespace(root=repo)
+        changed = self.tool.changed_between(c, passed, second)
+        self.assertEqual(sorted(changed), ["src/unrelated.txt", "tests/test_flaky.py"])
+        self.assertIsNone(self.known(f"FAIL: {self.FLAKY}\n", [self.DECLARED], changed))
+        self.assertIsNone(self.tool.changed_between(c, None, second))
+        self.assertIsNone(self.tool.changed_between(c, "f" * 40, second))
+
 
 class MovedHeadTests(unittest.TestCase):
     """Decision 22: at a base head past a failed fullHealth's, lead-resolve names what stands there."""
@@ -737,8 +826,11 @@ class FlakyFullHealthWordingTests(unittest.TestCase):
             with self.subTest(phrase=phrase[:50]):
                 self.assertIn(phrase, close_out)
         self.assertIn(stands, self.normal("skills/run-delivery/SKILL.md"))
-        self.assertIn('| `base.flaky` | None: the post-merge `fullHealth` failed and its failing tests passed when re-run '
-                      'alone, so the base isn\'t broken;', guide)
+        self.assertIn('| `base.flaky` | None: the post-merge `fullHealth` failed only on known flakes, named tests a flake '
+                      'declaration names that the merges since its last pass don\'t touch, or its failing tests passed when '
+                      're-run alone, so the base isn\'t broken;', guide)
+        self.assertIn("A failed run whose failures are all known flakes (see \"Known flakes\") is flaky with no rerun",
+                      close_out)
 
 
 class LeadSuiteWordingTests(unittest.TestCase):
@@ -6480,6 +6572,43 @@ class SupervisorPostMergeTests(unittest.TestCase):
         self.assertTrue(any(e.get("head") == merged and e.get("result") == "passed" for e in results), results)
         self.assertEqual(json.loads(binding.read_text()), standing)
 
+    def test_a_failure_only_of_known_flakes_is_flaky_with_no_rerun_until_a_merge_touches_the_test(self) -> None:
+        selection = {"lead": False, "catalogue": [{"id": "tests.fx", "argv": [sys.executable, "-c", "pass"], "cwd": ".",
+                                                  "reasons": ["the fixture's tests"], "prerequisites": []}]}
+        fx = self.fixture(fullHealthRerun=FLAKY_RERUN, selection=selection)
+        flaky = "tests.fx.T.test_flaky"
+        # The test's module lands, a merge follows, and a run passes at its head: the changes after that head are what
+        # a known flake is read against.
+        (fx.tmp / "health").write_text("pass")
+        declare(fx, "the fixture's tests\n", path="tests/fx.py")
+        self.merged(fx, "FX-2", "lane-1")
+        self.once(fx)
+        self.assertEqual([e["kind"] for e in self.base_events(fx)], ["base.verified"])
+        code, out = fx.flow("lead-flake", "--check", "tests.fx", "--ref", "FLAKE-9", "--test", r"tests\.fx\.T\.test_flaky",
+                            cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        (fx.tmp / "health").write_text("flaky")
+        declare(fx, "landed by hand\n", path="src/landed.txt")
+        last = self.once(fx)
+        self.assertEqual([e["kind"] for e in self.base_events(fx)], ["base.verified", "base.flaky"])
+        facts = kinds(fx, "base.flaky")[0]["data"]
+        self.assertEqual({key: facts[key] for key in ("source", "head", "failing", "flakes")},
+                         {"source": "fullHealth", "head": self.base_tip(fx), "failing": [flaky], "flakes": ["FLAKE-9"]})
+        self.assertEqual((self.results(fx)[-1]["result"], self.results(fx)[-1]["flakes"]),
+                         ("flaky", [{"id": flaky, "ref": "FLAKE-9"}]))
+        # Nothing re-ran it.
+        self.assertFalse((fx.tmp / "reruns.jsonl").exists())
+        [item] = [item for item in last["needsYou"] if item.get("kind") == "healthFlaky"]
+        self.assertIn(f"only on known flakes, so the base isn't broken: {flaky} (FLAKE-9)", item["text"])
+        self.assertFalse(item["holding"], item)
+        # A head whose merges since the last pass touch the test's module: the failure is no known flake, so the
+        # rerun decides, as it always has.
+        declare(fx, "the fixture's tests, changed\n", path="tests/fx.py")
+        self.once(fx)
+        self.assertEqual([e["kind"] for e in self.base_events(fx)], ["base.verified", "base.flaky", "base.flaky"])
+        self.assertNotIn("flakes", kinds(fx, "base.flaky")[-1]["data"])
+        self.assertEqual(len((fx.tmp / "reruns.jsonl").read_text().splitlines()), 1)
+
     def test_a_failure_that_passes_alone_is_flaky_holds_nothing_and_the_next_pass_verifies(self) -> None:
         fx = self.fixture(fullHealthRerun=FLAKY_RERUN)
         (fx.tmp / "health").write_text("flaky")
@@ -7682,6 +7811,11 @@ if mode in ("vitest", "bun", "direct", "pattern", "missing"):
         print("RERUN tests.test_api.Api.test_slow")
     print("Error: the last error line")
     sys.exit(1)
+if mode == "fails":
+    # Fails naming each test the ids file beside the mode file lists, as the binding's failure pattern reads them.
+    for test in pathlib.Path(str(mode_file) + ".ids").read_text().split():
+        print("FAIL: " + test)
+    sys.exit(1)
 print("x" * 3000)
 print("src/one.txt reads:", one.read_text().strip() if one.exists() else "(absent)")
 sys.exit({"pass": 0, "fail": 1, "budget": 3, "wait": 0, "slow": 0}[mode])
@@ -7726,17 +7860,28 @@ class LeadSuiteTests(unittest.TestCase):
     run_quietly = True
     setUpClass = classmethod(SupervisorPassTests.setUpClass.__func__)
 
-    def fixture(self) -> Fixture:
+    def fixture(self, flakes: bool = False) -> Fixture:
+        """With ``flakes``, a delivery that rejoins main, whose failure pattern names tests and whose catalogue's
+        tests.test_flaky reads src/reads/: its module and that path are on main, where the delivery's range starts."""
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
         self.addCleanup(stop_supervisors, fx.tmp)
-        supervised(fx)
+        path = supervised(fx)
         m = fx.main
         (m / "tools/suite.py").write_text(SUITE)
         (m / "tools/prep.py").write_text(PREP)
         bound = m / ".agents/orchestration.json"
         binding = json.loads(bound.read_text())
         binding["fullHealth"] = ["gen/python", "-B", "tools/suite.py"]
+        if flakes:
+            binding["checkOutput"] = {"failurePattern": r"^FAIL: (?P<id>\S+)"}
+            binding["selection"] = {"lead": True, "catalogue": [
+                {"id": "tests.test_flaky", "argv": [sys.executable, "-c", "pass"], "cwd": ".", "reasons": ["flaky"],
+                 "prerequisites": []}], "readers": [{"paths": ["src/reads/**"], "checks": ["tests.test_flaky"]}]}
+            for name in ("tests/test_flaky.py", "src/reads/input.txt"):
+                (m / name).parent.mkdir(parents=True, exist_ok=True)
+                (m / name).write_text("first\n")
+            path.write_text(json.dumps({**json.loads(path.read_text()), "integrationTarget": "main"}, indent=2))
         bound.write_text(json.dumps(binding, indent=2))
         conf_path = m / ".agents/run-delivery.json"
         conf = json.loads(conf_path.read_text())
@@ -7744,6 +7889,8 @@ class LeadSuiteTests(unittest.TestCase):
         conf_path.write_text(json.dumps(conf, indent=2))
         commit(m, "FX-1: the lead's suite")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        if flakes:
+            sh("git", "push", "-q", "origin", "feature/FX-1:main", cwd=m)
         code, out = fx.flow("lead-init", cwd=m)
         self.assertEqual(code, 0, out)
         fx.env.update(FX_SUITE_LOG=str(fx.tmp / "suite-runs.jsonl"), FX_SUITE_MODE=str(fx.tmp / "suite-mode"),
@@ -7912,6 +8059,79 @@ class LeadSuiteTests(unittest.TestCase):
         self.assertIn("took longer than 10s and was stopped", timed_out["output"])
         self.assertNotIn("interpreterUnread", timed_out)
         self.assertEqual(self.suite_checkouts(fx), [])
+
+    def test_a_run_whose_only_failures_are_known_flakes_is_flaky_exits_0_and_any_other_failure_holds(self) -> None:
+        fx = self.fixture(flakes=True)
+        m, flaky = fx.main, "tests.test_flaky.Case.test_a"
+        (fx.tmp / "suite-mode").write_text("fails")
+        failing = fx.tmp / "suite-mode.ids"
+        integration = lambda: [e for e in record(fx)["journal"] if e["kind"] == "integration.suite"]
+
+        def declared(*tests: str) -> None:
+            code, out = fx.flow("lead-flake", "--check", "tests.test_flaky", "--ref", "FLAKE-1",
+                                *(item for test in tests for item in ("--test", test)), cwd=m)
+            self.assertEqual(code, 0, out)
+
+        def held(why: str, *ids: str) -> None:
+            failing.write_text("\n".join(ids or [flaky]))
+            code, out = fx.flow("lead-suite", cwd=m)
+            self.assertEqual(code, 1, out)
+            self.assertIn(why, out)
+            self.assertEqual((self.lines(fx)[-1]["result"], integration()[-1]["data"]["result"]), ("failed", "failed"))
+            self.assertNotIn("flakes", self.lines(fx)[-1])
+
+        declared(r"tests\.test_flaky\.Case\.test_a")
+        failing.write_text(flaky)
+        code, out = fx.flow("lead-suite", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"lead-suite: only known flakes failed: {flaky} (FLAKE-1); name each and its ticket in the PR's "
+                      "Validation", out)
+        line, entry = self.lines(fx)[-1], integration()[-1]
+        self.assertEqual((line["result"], line["exit"], line["flakes"]), ("flaky", 1, [{"id": flaky, "ref": "FLAKE-1"}]))
+        self.assertEqual((entry["data"]["result"], entry["data"]["flakes"]), ("flaky", [{"id": flaky, "ref": "FLAKE-1"}]))
+        # A flaky run finished: the next run's start expects its time.
+        (fx.tmp / "suite-mode").write_text("pass")
+        code, out = fx.flow("lead-suite", cwd=m)
+        self.assertEqual(code, 0, out)
+        started = [e for e in record(fx)["journal"] if e["kind"] == "integration.suite.started"][-1]
+        self.assertEqual(started["data"]["expectedSeconds"], entry["data"]["seconds"])
+        (fx.tmp / "suite-mode").write_text("fails")
+        with self.subTest("a failure no declaration names, beside a known flake"):
+            held("tests.test_flaky.Case.test_b holds: no flake declaration names it", flaky, "tests.test_flaky.Case.test_b")
+        with self.subTest("an incomplete list"):
+            declared(r"tests\.test_flaky\..*")
+            held("its report lists 10 of 11 failures", *(f"tests.test_flaky.Case.test_{n}" for n in range(11)))
+        with self.subTest("a complete, empty list from a failed run"):
+            (fx.tmp / "suite-mode").write_text("fail")
+            held("the run failed naming no test")
+            (fx.tmp / "suite-mode").write_text("fails")
+        with self.subTest("a whole-check declaration"):
+            declared()
+            held("only a whole-check declaration names tests.test_flaky, which excuses no test")
+        declared(r"tests\.test_flaky\.Case\.test_a")
+        with self.subTest("a path its readers name, changed on the delivery"):
+            (m / "src/reads/input.txt").write_text("second\n")
+            commit(m, "FX-1: a path the flaky test reads")
+            sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+            declared(r"tests\.test_flaky\.Case\.test_a")
+            held("the change touches src/reads/input.txt, which it reads")
+        with self.subTest("its module, changed by the first of two commits"):
+            sh("git", "push", "-q", "origin", "feature/FX-1:main", cwd=m)
+            (m / "tests/test_flaky.py").write_text("second\n")
+            commit(m, "FX-1: the flaky test's module")
+            (m / "src/unrelated.txt").write_text("unrelated\n")
+            commit(m, "FX-1: something else")
+            sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+            declared(r"tests\.test_flaky\.Case\.test_a")
+            held("the change touches its module, tests/test_flaky.py")
+        with self.subTest("what the commit changes can't be read"):
+            # An integration target the remote doesn't have: no merge base, so no failure is a known flake.
+            state = json.loads((fx.tmp / "record/state.json").read_text())
+            state["meta"]["integration"]["target"] = "no-such-target"
+            (fx.tmp / "record/state.json").write_text(json.dumps(state, indent=2) + "\n")
+            sh("git", "push", "-q", "origin", "feature/FX-1:main", cwd=m)
+            declared(r"tests\.test_flaky\.Case\.test_a")
+            held("what the commit changes can't be read, so no failure is a known flake")
 
     def test_it_runs_under_focused_journals_no_base_entry_and_an_interrupted_run_leaves_nothing(self) -> None:
         fx = self.fixture()

@@ -1068,6 +1068,8 @@ refused, naming Bitbucket as the forge that has them.
   and checks the base again before publishing. If the queue or another writer moved the base, update your checkout and
   run it again. Use `lead-flake --check ID --ref REF --test REGEX` to cover a flaky test during a check.
   The declaration applies to the exact remote base commit and check id, and the binding takes precedence for that check.
+  With `--test`, a failure it names in a module the change doesn't touch is a known flake: the queue, `lead-suite` and
+  the post-merge full run go on with no rerun, naming it and its reference. Without `--test` it only earns a retry.
   A test the base itself fails every time is no flake: `lead-known-failure --check ID --test REGEX --repair REF --why
   TEXT` declares it known at the exact remote base commit, and the queue's own landings carry it on until one passes
   the check. A
