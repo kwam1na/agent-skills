@@ -3284,8 +3284,9 @@ class Runner:
                       base_head: str, checkout: Path, context: Context) -> dict[str, dict]:
         """Of ``candidates``, the checks to reuse from the runs a failed check stopped, each member's own record read.
 
-        A record stands only at its member's handed head, on the same base head and at the very tree checked now, so
-        a new hand-off, a base move or another batch reuses nothing from it. Each check it holds is then reused when
+        A record stands only at its member's handed head, on the same base head, at the very tree checked now and for
+        the same selected checks, so a new hand-off, a base move, another batch or a changed selection reuses nothing
+        from it. A record written before it named its selection stands for any. Each check it holds is then reused when
         ``applies`` says its pass stands for the run the queue would make now: the same definition, environment and
         host facts. A check another selected check builds on runs, so its output is there. Every reason a check runs
         is noted.
@@ -3300,7 +3301,9 @@ class Runner:
             why = (f"it was for another head, {record['head'][:10]}" if record["head"] != item["head"] else
                    f"the base moved from {record['baseHead'][:10]} to {base_head[:10]}"
                    if record["baseHead"] != base_head else
-                   "the synced tree is not the one it checked" if record["tree"] != tree else None)
+                   "the synced tree is not the one it checked" if record["tree"] != tree else
+                   "the selection changed" if "selected" in record and sorted(record["selected"]) != sorted(
+                       check["id"] for check in checks) else None)
             if why is not None:
                 self.notes.append(f"nothing was reused from {whose}: {why}")
                 continue
@@ -3344,7 +3347,7 @@ class Runner:
                              "definition": check_definition(check, self.binding),
                              "environment": ran[check["id"]]["environment"], "host": ran[check["id"]]["host"]})
         return {"head": item["head"], "syncedHead": synced, "tree": tree, "baseHead": base_head,
-                "started": self.started[subject], "checks": rows}
+                "started": self.started[subject], "selected": [check["id"] for check in checks], "checks": rows}
 
     def batch_record(self, member: Member, last: Member, base_head: str, probe: Probe) -> dict:
         """What a re-queue of ``member`` may reuse from a batch run a failed check stopped: the run that checked the

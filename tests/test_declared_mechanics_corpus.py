@@ -141,6 +141,9 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
     "skills/orchestrate-work/references/orchestration-guide.md": (
         # The runner's own queue fields, a stopped run's record among them.
         "Only the runner writes `stage`, `syncedHead`, `checks`, `checkSelection`, `stoppedRun`,",
+        "`stoppedRun` holds the checks a run passed before a failed check stopped it, with the handed head, base head,"
+        " tree and selected checks of that run",
+        "a new hand-off, a base move, another tree or a changed selection runs every check.",
         "The one other checkout `workRoot` may hold is a run-delivery `lead-suite` checkout at"
         " `workRoot/suite/<commit>-<random>/checkout` whose run is alive",
         "Stop only processes you started, by the pid you recorded, never by pattern",

@@ -7970,6 +7970,22 @@ class StoppedRunReuseTests(MergeQueueTestCase):
             self.assertIn(f"nothing was reused from {subject}'s stopped run: the base moved from {before[:10]} to "
                           f"{after[:10]}", notes)
 
+    def test_a_stopped_batch_re_queued_under_a_changed_selection_runs_every_check(self) -> None:
+        adopter = self.stopped_batch()
+        self.assertEqual(sorted(adopter.item("second")["stoppedRun"]["selected"]), ["a", "always", "b", "c"])
+        # The lead selects again at the same heads, dropping c: the passes were for another selection.
+        for subject in ("feature", "second"):
+            state_tool.select_checks(adopter.state, subject, binding=adopter.binding,
+                                     head=adopter.item(subject)["head"], checks=["a", "b"],
+                                     reason="the lead's new reason", repo=adopter.operator,
+                                     base_head=adopter.tip("main"))
+        self.requeue(adopter)
+        results = adopter.runner().run_command("batch", ["feature", "second"])
+        self.assertEqual(self.runs(adopter), {"always": 1, "a": 1, "b": 1})
+        self.assertEqual(self.journal(adopter, "check.reused"), [])
+        notes = " ".join(note for result in results for note in result.document()["notes"])
+        self.assertIn("nothing was reused from second's stopped run: the selection changed", notes)
+
     def test_a_batch_culprit_re_queued_alone_reuses_its_prefix_run_s_passes(self) -> None:
         adopter = self.stopped_batch()
         prefix = adopter.item("feature")["stoppedRun"]

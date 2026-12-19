@@ -36,7 +36,14 @@ archive, and lists every gap in the friction stub.
   writes `stage`, `syncedHead`, `checks`, `checkSelection`, `stoppedRun`,
   `meta.baseHead`, `meta.releasedHead`, `meta.checking` and `meta.baseReruns`;
   a lead attempt is refused with `field_not_owned`. Only the `select` command
-  writes a queue element's `leadSelection`.
+  writes a queue element's `leadSelection`. `stoppedRun` holds the checks a
+  run passed before a failed check stopped it, with the handed head, base
+  head, tree and selected checks of that run: a lone candidate's own run, a
+  batch culprit's failing prefix run, or, for each member a batch puts back,
+  the whole batch's run. A re-queue at the same handed head, on the same base
+  head, at the same tree and with the same selection runs only what didn't
+  pass; a new hand-off, a base move, another tree or a changed selection runs
+  every check.
 - **Planned work and change requests are the lead's.** The optional
   `planned[]` list holds work under way but not yet handed to the queue,
   `{subject, title, lane, stage: planned|building|review, changeRequest?, runId?, trackerStarted?}`, selected
