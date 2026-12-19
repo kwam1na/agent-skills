@@ -1,0 +1,156 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4288",
+  "headline": "Select models for reviewers and explorers",
+  "outcome": {
+    "summary": "Select models for reviewers and explorers",
+    "text": "Reviewers and explorers can use approved models suited to the task. Operators can see why a model qualified, and the workflow holds any review that fails its requirements. Existing setups keep their defaults."
+  },
+  "baseBranch": "integrate/model-selection",
+  "plan": "docs/plans/model-selection/select.md",
+  "laneBrief": "docs/plans/model-selection/select.lane-brief.md",
+  "brief": {
+    "notes": null
+  },
+  "context": {
+    "sections": [
+      "Scope"
+    ]
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/compound-delivery-kernel/*",
+        "docs/*",
+        "tests/test_core_boundary.py",
+        "tests/test_registry.py",
+        "tests/test_workflow_observation.py",
+        "skills/obtain-review/*",
+        "skills/run-delivery/*",
+        "skills/orchestrate-work/*",
+        "skills/execute-work/*",
+        "skills/plan-work/*",
+        "skills/diagnose-work/*",
+        "tests/test_run_delivery.py",
+        "tests/test_run_delivery_lens_request.py",
+        "tests/test_run_delivery_plan_review.py",
+        "tests/test_review_orchestration.py",
+        "tests/test_round_brief_template_corpus.py",
+        "tests/test_review_bound_corpus.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4289": {
+      "title": "Resolve trusted model policies and explain supported host choices",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4289-1",
+          "text": "Rank approved pairings deterministically, enforce minimums and capabilities, and pin trusted configuration across resumes."
+        },
+        {
+          "id": "v26-4289-2",
+          "text": "Preserve current behavior for adopters without selection."
+        }
+      ]
+    },
+    "V26-4290": {
+      "title": "Qualify reviewer results before consumption and pilot native selection",
+      "lane": "lane-1",
+      "after": [
+        "V26-4289"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4290-1",
+          "text": "Exercise manual, plan, story and integration review plus explorers. Prevent replacement races and qualify both host surfaces honestly."
+        },
+        {
+          "id": "v26-4290-2",
+          "text": "Preserve current behavior for adopters without selection."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "Rank approved pairings deterministically, enforce minimums and capabilities, and pin trusted configuration across resumes.",
+      "covers": {
+        "criteria": [
+          "v26-4289-1",
+          "v26-4289-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Only approved models qualify"
+    },
+    {
+      "id": "finish-2",
+      "text": "Exercise manual, plan, story and integration review plus explorers. Prevent replacement races and qualify both host surfaces honestly.",
+      "covers": {
+        "criteria": [
+          "v26-4290-1",
+          "v26-4290-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Only qualified reviews count"
+    },
+    {
+      "id": "finish-3",
+      "text": "Both stories land with aligned correctness and testing review and their required checks at the accepted candidates.",
+      "covers": {
+        "criteria": "all",
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Both changes reviewed and merged"
+    },
+    {
+      "id": "finish-4",
+      "text": "The integration branch preserves the preceding work and the program's compatibility boundaries.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "Existing workflows still work"
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "Operator authorized end-to-end delivery",
+    "grantedOn": "2026-12-19"
+  },
+  "approvals": [
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/model-selection",
+      "state": "done",
+      "who": "Operator approved integrate/model-selection"
+    }
+  ],
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  },
+  "outOfScope": [
+    "Changes to review authority, new providers, hosted model disclosure and automatic changes to policy defaults."
+  ]
+}
