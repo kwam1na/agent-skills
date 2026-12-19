@@ -32,6 +32,17 @@ def _load():
 
 
 measure = _load()
+# A loaded machine can drop the write counter's events or deliver them too late; a case measures that many times.
+WHOLE_ATTEMPTS = 3
+
+
+def not_whole(result: subprocess.CompletedProcess, counts: dict | None) -> list[str]:
+    """Why one run's counts are low, in the script's words: batches dropped, or events that never arrived."""
+    if counts is None:
+        # It refuses before running a test when even its first marker's event never arrives.
+        return [line for line in result.stderr.splitlines() if "file events never arrived" in line]
+    # A failed suite isn't a low count, so the case reads its verdict rather than measuring again.
+    return measure.caveats({**counts, "passed": True})
 
 
 class CountingTests(unittest.TestCase):
@@ -217,6 +228,48 @@ class UnitTempTests(unittest.TestCase):
             self.assertEqual(os.path.realpath((self.trace / name).read_text(encoding="utf-8")), expected)
 
 
+class WholeRunTests(unittest.TestCase):
+    """A run whose counts are low says why and is measured again; it is never read as a pass with low counts."""
+
+    WHOLE = {"droppedBatches": 0, "settled": True, "passed": True, "modules": {}}
+
+    def case(self, *runs: tuple[str, dict | None]) -> MeasuringTests:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        case = MeasuringTests("test_writes_are_counted_by_module_and_leftovers_are_named")
+        case.output = Path(temporary.name) / "counts.json"
+        outcomes = iter(runs)
+
+        def measure_once() -> subprocess.CompletedProcess:
+            stderr, counts = next(outcomes)
+            if counts is not None:
+                case.output.write_text(json.dumps(counts), encoding="utf-8")
+            return subprocess.CompletedProcess([], 2 if counts is None else 0, "", stderr)
+
+        case.measure = measure_once
+        return case
+
+    def test_a_whole_run_after_low_ones_is_read_and_each_low_one_says_why(self) -> None:
+        case = self.case(("", {**self.WHOLE, "droppedBatches": 40}),
+                         ("measure-test-writes: file events never arrived\n", None), ("", self.WHOLE))
+        with mock.patch("sys.stderr", io.StringIO()) as err:
+            self.assertEqual(case.whole_run()[1], self.WHOLE)
+        self.assertIn("run 1 of 3 isn't whole: 40 event batches were dropped, so the counts are low", err.getvalue())
+        self.assertIn("run 2 of 3 isn't whole: measure-test-writes: file events never arrived", err.getvalue())
+
+    def test_three_low_runs_fail_with_the_last_ones_counts(self) -> None:
+        case = self.case(("", {**self.WHOLE, "droppedBatches": 40}), ("", {**self.WHOLE, "settled": False}),
+                         ("", {**self.WHOLE, "droppedBatches": 7, "modules": {"suite.test_writer": {"filesWritten": 3}}}))
+        with self.assertRaises(case.failureException) as failed, mock.patch("sys.stderr", io.StringIO()):
+            case.whole_run()
+        self.assertIn("no whole run in 3; the last: 7 event batches were dropped", str(failed.exception))
+        self.assertIn('"filesWritten": 3', str(failed.exception))
+
+    def test_a_failed_suite_is_read_for_its_verdict_not_measured_again(self) -> None:
+        self.assertEqual(not_whole(subprocess.CompletedProcess([], 1, "", ""), {**self.WHOLE, "passed": False}), [])
+        self.assertEqual(not_whole(subprocess.CompletedProcess([], 2, "", "usage: bad\n"), None), [])
+
+
 @unittest.skipUnless(sys.platform == "darwin", "file events are counted on macOS")
 class MeasuringTests(unittest.TestCase):
     """The whole command on a small suite: real file events, per module, and the runner's verdict."""
@@ -240,6 +293,20 @@ class MeasuringTests(unittest.TestCase):
                                "--output", str(self.output)],
                               cwd=self.root, capture_output=True, text=True, timeout=120,
                               env={**os.environ, "PYTHONPATH": str(ROOT)})
+
+    def whole_run(self) -> tuple[subprocess.CompletedProcess, dict]:
+        """The first of up to ``WHOLE_ATTEMPTS`` runs whose counts are whole, else the case fails with the last's."""
+        for attempt in range(1, WHOLE_ATTEMPTS + 1):
+            result = self.measure()
+            counts = json.loads(self.output.read_text(encoding="utf-8")) if self.output.exists() else None
+            self.output.unlink(missing_ok=True)
+            why = not_whole(result, counts)
+            if not why:
+                return result, counts
+            print(f"measure-test-writes run {attempt} of {WHOLE_ATTEMPTS} isn't whole: {'; '.join(why)}",
+                  file=sys.stderr)
+        self.fail(f"no whole run in {WHOLE_ATTEMPTS}; the last: {'; '.join(why)}\n"
+                  f"{json.dumps(counts, indent=2)}\n{result.stdout}{result.stderr}")
 
     def test_writes_are_counted_by_module_and_leftovers_are_named(self) -> None:
         self.module("test_writer", """
@@ -268,16 +335,16 @@ class MeasuringTests(unittest.TestCase):
             class Quiet(unittest.TestCase):
                 def test_writes_nothing(self): pass
         """)
-        result = self.measure()
+        result, counts = self.whole_run()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        counts = json.loads(self.output.read_text(encoding="utf-8"))
         modules = counts["modules"]
         # At least one count per file, and at most its create, its write and its removal in separate batches.
-        self.assertGreaterEqual(modules["suite.test_writer"]["filesWritten"], 25)
-        self.assertLessEqual(modules["suite.test_writer"]["filesWritten"], 75)
+        for name, low, high in (("suite.test_writer", 25, 75), ("suite.test_child", 7, 21)):
+            with self.subTest(module=name):
+                self.assertIn(name, modules, f"{name} wasn't counted")
+                self.assertGreaterEqual(modules[name]["filesWritten"], low, f"{name}: {modules[name]}")
+                self.assertLessEqual(modules[name]["filesWritten"], high, f"{name}: {modules[name]}")
         self.assertEqual(modules["suite.test_writer"]["left"], 0)
-        self.assertGreaterEqual(modules["suite.test_child"]["filesWritten"], 7)
-        self.assertLessEqual(modules["suite.test_child"]["filesWritten"], 21)
         self.assertEqual(modules["suite.test_quiet"]["events"], 0)
         self.assertEqual(modules["suite.test_leaver"]["left"], 2)
         self.assertEqual(len(modules["suite.test_leaver"]["leftFolders"]), 1)
