@@ -81,6 +81,15 @@ assemble briefs, round files or records by hand, and don't edit what they write.
 The review must see the final code, and the gates and in-app checks must have run on it. If anything changes after a
 round, run another round; re-run the gates at the new head, and the in-app checks if shipped files changed.
 {{in_app}}
+## Private observation
+
+The lead records the lane assignment. Reuse it across stages. For reviewers and
+explorers you actually dispatch, apply the installed kernel’s private model
+observation in your originating checkout. Run `start` before each launch or
+resume and `receipt` after return. If the lead dispatches for you, only the
+lead records those attempts. Preserve inherited arguments and outcomes even
+on failure. Keep the private fields out of prompts, results and evidence.
+
 ## Review
 
 The story's lenses, through `obtain-review`/`review-work`, realized by host convention as reviewers the lane starts and

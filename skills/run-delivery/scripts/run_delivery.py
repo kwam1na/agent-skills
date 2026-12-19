@@ -2451,6 +2451,20 @@ def result_path(folder: Path, n: int, short: str) -> Path:
     return folder / f"result-r{n}-{short}.json"
 
 
+def observation_handoff(stage, subject, n, candidate, **context):
+    """Only instructions for the dispatcher. Preparation is not a launch."""
+    fields = dict(subject=subject, stage=stage, role="reviewer", round=n, candidate=candidate, **context)
+    print("Recorder: " + flow_command().removesuffix(GENERATION_TOOL) +
+          "skills/compound-delivery-kernel/scripts/model_observation.py")
+    print("Private start fields: " + json.dumps(fields))
+    print("Dispatcher only, in the originating checkout. For each lens add lens and selected host and surface "
+          "to the fields above. Pass JSON on stdin to the recorder command with the action appended. "
+          "Run start before each native launch or resume and run receipt after the host returns "
+          "with the returned attemptId and status. Follow the kernel's private model observation. "
+          "Keep private observation fields out of reviewer prompts, results, evidence and journals. "
+          "Never change launch arguments, retry work or change a verdict because observation failed.")
+
+
 def review_prepare(args) -> None:
     c = cfg()
     key = c.require(args.key)
@@ -2568,6 +2582,7 @@ def review_prepare(args) -> None:
         for line in proposal_lines(proposal):
             print(line)
     print()
+    observation_handoff("story-review", key, n, candidate, delivery=c.delivery, story=key, lane=lane)
     if n == 1 and not restarts:
         print("Start one reviewer per lens, in parallel, each with exactly this prompt. Keep track of each reviewer: "
               "later rounds resume the same one.")
@@ -3529,6 +3544,8 @@ def plan_review_prepare(args) -> None:
                                      "lenses": lenses, "startChecks": checks}, indent=2) + "\n")
     print(f"{plan_review_name(c)} plan review round {n}: candidate {candidate[:10]}, tree {tree[:10]}; no round bound")
     print()
+    context = {"reviewSlug": folder.name} if getattr(c, "plan_store", None) else {"delivery": c.delivery}
+    observation_handoff("plan-review", plan_review_subject(c), n, candidate, **context)
     print("Start one reviewer per lens, in parallel, each with exactly this prompt" if n == 1 and not previous else
           "Resume the same reviewer for each lens, in parallel, with exactly this message; only if one can't be resumed, "
           "start a fresh one with the same prompt")
@@ -14543,6 +14560,10 @@ def lead_assign(args) -> None:
         for line in said:
             print(f"  {line}")
         print()
+    print("Lead only, outside the lane message. Use the kernel's private model observation in this checkout. "
+          "Run start before sending each actual lane assignment and receipt on return. Include delivery, lane "
+          "and known story, using session or subagent for launch and existing for later stories. "
+          "Keep inherited arguments and continue unchanged on failure.")
     print(f"Assignment message for {args.lane} ({args.title}):\n")
     print(f"You are {args.lane} in the {c.delivery} delivery. Read the lane brief first: {c.root / c.lane_brief}\n")
     seat = lane_seat_words(c, args.lane)
@@ -22012,6 +22033,7 @@ def integration_review_prepare(args, c, integration: dict) -> None:
           f"{target_head[:10]}" + (f" (restart {len(restarts)})" if restarts else ""))
     print(f"start: {start} ({start_said}); {len(scope)} commit{'' if len(scope) == 1 else 's'} to review")
     print(f"lenses: {', '.join(lenses)}\n")
+    observation_handoff("integration-review", c.delivery, n, candidate, delivery=c.delivery)
     if n == 1 and not restarts:
         print("Start one reviewer per lens, in parallel, each with exactly this prompt. Keep track of each reviewer: "
               "later rounds resume the same one.")

@@ -5,6 +5,13 @@ description: Create a bounded implementation plan with an explicit finish line, 
 
 # Plan Work
 
+Apply the kernel’s private model observation even without a run. At standalone
+entry use `start` for the existing session (stage `plan`, role `planner`), then
+`receipt` on return. Reuse an enclosing assignment across stage changes.
+For any already planned exploration, the invoker records `start` before each
+explorer launch or resume and `receipt` on return. Preserve inherited arguments
+and continue unchanged if either write fails.
+
 ## Purpose
 
 Turn an approved outcome into the smallest plan that can be executed without

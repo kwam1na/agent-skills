@@ -1015,6 +1015,127 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
     def call(self, fn: str, *args, cwd: Path | None = None, **kwargs):
         return call(self.tool, fn, *args, cwd=cwd or Path(tempfile.gettempdir()), **kwargs)
 
+    def test_private_receipts_preserve_inherited_runless_review(self):
+        fx = self.fixture()
+        path = plan_delivery(fx)
+        config = json.loads(path.read_text())
+        lens = "lens.outcome-correctness"
+        config["planReview"] = {"lenses": [lens]}
+        path.write_text(json.dumps(config, indent=2))
+        commit(fx.main, "FX-1: review the plan")
+        skill = " ".join((self.generation / "skills/run-delivery/SKILL.md").read_text().split())
+        folder = fx.main.resolve() / ".orchestration/review/FX-1/plan"
+        store = fx.main / ".git/model-observations"
+        candidate = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
+        evidence = ["Reviewed refund refusal at tree " + sh("git", "rev-parse", "HEAD^{tree}", cwd=fx.main).stdout.strip()]
+        brief = folder / "brief-r1-outcome-correctness.md"
+        prompt = f"Read {brief} and follow it exactly. Your final message is only the JSON it asks for."
+        finding = dict(id="outcome-correctness-r1-1", severity="P1", summary="Missing refusal case",
+                       location="docs/plan.md:1", failureScenario="silent loss", proposedChange="add case")
+        seen = set()
+
+        def flow(action, *args):
+            code, out = fx.flow("plan-review", action, *args, cwd=fx.main)
+            self.assertEqual(code, 0, out)
+            return out
+
+        def exercise(findings, mode):
+            # Same candidate and paths, fresh runless review.
+            for old in (folder, store):
+                if old.exists():
+                    shutil.rmtree(old)
+            handoff = flow("prepare")
+            self.assertFalse(store.exists(), "preparation alone is not dispatch")
+            for rule in ("Run start before each native launch or resume", "run receipt after the host returns",
+                         "Keep private observation fields out of reviewer prompts, results, evidence and journals",
+                         "Never change launch arguments, retry work or change a verdict because observation failed"):
+                self.assertIn(rule, skill)
+                self.assertIn(rule, handoff)
+            self.assertIn("Run start before each native launch or resume and run receipt after the host returns "
+                          "with the returned attemptId and status", handoff)
+            prefix, = re.findall(r"Recorder: (python3 -B [^\n]+)", handoff)
+            self.assertEqual(prefix, "python3 -B .agent-skills/current/skills/compound-delivery-kernel/scripts/model_observation.py")
+            template, = re.findall(r"Private start fields: (.+)", handoff)
+            fields = json.loads(template)
+            self.assertEqual(fields, dict(stage="plan-review", role="reviewer", delivery="FX-1", subject="FX-1.plan",
+                                          candidate=candidate, round=1))
+            prompts = re.findall(r"^- (lens\.[\w.-]+)\n  prompt: (.+)$", handoff, re.M)
+            self.assertEqual(prompts, [(lens, prompt)])
+            trace, failures = [], []
+
+            def record(action, data=None):
+                if mode == action:
+                    store.mkdir(exist_ok=True)
+                    store.chmod(0o755)
+                process = subprocess.run([sys.executable, *shlex.split(prefix)[1:], *action.split()],
+                                         cwd=fx.main, env=fx.env, text=True, input=json.dumps(data), capture_output=True)
+                if mode == action:
+                    store.chmod(0o700)
+                    self.assertNotEqual(process.returncode, 0)
+                    self.assertIn("Model observation unavailable", process.stderr)
+                    failures.append(action)
+                    return None
+                self.assertEqual(process.returncode, 0, process.stderr)
+                return json.loads(process.stdout)
+
+            def attempts():
+                return record("inspect FX-1.plan")["attempts"]
+
+            def launch(**arguments):
+                trace.append(arguments)
+                return dict(schemaVersion="review-lens-result/1", lensId=lens, subjectRef="FX-1.plan",
+                            candidateRef=candidate, round=1, findings=findings, evidence=evidence,
+                            outcome="changes-requested" if findings else "aligned")
+
+            for name, text in prompts:
+                start = dict(fields, lens=name, selected=dict(host="codex", surface="subagent"))
+                ids = record("start", start) if mode != "off" else None
+                if ids:
+                    pending, = attempts()
+                    self.assertIsNone(pending["receipt"])
+                    for key, value in (fields | ids | {"lens": name}).items():
+                        self.assertEqual(pending[key], value)
+                    for identity in ids.values():
+                        self.assertRegex(identity, "^[0-9a-f]{32}$")
+                        self.assertNotIn(identity, seen)
+                        seen.add(identity)
+                result = launch(prompt=text)
+                if ids:
+                    record("receipt", dict(attemptId=ids["attemptId"], status="completed"))
+                message = fx.tmp / "message.json"
+                message.write_text(json.dumps(result))
+                flow("save", "--lens", name, "--from", message)
+            acquired = (folder / "result-r1-outcome-correctness.json").read_text()
+            flow("reduce")
+            journal = (folder / "round-1.json").read_text()
+            saved, reduced = json.loads(acquired), json.loads(journal)
+            self.assertEqual(saved["evidence"], evidence)
+            self.assertEqual(saved["findings"], findings)
+            self.assertEqual(reduced["entries"][0]["result"], saved)
+            self.assertEqual(reduced["outcome"], "unresolved" if findings else "aligned")
+            self.assertEqual([f["id"] for f in reduced["open"]], [f["id"] for f in findings])
+            self.assertEqual(failures, [mode] if mode in ("start", "receipt") else [])
+            if mode in ("off", "start"):
+                self.assertEqual(attempts(), [])
+            else:
+                row, = attempts()
+                self.assertEqual(row["attemptId"], ids["attemptId"])
+                if mode == "receipt":
+                    self.assertIsNone(row["receipt"])
+                else:
+                    self.assertEqual(row["receipt"]["status"], "completed")
+                for identity in ids.values():
+                    self.assertNotIn(identity, acquired + journal + brief.read_text())
+            self.assertEqual(trace, [dict(prompt=prompt)])
+            return trace, saved, reduced["open"], reduced["outcome"]
+
+        for findings in ([], [finding]):
+            baseline = exercise(findings, "off")
+            for mode in ("record", "start", "receipt"):
+                with self.subTest(mode=mode, findings=findings):
+                    self.assertEqual(exercise(findings, mode), baseline)
+
+
     # -- the lead's review carry ------------------------------------------------------------------------
 
     def test_lead_carry_review_shows_the_diff_it_carries_across_and_passes_the_state_tools_refusal_through(self) -> None:
@@ -1027,6 +1148,10 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         code, out = fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1", cwd=m)
         self.assertEqual(code, 0, out)
+        lead, message = out.split("Assignment message for lane-1", 1)
+        self.assertIn("Run start before sending each actual lane assignment and receipt on return", lead)
+        self.assertIn("session or subagent for launch and existing for later stories", lead)
+        self.assertNotIn("private model observation", message)
         sh("git", "checkout", "-q", "-b", "feature/FX-2", cwd=m)
         (m / "src/one.txt").write_text("one\n")
         commit(m, "FX-2: one")
@@ -1428,6 +1553,11 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                                                                     if line.startswith(CONTEXT_TODO)), "- evidence"))
                 code, out = fx.flow("review-prepare", "FX-2", "--round", str(n), cwd=wt)
             self.assertEqual(code, 0, out)
+            fields = json.loads(re.search(r"Private start fields: (.+)", out).group(1))
+            self.assertEqual(fields, dict(subject="FX-2", role="reviewer", stage="story-review", round=n,
+                                          candidate=sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip(),
+                                          delivery="FX-1", story="FX-2", lane="lane-1"))
+            self.assertIn("Run start before each native launch or resume and run receipt after the host returns", out)
             if n == 1:
                 write_results(review, 1, "FX-2", lenses)
                 # A P3 deferred in round 1, which round 2 leaves out of resolvedFindings: still a valid result.
@@ -4019,6 +4149,8 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         code, out = fx.flow("lead-init", cwd=m); expect(code == 0, out)
         code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
         brief = " ".join((m / "docs/lane-brief.md").read_text().split())
+        self.assertIn("Run `start` before each launch or resume and `receipt` after return", brief)
+        self.assertIn("If the lead dispatches for you, only the lead records those attempts", brief)
         authority = brief[brief.index("**Authority.**"):][:900]
         self.assertNotIn("readyPullRequests", brief)
         self.assertIn("never merge, mark ready or approve a pull request", authority)
@@ -19246,6 +19378,10 @@ class IntegrationStepTests(unittest.TestCase):
         (lens_a, (short_a, _)), (lens_b, (short_b, _)) = lenses[0], lenses[1]
         code, out = self.integration(fx, "prepare", 1)
         self.assertEqual(code, 0, out)
+        self.assertIn("Run start before each native launch or resume and run receipt after the host returns", out)
+        fields = json.loads(re.search(r"Private start fields: (.+)", out).group(1))
+        self.assertEqual(fields, dict(subject="FX-1", role="reviewer", stage="integration-review",
+                                      delivery="FX-1", round=1, candidate=merge))
         self.assertIn(f"start: {start} (the record's meta.baseHead, where the last story landed)", out)
         folder = self.folder(fx)
         for lens, (short, _) in lenses:

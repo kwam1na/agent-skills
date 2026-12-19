@@ -431,13 +431,14 @@ record("receipt", dict(attemptId=sys.argv[2], status="completed"))
             observer.record("receipt", dict(old, status="completed"))
             clock.return_value = 1_000_000
             observer.record("receipt", dict(recent, status="completed"))
-        keep = self.path.parent / "unrelated.tmp"
+        keep = self.path.parent / ("0" * 32 + ".tmp")
         keep.write_text("untouched")
         leftover = crash(pending["attemptId"])
         with patch.object(observer.subprocess, "check_output", return_value=str(self.root / ".git")), \
                 patch.object(observer.time, "time_ns", return_value=30 * 86400 * 10**9):
             observer.record("start", dict(self.start, subject="other"))
         self.assertFalse(leftover.exists())
+        self.assertEqual(keep.read_text(), "untouched")
         rows = self.invoke("inspect plan-a")["attempts"]
         self.assertEqual([r["attemptId"] for r in rows], [recent["attemptId"], pending["attemptId"]])
         self.assertIsNone(rows[-1]["receipt"])

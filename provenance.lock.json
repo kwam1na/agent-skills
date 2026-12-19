@@ -70,7 +70,7 @@
       "outputs": [
         {
           "path": "skills/compound-learning/SKILL.md",
-          "sha256": "0848c45ff0f9fd6b08d5601cfde5f60565b97a3f657e79c71270bea6ad51d01a"
+          "sha256": "8e6214a27df0c26520fda5d0dbbb6cd23dbd9494d5fc749ef582ad6fb4dba894"
         }
       ],
       "owner": "agent-skills-corpus",
@@ -323,7 +323,7 @@
       "outputs": [
         {
           "path": "skills/diagnose-work/SKILL.md",
-          "sha256": "50c522d3ea60a9949eaf4320b75344c346f710e205743d4da9c73a83457adc1d"
+          "sha256": "a04783c4d38eb335975ef3021abfa8f7ad14416873a97e2174e4fe9fba8ac22f"
         }
       ],
       "owner": "delivery-agent/user-delegated",
@@ -405,7 +405,7 @@
       "outputs": [
         {
           "path": "skills/execute-work/SKILL.md",
-          "sha256": "11b98475565967daafde3b972dad606fda6f8e3970da4f4c5ad602edb74f46df"
+          "sha256": "309da4b92ed6aa36313e782964ad1a0652da2c1c964b7ac6091e9e0c4477c767"
         },
         {
           "path": "skills/execute-work/references/run-observation-contract.md",
@@ -525,7 +525,7 @@
       "outputs": [
         {
           "path": "skills/obtain-review/SKILL.md",
-          "sha256": "4c94e9512c75bbeae2a603c8f0b662a1b8a7307df4e9e40da4280489e3d3dab4"
+          "sha256": "86dba5936d607415a22ac582c22a702df8619c9c7fde0a9d8fe85402d0d04513"
         },
         {
           "path": "skills/obtain-review/references/round-brief-template.md",
@@ -554,7 +554,7 @@
       "outputs": [
         {
           "path": "skills/orchestrate-work/SKILL.md",
-          "sha256": "aa312cc1e494f7b3555759a7c9bd203958f5b547d6c75ded4df9a5ef74456ad5"
+          "sha256": "b391eac28ec8b4e36cc2b0b885e9c4e4cbfa666018b02f4733c856b07596106b"
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
@@ -1089,7 +1089,7 @@
       "outputs": [
         {
           "path": "skills/plan-work/SKILL.md",
-          "sha256": "d52afa54391ad608d3f95c8ae6138877ac48c8435e5fa316759474cd0785c008"
+          "sha256": "65c762a3980f488c9b363f1f72ba9ca251061f9598048ee4ae0b0190d3fac9e6"
         }
       ],
       "owner": "agent-skills-corpus",
@@ -1139,7 +1139,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "c8d999845aee75cdf374444845a6815ad8a7f77ac076309cc09ae277368b041a"
+          "sha256": "fce3ce4321f87ff4e31ed64af9560aca15a32d1675b5dc9629c5cd95467e6f3e"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1195,7 +1195,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "6d1bb25ed5a5ce142a3e8896fa119543e7bccd01db45c0f7f5d4a4a0d5e4461a"
+          "sha256": "25a961c100b69d9b7c8fbde66bf3d6fd7f5a0d5a19ebfea7bfbec8e35db4f134"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
@@ -1211,7 +1211,7 @@
         },
         {
           "path": "skills/run-delivery/templates/lane-brief.md",
-          "sha256": "1338b6e775ec940e3f38fba12b88a6e1e3dfb4757085481a3e9b718999f66605"
+          "sha256": "a7bc96c90f2effad6900f7e38fa5508edf42b08c444bf1a8fbf2a17949873f29"
         },
         {
           "path": "skills/run-delivery/templates/round-brief.md",

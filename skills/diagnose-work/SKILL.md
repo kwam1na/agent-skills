@@ -5,6 +5,13 @@ description: Establish evidence-backed causes for unknown failures during intake
 
 # Diagnose Work
 
+Apply the kernel’s private model observation even without a run. At standalone
+entry use `start` for the existing session (stage `diagnose`, role `diagnostician`), then
+`receipt` on return. Reuse an enclosing assignment across stage changes.
+For any already planned exploration, the invoker records `start` before each
+explorer launch or resume and `receipt` on return. Preserve inherited arguments
+and continue unchanged if either write fails.
+
 ## Evidence first
 
 Use diagnosis for unknown-cause work before assuming a plan or implementation

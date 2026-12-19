@@ -5,6 +5,13 @@ description: Execute a bounded plan incrementally, preserve unrelated work, run 
 
 # Execute Work
 
+Apply the kernel’s private model observation even without a run. At standalone
+entry use `start` for the existing session (stage `execute`, role `executor`), then
+`receipt` on return. Reuse an enclosing assignment across stage changes.
+For any already planned exploration, the invoker records `start` before each
+explorer launch or resume and `receipt` on return. Preserve inherited arguments
+and continue unchanged if either write fails.
+
 ## Purpose
 
 Carry an approved plan through implementation and verification. Apply
