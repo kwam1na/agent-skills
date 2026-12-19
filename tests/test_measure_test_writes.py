@@ -263,10 +263,12 @@ class WholeRunTests(unittest.TestCase):
         with self.assertRaises(unittest.SkipTest) as skipped, mock.patch("sys.stderr", io.StringIO()):
             case.whole_run()
         self.assertIn("FSEvents delivered no file events in 3 runs", str(skipped.exception))
-        # One run that read counts, however low, means the case fails rather than skips.
+        # One run that read counts, however low, means the case fails rather than skips: a skip raised here would skip
+        # this row too, so the row catches any exception and checks which.
         case = self.case(never, ("", {**self.WHOLE, "settled": False}), never)
-        with self.assertRaises(case.failureException), mock.patch("sys.stderr", io.StringIO()):
+        with self.assertRaises(Exception) as stopped, mock.patch("sys.stderr", io.StringIO()):
             case.whole_run()
+        self.assertIsInstance(stopped.exception, case.failureException)
 
     def test_three_low_runs_fail_with_the_last_ones_counts(self) -> None:
         case = self.case(("", {**self.WHOLE, "droppedBatches": 40}), ("", {**self.WHOLE, "settled": False}),
