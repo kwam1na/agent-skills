@@ -173,9 +173,9 @@ def validate_launch(live):
     return available
 
 
-def resolve(policy, live):
+def resolve(policy, live, *, advisory=False):
     validate(policy)
-    if policy["mode"] != "select":
+    if policy["mode"] != "select" and not (advisory and policy["mode"] == "observe"):
         return dict(status="inherited", mode=policy["mode"], arguments={})
     available = validate_launch(live)
     host, surface, role = live["host"], live["surface"], live["role"]
@@ -194,7 +194,7 @@ def resolve(policy, live):
                      effort=effort, reasons=["role"] + (["verification"] if "resume" in live else []))
     rejected = []
     eligible = []
-    for row in policy["hosts"].get(host, []):
+    for row in policy.get("hosts", {}).get(host, []):
         binding = digest([host, surface, row])
         model, native = pair(row, "binding")
         tier = CLASSES.index(row["class"])
@@ -358,10 +358,13 @@ def assignment(args, payload):
     policy = resume(args.work, args.digest)
     if policy["mode"] == "off":
         return resolve(policy, {})
-    fields(payload, "assignment", "tasks live")
+    fields(payload, "assignment", "tasks live", "waiting")
     live, tasks = payload["live"], payload["tasks"]
     validate_launch(live)
     require(isinstance(tasks, list), "tasks", "list every assigned subject")
+    require(payload.get("waiting", False) is (not tasks) and
+            (tasks or (live["role"] == "executor" and "resume" not in live and "inherited" not in live)),
+            "waiting", "use waiting=true only for an unassigned launch, otherwise list the work")
     require(not args.owner_replan or (len(tasks) == 1 and args.reason and args.reason.strip()),
             "owner-replan", "name one subject and give the owner's reason")
     path = snapshot_path(args.work).with_suffix(".sqlite")
@@ -395,13 +398,12 @@ def assignment(args, payload):
             aggregate["required"] = sorted(set(current["required"]).union(aggregate["required"]))
 
     launch = dict(live, **aggregate)
-    selecting = dict(policy, mode="select") if policy.get("hosts") else None
-    result = resolve(selecting, launch) if selecting else dict(status="handoff", required=aggregate)
+    result = resolve(policy, launch, advisory=True)
     if result["status"] == "handoff":
         restart = dict(launch, modelControl=True, fresh=True)
         restart.pop("resume", None)
         restart.pop("inherited", None)
-        recommendation = resolve(selecting, restart) if selecting else result
+        recommendation = resolve(policy, restart, advisory=True)
         if policy["mode"] == "select":
             result.update(recommendation=recommendation, action="pause for operator restart or reassignment")
     else:

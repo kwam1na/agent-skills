@@ -45,7 +45,7 @@
         },
         {
           "path": "skills/compound-delivery-kernel/references/model-policy.md",
-          "sha256": "9b5ca8b1dab681355fe4f059d73ff5e0e8236b75105fc25d15598bf235e9fffc"
+          "sha256": "3e3117cd1ff71b94b729b21b920a15ec8bc25d125db78502c0e007566c1d68b9"
         },
         {
           "path": "skills/compound-delivery-kernel/scripts/model_observation.py",
@@ -53,7 +53,7 @@
         },
         {
           "path": "skills/compound-delivery-kernel/scripts/model_policy.py",
-          "sha256": "ec94fc5329130287436c3c7e4d60347d0cbb9cb583cf14070a1758adafd7fe56"
+          "sha256": "b963cf3c11dff139b4548fdc24af333af79af74486d0dbfa768f080179de5f6c"
         }
       ],
       "owner": "agent-skills-corpus",

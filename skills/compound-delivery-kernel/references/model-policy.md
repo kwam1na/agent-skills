@@ -124,6 +124,8 @@ After registration and pinning, run `assignment WORK DIGEST` with JSON on
 stdin before dispatch or continuing affected work. Use a single pinned work
 id across the whole delivery, including returns, retries and reassignments.
 Use the same command for an existing operator session or solo executor.
+Only a waiting lane with no work may launch with `"tasks":[]` and
+`"waiting":true`. Repeat all applicable subjects on continuation.
 An example for a new lane follows.
 
 ```json
@@ -152,7 +154,10 @@ higher minimum and required capabilities of its planned duties in its tasks.
 The lead or lane can add `"raiseTo":"advanced","reason":"new dependency"`
 to a task. Ordinary inputs cannot lower stored requirements. Keep the
 private WORK.sqlite history beside the pinned policy, independent of
-observation. Restore both together after interruption. Only the authorized
+observation. Restore both together after interruption. A missing or invalid
+history blocks selected work. If pinning itself stopped before any dispatch,
+leave the partial pin unused and explicitly replan with a new id. Never
+reinitialize an active history or discard a raised floor to recover. Only the authorized
 owner may replace a subject's requirements. Verify that authority with the
 operator before using `--owner-replan DIGEST --reason TEXT` with the latest
 single-subject requirementsDigest and the complete revised task. The tool
