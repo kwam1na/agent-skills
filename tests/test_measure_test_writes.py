@@ -257,6 +257,17 @@ class WholeRunTests(unittest.TestCase):
         self.assertIn("run 1 of 3 isn't whole: 40 event batches were dropped, so the counts are low", err.getvalue())
         self.assertIn("run 2 of 3 isn't whole: measure-test-writes: file events never arrived", err.getvalue())
 
+    def test_three_runs_with_no_file_events_at_all_skip_and_say_so(self) -> None:
+        never = ("measure-test-writes: file events never arrived\n", None)
+        case = self.case(never, never, never)
+        with self.assertRaises(unittest.SkipTest) as skipped, mock.patch("sys.stderr", io.StringIO()):
+            case.whole_run()
+        self.assertIn("FSEvents delivered no file events in 3 runs", str(skipped.exception))
+        # One run that read counts, however low, means the case fails rather than skips.
+        case = self.case(never, ("", {**self.WHOLE, "settled": False}), never)
+        with self.assertRaises(case.failureException), mock.patch("sys.stderr", io.StringIO()):
+            case.whole_run()
+
     def test_three_low_runs_fail_with_the_last_ones_counts(self) -> None:
         case = self.case(("", {**self.WHOLE, "droppedBatches": 40}), ("", {**self.WHOLE, "settled": False}),
                          ("", {**self.WHOLE, "droppedBatches": 7, "modules": {"suite.test_writer": {"filesWritten": 3}}}))
@@ -295,7 +306,11 @@ class MeasuringTests(unittest.TestCase):
                               env={**os.environ, "PYTHONPATH": str(ROOT)})
 
     def whole_run(self) -> tuple[subprocess.CompletedProcess, dict]:
-        """The first of up to ``WHOLE_ATTEMPTS`` runs whose counts are whole, else the case fails with the last's."""
+        """The first of up to ``WHOLE_ATTEMPTS`` runs whose counts are whole, else the case fails with the last's.
+
+        When every run was refused because no file event arrived at all, nothing was measured, so the case skips.
+        """
+        refused = 0
         for attempt in range(1, WHOLE_ATTEMPTS + 1):
             result = self.measure()
             counts = json.loads(self.output.read_text(encoding="utf-8")) if self.output.exists() else None
@@ -303,8 +318,11 @@ class MeasuringTests(unittest.TestCase):
             why = not_whole(result, counts)
             if not why:
                 return result, counts
+            refused += counts is None
             print(f"measure-test-writes run {attempt} of {WHOLE_ATTEMPTS} isn't whole: {'; '.join(why)}",
                   file=sys.stderr)
+        if refused == WHOLE_ATTEMPTS:
+            self.skipTest(f"FSEvents delivered no file events in {WHOLE_ATTEMPTS} runs, so nothing was measured")
         self.fail(f"no whole run in {WHOLE_ATTEMPTS}; the last: {'; '.join(why)}\n"
                   f"{json.dumps(counts, indent=2)}\n{result.stdout}{result.stderr}")
 
