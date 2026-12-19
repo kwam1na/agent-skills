@@ -1,0 +1,135 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/workflow-hardening/program-lifecycle.md",
+  "planSha256": "026e10ea3a8eb02fc0d2be9e752dabb3daf3d82099557a203268bc12dc8788dd",
+  "planCommit": "4019f562187231c942fbb686a40d1c6e7d49924e",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "d2b0507325bc9a54a354dda0739d00b7b1f1118b",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T04:30:33.430865Z",
+      "finishedAt": "2026-12-17T04:43:55.730561Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6",
+        "adversarial-testing-r1-7",
+        "adversarial-testing-r1-8",
+        "adversarial-testing-r1-9",
+        "adversarial-testing-r1-10"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "1d59e57496dcb92ecf77ecdc797cfba9fb1a6792",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T04:44:53.834420Z",
+      "finishedAt": "2026-12-17T04:49:11.810621Z",
+      "open": [
+        "outcome-correctness-r2-1",
+        "adversarial-testing-r2-1",
+        "adversarial-testing-r2-2",
+        "adversarial-testing-r2-3"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "b01aec472fc0add28b746ac4f8baacb1f8b71318",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-17T04:50:01.263705Z",
+      "finishedAt": "2026-12-17T04:51:30.636502Z",
+      "open": [
+        "adversarial-testing-r3-1",
+        "adversarial-testing-r3-2"
+      ]
+    },
+    {
+      "round": 4,
+      "candidate": "4019f562187231c942fbb686a40d1c6e7d49924e",
+      "outcome": "aligned",
+      "startedAt": "2026-12-17T04:52:25.149696Z",
+      "finishedAt": "2026-12-17T04:53:07.597034Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 4,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "workflow-hardening-program-lifecycle.plan",
+        "candidateRef": "4019f562187231c942fbb686a40d1c6e7d49924e",
+        "round": 4,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Reviewed tree SHA a6be2f1e81340d782dd534a02d86a44b5a17b8e2: start identity check passed (`git rev-parse HEAD^{tree}` equal, `git status --porcelain` empty) and the end check passed the same way.",
+          "Delta derived: `git diff b01aec472fc0add28b746ac4f8baacb1f8b71318..4019f562187231c942fbb686a40d1c6e7d49924e` changes only docs/plans/workflow-hardening/program-lifecycle.md (9 insertions, 4 deletions), reviewed in full.",
+          "Re-check of carried findings: none open; outcome-correctness-r1-1, -r1-2, -r1-3 and -r2-1 were closed earlier and the delta leaves their resolutions intact.",
+          "Model class: Claude Opus 5.5 (claude-opus-5-5). Realization basis: host-convention. Host: a native subagent with no progress or permission signals exposed; recorded as a limitation.",
+          "Delta checks that hold: decision 2's longest-matching-`plan` rule makes the suffix match deterministic when several keyless planning cards match one forge link, and its `forge_plan_path` scenarios pin the segment boundary (`plans/x.md` against `docs/myplans/x.md`) and the longest match (`x.md` against `docs/plans/x.md`); V26-4247's added `subTest` pins that a brought copy carrying another edit under `folder` is refused, naming the path, which matches decision 14's 'only change under `folder`' wording; the sync scenario where the integration side's only plan commit is a brought copy resolves to the default side with no stop, as decision 14 says.",
+          "No checks run: the brief scopes none for a plan review; no mutation or fault injection was made.",
+          "P2 (not filed, carried and not adopted): `card_facts` gives a card no waits, so a release wait on a member closed on another machine without hosted publishing is lost on the hub.",
+          "Approval conditions: no findings raised this round; none outstanding."
+        ]
+      },
+      "resultSha256": "8de4e71937d251c25dfb1f0479dd3217d7c5498a46ee9c5c65b1e22037328a49"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 4,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "workflow-hardening-program-lifecycle.plan",
+        "candidateRef": "4019f562187231c942fbb686a40d1c6e7d49924e",
+        "round": 4,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r3-1",
+            "state": "fixed",
+            "resolution": "Adopted as written. Decision 2 now states the tie rule: when several cards match, the longest matching `plan` wins (docs/plans/workflow-hardening/program-lifecycle.md:267-269). The `forge_plan_path` row adds the segment-boundary deny case (`plans/x.md` against `blob/main/docs/myplans/x.md`, no match) and the tie case (`x.md` and `docs/plans/x.md` against `blob/main/docs/plans/x.md`, where the `docs/plans/x.md` card is the one read) (docs/plans/workflow-hardening/program-lifecycle.md:649-651). The no-boundary mutant and the first-match mutant are both killed."
+          },
+          {
+            "id": "adversarial-testing-r3-2",
+            "state": "fixed",
+            "resolution": "Adopted as written. The V26-4247 push row adds a commit that brings FX-1's plan byte-equal and also edits `docs/plans/plan.md`: refused, naming `docs/plans/plan.md` (docs/plans/workflow-hardening/program-lifecycle.md:936-938). The sync row adds an own-plan conflict whose only integration-side plan commit is a brought copy: it resolves to the default side and is listed, with no stop (docs/plans/workflow-hardening/program-lifecycle.md:945-947). The whole-commit-exemption mutant and the shared-exemption-check mutant are both killed."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree a6be2f1e81340d782dd534a02d86a44b5a17b8e2: the start check (`git rev-parse HEAD^{tree}` equal, `git status --porcelain` empty) passed in /Users/kwamina/agent-skills/.orchestration/plan-review/workflow-hardening-program-lifecycle/checkouts/lens.adversarial-testing. The end check after the review repeated both and passed (tree equal, status empty).",
+          "Delta derived with `git diff b01aec472fc0add28b746ac4f8baacb1f8b71318..4019f562187231c942fbb686a40d1c6e7d49924e`. It touches only docs/plans/workflow-hardening/program-lifecycle.md (+9/-4), and every hunk carries a carried finding's change.",
+          "Re-check of carried findings: adversarial-testing-r3-1 and r3-2 were each adopted exactly as their proposed changes said, and both are fixed (see `resolvedFindings`). The delta introduces no new rule without a row, so there are no new findings and no late findings.",
+          "Model class: Claude Opus (claude-opus-5-5). Realization basis: host-convention. Host: a native subagent, with no progress or permission signals exposed. No run ID.",
+          "Scope: a plan review, so no checks or mutants were run (the brief names none). Every mutant named in the resolutions is against functions the plan adds or changes.",
+          "P2/P3 notes carried from round 3, not filed: the join bringing the plan's review record has no row of its own, and a brought byte-equal copy of another delivery's plan has no row (harmless under `default`).",
+          "Approval conditions: this round raises no findings, so there are none to state; the plan is ready to approve on this lens's charter."
+        ]
+      },
+      "resultSha256": "3a5c16a1febd5f113056a81c4551e628cdc3645458a3742ef9a1e2cbbd9a6ff3"
+    }
+  ],
+  "residualRisks": [
+    "4 review rounds; findings open after each round: 13, 4, 2, 0."
+  ]
+}
