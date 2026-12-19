@@ -1260,6 +1260,7 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         code, out = fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1", cwd=m)
         self.assertEqual(code, 0, out)
         lead, message = out.split("Assignment message for lane-1", 1)
+        self.assertIn("model_policy.py assignment WORK DIGEST before launch and before every later assignment or return", lead)
         self.assertIn("Run start before sending each actual lane assignment and receipt on return", lead)
         self.assertIn("session or subagent for launch and existing for later stories", lead)
         self.assertNotIn("private model observation", message)
@@ -16815,6 +16816,194 @@ class LaneStartAndReadinessTests(unittest.TestCase):
     def stage(self, fx, key: str = "FX-3") -> str:
         doc = self.record(fx)["state"]
         return next(entry["stage"] for entry in [*doc.get("planned", []), *doc["queue"]] if entry["subject"] == key)
+
+    def test_installed_assignment_boundaries(self):
+        fx = self.delivery(init=False)
+        m = fx.main
+        path = m / ".agents/deliveries/FX-1.json"
+        doc = json.loads(path.read_text())
+        doc["stories"]["FX-3"]["lane"] = "lane-1"
+        doc["lanes"] = {"lane-1": {"owns": ["src/one*", "src/two*"]}}
+        path.write_text(json.dumps(doc, indent=2))
+        commit(m, "FX-1: preassign both stories")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        code, out = fx.flow("lead-init", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn("model_policy.py assignment WORK DIGEST before launch", out)
+        self.assertIn("even for a waiting lane", out)
+        tool = fx.release / "skills/compound-delivery-kernel/scripts/model_policy.py"
+        rows = [dict(model=name, effort="native", portable="high", capabilities=["read", *tools],
+                     surfaces=["session", "subagent"], **{"class": tier})
+                for name, tier, tools in (("small", "standard", ["tools"]), ("first", "advanced", ["vision"]),
+                                          ("both", "advanced", ["tools", "vision"]), ("large", "frontier", []))]
+        rows.append(dict(rows[2], model="agent", surfaces=["subagent"]))
+        policy = dict(version=1, mode="select", posture="economy", hosts={"codex": rows})
+        folder = m / ".git/model-selection"
+        folder.mkdir()
+
+        def pin(mode):
+            document = dict(policy, mode=mode)
+            if mode == "hostless":
+                document = dict(version=1, mode="observe", roles={"executor": dict(minimum="advanced", required=["write"])})
+            (m / ".agents/model-policy.json").write_text(json.dumps(document))
+            commit(m, "Operator policy")
+            (folder / "source.json").write_text(json.dumps(dict(
+                commit=sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip())))
+            if mode == "select":
+                sh(sys.executable, "-B", tool, "pin", "other", cwd=m)
+            return json.loads(sh(sys.executable, "-B", tool, "pin", mode, cwd=m).stdout)["policyDigest"]
+
+        pinned = {mode: pin(mode) for mode in ("select", "observe", "off", "hostless")}
+        live = dict(role="executor", host="codex", surface="session", fresh=True, modelControl=True,
+                    effortControl=True, capabilities=["read", "tools", "vision"],
+                    available=[dict(model=row["model"], effort="native") for row in rows])
+
+        def assign(*tasks, mode="select", flags=(), waiting=None, **changes):
+            payload = dict(tasks=tasks, live=dict(live, **changes))
+            if waiting is not None:
+                payload["waiting"] = waiting
+            return json.loads(sh(sys.executable, "-B", tool, "assignment", mode, pinned[mode], *flags,
+                                 input=json.dumps(payload), cwd=m).stdout)
+
+        def task(key, *risks, tools=()):
+            return dict(subject=key, risks=risks, required=tools)
+
+        def selected(result, floor, model):
+            self.assertEqual(result["status"], "selected")
+            self.assertEqual(result["requested"]["policyDigest"], pinned["select"])
+            self.assertEqual(result["expected"], dict(model=model, effort="native"))
+            self.assertEqual((result["requested"]["floor"], result["arguments"]),
+                             (floor, dict(model=model, effort="native")))
+
+        selected(assign(task("filter")), "standard", "small")
+        selected(assign(task("lead"), role="lead"), "advanced", "first")
+        selected(assign(task("live"), floor="advanced", required=["tools"]), "advanced", "both")
+        selected(assign(task("history", "cross-system", tools=["tools"])), "advanced", "both")
+        selected(assign(task("history")), "advanced", "both")
+        for risk in ("security", "data"):
+            selected(assign(task("disputed-" + risk, "cross-system", "disputed-invariant", risk)), "frontier", "large")
+        selected(assign(task("partial", "cross-system", "disputed-invariant")), "advanced", "first")
+        selected(assign(task("partial", "data")), "frontier", "large")
+        history = folder / "select.sqlite"
+        original = history.read_bytes()
+        history.write_bytes((folder / "other.sqlite").read_bytes())
+        with self.assertRaisesRegex(AssertionError, "restore the matching history"):
+            assign(task("history"))
+        history.unlink()
+        with self.assertRaisesRegex(AssertionError, "select.sqlite"):
+            assign(task("history"))
+        self.assertFalse(history.exists())
+        history.write_bytes(original)
+        selected(assign(task("history")), "advanced", "both")
+        combined = assign(task("history", "disputed-invariant", "financial"))
+        self.assertEqual((combined["status"], combined["requested"]["floor"], combined["requested"]["capabilities"]),
+                         ("handoff", "frontier", ["read", "tools"]))
+        for risk in ("contract", "design", "cross-system", "weak-verification", "data", "security", "financial"):
+            selected(assign(task(risk, risk)), "advanced", "first")
+        dispute = ("disputed-invariant", "cross-system", "financial")
+        selected(assign(task("money", *dispute)), "frontier", "large")
+        for missing in dispute:
+            selected(assign(task("without-" + missing, *set(dispute).difference([missing]), "design")),
+                     "advanced", "first")
+        with self.assertRaisesRegex(AssertionError, "reason: explain the raise"):
+            assign(dict(task("raise"), raiseTo="advanced"))
+        with self.assertRaisesRegex(AssertionError, "duplicate assignments"):
+            assign(task("duplicate", "design"), task("duplicate"))
+        selected(assign(task("duplicate")), "standard", "small")
+        raised = assign(dict(task("raise"), raiseTo="advanced", reason="reconciliation"))
+        selected(raised, "advanced", "first")
+        selected(assign(task("raise"), floor="standard"), "advanced", "first")
+        with self.assertRaisesRegex(AssertionError, "owner-replan: name one subject"):
+            assign(task("raise"), flags=("--owner-replan", raised["requirementsDigest"], "--reason", " "))
+        selected(assign(task("raise"), flags=("--owner-replan", raised["requirementsDigest"],
+                                              "--reason", "owner removed reconciliation")), "standard", "small")
+        with self.assertRaisesRegex(AssertionError, "current single-subject"):
+            assign(task("raise"), flags=("--owner-replan", raised["requirementsDigest"], "--reason", "stale"))
+        a, b = task("FX-2", tools=["tools"]), task("FX-3", "cross-system", tools=["vision"])
+        launch = ("--lane-launch",)
+        start = assign(a, b, flags=launch)
+        selected(start, "advanced", "both")
+        reverse = assign(b, a)
+        selected(reverse, "advanced", "both")
+        self.assertEqual(reverse["requested"]["capabilities"], ["read", "tools", "vision"])
+        self.assertEqual(start["requested"]["capabilities"], ["read", "tools", "vision"])
+        for denied in (assign(a, b, available=live["available"][:2]), assign(a, b, fresh=False)):
+            self.assertEqual((denied["status"], denied["arguments"]), ("handoff", {}))
+        only_agent = live["available"][-1:]
+        subagent = assign(a, b, flags=launch, surface="subagent", available=only_agent)
+        selected(subagent, "advanced", "agent")
+        self.assertEqual(assign(a, b, surface="session", available=only_agent)["status"], "handoff")
+        self.assertEqual(subagent["selected"]["surface"], "subagent")
+        self.assertNotEqual(start["selected"]["bindingDigest"], subagent["selected"]["bindingDigest"])
+        with self.assertRaisesRegex(AssertionError, "waiting: use"):
+            assign()
+        selected(assign(a, waiting=False), "standard", "small")
+        for invalid in ({}, {"waiting": False}, {"waiting": 1}):
+            with self.assertRaisesRegex(AssertionError, "waiting: use"):
+                assign(flags=launch, **invalid)
+        with self.assertRaisesRegex(AssertionError, "waiting: omit"):
+            assign(a, flags=launch, waiting=True)
+        with self.assertRaisesRegex(AssertionError, "lane-launch: use"):
+            assign(flags=launch, waiting=True, role="lead")
+        waiting = assign(flags=launch, waiting=True)
+        selected(waiting, "standard", "small")
+        solo = dict(inherited=waiting["expected"], modelControl=False)
+        binding = waiting["selected"]["bindingDigest"]
+        with self.assertRaisesRegex(AssertionError, "waiting: use"):
+            assign(waiting=True, **solo)
+        with self.assertRaisesRegex(AssertionError, "lane-launch: use"):
+            assign(waiting=True, flags=launch, resume=binding)
+        with self.assertRaisesRegex(AssertionError, "lane-launch: use"):
+            assign(waiting=True, flags=launch, resume=binding, **solo)
+        inherited = assign(flags=launch, waiting=True, surface="subagent", effortControl=False, **solo)
+        self.assertEqual((inherited["status"], inherited["arguments"], inherited["expected"]),
+                         ("selected", {}, waiting["expected"]))
+        self.assertEqual(inherited["selected"]["surface"], "subagent")
+        self.assertEqual(inherited["selected"]["disposition"], "inherited")
+        for unavailable in (dict(modelControl=False), dict(**solo, fresh=False), dict(**solo, available=[])):
+            refusal = assign(flags=launch, waiting=True, surface="subagent", **unavailable)
+            self.assertEqual((refusal["status"], refusal["arguments"]), ("handoff", {}))
+        self.assertEqual(assign(a, resume=binding, **solo)["status"], "selected")
+        floor_only = task("higher", "design")
+        for denied in (assign(floor_only, **solo), assign(floor_only, resume=binding, **solo),
+                       assign(b, resume=binding, **solo)):
+            self.assertEqual(denied["requested"]["floor"], "advanced")
+            self.assertEqual(denied["action"], "pause for operator restart or reassignment")
+            self.assertEqual((denied["status"], denied["arguments"]), ("handoff", {}))
+            self.assertEqual(denied["recommendation"]["expected"]["model"], "first")
+        self.assertEqual(self.stage(fx), "planned")
+        self.assertFalse((m / "lanes/FX-3").exists())
+        hostless = assign(a, mode="hostless", **solo)
+        self.assertEqual((hostless["status"], hostless["arguments"]), ("inherited", {}))
+        self.assertEqual(hostless["recommendation"]["status"], "handoff")
+        self.assertEqual(hostless["recommendation"]["rejected"], ["unsupported-host"])
+        self.assertEqual(hostless["recommendation"]["arguments"], {})
+        request = hostless["recommendation"]["requested"]
+        self.assertEqual((request["floor"], request["capabilities"], request["policyDigest"]),
+                         ("advanced", ["read", "tools", "write"], pinned["hostless"]))
+        direct = assign(floor_only, mode="observe")
+        self.assertEqual(direct["recommendation"]["requested"]["policyDigest"], pinned["observe"])
+        observed = assign(floor_only, mode="observe", **solo)
+        self.assertEqual(observed["recommendation"]["requested"]["policyDigest"], pinned["observe"])
+        self.assertEqual((observed["status"], observed["arguments"]), ("inherited", {}))
+        self.assertEqual(observed["recommendation"]["expected"]["model"], "first")
+        self.assertEqual(assign(b, mode="off", **solo), dict(status="inherited", mode="off", arguments={}))
+        for index, item in enumerate((a, b, a)):
+            result = assign(item, inherited=start["expected"], resume=start["selected"]["bindingDigest"])
+            self.assertEqual((result["status"], result["arguments"], result["expected"]),
+                             ("selected", {}, start["expected"]))
+            key = item["subject"]
+            code, out = fx.flow("lane-start", key, "--base", "feature/FX-1", cwd=m)
+            self.assertEqual(code, 0, out)
+            checkout = m / "lanes" / key
+            self.assertEqual(sh("git", "branch", "--show-current", cwd=checkout).stdout.strip(), "feature/" + key)
+            self.assertEqual(self.stage(fx, key), "building")
+            self.assertEqual(next(row["lane"] for row in self.record(fx)["state"]["planned"]
+                                  if row["subject"] == key), "lane-1")
+            marker = checkout / "session-marker"
+            if index == 2:
+                self.assertEqual(marker.read_text(), key)
+            marker.write_text(key)
 
     def started(self, fx) -> str:
         code, out = fx.flow("lane-start", "FX-3", "--base", "feature/FX-1", cwd=fx.main)

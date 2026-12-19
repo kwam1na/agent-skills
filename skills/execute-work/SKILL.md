@@ -18,6 +18,11 @@ With selection enabled use the pinned explorer decision and qualify the
 final host response before using the work, even if either observation fails.
 Record an optional skip and hand off required work without an eligible pair.
 
+With registered policy follow the kernel's model-policy guide and run
+`model_policy.py assignment WORK DIGEST` before starting or resuming work.
+Check executor, tests and repair duties, including a solo executor.
+Pause affected selected work on handoff. Advice never meets a hard floor.
+
 ## Purpose
 
 Carry an approved plan through implementation and verification. Apply

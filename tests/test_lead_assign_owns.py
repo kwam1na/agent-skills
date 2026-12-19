@@ -98,6 +98,10 @@ class AssignAcceptOwnsTests(CommandCase, unittest.TestCase):
         self.co_change("lib/c6.txt", "lib/p6.txt")
         before, since = self.git("rev-parse", "HEAD"), self.last_id()
         out = self.flow("lead-assign", "FX-6", "--lane", "lane-1", "--title", "lane-1")
+        lead, lane = out.split("Assignment message for lane-1", 1)
+        self.assertIn("model_policy.py assignment", lead)
+        self.assertIn("before launch and before every later assignment or return", lead)
+        self.assertNotIn("model_policy.py assignment", lane)
         warning = out.split("Files outside lane-1's owns", 1)[1].split("\n\n", 1)[0]
         self.assertIn("lib/p6.txt (no lane's; with lib/c6.txt in 4 of 4 changes)", warning)
         self.assertTrue(warning.rstrip().endswith("--own-co-changed."), warning)

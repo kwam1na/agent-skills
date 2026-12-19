@@ -439,6 +439,8 @@ class RunEventEmissionCorpusTests(unittest.TestCase):
         cls.archived = archived
 
     def test_private_observation_applies_without_a_run_and_adds_no_event(self):
+        self.assertIn("each session lane launch and subsequent story assignment",
+                      self.archived["skills/orchestrate-work/SKILL.md"])
         roles = {"execute-work": ("execute", "executor"), "diagnose-work": ("diagnose", "diagnostician"),
                  "plan-work": ("plan", "planner"), "compound-learning": ("learn", "learner"),
                  "obtain-review": ("review", "executor"), "orchestrate-work": ("delivery", "lead")}

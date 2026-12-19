@@ -99,7 +99,7 @@ restart and amendment. Omit all native overrides for these continuations.
 | reviewer, specialist, diagnostician, integration, adjudication | advanced | advanced | high |
 | adversarial, lead, planner, decomposition, disputed | advanced | frontier | high |
 
-Only fresh explorers and review lenses participate in this pilot. Mechanical
+Mechanical
 checks remain commands. A role minimum may raise its floor. The default
 balanced target rises with the floor. Economy (`economy`) targets the floor,
 maximum quality (`quality`) the highest eligible class. Prefer target then
@@ -117,6 +117,70 @@ launch first. Never retry effects silently. Argument acceptance does not
 confirm execution. Compare the final live host response with `expected`.
 Hold conflicting output or missing confirmation under `requireConfirmed`.
 Otherwise preserve unknowns. Optional observation failure never decides this.
+
+## Check a planned assignment
+
+After registration and pinning, run `assignment WORK DIGEST` with JSON on
+stdin before dispatch or continuing affected work. Use a single pinned work
+id across the whole delivery, including returns, retries and reassignments.
+Use the same command for an existing operator session or solo executor.
+Pass `--lane-launch` for a new native executor lane, including an isolated
+subagent inheriting a host-confirmed pairing. Only an unassigned lane at
+that launch may use `"tasks":[]` with `"waiting":true`. Omit the flag on
+solo work or continuation and repeat all applicable subjects. The dispatcher
+verifies that the host is starting a lane before supplying this flag.
+An example for a new lane follows.
+
+```json
+{
+  "live": {
+    "role": "executor", "host": "codex", "surface": "session", "fresh": true,
+    "modelControl": true, "effortControl": true, "capabilities": ["read", "tools", "write"],
+    "available": [{"model": "example-a", "effort": "high"}]
+  },
+  "tasks": [
+    {"subject": "filter", "risks": [], "required": ["write"]},
+    {"subject": "reconcile", "risks": ["cross-system"], "required": ["tools"]}
+  ]
+}
+```
+
+Plan each subject with a stable id, observable risks and all required tools.
+Any new contract (`contract`), unresolved choice (`design`), cross-system
+state (`cross-system`), weak verification (`weak-verification`) or material
+`data`, `security` or `financial` consequence requires Advanced. Combine
+`disputed-invariant`, `cross-system` and any material consequence for
+Frontier. The resolver uses the highest floor and union of capabilities.
+Use the role of the assignment. For a lane use executor and include any
+higher minimum and required capabilities of its planned duties in its tasks.
+
+The lead or lane can add `"raiseTo":"advanced","reason":"new dependency"`
+to a task. Ordinary inputs cannot lower stored requirements. Keep the
+private WORK.sqlite history beside the pinned policy, independent of
+observation. Restore both together after interruption. A missing or invalid
+history blocks selected work. If pinning itself stopped before any dispatch,
+leave the partial pin unused and explicitly replan with a new id. Never
+reinitialize an active history or discard a raised floor to recover. Only the authorized
+owner may replace a subject's requirements. Verify that authority with the
+operator before using `--owner-replan DIGEST --reason TEXT` with the latest
+single-subject requirementsDigest and the complete revised task. The tool
+checks revision and reason. The dispatcher enforces authority and supplies
+honest task, isolation and host facts. Never accept flags from a candidate.
+
+For an existing session set modelControl false, supply host-confirmed
+inherited facts and retain the original surface. Use resume with the
+original binding digest for a selected session. An existing isolated
+context remains isolated only while its isolation holds. Never switch
+models by prompt. In observe mode show the recommendation and continue
+inherited. If advisory checks fail, report the limitation and continue.
+In select mode pause affected work on error or handoff. Give the operator
+the floor, required capabilities and recommended pairing when available.
+Offer native restart or reassignment under existing ownership rules.
+Recheck permissions, availability and isolation before dispatch. Never
+launch a recommendation directly. Advice cannot satisfy an executor floor.
+Use the final response qualification above for selected work. The tool
+decides eligibility. The dispatcher controls every actual launch, pause
+and return, preserves the session identity and reconciles uncertain attempts.
 
 ## Selected exploration and manual review
 

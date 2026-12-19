@@ -11990,6 +11990,12 @@ def lead_carry_review(args) -> None:
     print(f"carried: {tracker_publisher.said(answer['entry'])}" if isinstance(answer.get("entry"), dict) else "carried")
 
 
+def print_assignment_check() -> None:
+    print("Lead only. With registered policy run model_policy.py assignment WORK DIGEST "
+          "before launch and before every later assignment or return. Include all assigned tasks at launch, even for a waiting lane. "
+          "On continuation check the original binding. Pause selected work on handoff before sending it.")
+
+
 def lead_init(args) -> None:
     c = cfg()
     # Before anything is written, a plan review adopted included: the supervisor it starts runs the Node on this PATH.
@@ -12067,6 +12073,7 @@ def lead_init(args) -> None:
             rebuild_plan(c)
     print(f"initialized {c.state} with {len(planned)} planned stories across {len(c.lanes)} lanes"
           + (f"; wrote {c.state / PLAN_FILE}" if (c.state / PLAN_FILE).exists() else ""))
+    print_assignment_check()
     if (apart := c.record_apart_note()):
         print(apart)
     record_session(c, "lead")
@@ -14660,6 +14667,11 @@ def lead_assign(args) -> None:
                 if path in regional_paths:
                     print(f"{key} names a region-owned file {path} ({owner_words(c, path)}). "
                           f"{args.lane} may change only its mapped spans.")
+    print("Lead only, outside the lane message. Use the kernel's private model observation in this checkout. "
+          "Run start before sending each actual lane assignment and receipt on return. Include delivery, lane "
+          "and known story, using session or subagent for launch and existing for later stories. "
+          "Keep inherited arguments and continue unchanged on failure.")
+    print_assignment_check()
     co_changes = [line for key in keys if (line := co_change_warning(c, key, tracked))]
     warnings = [*(named_outside(c, key, outside) for key in keys if (outside := outside_lane(c, key, tracked))),
                 *co_changes]
@@ -14697,10 +14709,6 @@ def lead_assign(args) -> None:
         for line in said:
             print(f"  {line}")
         print()
-    print("Lead only, outside the lane message. Use the kernel's private model observation in this checkout. "
-          "Run start before sending each actual lane assignment and receipt on return. Include delivery, lane "
-          "and known story, using session or subagent for launch and existing for later stories. "
-          "Keep inherited arguments and continue unchanged on failure.")
     print(f"Assignment message for {args.lane} ({args.title}):\n")
     print(f"You are {args.lane} in the {c.delivery} delivery. Read the lane brief first: {c.root / c.lane_brief}\n")
     seat = lane_seat_words(c, args.lane)

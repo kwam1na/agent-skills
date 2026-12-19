@@ -1,5 +1,7 @@
 """Resolve an operator-pinned policy. No host calls, observation reads or candidate imports."""
 import argparse
+from contextlib import closing
+import sqlite3
 import hashlib
 import json
 import os
@@ -16,7 +18,7 @@ EFFORTS = ("low", "medium", "high")
 CAPABILITIES = ("vision", "tools", "reasoning", "write", "read")
 HOSTS = ("codex", "claude-code")
 SURFACES = ("session", "subagent")
-# Ordinary minimum and balanced preference. Only fresh exploration and review dispatch today.
+# Ordinary minimum and balanced preference.
 ROLES = {
     **dict.fromkeys(("explorer", "classification", "evidence"), ("fast", "fast")),
     **dict.fromkeys(("executor", "tests", "repair", "learner"), ("standard", "standard")),
@@ -171,9 +173,9 @@ def validate_launch(live):
     return available
 
 
-def resolve(policy, live):
+def resolve(policy, live, *, advisory=False):
     validate(policy)
-    if policy["mode"] != "select":
+    if policy["mode"] != "select" and not (advisory and policy["mode"] == "observe"):
         return dict(status="inherited", mode=policy["mode"], arguments={})
     available = validate_launch(live)
     host, surface, role = live["host"], live["surface"], live["role"]
@@ -192,7 +194,7 @@ def resolve(policy, live):
                      effort=effort, reasons=["role"] + (["verification"] if "resume" in live else []))
     rejected = []
     eligible = []
-    for row in policy["hosts"].get(host, []):
+    for row in policy.get("hosts", {}).get(host, []):
         binding = digest([host, surface, row])
         model, native = pair(row, "binding")
         tier = CLASSES.index(row["class"])
@@ -311,6 +313,8 @@ def pin(work):
             os.link(stream.name, path)
         except FileExistsError as exc:
             raise ValueError("snapshot exists: resume with its original digest or explicitly replan") from exc
+    if policy["mode"] != "off":
+        init_requirements(path.with_suffix(".sqlite"), policy)
     return dict(policyDigest=digest(policy), mode=policy["mode"])
 
 
@@ -322,6 +326,96 @@ def resume(work, expected):
     require(digest(policy) == expected, "snapshot", "restore the original policy or explicitly replan")
     validate(policy)
     return policy
+
+
+MATERIAL = {"data", "security", "financial"}
+ADVANCED = MATERIAL | {"contract", "design", "cross-system", "weak-verification"}
+
+
+def requirement(task, prior):
+    risks = set(items(task["risks"], "risks", sorted(ADVANCED | {"disputed-invariant"})))
+    risks.update(prior.get("risks", []))
+    required = items(task["required"], "required", CAPABILITIES)
+    floor = "advanced" if risks & ADVANCED else "fast"
+    if {"cross-system", "disputed-invariant"} <= risks and risks & MATERIAL:
+        floor = "frontier"
+    if "raiseTo" in task:
+        enum(task["raiseTo"], CLASSES, "raiseTo")
+        require(isinstance(task.get("reason"), str) and task["reason"].strip(), "reason", "explain the raise")
+    return dict(risks=sorted(risks), floor=max(floor, prior.get("floor", "fast"), task.get("raiseTo", "fast"), key=CLASSES.index),
+                required=sorted(set(required).union(prior.get("required", []))))
+
+
+def init_requirements(path, policy):
+    path.touch(mode=0o600, exist_ok=False)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE history (revision INTEGER PRIMARY KEY, snapshot TEXT, subject TEXT, "
+                   "requirement TEXT, evidence TEXT)")
+        db.execute("INSERT INTO history(snapshot) VALUES (?)", (digest([path.stem, policy]),))
+
+
+def assignment(args, payload):
+    policy = resume(args.work, args.digest)
+    if policy["mode"] == "off":
+        return resolve(policy, {})
+    fields(payload, "assignment", "tasks live", "waiting")
+    live, tasks = payload["live"], payload["tasks"]
+    validate_launch(live)
+    require(isinstance(tasks, list), "tasks", "list every assigned subject")
+    if args.lane_launch:
+        require(live["role"] == "executor" and "resume" not in live,
+                "lane-launch", "use only for a new executor lane")
+    if tasks:
+        require(payload.get("waiting", False) is False, "waiting", "omit when work is assigned")
+    else:
+        require(args.lane_launch and payload.get("waiting") is True,
+                "waiting", "use --lane-launch and waiting=true only for an unassigned lane")
+    require(not args.owner_replan or (len(tasks) == 1 and args.reason and args.reason.strip()),
+            "owner-replan", "name one subject and give the owner's reason")
+    path = snapshot_path(args.work).with_suffix(".sqlite")
+    require(stat.S_ISREG(path.lstat().st_mode), "requirements", "restore the trusted history")
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        require(db.execute("SELECT snapshot FROM history WHERE revision=1").fetchone() == (digest([args.work, policy]),),
+                "requirements", "restore the matching history")
+        aggregate = dict(floor=live.get("floor", "fast"), required=live.get("required", []))
+        revisions = {}
+        for task in tasks:
+            fields(task, "task", "subject risks required", "raiseTo reason")
+            key = task["subject"]
+            token(key, "subject")
+            require(key not in revisions, "subject", "remove duplicate assignments")
+            row = db.execute("SELECT revision, requirement FROM history WHERE subject=? "
+                             "ORDER BY revision DESC LIMIT 1", (key,)).fetchone()
+            prior = decode(row[1]) if row else {}
+            if args.owner_replan:
+                require(row and digest([args.work, {key: row[0]}]) == args.owner_replan, "owner-replan",
+                        "use the current single-subject requirementsDigest")
+                prior = {}
+            current = requirement(task, prior)
+            if current != prior or args.owner_replan:
+                evidence = dict(task=task, ownerReplan=args.reason if args.owner_replan else None)
+                revisions[key] = db.execute("INSERT INTO history(subject, requirement, evidence) VALUES (?, ?, ?)",
+                                            (key, json.dumps(current), json.dumps(evidence))).lastrowid
+            else:
+                revisions[key] = row[0]
+            aggregate["floor"] = max(current["floor"], aggregate["floor"], key=CLASSES.index)
+            aggregate["required"] = sorted(set(current["required"]).union(aggregate["required"]))
+
+    launch = dict(live, **aggregate)
+    result = resolve(policy, launch, advisory=True)
+    if result["status"] == "handoff":
+        restart = dict(launch, modelControl=True, fresh=True)
+        restart.pop("resume", None)
+        restart.pop("inherited", None)
+        recommendation = resolve(policy, restart, advisory=True)
+        if policy["mode"] == "select":
+            result.update(recommendation=recommendation, action="pause for operator restart or reassignment")
+    else:
+        recommendation = result
+    if policy["mode"] == "observe":
+        result = dict(status="inherited", mode="observe", arguments={}, recommendation=recommendation)
+    return dict(result, requirementsDigest=digest([args.work, revisions]))
 
 
 def disposition(decision, response):
@@ -352,9 +446,17 @@ def main():
     launch.add_argument("work")
     launch.add_argument("digest")
     commands.add_parser("qualify", help="compare a retained decision and final native response on stdin")
+    assign = commands.add_parser("assignment", help="check work requirements before launch or continuation")
+    assign.add_argument("work")
+    assign.add_argument("digest")
+    assign.add_argument("--lane-launch", action="store_true", help="check a new native executor lane")
+    assign.add_argument("--owner-replan")
+    assign.add_argument("--reason")
     args = parser.parse_args()
     try:
-        if args.command == "qualify":
+        if args.command == "assignment":
+            result = assignment(args, decode(sys.stdin.read()))
+        elif args.command == "qualify":
             evidence = decode(sys.stdin.read())
             result = dict(status=disposition(evidence["decision"], evidence["response"]))
         elif args.command == "doctor":
@@ -366,7 +468,7 @@ def main():
             policy = trusted() if args.command == "explain" else resume(args.work, args.digest)
             result = resolve(policy, decode(sys.stdin.read()))
         print(json.dumps(result, indent=2))
-    except (OSError, ValueError, RecursionError, KeyError, TypeError) as exc:
+    except (sqlite3.Error, OSError, ValueError, RecursionError, KeyError, TypeError) as exc:
         parser.error(str(exc))
 
 

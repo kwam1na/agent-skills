@@ -41,11 +41,11 @@
       "outputs": [
         {
           "path": "skills/compound-delivery-kernel/SKILL.md",
-          "sha256": "dca7373c088a5621332c87de0cbdc131a387f9a9f278a974f3c6928ecb214cfc"
+          "sha256": "733e7b469304bcfb92c59be85e04697f37991011d5bf90fa660544be47ae4369"
         },
         {
           "path": "skills/compound-delivery-kernel/references/model-policy.md",
-          "sha256": "6a62851c6dc91e8235c9717cb5b42dbbb02c264926868270e2191ac0757e2e62"
+          "sha256": "0228a0e9c2bea899741a40e5c70107326e9059beb98c0677c2676cf6a14d25f2"
         },
         {
           "path": "skills/compound-delivery-kernel/scripts/model_observation.py",
@@ -53,7 +53,7 @@
         },
         {
           "path": "skills/compound-delivery-kernel/scripts/model_policy.py",
-          "sha256": "0962de9971f0576430d99dc657c3f28e5d1a6ada8bb4daec58f7385f293b8161"
+          "sha256": "7ff5b1a1d61a6080a499a035b230c2cc34f235c4a527ed38d8ee6c272a10d10f"
         }
       ],
       "owner": "agent-skills-corpus",
@@ -78,7 +78,7 @@
       "outputs": [
         {
           "path": "skills/compound-learning/SKILL.md",
-          "sha256": "5246c3091edde0463e1eb1377aa04953462866e330fcda20884a33407ce90767"
+          "sha256": "c7afcf2d7bb4ffe688e590c4c371fdad5901df6e8cb824063e5c30c2cf90357e"
         }
       ],
       "owner": "agent-skills-corpus",
@@ -331,7 +331,7 @@
       "outputs": [
         {
           "path": "skills/diagnose-work/SKILL.md",
-          "sha256": "e9b7741b669bdbe4a5a2a7dc7fbf022a2ea4f9d1016a23b0bd782b48488404d4"
+          "sha256": "c718c627f3945f6f5c2dc65a2df10448c4cbe8ca0dc016aaa8c2ae9a0edb2e46"
         }
       ],
       "owner": "delivery-agent/user-delegated",
@@ -413,7 +413,7 @@
       "outputs": [
         {
           "path": "skills/execute-work/SKILL.md",
-          "sha256": "8b2829f67bbabd519e729e45dc940f30bcc55d33539080e02501bf4d23a1bc14"
+          "sha256": "516dc2aacf833275a077cd09966f30400e40fb8cb3d709a0cf840c654495907d"
         },
         {
           "path": "skills/execute-work/references/run-observation-contract.md",
@@ -562,7 +562,7 @@
       "outputs": [
         {
           "path": "skills/orchestrate-work/SKILL.md",
-          "sha256": "dcaa1e048131cae235acfad010d1b9fc559bf1c0301744fb0cdc1b1fe5bd6e73"
+          "sha256": "a1c0368b7cdaab5b03dcc6b097d6153628e88058af73f990df2a4e729a5b1348"
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
@@ -1097,7 +1097,7 @@
       "outputs": [
         {
           "path": "skills/plan-work/SKILL.md",
-          "sha256": "14cb807fc38e596e936b4a1ab002f4d3bb506910177f2892b92f7945477c2850"
+          "sha256": "140ca979c754081a19d623e67169f70ae16b25971f46610d2ac5dd26debbcf6f"
         }
       ],
       "owner": "agent-skills-corpus",
@@ -1147,7 +1147,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "9f345128b064279b902b7ccb6442a0eb8109a80204cf47a30dccb9a1773c051a"
+          "sha256": "8da5ebb645a9800e260919707b843866adaef05a4564a1ae84d75b77012332c8"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1207,7 +1207,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "ba766a8acd11183fba7d9dc9a656e6fd9519ea5ae2f35423e64a6387ca4ea363"
+          "sha256": "b029c47c25d669c62b6cd9f3f3e7ba641234a95cebded3b5267df66e7a9e2497"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
