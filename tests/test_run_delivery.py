@@ -1149,7 +1149,10 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
                 commit=sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip())))
             return json.loads(sh(sys.executable, "-B", kernel, "pin", mode, cwd=fx.main).stdout)["policyDigest"]
 
-        pins = {mode: pinned(mode) for mode in ("select", "observe", "off")}
+        pins = {"select": pinned("select")}
+        pins["repin"] = json.loads(sh(sys.executable, "-B", kernel, "pin", "repin", cwd=fx.main).stdout)["policyDigest"]
+        self.assertEqual(pins["select"], pins["repin"])
+        pins.update({mode: pinned(mode) for mode in ("observe", "off")})
         available = [dict(model=r["model"], effort="native") for r in rows]
         live = dict(host="codex", surface="subagent", fresh=True, modelControl=True,
                     effortControl=True, capabilities=["read"], available=available)
@@ -1216,6 +1219,8 @@ flow.main(sys.argv[2:])
             self.assertIn(out["candidate"], out["prompt"])
             self.assertIn(obligation, out["prompt"])
             self.assertIn(request["question"], out["prompt"])
+            self.assertIsInstance(out["attempt"], str)
+            self.assertTrue(out["attempt"].strip())
             return out["attempt"]
 
         def fail(attempt, obligation="one", cwd=lane):
@@ -1224,10 +1229,12 @@ flow.main(sys.argv[2:])
         for mode in ("off", "observe"):
             self.assertEqual(event("design", mode=mode, **request)["status"], "inherited")
         for cause in ("credential", "infrastructure", "permission", "incomplete", "passed"):
-            self.assertEqual(event(cause)["failures"], 0)
+            ignored = event(cause)
+            self.assertEqual((ignored["status"], ignored["failures"]), ("continue", 0))
         for caller in ("consultant", "reviewer"):
             event("design", caller=caller, error="owner only", **request)
         event("design", cwd=fx.main, error="story branch", **request)
+        event("design", error="focused question", **dict(request, question="   "))
         for result in (fail("first"), fail("rerun"), fail("first", "different"), fail("first", cwd=other)):
             self.assertEqual((result["status"], result["failures"]), ("continue", 1))
         sh("git", "-c", "user.name=test", "-c", "user.email=t@t", "commit", "--allow-empty", "-qm", "rerun", cwd=lane)
@@ -1235,17 +1242,32 @@ flow.main(sys.argv[2:])
         (lane / "src/one.txt").write_text("new repair")
         commit(lane, "distinct repair")
         self.assertEqual(fail("first")["failures"], 1)
+        for cause in ("credential", "infrastructure", "permission", "incomplete", "passed"):
+            ignored = event(cause)
+            self.assertEqual((ignored["status"], ignored["failures"]), ("continue", 1))
         with ThreadPoolExecutor(2) as pool:
             results = list(pool.map(fail, ["second", "second"]))
         self.assertEqual(sorted(o["status"] for o in results), ["launch", "pending"])
         active = next(o for o in results if o["status"] == "launch")
         attempt = launch(active)
         self.assertEqual(active["failures"], 2)
+        event("design", mode="repin", error="restore the original consultation", **request)
+        concurrent = launch(event("conflict", "parallel", **request), obligation="parallel")
+        self.assertNotEqual(attempt, concurrent)
+        event("return", "parallel", mode="repin", attempt=concurrent, response=completed, advice=advice,
+              error="restore the original consultation")
+        event("return", "parallel", response=completed, advice=advice, error="attempt")
+        event("return", "parallel", attempt=attempt, response=completed, advice=advice, error="attempt")
+        event("return", attempt=concurrent, response=completed, advice=advice, error="attempt")
+        self.assertEqual(event("status", "parallel")["attempt"], concurrent)
+        self.assertEqual(event("return", "parallel", attempt=concurrent,
+                               response=completed, advice=advice)["advice"], advice)
         pending = event("conflict", **request)
         self.assertEqual((pending["status"], pending["attempt"]), ("pending", attempt))
         self.assertEqual(event("status", "different")["status"], "continue")
         event("return", "different", attempt=attempt, response=completed, advice=advice, error="attempt")
         event("return", attempt="wrong", response=completed, advice=advice, error="attempt")
+        event("return", response=completed, advice=advice, error="attempt")
         self.assertEqual(event("status")["status"], "pending")
         (lane / "src/one.txt").write_text("different candidate")
         commit(lane, "stale advice")
@@ -1257,10 +1279,18 @@ flow.main(sys.argv[2:])
         launch(event("design", cwd=other, **request), checkout=other)
 
         dirty = launch(event("design", "dirty", **request), obligation="dirty")
+        pending_dirty = launch(event("design", "dirty-return", **request), obligation="dirty-return")
         untouched = lane / "untracked"
         untouched.write_text("pending edit")
-        self.assertEqual(event("return", "dirty", attempt=dirty, response=completed, advice=advice)["reason"], "stale")
+        event("design", "uncommitted", error="commit the repair", **request)
+        self.assertEqual(event("return", "dirty-return", attempt=pending_dirty,
+                               response=completed, advice=advice)["reason"], "stale")
+        outdated = event("status", "dirty")
+        self.assertEqual((outdated["status"], outdated["reason"], outdated["to"]), ("handoff", "stale", "lead"))
+        self.assertEqual(event("return", "dirty", attempt=dirty, response=completed, advice=advice)["reason"], "exhausted")
         untouched.unlink()
+        event("design", "uncommitted", error="focused question", **dict(request, question=" "))
+        launch(event("design", "uncommitted", **request), obligation="uncommitted")
         self.assertEqual(event("return", "dirty", attempt=dirty, response=completed, advice=advice)["reason"], "exhausted")
         self.assertEqual(fail("one", "stable")["failures"], 1)
         (lane / "src/one.txt").write_text("repair stable")
@@ -1272,6 +1302,8 @@ flow.main(sys.argv[2:])
         self.assertEqual(event("return", "stable", attempt=stable, response=completed, advice=advice)["reason"],
                          "exhausted")
         self.assertEqual(event("disagreement", "stable", attempt=stable)["status"], "handoff")
+        explicit = dict(request, live=dict(live, floor="frontier"))
+        launch(event("design", "raised", **explicit), "frontier", "raised")
         stronger = dict(request, owner=dict(owner, inherited=available[1]))
         launch(event("conflict", "conflict", **stronger), "frontier", "conflict")
         for key, changes in (("ceiling", dict(owner=dict(owner, inherited=available[2]))),
@@ -1283,7 +1315,6 @@ flow.main(sys.argv[2:])
                              ("restricted", dict(live=dict(live, ceiling="standard"))),
                              ("visual", dict(live=dict(live, required=["vision"]))),
                              ("denied", dict(live=dict(live, pin="standard")))):
-
             denied = event("design", key, **dict(request, **changes))
             self.assertEqual((denied["status"], denied["to"]), ("handoff", "lead"))
         for name in ("timeout", "failed", "disagreement", "interrupted"):
@@ -1299,6 +1330,8 @@ flow.main(sys.argv[2:])
                 ("close", completed, dict(advice, verdict="approved")),
                 ("decision", completed, dict(advice, decision=" ")),
                 ("checks", completed, dict(advice, checks=[""])),
+                ("scalar", completed, dict(advice, evidence="file")),
+                ("scalar-checks", completed, dict(advice, checks="test")),
                 ("empty", completed, dict(advice, evidence=[]))):
             identifier = launch(event("design", key, **request), obligation=key)
             held = event("return", key, attempt=identifier, response=response, advice=content)
