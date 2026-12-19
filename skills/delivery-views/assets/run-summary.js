@@ -66,7 +66,9 @@ function modelChoices(data, runId) {
       row.previous && "retry"].filter(Boolean).join(" · ");
     var head = element("summary", title + " · ");
     head.appendChild(element("strong", ask ? ask.preference + " requested" : "class unknown"));
-    head.appendChild(element("span", " · " + pick.disposition + " · " + (host ? host.source : "source unknown")));
+    var source = host && { "host-response": "Reported by host", "host-session": "Host session", "host-metadata": "Host metadata" }[host.source];
+    var choice = { explicit: "Selected", inherited: "Inherited", refused: "Refused", substituted: "Substituted" }[pick.disposition];
+    head.appendChild(element("span", " · " + choice + " · " + (source || "source unknown")));
     fold.appendChild(head);
     var facts = element("dl");
     function fact(key, value) {
@@ -79,7 +81,9 @@ function modelChoices(data, runId) {
     fact("Observed", pair(host));
     if (end.reported) { fact("Self-report", pair(end.reported)); }
     var changed = ["model", "effort"].filter(function (key) { return host && host[key] && pick[key] && pick[key] !== host[key]; });
-    fact("Substitution", changed.length ? "Host differs · " + changed.join(", ") : pick.disposition === "substituted" ? "Policy substitution" : "unknown");
+    fact("Substitution", changed.length ? "Host used a different " + changed.join(" and ") :
+      pick.disposition === "substituted" ? "Policy substitution" :
+        host && host.model && pick.model && host.effort && pick.effort ? "None observed" : "unknown");
     fact("Outcome", end.status || "pending");
     fact("Usage", meter(end.usage));
     fact("Cost", meter(end.cost));
@@ -89,7 +93,9 @@ function modelChoices(data, runId) {
   });
   advice.forEach(function (item) {
     var fold = element("details");
-    fold.appendChild(element("summary", item.story + " · Consultation · " + item.assessment + " · " + item.outcome));
+    var outcome = { "no-stronger-pair": "No stronger model available", advice: "Advice returned",
+      timeout: "Timed out", stale: "Candidate changed", unqualified: "Unconfirmed response" }[item.outcome] || item.outcome;
+    fold.appendChild(element("summary", item.story + " · Consultation · " + item.assessment + " · " + outcome));
     fold.appendChild(element("p", "Obligation · " + item.obligation + " · Source · local dispatch"));
     box.appendChild(runFold(fold, { key: JSON.stringify(["consult", runId, item.delivery, item.story, item.obligation]) }));
   });

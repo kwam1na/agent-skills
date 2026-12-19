@@ -4215,6 +4215,7 @@
     var nodes = [el("div", "kicker", "Who's doing what"), figures(el("h2", "title"), "who", heading)];
     var seen = Object.create(null);
     if (lanes.length) {
+      // A story may outlive its lane. Keep unassigned and delivery-wide rows below the roster.
       nodes.push(el("p", "say", "Each lane " + (closed ? "was" : "is") + " a separate session working in parallel on its own part of the work."));
       var people = el("div", "people");
       lanes.forEach(function (lane) {
@@ -4241,6 +4242,8 @@
           else if (heldFor(lane.since)) { st.appendChild(el("span", "on", heldFor(lane.since))); }
         }
         add(row, add(el("span", "swatch"), persona("lane")), who, st);
+        var local = choicesFor(lane.id);
+        if (local) { row.appendChild(local); }
         if (next && next.blockers.length) { row.appendChild(nextBlock(doc, next, colours)); }
         people.appendChild(row);
       });
@@ -4274,7 +4277,16 @@
         nodes.push(waiting);
       }
     }
-    var choices = models && models.delivery === ((doc.state.meta || {}).trackerParent || null) && modelChoices(models);
+    function choicesFor(laneId) {
+      if (!models || models.delivery !== ((doc.state.meta || {}).trackerParent || null)) { return null; }
+      function belongs(entry) {
+        var piece = all.find(function (p) { return p.item.subject === (entry.story || entry.subject); });
+        var owner = entry.lane || (piece && piece.item.lane);
+        return (owner && lanes.some(function (lane) { return lane.id === owner; }) ? owner : null) === laneId;
+      }
+      return modelChoices({ attempts: list(models.attempts).filter(belongs), consultations: list(models.consultations).filter(belongs) });
+    }
+    var choices = choicesFor(null);
     if (choices) { nodes.push(choices); }
     if (list(doc.state.laneRegions).filter(isObject).length && filesToShow()) { nodes.push(filesView(doc, colours)); }
     var leases = list(doc.state.leases).filter(isObject);

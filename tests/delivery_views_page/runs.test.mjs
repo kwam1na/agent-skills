@@ -347,7 +347,8 @@ test("local choices on both live pages retain the open attempt through receipt u
           w.innerWidth = width;
           w.dispatchEvent(new w.Event("resize"));
           const choice = w.document.querySelector(".model-choices summary");
-          assert.match(choice.textContent, /advanced requested · substituted · source unknown/);
+          assert.match(choice.textContent, /advanced requested · Substituted · source unknown/);
+          if (base === map) { assert.ok(choice.closest(".person")); }
           choice.focus();
           choice.click();
         } },
@@ -356,8 +357,8 @@ test("local choices on both live pages retain the open attempt through receipt u
           const box = w.document.querySelector(".model-choices");
           assert.equal(box.querySelector("details").open, true);
           assert.equal(w.document.activeElement, box.querySelector("summary"));
-          for (const fact of ["This clone only", "Incomplete coverage", "risk", "host-response", "Host differs",
-            "actual · effort low", "completed", "0 USD · partial", "18 tokens · full", "Consultation · frontier · timeout"]) {
+          for (const fact of ["This clone only", "Incomplete coverage", "risk", "Reported by host", "Host used a different model and effort",
+            "actual · effort low", "completed", "0 USD · partial", "18 tokens · full", "Consultation · frontier · Timed out"]) {
             assert.ok(box.textContent.includes(fact), fact);
           }
         } },
