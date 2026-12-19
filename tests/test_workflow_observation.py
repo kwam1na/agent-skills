@@ -447,3 +447,260 @@ record("receipt", dict(attemptId=sys.argv[2], status="completed"))
         self.assertFalse(leftover.exists())
         self.assertEqual(keep.read_text(), "untouched")
         self.assertNotIn(pending["attemptId"], self.path.read_text())
+
+
+class ModelPolicyTests(unittest.TestCase):
+    script = ROOT / "skills/compound-delivery-kernel/scripts/model_policy.py"
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("model_policy", self.script)
+        self.helper = importlib.util.module_from_spec(spec)
+        with patch.object(sys, "dont_write_bytecode", True):
+            spec.loader.exec_module(self.helper)
+
+        def binding(model, effort, portable, tier="advanced"):
+            return {"model": model, **({"effort": effort} if effort else {}),
+                    "portable": portable, "class": tier,
+                    "capabilities": ["read", "tools"], "surfaces": ["subagent"]}
+
+        self.rows = [binding("default", None, "unknown"), binding("one", "a", "medium"),
+                     binding("two", "b", "high"), binding("three", "c", "high", "frontier"),
+                     binding("four", "d", "low", "fast")]
+        self.policy = dict(version=1, mode="select", roles={}, hosts={"codex": self.rows})
+        self.live = dict(role="reviewer", host="codex", surface="subagent", fresh=True,
+                         modelControl=True, effortControl=True, capabilities=["read", "tools"],
+                         available=[{k: r[k] for k in ("model", "effort") if k in r} for r in self.rows])
+
+    def resolve(self, **changes):
+        return self.helper.resolve(self.policy, dict(self.live, **changes))
+
+    def test_targets_and_ordered_portable_effort(self):
+        self.assertEqual(self.resolve()["arguments"], {"model": "two", "effort": "b"})
+        self.assertEqual(self.resolve(effort="low")["arguments"]["model"], "one")
+        self.assertEqual(self.resolve(role="adversarial")["arguments"]["model"], "three")
+        self.assertEqual(self.resolve(role="explorer")["arguments"]["model"], "four")
+        self.assertEqual(self.resolve(role="explorer", floor="standard")["arguments"]["model"], "one")
+        self.policy["posture"] = "quality"
+        self.assertEqual(self.resolve()["arguments"]["model"], "three")
+        self.assertEqual(self.resolve(ceiling="advanced")["requested"]["preference"], "advanced")
+        self.policy["posture"] = "economy"
+        self.assertEqual(self.resolve(role="adversarial")["arguments"]["model"], "two")
+        self.policy["roles"]["reviewer"] = dict(minimum="frontier")
+        self.assertEqual(self.resolve()["arguments"]["model"], "three")
+
+    def test_live_constraints_and_permissions_never_relax_the_floor(self):
+        for change in (dict(fresh=False), dict(available=[]), dict(surface="session"),
+                       dict(host="claude-code"), dict(modelControl=False), dict(pin="four"),
+                       dict(required=["vision"]), dict(capabilities=[]), dict(ceiling="standard"),
+                       dict(role="adversarial", ceiling="advanced"),
+                       dict(effortControl=False, exact=True)):
+            with self.subTest(change=change):
+                self.assertEqual(self.resolve(**change)["status"], "handoff")
+        self.assertEqual(self.resolve(optional=True, available=[])["status"], "handoff")
+        self.assertEqual(self.resolve(fresh=False)["rejected"], ["surface-or-isolation"] * len(self.rows))
+        self.assertEqual(self.resolve(role="explorer", optional=True, available=[])["status"], "skip")
+        self.policy["allowLower"] = True
+        self.assertEqual(self.resolve(role="adversarial", ceiling="advanced")["arguments"]["model"], "two")
+        self.rows[-2]["capabilities"].append("vision")
+        self.assertEqual(self.resolve(capabilities=["read", "tools", "vision"],
+                                      required=["vision"])["arguments"]["model"], "three")
+
+    def test_default_effort_inherited_and_resumed_pairs(self):
+        self.assertEqual(self.resolve(effortControl=False)["arguments"], {"model": "default"})
+        self.rows[0]["portable"] = "high"
+        with self.assertRaisesRegex(ValueError, r"hosts.codex\[0\].defaultEffort"):
+            self.resolve(exact=True, effortControl=False)
+        self.rows[0]["defaultEffort"] = "auto"
+        self.policy["requireConfirmed"] = True
+        default = self.resolve(exact=True, effortControl=False)
+        self.assertEqual(default["arguments"], {"model": "default"})
+        self.assertEqual(default["expected"], dict(model="default", effort="auto"))
+        self.assertIs(default["requireConfirmed"], True)
+        inherited = dict(model="two", effort="b")
+        chosen = self.resolve(modelControl=False, inherited=inherited)
+        self.assertEqual(chosen["arguments"], {})
+        self.assertEqual(chosen["selected"]["disposition"], "inherited")
+        resume = dict(resume=chosen["selected"]["bindingDigest"], inherited=inherited)
+        self.assertEqual(self.resolve(**resume)["arguments"], {})
+        for change in (dict(available=[]), dict(inherited=dict(model="two", effort="a")),
+                       dict(floor="frontier"), dict(pin="one"), dict(fresh=False)):
+            self.assertEqual(self.resolve(**(resume | change))["status"], "handoff")
+
+    def test_role_requirements_and_confirmation_survive_launch_preferences(self):
+        self.assertIs(self.resolve()["requireConfirmed"], False)
+        self.policy["requireConfirmed"] = True
+        self.policy["roles"]["reviewer"] = dict(required=["vision"], effort="medium", exact=True)
+        self.assertEqual(self.resolve()["status"], "handoff")
+        self.live["capabilities"].append("vision")
+        self.assertEqual(self.resolve()["status"], "handoff")
+        for row in self.rows:
+            row["capabilities"].append("vision")
+        result = self.resolve(effort="high")
+        self.assertEqual(result["arguments"], dict(model="one", effort="a"))
+        self.assertIs(result["requireConfirmed"], True)
+        self.assertEqual(self.resolve(effort="high", exact=True)["status"], "handoff")
+        self.assertEqual(self.resolve(pin="two")["status"], "handoff")
+        self.assertEqual(self.resolve(required=["write"])["status"], "handoff")
+
+    def test_live_pair_exclusion_and_resume_identity(self):
+        decision = self.resolve()
+        binding = decision["selected"]["bindingDigest"]
+        other = self.resolve(available=[entry for entry in self.live["available"] if entry["model"] != "two"])
+        self.assertEqual(other["arguments"], dict(model="one", effort="a"))
+        self.assertNotEqual(binding, other["selected"]["bindingDigest"])
+        self.assertEqual(self.resolve(resume=binding, inherited=other["expected"])["status"], "handoff")
+        self.assertEqual(self.resolve(exclude=binding)["arguments"], dict(model="one", effort="a"))
+        self.assertEqual(self.resolve(exclude=binding, pin="two")["status"], "handoff")
+        for pair in (dict(model="two", effort="a"), dict(model="one", effort="b"), dict(model="two")):
+            with self.subTest(pair=pair):
+                self.assertEqual(self.resolve(available=[pair])["status"], "handoff")
+        continuation = dict(resume=binding, inherited=decision["expected"], floor=decision["assessment"])
+        self.assertEqual(self.resolve(**continuation)["status"], "selected")
+        self.assertEqual(self.resolve(**dict(continuation, resume="0"*64))["status"], "handoff")
+        self.assertEqual(self.resolve(**continuation, available=[dict(model="one", effort="a")])["status"],
+                         "handoff")
+
+    def test_distance_binding_order_and_lower_choice(self):
+        self.policy["allowLower"] = True
+        self.assertEqual(self.resolve(role="adversarial", ceiling="advanced")["assessment"], "advanced")
+        only_fast = [self.live["available"][-1]]
+        self.assertEqual(self.resolve(available=only_fast)["status"], "handoff")
+        self.assertEqual(self.resolve(available=only_fast + [self.live["available"][2]])["assessment"], "advanced")
+        self.assertEqual(self.resolve(role="adversarial", pin="four")["status"], "handoff")
+        self.assertEqual(self.resolve(pin="one")["arguments"], dict(model="one", effort="a"))
+        self.rows[1]["portable"] = "high"
+        self.assertEqual(self.resolve()["arguments"]["model"], "one")
+        self.rows.reverse()
+        self.assertEqual(self.resolve()["arguments"]["model"], "two")
+        self.assertEqual(self.resolve(role="explorer", floor="standard", effort="high")["arguments"]["model"],
+                         "two")
+        self.rows[2]["surfaces"] = ["session"]
+        self.policy["hosts"]["claude-code"] = [self.rows[2]]
+        self.assertEqual(self.resolve(host="claude-code", surface="session")["arguments"]["model"], "two")
+        self.assertEqual(self.resolve(host="claude-code")["status"], "handoff")
+        self.assertEqual(self.resolve(surface="session")["arguments"]["model"], "two")
+        self.assertEqual(self.resolve(role="explorer", floor="standard")["assessment"], "advanced")
+        self.assertEqual(self.resolve(role="explorer", ceiling="fast")["assessment"], "fast")
+
+    def test_exact_effort_excludes_a_known_mismatch_from_either_source(self):
+        for source in ("role", "launch"):
+            with self.subTest(source=source):
+                self.policy["roles"]["reviewer"] = dict(exact=source == "role", effort="high")
+                launch = dict(exact=source == "launch")
+                self.assertEqual(self.resolve(pin="one", **launch)["status"], "handoff")
+                self.assertEqual(self.resolve(pin="two", **launch)["status"], "selected")
+
+    def test_mapped_defaults_cannot_reclassify_existing_pairs(self):
+        self.rows[0].update(model="two", defaultEffort="b")
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            self.resolve()
+        with self.assertRaisesRegex(ValueError, r"hosts.codex\[0\].*duplicate"):
+            self.helper.decode('{"hosts":{"codex":[{"model":"a","model":"b"}]}}')
+
+    def test_invalid_policy_errors_identify_field(self):
+        for key, value in (("roles", {"alien": {}}), ("version", True), ("version", 2),
+                           ("mode", "automatic"), ("allowLower", 1), ("hosts", {"codex": self.rows * 2}),
+                           ("roles", {"reviewer": {"minimum": "fast"}})):
+            with self.assertRaisesRegex(ValueError, key):
+                self.helper.validate(dict(self.policy, **{key: value}))
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            self.helper.decode('{"mode":"off","mode":"select"}')
+        for mode in ("off", "observe"):
+            self.policy["mode"] = mode
+            self.assertEqual(self.resolve()["status"], "inherited")
+
+    def test_trust_candidate_changes_absence_and_resume(self):
+        from tests.quiet_git import quieten
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+
+        def commit():
+            git("add", "-A")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.com",
+                "commit", "--allow-empty", "-qm", "fixture")
+            return git("rev-parse", "HEAD")
+
+        def run(*args, error=None):
+            p = subprocess.run([sys.executable, "-B", self.script, *args], cwd=root,
+                               input=json.dumps(self.live), capture_output=True, text=True)
+            if error:
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn(error, p.stderr)
+                self.assertNotIn("SECRET", p.stderr)
+                return
+            self.assertEqual(p.returncode, 0, p.stderr)
+            return json.loads(p.stdout)
+
+        git("init", "-q")
+        quieten(root)
+        absent = commit()
+        candidate = root / ".agents/model-policy.json"
+        candidate.parent.mkdir()
+        candidate.write_text(json.dumps(self.policy))
+        trusted = commit()
+        self.assertEqual(run("explain")["status"], "inherited")
+        store = root / ".git/model-selection"
+        self.assertFalse(store.exists())
+        store.mkdir()
+        source = store / "source.json"
+        for content in ('{"version":1,"mode":"off"}', None):
+            candidate.write_text(content) if content else candidate.unlink()
+            commit()
+            for revision, status in ((trusted, "selected"), (absent, "inherited"), ("0"*40, None)):
+                source.write_text(json.dumps(dict(commit=revision)))
+                if status:
+                    self.assertEqual(run("explain")["status"], status)
+                else:
+                    run("doctor", error="commit")
+        source.write_text(json.dumps(dict(commit=trusted)))
+        (candidate.parent / "other").write_text("present")
+        source.write_text(json.dumps(dict(commit=commit())))
+        self.assertEqual(run("explain")["status"], "inherited")
+        source.write_text(json.dumps(dict(commit=trusted)))
+        original = run("doctor")["policyDigest"]
+        git("replace", trusted, absent)
+        self.assertEqual(run("doctor")["policyDigest"], original)
+        self.assertEqual(run("explain")["status"], "selected")
+        git("replace", "-d", trusted)
+        digest = run("pin", "work")["policyDigest"]
+        alternate = dict(self.policy, requireConfirmed=True)
+        candidate.write_text(json.dumps(alternate))
+        source.write_text(json.dumps(dict(commit=commit())))
+        self.assertNotEqual(run("doctor")["policyDigest"], digest)
+        run("pin", "work", error="snapshot exists")
+        self.assertIs(run("explain")["requireConfirmed"], True)
+        resumed = run("resume", "work", digest)
+        self.assertIs(resumed["requireConfirmed"], False)
+        self.assertEqual(resumed["requested"]["policyDigest"], original)
+        self.assertEqual(resumed["arguments"], dict(model="two", effort="b"))
+        path = store / "work.json"
+        path.write_text(json.dumps(dict(self.policy, requireConfirmed=True)))
+        run("resume", "work", digest, error="snapshot")
+        path.write_text(json.dumps(dict(self.policy, mode="observe")))
+        run("resume", "work", digest, error="snapshot")
+        path.write_text('{"version":1,"mode":"off"}')
+        run("resume", "work", digest, error="snapshot")
+        path.unlink()
+        run("resume", "work", digest, error="snapshot")
+        copy = store / "copy.json"
+        copy.write_text(json.dumps(self.policy))
+        path.symlink_to(copy)
+        run("resume", "work", digest, error="regular private file")
+        candidate.write_text('{"version":1,"mode":"select","roles":{"reviewer":{"SECRET":1}}}')
+        source.write_text(json.dumps(dict(commit=commit())))
+        run("doctor", error="roles.reviewer")
+        source.write_text("bad")
+        run("doctor", error="source")
+        source.unlink()
+        candidate.write_text(json.dumps(dict(commit=trusted)))
+        source.symlink_to(candidate)
+        run("doctor", error="regular private file")
+        source.unlink()
+        candidate.unlink()
+        candidate.symlink_to("absent")
+        source.write_text(json.dumps(dict(commit=commit())))
+        run("doctor", error="regular file")

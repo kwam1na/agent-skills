@@ -187,3 +187,13 @@ in neither.
 
 Report the changed outcome, sensors run, review result, residual risk,
 compounding decision, and any blocked validation with its exact cause.
+
+## Optional model selection
+
+Use the trusted installed kernel's [policy guide](references/model-policy.md)
+and `scripts/model_policy.py` for fresh read-only explorers and review lenses.
+Without operator registration keep inherited dispatch. Pin before first use.
+Recheck live permissions and availability with the original snapshot at every
+launch or resume. A skip applies only to optional exploration. A handoff or
+configuration error stops affected dispatch. Never treat a prompt as a native
+model control or an observation as permission.
