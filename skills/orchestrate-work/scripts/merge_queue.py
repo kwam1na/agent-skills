@@ -1253,6 +1253,8 @@ class Probe:
     checkout: Path
     changes: list[dict]
     result: Result
+    # The passes this run reused from members' stopped runs, as stopped_reuse found them.
+    again: dict
 
 
 @dataclass
@@ -3209,9 +3211,9 @@ class Runner:
         tree = self.tree(synced)
         reused = self.reusable([(subject, item)], [check for check in checks if check["id"] not in carry],
                                tree, checkout, checked)
-        again = self.stopped_reuse(subject, item, [check for check in checks if check["id"] not in carry
-                                                   and check["id"] not in reused], checks, tree, base_head, checkout,
-                                   checked)
+        again = self.stopped_reuse([(subject, item)], [check for check in checks if check["id"] not in carry
+                                                       and check["id"] not in reused], checks, tree, base_head,
+                                   checkout, checked)
         reused = {**reused, **again}
         outcomes = self.run_checks([subject], checks, checkout, checked, result, reused=reused, carried=carry)
         if self.ending(subject) is not None:
@@ -3278,45 +3280,49 @@ class Runner:
         self.carried_now = list(carry)
         return carry
 
-    def stopped_reuse(self, subject: str, item: dict, candidates: list[dict], checks: list[dict], tree: str,
+    def stopped_reuse(self, members: list[tuple[str, dict]], candidates: list[dict], checks: list[dict], tree: str,
                       base_head: str, checkout: Path, context: Context) -> dict[str, dict]:
-        """Of ``candidates``, the checks a re-queued candidate reuses from the run a failed check stopped.
+        """Of ``candidates``, the checks to reuse from the runs a failed check stopped, each member's own record read.
 
-        The record stands only at the same handed head, on the same base head and at the same synced tree, so a new
-        hand-off or a base move reuses nothing. Each check it holds is then reused when ``applies`` says its pass
-        stands for the run the queue would make now: the same definition, environment and host facts. A check another
-        selected check builds on runs, so its output is there. Every reason a check runs is noted.
+        A record stands only at its member's handed head, on the same base head and at the very tree checked now, so
+        a new hand-off, a base move or another batch reuses nothing from it. Each check it holds is then reused when
+        ``applies`` says its pass stands for the run the queue would make now: the same definition, environment and
+        host facts. A check another selected check builds on runs, so its output is there. Every reason a check runs
+        is noted.
         """
-        record = item.get("stoppedRun")
-        if not record:
-            return {}
-        why = (f"it was for another head, {record['head'][:10]}" if record["head"] != item["head"] else
-               f"the base moved from {record['baseHead'][:10]} to {base_head[:10]}" if record["baseHead"] != base_head
-               else "the synced tree is not the one it checked" if record["tree"] != tree else None)
-        if why is not None:
-            self.notes.append(f"nothing was reused from the stopped run: {why}")
-            return {}
         needed = {name for check in checks for name in check["prerequisites"]}
-        rows = {row["id"]: row for row in record["checks"]}
         found: dict[str, dict] = {}
-        for check in candidates:
-            row = rows.get(check["id"])
-            if row is None:
+        for subject, item in members:
+            record = item.get("stoppedRun")
+            if not record:
                 continue
-            if check["id"] in needed:
-                reasons = ["another check needs its output"]
-            else:
-                entry = {"check": check["id"], "definition": row["definition"], "head": row["head"],
-                         "tree": record["tree"], "result": "passed", "where": "runner",
-                         "environment": row["environment"], "host": row["host"]}
-                reasons = [reason.replace("the lane's run", "the stopped run") for reason in
-                           self.applies(entry, check, tree, self.binding, self.run_facts(check, checkout, context))]
-            if reasons:
-                self.notes.append(f"{check['id']} was run, not reused from the stopped run: {'; '.join(reasons)}")
+            whose = "the stopped run" if len(members) == 1 else f"{subject}'s stopped run"
+            why = (f"it was for another head, {record['head'][:10]}" if record["head"] != item["head"] else
+                   f"the base moved from {record['baseHead'][:10]} to {base_head[:10]}"
+                   if record["baseHead"] != base_head else
+                   "the synced tree is not the one it checked" if record["tree"] != tree else None)
+            if why is not None:
+                self.notes.append(f"nothing was reused from {whose}: {why}")
                 continue
-            found[check["id"]] = {"subject": subject, "head": row["head"], "tree": record["tree"],
-                                  "facts": {key: row[key] for key in ("environment", "host")},
-                                  "stopped": row["started"], "row": row}
+            rows = {row["id"]: row for row in record["checks"]}
+            for check in candidates:
+                row = rows.get(check["id"])
+                if row is None or check["id"] in found:
+                    continue
+                if check["id"] in needed:
+                    reasons = ["another check needs its output"]
+                else:
+                    entry = {"check": check["id"], "definition": row["definition"], "head": row["head"],
+                             "tree": record["tree"], "result": "passed", "where": "runner",
+                             "environment": row["environment"], "host": row["host"]}
+                    reasons = [reason.replace("the lane's run", "the stopped run") for reason in
+                               self.applies(entry, check, tree, self.binding, self.run_facts(check, checkout, context))]
+                if reasons:
+                    self.notes.append(f"{check['id']} was run, not reused from {whose}: {'; '.join(reasons)}")
+                    continue
+                found[check["id"]] = {"subject": subject, "head": row["head"], "tree": record["tree"],
+                                      "facts": {key: row[key] for key in ("environment", "host")},
+                                      "stopped": row["started"], "row": row}
         return found
 
     def stopped_record(self, subject: str, item: dict, synced: str, tree: str, base_head: str, checks: list[dict],
@@ -3339,6 +3345,13 @@ class Runner:
                              "environment": ran[check["id"]]["environment"], "host": ran[check["id"]]["host"]})
         return {"head": item["head"], "syncedHead": synced, "tree": tree, "baseHead": base_head,
                 "started": self.started[subject], "checks": rows}
+
+    def batch_record(self, member: Member, last: Member, base_head: str, probe: Probe) -> dict:
+        """What a re-queue of ``member`` may reuse from a batch run a failed check stopped: the run that checked the
+        tree the batch built up to ``last``, recorded as a lone run's is."""
+        outcomes = {entry["id"]: entry.get("state") for entry in probe.result.checks}
+        return self.stopped_record(member.subject, member.item, last.commit, last.tree, base_head, probe.checks,
+                                   outcomes, probe.result, {}, probe.again)
 
     def assert_clean(self, checkout: Path, what: str) -> None:
         changed = self.changed_paths(checkout)
@@ -4633,10 +4646,11 @@ class Runner:
 
     def check_tree(
         self, members: list[Member], base_head: str, result: Result, what: str, whole_run: bool = True,
-    ) -> tuple[list[dict], list[dict], Path, list[dict]]:
+    ) -> Probe:
         """Select and run the checks for the tree the batch built up to its last member.
 
-        Returns the failed checks, the selected checks, the checkout and the changes.
+        Returns the failed checks, the selected checks, the checkout, the changes, the result and what it reused
+        from members' stopped runs.
         """
         subjects = [member.subject for member in members]
         commit = members[-1].commit
@@ -4656,10 +4670,15 @@ class Runner:
         # A member's evidence counts only when the combined tree is the tree it checked.
         reused = self.reusable([(member.subject, member.item) for member in members], checks, members[-1].tree,
                                checkout, context, exact=True)
-        outcomes = self.run_checks(subjects, checks, checkout, context, result, whole_run=whole_run, reused=reused)
+        # Each member's item is as the batch read it, before its stoppedRun was dropped.
+        again = self.stopped_reuse([(member.subject, member.item) for member in members],
+                                   [check for check in checks if check["id"] not in reused], checks, members[-1].tree,
+                                   base_head, checkout, context)
+        outcomes = self.run_checks(subjects, checks, checkout, context, result, whole_run=whole_run,
+                                   reused={**reused, **again})
         self.assert_clean(checkout, "the checkout after the batch's checks")
         failed = [check for check in checks if outcomes[check["id"]] in ("failed", "timed_out")]
-        return failed, checks, checkout, changes
+        return Probe(failed, checks, checkout, changes, result, again)
 
     def culprit(self, built: list[Member], base_head: str, whole: Probe) -> tuple[int, Probe, Probe | None]:
         """Find the first member whose prefix of the batch fails.
@@ -4673,10 +4692,9 @@ class Runner:
 
         def fails(count: int) -> bool:
             result = Result("batch", built[count - 1].subject)
-            prefix_failed, checks, checkout, changes = self.check_tree(
-                built[:count], base_head, result, "Finding the failing member, prefix", whole_run=False)
-            tested[count] = Probe(prefix_failed, checks, checkout, changes, result)
-            return bool(prefix_failed)
+            tested[count] = self.check_tree(built[:count], base_head, result, "Finding the failing member, prefix",
+                                            whole_run=False)
+            return bool(tested[count].failed)
 
         if search == "serial":
             found = next((count for count in range(1, len(built)) if fails(count)), len(built))
@@ -4761,10 +4779,10 @@ class Runner:
                                                      data={"batch": subjects})
                 self.failed[subject] = {}
             shared = Result("batch", None)
-            failed, checks, checkout, changes = self.check_tree(built, base_head, shared, "Batch")
+            whole = self.check_tree(built, base_head, shared, "Batch")
             keep, later, record = built, [], shared
-            if failed:
-                found, failing, passing = self.culprit(built, base_head, Probe(failed, checks, checkout, changes, shared))
+            if whole.failed:
+                found, failing, passing = self.culprit(built, base_head, whole)
                 culprit = built[found - 1]
                 stop = Stop(
                     "check_failed",
@@ -4791,6 +4809,8 @@ class Runner:
                 else:
                     documents[culprit.subject].selection = failing.result.selection
                     documents[culprit.subject].checks = failing.result.checks
+                    # A failed check keeps the passes of the culprit's failing prefix run, at that run's tree.
+                    self.stopping[culprit.subject] = self.batch_record(culprit, culprit, base_head, failing)
                     self.stopped(documents[culprit.subject], stop, culprit.subject)
                     if stop.reason in QUEUE_STOPPING:
                         requeue([member.subject for member in built[found:]], stop)
@@ -4798,8 +4818,10 @@ class Runner:
                     keep, later = built[:found - 1], built[found:]
                     record = passing.result if passing is not None else shared
                 for member in later:
+                    # Put back after a failed check, each keeps the whole batch run's passes, at the whole batch's tree.
                     with contextlib.suppress(Stop, delivery_state.StateError):
-                        self.set_item(member.subject, stage="queued", checks=[])
+                        self.set_item(member.subject, stage="queued", checks=[],
+                                      stoppedRun=self.batch_record(member, built[-1], base_head, whole))
             else:
                 for subject in subjects:
                     self.journal("check.finished", subject,

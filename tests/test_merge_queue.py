@@ -296,6 +296,12 @@ if args[:1] == ["--flaky-once"]:
             print("FAIL: " + test + " flaked")
         sys.exit(1)
     sys.exit(0)
+if args[:1] == ["--fails-with"]:
+    # Fails on a tree carrying the named file until the test marks it fixed; the base and other trees pass.
+    if pathlib.Path(args[1]).exists() and not pathlib.Path(os.environ["MQ_LOG"] + ".fixed-" + name).exists():
+        print("FAIL: test_" + name + " boom")
+        sys.exit(1)
+    sys.exit(0)
 if args[:1] == ["--hang-once"]:
     # Says it started, then hangs while the hang flag exists, so a test can kill the runner mid-check.
     pathlib.Path(os.environ["MQ_LOG"] + ".started").write_text(str(os.getpid()))
@@ -7775,10 +7781,10 @@ class StoppedRunReuseTests(MergeQueueTestCase):
         return adopter
 
     @staticmethod
-    def requeue(adopter: Adopter) -> None:
+    def requeue(adopter: Adopter, subject: str = "feature") -> None:
         """What lead-accept --requeue writes: the stopped item back at queued, its rows cleared, as the runner."""
         state = state_tool.read_state(adopter.state)
-        queue_rows = [{**item, "stage": "queued", "checks": []} if item["subject"] == "feature" else item
+        queue_rows = [{**item, "stage": "queued", "checks": []} if item["subject"] == subject else item
                       for item in state["queue"]]
         state_tool.patch(adopter.state, writer="runner", version=state["version"], changes={"queue": queue_rows})
 
@@ -7895,6 +7901,129 @@ class StoppedRunReuseTests(MergeQueueTestCase):
         self.assertTrue(seen)
         self.assertFalse(any(seen), seen)
         self.assertNotIn("stoppedRun", adopter.item("feature"))
+
+    # A batch of feature and second, b failing on a tree with feature's file and d on one with second's: the round stops
+    # feature as its culprit and puts second back, and each keeps the passes of the run it was in. d passes on the
+    # culprit's prefix and fails on the whole batch, so the two records differ.
+    BATCH = [check_entry("a"), check_entry("b", "--fails-with", "src/feature.txt"), check_entry("c"),
+             check_entry("d", "--fails-with", "src/second.txt")]
+
+    def stopped_batch(self, names: tuple[str, ...] = ("feature", "second"), fixed: tuple[str, ...] = ("b", "d")
+                      ) -> Adopter:
+        # No postSync: the fixture's fingerprint names the batch's commit so far, which no later batch rebuilds.
+        adopter = self.adopter({"selection": {"lead": True, "catalogue": self.BATCH}, "postSync": []})
+        for name in names:
+            self.candidate(adopter, {f"src/{name}.txt": f"{name}\n"}, name=name)
+        run("fetch", "--quiet", "origin", cwd=adopter.operator)
+        for subject in names:
+            state_tool.select_checks(adopter.state, subject, binding=adopter.binding,
+                                     head=adopter.item(subject)["head"], checks=["a", "b", "c", "d"],
+                                     reason="the lead's reason", repo=adopter.operator, base_head=adopter.tip("main"))
+        self.batch_round(adopter, list(names))
+        self.assertEqual([adopter.item(name)["stage"] for name in names], ["stopped"] + ["queued"] * (len(names) - 1))
+        for name in fixed:
+            Path(f"{adopter.log}.fixed-{name}").write_text("")
+        adopter.log.write_text("")
+        return adopter
+
+    def batch_round(self, adopter: Adopter, names: list[str]) -> None:
+        """One round, so the members put back are not run alone at once."""
+        runner = adopter.runner()
+        with runner.locked():
+            self.assertEqual(runner.batch_round(names, []), names[1:])
+
+    def test_a_stopped_batch_keeps_each_member_s_passes_at_the_tree_its_run_checked(self) -> None:
+        adopter = self.stopped_batch()
+        culprit, put_back = adopter.item("feature"), adopter.item("second")
+        [started] = [entry["id"] for entry in self.journal(adopter, "check.started") if entry["subject"] == "second"]
+        # The member put back keeps the whole batch run's passes, at the whole batch's tree: d failed there.
+        whole = put_back["stoppedRun"]
+        self.assertEqual((whole["head"], whole["baseHead"], whole["started"]),
+                         (put_back["head"], adopter.tip("main"), started))
+        self.assertEqual([row["id"] for row in whole["checks"]], ["a", "c"])
+        # The culprit's record is its failing prefix run's, at the tree that run checked: the base with feature alone,
+        # where d passed.
+        prefix = culprit["stoppedRun"]
+        self.assertEqual((prefix["head"], prefix["baseHead"]), (culprit["head"], adopter.tip("main")))
+        self.assertEqual([row["id"] for row in prefix["checks"]], ["a", "c", "d"])
+        self.assertNotEqual(prefix["tree"], whole["tree"])
+        self.assertEqual(run("rev-parse", f"{prefix['syncedHead']}^{{tree}}", cwd=adopter.operator), prefix["tree"])
+
+    def test_each_member_a_batch_of_three_puts_back_keeps_the_whole_batch_s_tree(self) -> None:
+        adopter = self.stopped_batch(("feature", "second", "third"))
+        second, third = adopter.item("second")["stoppedRun"], adopter.item("third")["stoppedRun"]
+        # The middle member's record is the whole batch's, not its own prefix's, which a pair of them would rebuild.
+        self.assertEqual((second["tree"], second["syncedHead"]), (third["tree"], third["syncedHead"]))
+        self.assertEqual([row["id"] for row in second["checks"]], ["a", "c"])
+
+    def test_a_stopped_batch_re_queued_at_the_same_heads_and_base_runs_only_the_failed_checks(self) -> None:
+        adopter = self.stopped_batch()
+        whole = adopter.item("second")["stoppedRun"]
+        self.requeue(adopter)
+        results = adopter.runner().run_command("batch", ["feature", "second"])
+        self.assertEqual({result.document()["candidate"]: result.document()["outcome"] for result in results},
+                         {"feature": "merged", "second": "merged"}, [result.document() for result in results])
+        self.assertEqual(self.runs(adopter), {"always": 1, "b": 1, "d": 1})
+        reused = self.journal(adopter, "check.reused")
+        # Each member's record of the batch journals the reuse, from the record that stood: second's.
+        self.assertEqual([(entry["subject"], entry["data"]["check"], entry["data"]["from"]) for entry in reused],
+                         [(subject, name, "second") for name in ("a", "c") for subject in ("feature", "second")])
+        self.assertTrue(all(entry["data"]["head"] == whole["checks"][0]["head"] for entry in reused), reused)
+        notes = " ".join(note for result in results for note in result.document()["notes"])
+        self.assertIn("nothing was reused from feature's stopped run: the synced tree is not the one it checked", notes)
+
+    def test_a_batch_that_stops_again_keeps_the_passes_it_reused(self) -> None:
+        adopter = self.stopped_batch(fixed=("d",))
+        first = adopter.item("second")["stoppedRun"]["started"]
+        self.requeue(adopter)
+        # b still fails: the batch stops on feature again, having reused a and c from second's record.
+        self.batch_round(adopter, ["feature", "second"])
+        again = adopter.item("second")["stoppedRun"]
+        self.assertNotEqual(again["started"], first)
+        self.assertEqual({row["id"]: row["started"] for row in again["checks"]},
+                         {"a": first, "c": first, "d": again["started"]})
+
+    def test_a_stopped_batch_re_queued_after_the_base_moved_runs_every_check_and_says_why(self) -> None:
+        adopter = self.stopped_batch()
+        before = adopter.tip("main")
+        after = adopter.advance_base({"docs/other.txt": "other\n"})
+        self.requeue(adopter)
+        results = adopter.runner().run_command("batch", ["feature", "second"])
+        self.assertEqual(self.runs(adopter), {"always": 1, "a": 1, "b": 1, "c": 1, "d": 1})
+        self.assertEqual(self.journal(adopter, "check.reused"), [])
+        notes = " ".join(note for result in results for note in result.document()["notes"])
+        for subject in ("feature", "second"):
+            self.assertIn(f"nothing was reused from {subject}'s stopped run: the base moved from {before[:10]} to "
+                          f"{after[:10]}", notes)
+
+    def test_a_stopped_batch_re_queued_under_changed_check_definitions_runs_every_check(self) -> None:
+        adopter = self.stopped_batch()
+        # The selected checks' definitions changed since the run: each kept pass stands for another check, so none does.
+        kept = adopter.item("second")["stoppedRun"]
+        rows = [{**row, "definition": "sha256:" + "0" * 64} for row in kept["checks"]]
+        state = state_tool.read_state(adopter.state)
+        state_tool.patch(adopter.state, writer="runner", version=state["version"],
+                         selector="queue[subject=second]", changes={"stoppedRun": {**kept, "checks": rows}})
+        self.requeue(adopter)
+        results = adopter.runner().run_command("batch", ["feature", "second"])
+        self.assertEqual(self.runs(adopter), {"always": 1, "a": 1, "b": 1, "c": 1, "d": 1})
+        self.assertEqual(self.journal(adopter, "check.reused"), [])
+        notes = " ".join(note for result in results for note in result.document()["notes"])
+        for name in ("a", "c"):
+            self.assertIn(f"{name} was run, not reused from second's stopped run: its definition changed since the "
+                          "stopped run", notes)
+
+    def test_a_batch_culprit_re_queued_alone_reuses_its_prefix_run_s_passes(self) -> None:
+        adopter = self.stopped_batch()
+        prefix = adopter.item("feature")["stoppedRun"]
+        self.requeue(adopter)
+        results = self.run_queue(adopter, "feature")
+        self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document()["stop"])
+        # Alone on the same base, its sync reproduces the prefix's tree.
+        self.assertEqual(run("rev-parse", f"{adopter.item('feature')['syncedHead']}^{{tree}}", cwd=adopter.operator),
+                         prefix["tree"])
+        self.assertEqual([entry["data"]["check"] for entry in self.journal(adopter, "check.reused")], ["a", "c", "d"])
+        self.assertEqual(self.runs(adopter), {"always": 1, "b": 1})
 
     def test_a_new_hand_off_at_another_head_reuses_nothing_from_the_stopped_run(self) -> None:
         adopter = self.stopping()

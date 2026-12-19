@@ -1306,7 +1306,7 @@
               "$ref": "#/$defs/commit"
             },
             "stoppedRun": {
-              "description": "Written by the runner when a failed check stops a lone candidate: the checks that run passed, each with its definition and the facts its run had, so a re-queue at the same handed head, on the same base head and at the same synced tree reuses each one applies says still stands. A check the stopped run itself reused from an earlier stopped run keeps that run's row. Any other stop writes none, the next run of the candidate drops it, and so does a hand-off.",
+              "description": "Written by the runner when a failed check stops a run: the checks that run passed, each with its definition and the facts its run had, so a re-queue at the same handed head, on the same base head and at the same synced tree reuses each one applies says still stands. A lone candidate's is its own run's. In a batch, the culprit's is its failing prefix run's, at that prefix's tree, and each member put back holds the whole batch run's, at the whole batch's tree; a later batch reads every member's against the tree it checks. A check the stopped run itself reused from an earlier stopped run keeps that run's row. Any other stop writes none, the next run of the candidate drops it, and so does a hand-off.",
               "type": "object",
               "additionalProperties": false,
               "required": [
