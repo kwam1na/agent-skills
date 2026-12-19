@@ -37,6 +37,18 @@ measure = _load()
 WHOLE_ATTEMPTS = 3
 
 
+def events_arrive() -> bool:
+    """Whether FSEvents delivers a file event at all just now: a fresh marker's, within the script's own settle bound."""
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder).resolve()
+        settle = measure.Settle(root)
+        watch = measure.Watch(root, lambda path, _flags: settle.saw(path))
+        try:
+            return settle()
+        finally:
+            watch.stop()
+
+
 def not_whole(result: subprocess.CompletedProcess, counts: dict | None) -> list[str]:
     """Why one run's counts are low, in the script's words: batches dropped, or events that never arrived."""
     if counts is None:
@@ -263,6 +275,51 @@ class UnitTempTests(unittest.TestCase):
             self.assertEqual(os.path.realpath((self.trace / name).read_text(encoding="utf-8")), expected)
 
 
+class ProbeTests(unittest.TestCase):
+    """A measuring case first checks that file events arrive at all, and skips saying so when none do."""
+
+    def setUp(self) -> None:
+        for name, value in (("SETTLE_SECONDS", 0.1), ("SETTLE_ATTEMPTS", 2)):
+            patch = mock.patch.object(measure, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def watching(self, delivers: bool):
+        """A stand-in for the stream: it reports each file written under its root, or nothing at all."""
+
+        class Watch:
+            def __init__(self, root: Path, add) -> None:
+                self.stopped = threading.Event()
+                if delivers:
+                    threading.Thread(target=self.deliver, args=(root, add), daemon=True).start()
+
+            def deliver(self, root: Path, add) -> None:
+                while not self.stopped.wait(0.01):
+                    for path in root.iterdir():
+                        add(os.fsencode(path), measure.ITEM_IS_FILE | measure.ITEM_CREATED)
+
+            def stop(self) -> None:
+                self.stopped.set()
+
+        return mock.patch.object(measure, "Watch", Watch)
+
+    def set_up(self) -> MeasuringTests:
+        case = MeasuringTests("test_writes_are_counted_by_module_and_leftovers_are_named")
+        self.addCleanup(case.doCleanups)
+        case.setUp()
+        return case
+
+    def test_with_no_event_arriving_a_measuring_case_skips(self) -> None:
+        with self.watching(delivers=False), self.assertRaises(unittest.SkipTest) as skipped:
+            self.set_up()
+        self.assertIn("FSEvents delivered no file event within 0.2s, so nothing was measured", str(skipped.exception))
+
+    def test_with_events_arriving_a_measuring_case_runs(self) -> None:
+        with self.watching(delivers=True):
+            case = self.set_up()
+        self.assertTrue((case.root / "suite/__init__.py").exists())
+
+
 class WholeRunTests(unittest.TestCase):
     """A run whose counts are low says why and is measured again; it is never read as a pass with low counts."""
 
@@ -340,6 +397,10 @@ class MeasuringTests(unittest.TestCase):
     run_quietly = True
 
     def setUp(self) -> None:
+        # With no file event arriving at all, the script refuses before running a test, so nothing would be measured.
+        if not events_arrive():
+            self.skipTest(f"FSEvents delivered no file event within {measure.SETTLE_ATTEMPTS * measure.SETTLE_SECONDS}s, "
+                          "so nothing was measured")
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
