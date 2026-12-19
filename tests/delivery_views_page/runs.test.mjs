@@ -329,22 +329,48 @@ test("local choices on both live pages retain the open attempt through receipt u
   const map = pageWithRuns(doc);
   const row = {
     run: INSIDE_PLAN, subject: "PAY-2361", delivery: state.meta.trackerParent, role: "executor", attemptId: "a".repeat(32),
-    selected: { host: "codex", disposition: "substituted", model: "selected", effort: "high" },
+    selected: { host: "codex", disposition: "substituted", model: "selected", effort: "medium" },
     requested: { floor: "standard", preference: "advanced", effort: "high", reasons: ["risk"] }
   };
   function local(page, complete) {
     const receipt = complete ? { status: "completed", observed: { source: "host-response", model: "actual", effort: "low" },
       cost: { value: 0, coverage: "partial", unit: "USD" }, usage: { value: 18, unit: "tokens", coverage: "full" } } : null;
-    const data = { delivery: row.delivery, attempts: [{ ...row, receipt }],
+    const match = { ...row, subject: "PAY-2362", attemptId: "b".repeat(32), run: AGENT, selected: { ...row.selected, disposition: "explicit" },
+      receipt: { status: "completed", observed: { source: "host-session", model: "selected", effort: "medium" } } };
+    const data = { delivery: row.delivery, attempts: [{ ...row, receipt }, match],
       consultations: [{ delivery: row.delivery, story: row.subject, obligation: "correctness", assessment: "frontier", outcome: "timeout" }] };
     return page.replace("</head>", '<script type="application/json" id="delivery-models">' + JSON.stringify(data) + "</script></head>");
   }
+  const shared = pageWithRuns({ ...doc, state: { ...state, meta: { ...state.meta, collab: { key: "shared" } } } });
+  const empty = { attempts: [], consultations: [], delivery: row.delivery, coverage: "incomplete" };
+  const [missing] = await openPage(shared.replace("</head>", '<script type="application/json" id="delivery-models">' +
+    JSON.stringify(empty) + "</script></head>"), { layout: {} });
+  assert.match(missing.text, /No model choices recorded in this clone · Incomplete coverage/);
   for (const base of [PAGE, map]) {
+    function identity(w) {
+      const boxes = w.document.querySelectorAll(".model-choices");
+      assert.equal(boxes.length, 2);
+      assert.deepEqual([...boxes].map((box) => base === PAGE ? box.closest("[data-run]").dataset.run :
+        box.closest(".person").querySelector("h3").textContent), base === PAGE ? [INSIDE_PLAN, AGENT] : ["Payments", "Storefront"]);
+      assert.equal(boxes[0].querySelectorAll("details").length, 2);
+      assert.equal(boxes[1].querySelectorAll("details").length, 1);
+      assert.ok(boxes[0].textContent.includes(row.attemptId));
+      assert.ok(boxes[0].textContent.includes("correctness"));
+      assert.ok(boxes[1].textContent.includes("b".repeat(32)));
+      const facts = Object.fromEntries([...boxes[1].querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling.textContent]));
+      assert.equal(facts.Requested, "standard minimum · effort high");
+      assert.equal(facts.Selected, "codex · selected · effort medium");
+      assert.equal(facts.Observed, "selected · effort medium");
+      assert.equal(facts.Substitution, "None observed");
+    }
     for (const width of [360, 1440]) {
-      const answers = [local(base, true), base];
+      let releaseOld;
+      const old = new Promise((resolve) => { releaseOld = resolve; });
+      const answers = [local(base, true), old, base];
       const steps = [
         { run(w) {
           w.innerWidth = width;
+          identity(w);
           w.dispatchEvent(new w.Event("resize"));
           const choice = w.document.querySelector(".model-choices summary");
           assert.match(choice.textContent, /advanced requested · Substituted · source unknown/);
@@ -355,18 +381,57 @@ test("local choices on both live pages retain the open attempt through receipt u
         { runs: RUNS_EVENT, wait: 80 },
         { run(w) {
           const box = w.document.querySelector(".model-choices");
+          identity(w);
+          if (base === PAGE) {
+            assert.equal(w.document.querySelectorAll(".model-choices").length, 2);
+            assert.equal(box.closest("[data-run]").dataset.run, INSIDE_PLAN);
+            assert.ok(!box.textContent.includes("PAY-2362"));
+            const other = runNode(w.document, AGENT).querySelector(".model-choices");
+            assert.ok(other.textContent.includes("None observed"));
+            assert.ok(!other.textContent.includes("PAY-2361"));
+          }
           assert.equal(box.querySelector("details").open, true);
           assert.equal(w.document.activeElement, box.querySelector("summary"));
           for (const fact of ["This clone only", "Incomplete coverage", "risk", "Reported by host", "Host used a different model and effort",
-            "actual · effort low", "completed", "0 USD · partial", "18 tokens · full", "Consultation · frontier · Timed out"]) {
+            "standard minimum · effort high", "selected · effort medium", "actual · effort low",
+            "completed", "0 USD · partial", "18 tokens · full", "Consultation · frontier · Timed out"]) {
             assert.ok(box.textContent.includes(fact), fact);
           }
         } },
+        { runs: RUNS_EVENT }, { asked: 2 },
         { runs: RUNS_EVENT, wait: 80 },
+        { run(w) { assert.equal(w.document.querySelector(".model-choices"), null); releaseOld(local(base, true)); } },
+        { wait: 50 },
         { run(w) { assert.equal(w.document.querySelector(".model-choices"), null); } },
       ];
       await openPage(served(local(base, false)), { server: { document: doc }, layout: {}, rendered: () => answers.shift(),
         ...(base === PAGE ? { address: "http://localhost/", fetchAt: "/view/runs.html" } : {}), steps });
+    }
+    const token = "1111111111-" + "f".repeat(64);
+    const pathName = base === PAGE ? "/view/runs.html" : "/view/line-map.html";
+    const reported = local(base, false).replace('"receipt":null', '"receipt":{"status":"completed","reported":{"model":"claim","effort":"low"}}');
+    const answers = [local(base, false), local(base, true), reported, { refuse: 403, body: "" }];
+    const result = await openPage(served(base), { server: { document: doc }, address: "http://localhost" + pathName + "#local-models=" + token,
+      layout: {}, fetchAt: pathName, rendered: () => answers.shift(), steps: [
+        { asked: 1 }, { wait: 60 },
+        { run(w) {
+          assert.ok(!w.location.href.includes(token));
+          assert.match(w.document.querySelector(".model-choices").textContent, /pending/);
+        } },
+        { tick: true }, { asked: 2 }, { wait: 60 },
+        { run(w) { assert.match(w.document.querySelector(".model-choices").textContent, /Reported by host/); } },
+        { tick: true }, { asked: 3 }, { wait: 60 },
+        { run(w) {
+          const evidence = w.document.querySelector(".model-choices").textContent;
+          assert.match(evidence, /Observedunknown · effort unknownSelf-reportclaim · effort low/);
+        } },
+        { tick: true }, { asked: 4 }, { wait: 60 },
+        { run(w) { assert.equal(w.document.querySelector(".model-choices"), null); } },
+      ] });
+    for (const options of result.fetchOptions) {
+      assert.equal(options.headers["X-Local-Models"], token);
+      assert.equal(options.redirect, "error");
+      assert.equal(options.cache, "no-store");
     }
   }
 });

@@ -92,12 +92,14 @@ import argparse
 import contextlib
 import datetime
 import html
+import hmac
 import http.server
 import importlib.util
 import ipaddress
 import json
 import os
 import re
+import secrets
 import socket
 import socketserver
 import subprocess
@@ -1306,6 +1308,8 @@ def _page_embed(document: object) -> str:
 _LIVE_ADAPTER = """
 (function () {
   "use strict";
+  var grant = typeof location === "object" && /^#local-models=([0-9]+-[a-f0-9]{64})$/.exec(location.hash);
+  if (grant) { history.replaceState(null, "", location.pathname); }
   var listeners = [];
   var statuses = [];
   var runs = [];
@@ -1330,6 +1334,16 @@ _LIVE_ADAPTER = """
     onStatus: function (fn) { statuses.push(fn); },
     onRuns: function (fn) { runs.push(fn); }
   };
+  if (grant) {
+    // Keep the bearer in this closure only. Never send it to a redirected URL.
+    globalThis.deliveryStateStore.readLocalPage = function () {
+      return fetch(location.pathname, { cache: "no-store", mode: "same-origin", redirect: "error",
+        headers: { "X-Local-Models": grant[1] } });
+    };
+    function update() { runs.forEach(function (fn) { fn({}); }); }
+    document.addEventListener("DOMContentLoaded", update);
+    setInterval(update, 10000);
+  }
 })();
 """.strip()
 
@@ -2120,18 +2134,33 @@ def peers_markup(directory: Path, repository: Path | None) -> str:
             f"<p>{html.escape(slot)}</p>\n</section>\n")
 
 
-def _model_stamp(common: Path | None) -> tuple:
-    """Watch atomic replacements without opening private records on a poll."""
-    if common is None:
-        return ()
-    result = []
-    for name in ("model-observations/v1.json", "model-selection"):
-        try:
-            info = (common / name).lstat()
-            result.append((info.st_ino, info.st_mtime_ns))
-        except OSError:
-            result.append(None)
-    return tuple(result)
+def _model_grant(secret: bytes, name: str, expires: int) -> str:
+    signature = hmac.digest(secret, f"{expires}:{name}".encode(), "sha256")
+    return f"{expires}-{signature.hex()}"
+
+
+def _model_link(common: Path, page: Path) -> dict:
+    """Only an owner can read a server's key. Use the address it recorded, never a caller's URL."""
+    page = page.resolve(strict=True)
+    for entry in verified_entries(common):
+        folder = Path(entry["stateDirectory"])
+        if not page.is_relative_to(folder) or not _is_loopback(entry["host"]):
+            continue
+        path = Path(entry["entry"]).with_suffix(".models")
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
+            info = os.fstat(stream.fileno())
+            if info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1:
+                continue
+            server = json.load(stream)
+        if not all(server[k] == entry[k] for k in ("pid", "host", "port", "stateDirectory")):
+            continue
+        name = page.relative_to(folder).as_posix()
+        address = _address(server["host"], server["port"])
+        grant = _model_grant(bytes.fromhex(server["key"]), name, int(time.time()) + 1800)
+        url = urllib.parse.urlsplit("http://localhost/")._replace(
+            netloc=address, path="/view/" + urllib.parse.quote(name), fragment="local-models=" + grant)
+        return {"local": url.geturl()}
+    raise ValueError("No local server")
 
 
 def _consultations(common, observer, deliveries):
@@ -2207,7 +2236,7 @@ def _local_models(common: Path, page: str) -> dict:
     deliveries = {parent} if parent else {delivery for delivery, _ in pairs if delivery}
     advice = [row for row in _consultations(common, observer, deliveries)
               if parent or (row["delivery"], row["story"]) in pairs]
-    if not attempts and not advice:
+    if not attempts and not advice and not isinstance(state.get("meta", {}).get("collab"), dict):
         return {}
     return dict(attempts=attempts, consultations=advice, delivery=parent, coverage="incomplete")
 
@@ -2249,7 +2278,7 @@ class LiveView:
         self.store_seen: object = None
         # The git common directory whose entries name the plan previews the runs page lists; None lists none.
         self.common = common
-        self.models_seen = ()
+        self.model_key = secrets.token_bytes(32)
         self.previews_seen: list | None = None
         # What a program member's crumb was last drawn from (`program_key`).
         self.program_seen: object = None
@@ -2336,7 +2365,7 @@ class LiveView:
         return plan_previews(self.common) if self.live_runs is not None else []
 
     def watch_key(self) -> tuple:
-        return (*self.record_key(), self.store_key(), self.previews_key(), _model_stamp(self.common))
+        return (*self.record_key(), self.store_key(), self.previews_key())
 
     def runs_watched(self, store: object) -> bool:
         return store is not None and store != "unwatched"
@@ -2389,13 +2418,6 @@ class LiveView:
         previews = self.previews()
         previews_moved = self.refreshed and previews != self.previews_seen
         program = self.program_key()
-        models = _model_stamp(self.common)
-        models_moved = self.refreshed and models != self.models_seen
-        self.models_seen = models
-        if models_moved:
-            with self.changed:
-                self.runs_generation += 1
-                self.changed.notify_all()
         if (self.refreshed and not record_moved and not store_moved and not previews_moved and plan == self.plan_seen
                 and program == self.program_seen):
             return False
@@ -2595,7 +2617,10 @@ def _live_handler(view: LiveView, accepts: Callable[[str], bool], flags: tuple[s
                 self._plain(404, b"this view does not opt in to the live stream\n")
                 return
             page = page.replace(LIVE_OPT_IN, LIVE_OPT_IN + f"\n<script>\n{_LIVE_ADAPTER}\n</script>", 1)
-            if _is_loopback(self.server.server_address[0]):
+            grant = self.headers.get("X-Local-Models", "")
+            match = re.fullmatch(r"([0-9]{1,12})-[a-f0-9]{64}", grant)
+            if (match and _is_loopback(self.server.server_address[0]) and int(match[1]) > time.time()
+                    and hmac.compare_digest(grant, _model_grant(view.model_key, name, int(match[1])))):
                 page = _with_local_models(view.common, page)
             banner = _banner_markup(view.status_file)
             if banner:
@@ -2909,6 +2934,10 @@ def serve_live(directory: Path, config: object, *, host: str, port: int, announc
                     {"pid": os.getpid(), "host": host, "port": bound, "stateDirectory": health["stateDirectory"],
                      "liveRuns": health["liveRuns"], **({"preview": True} if preview else {})},
                     indent=2, sort_keys=True) + "\n").encode("utf-8"))
+                if _is_loopback(host) and _is_loopback(server.server_address[0]):
+                    grant = dict(pid=os.getpid(), host=host, port=bound, stateDirectory=health["stateDirectory"],
+                                 key=view.model_key.hex())
+                    _write_atomically(entry.with_suffix(".models"), json.dumps(grant).encode())
         # The address alone: a browser opens it as it is.
         announce(f"{shown_host}:{bound}")
         while serving.is_alive() and not view.stopping.is_set():
@@ -2921,6 +2950,8 @@ def serve_live(directory: Path, config: object, *, host: str, port: int, announc
         if entry is not None:
             with contextlib.suppress(OSError):
                 entry.unlink()
+            with contextlib.suppress(OSError):
+                entry.with_suffix(".models").unlink()
         view.stop()
         server.shutdown()
         server.server_close()
@@ -3033,10 +3064,13 @@ def _render_from_args(argv: list[str] | None) -> tuple[int, dict | None]:
     if argv[:1] == ["models"]:
         parser = argparse.ArgumentParser(description="Inspect local decisions for a rendered runs page or line map.")
         parser.add_argument("page", type=Path)
+        parser.add_argument("--live", action="store_true", help="print a private link for 30 minutes")
         args = parser.parse_args(argv[1:])
         try:
             common = _common_directory(Path.cwd())
             if common:
+                if args.live:
+                    return 0, _model_link(common, args.page)
                 return 0, _local_models(common, args.page.read_text(encoding="utf-8"))
         except Exception:
             pass

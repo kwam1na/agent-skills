@@ -12,7 +12,13 @@ web-specific, so the core workflow stays neutral.
 
 ## Local model choices
 
-Open the loopback live server's Runs page or Who's doing what on the line map.
+With the local server running, use
+`python3 -B .agent-skills/current/skills/orchestrate-work/scripts/render_state.py models PATH --live`
+from the same checkout. Give the path of the rendered Runs or line-map HTML.
+Open the resulting private link to see the choices on Runs or in Who's doing
+what. Anyone holding it on this machine can use it for 30 minutes or until
+the server stops. Never post, log or share it. The page drops the fragment
+and keeps the grant in memory for this visit. Reloading drops access.
 Expand an assignment to compare requested effort, launch arguments and
 host evidence. A requested class is a preference. A self-report cannot
 confirm what ran. Consultations are separate story decisions. A failed,
@@ -23,7 +29,7 @@ on a shared delivery. A missing row proves nothing about a launch.
 From the same checkout use
 `python3 -B .agent-skills/current/skills/orchestrate-work/scripts/render_state.py models PATH`
 with the rendered runs or line-map HTML path for the same local JSON.
-The live server adds these rows only to loopback responses. Rendered files,
+Only authorized loopback responses carry these rows. Rendered files,
 archives, public run summaries and hosted snapshots carry no local rows.
 Completed observations and new closed consultation outcomes disappear
 from the view after 30 days. The consultation guard remains in place.

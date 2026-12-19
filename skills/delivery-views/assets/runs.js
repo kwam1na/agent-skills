@@ -242,11 +242,19 @@
   }
 
   // Read again on the server's word, as `why` names it: a pushed record or moved runs.
+  var readNumber = 0;
   function refetch(why) {
     if (!served || typeof fetch !== "function") { return; }
     // Its own address, never the one it was opened at: served as the front page while there was no record, the front
     // page becomes the line map once a record reads, and this page would never find itself there again.
-    fetch(text(VIEW.own) ? "/view/" + VIEW.own.split("/").map(encodeURIComponent).join("/") : location.href, { cache: "no-store" }).then(function (answer) { return answer.text(); }).then(function (body) {
+    var number = ++readNumber;
+    var request = store && store.readLocalPage ? store.readLocalPage() :
+      fetch(text(VIEW.own) ? "/view/" + VIEW.own.split("/").map(encodeURIComponent).join("/") : location.href, { cache: "no-store" });
+    request.then(function (answer) {
+      if (!answer.ok) { throw new Error(); }
+      return answer.text();
+    }).then(function (body) {
+      if (number !== readNumber) { return; }
       var found = /<script type="application\/json" id="delivery-run-page">([^<]*)<\/script>/.exec(body);
       var seen = /<script type="application\/json" id="delivery-run-page-view">([^<]*)<\/script>/.exec(body);
       if (!found) { return; }
@@ -257,7 +265,9 @@
       models = local ? JSON.parse(local[1]) : null;
       if (seen) { VIEW = JSON.parse(seen[1]) || VIEW; }
       page.redraw(draw, why);
-    }).catch(function () { /* the runs already shown stay */ });
+    }).catch(function () {
+      if (number === readNumber && models) { models = null; page.redraw(draw, why); }
+    });
   }
 
   page.redraw(draw, "first");

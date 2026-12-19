@@ -3856,11 +3856,18 @@
     var block = document.getElementById("delivery-" + name);
     inUse[name] = block ? block.textContent : null;
   });
+  var readNumber = 0;
   function refreshRuns(wait) {
     if (typeof fetch !== "function" || typeof location !== "object" || !/^https?:$/.test(location.protocol)) { return; }
     clearTimeout(runsAsked);
     runsAsked = setTimeout(function () {
-      fetch(location.href, { cache: "no-store" }).then(function (answer) { return answer.text(); }).then(function (page) {
+      var number = ++readNumber;
+      var request = store && store.readLocalPage ? store.readLocalPage() : fetch(location.href, { cache: "no-store" });
+      request.then(function (answer) {
+        if (!answer.ok) { throw new Error(); }
+        return answer.text();
+      }).then(function (page) {
+        if (number !== readNumber) { return; }
         // The blocks the served page carries for the line map, each read as written: only one that differs from the
         // block in use is taken, and the page redraws only when one did.
         var read = {};
@@ -3882,7 +3889,13 @@
         models = read.models !== null ? readNeeds(read.models) : null;
         if (isObject(next)) { runs = next; }
         safely(lastGood || shown, "runs");
-      }).catch(function () { /* the runs already shown stay */ });
+      }).catch(function () {
+        if (number === readNumber && models) {
+          models = null;
+          inUse.models = null;
+          safely(lastGood || shown, "runs");
+        }
+      });
     }, typeof wait === "number" ? wait : 3000);
   }
 
@@ -4288,6 +4301,10 @@
     }
     var choices = choicesFor(null);
     if (choices) { nodes.push(choices); }
+    if (models && models.delivery === (doc.state.meta || {}).trackerParent && collabOf(doc)
+        && !list(models.attempts).length && !list(models.consultations).length) {
+      nodes.push(el("p", "say", "No model choices recorded in this clone · Incomplete coverage"));
+    }
     if (list(doc.state.laneRegions).filter(isObject).length && filesToShow()) { nodes.push(filesView(doc, colours)); }
     var leases = list(doc.state.leases).filter(isObject);
     if (leases.length && !closed) {
