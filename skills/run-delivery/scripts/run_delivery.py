@@ -17702,10 +17702,31 @@ def full_health_skip(c) -> dict | None:
     return latest if latest and latest.get("skipped") else None
 
 
+# A fullHealth runner's exit for a deferral, a slot it waited on and gave up, as machine.py's capped wait exits: no
+# verdict on the tree (EX_TEMPFAIL).
+DEFERRED_EXIT = 75
+
+
+def full_health_verdict(entry: dict) -> bool:
+    """Whether a full-health log entry is a run's verdict: it has a result, and the run wasn't deferred."""
+    return bool(entry.get("result")) and entry["result"] != "unverified"
+
+
+def unverified_words(c, head: str, named: str) -> str | None:
+    """What a head whose latest run deferred says, with no verdict there: not yet verified, and the runner's own words."""
+    entries = [e for e in read_log("full-health", c.delivery) if e.get("head") == head and e.get("result")]
+    if not entries or entries[-1]["result"] != "unverified":
+        return None
+    said = entries[-1].get("output", "").strip()[-300:]
+    return (f"fullHealth not yet verified at {head[:10]}{named}: its runner deferred it (exit {DEFERRED_EXIT})"
+            f"{': ' + said if said else ''}; it runs again on the next pass")
+
+
 def full_health_results(c, head: str) -> tuple[dict | None, bool]:
     """(the latest fullHealth result at this base head, whether the lead asked for a rerun after it)."""
     entries = read_log("full-health", c.delivery)
-    results = [e for e in entries if e.get("head") == head and e.get("result")]
+    # A deferred run reached no verdict, so a head whose runs all deferred reads as one with no run.
+    results = [e for e in entries if e.get("head") == head and full_health_verdict(e)]
     last = results[-1] if results else None
     found = shared_seat(c)
     if found is not None:
@@ -19132,7 +19153,8 @@ def run_full_health(c, binding: dict, head: str, posture: dict, named: str,
     base.broken on a failure, and base.repaired on the first pass after a failed run. The result and its journal entry
     are written with SIGTERM held off, so a stop never leaves one without the other."""
     doc = load_state()
-    before = [e for e in read_log("full-health", c.delivery) if e.get("result")]
+    # The verdicts before this run: a deferred run reached none, so the repair test and the merges named read the last.
+    before = [e for e in read_log("full-health", c.delivery) if full_health_verdict(e)]
     merge, after = merge_words(c, doc, head, before[-1].get("journalThrough", 0) if before else 0)
     checkout = checkout or Path(tempfile.mkdtemp(prefix="run-delivery-full-health-")) / "base"
     declarations = flake_declarations(binding, doc["state"])
@@ -19143,6 +19165,9 @@ def run_full_health(c, binding: dict, head: str, posture: dict, named: str,
 
     def gate(checkout: Path) -> tuple[int, str, list[str] | None, list[dict] | None]:
         code, out = run_group(list(binding["fullHealth"]), checkout, full_health_timeout(binding), started=started)
+        if code == DEFERRED_EXIT:
+            # The runner deferred: no verdict, so nothing to read as a known flake or re-check.
+            return code, out, None, None
         # Failures that are all known flakes the merges don't touch need no rerun: read while the checkout is here.
         known = None if code == 0 else full_health_flakes(binding, declarations, changed, out, checkout)
         # Any other failure is re-checked once, in this same checkout, before it can break the base.
@@ -19153,7 +19178,8 @@ def run_full_health(c, binding: dict, head: str, posture: dict, named: str,
         code, out, flaky, known = in_detached_checkout(c, head, checkout, gate, full_health_timeout(binding))
     except Stop as error:
         code, out, flaky, known = 1, str(error), None, None
-    result = "passed" if code == 0 else "flaky" if flaky or known else "failed"
+    result = ("passed" if code == 0 else "unverified" if code == DEFERRED_EXIT else "flaky" if flaky or known
+              else "failed")
     through = max((e["id"] for e in doc["journal"]), default=0)
     # Held off through the journal entry, and in the state tool it starts, which inherits the mask.
     signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
@@ -19168,9 +19194,14 @@ def record_full_health(c, head: str, result: str, out: str, posture: dict, merge
                        flaky: list[str] | None = None, flakes: list[dict] | None = None) -> tuple[bool, str]:
     """A run's result in the full-health log, and the journal entry that says what it means for the base. A flaky run,
     whose failures were all known flakes (``flakes``, each ``{id, ref}``) or whose failing tests passed alone
-    (``flaky``), is the head's result and journals base.flaky: it breaks nothing and repairs nothing."""
+    (``flaky``), is the head's result and journals base.flaky: it breaks nothing and repairs nothing. A deferred run
+    (``unverified``) is no result: it journals base.unverified once at a head until a verdict comes there, and breaks,
+    repairs and holds nothing."""
     if flakes:
         flaky = [flake["id"] for flake in flakes]
+    # A deferral already journaled at this head, with no verdict there since, goes only to the log.
+    at_head = [e for e in read_log("full-health", c.delivery) if e.get("head") == head and e.get("result")]
+    deferred_before = bool(at_head) and at_head[-1]["result"] == "unverified"
     with plan_lock(c):
         append_full_health(c, {"head": head, "result": result, "output": out[-2000:], "posture": "gate",
                                "code": posture["code"], "merge": merge, "journalThrough": through,
@@ -19178,7 +19209,13 @@ def record_full_health(c, head: str, result: str, out: str, posture: dict, merge
     # The facts name the full head and the merge the run follows.
     facts: dict = {"source": "fullHealth", "head": head, **({"after": merge["subject"]} if merge and merge.get("subject") else {})}
     answers: list[int] = []
-    if result == "failed":
+    if result == "unverified":
+        said = unverified_words(c, head, named) or f"fullHealth not yet verified at {head[:10]}{named}"
+        if deferred_before:
+            return False, said
+        kind = "base.unverified"
+        facts["detail"] = out.strip()[-300:] or "no output"
+    elif result == "failed":
         kind = "base.broken"
         facts["detail"] = out.strip()[-300:] or "no output"
     elif result == "flaky":
@@ -19200,6 +19237,8 @@ def record_full_health(c, head: str, result: str, out: str, posture: dict, merge
     state_tool("journal", "--kind", kind, "--data", json.dumps(facts),
                *(["--answers", ",".join(map(str, answers))] if answers else []),
                *(["--subject", merge["subject"]] if merge and merge.get("subject") else []))
+    if result == "unverified":
+        return False, said
     return result == "passed", f"fullHealth {result} at {head[:10]}{named}"
 
 
@@ -19305,6 +19344,10 @@ def launch_full_health(c, head: str, named: str, wait: bool) -> str:
     started = start_full_health(c, head, wait)
     if started is not None:
         return running_words(started)
+    # A run that deferred says so, though an earlier verdict, one a rerun was asked of, stands at the head.
+    said = unverified_words(c, head, named)
+    if said:
+        return said
     last, _ = full_health_results(c, head)
     if last:
         return f"fullHealth {last['result']} at {head[:10]}{named}"

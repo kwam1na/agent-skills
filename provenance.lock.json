@@ -554,15 +554,15 @@
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "sha256": "09f19503460811a0e10105ca150a8c746df759583cb8121c1b62ba13b8f6c0ae"
+          "sha256": "eea7baad19048c0d0d349e34a93ffce4a7715542dbc6aa4e1e38f2f69a820bb2"
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "5a62377039e71870ebd8c4a68c2350d26e1593e2345a422e159cbe1c1f63eaee"
+          "sha256": "46048cf87e32c17d308175d202a748e42a5c2f583d0ed6975fcf2291c3fee6eb"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
-          "sha256": "6f677e05fb0a7d59cb982314b768366295321ccc955763c253b32d38c71d8363"
+          "sha256": "f7a5cef0cff40497cca2c076d81bba7e4d5f744f4605a2ad264fd2999360e9f9"
         },
         {
           "path": "skills/orchestrate-work/references/story.schema.json",
@@ -1167,7 +1167,7 @@
         },
         {
           "path": "skills/run-delivery/references/adopting.md",
-          "sha256": "51e79dd5d2737c8767880f415c0c05f90d4847ae1e9a0eeb8288bb8d95cde325"
+          "sha256": "05f307d43844e26a773f5e41e9a36a88dcbf9fa1608ee6309d4c4cab36e3c905"
         },
         {
           "path": "skills/run-delivery/references/config.md",
@@ -1191,7 +1191,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "41e75b4e517561897705dae48758a1d0488958e22850ab5ad5e035b65cde8319"
+          "sha256": "afc95d11fd66e6105874a834a9e91988b838f42e5365a155e1e66207440481fc"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

@@ -91,6 +91,7 @@ TABLE = {
     "base.repaired": ("H", "landed", "source head repair? *why?*", "answers:base.broken", "epic: The delivery base is repaired"),
     "base.verified": ("S", "note", "source head after?", "", "-"),
     "base.flaky": ("S", "problem", "source head after? failing flakes?", "", "-"),
+    "base.unverified": ("S", "note", "source head after? *detail*", "", "-"),
     "base.moved": ("S", "note", "from to merged *why*", "", "epic: Delivery base updated"),
     "base.switched": ("S", "note", "from to head *why*", "", "epic: Delivery moved onto its integration base"),
     "integration.merged": ("S", "note", "target targetHead head conflicts", "", "-"),

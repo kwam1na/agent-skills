@@ -3868,6 +3868,7 @@
         }
       },
       "fullHealth": {
+        "description": "The post-merge tier's argv, run at each base head the delivery's merges reach. Exit 0 passes and exit 75 (EX_TEMPFAIL) is a deferral, no verdict, journaled as base.unverified and run again at the same head on the next pass; any other exit is a failure.",
         "$ref": "#/$defs/argv"
       },
       "fullHealthTimeoutSeconds": {
