@@ -22,6 +22,54 @@ the lens, selected host and actual surface. Retain the prompt verbatim. Close
 the attempt with the known status, keeping host confirmation and agent reports
 separate. Link real retries with `previous`. Preparation alone records nothing.
 
+## Selected reviewer dispatch
+
+On the originating installation follow the kernel's
+`$compound-delivery-kernel/references/model-policy.md`.
+Keep a review already open at adoption under its original behavior. New
+selected preparations print `review-model dispatch` and `review-model qualify`
+commands for each lens instead of an unconditional prompt. The actual dispatcher,
+including a lead acting for a lane, runs them in the originating checkout.
+A preparation pins the trusted policy. A missing snapshot or mismatch requires
+restoration or explicit replanning. Each dispatch takes fresh JSON on stdin.
+Supply the guide's launch fields **without** role, resume or exclude. The
+command derives those from the lens and attempt. Declare the tool and visual
+requirements of the work. Persist no host output or credentials in this input.
+
+```sh
+review_tool=(".agent-skills/current/skills/run-delivery/scripts/run_delivery.py" review-model)
+lens_args=(--meta "$meta" --preparation "$preparation" --lens "$lens")
+python3 -B "${review_tool[@]}" dispatch "${lens_args[@]}" < live.json
+python3 -B "${review_tool[@]}" qualify "${lens_args[@]}" --attempt "$attempt" < final.json
+```
+
+Use the printed metadata path, preparation id and lens. A dispatch returns
+the decision with its argument object, attempt id, unique result path and
+verbatim prompt. Stop on handoff. Use only the native controls authorized by
+that decision. Pass its requested and selected fields to the private recorder.
+An observer failure never supplies or invalidates qualification. To continue
+the same reviewer pass `--resume` plus a live inherited pairing at the original
+surface, including confirmation of continued isolation. A conflict with its
+binding, permissions or assessment floor requires handoff. This also applies
+on amendments, grace rounds, restarts and reopenings.
+
+Run the lens with its returned prompt. For a returned message add
+`--attempt ID` to the usual save command. Direct writes and saves only stage
+bytes. Compare those bytes with the returned result before qualifying.
+Pass `{"status":"completed"}` plus any confirmed model and effort fields on
+stdin to qualify. Only `qualified` allows wait and reduction. A conflict or
+unconfirmed result stays out. Report `{"status":"interrupted"}` for uncertain
+launches and reconcile that same attempt before another launch. Only a known
+pre-launch refusal uses `{"status":"refused"}`. It permits one linked retry
+with a different eligible binding. For that retry or an authorized replacement
+of a completed attempt use dispatch with `--replace ID` and fresh live facts.
+When a completed message fails save validation, run qualify with
+`--invalid-result` and the final response to close the attempt ineligible.
+For a rejected direct write follow the reducer's replacement command.
+Keep previous bytes. Never reuse a path. No new round, retry authority or
+change in independence follows from qualification. On a stale preparation
+return to the current printed commands. Never retry work with effects silently.
+
 ## Lane ownership
 
 `lead-init` seeds the record's ownership, story lanes and lane rows in its first state write: one row per lane

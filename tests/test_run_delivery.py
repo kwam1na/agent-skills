@@ -910,6 +910,58 @@ def posture_vector_repo(vector: dict, folder: Path) -> tuple[Path, dict[str, str
     return clone, env
 
 
+def register_selection(fx, confirmed=False):
+    bindings = [dict(model=name, effort="native", portable="high", capabilities=["read"],
+                     surfaces=["subagent"], **{"class": tier})
+                for name, tier in (("one", "frontier"), ("two", "advanced"), ("three", "frontier"))]
+    policy = dict(version=1, mode="select", requireConfirmed=confirmed, hosts={"codex": bindings})
+    path = fx.main / ".agents/model-policy.json"
+    path.write_text(json.dumps(policy))
+    commit(fx.main, "Register test policy")
+    directory = fx.main / ".git/model-selection"
+    directory.mkdir()
+    (directory / "source.json").write_text(json.dumps(dict(
+        commit=sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip())))
+    path.unlink()
+    commit(fx.main, "Candidate deletes model policy")
+
+
+class SelectedRound:
+    """Exercise the installed command as the dispatcher, with no observation dependency."""
+    def __init__(self, fx, folder, n=1):
+        self.fx = fx
+        self.meta = folder / f"round-{n}.meta.json"
+        self.data = json.loads(self.meta.read_text())
+        self.marker = self.data["selection"]
+        self.live = dict(host="codex", surface="subagent", fresh=True, capabilities=["read"],
+                         modelControl=True, effortControl=True,
+                         available=[dict(model=m, effort="native") for m in ("one", "two", "three")])
+
+    def command(self, action, lens, *extra):
+        return ["review-model", action, "--meta", str(self.meta), "--preparation", self.marker["preparation"],
+                "--lens", lens, *extra]
+
+    def run(self, action, lens, *extra, data=None, error=None):
+        p = subprocess.run([sys.executable, "-B", self.fx.tool, *self.command(action, lens, *extra)],
+                           input=json.dumps(self.live if data is None else data), cwd=self.fx.main,
+                           env=self.fx.env, capture_output=True, text=True, timeout=45)
+        if error:
+            expect(p.returncode == 2 and error in p.stderr, p.stdout + p.stderr)
+            return
+        expect(p.returncode == 0, p.stdout + p.stderr)
+        return json.loads(p.stdout)
+
+    def finish(self, lens, decision, status="completed", error=None, **fields):
+        result = self.run("qualify", lens, "--attempt", decision["attempt"],
+                          data=dict(status=status, **fields), error=error)
+        return result and result["status"]
+
+    def result(self, lens):
+        return json.dumps(lens_result(lensId=lens, subjectRef=self.marker["subject"],
+                                      candidateRef=self.data["candidate"], round=self.data["round"],
+                                      evidence=["tree " + self.data["tree"]]))
+
+
 def write_results(review: Path, n: int, key: str, lenses, findings=None, resolved=None, candidate=None, only=None):
     meta = json.loads((review / f"round-{n}.meta.json").read_text())
     for i, (lens, (short, _)) in enumerate(lenses):
@@ -1981,12 +2033,220 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
             self.assertEqual((checkout / "svc/out/marker").read_text(), "from-binding")
             self.assertEqual(sh("git", "status", "--porcelain", cwd=checkout).stdout, "", f"{checkout} isn't clean")
 
-    def lens_round_one(self, bound: int = 3) -> tuple:
+    def test_replacement_serializes_with_qualified_reduction_even_for_identical_bytes(self):
+        import socket
+
+        fx, wt, folder, lenses, _, _ = self.lens_round_one(selected=True)
+        probe = """
+import json, os, socket, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import run_delivery as tool
+channel = socket.socket(fileno=int(sys.argv[2]))
+mode, lens = sys.argv[3:5]
+review = tool.model_review
+
+def barrier(message):
+    channel.sendall(message)
+    assert channel.recv(1) == b'!'
+
+if mode == 'reduce':
+    original = review.qualified
+    def checked(state, name):
+        raw = original(state, name)
+        if name == lens:
+            barrier(b'A')
+        return raw
+    review.qualified = checked
+else:
+    # Supply distinct B bytes (or identical bytes under B's own id) if replacement wins.
+    alternate = review.uuid.uuid4()
+    review.uuid.uuid4 = lambda: alternate
+    staged = Path(sys.argv[sys.argv.index('--meta') + 1]).parent / ('result-' + alternate.hex + '.json')
+    staged.write_bytes(bytes.fromhex(os.environ['REPLACEMENT_BYTES']))
+    original = review.fcntl.flock
+    def contending(fd, operation):
+        if os.path.samestat(os.fstat(fd), (review.policy.store() / '.review.lock').stat()):
+            try:
+                original(fd, operation | review.fcntl.LOCK_NB)
+            except BlockingIOError:
+                barrier(b'B')
+            else:
+                barrier(b'X')
+        return original(fd, operation)
+    review.fcntl.flock = contending
+tool.main(sys.argv[5:])
+"""
+        lens = lenses[0][0]
+        for n, identical in ((1, False), (2, True)):
+            if n == 2:
+                (wt / "src/one.txt").write_text("amendment\n")
+                commit(wt, "FX-2: amendment")
+                code, out = fx.flow("review-prepare", "FX-2", "--round", "2", cwd=wt)
+                self.assertEqual(code, 0, out)
+            review = SelectedRound(fx, folder, n)
+            for name, _ in lenses:
+                live = review.live
+                if n > 1:
+                    live = dict(live, inherited=dict(model="two" if name == lens else "one", effort="native"))
+                selection = review.run("dispatch", name, *(["--resume"] if n > 1 else []), data=live)
+                result = json.loads(review.result(name))
+                if n > 1:
+                    result["resolvedFindings"] = []
+                raw = json.dumps(result).encode()
+                Path(selection["result"]).write_bytes(raw)
+                self.assertEqual(review.finish(name, selection), "qualified")
+                if name == lens:
+                    first, original = selection, raw
+
+            replacement = original if identical else json.dumps(dict(json.loads(original), outcome="changes-requested",
+                findings=[dict(id="outcome-correctness-r1-1", severity="P1", summary="different")])).encode()
+
+            with contextlib.ExitStack() as stack:
+                def launch(role, args):
+                    reader, writer = socket.socketpair()
+                    stack.enter_context(reader)
+                    stack.enter_context(writer)
+                    reader.settimeout(45)
+                    contender = subprocess.Popen([sys.executable, "-B", "-c", probe, str(fx.tool.parent),
+                                              str(writer.fileno()), role, lens, *args], cwd=wt,
+                                             env=dict(fx.env, REPLACEMENT_BYTES=replacement.hex()),
+                                             start_new_session=True, pass_fds=(writer.fileno(),), stdout=subprocess.PIPE,
+                                             stderr=subprocess.STDOUT, stdin=subprocess.PIPE)
+                    stack.callback(stop_and_reap, contender)
+                    writer.close()
+                    return contender, reader
+
+                reducer, checked = launch("reduce", ["review-reduce", "FX-2", "--round", str(n)])
+                self.assertEqual(checked.recv(1), b"A")
+                flags = ["--resume"] if n > 1 else []
+                request = dict(review.live, inherited=first["expected"]) if n > 1 else review.live
+                writer, attempted = launch("replace", review.command("dispatch", lens, "--replace",
+                                                                      first["attempt"], *flags))
+                writer.stdin.write(json.dumps(request).encode())
+                writer.stdin.close()
+                writer.stdin = None
+                self.assertEqual(attempted.recv(1), b"B", "replacement must contend on the consumption lock")
+                # Even a direct uncooperative late write cannot alter the checked bytes.
+                Path(first["result"]).write_bytes(replacement)
+                attempted.sendall(b"!")
+                checked.sendall(b"!")
+                output = reducer.communicate(timeout=60)[0]
+                self.assertEqual(reducer.returncode, 0, output)
+                output = writer.communicate(timeout=60)[0]
+                self.assertEqual(writer.returncode, 2, output)
+                self.assertIn(b"consumed", output)
+            state = json.loads(next((fx.main / ".git/model-selection").glob("review-*.json")).read_text())
+            digest = hashlib.sha256(original).hexdigest()
+            self.assertEqual(state["consumed"][lens], dict(attempt=first["attempt"], digest=digest))
+            outcome = json.loads((folder / f"round-{n}.json").read_text())
+            self.assertEqual(outcome["resultDigests"][lens], digest)
+            self.assertEqual(outcome["outcome"], "aligned")
+            journal = [json.loads(line) for line in (fx.tmp / "record/journal.jsonl").read_text().splitlines()]
+            returned = [e["data"]["verdict"] for e in journal if e["kind"] == "review.lens.returned"
+                        and e["data"]["lens"] == lens and e["data"]["round"] == n]
+            self.assertEqual(returned, ["approve"])
+            self.assertEqual(sum(e["kind"] == "review.round" for e in journal), n)
+
+    def test_already_prepared_story_remains_inherited_on_adoption(self):
+        fx, wt, folder, lenses, _, _ = self.lens_round_one()
+        register_selection(fx)
+        code, out = fx.flow("review-prepare", "FX-2", "--round", "1", "--restart", cwd=wt)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("review-model dispatch", out)
+        self.assertNotIn("selection", json.loads((folder / "round-1.meta.json").read_text()))
+        write_results(folder, 1, "FX-2", lenses)
+        code, out = fx.flow("review-reduce", "FX-2", "--round", "1", cwd=wt)
+        self.assertEqual(code, 0, out)
+        self.assertIn("aligned", out)
+
+    def test_selected_review_results_are_bound_to_live_attempts(self):
+        fx, wt, folder, lenses, _, _ = self.lens_round_one(selected=True)
+        review = SelectedRound(fx, folder)
+        lens = lenses[0][0]
+        other = lenses[1][0]
+
+        def command(action, *args, code=0):
+            got, text = fx.flow("review-" + action, "FX-2", "--round", "1", *args, cwd=wt)
+            self.assertEqual(got, code, text)
+            return text
+
+        # The lead in the main checkout dispatches on behalf of a lane.
+        first = review.run("dispatch", lens)
+        self.assertEqual(first["arguments"], dict(model="two", effort="native"))
+        self.assertIn(first["result"], first["prompt"])
+        self.assertIn(first["result"], Path(first["prompt"].split()[1]).read_text())
+        refused = review.run("dispatch", other)
+        self.assertEqual(review.finish(other, refused, "refused"), "refused")
+        second = review.run("dispatch", other, "--replace", refused["attempt"])
+        self.assertNotEqual(second["selected"]["bindingDigest"], refused["selected"]["bindingDigest"])
+        self.assertEqual(second["previous"], refused["attempt"])
+        self.assertEqual(second["assessment"], "frontier")
+        Path(second["result"]).write_text(review.result(other))
+        self.assertEqual(review.finish(other, second), "qualified")
+        review.run("dispatch", lens, "--replace", first["attempt"], error="reconcile")
+        raw = review.result(lens)
+        message = fx.tmp / "message"
+        message.write_text(raw)
+        command("save", "--lens", lens, "--from", message, code=2)
+        command("save", "--lens", lens, "--from", message, "--attempt", first["attempt"])
+        self.assertEqual(Path(first["result"]).read_text(), raw)
+        command("wait", "--seconds", "0", code=4)
+        self.assertIn("qualified", command("reduce", code=2))
+        self.assertEqual(review.finish(lens, first, "interrupted"), "interrupted")
+        review.run("dispatch", lens, "--replace", first["attempt"], error="reconcile")
+        command("wait", "--seconds", "0", code=4)
+        self.assertEqual(review.finish(lens, first, model="wrong"), "conflict")
+        self.assertIn("qualified", command("reduce", code=2))
+        command("wait", "--seconds", "0", code=4)
+        next_one = review.run("dispatch", lens, "--replace", first["attempt"])
+        self.assertNotEqual(first["result"], next_one["result"])
+        review.finish(lens, first, error="stale")
+        Path(first["result"]).write_text(raw)
+        Path(next_one["result"]).write_text(raw)
+        command("wait", "--seconds", "0", code=4)
+        self.assertEqual(review.finish(lens, next_one), "qualified")
+        state_path = next((fx.main / ".git/model-selection").glob("review-*.json"))
+        state = state_path.read_bytes()
+        state_path.unlink()
+        self.assertIn("missing selection state", command("reduce", code=2))
+        state_path.write_bytes(state)
+        Path(next_one["result"]).write_text(raw + " ")
+        command("wait", "--seconds", "0", code=4)
+        self.assertIn("changed", command("reduce", code=2))
+        Path(next_one["result"]).write_text(raw)
+        command("wait", "--seconds", "0")
+        final = review.run("dispatch", lens, "--replace", next_one["attempt"])
+        Path(final["result"]).write_text(raw)
+        command("wait", "--seconds", "0", code=4)
+        self.assertIn("qualified", command("reduce", code=2))
+        self.assertFalse((folder / "round-1.json").exists())
+        self.assertFalse(any(e["kind"] == "review.lens.returned" for e in
+                             [json.loads(line) for line in (fx.tmp / "record/journal.jsonl").read_text().splitlines()]))
+        Path(final["result"]).write_text(json.dumps(dict(json.loads(raw), round=7)))
+        self.assertEqual(review.finish(lens, final), "qualified")
+        self.assertIn("--replace " + final["attempt"], command("reduce", code=2))
+        command("wait", "--seconds", "0", code=4)
+        final = review.run("dispatch", lens, "--replace", final["attempt"])
+        Path(final["result"]).write_text(raw)
+        (fx.main / ".git/model-observations").write_text("unavailable")
+        self.assertEqual(review.finish(lens, final), "qualified")
+        command("wait", "--seconds", "0")
+        self.assertIn("aligned", command("reduce"))
+        review.run("dispatch", lens, "--replace", final["attempt"], error="consumed")
+        self.assertIn("aligned", command("reduce"))
+        journal = [json.loads(line) for line in (fx.tmp / "record/journal.jsonl").read_text().splitlines()]
+        self.assertEqual(sum(e["kind"] == "review.round" for e in journal), 1)
+        self.assertEqual(sum(e["kind"] == "review.lens.returned" for e in journal), len(lenses))
+
+    def lens_round_one(self, bound: int = 3, selected=False) -> tuple:
         """FX-2 with a counting prepare step, through round 1's prepare: (fixture, lane, review folder, lenses,
         prepares log, each lens's checkout by short name)."""
         fx = self.fixture()
         m = fx.main
         setup_delivery(fx)
+        if selected:
+            register_selection(fx)
         prepares = fx.tmp / "prepares.log"
         config = m / ".agents/run-delivery.json"
         settings = json.loads(config.read_text())
@@ -19358,6 +19618,56 @@ class IntegrationStepTests(unittest.TestCase):
         story = fx.call("Config", fx.main, "FX-1", cwd=fx.main, attrs=["story_lenses", "on_request"])
         lenses = dict(fx.lenses(fx.main))
         return [(lens, lenses[lens]) for lens in story["story_lenses"] if lens not in story["on_request"]]
+
+    def test_selected_integration_rechecks_target_and_pinned_reviewer(self):
+        fx = self.fixture()
+        register_selection(fx)
+        self.landed(fx)
+        self.lead_commit(fx, "src/app.txt", "lead change\n")
+        folder = self.folder(fx)
+        code, out = self.integration(fx, "prepare", 1)
+        self.assertEqual(code, 0, out)
+        first = SelectedRound(fx, folder)
+        lens = first.data["lenses"][0]
+        first.live["available"] = first.live["available"][:1]
+        dispatch = first.run("dispatch", lens)
+        self.assertEqual(dispatch["assessment"], "frontier")
+        Path(dispatch["result"]).write_text(first.result(lens))
+        self.assertEqual(first.finish(lens, dispatch), "qualified")
+        self.move_target(fx, "src/other.txt", "new target\n")
+        self.assertIn("moved", self.integration(fx, "reduce", 1)[1])
+        self.merge_target(fx)
+        code, out = self.integration(fx, "prepare", 1, "--restart")
+        self.assertEqual(code, 0, out)
+        second = SelectedRound(fx, folder)
+        self.assertNotEqual(second.marker["preparation"], first.marker["preparation"])
+        first.finish(lens, dispatch, error="stale")
+        inherited = dict(second.live, inherited=dispatch["expected"])
+        revoked = dict(inherited, available=second.live["available"][1:])
+        self.assertEqual(second.run("dispatch", lens, "--resume", data=revoked)["status"], "handoff")
+        self.assertEqual(second.run("dispatch", lens, "--resume", data=dict(inherited, fresh=False))["status"],
+                         "handoff")
+        active = second.run("dispatch", lens, "--resume", data=inherited)
+        self.assertEqual(active["requested"]["floor"], "frontier")
+        self.assertEqual(active["arguments"], {})
+        self.assertNotEqual(active["attempt"], dispatch["attempt"])
+        self.assertEqual(active["selected"]["bindingDigest"], dispatch["selected"]["bindingDigest"])
+        message = fx.tmp / "returned"
+        message.write_text(second.result(lens))
+        code, out = self.integration(fx, "save", 1, "--lens", lens, "--from", message,
+                                     "--attempt", active["attempt"])
+        self.assertEqual(code, 0, out)
+        for other in second.data["lenses"][1:]:
+            extra = second.run("dispatch", other)
+            Path(extra["result"]).write_text(second.result(other))
+            self.assertEqual(second.finish(other, extra), "qualified")
+        self.assertIn("qualified", self.integration(fx, "reduce", 1)[1])
+        self.assertFalse((folder / "round-1.json").exists())
+        self.assertEqual(second.finish(lens, active), "qualified")
+        second.run("dispatch", lens, "--replace", active["attempt"], error="resume the same reviewer")
+        code, out = self.integration(fx, "reduce", 1)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(json.loads((folder / "round-1.json").read_text())["restarts"]), 1)
 
     def test_an_integration_review_prepares_reduces_journals_and_posts_each_round_end_to_end(self) -> None:
         fx = self.fixture()

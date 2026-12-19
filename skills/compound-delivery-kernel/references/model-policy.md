@@ -118,15 +118,63 @@ confirm execution. Compare the final live host response with `expected`.
 Hold conflicting output or missing confirmation under `requireConfirmed`.
 Otherwise preserve unknowns. Optional observation failure never decides this.
 
+## Selected exploration and manual review
+
+For a fresh read-only explorer or a manual lens, use the trusted kernel
+`model_policy.py` commands above without creating an agent for selection.
+Keep an existing review under its original behavior. Before first preparation,
+pin one work id for the review, including amendments, and retain its original
+digest and each lens's first assessment class outside the candidate. On every
+launch use `resume WORK DIGEST` with fresh live evidence. Use role `explorer`
+for a lookup, `adversarial` for adversarial testing and `reviewer` for the other
+lenses. A required handoff stops that assignment. Only an optional explorer
+can be skipped. Record that skip. Do not change the lens set.
+
+The dispatcher keeps the exact decision beside the brief, outside the charter.
+Use only its arguments. A later round uses the original assessment as the
+minimum floor including after a grace round, restart, reopening or amendment.
+Recheck the same reviewer with the original launch surface, resume binding
+digest and host-confirmed inherited pairing. If unavailable, hand off.
+
+For each attempt retain the preparation id, subject, round, candidate tree,
+lens, policy digest, unique attempt id and private result path. A new path and
+attempt supersede prior qualification even for identical bytes. Keep refused
+attempts. Serialize replacement through consumption. Read the result once and
+retain its digest. Before accepting that exact content, compare the final
+native response by running `qualify` on a JSON object containing the retained
+`decision` and `response`. Use the status and only the facts the host confirmed.
+
+```json
+{"decision":{"status":"selected","expected":{"model":"example-a","effort":"high"},"requireConfirmed":true},"response":{"status":"completed","model":"example-a","effort":"high"}}
+```
+
+Only `qualified` admits this attempt to acquisition. For an explorer apply
+the same final response check before using its work. An interruption stays
+pending until reconciled. A conflict or required but missing confirmation
+holds the output. A different model family proves no independence. The
+manual caller enforces these rules by convention and keeps qualification
+out of the evidence schema. For generated reviews use the installed
+`review-model` commands printed by preparation instead.
+
 ## Evidence as of 2026-12-19
 
-| Host | Surface | Model control | Effort control | Execution confirmation |
-| --- | --- | --- | --- | --- |
-| Codex | session | unverified | unverified | unverified |
-| Codex | subagent | unverified | unverified | unverified |
-| Claude Code | session | unverified | unverified | unverified |
-| Claude Code | subagent | unverified | unverified | unverified |
+The installed product used for these exercises had archive SHA-256
+`0268919fed08803120cc19c7255e0e7073131ac6fce69995177aaae67ad9cc9f`.
+Support below covers only the exercised versions, surfaces and pairings.
 
-The resolver fixtures exercise supported and unsupported input combinations.
-They establish no live host capability. Require an actual exercise on the
-same surface before asserting support. Recheck after binding or host changes.
+| Host and surface | Model argument | Effort argument | Execution confirmation |
+| --- | --- | --- | --- |
+| Claude Code 2.1.263 fresh print session, tools disabled | Accepted Sonnet 5 and Opus 5 overrides and omitted arguments | Accepted low and high respectively | Model confirmed in 11 pairs, first pair ambiguous. Effort unverified |
+| Claude Code subagent or resume | Unverified | Unverified | Unverified |
+| Codex CLI 0.160.1 fresh ephemeral read-only session | Accepted gpt-6-astra | Accepted high | Neither field confirmed by CLI JSON |
+| Codex subagent or resume | Unverified | Unverified | Unverified |
+| Either host, prompt alone | Unsupported | Unsupported | No native control |
+
+All 24 Claude Code sessions completed. Selected arguments were
+`--model claude-sonnet-5 --effort low` and `--model claude-opus-5 --effort high`.
+Inherited sessions omitted both. The first pair's modelUsage was ambiguous.
+In the remaining 11 pairs, stream-json assistant.message.model confirmed
+selected Sonnet 5 versus inherited Opus 5 for exploration and Opus 5 on both
+review arms. The Codex exercise completed one adjudication. With only
+gpt-6-luna low available, the resolver returned handoff with empty arguments
+and no launch. These exercises establish no comparative quality or savings.

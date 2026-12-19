@@ -78,6 +78,66 @@ class ReviewAcquisitionTests(unittest.TestCase):
                           self.ctx if ctx is None else ctx, attestations=attestations)
         self.assertEqual(raised.exception.code, code)
 
+    def test_manual_review_and_explorer_final_response_transcript(self):
+        import subprocess
+        import tempfile
+        from tests.quiet_git import quieten
+
+        kernel = ROOT / "skills/compound-delivery-kernel"
+        script = kernel / "scripts/model_policy.py"
+        for name in ("execute-work", "diagnose-work", "orchestrate-work", "plan-work",
+                     "compound-learning", "obtain-review"):
+            text = " ".join((ROOT / f"skills/{name}/SKILL.md").read_text().split())
+            self.assertIn("pinned explorer decision and qualify the final host response", text)
+        manual = " ".join((ROOT / "skills/obtain-review/SKILL.md").read_text().split())
+        self.assertIn("binds the final host response to the exact attempt and result digest", manual)
+        self.assertIn("original helper-free path", manual)
+        policy = dict(version=1, mode="select", requireConfirmed=True, hosts={"codex": [
+            dict(model="one", effort="native", portable="high", capabilities=["read"],
+                 surfaces=["subagent"], **{"class": "frontier"})]})
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+
+        def invoke(*args, data=None):
+            return json.loads(subprocess.check_output([sys.executable, "-B", script, *args], cwd=root,
+                                                      input=json.dumps(data), text=True))
+
+        git("init", "-q")
+        quieten(root)
+        (root / ".agents").mkdir()
+        (root / ".agents/model-policy.json").write_text(json.dumps(policy))
+        git("add", ".agents/model-policy.json")
+        git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "policy")
+        store = root / ".git/model-selection"
+        store.mkdir()
+        (store / "source.json").write_text(json.dumps(dict(commit=git("rev-parse", "HEAD"))))
+        pinned = invoke("pin", "assessment")
+        live = dict(host="codex", surface="subagent", fresh=True, capabilities=["read"], modelControl=True,
+                    effortControl=True, available=[dict(model="one", effort="native")])
+        for role in ("reviewer", "adversarial", "explorer"):
+            decision = invoke("resume", "assessment", pinned["policyDigest"], data=dict(live, role=role))
+            self.assertEqual(decision["arguments"], live["available"][0])
+            accepted = []
+            for status, facts, expected in (("interrupted", {}, "interrupted"), ("refused", {}, "refused"),
+                                            ("completed", {}, "unconfirmed"),
+                                            ("completed", {"model": "wrong"}, "conflict"),
+                                            ("completed", {"effort": "wrong"}, "conflict"),
+                                            ("completed", live["available"][0], "qualified")):
+                result = invoke("qualify", data=dict(decision=decision, response=dict(status=status, **facts)))
+                self.assertEqual(result["status"], expected)
+                if result["status"] == "qualified":
+                    accepted.append(facts)
+            self.assertEqual(accepted, live["available"])
+            if role != "explorer":
+                acquired = obtain_review(self.value, self.lenses, self.ctx)
+                self.assertEqual(tuple(item.lens for item in acquired.results), self.lenses)
+                self.assertTrue(all(item["independence"] == {"status": "unverified"}
+                                    for item in acquired.envelope["entries"]))
+
     def test_lenses_reject_before_realization_inputs_exist(self):
         for lenses in ([], (), "correctness", None, [""], [" "], [1], [None], [{}],
                        ["a", " a "], ["has space"], ["a\nb"], ["a/../../b"]):

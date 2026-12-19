@@ -30,8 +30,14 @@ Apply the kernel’s private model observation even without a run. At standalone
 entry use `start` for the existing session (stage `delivery`, role `lead`), then
 `receipt` on return. Reuse an enclosing assignment across stage changes.
 For any already planned exploration, the invoker records `start` before each
-explorer launch or resume and `receipt` on return. Preserve inherited arguments
-and continue unchanged if either write fails.
+explorer launch or resume and `receipt` on return. For inherited dispatch follow this rule.
+Preserve inherited arguments and continue unchanged if either write fails.
+
+Before a fresh read-only explorer launch apply the installed kernel's
+`$compound-delivery-kernel/references/model-policy.md`.
+With selection enabled use the pinned explorer decision and qualify the
+final host response before using the work, even if either observation fails.
+Record an optional skip and hand off required work without an eligible pair.
 
 ## Dependencies
 

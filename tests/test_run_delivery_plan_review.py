@@ -134,6 +134,54 @@ class PlanReviewCase(unittest.TestCase):
 class PlanReviewWithoutDeliveryTests(PlanReviewCase):
     """`plan-review --plan` reviews any plan, keyed by its `reviewSlug`, and a later delivery adopts the store."""
 
+    def test_selected_standalone_plan_requires_final_confirmation_even_after_save(self):
+        from tests.test_run_delivery import SelectedRound, register_selection
+
+        fx = self.fixture()
+        register_selection(fx, confirmed=True)
+        relative = "docs/plans/x.md"
+        with_slug(fx, relative, "x-plan", "# X\n\n## Outcome\n\nSomething works.\n")
+        folder = slug_store(fx, "x-plan")
+
+        def flow(action, *extra, code=0):
+            got, text = self.flow(fx, action, "--plan", relative, *extra)
+            self.assertEqual(got, code, text)
+            return text
+
+        output = flow("prepare", "--lenses", OC)
+        self.assertIn("review-model dispatch", output)
+        self.assertNotIn("  prompt:", output)
+        review = SelectedRound(fx, folder)
+        first = review.run("dispatch", OC)
+        message = fx.tmp / "message"
+        message.write_text(review.result(OC))
+        flow("save", "--lens", OC, "--attempt", first["attempt"], "--from", message)
+        self.assertIn("qualified", flow("reduce", code=2))
+        self.assertEqual(review.finish(OC, first, model="two"), "unconfirmed")
+        self.assertIn("qualified", flow("reduce", code=2))
+        second = review.run("dispatch", OC, "--replace", first["attempt"])
+        Path(second["result"]).write_text(message.read_text())
+        self.assertEqual(review.finish(OC, second, model="two", effort="other"), "conflict")
+        self.assertIn("qualified", flow("reduce", code=2))
+        self.assertFalse((folder / "round-1.json").exists())
+        invalid = review.run("dispatch", OC, "--replace", second["attempt"])
+        bad = dict(json.loads(message.read_text()), round=8)
+        Path(invalid["result"]).write_text(json.dumps(bad))
+        self.assertEqual(review.finish(OC, invalid, **invalid["expected"]), "qualified")
+        self.assertIn("--replace " + invalid["attempt"], flow("reduce", code=2))
+        third = review.run("dispatch", OC, "--replace", invalid["attempt"])
+        flow("save", "--lens", OC, "--attempt", second["attempt"], "--from", message, code=2)
+        flow("save", "--lens", OC, "--attempt", third["attempt"], "--from", message)
+        self.assertEqual(review.finish(OC, third, **third["expected"]), "qualified")
+        Path(third["result"]).write_text(message.read_text() + " ")
+        self.assertIn("changed", flow("reduce", code=2))
+        Path(third["result"]).write_text(message.read_text())
+        self.assertIn("aligned", flow("reduce"))
+        record = json.loads((fx.main / relative).with_suffix(".review.json").read_text())
+        self.assertEqual(record["reviews"][0]["result"], json.loads(message.read_text()))
+        self.assertEqual(record["reviews"][0]["resultSha256"], hashlib.sha256(message.read_bytes()).hexdigest())
+        self.assertNotIn(third["attempt"], json.dumps(record))
+
     def test_a_plan_with_no_delivery_binding_or_record_is_prepared_reduced_and_ended(self) -> None:
         fx = self.fixture()
         with_slug(fx, "docs/plans/x.md", "x-plan", "# X\n\n## Outcome\n\nSomething works.\n")

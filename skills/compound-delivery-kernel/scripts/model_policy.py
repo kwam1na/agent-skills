@@ -324,6 +324,24 @@ def resume(work, expected):
     return policy
 
 
+def disposition(decision, response):
+    """Only a completed native response can qualify a selected assignment."""
+    require(decision["status"] == "selected", "decision", "dispatch a selected binding first")
+    fields(response, "response", "status", "model effort")
+    status = enum(response["status"], ("completed", "refused", "interrupted"), "status")
+    if status != "completed":
+        return status
+    expected = decision["expected"]
+    for key in ("model", "effort"):
+        if key in response:
+            token(response[key], key)
+            if expected[key] is not None and response[key] != expected[key]:
+                return "conflict"
+    if decision["requireConfirmed"] and any(expected[k] is None or k not in response for k in expected):
+        return "unconfirmed"
+    return "qualified"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -333,9 +351,13 @@ def main():
     launch = commands.add_parser("resume", help="resolve pinned work against fresh launch JSON on stdin")
     launch.add_argument("work")
     launch.add_argument("digest")
+    commands.add_parser("qualify", help="compare a retained decision and final native response on stdin")
     args = parser.parse_args()
     try:
-        if args.command == "doctor":
+        if args.command == "qualify":
+            evidence = decode(sys.stdin.read())
+            result = dict(status=disposition(evidence["decision"], evidence["response"]))
+        elif args.command == "doctor":
             policy = trusted()
             result = dict(mode=policy["mode"], policyDigest=digest(policy))
         elif args.command == "pin":
@@ -344,7 +366,7 @@ def main():
             policy = trusted() if args.command == "explain" else resume(args.work, args.digest)
             result = resolve(policy, decode(sys.stdin.read()))
         print(json.dumps(result, indent=2))
-    except (OSError, ValueError, RecursionError) as exc:
+    except (OSError, ValueError, RecursionError, KeyError, TypeError) as exc:
         parser.error(str(exc))
 
 
