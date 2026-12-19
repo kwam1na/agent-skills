@@ -321,3 +321,51 @@ test("the runs and history pages open and shut their rows only through page.fold
   }
   expect(found(STORES, { ...PAGES, "history.js": `${PAGES["history.js"]}\nlocalStorage.getItem("x");` }).length).toBe(1);
 });
+
+test("local choices on both live pages retain the open attempt through receipt updates and drop removed rows", async () => {
+  const { CORPUS, pageWithRuns } = await import("./support.mjs");
+  const state = readJson(path.join(CORPUS, "source/state.json"));
+  const doc = { state, journal: [], focus: {}, stats: {} };
+  const map = pageWithRuns(doc);
+  const row = {
+    run: INSIDE_PLAN, subject: "PAY-2361", delivery: state.meta.trackerParent, role: "executor", attemptId: "a".repeat(32),
+    selected: { host: "codex", disposition: "substituted", model: "selected", effort: "high" },
+    requested: { floor: "standard", preference: "advanced", effort: "high", reasons: ["risk"] }
+  };
+  function local(page, complete) {
+    const receipt = complete ? { status: "completed", observed: { source: "host-response", model: "actual", effort: "low" },
+      cost: { value: 0, coverage: "partial", unit: "USD" }, usage: { value: 18, unit: "tokens", coverage: "full" } } : null;
+    const data = { delivery: row.delivery, attempts: [{ ...row, receipt }],
+      consultations: [{ delivery: row.delivery, story: row.subject, obligation: "correctness", assessment: "frontier", outcome: "timeout" }] };
+    return page.replace("</head>", '<script type="application/json" id="delivery-models">' + JSON.stringify(data) + "</script></head>");
+  }
+  for (const base of [PAGE, map]) {
+    for (const width of [360, 1440]) {
+      const answers = [local(base, true), base];
+      const steps = [
+        { run(w) {
+          w.innerWidth = width;
+          w.dispatchEvent(new w.Event("resize"));
+          const choice = w.document.querySelector(".model-choices summary");
+          assert.match(choice.textContent, /advanced requested · substituted · source unknown/);
+          choice.focus();
+          choice.click();
+        } },
+        { runs: RUNS_EVENT, wait: 80 },
+        { run(w) {
+          const box = w.document.querySelector(".model-choices");
+          assert.equal(box.querySelector("details").open, true);
+          assert.equal(w.document.activeElement, box.querySelector("summary"));
+          for (const fact of ["This clone only", "Incomplete coverage", "risk", "host-response", "Host differs",
+            "actual · effort low", "completed", "0 USD · partial", "18 tokens · full", "Consultation · frontier · timeout"]) {
+            assert.ok(box.textContent.includes(fact), fact);
+          }
+        } },
+        { runs: RUNS_EVENT, wait: 80 },
+        { run(w) { assert.equal(w.document.querySelector(".model-choices"), null); } },
+      ];
+      await openPage(served(local(base, false)), { server: { document: doc }, layout: {}, rendered: () => answers.shift(),
+        ...(base === PAGE ? { address: "http://localhost/", fetchAt: "/view/runs.html" } : {}), steps });
+    }
+  }
+});

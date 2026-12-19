@@ -93,6 +93,7 @@ import contextlib
 import datetime
 import html
 import http.server
+import importlib.util
 import ipaddress
 import json
 import os
@@ -2119,6 +2120,111 @@ def peers_markup(directory: Path, repository: Path | None) -> str:
             f"<p>{html.escape(slot)}</p>\n</section>\n")
 
 
+def _model_stamp(common: Path | None) -> tuple:
+    """Watch atomic replacements without opening private records on a poll."""
+    if common is None:
+        return ()
+    result = []
+    for name in ("model-observations/v1.json", "model-selection"):
+        try:
+            info = (common / name).lstat()
+            result.append((info.st_ino, info.st_mtime_ns))
+        except OSError:
+            result.append(None)
+    return tuple(result)
+
+
+def _consultations(common, observer, deliveries):
+    folder = common / "model-selection"
+    if not deliveries or folder.is_symlink():
+        return
+    for path in sorted(folder.glob("consult-*.json")):
+        try:
+            if not path.is_file() or path.is_symlink() or path.stat().st_size > 262144:
+                continue
+            data = json.loads(path.read_bytes())
+            binding = data["binding"]
+            delivery, story = binding["delivery"], observer.token(binding["story"])
+            if delivery not in deliveries or data["phase"] not in ("pending", "closed"):
+                continue
+            outcome = "pending"
+            if data["phase"] == "closed":
+                outcome = observer.choice(data.get("outcome", "unknown"),
+                                          "unknown advice timeout failed disagreement interrupted unqualified stale no-stronger-pair")
+                if "endedAt" in data and observer.integer(data["endedAt"]) <= time.time_ns() // 1000000 - observer.MONTH:
+                    continue
+            decision = data.get("decision", {})
+            yield dict(delivery=delivery, story=story, obligation=observer.token(binding["obligation"]),
+                       assessment=observer.choice(decision.get("assessment", "unknown"), observer.CLASSES + " unknown"),
+                       outcome=outcome)
+        except (OSError, ValueError, KeyError, AttributeError, TypeError, RecursionError):
+            continue
+
+
+def _local_models(common: Path, page: str) -> dict:
+    """The live response only. The record, rendered files, run summaries and archive never hold this block."""
+    def embedded(name):
+        match = re.search('<script type="application/json" id="delivery-' + name + '">([^<]*)</script>', page)
+        return json.loads(match[1]) if match else {}
+
+    state = embedded("state").get("state", {})
+    parent = state.get("meta", {}).get("trackerParent")
+    run_ids = {row.get("runId") for row in embedded("run-page").get("runs", [])}
+    if state:
+        run_ids.update(embedded("runs"))
+        for key in ("planned", "queue", "lanes"):
+            run_ids.update(row.get("runId") for row in state.get(key, []))
+    run_ids.discard(None)
+    if not (parent or run_ids):
+        return {}
+    spec = importlib.util.spec_from_file_location("model_observation", Path(__file__).resolve().parents[2]
+                                                 / "compound-delivery-kernel/scripts/model_observation.py")
+    observer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(observer)
+    rows = {}
+    try:
+        directory = os.open(common / "model-observations", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        pass
+    else:
+        try:
+            observer.private(directory, observer.stat.S_ISDIR)
+            rows = observer.read_store(directory)
+        finally:
+            os.close(directory)
+    cutoff = time.time_ns() // 1000000 - observer.MONTH
+    attempts = []
+    for row in rows.values():
+        if row["conflict"] or (row["receipt"] and row["receipt"]["endedAt"] <= cutoff):
+            continue
+        if state and row.get("delivery"):
+            if parent != row["delivery"]:
+                continue
+        elif row.get("run") not in run_ids:
+            continue
+        attempts.append(row)
+    pairs = {(row.get("delivery"), row.get("story") or row["subject"]) for row in attempts}
+    deliveries = {parent} if parent else {delivery for delivery, _ in pairs if delivery}
+    advice = [row for row in _consultations(common, observer, deliveries)
+              if parent or (row["delivery"], row["story"]) in pairs]
+    if not attempts and not advice:
+        return {}
+    return dict(attempts=attempts, consultations=advice, delivery=parent, coverage="incomplete")
+
+
+def _with_local_models(common: Path | None, page: str) -> str:
+    if common is not None and ('id="delivery-run-page"' in page or 'id="delivery-runs"' in page):
+        try:
+            models = _local_models(common, page)
+            if models:
+                encoded = json.dumps(models, ensure_ascii=True).replace("<", "\\u003c")
+                block = f'<script type="application/json" id="delivery-models">{encoded}</script>'
+                return page.replace("</head>", block + "\n</head>", 1)
+        except Exception:  # Optional evidence must never prevent a live page from opening.
+            pass
+    return page
+
+
 class LiveView:
     """The latest valid document, re-read and re-rendered when the record or the run store changes."""
 
@@ -2143,6 +2249,7 @@ class LiveView:
         self.store_seen: object = None
         # The git common directory whose entries name the plan previews the runs page lists; None lists none.
         self.common = common
+        self.models_seen = ()
         self.previews_seen: list | None = None
         # What a program member's crumb was last drawn from (`program_key`).
         self.program_seen: object = None
@@ -2229,7 +2336,7 @@ class LiveView:
         return plan_previews(self.common) if self.live_runs is not None else []
 
     def watch_key(self) -> tuple:
-        return (*self.record_key(), self.store_key(), self.previews_key())
+        return (*self.record_key(), self.store_key(), self.previews_key(), _model_stamp(self.common))
 
     def runs_watched(self, store: object) -> bool:
         return store is not None and store != "unwatched"
@@ -2282,6 +2389,13 @@ class LiveView:
         previews = self.previews()
         previews_moved = self.refreshed and previews != self.previews_seen
         program = self.program_key()
+        models = _model_stamp(self.common)
+        models_moved = self.refreshed and models != self.models_seen
+        self.models_seen = models
+        if models_moved:
+            with self.changed:
+                self.runs_generation += 1
+                self.changed.notify_all()
         if (self.refreshed and not record_moved and not store_moved and not previews_moved and plan == self.plan_seen
                 and program == self.program_seen):
             return False
@@ -2481,6 +2595,8 @@ def _live_handler(view: LiveView, accepts: Callable[[str], bool], flags: tuple[s
                 self._plain(404, b"this view does not opt in to the live stream\n")
                 return
             page = page.replace(LIVE_OPT_IN, LIVE_OPT_IN + f"\n<script>\n{_LIVE_ADAPTER}\n</script>", 1)
+            if _is_loopback(self.server.server_address[0]):
+                page = _with_local_models(view.common, page)
             banner = _banner_markup(view.status_file)
             if banner:
                 opened = re.search(r"<body[^>]*>", page, re.I)
@@ -2914,6 +3030,17 @@ def _render_from_args(argv: list[str] | None) -> tuple[int, dict | None]:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["live"]:
         return _live_from_args(argv[1:])
+    if argv[:1] == ["models"]:
+        parser = argparse.ArgumentParser(description="Inspect local decisions for a rendered runs page or line map.")
+        parser.add_argument("page", type=Path)
+        args = parser.parse_args(argv[1:])
+        try:
+            common = _common_directory(Path.cwd())
+            if common:
+                return 0, _local_models(common, args.page.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+        return 2, {"ok": False, "error": "Local model observations unavailable."}
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dir", type=Path, required=True, help="the state directory")
     source = parser.add_mutually_exclusive_group()

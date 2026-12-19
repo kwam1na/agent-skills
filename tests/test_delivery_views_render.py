@@ -1753,6 +1753,21 @@ class LiveRunsPageTests(unittest.TestCase):
             (root / ".agents" / "orchestration.json").write_text(json.dumps(binding), encoding="utf-8")
             (root / "state").mkdir()
             wrapper = Path(render.__file__).resolve().parents[2] / "orchestrate-work" / "scripts" / "render_state.py"
+            observer = wrapper.parents[2] / "compound-delivery-kernel/scripts/model_observation.py"
+
+            def observe(command, **data):
+                return json.loads(subprocess.check_output([sys.executable, "-B", observer, command], cwd=root,
+                                                          input=json.dumps(data).encode()))
+
+            run = json.loads(CAPTURED["runs list --json"])["runs"][0]["runId"]
+            assignment = dict(subject="APP-1", stage="execute", role="executor", delivery="APP", story="APP-1",
+                              selected=dict(host="codex", surface="session", disposition="substituted",
+                                            model="private-sentinel", effort="native"),
+                              requested=dict(policyVersion="v1", policyDigest="a"*64, posture="balanced",
+                                             floor="standard", preference="advanced", capabilities=["read"],
+                                             effort="high", reasons=["risk"]))
+            ids = observe("start", run=run, **assignment)
+            observe("start", run="unrelated", **assignment)
             live = subprocess.Popen([sys.executable, "-B", str(wrapper), "live", "--dir", "state", "--binding", ".agents/orchestration.json"],
                                     cwd=repository.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             try:
@@ -1773,6 +1788,33 @@ class LiveRunsPageTests(unittest.TestCase):
                 # The fixture's store is not on this machine, so the server says the runs aren't watched.
                 self.assertEqual(block(page, "delivery-run-page-view")["watched"], "unwatched")
                 self.assertIn("onRuns", page)
+                self.assertEqual([r["attemptId"] for r in block(page, "delivery-models")["attempts"]],
+                                 [ids["attemptId"]])
+                observe("receipt", **ids, status="completed", observed=dict(model="actual", source="host-response"),
+                        cost=dict(value=0, coverage="partial", unit="USD"))
+                with urllib.request.urlopen(f"http://{address}/view/runs.html", timeout=10) as answer:
+                    refreshed = block(answer.read().decode(), "delivery-models")
+                self.assertEqual(refreshed["attempts"][0]["receipt"]["cost"]["coverage"], "partial")
+                self.assertEqual(refreshed["attempts"][0]["receipt"]["observed"]["model"], "actual")
+                doc = document_naming([run])
+                doc["state"]["meta"] = {"trackerParent": "APP"}
+                line = render.render_line_map(doc, {}, config(), theme_key="k", history=None)
+                self.assertNotIn("private-sentinel", line)
+                line_path = root / "state" / "line-map.html"
+                line_path.write_text(line)
+                with urllib.request.urlopen(f"http://{address}/view/line-map.html", timeout=10) as answer:
+                    local = block(answer.read().decode(), "delivery-models")
+                self.assertIn(refreshed["attempts"][0], local["attempts"])
+                self.assertEqual(local["coverage"], "incomplete")
+                doc["state"]["meta"]["trackerParent"] = "OTHER"
+                line_path.write_text(render.render_line_map(doc, {}, config(), theme_key="k", history=None))
+                with urllib.request.urlopen(f"http://{address}/view/line-map.html", timeout=10) as answer:
+                    self.assertNotIn("private-sentinel", answer.read().decode())
+                self.assertFalse(any(b"private-sentinel" in p.read_bytes()
+                                     for p in (root / "state").rglob("*") if p.is_file()))
+                observe("receipt", **ids, status="interrupted")
+                with urllib.request.urlopen(f"http://{address}/", timeout=10) as answer:
+                    self.assertNotIn("private-sentinel", answer.read().decode())
             finally:
                 # Stopped by the PID this test recorded.
                 live.terminate()

@@ -1,3 +1,11 @@
+.model-choices { min-width: 0; margin: 10px 0; padding: 10px 14px; border-radius: 10px; background: var(--well); font: 400 14px/1.5 var(--text); overflow-wrap: anywhere; }
+.model-choices p { margin: 0 0 6px; font-size: 13px; color: var(--soft); }
+.model-choices details { border-top: 1px solid var(--hair); }
+.model-choices summary { cursor: pointer; padding: 9px 0; }
+.model-choices summary span, .model-choices dt { color: var(--soft); }
+.model-choices summary:focus-visible { outline: 2px solid var(--ink); }
+.model-choices dl { display: grid; grid-template-columns: minmax(0, 7em) minmax(0, 1fr); gap: 5px 12px; margin: 0 0 12px; font-size: 13px; }
+.model-choices dd { margin: 0; font-variant-numeric: tabular-nums; }
 .run-summary { display: grid; gap: 16px; max-width: 560px; }
 .run-story { margin: 0; font-size: 15px; font-weight: 550; color: var(--ink); }
 .run-track { list-style: none; min-width: 0; margin: -4px -10px -6px -6px; padding: 6px 10px 6px 6px; display: flex; overflow-x: auto; scrollbar-width: thin; }

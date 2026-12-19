@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import stat
 import tempfile
+import time
 import uuid
 
 # Load only the helper paired with these installed commands.
@@ -356,6 +357,9 @@ def consult(spec, work, delivery, story, obligation, candidate, tree, data):
     policy.enum(event, (*endings, *excluded, "repair-failed", "design", "conflict", "status"), "event")
 
     def result(status, **fields):
+        # Later exhausted requests must not rewrite the first terminal disposition.
+        if state["phase"] == "closed" and status in ("advice", "handoff") and fields.get("reason") != "exhausted":
+            state.update(outcome=fields.get("reason", status), endedAt=time.time_ns() // 1000000)
         atomic_json(path, state)
         return dict(dict(status=status, arguments={}, authority="owner", failures=len(state["repairs"]),
                          attempt=state.get("attempt"), candidate=state.get("candidate"), **identity), **fields)

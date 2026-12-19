@@ -287,7 +287,10 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
     same viewer, as `view.program`."""
     document = _without_merge_nonces(document)
     named = render.named_runs(document)
-    selected = {key: value for key, value in runs.items() if key in named}
+    # A caller accidentally joining the local block to a summary must not publish it.
+    selected = {key: {field: fact for field, fact in value.items()
+                      if field not in ("models", "attempts", "consultations")} if isinstance(value, dict) else value
+                for key, value in runs.items() if key in named}
     data = render.line_map_data(document, selected, config, theme_key='hosted-delivery', history=None,
                                 plan=plan, needs=needs, files=files, repository=repository, forge=forge)
     # A review note's file reference opens its file on the forge, as on the local page, when the forge names a fileUrl

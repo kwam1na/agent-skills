@@ -256,6 +256,8 @@
   // The running suite's progress, as lead-suite's fullHealth keeps it beside the record: suite-progress/1, its commit,
   // units done of all, tests passed and what has failed so far. Without it the suite's row draws its clock alone.
   var suiteBlock = document.getElementById("delivery-suite");
+  var modelBlock = document.getElementById("delivery-models");
+  var models = modelBlock ? readNeeds(modelBlock.textContent) : null;
   var SUITE = suiteBlock ? readNeeds(suiteBlock.textContent) : null;
   var integrationBlock = document.getElementById("delivery-integration");
   var FORGE = integrationBlock ? readForge(integrationBlock.textContent) : null;
@@ -3848,7 +3850,7 @@
   // moved comes once their views are written, so that re-read waits for nothing.
   var runsAsked = null;
   // The blocks a refresh reads, and each as the page now has it, so a refresh that finds nothing new draws nothing.
-  var REFRESHED = ["runs", "links", "reviews", "needs", "files", "left-open", "integration", "suite"];
+  var REFRESHED = ["runs", "links", "reviews", "needs", "files", "left-open", "integration", "suite", "models"];
   var inUse = {};
   REFRESHED.forEach(function (name) {
     var block = document.getElementById("delivery-" + name);
@@ -3859,7 +3861,7 @@
     clearTimeout(runsAsked);
     runsAsked = setTimeout(function () {
       fetch(location.href, { cache: "no-store" }).then(function (answer) { return answer.text(); }).then(function (page) {
-        // The eight blocks the served page carries for the line map, each read as written: only one that differs from the
+        // The blocks the served page carries for the line map, each read as written: only one that differs from the
         // block in use is taken, and the page redraws only when one did.
         var read = {};
         REFRESHED.forEach(function (name) {
@@ -3877,6 +3879,7 @@
         LEFT_OPEN = read["left-open"] !== null ? readNeeds(read["left-open"]) : null;
         FORGE = read.integration !== null ? readForge(read.integration) : null;
         SUITE = read.suite !== null ? readNeeds(read.suite) : null;
+        models = read.models !== null ? readNeeds(read.models) : null;
         if (isObject(next)) { runs = next; }
         safely(lastGood || shown, "runs");
       }).catch(function () { /* the runs already shown stay */ });
@@ -4271,6 +4274,8 @@
         nodes.push(waiting);
       }
     }
+    var choices = models && models.delivery === ((doc.state.meta || {}).trackerParent || null) && modelChoices(models);
+    if (choices) { nodes.push(choices); }
     if (list(doc.state.laneRegions).filter(isObject).length && filesToShow()) { nodes.push(filesView(doc, colours)); }
     var leases = list(doc.state.leases).filter(isObject);
     if (leases.length && !closed) {
