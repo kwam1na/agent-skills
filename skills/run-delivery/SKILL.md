@@ -56,8 +56,14 @@ on amendments, grace rounds, restarts and reopenings.
 Run the lens with its returned prompt. For a returned message add
 `--attempt ID` to the usual save command. Direct writes and saves only stage
 bytes. Compare those bytes with the returned result before qualifying.
-Pass `{"status":"completed"}` plus any confirmed model and effort fields on
-stdin to qualify. Only `qualified` allows wait and reduction. A conflict or
+Pass `{"status":"completed","resultDigest":"SHA256"}` plus any confirmed
+model and effort fields on stdin to qualify. Use the lowercase hexadecimal
+SHA-256 of the exact result bytes you checked, including whitespace, stripping
+a surrounding fence as save does. Do not rehash an unchecked path. If the
+file changes, reconcile it before retrying. Repeat prepare to recover an
+interruption while publishing preparation metadata. If a reducer stops after
+consumption, repeat reduction to publish its sealed verdict. It cannot consume
+a replacement or a later change to the result file. Only `qualified` allows wait and reduction. A conflict or
 unconfirmed result stays out. Report `{"status":"interrupted"}` for uncertain
 launches and reconcile that same attempt before another launch. Only a known
 pre-launch refusal uses `{"status":"refused"}`. It permits one linked retry

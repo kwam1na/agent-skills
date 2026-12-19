@@ -952,9 +952,38 @@ class SelectedRound:
         return json.loads(p.stdout)
 
     def finish(self, lens, decision, status="completed", error=None, **fields):
+        if status == "completed" and "resultDigest" not in fields and Path(decision["result"]).exists():
+            fields["resultDigest"] = hashlib.sha256(Path(decision["result"]).read_bytes()).hexdigest()
         result = self.run("qualify", lens, "--attempt", decision["attempt"],
                           data=dict(status=status, **fields), error=error)
         return result and result["status"]
+
+    def interrupt_publication(self, cwd, *args):
+        probe = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import run_delivery as tool
+original = tool.model_review.atomic_json
+def interrupted(path, doc):
+    if path.name == 'round-1.json':
+        raise OSError('injected publication fault')
+    return original(path, doc)
+tool.model_review.atomic_json = interrupted
+tool.main(sys.argv[2:])
+"""
+        child = subprocess.run([sys.executable, "-B", "-c", probe, str(self.fx.tool.parent), *args],
+                               cwd=cwd, env=self.fx.env, capture_output=True, text=True, timeout=90)
+        expect(child.returncode == 2 and "injected publication fault" in child.stderr, child.stdout + child.stderr)
+        expect(not (self.meta.parent / "round-1.json").exists(), "partial verdict published")
+
+    def assert_consumed(self, lens, decision):
+        store = self.fx.main / ".git/model-selection"
+        state = json.loads(next(store.glob("review-*.json")).read_text())
+        n = self.data["round"]
+        outcome = json.loads((self.meta.parent / f"round-{n}.json").read_text())
+        digest = hashlib.sha256(Path(decision["result"]).read_bytes()).hexdigest()
+        expect(outcome["outcome"] == "aligned" and outcome["resultDigests"][lens] == digest, outcome)
+        expect(state["consumed"][lens] == dict(attempt=decision["attempt"], digest=digest), state["consumed"])
 
     def result(self, lens):
         return json.dumps(lens_result(lensId=lens, subjectRef=self.marker["subject"],
@@ -2205,7 +2234,14 @@ tool.main(sys.argv[5:])
         Path(first["result"]).write_text(raw)
         Path(next_one["result"]).write_text(raw)
         command("wait", "--seconds", "0", code=4)
-        self.assertEqual(review.finish(lens, next_one), "qualified")
+        review.run("qualify", lens, "--attempt", next_one["attempt"], data={"status": "completed"},
+                   error="resultDigest")
+        checked = hashlib.sha256(raw.encode()).hexdigest()
+        Path(next_one["result"]).write_text(raw + " ")
+        review.finish(lens, next_one, resultDigest=checked, error="resultDigest differs")
+        command("wait", "--seconds", "0", code=4)
+        Path(next_one["result"]).write_text(raw)
+        self.assertEqual(review.finish(lens, next_one, resultDigest=checked), "qualified")
         state_path = next((fx.main / ".git/model-selection").glob("review-*.json"))
         state = state_path.read_bytes()
         state_path.unlink()
@@ -2231,8 +2267,22 @@ tool.main(sys.argv[5:])
         Path(final["result"]).write_text(raw)
         (fx.main / ".git/model-observations").write_text("unavailable")
         self.assertEqual(review.finish(lens, final), "qualified")
+        restored = state_path.read_bytes()
+        stale = json.loads(state)["active"][lens]
+        current = json.loads(restored)
+        self.assertEqual(stale["digest"], current["active"][lens]["digest"])
+        self.assertNotEqual(stale["attempt"], current["active"][lens]["attempt"])
+        current["active"][lens]["qualification"] = stale["qualification"]
+        state_path.write_text(json.dumps(current))
+        command("wait", "--seconds", "0", code=4)
+        self.assertIn("changed", command("reduce", code=2))
+        state_path.write_bytes(restored)
         command("wait", "--seconds", "0")
+        review.interrupt_publication(wt, "review-reduce", "FX-2", "--round", "1")
+        Path(final["result"]).write_text("changed after consumption")
+        self.assertIn("consumed", command("prepare", "--restart", code=2))
         self.assertIn("aligned", command("reduce"))
+        self.assertEqual(json.loads((folder / "round-1.json").read_text())["resultDigests"][lens], checked)
         review.run("dispatch", lens, "--replace", final["attempt"], error="consumed")
         self.assertIn("aligned", command("reduce"))
         journal = [json.loads(line) for line in (fx.tmp / "record/journal.jsonl").read_text().splitlines()]
@@ -19665,9 +19715,15 @@ class IntegrationStepTests(unittest.TestCase):
         self.assertFalse((folder / "round-1.json").exists())
         self.assertEqual(second.finish(lens, active), "qualified")
         second.run("dispatch", lens, "--replace", active["attempt"], error="resume the same reviewer")
+        second.interrupt_publication(fx.main, "lead-integrate", "review-reduce", "--round", "1")
+        Path(active["result"]).unlink()
         code, out = self.integration(fx, "reduce", 1)
         self.assertEqual(code, 0, out)
         self.assertEqual(len(json.loads((folder / "round-1.json").read_text())["restarts"]), 1)
+        Path(active["result"]).write_text(message.read_text())
+        second.assert_consumed(lens, active)
+        second.run("dispatch", lens, "--replace", active["attempt"], "--resume", data=inherited,
+                   error="consumed")
 
     def test_an_integration_review_prepares_reduces_journals_and_posts_each_round_end_to_end(self) -> None:
         fx = self.fixture()

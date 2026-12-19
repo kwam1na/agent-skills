@@ -56,11 +56,43 @@ def state_path(stage, subject):
     return policy.store() / ("review-" + policy.digest([stage, subject]) + ".json")
 
 
-def write(state):
-    path = state_path(state["stage"], state["subject"])
+def atomic_json(path, state):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         stream.write((json.dumps(state, indent=2) + "\n").encode())
     os.replace(stream.name, path)
+
+
+def write(state):
+    atomic_json(state_path(state["stage"], state["subject"]), state)
+
+
+def publish(path, meta, state):
+    """Keep the exact meta recoverable while exposing its corresponding trusted state."""
+    if state is None:
+        atomic_json(path, meta)
+        return
+    state["pending"] = meta
+    write(state)
+    atomic_json(path, meta)
+    del state["pending"]
+    write(state)
+
+
+def recover(path, stage, subject, n):
+    try:
+        state = policy.read_json(state_path(stage, subject), "review state")
+    except FileNotFoundError:
+        return None
+    meta = state.get("pending")
+    if meta is None:
+        return None
+    require(meta["round"] == n and path.parent.resolve() == Path(state["folder"])
+            and state["identity"] == identity(meta), "restore the interrupted preparation in its original checkout")
+    policy.resume(state["work"], state["policyDigest"])
+    atomic_json(path, meta)
+    del state["pending"]
+    write(state)
+    return meta
 
 
 def identity(meta):
@@ -75,6 +107,7 @@ def current(meta, stage, subject):
     except FileNotFoundError:
         require("selection" not in meta, "missing selection state: restore the original preparation")
         return None
+    require("pending" not in state, "interrupted preparation: repeat prepare before dispatch")
     require(marker and state["stage"] == stage and state["subject"] == subject
             and state["identity"] == identity(meta), "stale or missing selection preparation")
     policy.resume(state["work"], state["policyDigest"])
@@ -90,6 +123,9 @@ def prepare(folder, stage, subject, meta, previous, lenses):
         state = current(prior, stage, subject)
         if not state:
             return
+        require(not previous or state["consumed"] is None,
+                "round consumed: finish its reduction before another preparation")
+        state.pop("verdict", None)
         require(all(a["status"] not in ("pending", "interrupted") for a in state["active"].values()),
                 "reconcile pending launches before restarting")
         state["history"].append(dict(identity=state["identity"], active=state["active"],
@@ -197,15 +233,21 @@ def qualify(state, lens, identifier, response, invalid=False):
     active = attempt(state, lens, identifier)
     require(active["status"] in ("pending", "interrupted"), "attempt already closed")
     decision = active["decision"]
-    status = policy.disposition(decision, response)
+    require(isinstance(response, dict), "supply a final response object")
+    facts = response.copy()
+    expected = facts.pop("resultDigest", None)
+    status = policy.disposition(decision, facts)
+    if response["status"] == "completed" and not invalid:
+        require(expected, "supply resultDigest from the dispatcher's checked result bytes")
+        raw = read_bytes(review_file(state, active))
+        require(expected == sha(raw), "resultDigest differs from the final response: reconcile the attempt")
+        active["digest"] = expected
     if invalid:
         require(response["status"] == "completed", "only a completed response can lack a valid result")
         status = "invalid"
     if status == "refused":
         require(not os.path.lexists(review_file(state, active)), "result exists: reconcile the launch")
     if status == "qualified":
-        raw = read_bytes(review_file(state, active))
-        active["digest"] = sha(raw)
         active["qualification"] = binding(state, lens, active, raw)
     if status not in ("refused", "interrupted"):
         state["floors"].setdefault(lens, decision["assessment"])
@@ -242,5 +284,6 @@ def consume(state, outcome):
         require(active["digest"] == digest, "consumption digest mismatch")
         used[lens] = dict(attempt=active["attempt"], digest=digest)
     require(state["consumed"] in (None, used), "attempt already superseded")
+    state["verdict"] = outcome
     state["consumed"] = used
     write(state)

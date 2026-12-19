@@ -90,7 +90,12 @@ class ReviewAcquisitionTests(unittest.TestCase):
             text = " ".join((ROOT / f"skills/{name}/SKILL.md").read_text().split())
             self.assertIn("pinned explorer decision and qualify the final host response", text)
         manual = " ".join((ROOT / "skills/obtain-review/SKILL.md").read_text().split())
-        self.assertIn("binds the final host response to the exact attempt and result digest", manual)
+        self.assertIn("The actual dispatcher retains the original assessment floor, binds the final host response "
+                      "to the exact attempt and result digest, and admits only qualified bytes. "
+                      "A save or direct write alone never suffices.", manual)
+        guide = " ".join((kernel / "references/model-policy.md").read_text().split())
+        self.assertIn("Only `qualified` admits this attempt to acquisition.", guide)
+        self.assertIn("A conflict or required but missing confirmation holds the output.", guide)
         self.assertIn("original helper-free path", manual)
         policy = dict(version=1, mode="select", requireConfirmed=True, hosts={"codex": [
             dict(model="one", effort="native", portable="high", capabilities=["read"],
@@ -127,13 +132,16 @@ class ReviewAcquisitionTests(unittest.TestCase):
                                             ("completed", {"model": "wrong"}, "conflict"),
                                             ("completed", {"effort": "wrong"}, "conflict"),
                                             ("completed", live["available"][0], "qualified")):
+                staged = copy.deepcopy(self.value)
+                staged["entries"][0]["result"]["evidence"] = ["attempt-" + expected]
                 result = invoke("qualify", data=dict(decision=decision, response=dict(status=status, **facts)))
                 self.assertEqual(result["status"], expected)
                 if result["status"] == "qualified":
-                    accepted.append(facts)
-            self.assertEqual(accepted, live["available"])
+                    accepted.append(staged)
+            self.assertEqual(len(accepted), 1)
             if role != "explorer":
-                acquired = obtain_review(self.value, self.lenses, self.ctx)
+                acquired = obtain_review(accepted[0], self.lenses, self.ctx)
+                self.assertEqual(acquired.results[0].evidence, ("attempt-qualified",))
                 self.assertEqual(tuple(item.lens for item in acquired.results), self.lenses)
                 self.assertTrue(all(item["independence"] == {"status": "unverified"}
                                     for item in acquired.envelope["entries"]))

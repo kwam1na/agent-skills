@@ -2486,7 +2486,8 @@ def selection_handoff(meta_path, meta):
           "available pairs and isolation as JSON on stdin in the originating checkout. "
           "Use only the returned arguments and prompt. On continuation add --resume. "
           "For save add --attempt ID. Direct writes and saves only stage the result. "
-          "After the final native response run qualify with its JSON on stdin, even without observation.")
+          "After the final native response run qualify with its JSON on stdin, even without observation. "
+          "For completed results include resultDigest, the SHA-256 of the exact bytes checked by the dispatcher.")
     for lens in meta["lenses"]:
         suffix = (f"--meta {shlex.quote(str(meta_path))} --preparation {meta['selection']['preparation']} "
                   f"--lens {shlex.quote(lens)}")
@@ -2539,6 +2540,13 @@ def review_prepare(args) -> None:
         if not (folder / f"round-{k}.json").exists():
             raise Stop(f"round {k} has no round file; reduce it before preparing round {n}")
     meta_path = folder / f"round-{n}.meta.json"
+    recovered = model_review.recover(meta_path, "story", key, n)
+    if recovered:
+        if recovered["candidate"] != clean_head():
+            raise Stop("restored interrupted preparation for another candidate: prepare with --restart")
+        print("Restored interrupted preparation. No additional round has started.")
+        selection_handoff(meta_path, recovered)
+        return
     previous = json.loads(meta_path.read_text()) if meta_path.exists() else None
     if previous and not args.restart:
         raise Stop(f"round {n} is already prepared (at {previous['candidate'][:10]}). Reduce it, or pass --restart to "
@@ -2620,11 +2628,9 @@ def review_prepare(args) -> None:
             raise Stop(f"journal review.started failed: {(done.stderr or done.stdout).strip()[-600:]}")
         print(f"{key} round {n}: the record's writer is another generation, so this round's start isn't journalled: "
               "the views won't show it as under way")
-    if selection:
-        model_review.write(selection)
-    meta_path.write_text(json.dumps({**preparation, "startedAt": now(), **({"lensesReason": reason, "requested": requested}
+    model_review.publish(meta_path, {**preparation, "startedAt": now(), **({"lensesReason": reason, "requested": requested}
                                                           if reason else {}),
-                                     "attempts": attempts, "restarts": restarts}, indent=2))
+                                     "attempts": attempts, "restarts": restarts}, selection)
     append_log("prepares", key, {"round": n, "candidate": candidate, "restart": bool(previous)})
     state_tool("focus", "--lane", lane, "--text", f"{key} review round {n}", "--state", "reviewing", check=False)
     print(f"{key} round {n}: candidate {candidate[:10]}, tree {tree[:10]}" + (f" (restart {len(restarts)})" if restarts else ""))
@@ -2748,6 +2754,9 @@ def review_wait(args) -> None:
     while True:
         with model_review.lock():
             state = model_review.current(meta, "story", key)
+            if state and state.get("verdict"):
+                print("Round consumed. Repeat reduction to finish publication.")
+                return
             if state and len(paths) != len(meta["lenses"]):
                 raise Stop("a selected reviewer is no longer declared: hand off")
             out = []
@@ -3157,11 +3166,13 @@ def review_reduce(args) -> None:
         raise Stop(f"round {n} was prepared for {meta['lenses']}, not the story's lenses {expected}")
     lenses = expected
     selection = model_review.current(meta, "story", key)
-    outcome = reduce_outcome(c, key, n, folder, meta, meta_path, lenses,
-                             f"{flow_command()} review-save {key} --round {n}", selection)
-    model_review.consume(selection, outcome)
+    outcome = selection and selection.get("verdict")
+    if not outcome:
+        outcome = reduce_outcome(c, key, n, folder, meta, meta_path, lenses,
+                                 f"{flow_command()} review-save {key} --round {n}", selection)
+        model_review.consume(selection, outcome)
     journal_returns(key, folder, load_state(), outcome if selection else None)  # any result the supervisor's pass hasn't journaled yet
-    done_path.write_text(json.dumps(outcome, indent=1) + "\n")
+    model_review.atomic_json(done_path, outcome)
     # Another round reuses each lens's checkout; an aligned or bounded review is done with it.
     if outcome["outcome"] != "unresolved":
         for lens in lenses:
@@ -3584,6 +3595,13 @@ def plan_review_prepare(args) -> None:
                    f"names {lenses}. An amendment is judged by the lenses that reviewed the plan")
     n = len(rounds) + 1
     meta_path = folder / f"round-{n}.meta.json"
+    recovered = model_review.recover(meta_path, "plan", plan_review_subject(c), n)
+    if recovered:
+        if recovered["candidate"] != clean_head():
+            raise Stop("restored interrupted preparation for another candidate: prepare with --restart")
+        print("Restored interrupted preparation. No additional round has started.")
+        selection_handoff(meta_path, recovered)
+        return
     previous = load_json(meta_path)
     if previous and not args.restart:
         raise Stop(f"plan review round {n} is already prepared (at {previous['candidate'][:10]}). Reduce it, or pass "
@@ -3625,9 +3643,7 @@ def plan_review_prepare(args) -> None:
         path = folder / f"brief-r{n}-{short}.md"
         path.write_text(plan_brief(c, n, lens, candidate, tree, checkout, prior, prior_candidate))
         briefs.append((lens, path, result_path(folder, n, short)))
-    if selection:
-        model_review.write(selection)
-    meta_path.write_text(json.dumps({**preparation, "startedAt": now(), "startChecks": checks}, indent=2) + "\n")
+    model_review.publish(meta_path, {**preparation, "startedAt": now(), "startChecks": checks}, selection)
     print(f"{plan_review_name(c)} plan review round {n}: candidate {candidate[:10]}, tree {tree[:10]}; no round bound")
     print()
     context = {"reviewSlug": folder.name} if getattr(c, "plan_store", None) else {"delivery": c.delivery}
@@ -3749,6 +3765,27 @@ def plan_review_reduce(args) -> None:
         raise Stop(f"no plan review round is prepared: run {plan_review_command(c, 'prepare')} first")
     subject = plan_review_subject(c)
     selection = model_review.current(meta, "plan", subject)
+    outcome = selection and selection.get("verdict")
+    warnings = []
+    if not outcome:
+        outcome, warnings = plan_review_outcome(c, folder, rounds, meta, subject, selection)
+        model_review.consume(selection, outcome)
+    model_review.atomic_json(folder / f"round-{n}.json", outcome)
+    for lens in meta["lenses"]:
+        remove_checkout(folder / "checkouts" / lens)
+    for warning in warnings:
+        print(f"warning: {warning}")
+    plan_review_summary(c, [*rounds, outcome])
+    if getattr(c, "plan_store", None):
+        if outcome["outcome"] == "aligned":
+            print(f"  {write_plan_review_record(c, [*rounds, outcome])}")
+    elif (c.state / "state.json").exists():
+        print(f"  {rebuild_plan_quietly(c)}")
+    plan_review_next(c, [*rounds, outcome])
+
+
+def plan_review_outcome(c, folder, rounds, meta, subject, selection):
+    n = meta["round"]
     opened = plan_review_open(rounds)
     known = {f["id"]: e["lens"] for r in rounds for e in r["entries"] for f in e["result"].get("findings", [])}
     rel, graph = release_tuple(), graph_digest()
@@ -3798,19 +3835,7 @@ def plan_review_reduce(args) -> None:
                "tree": meta["tree"], "lenses": meta["lenses"], "startedAt": meta["startedAt"], "finishedAt": now(),
                "startChecks": meta.get("startChecks", {}), "resultDigests": digests,
                "open": list(after.values()), "entries": entries}
-    model_review.consume(selection, outcome)
-    (folder / f"round-{n}.json").write_text(json.dumps(outcome, indent=1) + "\n")
-    for lens in meta["lenses"]:
-        remove_checkout(folder / "checkouts" / lens)
-    for warning in warnings:
-        print(f"warning: {warning}")
-    plan_review_summary(c, [*rounds, outcome])
-    if getattr(c, "plan_store", None):
-        if aligned:
-            print(f"  {write_plan_review_record(c, [*rounds, outcome])}")
-    elif (c.state / "state.json").exists():
-        print(f"  {rebuild_plan_quietly(c)}")
-    plan_review_next(c, [*rounds, outcome])
+    return outcome, warnings
 
 
 def plan_review_next(c, rounds: list[dict]) -> None:
@@ -22053,6 +22078,13 @@ def integration_review_prepare(args, c, integration: dict) -> None:
         if not (folder / f"round-{k}.json").exists():
             raise Stop(f"round {k} has no round file; reduce it before preparing round {n}")
     meta_path = folder / f"round-{n}.meta.json"
+    recovered = model_review.recover(meta_path, "integration", c.delivery, n)
+    if recovered:
+        if recovered["candidate"] != clean_head():
+            raise Stop("restored interrupted preparation for another candidate: prepare with --restart")
+        print("Restored interrupted preparation. No additional round has started.")
+        selection_handoff(meta_path, recovered)
+        return
     previous = load_json(meta_path)
     if previous and not args.restart:
         raise Stop(f"round {n} is already prepared (at {previous['candidate'][:10]}). Reduce it, or pass --restart to "
@@ -22129,10 +22161,8 @@ def integration_review_prepare(args, c, integration: dict) -> None:
                **({"why": why.strip()} if why is not None else {})}
     state_tool("journal", "--kind", "review.started", "--subject", c.delivery, "--data", json.dumps(started),
                *causes(str(args.answer) if args.answer is not None else None))
-    if selection:
-        model_review.write(selection)
-    meta_path.write_text(json.dumps({**preparation, "startedAt": now(), "targetHead": target_head, "start": start,
-                                     "attempts": attempts, "restarts": restarts}, indent=2))
+    model_review.publish(meta_path, {**preparation, "startedAt": now(), "targetHead": target_head, "start": start,
+                                     "attempts": attempts, "restarts": restarts}, selection)
     print(f"{c.delivery} integration round {n}: candidate {candidate[:10]}, tree {tree[:10]}, {target} at "
           f"{target_head[:10]}" + (f" (restart {len(restarts)})" if restarts else ""))
     print(f"start: {start} ({start_said}); {len(scope)} commit{'' if len(scope) == 1 else 's'} to review")
@@ -22189,19 +22219,21 @@ def integration_review_reduce(args, c, integration: dict) -> None:
     meta = load_json(meta_path)
     if meta is None:
         raise Stop(f"round {n} was never prepared: run {integration_command('prepare', n)} first")
-    target, remote = integration["target"], integration["remote"]
-    git("fetch", "-q", remote, target)
-    moved = git("rev-parse", f"{remote}/{target}")
-    if moved != meta["targetHead"]:
-        raise Stop(f"{target} moved to {moved} since round {n} was prepared at {meta['targetHead'][:10]}: merge it in, "
-                   f"then prepare again ({integration_command('prepare', n)} --restart)")
-    lenses = integration_lenses(c, folder)
-    if meta["lenses"] != lenses:
-        raise Stop(f"round {n} was prepared for {meta['lenses']}, not the integration review's lenses {lenses}")
     selection = model_review.current(meta, "integration", c.delivery)
-    outcome = reduce_outcome(c, c.delivery, n, folder, meta, meta_path, lenses, integration_command("save", n), selection)
-    model_review.consume(selection, outcome)
-    done_path.write_text(json.dumps(outcome, indent=1) + "\n")
+    outcome = selection and selection.get("verdict")
+    lenses = integration_lenses(c, folder)
+    if not outcome:
+        target, remote = integration["target"], integration["remote"]
+        git("fetch", "-q", remote, target)
+        moved = git("rev-parse", f"{remote}/{target}")
+        if moved != meta["targetHead"]:
+            raise Stop(f"{target} moved to {moved} since round {n} was prepared at {meta['targetHead'][:10]}: merge it in, "
+                       f"then prepare again ({integration_command('prepare', n)} --restart)")
+        if meta["lenses"] != lenses:
+            raise Stop(f"round {n} was prepared for {meta['lenses']}, not the integration review's lenses {lenses}")
+        outcome = reduce_outcome(c, c.delivery, n, folder, meta, meta_path, lenses, integration_command("save", n), selection)
+        model_review.consume(selection, outcome)
+    model_review.atomic_json(done_path, outcome)
     # Another round reuses each lens's checkout; an aligned or bounded review is done with it.
     if outcome["outcome"] != "unresolved":
         for lens in lenses:

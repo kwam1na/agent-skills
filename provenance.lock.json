@@ -1147,7 +1147,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "a47ce181a09feb86704b0cc4e9ddc420ef5b9850f6bb3fc96a6b997b8b237262"
+          "sha256": "9f345128b064279b902b7ccb6442a0eb8109a80204cf47a30dccb9a1773c051a"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1195,7 +1195,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/model_review.py",
-          "sha256": "dcf23bcff6455bedf6afa642def36e921f9d1e35c513ddda94466fa125eb2fcc"
+          "sha256": "7ebf353c7c2ae269e0e33753b9463f64f4af4ce272434e99bcafe43e05f98386"
         },
         {
           "path": "skills/run-delivery/scripts/plan_sync.py",
@@ -1207,7 +1207,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "4c2741880e8528f0ff41c20eaabf1e2659554222c438465f52b1fe65dc7ab8a4"
+          "sha256": "d845cb87ca11e3f2f33ee9c51be82a9d0b91acc7a2b5a8c7f0f046330e55f0d7"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
