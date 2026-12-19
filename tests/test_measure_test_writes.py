@@ -131,25 +131,29 @@ class SettleTests(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def deliver(self, *names: str, after: float = 0.05) -> threading.Timer:
-        """Delivers events for these markers ``after`` seconds from now, while the settle waits."""
-        timer = threading.Timer(after, lambda: [self.settle.saw(os.fsencode(self.folder / name)) for name in names])
-        timer.start()
-        self.addCleanup(timer.cancel)
-        return timer
+    def delivering(self, deliveries: dict[str, tuple[str, ...]]):
+        """As each marker named here is written, delivers events for the markers it maps to, before the settle waits."""
+        write = Path.write_text
+
+        def written(path: Path, *args, **kwargs) -> int:
+            size = write(path, *args, **kwargs)
+            for name in deliveries.get(path.name, ()):
+                self.settle.saw(os.fsencode(self.folder / name))
+            return size
+
+        return mock.patch.object(Path, "write_text", written)
 
     def test_its_own_markers_event_settles_it_and_each_write_is_a_new_file(self) -> None:
-        self.deliver("marker-0")
-        self.assertTrue(self.settle())
-        self.deliver("marker-2", after=0.3)  # during the second write's wait
-        self.assertTrue(self.settle(), "the second write of a settle counts too")
+        with self.delivering({"marker-0": ("marker-0",), "marker-2": ("marker-2",)}):
+            self.assertTrue(self.settle())
+            self.assertTrue(self.settle(), "the second write of a settle counts too")
         self.assertEqual(sorted(path.name for path in self.folder.iterdir()), ["marker-0", "marker-1", "marker-2"])
 
     def test_a_late_event_from_an_earlier_marker_does_not_settle_it(self) -> None:
-        self.deliver("marker-0")
-        self.assertTrue(self.settle())
-        self.deliver("marker-0", "unrelated")
-        self.assertFalse(self.settle(), "an event from before the suite ran stood in for one after it")
+        with self.delivering({"marker-0": ("marker-0",), "marker-1": ("marker-0", "unrelated"),
+                              "marker-2": ("marker-0",)}):
+            self.assertTrue(self.settle())
+            self.assertFalse(self.settle(), "an event from before the suite ran stood in for one after it")
 
 
 class CompareTests(unittest.TestCase):
@@ -328,8 +332,9 @@ class ProbeTests(unittest.TestCase):
                     self.fail(f"skipped a run the script didn't refuse for want of events: {skipped}")
 
     def test_with_events_arriving_a_measuring_case_runs(self) -> None:
-        # A skip raised here would skip this row too, so the row turns one into its failure.
-        with self.watching(delivers=True):
+        # A skip raised here would skip this row too, so the row turns one into its failure. The settle returns once
+        # the stand-in delivers, so a bound this long only keeps a busy machine from failing the row.
+        with self.watching(delivers=True), mock.patch.object(measure, "SETTLE_SECONDS", 5):
             try:
                 case = self.set_up()
             except unittest.SkipTest as skipped:
