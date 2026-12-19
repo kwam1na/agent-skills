@@ -30,6 +30,7 @@ from unittest import mock
 
 import agent_skills
 from agent_skills.validate import LEAKAGE_PATTERNS
+from tests.quiet_git import quieten
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -2060,6 +2061,7 @@ class LiveProgramHubTests(unittest.TestCase):
         main = root / "main"
         main.mkdir()
         subprocess.run(["git", "init", "-q", str(main)], check=True)
+        quieten(main)
         (root / "state").mkdir()
         view = render_state.LiveView(root / "state", None, common=main / ".git")
         view.refresh()
@@ -2173,6 +2175,7 @@ class LiveRunsTests(DeliveryStateFixture):
     def setUp(self) -> None:
         super().setUp()
         subprocess.run(["git", "init", "--quiet", str(self.root)], check=True, capture_output=True)
+        quieten(self.root)
         self.common = (self.root / ".git").resolve()
         self.entries = self.common / "delivery-live"
         self.empty = self.root / "empty"
@@ -3572,6 +3575,7 @@ class PeerSectionTests(unittest.TestCase):
         self.repo = self.root / "repo"
         self.repo.mkdir()
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        quieten(self.repo)
         self.registry = self.repo / ".git/agent-skills/deliveries"
         self.registry.mkdir(parents=True)
         self.own = self.root / "own"

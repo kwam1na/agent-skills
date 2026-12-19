@@ -40,6 +40,7 @@ from tests.test_run_delivery import (PATTERN, POSIX_ONLY, Fixture, add_story, co
                                      write_results)
 from tests.test_run_delivery import stop_and_reap  # a process the case started: stopped, then waited for
 from tests.test_run_delivery import kept_fixture, watch_case
+from tests.quiet_git import quieten
 from tests.test_run_delivery import case_machine, machine, set_capacity  # the case's own machine ledger
 from tests.test_run_delivery_tracker import FileBackend, JiraBackend
 
@@ -2912,6 +2913,7 @@ class SupervisorBlockerTests(unittest.TestCase):
         self.repo = self.tmp / "repo"
         self.repo.mkdir()
         sh("git", "init", "-q", "-b", "main", cwd=self.repo)
+        quieten(self.repo)
         (self.repo / "a.txt").write_text("a\n")
         commit(self.repo, "a")
         self.head = sh("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()

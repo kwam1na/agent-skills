@@ -23,6 +23,7 @@ from agent_skills.release import (
 )
 from agent_skills.validate import canonical_json
 from corpus_copy import copy_corpus
+from tests.quiet_git import quieten
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -459,6 +460,7 @@ class ReleaseArchiveTests(unittest.TestCase):
                 json.loads(first_status.stdout)["schemaVersion"],
                 "agent-skills-status/1",
             )
+        quieten(adopting)
 
     @staticmethod
     def _rewrite_archive(path: Path, entries: dict[str, bytes]) -> None:

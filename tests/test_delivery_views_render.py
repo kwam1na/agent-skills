@@ -1916,6 +1916,7 @@ class ProgramHubRedrawTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
+        quieten(self.root)
         self.root = Path(self.temporary.name).resolve() / "repo"
         self.root.mkdir()
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)

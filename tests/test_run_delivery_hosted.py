@@ -25,6 +25,7 @@ from unittest import mock
 from tests.test_delivery_views_hosted import hosted, CFG, TOKEN, VALID, FakeAPI
 from tests import test_delivery_views_hosted as publisher_fixtures
 from tests.delivery_views_fixtures import render, views_common
+from tests.quiet_git import quieten
 
 ROOT=Path(__file__).resolve().parents[1]
 _spec=importlib.util.spec_from_file_location('run_delivery_hosted_flow',ROOT/'skills/run-delivery/scripts/run_delivery.py')
@@ -363,7 +364,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(hosted.read_json(archive/'state'/hosted.IDENTITY)['publicId'],publisher.identity['publicId'])
     def test_remote_shelf_token_is_absent_from_real_bootstrap_git_and_later_generic_children(self):
         root=self.root;real_git=shutil.which('git');wrapper=root/'bin';wrapper.mkdir();observed=root/'git-environment.jsonl'
-        def git(*args):subprocess.run([real_git,*args],cwd=root,capture_output=True,check=True)
+        def git(*args):subprocess.run([real_git,'-c','maintenance.auto=false','-c','gc.auto=0',*args],cwd=root,capture_output=True,check=True)
         git('init','-q','-b','main');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid')
         (root/'.agents').mkdir()
         (root/'.agents/orchestration.json').write_text(json.dumps({'schemaVersion':'orchestration-binding/1','base':{'remote':'origin','ref':'main'}}))
@@ -1091,6 +1092,7 @@ class HubTriggerTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name).resolve()
         subprocess.run(['git','init','-q',str(self.root)],check=True)
+        quieten(self.root)
         plans=self.root/'docs/plans/admin';plans.mkdir(parents=True)
         (plans/'plan.md').write_text('# Admin data layer - Plan\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n'
                                      '| 1 | [PH-1](epic-1.md): One | a | none |\n| 2 | [PH-2](epic-2.md): Two | b | 1 |\n')
@@ -1189,6 +1191,7 @@ class HubTriggerTests(unittest.TestCase):
         installed generation, so the hub never lives in a lead worktree a close removes."""
         other=Path(tempfile.mkdtemp()).resolve();self.addCleanup(shutil.rmtree,other,ignore_errors=True)
         subprocess.run(['git','init','-q',str(other)],check=True)
+        quieten(other)
         (other/'docs/plans/admin').mkdir(parents=True)
         for name in ('plan.md','epic-1.md'):(other/'docs/plans/admin'/name).write_text((self.root/'docs/plans/admin'/name).read_text())
         entry=self.registered('publishing');data=json.loads(entry.read_text());data['root']=str(other);entry.write_text(json.dumps(data))
@@ -1208,6 +1211,7 @@ class HubTriggerTests(unittest.TestCase):
         self.assertEqual([(argv[-1],kw['cwd']) for argv,kw in started],[(str(self.root/'docs/plans/admin/plan.md'),self.root)]*2)
         # A checkout without the plan restarts it from the registered one's.
         subprocess.run(['git','init','-q',str(other)],check=True)
+        quieten(other)
         (other/'docs/plans/admin').mkdir(parents=True)
         for name in ('plan.md','epic-1.md'):(other/'docs/plans/admin'/name).write_text((self.root/'docs/plans/admin'/name).read_text())
         (self.root/'docs/plans/admin/plan.md').unlink();started.clear()

@@ -22,6 +22,7 @@ from unittest import mock
 
 from agent_skills import hooks
 from tests.corpus_copy import copy_corpus
+from tests.quiet_git import quieten
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,6 +82,7 @@ class FixtureRepository:
         self.root.mkdir()
         subprocess.run(["git", "init", "--quiet", "--initial-branch=main", str(self.root)], check=True,
                        capture_output=True)
+        quieten(self.root)
         self.root = self.root.resolve()
         managed = self.root / ".agent-skills"
         self.generation = managed / "generations" / GENERATION
@@ -648,6 +650,7 @@ class ProjectRootTests(DispatcherCase):
         other = self.directory / "other-repository"
         other.mkdir()
         subprocess.run(["git", "init", "--quiet", str(other)], check=True, capture_output=True)
+        quieten(other)
         result = repository.run("stop", stop_payload(other))
         self.assertEqual(json.loads(result.stdout), {"decision": "block", "reason": str(repository.root)})
 

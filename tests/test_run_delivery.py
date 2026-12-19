@@ -70,6 +70,7 @@ SKILL = ROOT / "skills/run-delivery"
 sys.path.insert(0, str(ROOT / "skills/orchestrate-work/scripts"))
 import machine  # noqa: E402  (the machine ledger the fixtures' commands claim in, read and held from the case)
 import check_failures  # noqa: E402  (the reader a lead-suite line's found is pinned against)
+from tests.quiet_git import quieten
 PROFILE = "run-delivery"
 TOOL_RELATIVE = "skills/run-delivery/scripts/run_delivery.py"
 # Fixtures start the tool through this, which keeps its compiled code across starts; see tests/cached_main.py.
@@ -1058,6 +1059,7 @@ def installed_release() -> types.SimpleNamespace:
     built.install = built.build / "install"
     built.install.mkdir()
     sh("git", "init", "-q", cwd=built.install)
+    quieten(built.install)
     (built.install / "README.md").write_text("install\n")
     commit(built.install, "Initial")
     with mock.patch.dict(os.environ, {"AGENT_SKILLS_EXECUTION_CONTEXT": "", "GITHUB_EVENT_NAME": ""}):
@@ -2267,6 +2269,7 @@ class LensCheckoutTests(CharacterizationCase):
                 (r / path).write_text(f"{path} changed\n")
                 commit(r, f"change {path}")
                 self.assertNotEqual(fingerprint(), last, f"a change to {path} doesn't re-prepare")
+        quieten(r)
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
@@ -2393,6 +2396,7 @@ class PlanContextAndLeadWriteTests(CharacterizationCase):
         # fetches it here: only round 2's own review-prepare can bring it before seeding.
         clone = fx.tmp / "lead-elsewhere"
         sh("git", "clone", "-q", "--branch", "feature/FX-1", fx.origin, clone)
+        quieten(clone)
         elsewhere = clone / "docs/plan.md"
         elsewhere.write_text(elsewhere.read_text().replace("- Scenarios: it loads; it fails.\n",
                                                            "- Scenarios: it loads; it fails; NEW-SCENARIO.\n"))
@@ -2492,6 +2496,7 @@ class PlanContextAndLeadWriteTests(CharacterizationCase):
                    "the fixture doesn't exercise the stripped case")
             sh("git", "reset", "-q", "--hard", cwd=r)
             expect(self.call("apply_patch", diff, r, cwd=r)["returncode"] == 0, "the unstripped diff did not apply")
+        quieten(r)
 
     def test_a_lead_write_raced_by_another_writer_reads_again_and_keeps_both(self) -> None:
         fx = self.assigned_fixture()
@@ -5470,6 +5475,7 @@ class RunDeliveryReleaseAndNamesTests(unittest.TestCase):
         install = root / "install"
         install.mkdir()
         sh("git", "init", "-q", cwd=install)
+        quieten(install)
         (install / "README.md").write_text("install\n")
         commit(install, "Initial")
         with mock.patch.dict(os.environ, {"AGENT_SKILLS_EXECUTION_CONTEXT": "", "GITHUB_EVENT_NAME": ""}):
@@ -7921,6 +7927,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         sh("git", "push", "-q", "origin", "HEAD:feature/FX-1", cwd=m)
         other = fx.tmp / "other"
         sh("git", "clone", "-q", "-b", "feature/FX-1", fx.origin, other)
+        quieten(other)
         (other / "src/app.txt").write_text("moved\n")
         commit(other, "FX-1: the base moves")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=other)
@@ -8431,6 +8438,7 @@ class RunDeliveryPlanTests(unittest.TestCase):
         other = fx.tmp / "other-clone"
         origin = sh("git", "remote", "get-url", "origin", cwd=m).stdout.strip()
         sh("git", "clone", "-q", "--branch", "feature/FX-1", origin, other)
+        quieten(other)
         (other / "docs/later.md").write_text("later\n")
         commit(other, "FX-1: the base moves on")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=other)
@@ -9351,6 +9359,7 @@ class LiveLeadChangesTests(unittest.TestCase):
         install = fx.tmp / "new-install"
         install.mkdir()
         sh("git", "init", "-q", cwd=install)
+        quieten(install)
         (install / "README.md").write_text("install\n")
         commit(install, "Initial")
         with mock.patch.dict(os.environ, {"AGENT_SKILLS_EXECUTION_CONTEXT": "", "GITHUB_EVENT_NAME": ""}):
@@ -9664,6 +9673,7 @@ class LiveLeadChangesTests(unittest.TestCase):
                 sh("git", "fetch", "-q", "origin", cwd=m)
                 sh("git", "reset", "-q", "--hard", moved, cwd=m)
                 published = moved
+        quieten(other)
         with self.subTest("--now --why runs the setup checks with the guards"):
             change_binding(lambda selection: selection["catalogue"][-1]["reasons"].append("now"))
             commit(m, "lead: a setup change pushed at once")
@@ -11403,6 +11413,7 @@ class ResourceLedgerTests(unittest.TestCase):
         its own, so it needs neither the lead's checkout nor the lane's."""
         hand = self.tmp / "hand"
         sh("git", "clone", "-q", self.origin, hand)
+        quieten(hand)
         sh("git", "checkout", "-q", "-b", "work", "origin/integrate/X-1", cwd=hand)
         sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "merge", "-q", "--no-ff", "-m", "merge S-1",
            "origin/claude/S-1", cwd=hand)
@@ -11573,6 +11584,7 @@ class ResourceLedgerTests(unittest.TestCase):
     def test_a_branch_merged_into_a_branch_that_landed_by_squash_counts_as_merged(self) -> None:
         hand = self.tmp / "hand"
         sh("git", "clone", "-q", self.origin, hand)
+        quieten(hand)
         sh("git", "checkout", "-q", "-b", "work", "origin/integrate/X-1", cwd=hand)
         sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "merge", "-q", "--no-ff", "-m", "merge S-1",
            "origin/claude/S-1", cwd=hand)
@@ -12265,11 +12277,14 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, True)
         origin, seed, operator = tmp / "origin.git", tmp / "seed", tmp / "operator"
         sh("git", "init", "-q", "--bare", "-b", "main", origin)
+        quieten(origin)
         sh("git", "clone", "-q", origin, seed)
+        quieten(seed)
         (seed / "a.txt").write_text("one\n")
         commit(seed, "one")
         sh("git", "push", "-q", "origin", "HEAD:main", cwd=seed)
         sh("git", "clone", "-q", origin, operator)
+        quieten(operator)
         # The integration lands on main after the operator's checkout last fetched it.
         (seed / "a.txt").write_text("two\n")
         commit(seed, "two")
@@ -14091,6 +14106,7 @@ class DoctorWholeReportTests(DoctorCase):
         root = Path(tempfile.mkdtemp(prefix="run-delivery-fresh-"))
         self.addCleanup(shutil.rmtree, root, True)
         sh("git", "init", "-q", "-b", "main", cwd=root)
+        quieten(root)
         (root / "README.md").write_text("fresh\n")
         commit(root, "Initial")
         with mock.patch.dict(os.environ, {"AGENT_SKILLS_EXECUTION_CONTEXT": "", "GITHUB_EVENT_NAME": ""}):
@@ -14637,6 +14653,7 @@ class DoctorDeliveryRowTests(DoctorCase):
         before = tracking()
         other = fx.tmp / "other"
         sh("git", "clone", "-q", "-b", "feature/FX-1", fx.origin, other)
+        quieten(other)
         (other / "src/newer.txt").write_text("newer\n")
         commit(other, "FX-1: a newer base")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=other)
@@ -14857,6 +14874,7 @@ class ServeRaceTests(unittest.TestCase):
         repo = self.root / name
         (repo / ".agents").mkdir(parents=True)
         sh("git", "init", "-q", "-b", "main", cwd=repo)
+        quieten(repo)
         (repo / ".agents/run-delivery.json").write_text(json.dumps({"schemaVersion": "delivery-flow/1", "inApp": {
             "lease": "app", "lock": str(self.root / f"{name}.lock"), "port": self.port,
             "build": {"argv": ["true"], "artifact": "out"}, "serve": {"argv": serve},
@@ -15190,7 +15208,9 @@ class RunDeliveryAdoptionGuideTests(unittest.TestCase):
         # The remote is a local bare repository; the repository starts with a product and nothing else.
         origin, repo = root / "origin.git", root / "repository"
         sh("git", "init", "-q", "--bare", "-b", "main", origin)
+        quieten(origin)
         sh("git", "clone", "-q", origin, repo)
+        quieten(repo)
         (repo / "src").mkdir()
         (repo / "src/app.txt").write_text("app\n")
         (repo / "README.md").write_text("A product.\n")
@@ -15556,6 +15576,7 @@ class RunDeliveryArgumentTests(unittest.TestCase):
         folder = Path(tempfile.mkdtemp(prefix="run-delivery-arguments-"))
         self.addCleanup(shutil.rmtree, folder, True)
         sh("git", "init", "-q", "-b", "main", cwd=folder)
+        quieten(folder)
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(folder)
         settings = without_tool_settings()
@@ -17925,6 +17946,7 @@ class AddedCatalogueEntryTests(unittest.TestCase):
         self.repo = Path(tempfile.mkdtemp(prefix="run-delivery-added-"))
         self.addCleanup(shutil.rmtree, self.repo, True)
         sh("git", "init", "-q", cwd=self.repo)
+        quieten(self.repo)
         self.base = {"alwaysRun": [self.entry("validate-registry")], "fallback": [self.entry("full-suite")],
                      "selection": {"lead": True, "catalogue": [self.entry("tests.test_run_delivery")]}}
         self.write(self.base)
@@ -18005,7 +18027,9 @@ class AddedCatalogueEntryTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, origin, True)
         self.addCleanup(shutil.rmtree, lead, True)
         sh("git", "clone", "-q", "--bare", self.repo, origin)
+        quieten(origin)
         sh("git", "clone", "-q", origin, lead)
+        quieten(lead)
         self.write(self.head_adds(self.entry("tests.test_new")))
         commit(self.repo, "the story adds its entry")
         head = sh("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()
@@ -18618,6 +18642,7 @@ class StoryProposalTests(unittest.TestCase):
         self.repo = Path(tempfile.mkdtemp(prefix="run-delivery-proposal-"))
         self.addCleanup(shutil.rmtree, self.repo, True)
         sh("git", "init", "-q", "-b", "main", cwd=self.repo)
+        quieten(self.repo)
         self.binding = {"selection": {"lead": True, "guards": ["tests.test_guard"], "catalogue": [
             self.entry("tests.test_guard"), self.entry("tests.test_one"), self.entry("svc.install", cwd="svc"),
             self.entry("svc.test", cwd="svc", prerequisites=["svc.install"])],
