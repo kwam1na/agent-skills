@@ -1687,6 +1687,31 @@
       "line": "tests.test_flaky.Case.test_a failed only as known flakes, tracked at FLAKE-4, after APP-23 landed"
     },
     {
+      "kind": "base.unverified",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "source": "fullHealth",
+        "head": "4e66a0571b2c3d4e5f60718293a4b5c6d7e8f901",
+        "after": "APP-23",
+        "detail": "machine: claim waited 3600s behind V26-9 (lane-2 suite); deferred"
+      },
+      "head": "The main line's full run was deferred",
+      "line": "Not yet verified at 4e66a05, after APP-23 landed: machine: claim waited 3600s behind V26-9 (lane-2 suite); deferred"
+    },
+    {
+      "kind": "base.unverified",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "source": "fullHealth",
+        "head": "4e66a0571b2c3d4e5f60718293a4b5c6d7e8f901",
+        "detail": "no output"
+      },
+      "head": "The main line's full run was deferred",
+      "line": "Not yet verified at 4e66a05: no output"
+    },
+    {
       "kind": "base.moved",
       "lane": "lane-1",
       "subject": "APP-12",
