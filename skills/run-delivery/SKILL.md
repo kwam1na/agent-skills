@@ -5,6 +5,23 @@ description: Run the mechanical steps of an agent-skills (orchestrate-work) deli
 
 # run-delivery
 
+## Private model observation
+
+Follow the installed kernel’s private model observation even without a run.
+On standalone entry record the existing lead once with `start`, then `receipt`
+at the end of the assignment. Reuse it across commands. The actual dispatcher
+writes both records from the originating checkout, including for a reviewer
+working in another clone. Use the kernel’s `model_observation.py` script.
+
+Run start before each native launch or resume and run receipt after the host returns.
+Keep private observation fields out of reviewer prompts, results, evidence and journals.
+Never change launch arguments, retry work or change a verdict because observation failed.
+
+For plan, story and integration reviews use the printed private fields, adding
+the lens, selected host and actual surface. Retain the prompt verbatim. Close
+the attempt with the known status, keeping host confirmation and agent reports
+separate. Link real retries with `previous`. Preparation alone records nothing.
+
 ## Lane ownership
 
 `lead-init` seeds the record's ownership, story lanes and lane rows in its first state write: one row per lane
@@ -422,6 +439,12 @@ troubleshooting section of [the adoption guide](references/adopting.md).
 Each lane runs as **its own session, linked to the lead's**, by default, never as a reviewer inside the lead and never
 as the lead working in its own session. The operator can then open, watch and steer each lane, and stop it on its
 own.
+
+Record each session or subagent lane launch under the delivery subject with
+role lane and stage delivery. For later stories record the assignment to the
+same lane with surface existing. Include lane and story when known. A message
+to an active session is no new launch. Record existing exploration the same
+way with role explorer and stage explore.
 
 - One session per lane, started fresh. Its prompt is exactly what `lead-assign` prints, plus anything the lead decides
   for that lane (an order, a wait). The brief and the record carry everything else.

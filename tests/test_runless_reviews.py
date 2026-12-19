@@ -67,6 +67,32 @@ class RunlessReviewTests(unittest.TestCase):
         self.assertEqual(summary["roundDetail"][0]["raised"][0]["state"], "resolved")
         self.assertIn("Original reviewer", summary["roundDetail"][-1]["settled"][0]["resolution"])
 
+    @unittest.skipIf(sys.platform == "win32", "owner-private POSIX recorder")
+    def test_runless_capture_is_independent_of_a_pending_reviewer(self):
+        from tests.quiet_git import quieten
+
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        quieten(self.root)
+        self.lead({"queue": [fixtures.queue_item("work-a", head=fixtures.HEAD_B)]})
+        script = Path(__file__).resolve().parents[1] / "skills/compound-delivery-kernel/scripts/model_observation.py"
+        start = dict(subject="work-a", role="reviewer", stage="story-review", round=1,
+                     lens="lens.outcome-correctness", candidate=fixtures.HEAD_A,
+                     selected=dict(host="claude-code", surface="subagent"))
+        process = subprocess.run([sys.executable, "-B", script, "start"], cwd=self.root,
+                                 input=json.dumps(start), text=True, capture_output=True, check=True)
+        attempt = json.loads(process.stdout)["attemptId"]
+        store = self.root / ".git/model-observations/v1.json"
+        before = store.read_text()
+        self.assertIn(attempt, before)
+        self.capture()
+        shown = state_tool.show(self.directory)
+        self.assertEqual(store.read_text(), before)
+        self.assertNotIn(attempt, json.dumps(shown))
+        self.assertNotIn(attempt, (self.directory / state_tool.JOURNAL_FILE).read_text())
+        first, last = shown["reviewEvidence"]["work-a"]["outcomes"]
+        self.assertEqual(first["entries"][0]["result"]["findings"][0]["id"], "F1")
+        self.assertEqual((first["outcome"], last["outcome"]), ("unresolved", "aligned"))
+
     def test_missing_tampered_oversized_and_candidate_mismatch_are_unavailable(self):
         self.lead({"queue": [fixtures.queue_item("work-a", head=fixtures.HEAD_B)]})
         self.capture()

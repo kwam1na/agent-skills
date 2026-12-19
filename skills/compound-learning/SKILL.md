@@ -5,6 +5,13 @@ description: Decide whether delivery evidence supports a reusable learning, and 
 
 # Compound Learning
 
+Apply the kernel’s private model observation even without a run. At standalone
+entry use `start` for the existing session (stage `learn`, role `learner`), then
+`receipt` on return. Reuse an enclosing assignment across stage changes.
+For any already planned exploration, the invoker records `start` before each
+explorer launch or resume and `receipt` on return. Preserve inherited arguments
+and continue unchanged if either write fails.
+
 ## Purpose
 
 Make the delivery's compounding decision explicit, and preserve a reusable

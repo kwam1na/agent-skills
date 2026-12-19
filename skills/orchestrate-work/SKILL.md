@@ -26,6 +26,13 @@ Use this workflow when the requested outcome is an epic: several tickets that
 share a plan, a base branch and a finish line, delivered in parallel. For one
 bounded change, use `$execute-work` instead.
 
+Apply the kernel’s private model observation even without a run. At standalone
+entry use `start` for the existing session (stage `delivery`, role `lead`), then
+`receipt` on return. Reuse an enclosing assignment across stage changes.
+For any already planned exploration, the invoker records `start` before each
+explorer launch or resume and `receipt` on return. Preserve inherited arguments
+and continue unchanged if either write fails.
+
 ## Dependencies
 
 - `$plan-work` produces the plan and its contract decisions before any lane
@@ -186,6 +193,13 @@ rounds, the validation, the run id or `none`, every declared lead input the
 candidate needs, and any expensive non-blocking findings for the lead. The lead records the hand-off in `queue[]`, including
 `head` and `leadInputs`. Brief each lane with
 [the lane brief template](references/orchestration-guide.md#lane-brief-template).
+
+For either a session or a subagent lane, the lead records the lane launch and
+each subsequent story assignment to the same lane. Use the delivery as subject,
+lane and story identifiers, and the existing surface for messages to an active
+session. Keep one writer per attempt. A waiting lane launch has no story yet.
+Use the kernel’s `start` before dispatch and `receipt` on return, including for
+reviewers the lead launches for a lane. Never infer a launch from assignment.
 
 ## Coordinating lanes
 

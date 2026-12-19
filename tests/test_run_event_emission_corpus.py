@@ -437,6 +437,21 @@ class RunEventEmissionCorpusTests(unittest.TestCase):
                         )
         cls.archived = archived
 
+    def test_private_observation_applies_without_a_run_and_adds_no_event(self):
+        roles = {"execute-work": ("execute", "executor"), "diagnose-work": ("diagnose", "diagnostician"),
+                 "plan-work": ("plan", "planner"), "compound-learning": ("learn", "learner"),
+                 "obtain-review": ("review", "executor"), "orchestrate-work": ("delivery", "lead")}
+        for skill, (stage, role) in roles.items():
+            text = self.archived[f"skills/{skill}/SKILL.md"]
+            self.assertIn("private model observation even without a run", text)
+            self.assertIn(f"existing session (stage `{stage}`, role `{role}`)", text)
+            self.assertIn("explorer launch or resume and `receipt` on return", text)
+            self.assertIn("Preserve inherited arguments and continue unchanged if either write fails", text)
+        self.assertEqual({kind for group in EMITTED_KINDS.values() for kind in group}, {
+            "`run.started`", "`decision.recorded`", "`blocker.recorded`", "`run.ended`",
+            "`ticket.read`", "`posture.declared`", "`gate.reported`", "`pr.opened`",
+            "`review.round.closed`", "`review.round.opened`", "`lens.selected`", "`compounding.recorded`"})
+
     def test_each_skill_names_the_kinds_it_emits(self) -> None:
         for relative, kinds in EMITTED_KINDS.items():
             for kind in kinds:

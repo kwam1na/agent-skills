@@ -44,6 +44,9 @@
       "capabilities": [
         "compounding-workflow"
       ],
+      "degradedBehavior": [
+        "Private model observation is optional and never gates this workflow."
+      ],
       "dependencies": [
         {
           "id": "compound-delivery-kernel",
@@ -255,6 +258,9 @@
       "capabilities": [
         "diagnosis-workflow"
       ],
+      "degradedBehavior": [
+        "Private model observation is optional and never gates this workflow."
+      ],
       "dependencies": [
         {
           "id": "compound-delivery-kernel",
@@ -379,7 +385,8 @@
         "Optional tracking and sensors may be absent; declared product gates and recovery remain authoritative and cannot be replaced with executor-invented evidence.",
         "Unsupported v2 reporting remains explicit; retain selected output without changing delivery authority.",
         "Terminal handoffs retain the bound review release identity and any release installed mid-review.",
-        "Shared sensor resources follow the declared allocation; explicit caller scope remains authoritative for stale test pins."
+        "Shared sensor resources follow the declared allocation; explicit caller scope remains authoritative for stale test pins.",
+        "Private model observation is optional and never gates this workflow."
       ],
       "dependencies": [
         {
@@ -505,7 +512,8 @@
         "Native subagent dispatch and aggregation remain available without Python helpers; unavailable lenses remain explicit acquisition states.",
         "Unsupported v2 reporting remains explicit; retain selected output without changing delivery authority.",
         "Every host-convention lens uses a separate verified candidate checkout; unavailable isolation remains explicit.",
-        "Base-move replay identity compares delivered path and line bytes, independent of shifted hunk positions or context."
+        "Base-move replay identity compares delivered path and line bytes, independent of shifted hunk positions or context.",
+        "Private model observation is optional and never gates this workflow."
       ],
       "dependencies": [
         {
@@ -595,7 +603,8 @@
         "A binding may declare fullHealthReports, each for one of fullHealth's checks, a check-failures/1 file holding several checks' parts; a failed lead-suite line then names each failing check and what its report found, or that it couldn't be read, and keeps the whole output in a log it names, and integration.suite and the line map's integration step name the failing checks. Without reports the line names the failures the binding's pattern reads; a passing line is unchanged.",
         "Under a lead's selection, a failed check the base's binding has nowhere, in a catalogue it keeps, alwaysRun or fallback, is not run on the base: the re-run records not_on_base, the candidate stops as check_failed with no base.broken, and the queue stays free. A lead wait started while a break stands ends on it once, naming the break's entry and its repairs, and its restart stays quiet while the same break stands.",
         "lead-known-failure declares a check the base itself fails on named tests at the current remote base, in the record's knownFailures, and journals the lead's decision with its reason and repair. A candidate whose only failures of that check are those tests, from a complete list of named failures, merges: the check stays failed with known on its row, check.excused is journaled in place of check.failed, and the line map words it a known failure on the main line, never a flake. A timed-out run, an unread report or an incomplete list is never excused. The base re-run reads the same declaration as the base passing, recording known. The queue's own landing moves each declaration to the merged head unless the landed candidate ran its check and passed it, and any other base move leaves it read by nothing.",
-        "workRoot may hold a lead-suite checkout whose run is alive, by its folder's owner.json naming the pid and when that pid started, so the queue keeps running beside the lead's suite; one whose run has ended, whose pid another process now holds, or whose folder names no start is refused as a checkout left behind, with the command that removes it."
+        "workRoot may hold a lead-suite checkout whose run is alive, by its folder's owner.json naming the pid and when that pid started, so the queue keeps running beside the lead's suite; one whose run has ended, whose pid another process now holds, or whose folder names no start is refused as a checkout left behind, with the command that removes it.",
+        "Private model observation is optional and never gates this workflow."
       ],
       "dependencies": [
         {
@@ -638,7 +647,8 @@
       ],
       "degradedBehavior": [
         "Planning remains complete without optional tracking and reports unavailable optional sensors without replacing repository authority.",
-        "Nonconverging plan review is not guaranteed to terminate without an operator decision; parallel resources and extension test pins are planned."
+        "Nonconverging plan review is not guaranteed to terminate without an operator decision; parallel resources and extension test pins are planned.",
+        "Private model observation is optional and never gates this workflow."
       ],
       "dependencies": [
         {
@@ -766,7 +776,8 @@
         "Claiming commands, claim, check, gate, lead-push's guards, lead-suite and the post-merge fullHealth, run unclaimed and say so when the machine ledger can't be used.",
         "A lane's change to a file outside its claims is refused at review-prepare, review-reduce and handoff, naming the lead-own --grant, or --move for a file another lane holds, that clears it before review; lead-accept --take is for a file the lead narrowed out of the lane's claims after the lane handed off.",
         "review-prepare, review-reduce, handoff and lead-accept verify a change to an output the base binding declares under regenerable.shared in place of a claim, keeping a passing result by commit and base binding, and the lead reads what is shared from the base branch's head, never its working tree.",
-        "A blocker the supervisor recorded for a lead-suite checkout whose run is still alive, by the pid its folder names, is left out of Needs you and holds nothing until that run ends; a folder that names no pid is judged as any blocker."
+        "A blocker the supervisor recorded for a lead-suite checkout whose run is still alive, by the pid its folder names, is left out of Needs you and holds nothing until that run ends; a folder that names no pid is judged as any blocker.",
+        "Private model observation is optional and never gates this workflow."
       ],
       "dependencies": [
         {

@@ -9,6 +9,13 @@ Use this workflow when the caller has selected review lenses and needs their
 results collected for one exact candidate round. Do not choose additional
 lenses, repair findings, change the candidate, or decide that delivery is done.
 
+Apply the kernel’s private model observation even without a run. At standalone
+entry use `start` for the existing session (stage `review`, role `executor`), then
+`receipt` on return. Reuse an enclosing assignment across stage changes.
+For any already planned exploration, the invoker records `start` before each
+explorer launch or resume and `receipt` on return. Preserve inherited arguments
+and continue unchanged if either write fails.
+
 ## Before realization
 
 Require a nonempty ordered list of unique lens identifiers. Trim surrounding
@@ -64,6 +71,15 @@ caller-retained material; they are not inline transcripts, arbitrary execution
 payloads, or authority grants. Host realization
 may be sequential. Launching, permissions, retries, and scheduling remain with
 the active host and harness.
+
+For each native lens launch or resume, the dispatcher alone uses the installed
+kernel’s `model_observation.py` script in the originating checkout. Run `start`
+immediately before dispatch with the subject, reviewer role, review stage,
+round, lens, candidate commit, known correlation fields and actual host surface.
+On return run `receipt` for its attempt, separating host confirmation from
+agent claims. Link a real retry with `previous`. A prepared brief proves no launch.
+Keep private observation fields out of reviewer prompts, results, evidence and journals.
+Neither write changes dispatch, retry, acquisition, reduction or verdict.
 
 Every selected lens runs in its own clean checkout of the prepared candidate
 tree, separate from the executor and every other lens. This applies whether the
