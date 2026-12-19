@@ -206,3 +206,243 @@ else:
             self.assertIn(phrase, contract)
         for skill in ("execute-work", "obtain-review", "review-work"):
             self.assertIn("run-observation-contract.md", (ROOT / f"skills/{skill}/SKILL.md").read_text())
+
+
+class ModelObservationTests(unittest.TestCase):
+    def setUp(self):
+        from tests.quiet_git import quieten
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        quieten(self.root)
+        self.path = self.root / ".git/model-observations/v1.json"
+        self.start = dict(subject="plan-a", stage="plan-review", role="reviewer",
+                          reviewSlug="plan-a", round=2, lens="lens.correctness",
+                          selected=dict(host="codex", surface="subagent"))
+
+    def invoke(self, command, data=None, *, cwd=None, fails=False):
+        result = subprocess.run(
+            [sys.executable, "-B", ROOT / "skills/compound-delivery-kernel/scripts/model_observation.py",
+             *command.split()], input=json.dumps(data), text=True, capture_output=True, cwd=cwd or self.root)
+        if fails:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertNotIn("SECRET", result.stderr)
+            return
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_partial_host_confirmation_and_agent_claims_do_not_fill_each_other(self):
+        for model, effort in (("model-a", None), (None, "low"), ("model-a", "high")):
+            ids = self.invoke("start", dict(self.start, prompt="SECRET-PROMPT",
+                                            selected=dict(self.start["selected"], env="SECRET-ENV")))
+            observed = dict(source="host-response", model=model, effort=effort)
+            reported = dict(model="model-b", effort="medium")
+            self.invoke("receipt", dict(ids, status="completed", raw="SECRET-RAW",
+                                        observed=dict(observed, text="SECRET-TEXT"),
+                                        reported=dict(reported, reasoning="SECRET-REASON")))
+            stored = json.loads(self.path.read_text())
+            export = self.invoke("export plan-a")
+            for view in (stored, export):
+                self.assertNotIn("SECRET", json.dumps(view))
+                row = next(r for r in view["attempts"] if r["attemptId"] == ids["attemptId"])
+                self.assertEqual(set(row), set(ids) | set(self.start) |
+                                 {"startedAt", "requested", "receipt", "conflict"})
+                self.assertIsNone(row["requested"])
+                self.assertEqual(row["selected"], dict(self.start["selected"], model=None, effort=None,
+                                                       bindingDigest=None, disposition="inherited"))
+                receipt = row["receipt"]
+                self.assertEqual(set(receipt), {"observed", "reported", "status", "endedAt",
+                                                "elapsedMs", "usage", "cost"})
+                self.assertEqual(receipt["observed"], observed)
+                self.assertEqual(receipt["reported"], reported)
+
+    def test_concurrent_worktrees_and_retry_of_pending_explorer(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        other = self.root / "other"
+        for args in (["-c", "user.name=A", "-c", "user.email=a@example.org",
+                      "commit", "--allow-empty", "-qm", "initial"],
+                     ["worktree", "add", "-q", "--detach", str(other)]):
+            subprocess.run(["git", *args], cwd=self.root, check=True)
+        launch = dict(subject="lane-a", lane="lane-1", stage="execute", role="explorer",
+                      selected=self.start["selected"])
+        def start(index):
+            return self.invoke("start", dict(launch, story=f"TEST-{index}"),
+                               cwd=other if index else self.root)
+        with ThreadPoolExecutor(2) as pool:
+            first, second = pool.map(start, range(2))
+        before = self.path.read_bytes()
+        retry_data = dict(launch, story="TEST-0", previous=first["attemptId"])
+        for change in (dict(subject="other"), dict(story="TEST-1")):
+            self.invoke("start", retry_data | change, fails=True)
+        self.invoke("receipt", dict(first, assignmentId=second["assignmentId"], status="completed"), fails=True)
+        self.assertEqual(before, self.path.read_bytes())
+        retry = self.invoke("start", dict(retry_data, selected=dict(
+            launch["selected"], disposition="substituted", model="model-b")))
+        self.assertEqual(first["assignmentId"], retry["assignmentId"])
+        self.assertNotEqual(first["assignmentId"], second["assignmentId"])
+        self.invoke("receipt", dict(retry, status="interrupted"))
+        view = self.invoke("inspect lane-a", cwd=other)
+        self.assertEqual(view["pending"], 2)
+        self.assertEqual({r["story"] for r in view["attempts"]}, {"TEST-0", "TEST-1"})
+        self.assertEqual(view["attempts"][-1]["previous"], first["attemptId"])
+        self.assertEqual(len({r["attemptId"] for r in view["attempts"]}), 3)
+        self.assertIsNone(view["expected"])
+        self.assertEqual(self.path.parent.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+
+    def test_duplicate_conflict_expiry_and_purge(self):
+        ids = self.invoke("start", self.start)
+        data = dict(ids, status="completed", cost=dict(value=0.5, unit="USD", coverage="full"))
+        self.invoke("receipt", data)
+        before = self.path.read_bytes()
+        self.invoke("receipt", data)
+        self.assertEqual(before, self.path.read_bytes())
+        self.invoke("receipt", dict(data, status="refused"))
+        view = self.invoke("export plan-a")
+        self.assertEqual(view["conflicts"], 1)
+        self.assertEqual(view["attempts"], [])
+        stored = json.loads(self.path.read_text())
+        stored["attempts"][0]["receipt"]["endedAt"] = 1
+        self.path.write_text(json.dumps(stored))
+        self.invoke("start", dict(self.start, subject="plan-b"))
+        self.assertEqual(self.invoke("inspect plan-a")["coverage"], "no-evidence")
+        self.assertNotIn(ids["attemptId"], self.path.read_text())
+        self.invoke("purge plan-b")
+        self.assertEqual(self.invoke("list")["attempts"], [])
+
+    def test_reject_unsafe_paths_and_invalid_input(self):
+        self.invoke("start", dict(self.start, subject="../SECRET"), fails=True)
+        self.invoke("start", dict(self.start, round=True), fails=True)
+        self.invoke("start", self.start)
+        self.invoke("receipt", dict(attemptId="b"*32, status="completed"), fails=True)
+        target = self.root / "data"
+        self.path.rename(target)
+        self.path.symlink_to(target)
+        before = target.read_bytes()
+        self.invoke("start", self.start, fails=True)
+        self.assertEqual(target.read_bytes(), before)
+        self.path.unlink()
+        self.path.parent.rmdir()
+        self.path.parent.symlink_to(self.root)
+        self.invoke("start", self.start, fails=True)
+        self.assertFalse((self.root / self.path.name).exists())
+
+    def observer(self):
+        script = ROOT / "skills/compound-delivery-kernel/scripts/model_observation.py"
+        spec = importlib.util.spec_from_file_location("model_observation", script)
+        observer = importlib.util.module_from_spec(spec)
+        with patch.object(sys, "dont_write_bytecode", True):
+            spec.loader.exec_module(observer)
+        return observer
+
+    def test_atomic_failure_leaves_pending_and_preserves_selection_discrepancies(self):
+        observer = self.observer()
+        request = dict(policyVersion="v1", policyDigest="a"*64, posture="balanced",
+                       floor="standard", preference="advanced", effort="high",
+                       capabilities=["tools"], reasons=["role"])
+        selected = dict(self.start["selected"], model="model-a", effort="low",
+                        bindingDigest="b"*64, disposition="substituted")
+        self.invoke("start", dict(self.start, requested=dict(request, reasons=["SECRET"])), fails=True)
+        self.assertFalse(self.path.exists())
+        ids = self.invoke("start", dict(self.start, selected=selected, requested=dict(request, env="SECRET")))
+        data = dict(ids, status="completed", observed=dict(source="host-metadata", model="model-b"))
+        with patch.object(observer.subprocess, "check_output", return_value=str(self.root / ".git")), \
+                patch.object(observer.os, "replace", side_effect=OSError):
+            with self.assertRaises(OSError):
+                observer.record("receipt", data)
+        self.assertEqual(self.invoke("inspect plan-a")["pending"], 1)
+        self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+        self.invoke("receipt", data)
+        row, = self.invoke("inspect plan-a")["attempts"]
+        self.assertEqual(row["requested"], request)
+        self.assertEqual(row["selected"], selected)
+        self.assertEqual(row["receipt"]["observed"]["model"], "model-b")
+
+    def test_scope_status_and_meter_allowlists(self):
+        other = self.invoke("start", dict(self.start, subject="plan-b"))
+        expected = {}
+        usage = dict(unit="tokens", value=83, coverage="partial")
+        cost = dict(unit="USD", value=0.12, coverage="full")
+        for status in ("interrupted", "completed", "refused"):
+            ids = self.invoke("start", self.start)
+            expected[ids["attemptId"]] = status
+            self.invoke("receipt", dict(ids, status=status, usage=dict(usage, raw="SECRET-USAGE"),
+                                        cost=dict(cost, raw="SECRET-COST")))
+        for command in ("list", "inspect", "export"):
+            rows = self.invoke(command + " plan-a")["attempts"]
+            self.assertEqual({r["attemptId"] for r in rows}, set(expected))
+        for view in (json.loads(self.path.read_text()), self.invoke("export plan-a")):
+            self.assertNotIn("SECRET", json.dumps(view))
+            actual = {}
+            for row in view["attempts"]:
+                if row["attemptId"] == other["attemptId"]:
+                    continue
+                actual[row["attemptId"]] = row["receipt"]["status"]
+                self.assertEqual(row["receipt"]["usage"], usage)
+                self.assertEqual(row["receipt"]["cost"], cost)
+            self.assertEqual(actual, expected)
+        self.assertEqual(self.invoke("purge plan-a"), {"purged": 3})
+        remaining, = self.invoke("list")["attempts"]
+        self.assertEqual(remaining["attemptId"], other["attemptId"])
+
+    def test_export_rejects_extra_stored_fields_and_unsafe_modes(self):
+        ids = self.invoke("start", self.start)
+        control = self.invoke("export plan-a")
+        self.assertEqual(control["attempts"][0]["attemptId"], ids["attemptId"])
+        original = self.path.read_bytes()
+        bad = json.loads(original)
+        bad["attempts"][0]["selected"]["raw"] = "SECRET"
+        self.path.write_text(json.dumps(bad))
+        before = self.path.read_bytes()
+        self.invoke("export plan-a", fails=True)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.path.write_bytes(original)
+        for path, mode in ((self.path, 0o600), (self.path.parent, 0o700)):
+            path.chmod(mode | 0o040)
+            self.invoke("export plan-a", fails=True)
+            self.assertEqual(self.path.read_bytes(), original)
+            path.chmod(mode)
+            self.assertEqual(self.invoke("export plan-a"), control)
+
+    def test_abrupt_exit_cleanup_on_expiry_and_purge(self):
+        observer = self.observer()
+        script = """
+import os, runpy, sys
+record = runpy.run_path(sys.argv[1])["record"]
+os.replace = lambda *args, **kwargs: os._exit(73)
+record("receipt", dict(attemptId=sys.argv[2], status="completed"))
+"""
+        def crash(attempt):
+            result = subprocess.run([sys.executable, "-B", "-c", script, observer.__file__, attempt],
+                                    cwd=self.root)
+            self.assertEqual(result.returncode, 73)
+            leftover, = (p for p in self.path.parent.glob("*.tmp") if p != keep)
+            self.assertIn(attempt, leftover.read_text())
+            return leftover
+
+        with patch.object(observer.subprocess, "check_output", return_value=str(self.root / ".git")), \
+                patch.object(observer.time, "time_ns") as clock:
+            clock.return_value = 0
+            old, recent, pending = [observer.record("start", self.start) for _ in range(3)]
+            observer.record("receipt", dict(old, status="completed"))
+            clock.return_value = 1_000_000
+            observer.record("receipt", dict(recent, status="completed"))
+        keep = self.path.parent / "unrelated.tmp"
+        keep.write_text("untouched")
+        leftover = crash(pending["attemptId"])
+        with patch.object(observer.subprocess, "check_output", return_value=str(self.root / ".git")), \
+                patch.object(observer.time, "time_ns", return_value=30 * 86400 * 10**9):
+            observer.record("start", dict(self.start, subject="other"))
+        self.assertFalse(leftover.exists())
+        rows = self.invoke("inspect plan-a")["attempts"]
+        self.assertEqual([r["attemptId"] for r in rows], [recent["attemptId"], pending["attemptId"]])
+        self.assertIsNone(rows[-1]["receipt"])
+        leftover = crash(pending["attemptId"])
+        self.invoke("purge plan-a")
+        self.assertFalse(leftover.exists())
+        self.assertEqual(keep.read_text(), "untouched")
+        self.assertNotIn(pending["attemptId"], self.path.read_text())

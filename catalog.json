@@ -20,7 +20,8 @@
         "delivery-posture"
       ],
       "degradedBehavior": [
-        "Delivery review retains its declared bound; plan review is unbounded and may end by operator decision."
+        "Delivery review retains its declared bound; plan review is unbounded and may end by operator decision.",
+        "Unavailable local model observation leaves dispatch and review unchanged."
       ],
       "dependencies": [],
       "externalTools": [],

@@ -50,6 +50,12 @@ KNOWLEDGE_ADAPTER_FILES = (
 
 
 class ReleaseIntegrationTests(unittest.TestCase):
+    def test_model_observer_ships_with_the_kernel(self):
+        name = "skills/compound-delivery-kernel/scripts/model_observation.py"
+        for profile in ("core", "delivery-views", "run-delivery", "linear", "jira"):
+            with self.subTest(profile=profile):
+                self.assertEqual(_release_view(ROOT, profile)[name], (ROOT / name).read_bytes())
+
     def test_hosted_outputs_reach_every_selected_profile_without_service_payload(self) -> None:
         profiles={path.stem:json.loads(path.read_text()) for path in (ROOT/'profiles').glob('*.json')}
         lock=json.loads((ROOT/'provenance.lock.json').read_text())
