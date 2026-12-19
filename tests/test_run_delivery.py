@@ -1283,15 +1283,16 @@ flow.main(sys.argv[2:])
         untouched = lane / "untracked"
         untouched.write_text("pending edit")
         event("design", "uncommitted", error="commit the repair", **request)
-        self.assertEqual(event("return", "dirty-return", attempt=pending_dirty,
-                               response=completed, advice=advice)["reason"], "stale")
-        outdated = event("status", "dirty")
-        self.assertEqual((outdated["status"], outdated["reason"], outdated["to"]), ("handoff", "stale", "lead"))
+        for outdated in (event("return", "dirty-return", attempt=pending_dirty, response=completed, advice=advice),
+                         event("status", "dirty")):
+            self.assertEqual((outdated["status"], outdated["reason"], outdated["to"]), ("handoff", "stale", "lead"))
         self.assertEqual(event("return", "dirty", attempt=dirty, response=completed, advice=advice)["reason"], "exhausted")
         untouched.unlink()
         event("design", "uncommitted", error="focused question", **dict(request, question=" "))
         launch(event("design", "uncommitted", **request), obligation="uncommitted")
-        self.assertEqual(event("return", "dirty", attempt=dirty, response=completed, advice=advice)["reason"], "exhausted")
+        for obligation, identifier in (("dirty", dirty), ("dirty-return", pending_dirty)):
+            retry = event("return", obligation, attempt=identifier, response=completed, advice=advice)
+            self.assertEqual((retry["status"], retry["reason"], retry["to"]), ("handoff", "exhausted", "lead"))
         self.assertEqual(fail("one", "stable")["failures"], 1)
         (lane / "src/one.txt").write_text("repair stable")
         commit(lane, "stable repair")
