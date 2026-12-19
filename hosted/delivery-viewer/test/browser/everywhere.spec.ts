@@ -45,7 +45,7 @@ const PAGES = [
 /**
  * Watches the page from its first script on: whether loading words are ever seen (anywhere but the status node while
  * it only announces), when the pending bar's animation started and when it showed, when the bar left, and when the
- * page drew. Each frame, it samples how the bar looks: its opacity and the colour of its sweep.
+ * page drew. Each frame, and as the bar leaves, it samples how the bar looks: its opacity and the colour of its sweep.
  */
 async function watch(page: Page, drawn: string) {
   await page.addInitScript((selector: string) => {
@@ -59,11 +59,18 @@ async function watch(page: Page, drawn: string) {
       const own = (event.target as Element).getAnimations().find((a) => (a as CSSAnimation).animationName === "hosted-pending-show");
       seen.startAt = own?.startTime === null || own?.startTime === undefined ? null : Number(own.startTime);
     }, true);
+    const sample = (bar: Element) => seen.looks.push({ at: performance.now(), opacity: Number(getComputedStyle(bar).opacity),
+      sweep: getComputedStyle(bar, "::after").backgroundColor });
+    // Sampled once more as it leaves, after it has said it showed: a loaded runner can take every frame between the two.
+    const remove = Element.prototype.remove;
+    Element.prototype.remove = function (this: Element) {
+      if (this.classList.contains("hosted-pending") && seen.shownAt !== null) sample(this);
+      remove.call(this);
+    } as typeof remove;
     const look = (framed: boolean) => {
       const bar = document.querySelector(".hosted-pending");
       // Sampled in a frame, after the frame's animation events, so a bar seen showing has already said so.
-      if (framed && bar) seen.looks.push({ at: performance.now(), opacity: Number(getComputedStyle(bar).opacity),
-        sweep: getComputedStyle(bar, "::after").backgroundColor });
+      if (framed && bar) sample(bar);
       const status = document.getElementById("hosting-status");
       const app = document.getElementById("app");
       if (app && /Loading/.test(app.innerText)) seen.loadingSeen.push(`#app: ${app.innerText.slice(0, 80)}`);
@@ -114,9 +121,11 @@ for (const kind of PAGES) {
       const text = (await response.text()).replace(/<script type="application\/json" id="hosted-cut">[\s\S]*?<\/script>/, "");
       await route.fulfill({ response, body: text });
     });
-    // Held long enough that the bar shows, and short enough that the page draws before the bar has stayed 400ms.
+    // Held until the page has reported its bar shown, then released: the page then draws, unless the runner is loaded,
+    // before the bar has stayed 400ms, so the 400ms minimum is what is measured, however long the runner takes to reach
+    // 300ms of the bar's animation.
     await page.route(`${address}/snapshots/*`, async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 380));
+      await expect.poll(async () => (await seen(page)).shownAt, { intervals: [20] }).not.toBeNull();
       await route.continue();
     });
     await watch(page, kind.drawn);
@@ -140,6 +149,9 @@ for (const kind of PAGES) {
     // Shown no sooner than 300ms into its own animation, and kept at least 400ms once shown, though drawn sooner.
     expect(result.shownAt! - result.startAt!).toBeGreaterThanOrEqual(295);
     expect(result.removedAt! - result.shownAt!).toBeGreaterThanOrEqual(395);
+    // Drawn before the bar had stayed that long, the minimum is what kept it up. A loaded runner can draw later than
+    // that, and then the bar stays until the page has drawn.
+    if (result.drawnAt! - result.shownAt! >= 395) expect(result.removedAt!).toBeGreaterThanOrEqual(result.drawnAt!);
     // Unseen through its first 300ms, then seen: fully opaque, with a coloured sweep, until it leaves.
     const before = result.looks.filter((look) => look.at < result.startAt! + 290);
     const after = result.looks.filter((look) => look.at > result.shownAt! + 20);
