@@ -3157,6 +3157,16 @@ class RunDeliveryCharacterizationTests(unittest.TestCase):
         with self.subTest("a listed path whose listing prints no JSON array"):
             candidate(adding, {unlisted: "story\n"})
             unjudged(f"the listing of {unlisted}", "printed something other than a JSON array of strings")
+        with self.subTest("a head git merge-tree can't merge with the base, which exits neither 0 nor 1"):
+            tree = sh("git", "rev-parse", "HEAD^{tree}", cwd=wt).stdout.strip()
+            orphan = sh("git", "commit-tree", "-m", "FX-2: an unrelated root", tree, cwd=wt).stdout.strip()
+            sh("git", "reset", "-q", "--hard", orphan, cwd=wt)
+            code, out = handoff()
+            self.assertEqual(code, 2, out)
+            self.assertIn("git merge-tree couldn't merge HEAD into origin/feature/FX-1", out)
+            self.assertIn("unrelated histories", out)  # git's own reason, carried into the refusal
+            self.assertNotIn("push first", out)  # refused at the conflict check, not passed on to the push check
+            self.assertNotIn("conflicts with", out)
 
     def test_a_lane_merges_the_base_before_hand_off_and_the_review_carries(self) -> None:
         """Decision 3: `base-merge` journals the lane's own authorization and prints the merge and its finish. The merge
