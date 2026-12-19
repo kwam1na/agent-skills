@@ -8862,6 +8862,10 @@ class ReusedCheckTests(MergeQueueTestCase):
         adopter = self.reusing()
         head = adopter.lane_commit("feature", {"tests/test_new.txt": "ok\n"})
         self.hand_off(adopter, "feature", head)
+        # The in-process reading reuses what the run below reuses, so its rows that find nothing can't pass on a
+        # reading that never reuses.
+        found, noted = self.reuse_read(adopter, head)
+        self.assertEqual((set(found), noted), ({"full"}, []))
         # The full check's usual duration is known, but a reused run has none to show.
         current = state_tool.read_state(adopter.state)
         state_tool.patch(adopter.state, writer="runner", version=current["version"], assignments={
