@@ -315,8 +315,12 @@ class ProbeTests(unittest.TestCase):
         self.assertIn("FSEvents delivered no file event within 0.2s, so nothing was measured", str(skipped.exception))
 
     def test_with_events_arriving_a_measuring_case_runs(self) -> None:
+        # A skip raised here would skip this row too, so the row turns one into its failure.
         with self.watching(delivers=True):
-            case = self.set_up()
+            try:
+                case = self.set_up()
+            except unittest.SkipTest as skipped:
+                self.fail(f"skipped though events arrived: {skipped}")
         self.assertTrue((case.root / "suite/__init__.py").exists())
 
 
