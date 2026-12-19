@@ -41,6 +41,7 @@ from tests.test_run_delivery import (PATTERN, POSIX_ONLY, Fixture, add_story, co
 from tests.test_run_delivery import stop_and_reap  # a process the case started: stopped, then waited for
 from tests.test_run_delivery import CACHED_MAIN, kept_fixture, watch_case
 from tests.test_run_delivery import case_machine, machine, set_capacity  # the case's own machine ledger
+from tests.quiet_git import quieten
 from tests.test_run_delivery_tracker import FileBackend, JiraBackend
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills" / "orchestrate-work" / "scripts"))
@@ -431,6 +432,64 @@ def loaded_run_delivery(case: unittest.TestCase, name: str) -> types.ModuleType:
     case.addCleanup(sys.modules.pop, spec.name, None)
     spec.loader.exec_module(module)
     return module
+
+
+class QueueHandoverTests(unittest.TestCase):
+    """The two refusals that keep fullHealth to one run a head while the queue moves between seats, in this process
+    with the record and the state tool stood in for: a give past its wait, and a start that got its lock too late."""
+
+    def setUp(self) -> None:
+        self.tool = loaded_run_delivery(self, "run_delivery_for_queue_handover")
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.lock = self.tmp / "full-health.lock"
+        self.enterContext(mock.patch.object(self.tool, "full_health_lock_path", lambda c: self.lock))
+
+    def test_a_give_past_its_wait_on_a_run_is_refused_and_moves_nothing_until_the_run_lets_go(self) -> None:
+        tool, moved = self.tool, []
+        self.enterContext(mock.patch.object(tool, "inputs_step", lambda c: moved.append("inputs")))
+        self.enterContext(mock.patch.object(tool, "state_tool_at", lambda c, folder, *argv: moved.append(argv)))
+        self.lock.write_text(json.dumps({"pid": 4242, "head": "a" * 40, "startedAt": "2026-12-19T00:00:00Z"}))
+        # A second open file is a lock of its own, so this process holds the run's lock against the give.
+        with open(self.lock, "a+") as run:
+            fcntl.flock(run, fcntl.LOCK_EX)
+            raised = []
+
+            def give() -> None:
+                try:
+                    tool.give_queue(None, self.tmp, "seat-b", 0.3)
+                except tool.Stop as stopped:
+                    raised.append(str(stopped))
+
+            # In a thread of its own, so a give that waits on past its --wait fails here rather than hangs the case.
+            giving = threading.Thread(target=give, daemon=True)
+            giving.start()
+            giving.join(10)
+            self.assertFalse(giving.is_alive(), "the give waited past its --wait for the run")
+            self.assertEqual(moved, [], "the give moved something while the run held its lock")
+        self.assertEqual(len(raised), 1, "the give wasn't refused")
+        self.assertRegex(raised[0], r"^scope\.handover_busy: fullHealth running at aaaaaaaaaa .*\(pid 4242\)")
+        tool.give_queue(None, self.tmp, "seat-b", 0.3)
+        self.assertEqual(moved[0], "inputs", "the give handed over before keeping what this seat carries")
+        self.assertEqual(moved[1][:6], ("scope", "give", "--scope", "queue", "--to", "seat-b"))
+        self.assertFalse(tool.read_lock(self.lock)[0], "the give kept the run's lock")
+
+    def test_a_start_that_gets_its_lock_after_the_queue_moved_runs_nothing(self) -> None:
+        tool = self.tool
+        seats = mock.Mock()
+        seats.holds.return_value = False
+        seats.holder.return_value = "seat-b"
+        # No shelf: a start that went on to read the binding would fail here.
+        self.enterContext(mock.patch.object(tool, "cfg", lambda: types.SimpleNamespace()))
+        self.enterContext(mock.patch.object(tool, "record_identity", lambda c: "the record"))
+        self.enterContext(mock.patch.object(tool, "shared_seat", lambda c: (seats, "doc", "seat-a")))
+        self.enterContext(mock.patch.object(tool.signal, "signal"))
+        out = io.TextIOWrapper(io.BytesIO(), write_through=True)
+        with contextlib.redirect_stdout(out):
+            tool.full_health_run(types.SimpleNamespace(head="b" * 40, record="the record"))
+        self.assertIn("the queue moved to seat seat-b, whose machine runs fullHealth at bbbbbbbbbb; this start runs "
+                      "nothing", out.buffer.getvalue().decode())
+        seats.holds.assert_called_once_with("doc", "seat-a", "queue")
+        self.assertFalse(tool.read_lock(self.lock)[0], "the start kept the run's lock")
 
 
 class DeferredFindingTests(unittest.TestCase):
@@ -5476,6 +5535,9 @@ def declare(fx: Fixture, text: str, branch: str = "feature/FX-1", path: str = ".
     if not other.exists():
         origin = sh("git", "remote", "get-url", "origin", cwd=fx.main).stdout.strip()
         sh("git", "clone", "-q", origin, other)
+        # A fixture repository like any other: quiet before anything commits in it, so no commit starts maintenance
+        # that races the next one's index write.
+        quieten(other)
     sh("git", "fetch", "-q", "origin", cwd=other)
     sh("git", "checkout", "-q", "-B", branch, f"origin/{branch}", cwd=other)
     target = other / path
