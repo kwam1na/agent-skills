@@ -314,6 +314,15 @@ class ProbeTests(unittest.TestCase):
             self.set_up()
         self.assertIn("FSEvents delivered no file event within 0.2s, so nothing was measured", str(skipped.exception))
 
+    def test_a_run_the_script_refused_for_want_of_events_skips_and_no_other_does(self) -> None:
+        case = MeasuringTests("test_no_test_found_is_the_runners_exit_five")
+        with self.assertRaises(unittest.SkipTest) as skipped:
+            case.unless_refused(2, "measure-test-writes: file events never arrived\n")
+        self.assertIn("FSEvents delivered no file event to the script", str(skipped.exception))
+        for code, stderr in ((2, "usage: bad\n"), (1, "file events never arrived\n"), (None, "")):
+            with self.subTest(code=code, stderr=stderr):
+                case.unless_refused(code, stderr)
+
     def test_with_events_arriving_a_measuring_case_runs(self) -> None:
         # A skip raised here would skip this row too, so the row turns one into its failure.
         with self.watching(delivers=True):
@@ -393,6 +402,29 @@ class WholeRunTests(unittest.TestCase):
         self.assertEqual(not_whole(subprocess.CompletedProcess([], 2, "", "usage: bad\n"), None), [])
 
 
+class OpenFoldersTests(unittest.TestCase):
+    """Opening the folders a test closed never costs the run its verdict."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+
+    def test_a_path_too_long_to_reach_costs_nothing(self) -> None:
+        (self.root / "held").mkdir()
+        too_long = OSError(errno.ENAMETOOLONG, "File name too long")
+        with mock.patch.object(measure.Path, "is_symlink", side_effect=too_long) as checked:
+            measure._open_folders(self.root)
+        checked.assert_called()
+
+    def test_a_folder_that_cannot_be_opened_or_is_gone_costs_nothing(self) -> None:
+        (self.root / "held").mkdir()
+        for failure in (PermissionError("cannot change this one"), FileNotFoundError("a leftover child removed it")):
+            with self.subTest(failure=failure), mock.patch.object(measure.os, "chmod", side_effect=failure) as chmod:
+                measure._open_folders(self.root)
+                chmod.assert_called()
+
+
 @unittest.skipUnless(sys.platform == "darwin", "file events are counted on macOS")
 class MeasuringTests(unittest.TestCase):
     """The whole command on a small suite: real file events, per module, and the runner's verdict."""
@@ -420,6 +452,11 @@ class MeasuringTests(unittest.TestCase):
                                "--output", str(self.output)],
                               cwd=self.root, capture_output=True, text=True, timeout=120,
                               env={**os.environ, "PYTHONPATH": str(ROOT)})
+
+    def unless_refused(self, code: int | None, stderr: str) -> None:
+        """A run the script refused because no file event arrived measured nothing, so the case skips, as setUp does."""
+        if code == 2 and "file events never arrived" in stderr:
+            self.skipTest("FSEvents delivered no file event to the script, so nothing was measured")
 
     def whole_run(self) -> tuple[subprocess.CompletedProcess, dict]:
         """The first of up to ``WHOLE_ATTEMPTS`` runs whose counts are whole, else the case fails with the last's.
@@ -496,11 +533,14 @@ class MeasuringTests(unittest.TestCase):
                 def test_fails(self): self.fail("no")
         """)
         result = self.measure()
+        self.unless_refused(result.returncode, result.stderr)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertFalse(json.loads(self.output.read_text(encoding="utf-8"))["passed"])
 
     def test_no_test_found_is_the_runners_exit_five(self) -> None:
-        self.assertEqual(self.measure().returncode, 5)
+        result = self.measure()
+        self.unless_refused(result.returncode, result.stderr)
+        self.assertEqual(result.returncode, 5)
 
     def test_a_terminate_stops_the_workers_and_removes_the_root(self) -> None:
         temps = self.root / "temps"
@@ -517,11 +557,14 @@ class MeasuringTests(unittest.TestCase):
                     time.sleep(120)
         """)
         process = subprocess.Popen([sys.executable, "-B", str(SCRIPT), "-s", "suite", "-t", "."], cwd=self.root,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
                                    env={**os.environ, "PYTHONPATH": str(ROOT), "TMPDIR": str(temps)})
         self.addCleanup(lambda: process.poll() is None and process.kill())
+        self.addCleanup(process.stderr.close)
         deadline = time.monotonic() + 60
         while not (pid_file.exists() and pid_file.read_text()) and time.monotonic() < deadline:
+            if process.poll() is not None:
+                self.unless_refused(process.returncode, process.stderr.read())
             time.sleep(0.05)
         worker = int(pid_file.read_text())
         process.terminate()
@@ -547,29 +590,18 @@ class MeasuringTests(unittest.TestCase):
                     pathlib.Path({str(ran)!r}).write_text("x")
         """)
         process = subprocess.Popen([sys.executable, "-B", str(SCRIPT), "-s", "suite", "-t", "."], cwd=self.root,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
                                    env={**os.environ, "PYTHONPATH": str(ROOT)})
         self.addCleanup(lambda: process.poll() is None and process.kill())
+        self.addCleanup(process.stderr.close)
         deadline = time.monotonic() + 60
         while not started.exists() and time.monotonic() < deadline:
+            if process.poll() is not None:
+                self.unless_refused(process.returncode, process.stderr.read())
             time.sleep(0.05)
         process.send_signal(signum)
         self.assertEqual(process.wait(timeout=60), 130)
         self.assertFalse(ran.exists())
-
-    def test_a_path_too_long_to_reach_costs_nothing(self) -> None:
-        (self.root / "held").mkdir()
-        too_long = OSError(errno.ENAMETOOLONG, "File name too long")
-        with mock.patch.object(measure.Path, "is_symlink", side_effect=too_long) as checked:
-            measure._open_folders(self.root)
-        checked.assert_called()
-
-    def test_a_folder_that_cannot_be_opened_or_is_gone_costs_nothing(self) -> None:
-        (self.root / "held").mkdir()
-        for failure in (PermissionError("cannot change this one"), FileNotFoundError("a leftover child removed it")):
-            with self.subTest(failure=failure), mock.patch.object(measure.os, "chmod", side_effect=failure) as chmod:
-                measure._open_folders(self.root)
-                chmod.assert_called()
 
     def test_a_link_a_test_left_does_not_open_what_it_points_to(self) -> None:
         temps = self.root / "temps"
@@ -587,6 +619,7 @@ class MeasuringTests(unittest.TestCase):
         result = subprocess.run([sys.executable, "-B", str(SCRIPT), "-s", "suite", "-t", "."], cwd=self.root,
                                 capture_output=True, text=True, timeout=120,
                                 env={**os.environ, "PYTHONPATH": str(ROOT), "TMPDIR": str(temps)})
+        self.unless_refused(result.returncode, result.stderr)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(stat.S_IMODE(outside.stat().st_mode), 0o500)
         self.assertEqual(list(temps.iterdir()), [])
@@ -605,6 +638,7 @@ class MeasuringTests(unittest.TestCase):
         result = subprocess.run([sys.executable, "-B", str(SCRIPT), "-s", "suite", "-t", ".", "--output", str(self.output)],
                                 cwd=self.root, capture_output=True, text=True, timeout=120,
                                 env={**os.environ, "PYTHONPATH": str(ROOT), "TMPDIR": str(temps)})
+        self.unless_refused(result.returncode, result.stderr)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(json.loads(self.output.read_text(encoding="utf-8"))["total"]["left"], 2)
         self.assertEqual(list(temps.iterdir()), [])
@@ -620,6 +654,7 @@ class MeasuringTests(unittest.TestCase):
         result = subprocess.run([sys.executable, "-B", str(SCRIPT), "-s", "suite", "-t", "."], cwd=self.root,
                                 capture_output=True, text=True, timeout=120,
                                 env={**os.environ, "PYTHONPATH": str(ROOT), "TMPDIR": str(temps)})
+        self.unless_refused(result.returncode, result.stderr)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(list(temps.iterdir()), [])
 
