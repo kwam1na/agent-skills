@@ -1919,6 +1919,7 @@ class ProgramHubRedrawTests(unittest.TestCase):
         self.root = Path(self.temporary.name).resolve() / "repo"
         self.root.mkdir()
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        quieten(self.root)
         self.programs = self.root / ".orchestration" / "program"
 
     def record(self, name: str, queue: list, journal: list = (), needs: dict | None = None) -> Path:

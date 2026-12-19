@@ -15,9 +15,11 @@ import os
 import re
 import signal
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from tests.collab_remotes import assert_fast_forwards_only
@@ -53,6 +55,32 @@ def process_runs(pid: int) -> bool:
 
 def files(folder: Path) -> dict[str, bytes]:
     return {str(path.relative_to(folder)): path.read_bytes() for path in sorted(folder.rglob("*")) if path.is_file()}
+
+
+def surfaces(fx, folder: Path) -> dict[str, object]:
+    """D20's surfaces of the record at `folder`, in the checkout `fx.main` whose remote is `fx.origin`: the record's
+    files, the partition refs here and on the remote, the plan's branch here and on the remote, and the checkout's
+    `.orchestration/deliveries`. Every branch is taken, so whichever is the plan's is among them."""
+    def refs(where: Path, prefix: str) -> str:
+        return sh("git", "for-each-ref", "--format=%(refname) %(objectname)", prefix, cwd=where).stdout
+
+    deliveries = fx.main / ".orchestration/deliveries"
+    return {"record": files(folder) if folder.is_dir() else None,
+            "partitions here": refs(fx.main, "refs/agent-skills"),
+            "partitions on the remote": refs(fx.origin, "refs/agent-skills"),
+            "branches here": refs(fx.main, "refs/heads"),
+            "branches on the remote": refs(fx.origin, "refs/heads"),
+            "deliveries": files(deliveries) if deliveries.is_dir() else None}
+
+
+def assert_surfaces_unchanged(fx, folder: Path, run) -> None:
+    """`run()`, a refused command and its own checks, leaves every one of D20's surfaces as it found them."""
+    before = surfaces(fx, folder)
+    run()
+    after = surfaces(fx, folder)
+    changed = [name for name in before if before[name] != after[name]]
+    if changed:
+        raise AssertionError(f"the refusal changed {', '.join(changed)}")
 
 
 def journal(folder: Path) -> list[dict]:
@@ -124,6 +152,47 @@ class PlanningRecordCase(unittest.TestCase):
         return path
 
 
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class SurfacesTests(unittest.TestCase):
+    """`assert_surfaces_unchanged` over a bare remote and one clone: a change to any one surface fails it."""
+
+    def test_each_surface_changed_alone_fails_and_none_changed_passes(self) -> None:
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        origin, main = tmp / "origin.git", tmp / "main"
+        sh("git", "init", "-q", "--bare", "--initial-branch=lead/FX-1", origin)
+        quieten(origin)
+        sh("git", "init", "-q", "--initial-branch=lead/FX-1", main)
+        quieten(main)
+        sh("git", "remote", "add", "origin", origin, cwd=main)
+        (main / "plan.md").write_text("# Plan\n")
+        commit(main, "the plan")
+        head = sh("git", "rev-parse", "HEAD", cwd=main).stdout.strip()
+        sh("git", "push", "-q", "origin", "lead/FX-1", cwd=main)
+        for where in (main, origin):
+            sh("git", "update-ref", f"refs/agent-skills/{KEY}/s-aaaaaaaaaaaa", head, cwd=where)
+        folder = main / ".orchestration/state/FX-1"
+        folder.mkdir(parents=True)
+        (folder / "journal.jsonl").write_text("{}\n")
+        (main / ".orchestration/deliveries").mkdir()
+        fx = SimpleNamespace(main=main, origin=origin)
+        assert_surfaces_unchanged(fx, folder, lambda: None)
+        changes = {
+            "record": lambda: (folder / "state.json").write_text("{}\n"),
+            "partitions here": lambda: sh("git", "update-ref", "-d", f"refs/agent-skills/{KEY}/s-aaaaaaaaaaaa",
+                                          cwd=main),
+            "partitions on the remote": lambda: sh("git", "update-ref", f"refs/agent-skills/{KEY}/s-bbbbbbbbbbbb",
+                                                   head, cwd=origin),
+            "branches here": lambda: sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q",
+                                        "--allow-empty", "-m", "a commit the refusal made", cwd=main),
+            "branches on the remote": lambda: sh("git", "update-ref", "refs/heads/lead/FX-2", head, cwd=origin),
+            "deliveries": lambda: (main / ".orchestration/deliveries/FX-1.json").write_text("{}\n"),
+        }
+        for name, change in changes.items():
+            with self.subTest(surface=name):
+                with self.assertRaisesRegex(AssertionError, f"the refusal changed {name}$"):
+                    assert_surfaces_unchanged(fx, folder, change)
+
+
 class PlanOpenTests(PlanningRecordCase):
     """plan-open's preconditions, each refused with the record left as it was, and the record it opens."""
 
@@ -131,15 +200,18 @@ class PlanOpenTests(PlanningRecordCase):
         fx = self.fixture()
         plan = fx.main / "docs/plan.md"
         plan.write_text(plan.read_text() + "\nAn edit not committed yet.\n")
-        code, out = self.flow(fx, "plan-open", "--plan", "docs/plan.md", "--key", KEY)
-        self.assertEqual(code, 2, out)
-        self.assertIn("plan.uncommitted", out)
+        # No record exists yet: every file under .orchestration stands for the one a refused plan-open might write.
+        nowhere = fx.main / ".orchestration"
+
+        def refused(plan: str, code: str) -> None:
+            done, out = self.flow(fx, "plan-open", "--plan", plan, "--key", KEY)
+            self.assertEqual((done, code in out), (2, True), out)
+
+        assert_surfaces_unchanged(fx, nowhere, lambda: refused("docs/plan.md", "plan.uncommitted"))
         sh("git", "checkout", "-q", "--", "docs/plan.md", cwd=fx.main)
         (fx.main / "docs/bare.md").write_text("# A plan with no front matter\n")
         commit(fx.main, "a bare plan")
-        code, out = self.flow(fx, "plan-open", "--plan", "docs/bare.md", "--key", KEY)
-        self.assertEqual(code, 2, out)
-        self.assertIn("plan.no_review_slug", out)
+        assert_surfaces_unchanged(fx, nowhere, lambda: refused("docs/bare.md", "plan.no_review_slug"))
         self.assertFalse((fx.main / ".orchestration/deliveries").exists())
         # An unshared record already kept for the key stays exactly as it is.
         folder = self.opened(fx)
@@ -239,11 +311,12 @@ class AdoptionTests(PlanningRecordCase):
     """lead-setup and lead-init take the planning record over in place: one record from the first draft on."""
 
     def refused(self, fx: Fixture, folder: Path, code: str, *argv: str) -> None:
-        """The command exits 2 with `code`, and the planning record's files are as they were."""
-        kept = files(folder)
-        done, out = self.flow(fx, *argv)
-        self.assertEqual((done, code in out), (2, True), out)
-        self.assertEqual(files(folder), kept)
+        """The command exits 2 with `code`, and D20's surfaces are as they were."""
+        def run() -> None:
+            done, out = self.flow(fx, *argv)
+            self.assertEqual((done, code in out), (2, True), out)
+
+        assert_surfaces_unchanged(fx, folder, run)
 
     def test_lead_setup_and_lead_init_adopt_the_planning_record_keeping_its_journal_partitions_and_hosted_identity(
             self) -> None:
@@ -502,10 +575,13 @@ class TwoSeatTests(PlanningRecordCase):
         code, out = self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md")
         self.assertEqual(code, 0, out)
         self.assertNotIn("next:", out)  # b hasn't endorsed this commit: short of joint approval, so no ticketing step
-        code, out = self.flow(fx, "lead-init")
-        self.assertEqual(code, 2, out)
-        self.assertIn("plan.endorsement_missing", out)
-        self.assertIn("Ben", out)
+        def refused(code: str, *words: str) -> None:
+            done, out = self.flow(fx, "lead-init")
+            self.assertEqual(done, 2, out)
+            for word in (code, *words):
+                self.assertIn(word, out)
+
+        assert_surfaces_unchanged(fx, a, lambda: refused("plan.endorsement_missing", "Ben"))
         sh("git", "pull", "-q", "--ff-only", cwd=b_repo)
         sh("git", "checkout", "-q", aligned, cwd=b_repo)
         code, out = self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md", cwd=b_repo)
@@ -513,11 +589,7 @@ class TwoSeatTests(PlanningRecordCase):
         self.assertNotIn("next:", out)
         sh("git", "switch", "-q", "lead/FX-1", cwd=b_repo)
         self.exchange(b, a)
-        kept = files(a)
-        code, out = self.flow(fx, "lead-init")
-        self.assertEqual(code, 2, out)
-        self.assertIn("plan.endorsement_stale", out)
-        self.assertEqual(files(a), kept)
+        assert_surfaces_unchanged(fx, a, lambda: refused("plan.endorsement_stale"))
         code, out = self.flow(fx, "lead-plan", "endorse", "--plan", "docs/plan.md", cwd=b_repo)
         self.assertEqual(code, 0, out)
         self.assertNotIn("next:", out)  # b's record hasn't taken a's endorsement of the re-keyed commit yet

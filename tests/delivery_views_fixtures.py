@@ -20,6 +20,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import render  # noqa: E402
 import views_common  # noqa: E402
+from tests.quiet_git import quieten
 
 
 VIEW = json.loads((SOURCE / "run-view.json").read_text(encoding="utf-8"))
@@ -180,6 +181,7 @@ class Repository:
     def __init__(self, directory: Path, raw_config: dict, renderers: list | None = None, state: str = "state"):
         self.root = directory
         subprocess.run(["git", "init", "-q"], cwd=directory, check=True)
+        quieten(directory)
         (directory / ".agents").mkdir()
         (directory / ".agents" / "delivery-views.json").write_text(json.dumps(raw_config), encoding="utf-8")
         renderers = renderers if renderers is not None else [

@@ -24,6 +24,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import agent_skills
+from tests.quiet_git import quieten
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -558,6 +559,7 @@ class BitbucketTests(SnapshotCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name) / "repo"
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        quieten(self.root)
         (self.root / ".agents").mkdir()
         (self.root / ".agents/orchestration.json").write_text(json.dumps(
             {"state": {"directory": "delivery", "renderers": [], "publishers": []}}), encoding="utf-8")
@@ -1057,6 +1059,7 @@ class GithubTests(SnapshotCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name) / "repo"
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        quieten(self.root)
         (self.root / ".agents").mkdir()
         (self.root / ".agents/orchestration.json").write_text(json.dumps(
             {"state": {"directory": "delivery", "renderers": [], "publishers": []}}), encoding="utf-8")
@@ -1333,6 +1336,7 @@ class JiraScopeTests(SnapshotCase):
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name) / "repo"
         subprocess.run(["git", "init", "-q", str(root)], check=True)
+        quieten(root)
         (root / "state").mkdir()
         (root / "state/plan.json").write_text(json.dumps({"units": [{"subject": "APP-26"}, {"subject": "APP-21"}]}),
                                               encoding="utf-8")
@@ -1994,6 +1998,7 @@ class ProgramSnapshotCase(SnapshotCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name) / "repo"
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        quieten(self.root)
         self.live = Path(self.temporary.name) / "live-record"
         self.archived = Path(self.temporary.name) / "archive/SHFT-7683/latest/state"
         for folder, first in ((self.live, "2026-10-20T12:00:00Z"), (self.archived, "2026-10-20T08:00:00.500Z")):

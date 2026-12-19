@@ -44,7 +44,8 @@ def write_bundle(output: Path, version: str, contents: bytes = b"bundle") -> str
 
 def git(root: Path, *arguments: str) -> str:
     done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "tag.gpgSign=false", "-c", "commit.gpgSign=false",
-                           *arguments], cwd=root, capture_output=True, text=True, check=True)
+                           "-c", "maintenance.auto=false", "-c", "gc.auto=0", *arguments],
+                          cwd=root, capture_output=True, text=True, check=True)
     return done.stdout
 
 

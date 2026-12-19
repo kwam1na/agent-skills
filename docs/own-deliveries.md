@@ -405,7 +405,10 @@ the conflicts and restoring these paths. Otherwise commit the restore. Retain
 the reviewed product source, tests, catalog, profiles, provenance and delivery
 documents. Keep the record and operational logs in the close-out archive.
 Run the integration gates and review on that exact candidate before publishing
-the change request to `main`.
+the change request to `main`. At that exact head, the one the pull request into
+`main` will carry, whichever branch holds it, run `GITHUB_EVENT_NAME=pull_request
+GITHUB_BASE_REF=main .venv/bin/python -m unittest tests.test_own_deliveries`: it
+fails while that head's binding still names its integration base.
 
 ## Hooks
 

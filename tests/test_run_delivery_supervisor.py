@@ -39,8 +39,9 @@ from tests.test_run_delivery import (PATTERN, POSIX_ONLY, Fixture, add_story, co
                                      node_environment, plan_delivery, setup_delivery, sh, stop_supervisors,
                                      write_results)
 from tests.test_run_delivery import stop_and_reap  # a process the case started: stopped, then waited for
-from tests.test_run_delivery import kept_fixture, watch_case
+from tests.test_run_delivery import CACHED_MAIN, kept_fixture, watch_case
 from tests.test_run_delivery import case_machine, machine, set_capacity  # the case's own machine ledger
+from tests.quiet_git import quieten
 from tests.test_run_delivery_tracker import FileBackend, JiraBackend
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills" / "orchestrate-work" / "scripts"))
@@ -143,6 +144,15 @@ with open(str(verdict) + ".runs", "a") as runs:
 said = verdict.read_text().strip() if verdict.exists() else ""
 if said == "slow":
     time.sleep(float(os.environ.get("FX_HEALTH_SECONDS", "30")))
+if said == "gated":
+    # Held open until the test writes the release file beside the verdict; a gate never opened fails the run.
+    bound = float(os.environ.get("FX_GATE_SECONDS", "300"))
+    release, deadline = pathlib.Path(str(verdict) + ".release"), time.monotonic() + bound
+    while not release.exists():
+        if time.monotonic() >= deadline:
+            print(f"fullHealth: the gate was never opened within {bound:g}s")
+            sys.exit(1)
+        time.sleep(0.1)
 if said == "lane-done":
     # The lane's last word lands while the pass waits on fullHealth: after its cleanup, before it reads the close.
     import subprocess
@@ -293,12 +303,19 @@ def remove_live_record(folder: Path) -> None:
 
 
 def record(fx: Fixture) -> dict:
+    """What `delivery_state.py show` prints, read in this process: a start of the tool per read cost the polling cases
+    most of their waits. `shown` reads it across the process boundary, as an adopter does."""
+    directory = fx.tmp / "record"
+    return json.loads(json.dumps({**delivery_state.show(directory), "publication": delivery_state.publication(directory)}))
+
+
+def shown(fx: Fixture) -> dict:
     return json.loads(sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py",
                          "--dir", fx.tmp / "record", "show").stdout)
 
 
 def state_tool(fx: Fixture, *argv) -> None:
-    sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py", "--dir",
+    sh(sys.executable, "-B", CACHED_MAIN, fx.release / "skills/orchestrate-work/scripts/delivery_state.py", "--dir",
        fx.tmp / "record", *argv, cwd=fx.main)
 
 
@@ -415,6 +432,64 @@ def loaded_run_delivery(case: unittest.TestCase, name: str) -> types.ModuleType:
     case.addCleanup(sys.modules.pop, spec.name, None)
     spec.loader.exec_module(module)
     return module
+
+
+class QueueHandoverTests(unittest.TestCase):
+    """The two refusals that keep fullHealth to one run a head while the queue moves between seats, in this process
+    with the record and the state tool stood in for: a give past its wait, and a start that got its lock too late."""
+
+    def setUp(self) -> None:
+        self.tool = loaded_run_delivery(self, "run_delivery_for_queue_handover")
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.lock = self.tmp / "full-health.lock"
+        self.enterContext(mock.patch.object(self.tool, "full_health_lock_path", lambda c: self.lock))
+
+    def test_a_give_past_its_wait_on_a_run_is_refused_and_moves_nothing_until_the_run_lets_go(self) -> None:
+        tool, moved = self.tool, []
+        self.enterContext(mock.patch.object(tool, "inputs_step", lambda c: moved.append("inputs")))
+        self.enterContext(mock.patch.object(tool, "state_tool_at", lambda c, folder, *argv: moved.append(argv)))
+        self.lock.write_text(json.dumps({"pid": 4242, "head": "a" * 40, "startedAt": "2026-12-19T00:00:00Z"}))
+        # A second open file is a lock of its own, so this process holds the run's lock against the give.
+        with open(self.lock, "a+") as run:
+            fcntl.flock(run, fcntl.LOCK_EX)
+            raised = []
+
+            def give() -> None:
+                try:
+                    tool.give_queue(None, self.tmp, "seat-b", 0.3)
+                except tool.Stop as stopped:
+                    raised.append(str(stopped))
+
+            # In a thread of its own, so a give that waits on past its --wait fails here rather than hangs the case.
+            giving = threading.Thread(target=give, daemon=True)
+            giving.start()
+            giving.join(10)
+            self.assertFalse(giving.is_alive(), "the give waited past its --wait for the run")
+            self.assertEqual(moved, [], "the give moved something while the run held its lock")
+        self.assertEqual(len(raised), 1, "the give wasn't refused")
+        self.assertRegex(raised[0], r"^scope\.handover_busy: fullHealth running at aaaaaaaaaa .*\(pid 4242\)")
+        tool.give_queue(None, self.tmp, "seat-b", 0.3)
+        self.assertEqual(moved[0], "inputs", "the give handed over before keeping what this seat carries")
+        self.assertEqual(moved[1][:6], ("scope", "give", "--scope", "queue", "--to", "seat-b"))
+        self.assertFalse(tool.read_lock(self.lock)[0], "the give kept the run's lock")
+
+    def test_a_start_that_gets_its_lock_after_the_queue_moved_runs_nothing(self) -> None:
+        tool = self.tool
+        seats = mock.Mock()
+        seats.holds.return_value = False
+        seats.holder.return_value = "seat-b"
+        # No shelf: a start that went on to read the binding would fail here.
+        self.enterContext(mock.patch.object(tool, "cfg", lambda: types.SimpleNamespace()))
+        self.enterContext(mock.patch.object(tool, "record_identity", lambda c: "the record"))
+        self.enterContext(mock.patch.object(tool, "shared_seat", lambda c: (seats, "doc", "seat-a")))
+        self.enterContext(mock.patch.object(tool.signal, "signal"))
+        out = io.TextIOWrapper(io.BytesIO(), write_through=True)
+        with contextlib.redirect_stdout(out):
+            tool.full_health_run(types.SimpleNamespace(head="b" * 40, record="the record"))
+        self.assertIn("the queue moved to seat seat-b, whose machine runs fullHealth at bbbbbbbbbb; this start runs "
+                      "nothing", out.buffer.getvalue().decode())
+        seats.holds.assert_called_once_with("doc", "seat-a", "queue")
+        self.assertFalse(tool.read_lock(self.lock)[0], "the start kept the run's lock")
 
 
 class DeferredFindingTests(unittest.TestCase):
@@ -1004,10 +1079,12 @@ class SupervisorProcessTests(unittest.TestCase):
         self.assertIn(f"supervisor: running; live view {first['address']}", out)
         self.assertTrue(first["address"].startswith("http://127.0.0.1:"))
         log = fx.tmp / "flow-log/FX-1.supervisor.log"
-        self.assertEqual(log.read_text().splitlines()[0], first["address"], "the first line isn't the live view")
+        lines = wait_for(lambda: log.exists() and log.read_text().splitlines(), "the supervisor log's first line", 30)
+        self.assertEqual(lines[0], first["address"], "the first line isn't the live view")
         with urllib.request.urlopen(first["address"], timeout=10) as page:
             self.assertEqual(page.status, 200)
-        self.assertEqual(sorted(child["name"] for child in first["children"]), ["live", "serve"])
+        # `lead-init` returns once the lock holds the address, before `serve` starts; the log's first line comes after.
+        self.assertEqual(sorted(child["name"] for child in settled_lock(fx)["children"]), ["live", "serve"])
         # Each pass reconciles, renders and copies the record to `latest`.
         done = wait_for(lambda: [p for p in passes(fx) if p.get("render") == "rendered"], "a rendered pass")[0]
         self.assertTrue(any(line.startswith("forgeSnapshot:") for line in done["reconcile"]), done)
@@ -1927,6 +2004,29 @@ class HeldRunLockTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 5)
 
 
+class GatedFullHealthTests(unittest.TestCase):
+    """The fixture's `gated` fullHealth run: it passes once the test opens its gate, and fails rather than hangs or
+    passes when a test never does."""
+
+    def run_gated(self, opened: bool) -> subprocess.CompletedProcess:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        script, verdict = Path(folder.name) / "full_health.py", Path(folder.name) / "health"
+        script.write_text(FULL_HEALTH)
+        verdict.write_text("gated")
+        if opened:
+            Path(str(verdict) + ".release").touch()
+        return subprocess.run([sys.executable, "-B", str(script)], capture_output=True, text=True, timeout=60,
+                              env={**os.environ, "FX_HEALTH": str(verdict), "FX_GATE_SECONDS": "0.3"})
+
+    def test_a_gate_never_opened_fails_the_run_within_its_bound(self) -> None:
+        shut = self.run_gated(opened=False)
+        self.assertEqual((shut.returncode, shut.stdout.strip()),
+                         (1, "fullHealth: the gate was never opened within 0.3s"), shut.stderr)
+        opened = self.run_gated(opened=True)
+        self.assertEqual((opened.returncode, opened.stdout), (0, ""), opened.stderr)
+
+
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class LeadAcceptChoosesChecksTests(unittest.TestCase):
     """Under selection.lead, the lead's acceptance chooses a candidate's checks or the fallback, never neither; the
@@ -2324,6 +2424,21 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
         self.assertIn("accepted FX-2 after its merge", out)
         self.assertNotIn("choose", out)
 
+    NEW_ENTRY = {"id": "tests.test_new", "argv": [sys.executable, "-B", "tests/test_new.py"], "cwd": ".",
+                 "reasons": ["the story's own module"], "prerequisites": []}
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class HandOffNamesChecksTests(unittest.TestCase):
+    """Under selection.lead, the proposal names the checks the change's readers and guards need, and the lane's hand-off names the ones it ran."""
+
+    run_quietly = True
+    setUpClass = classmethod(LeadAcceptChoosesChecksTests.setUpClass.__func__)
+    build_fixture = LeadAcceptChoosesChecksTests.build_fixture
+    fixture = LeadAcceptChoosesChecksTests.fixture
+    item = LeadAcceptChoosesChecksTests.item
+    under_proposal = staticmethod(LeadAcceptChoosesChecksTests.under_proposal)
+
     def test_checks_are_selected_with_the_readers_of_the_change_from_anywhere_in_the_checkout(self) -> None:
         fx = self.fixture(readers=[{"paths": ["src/one.txt"], "checks": ["tests.test_two"]}])
         hand_off(fx, "FX-2", "lane-1", checks="tests.test_one")
@@ -2483,8 +2598,64 @@ if Path({str(started.with_suffix(".armed"))!r}).exists():
         checked = [e for e in kinds(fx, "handoff.checked") if e.get("subject") == "FX-2"][-1]
         self.assertIn(note, checked["data"]["notes"])
 
-    NEW_ENTRY = {"id": "tests.test_new", "argv": [sys.executable, "-B", "tests/test_new.py"], "cwd": ".",
-                 "reasons": ["the story's own module"], "prerequisites": []}
+    def test_a_check_the_story_adds_is_named_at_handoff_selected_at_acceptance_and_run_by_the_queue(self) -> None:
+        fx = self.fixture()
+        base = json.loads((fx.main / ".agents/orchestration.json").read_text())
+        catalogue = {entry["id"]: entry for entry in base["selection"]["catalogue"]}
+        ran = fx.tmp / "test_new-ran"
+        new = {"id": "tests.test_new", "argv": [sys.executable, "-B", "tests/test_new.py"], "cwd": ".",
+               "reasons": ["the story's own module"], "prerequisites": []}
+        needy = {**new, "id": "tests.test_needy", "prerequisites": ["tests.test_one"]}
+        head = copy.deepcopy(base)
+        # The candidate redefines a base entry, adds two of its own, and reuses a binding check's id: only its own count.
+        head["selection"]["catalogue"] = [{**catalogue["tests.test_one"]},
+                                          {**catalogue["tests.test_two"], "argv": [sys.executable, "-B", "tools/gone.py"]},
+                                          new, needy, {**new, "id": "check"}]
+        out = hand_off(fx, "FX-2", "lane-1", checks="tests.test_two,tests.test_new", files={
+            ".agents/orchestration.json": json.dumps(head, indent=2),
+            "tests/test_new.py": f"from pathlib import Path\nPath({str(ran)!r}).write_text('ran')\n",
+            "tests/test_three.py": "# a module in neither catalogue\n"})
+        self.assertIn("- checks run: tests.test_two, tests.test_new (added by this story)", out)
+        self.assertEqual(self.item(fx)["namedChecks"], ["tests.test_two", "tests.test_new"])
+        handed = self.item(fx)["head"]
+        # The lane's working tree, not its head, now says otherwise: acceptance reads the head.
+        wt = fx.main / "lanes/FX-2"
+        (wt / ".agents/orchestration.json").write_text(json.dumps(base, indent=2))
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 1, out)
+        self.assertIn('proposed: lead-accept FX-2 --checks tests.test_new,tests.test_two --reason', out)
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_needy", "--reason", "why", cwd=fx.main)
+        self.assertEqual(code, 1, out)
+        self.assertIn("the selection was refused: ", out)
+        self.assertIn("tests.test_needy: prerequisites name unselected checks", out)
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "check", cwd=fx.main)
+        self.assertEqual(code, 2, out)
+        self.assertIn("the candidate's head: check (", out)
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_two,tests.test_new", "--reason",
+                            "the new module and its neighbour", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        selection = self.item(fx)["leadSelection"]
+        self.assertEqual((selection["head"], selection["checks"]), (handed, [catalogue["tests.test_two"], new]))
+        self.assertEqual(kinds(fx, "check.selected")[-1]["data"]["checks"], ["tests.test_two", "tests.test_new"])
+        sh("git", "checkout", "-q", "--", ".agents/orchestration.json", cwd=wt)
+        queue_run(fx, "FX-2")
+        item = self.item(fx)
+        self.assertEqual((item["stage"], item["checkSelection"]["by"]), ("merged", "lead"))
+        self.assertEqual(ran.read_text(), "ran", "the queue ran the story's own check at its head")
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class LeadRequeueChecksTests(unittest.TestCase):
+    """Under selection.lead, a re-queue records its checks at the handed head, and says which the stopped run lets the queue reuse; a binding without the option accepts as before."""
+
+    run_quietly = True
+    setUpClass = classmethod(LeadAcceptChoosesChecksTests.setUpClass.__func__)
+    NEW_ENTRY = LeadAcceptChoosesChecksTests.NEW_ENTRY
+    build_fixture = LeadAcceptChoosesChecksTests.build_fixture
+    build_handed = LeadAcceptChoosesChecksTests.build_handed
+    fixture = LeadAcceptChoosesChecksTests.fixture
+    handed_fixture = LeadAcceptChoosesChecksTests.handed_fixture
+    item = LeadAcceptChoosesChecksTests.item
 
     def stopped(self) -> tuple[Fixture, Path]:
         """FX-2 handed off with its own catalogue entry and a lane record of tests.test_one, accepted on tests.test_two,
@@ -2521,6 +2692,22 @@ if Path({str(flag)!r}).exists() and Path("src/one.txt").read_text() == "one\\n":
         finally:
             flag.unlink()
         self.assertEqual(self.item(fx)["stage"], "stopped", self.item(fx))
+
+    def reuse_line(self, binding: dict, rows: list[str], kept: list[str], selection: dict | None = None,
+                   changed: bool = False, base: str | None = None) -> str:
+        """The re-queue's forecast of what the queue reuses from a stopped run, which reads as stopped_reuse rules."""
+        module = loaded_run_delivery(self, "run_delivery_for_requeue_reuse")
+        self.addCleanup(setattr, module, "remote_head", module.remote_head)
+        module.remote_head = lambda branch: base or "b" * 40
+        c = types.SimpleNamespace(binding=binding, base_branch="main")
+        record = {"head": "h" * 40, "syncedHead": "s" * 40, "baseHead": "b" * 40,
+                  "checks": [{"id": name} for name in kept]}
+        item = {"head": "h" * 40, "stoppedRun": record, "checks": [{"id": name} for name in rows]}
+        return module.requeue_reuse(c, item, selection, changed=changed)
+
+    @staticmethod
+    def reuse_entry(name: str, *needs: str) -> dict:
+        return {"id": name, "argv": ["x"], "cwd": ".", "reasons": [name], "prerequisites": list(needs)}
 
     def test_a_requeue_records_its_checks_at_the_handed_head_and_refuses_what_select_refuses(self) -> None:
         fx, _ = self.stopped()
@@ -2600,22 +2787,6 @@ if Path({str(flag)!r}).exists() and Path("src/one.txt").read_text() == "one\\n":
         self.assertEqual((self.item(fx)["stage"], self.item(fx)["checkSelection"]),
                          ("merged", {"by": "provider", "fallback": ["check"]}))
 
-    def reuse_line(self, binding: dict, rows: list[str], kept: list[str], selection: dict | None = None,
-                   changed: bool = False, base: str | None = None) -> str:
-        """The re-queue's forecast of what the queue reuses from a stopped run, which reads as stopped_reuse rules."""
-        module = loaded_run_delivery(self, "run_delivery_for_requeue_reuse")
-        self.addCleanup(setattr, module, "remote_head", module.remote_head)
-        module.remote_head = lambda branch: base or "b" * 40
-        c = types.SimpleNamespace(binding=binding, base_branch="main")
-        record = {"head": "h" * 40, "syncedHead": "s" * 40, "baseHead": "b" * 40,
-                  "checks": [{"id": name} for name in kept]}
-        item = {"head": "h" * 40, "stoppedRun": record, "checks": [{"id": name} for name in rows]}
-        return module.requeue_reuse(c, item, selection, changed=changed)
-
-    @staticmethod
-    def reuse_entry(name: str, *needs: str) -> dict:
-        return {"id": name, "argv": ["x"], "cwd": ".", "reasons": [name], "prerequisites": list(needs)}
-
     def test_the_requeue_line_names_a_kept_check_another_selected_check_needs_as_run(self) -> None:
         binding = {"selection": {"lead": True, "catalogue": [self.reuse_entry("a"), self.reuse_entry("b"),
                                                              self.reuse_entry("c", "a")]}}
@@ -2636,6 +2807,16 @@ if Path({str(flag)!r}).exists() and Path("src/one.txt").read_text() == "one\\n":
         self.assertEqual(self.reuse_line(binding, ["a", "b"], ["a"]),
                          "reuse: a from the run that stopped at ssssssssss, each while its definition and "
                          "facts still match; runs: b")
+        # A re-queue that selects again says the same of the checks it selects now, in the order it selects them.
+        selection = {"head": "h" * 40, "checks": ["c", "b", "a"]}
+        self.assertEqual(self.reuse_line(binding, ["a", "b", "c"], ["b"], selection=selection, changed=True),
+                         "reuse: b from the run that stopped at ssssssssss, each while its definition and "
+                         "facts still match; runs: c, a")
+        # On the fallback, which none of the stopped run's checks is, the line names nothing reused.
+        fallback = {**binding, "fallback": [self.reuse_entry("check")]}
+        self.assertEqual(self.reuse_line(fallback, ["a", "b"], ["a"], changed=True),
+                         "reuse: nothing from the run that stopped at ssssssssss, each while its definition and "
+                         "facts still match; runs: check")
 
     def test_the_requeue_line_forecasts_no_reuse_for_another_head_or_a_moved_base(self) -> None:
         binding = {"selection": {"lead": True, "catalogue": [self.reuse_entry("a")]}}
@@ -2651,8 +2832,9 @@ if Path({str(flag)!r}).exists() and Path("src/one.txt").read_text() == "one\\n":
 
     def test_a_requeue_says_which_checks_the_stopped_run_lets_the_queue_reuse_and_which_it_runs(self) -> None:
         # The first check to run on the candidate fails once while the flag is armed; the base's re-run of it passes,
-        # so the stop is the candidate's own and keeps what passed.
-        fx = self.fixture()
+        # so the stop is the candidate's own and keeps what passed. FX-2 is handed off already; the base then gains the
+        # check, which the queue's sync brings to the candidate before any run.
+        fx = self.handed_fixture()
         m = fx.main
         flag = fx.tmp / "fail-once"
         (m / "tools/check.py").write_text(CHECK + f"""
@@ -2663,7 +2845,6 @@ if Path({str(flag)!r}).exists() and Path("src/one.txt").exists():
 """)
         commit(m, "FX-1: a check that fails once on the candidate on demand")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
-        hand_off(fx, "FX-2", "lane-1")
         code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_one,tests.test_two", "--reason", "both",
                             cwd=m)
         self.assertEqual(code, 0, out)
@@ -2685,81 +2866,19 @@ if Path({str(flag)!r}).exists() and Path("src/one.txt").exists():
         self.assertIn(f"reuse: {', '.join(passed)} from the run that stopped at {kept['syncedHead'][:10]}, each while "
                       f"its definition and facts still match; runs: {', '.join(others)}", out)
         # The queue does as the line said: what passed is reused, and the check that failed runs, failing once more.
+        # What a re-queue that selects again, one after the base moved and one on the fallback say is pinned by
+        # the in-process cases beside this one, which read the same line.
         item = stop()
         reused = [e["data"]["check"] for e in kinds(fx, "check.reused") if e.get("subject") == "FX-2"]
         self.assertEqual(reused, passed)
-        # A re-queue that selects again says the same of the checks it selects now.
-        kept = item["stoppedRun"]
-        passed = [row["id"] for row in kept["checks"]]
-        others = [row["id"] for row in item["checks"] if row["id"] not in passed]
-        code, out = fx.flow("lead-accept", "--requeue", "FX-2", "--checks", ",".join(reversed(passed + others)),
-                            "--reason", "both again", cwd=m)
-        self.assertEqual(code, 0, out)
-        self.assertIn(f"reuse: {', '.join(passed)} from the run that stopped at {kept['syncedHead'][:10]}, each while "
-                      f"its definition and facts still match; runs: {', '.join(reversed(others))}", out)
-        # The base moves before the next re-queue: nothing is reused, and the line says why.
-        item = stop()
+        # Stopped again, it keeps what passed again, for the next re-queue.
         self.assertTrue(item["stoppedRun"]["checks"], item)
-        before = item["stoppedRun"]["baseHead"]
-        (m / "docs-other.txt").write_text("other\n")
-        commit(m, "FX-1: move the base")
-        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
-        moved = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
-        code, out = fx.flow("lead-accept", "--requeue", "FX-2", cwd=m)
-        self.assertEqual(code, 0, out)
-        self.assertIn(f"reuse: none, since feature/FX-1 moved from {before[:10]} to {moved[:10]} after the stop, so "
-                      "every check runs again", out)
-        # On the fallback, which none of the stopped run's checks is, the line names nothing reused.
-        item = stop()
+        # A re-queue on the fallback clears the lead's selection, and the line it prints is for the checks it runs now:
+        # none of the stopped run's is the fallback's.
         code, out = fx.flow("lead-accept", "--requeue", "FX-2", "--full-suite", cwd=m)
         self.assertEqual(code, 0, out)
         self.assertIn(f"reuse: nothing from the run that stopped at {item['stoppedRun']['syncedHead'][:10]}, each while "
                       "its definition and facts still match; runs: check", out)
-
-    def test_a_check_the_story_adds_is_named_at_handoff_selected_at_acceptance_and_run_by_the_queue(self) -> None:
-        fx = self.fixture()
-        base = json.loads((fx.main / ".agents/orchestration.json").read_text())
-        catalogue = {entry["id"]: entry for entry in base["selection"]["catalogue"]}
-        ran = fx.tmp / "test_new-ran"
-        new = {"id": "tests.test_new", "argv": [sys.executable, "-B", "tests/test_new.py"], "cwd": ".",
-               "reasons": ["the story's own module"], "prerequisites": []}
-        needy = {**new, "id": "tests.test_needy", "prerequisites": ["tests.test_one"]}
-        head = copy.deepcopy(base)
-        # The candidate redefines a base entry, adds two of its own, and reuses a binding check's id: only its own count.
-        head["selection"]["catalogue"] = [{**catalogue["tests.test_one"]},
-                                          {**catalogue["tests.test_two"], "argv": [sys.executable, "-B", "tools/gone.py"]},
-                                          new, needy, {**new, "id": "check"}]
-        out = hand_off(fx, "FX-2", "lane-1", checks="tests.test_two,tests.test_new", files={
-            ".agents/orchestration.json": json.dumps(head, indent=2),
-            "tests/test_new.py": f"from pathlib import Path\nPath({str(ran)!r}).write_text('ran')\n",
-            "tests/test_three.py": "# a module in neither catalogue\n"})
-        self.assertIn("- checks run: tests.test_two, tests.test_new (added by this story)", out)
-        self.assertEqual(self.item(fx)["namedChecks"], ["tests.test_two", "tests.test_new"])
-        handed = self.item(fx)["head"]
-        # The lane's working tree, not its head, now says otherwise: acceptance reads the head.
-        wt = fx.main / "lanes/FX-2"
-        (wt / ".agents/orchestration.json").write_text(json.dumps(base, indent=2))
-        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
-        self.assertEqual(code, 1, out)
-        self.assertIn('proposed: lead-accept FX-2 --checks tests.test_new,tests.test_two --reason', out)
-        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_needy", "--reason", "why", cwd=fx.main)
-        self.assertEqual(code, 1, out)
-        self.assertIn("the selection was refused: ", out)
-        self.assertIn("tests.test_needy: prerequisites name unselected checks", out)
-        code, out = fx.flow("lead-accept", "FX-2", "--checks", "check", cwd=fx.main)
-        self.assertEqual(code, 2, out)
-        self.assertIn("the candidate's head: check (", out)
-        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_two,tests.test_new", "--reason",
-                            "the new module and its neighbour", cwd=fx.main)
-        self.assertEqual(code, 0, out)
-        selection = self.item(fx)["leadSelection"]
-        self.assertEqual((selection["head"], selection["checks"]), (handed, [catalogue["tests.test_two"], new]))
-        self.assertEqual(kinds(fx, "check.selected")[-1]["data"]["checks"], ["tests.test_two", "tests.test_new"])
-        sh("git", "checkout", "-q", "--", ".agents/orchestration.json", cwd=wt)
-        queue_run(fx, "FX-2")
-        item = self.item(fx)
-        self.assertEqual((item["stage"], item["checkSelection"]["by"]), ("merged", "lead"))
-        self.assertEqual(ran.read_text(), "ran", "the queue ran the story's own check at its head")
 
     def test_without_lead_selection_acceptance_is_as_before_and_refuses_a_choice(self) -> None:
         fx = self.fixture(lead=False)
@@ -2885,6 +3004,7 @@ class SupervisorBlockerTests(unittest.TestCase):
         self.repo = self.tmp / "repo"
         self.repo.mkdir()
         sh("git", "init", "-q", "-b", "main", cwd=self.repo)
+        quieten(self.repo)
         (self.repo / "a.txt").write_text("a\n")
         commit(self.repo, "a")
         self.head = sh("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()
@@ -3523,6 +3643,15 @@ class SupervisorPassTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         return listed(self, passes(fx)[-1])
 
+    def handed_fixture(self, **settings) -> tuple[Fixture, Path]:
+        """The delivery with FX-2 handed off by lane-1, and its checkout: built once for each set of settings and put
+        back for each case, see `kept_fixture`."""
+        return kept_fixture(self, self.build_handed, **settings)
+
+    def build_handed(self, **settings) -> tuple[Fixture, Path]:
+        fx = self.build_fixture(**settings)
+        return fx, hand_off(fx, "FX-2", "lane-1")
+
     def merged(self, fx: Fixture, key: str, lane: str) -> Path:
         wt = hand_off(fx, key, lane)
         code, out = fx.flow("lead-accept", key, cwd=fx.main)
@@ -3556,8 +3685,7 @@ class SupervisorPassTests(unittest.TestCase):
         self.assertEqual(changes.read_bytes(), logged, "an added change with no reason was recorded")
 
     def test_a_failed_ready_leaves_the_hand_off_pending_and_names_the_adapter(self) -> None:
-        fx = self.fixture()
-        hand_off(fx, "FX-2", "lane-1")
+        fx, _ = self.handed_fixture()
         code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main, env={**fx.env, "FAKE_FORGE_READY": "refuse"})
         self.assertEqual(code, 1, out)
         self.assertIn("couldn't be marked ready, so the hand-off stays pending", out)
@@ -3575,9 +3703,10 @@ class SupervisorPassTests(unittest.TestCase):
         self.assertTrue(json.loads((fx.tmp / "forge.json").read_text())["https://forge.test/pr/1"]["draft"],
                         "a refused acceptance marked the draft ready")
 
-    def merged_by_hand(self, fx: Fixture, key: str, lane: str) -> Path:
-        """A story handed off and waiting for the lead, then merged outside the queue with its head landing on the base."""
-        wt = hand_off(fx, key, lane)
+    def merged_by_hand(self, fx: Fixture, key: str, lane: str, wt: Path | None = None) -> Path:
+        """A story handed off and waiting for the lead (from its checkout `wt`, when it already is), then merged outside
+        the queue with its head landing on the base."""
+        wt = wt or hand_off(fx, key, lane)
         head = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
         sh("git", "push", "-q", "origin", "HEAD:refs/heads/feature/FX-1", cwd=wt)
         forge = json.loads((fx.tmp / "forge.json").read_text())
@@ -3592,8 +3721,8 @@ class SupervisorPassTests(unittest.TestCase):
         return wt
 
     def test_a_merge_before_the_lead_accepted_keeps_its_checkout_and_says_so_until_accepted(self) -> None:
-        fx = self.fixture()
-        wt = self.merged_by_hand(fx, "FX-2", "lane-1")
+        fx, wt = self.handed_fixture()
+        wt = self.merged_by_hand(fx, "FX-2", "lane-1", wt)
         last = self.once(fx)
         self.assertTrue(wt.exists(), "the pass removed the checkout lead-accept reads")
         self.assertIn("FX-2: waits for the lead's decision on its merge", last["cleanup"])
@@ -3613,8 +3742,8 @@ class SupervisorPassTests(unittest.TestCase):
         self.assertFalse(wt.exists(), "the checkout outlived the lead's decision")
 
     def test_a_journaled_decision_also_ends_the_wait_on_a_merge_before_the_lead_accepted(self) -> None:
-        fx = self.fixture()
-        wt = self.merged_by_hand(fx, "FX-2", "lane-1")
+        fx, wt = self.handed_fixture()
+        wt = self.merged_by_hand(fx, "FX-2", "lane-1", wt)
         self.once(fx)
         self.assertTrue(wt.exists())
         code, out = fx.flow("lead-decide", "--subject", "FX-3", "--text", "About other work", "--why", "FX-3 changed",
@@ -3653,8 +3782,8 @@ class SupervisorPassTests(unittest.TestCase):
         self.assertFalse(wt.exists())
 
     def test_lead_cleanup_leaves_the_checkout_a_decision_still_needs(self) -> None:
-        fx = self.fixture()
-        wt = self.merged_by_hand(fx, "FX-2", "lane-1")
+        fx, wt = self.handed_fixture()
+        wt = self.merged_by_hand(fx, "FX-2", "lane-1", wt)
         self.once(fx)
         code, out = fx.flow("lead-cleanup", "FX-2", cwd=fx.main)
         self.assertEqual(code, 1, out)
@@ -3739,6 +3868,10 @@ class SupervisorPassTests(unittest.TestCase):
         last = self.once(fx)
         self.assertEqual([item for item in last["needsYou"] if "merged before you accepted" in item["text"]], [])
         self.assertFalse(wt.exists())
+        # The record this module reads in-process is the one the installed tool prints across the process boundary.
+        read, printed = record(fx), shown(fx)
+        for part in ("state", "journal", "publication", "focus"):
+            self.assertEqual(read[part], printed[part], part)
 
     def test_a_leftover_wait_on_a_merged_item_does_not_open_its_handed_proof(self) -> None:
         fx = self.fixture()
@@ -3808,15 +3941,6 @@ class SupervisorPassTests(unittest.TestCase):
         settled = next(p for p in record(fx)["state"]["planned"] if p["subject"] == "FX-2")
         self.assertEqual(settled["stage"], "settled", "the close removed the settled story from the record")
 
-    def closable_fixture(self) -> Fixture:
-        """The closable delivery, built once and put back for each case: see `kept_fixture`."""
-        return kept_fixture(self, self.build_closable)
-
-    def build_closable(self) -> Fixture:
-        fx = self.build_fixture()
-        self.closable(fx)
-        return fx
-
     def closable(self, fx: Fixture) -> None:
         """No finish lines, FX-2 merged, its lane done, FX-3 removed: nothing holds the close."""
         path = fx.main / ".agents/deliveries/FX-1.json"
@@ -3839,6 +3963,32 @@ class SupervisorPassTests(unittest.TestCase):
         held = self.once(fx)["closeHeldBy"]
         self.assertTrue(any(words in h for h in held), held)
         self.assertEqual(kinds(fx, "delivery.closed"), [], "the delivery closed while something held it")
+
+    def holds(self, fx: Fixture) -> list[str]:
+        return self.once(fx)["closeHeldBy"]
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class SupervisorCloseHoldTests(unittest.TestCase):
+    """One pass at a time, with `lead-run --once`: what holds the close, each on its own, and what lets it go."""
+
+    run_quietly = True
+    setUpClass = classmethod(SupervisorPassTests.setUpClass.__func__)
+    build_fixture = SupervisorPassTests.build_fixture
+    closable = SupervisorPassTests.closable
+    fixture = SupervisorPassTests.fixture
+    holds_alone = SupervisorPassTests.holds_alone
+    merged = SupervisorPassTests.merged
+    once = SupervisorPassTests.once
+
+    def closable_fixture(self) -> Fixture:
+        """The closable delivery, built once and put back for each case: see `kept_fixture`."""
+        return kept_fixture(self, self.build_closable)
+
+    def build_closable(self) -> Fixture:
+        fx = self.build_fixture()
+        self.closable(fx)
+        return fx
 
     def test_each_condition_holds_the_close_on_its_own(self) -> None:
         fx = self.closable_fixture()
@@ -3960,18 +4110,6 @@ class SupervisorPassTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertNotIn("The close waits on", out)
 
-    def test_accepted_drafts_hold_the_close_when_the_merge_step_refuses_them(self) -> None:
-        fx = self.fixture(grant_ready=False, merge_needs_ready=False)
-        hand_off(fx, "FX-2", "lane-1")
-        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
-        self.assertEqual(code, 0, out)
-        conf_path = fx.main / ".agents/run-delivery.json"
-        conf = json.loads(conf_path.read_text())
-        conf["forge"]["mergeNeedsReady"] = True
-        conf_path.write_text(json.dumps(conf, indent=2))
-        commit(fx.main, "FX-1: the merge step refuses drafts now")
-        self.holds_alone(fx, "Accepted as drafts while the merge step refuses drafts: FX-2")
-
     def test_the_runner_s_blocker_clears_with_its_hold_or_with_base_repaired(self) -> None:
         fx = self.closable_fixture()
         # A lane still working keeps the delivery open throughout, so each pass shows what else holds.
@@ -4010,6 +4148,30 @@ class SupervisorPassTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertFalse(any("Serving is held" in h for h in self.once(fx)["closeHeldBy"]))
 
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class SupervisorDraftRequeueTests(unittest.TestCase):
+    """One pass at a time, with `lead-run --once`: drafts the merge step refuses, and a stopped candidate the lead re-queues."""
+
+    run_quietly = True
+    setUpClass = classmethod(SupervisorPassTests.setUpClass.__func__)
+    build_fixture = SupervisorPassTests.build_fixture
+    build_handed = SupervisorPassTests.build_handed
+    handed_fixture = SupervisorPassTests.handed_fixture
+    holds_alone = SupervisorPassTests.holds_alone
+    once = SupervisorPassTests.once
+
+    def test_accepted_drafts_hold_the_close_when_the_merge_step_refuses_them(self) -> None:
+        fx, _ = self.handed_fixture(grant_ready=False, merge_needs_ready=False)
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        conf_path = fx.main / ".agents/run-delivery.json"
+        conf = json.loads(conf_path.read_text())
+        conf["forge"]["mergeNeedsReady"] = True
+        conf_path.write_text(json.dumps(conf, indent=2))
+        commit(fx.main, "FX-1: the merge step refuses drafts now")
+        self.holds_alone(fx, "Accepted as drafts while the merge step refuses drafts: FX-2")
+
     def test_a_merge_step_that_refuses_drafts_needs_the_grant(self) -> None:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
@@ -4022,8 +4184,7 @@ class SupervisorPassTests(unittest.TestCase):
         self.assertIn("wrong    pull requests marked ready: forge.mergeNeedsReady says", out)
 
     def test_a_stopped_candidate_merges_after_requeue_without_a_new_hand_off(self) -> None:
-        fx = self.fixture(grant_ready=False, merge_needs_ready=False)
-        wt = hand_off(fx, "FX-2", "lane-1")
+        fx, wt = self.handed_fixture(grant_ready=False, merge_needs_ready=False)
         code, out = fx.flow("lead-accept", "--requeue", "FX-2", cwd=fx.main)
         self.assertEqual(code, 2, out)
         self.assertIn("isn't stopped (queued)", out)
@@ -4087,8 +4248,7 @@ class SupervisorPassTests(unittest.TestCase):
         so neither the close's hold nor a lead command's status line names the resolved stop. check.started writes no
         lane row, so the row the requeue put back is the one the status line reads until the outcome. The requeue
         leaves every other candidate in the queue as it was."""
-        fx = self.fixture(grant_ready=False, merge_needs_ready=False)
-        hand_off(fx, "FX-2", "lane-1")
+        fx, _ = self.handed_fixture(grant_ready=False, merge_needs_ready=False)
         code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
         self.assertEqual(code, 0, out)
         queue_run(fx, "FX-2")
@@ -4125,8 +4285,7 @@ class SupervisorPassTests(unittest.TestCase):
         self.assertFalse(any("FX-2 stopped" in h for h in self.once(fx)["closeHeldBy"]))
 
     def test_a_stop_the_lead_requeues_narrates_to_one_setback_closed_at_the_requeue(self) -> None:
-        fx = self.fixture(grant_ready=False, merge_needs_ready=False)
-        hand_off(fx, "FX-2", "lane-1")
+        fx, _ = self.handed_fixture(grant_ready=False, merge_needs_ready=False)
         code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
         self.assertEqual(code, 0, out)
         queue_run(fx, "FX-2")
@@ -4151,6 +4310,19 @@ class SupervisorPassTests(unittest.TestCase):
         self.assertEqual([(t["opening"], t["closing"], t["state"], t["cost"]) for t in story["threads"]],
                          [(stop["id"], requeued["id"], "closed", cost)])
         self.assertEqual(story["digest"]["setbacks"], {"closed": 1, "cost": cost, "standing": []})
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class SupervisorFinishLineTests(unittest.TestCase):
+    """One pass at a time, with `lead-run --once`: the finish lines, and the close waiting for its condition."""
+
+    run_quietly = True
+    setUpClass = classmethod(SupervisorPassTests.setUpClass.__func__)
+    build_fixture = SupervisorPassTests.build_fixture
+    fixture = SupervisorPassTests.fixture
+    holds = SupervisorPassTests.holds
+    merged = SupervisorPassTests.merged
+    once = SupervisorPassTests.once
 
     def test_each_finish_line_is_journalled_once_when_its_proofs_are_done(self) -> None:
         fx = self.fixture()
@@ -4245,145 +4417,6 @@ class SupervisorPassTests(unittest.TestCase):
             state_tool(fx, "journal", "--kind", "finish.met", "--subject", ident, "--data", json.dumps({"finish": ident}))
         last = self.once(fx)
         self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
-
-    def holds(self, fx: Fixture) -> list[str]:
-        return self.once(fx)["closeHeldBy"]
-
-    def test_a_lane_that_goes_quiet_after_its_hand_off_is_cleaned_up_when_its_story_merges(self) -> None:
-        fx = self.fixture()
-        code, out = fx.flow("lead-init", "--replace", cwd=fx.main)
-        self.assertEqual(code, 0, out)
-        # A pass saw the lane at work before it handed off; its hand-off is its last word, and no pass runs after it.
-        code, out = fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "lane-1", cwd=fx.main)
-        self.assertEqual(code, 0, out)
-        state_tool(fx, "focus", "--lane", "lane-1", "--text", "building FX-2", "--state", "working")
-        self.once(fx)
-        wt = hand_off(fx, "FX-2", "lane-1", assign=False)
-        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
-        self.assertEqual(code, 0, out)
-        queue_run(fx, "FX-2")
-        held = self.holds(fx)
-        self.assertFalse(wt.exists(), "a lane quiet since its hand-off kept its checkout after the merge")
-        self.assertEqual(len([e for e in kinds(fx, "cleanup.done") if e.get("subject") == "FX-2"]), 1)
-        self.assertFalse(any("lane-1" in h for h in held), held)
-
-    def lane_with_two_stories(self) -> Fixture:
-        """lane-1 takes both stories, so the lead can give it the second around the first's merge."""
-        fx = self.fixture()
-        m = fx.main
-        code, out = fx.flow("lead-own", "--lane", "lane-1", "--move", "src/two*", "--from", "lane-2", cwd=m)
-        self.assertEqual(code, 0, out)
-        return fx
-
-    def test_an_assignment_before_the_merge_isnt_the_lane_moving_off(self) -> None:
-        fx = self.lane_with_two_stories()
-        m = fx.main
-        wt = hand_off(fx, "FX-2", "lane-1")
-        # The lead gives lane-1 its next story before FX-2 merges, and the lane is still at work on FX-2.
-        code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-1", "--title", "lane-1", cwd=m)
-        self.assertEqual(code, 0, out)
-        state_tool(fx, "focus", "--lane", "lane-1", "--text", "fixing FX-2's docs", "--state", "working")
-        code, out = fx.flow("lead-accept", "FX-2", cwd=m)
-        self.assertEqual(code, 0, out)
-        queue_run(fx, "FX-2")
-        self.once(fx)
-        self.assertTrue(wt.exists(), "an assignment made before the merge counted as the lane moving off it")
-        self.assertIn("FX-2: waits for lane-1 to move off it", passes(fx)[-1]["cleanup"])
-
-    def test_another_lanes_assignment_after_the_merge_isnt_this_lane_moving_off(self) -> None:
-        fx = self.fixture()
-        m = fx.main
-        code, out = fx.flow("lead-init", "--replace", cwd=m)
-        self.assertEqual(code, 0, out)
-        wt = hand_off(fx, "FX-2", "lane-1")
-        state_tool(fx, "focus", "--lane", "lane-1", "--text", "fixing FX-2's docs", "--state", "working")
-        code, out = fx.flow("lead-accept", "FX-2", cwd=m)
-        self.assertEqual(code, 0, out)
-        queue_run(fx, "FX-2")
-        # After the merge the lead gives lane-2, not lane-1, its story: lane-1 hasn't moved off FX-2.
-        code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-2", "--title", "lane-2", cwd=m)
-        self.assertEqual(code, 0, out)
-        self.once(fx)
-        self.assertTrue(wt.exists(), "another lane's assignment counted as lane-1 moving off its merged story")
-        self.assertIn("FX-2: waits for lane-1 to move off it", passes(fx)[-1]["cleanup"])
-
-    def test_a_lane_assigned_other_work_after_its_story_merges_has_moved_off_it(self) -> None:
-        fx = self.lane_with_two_stories()
-        m = fx.main
-        # The lane says it is still at work on FX-2 after handing it off, so the merge alone doesn't move it off.
-        wt = hand_off(fx, "FX-2", "lane-1")
-        state_tool(fx, "focus", "--lane", "lane-1", "--text", "fixing FX-2's docs", "--state", "working")
-        self.once(fx)
-        code, out = fx.flow("lead-accept", "FX-2", cwd=m)
-        self.assertEqual(code, 0, out)
-        queue_run(fx, "FX-2")
-        self.once(fx)
-        self.assertTrue(wt.exists())
-        self.assertIn("FX-2: waits for lane-1 to move off it", passes(fx)[-1]["cleanup"])
-        # The lead gives lane-1 its next story: an assignment after the merge is the lane moving off FX-2.
-        code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-1", "--title", "lane-1", cwd=m)
-        self.assertEqual(code, 0, out)
-        row = next(lane for lane in record(fx)["state"]["lanes"] if lane["id"] == "lane-1")
-        self.assertNotIn(row["state"], ("idle", "done"), "the row alone would read as moved off, so this proves nothing")
-        self.once(fx)
-        self.assertFalse(wt.exists(), "a lane assigned other work after its story merged kept that story's checkout")
-        self.assertEqual(len([e for e in kinds(fx, "cleanup.done") if e.get("subject") == "FX-2"]), 1)
-
-    def test_a_lane_at_work_with_no_pass_before_the_merge_keeps_its_checkout(self) -> None:
-        fx = self.fixture()
-        code, out = fx.flow("lead-init", "--replace", cwd=fx.main)
-        self.assertEqual(code, 0, out)
-        # The lane says it is at work after its hand-off, and the story is accepted and merged before any pass runs:
-        # the record itself has to carry the lane's word past the queue resting its row.
-        wt = hand_off(fx, "FX-2", "lane-1")
-        state_tool(fx, "focus", "--lane", "lane-1", "--text", "fixing FX-2's docs", "--state", "working")
-        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
-        self.assertEqual(code, 0, out)
-        queue_run(fx, "FX-2")
-        row = next(lane for lane in record(fx)["state"]["lanes"] if lane["id"] == "lane-1")
-        self.assertEqual((row["state"], row["focus"], row.get("focusBy")), ("idle", "FX-2 merged", "runner"), row)
-        self.assertEqual(row.get("restedFrom", {}).get("state"), "working", row)
-        self.once(fx)
-        self.assertTrue(wt.exists(), "the checkout of a lane still at work was removed after the merge")
-        self.assertIn("FX-2: waits for lane-1 to move off it", passes(fx)[-1]["cleanup"])
-        state_tool(fx, "focus", "--lane", "lane-1", "--text", "done", "--state", "done")
-        self.once(fx)
-        self.assertFalse(wt.exists(), "the merged story wasn't cleaned up once its lane moved off it")
-
-    def test_a_lanes_word_kept_on_its_row_outranks_an_older_one_a_pass_remembered(self) -> None:
-        fx = self.fixture()
-        code, out = fx.flow("lead-init", "--replace", cwd=fx.main)
-        self.assertEqual(code, 0, out)
-        # A pass sees the lane just handed off and remembers that; the lane then says it is at work, and the story
-        # merges before another pass. The record's kept word is newer than the pass log's and has to win.
-        wt = hand_off(fx, "FX-2", "lane-1")
-        self.once(fx)
-        state_tool(fx, "focus", "--lane", "lane-1", "--text", "fixing FX-2's docs", "--state", "working")
-        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
-        self.assertEqual(code, 0, out)
-        queue_run(fx, "FX-2")
-        self.assertEqual(passes(fx)[-1]["laneWords"]["lane-1"]["state"], "handed", "the pass didn't remember the older word")
-        self.once(fx)
-        self.assertTrue(wt.exists(), "an older word the pass remembered outranked the lane's word kept on its row")
-        self.assertIn("FX-2: waits for lane-1 to move off it", passes(fx)[-1]["cleanup"])
-        state_tool(fx, "focus", "--lane", "lane-1", "--text", "done", "--state", "done")
-        self.once(fx)
-        self.assertFalse(wt.exists(), "the merged story wasn't cleaned up once its lane moved off it")
-
-    def test_a_lane_that_says_it_is_done_after_its_hand_off_is_cleaned_up_when_its_story_merges(self) -> None:
-        fx = self.fixture()
-        code, out = fx.flow("lead-init", "--replace", cwd=fx.main)
-        self.assertEqual(code, 0, out)
-        # The lane's own last word, since its hand-off and seen by a pass before the merge, is that it is done.
-        wt = hand_off(fx, "FX-2", "lane-1")
-        state_tool(fx, "focus", "--lane", "lane-1", "--text", "finished", "--state", "done")
-        self.once(fx)
-        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
-        self.assertEqual(code, 0, out)
-        queue_run(fx, "FX-2")
-        self.once(fx)
-        self.assertFalse(wt.exists(), "a lane done since its hand-off kept its checkout after the merge")
-        self.assertEqual(len([e for e in kinds(fx, "cleanup.done") if e.get("subject") == "FX-2"]), 1)
 
     def test_the_close_waits_for_its_condition_and_each_failure_path_holds_it(self) -> None:
         fx = self.fixture()
@@ -4522,6 +4555,154 @@ class SupervisorPassTests(unittest.TestCase):
         self.once(fx)
         self.assertEqual(len(kinds(fx, "delivery.closed")), 1)
         self.assertEqual(json.loads((fx.tmp / "flow-log/FX-1.closed.json").read_text())["archive"], str(archive))
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class SupervisorLaneMovedOffTests(unittest.TestCase):
+    """One pass at a time, with `lead-run --once`: when a lane has moved off its merged story, and its checkout goes."""
+
+    run_quietly = True
+    setUpClass = classmethod(SupervisorPassTests.setUpClass.__func__)
+    build_fixture = SupervisorPassTests.build_fixture
+    fixture = SupervisorPassTests.fixture
+    holds = SupervisorPassTests.holds
+    once = SupervisorPassTests.once
+
+    def lane_with_two_stories(self) -> Fixture:
+        """lane-1 takes both stories, so the lead can give it the second around the first's merge."""
+        fx = self.fixture()
+        m = fx.main
+        code, out = fx.flow("lead-own", "--lane", "lane-1", "--move", "src/two*", "--from", "lane-2", cwd=m)
+        self.assertEqual(code, 0, out)
+        return fx
+
+    def test_a_lane_that_goes_quiet_after_its_hand_off_is_cleaned_up_when_its_story_merges(self) -> None:
+        fx = self.fixture()
+        code, out = fx.flow("lead-init", "--replace", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        # A pass saw the lane at work before it handed off; its hand-off is its last word, and no pass runs after it.
+        code, out = fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "lane-1", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        state_tool(fx, "focus", "--lane", "lane-1", "--text", "building FX-2", "--state", "working")
+        self.once(fx)
+        wt = hand_off(fx, "FX-2", "lane-1", assign=False)
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        queue_run(fx, "FX-2")
+        held = self.holds(fx)
+        self.assertFalse(wt.exists(), "a lane quiet since its hand-off kept its checkout after the merge")
+        self.assertEqual(len([e for e in kinds(fx, "cleanup.done") if e.get("subject") == "FX-2"]), 1)
+        self.assertFalse(any("lane-1" in h for h in held), held)
+
+    def test_an_assignment_before_the_merge_isnt_the_lane_moving_off(self) -> None:
+        fx = self.lane_with_two_stories()
+        m = fx.main
+        wt = hand_off(fx, "FX-2", "lane-1")
+        # The lead gives lane-1 its next story before FX-2 merges, and the lane is still at work on FX-2.
+        code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-1", "--title", "lane-1", cwd=m)
+        self.assertEqual(code, 0, out)
+        state_tool(fx, "focus", "--lane", "lane-1", "--text", "fixing FX-2's docs", "--state", "working")
+        code, out = fx.flow("lead-accept", "FX-2", cwd=m)
+        self.assertEqual(code, 0, out)
+        queue_run(fx, "FX-2")
+        self.once(fx)
+        self.assertTrue(wt.exists(), "an assignment made before the merge counted as the lane moving off it")
+        self.assertIn("FX-2: waits for lane-1 to move off it", passes(fx)[-1]["cleanup"])
+
+    def test_another_lanes_assignment_after_the_merge_isnt_this_lane_moving_off(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        code, out = fx.flow("lead-init", "--replace", cwd=m)
+        self.assertEqual(code, 0, out)
+        wt = hand_off(fx, "FX-2", "lane-1")
+        state_tool(fx, "focus", "--lane", "lane-1", "--text", "fixing FX-2's docs", "--state", "working")
+        code, out = fx.flow("lead-accept", "FX-2", cwd=m)
+        self.assertEqual(code, 0, out)
+        queue_run(fx, "FX-2")
+        # After the merge the lead gives lane-2, not lane-1, its story: lane-1 hasn't moved off FX-2.
+        code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-2", "--title", "lane-2", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.once(fx)
+        self.assertTrue(wt.exists(), "another lane's assignment counted as lane-1 moving off its merged story")
+        self.assertIn("FX-2: waits for lane-1 to move off it", passes(fx)[-1]["cleanup"])
+
+    def test_a_lane_assigned_other_work_after_its_story_merges_has_moved_off_it(self) -> None:
+        fx = self.lane_with_two_stories()
+        m = fx.main
+        # The lane says it is still at work on FX-2 after handing it off, so the merge alone doesn't move it off.
+        wt = hand_off(fx, "FX-2", "lane-1")
+        state_tool(fx, "focus", "--lane", "lane-1", "--text", "fixing FX-2's docs", "--state", "working")
+        self.once(fx)
+        code, out = fx.flow("lead-accept", "FX-2", cwd=m)
+        self.assertEqual(code, 0, out)
+        queue_run(fx, "FX-2")
+        self.once(fx)
+        self.assertTrue(wt.exists())
+        self.assertIn("FX-2: waits for lane-1 to move off it", passes(fx)[-1]["cleanup"])
+        # The lead gives lane-1 its next story: an assignment after the merge is the lane moving off FX-2.
+        code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-1", "--title", "lane-1", cwd=m)
+        self.assertEqual(code, 0, out)
+        row = next(lane for lane in record(fx)["state"]["lanes"] if lane["id"] == "lane-1")
+        self.assertNotIn(row["state"], ("idle", "done"), "the row alone would read as moved off, so this proves nothing")
+        self.once(fx)
+        self.assertFalse(wt.exists(), "a lane assigned other work after its story merged kept that story's checkout")
+        self.assertEqual(len([e for e in kinds(fx, "cleanup.done") if e.get("subject") == "FX-2"]), 1)
+
+    def test_a_lane_at_work_with_no_pass_before_the_merge_keeps_its_checkout(self) -> None:
+        fx = self.fixture()
+        code, out = fx.flow("lead-init", "--replace", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        # The lane says it is at work after its hand-off, and the story is accepted and merged before any pass runs:
+        # the record itself has to carry the lane's word past the queue resting its row.
+        wt = hand_off(fx, "FX-2", "lane-1")
+        state_tool(fx, "focus", "--lane", "lane-1", "--text", "fixing FX-2's docs", "--state", "working")
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        queue_run(fx, "FX-2")
+        row = next(lane for lane in record(fx)["state"]["lanes"] if lane["id"] == "lane-1")
+        self.assertEqual((row["state"], row["focus"], row.get("focusBy")), ("idle", "FX-2 merged", "runner"), row)
+        self.assertEqual(row.get("restedFrom", {}).get("state"), "working", row)
+        self.once(fx)
+        self.assertTrue(wt.exists(), "the checkout of a lane still at work was removed after the merge")
+        self.assertIn("FX-2: waits for lane-1 to move off it", passes(fx)[-1]["cleanup"])
+        state_tool(fx, "focus", "--lane", "lane-1", "--text", "done", "--state", "done")
+        self.once(fx)
+        self.assertFalse(wt.exists(), "the merged story wasn't cleaned up once its lane moved off it")
+
+    def test_a_lanes_word_kept_on_its_row_outranks_an_older_one_a_pass_remembered(self) -> None:
+        fx = self.fixture()
+        code, out = fx.flow("lead-init", "--replace", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        # A pass sees the lane just handed off and remembers that; the lane then says it is at work, and the story
+        # merges before another pass. The record's kept word is newer than the pass log's and has to win.
+        wt = hand_off(fx, "FX-2", "lane-1")
+        self.once(fx)
+        state_tool(fx, "focus", "--lane", "lane-1", "--text", "fixing FX-2's docs", "--state", "working")
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        queue_run(fx, "FX-2")
+        self.assertEqual(passes(fx)[-1]["laneWords"]["lane-1"]["state"], "handed", "the pass didn't remember the older word")
+        self.once(fx)
+        self.assertTrue(wt.exists(), "an older word the pass remembered outranked the lane's word kept on its row")
+        self.assertIn("FX-2: waits for lane-1 to move off it", passes(fx)[-1]["cleanup"])
+        state_tool(fx, "focus", "--lane", "lane-1", "--text", "done", "--state", "done")
+        self.once(fx)
+        self.assertFalse(wt.exists(), "the merged story wasn't cleaned up once its lane moved off it")
+
+    def test_a_lane_that_says_it_is_done_after_its_hand_off_is_cleaned_up_when_its_story_merges(self) -> None:
+        fx = self.fixture()
+        code, out = fx.flow("lead-init", "--replace", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        # The lane's own last word, since its hand-off and seen by a pass before the merge, is that it is done.
+        wt = hand_off(fx, "FX-2", "lane-1")
+        state_tool(fx, "focus", "--lane", "lane-1", "--text", "finished", "--state", "done")
+        self.once(fx)
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        queue_run(fx, "FX-2")
+        self.once(fx)
+        self.assertFalse(wt.exists(), "a lane done since its hand-off kept its checkout after the merge")
+        self.assertEqual(len([e for e in kinds(fx, "cleanup.done") if e.get("subject") == "FX-2"]), 1)
 
 
 def tracked(fx: Fixture, backend_class, updates: str | None = None):
@@ -5189,6 +5370,38 @@ class SupervisorTrackerTests(unittest.TestCase):
         self.assertNotIn("failed", "\n".join(line for line in out.splitlines() if "final" in line), out)
         self.assertFalse((fx.tmp / "archive/FX-1/latest/flow-log/detached-run.log").exists())
 
+    def test_a_running_supervisor_posts_a_command_s_entry_within_one_pass_and_once_across_a_resume(self) -> None:
+        fx, backend = self.fixture()
+        m = fx.main
+        code, out = fx.flow("lead-run", "--resume", cwd=m, env=running(fx))
+        self.assertEqual(code, 0, out)
+        wait_for(lambda: passes(fx), "a first pass")
+        state_tool(fx, "journal", "--kind", "blocker.recorded", "--text", "the API is down")
+        seen = len(passes(fx))
+        wait_for(lambda: len(passes(fx)) > seen + 1, "a whole pass after the entry")
+        self.assertEqual(len([t for t in epic_comments(backend) if "the API is down" in t]), 1, epic_comments(backend))
+        first = lock_of(fx)
+        os.kill(first["pid"], signal.SIGKILL)
+        wait_for(lambda: not alive(first["pid"]), "the supervisor to die")
+        code, out = fx.flow("lead-run", "--resume", cwd=m, env=running(fx))
+        self.assertEqual(code, 0, out)
+        seen = len(passes(fx))
+        wait_for(lambda: len(passes(fx)) > seen + 1, "two passes after the resume")
+        self.assertEqual(len([t for t in epic_comments(backend) if "the API is down" in t]), 1, "posted twice")
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class SupervisorFollowUpTests(unittest.TestCase):
+    """What the supervisor reads of the tracker publisher's follow-up filings, and what holds the close while they wait."""
+
+    run_quietly = True
+    setUpClass = classmethod(SupervisorTrackerTests.setUpClass.__func__)
+    closable = SupervisorTrackerTests.closable
+    closed_listing = SupervisorTrackerTests.closed_listing
+    fixture = SupervisorTrackerTests.fixture
+    once = SupervisorTrackerTests.once
+    retried = SupervisorTrackerTests.retried
+
     def test_a_follow_up_whose_filing_fails_doesnt_hold_the_close_is_listed_unfiled_and_is_filed_once(self) -> None:
         # `"noDeferrals": false` is a delivery without the key: the deferred finding is filed as a follow-up.
         fx, backend = self.fixture(noDeferrals=False)
@@ -5307,25 +5520,6 @@ class SupervisorTrackerTests(unittest.TestCase):
         self.assertEqual(len(backend.read()["calls"]), calls)
         self.assertFalse([i for i in last["needsYou"] if i["holding"] and i["source"].startswith("tracker")], last)
 
-    def test_a_running_supervisor_posts_a_command_s_entry_within_one_pass_and_once_across_a_resume(self) -> None:
-        fx, backend = self.fixture()
-        m = fx.main
-        code, out = fx.flow("lead-run", "--resume", cwd=m, env=running(fx))
-        self.assertEqual(code, 0, out)
-        wait_for(lambda: passes(fx), "a first pass")
-        state_tool(fx, "journal", "--kind", "blocker.recorded", "--text", "the API is down")
-        seen = len(passes(fx))
-        wait_for(lambda: len(passes(fx)) > seen + 1, "a whole pass after the entry")
-        self.assertEqual(len([t for t in epic_comments(backend) if "the API is down" in t]), 1, epic_comments(backend))
-        first = lock_of(fx)
-        os.kill(first["pid"], signal.SIGKILL)
-        wait_for(lambda: not alive(first["pid"]), "the supervisor to die")
-        code, out = fx.flow("lead-run", "--resume", cwd=m, env=running(fx))
-        self.assertEqual(code, 0, out)
-        seen = len(passes(fx))
-        wait_for(lambda: len(passes(fx)) > seen + 1, "two passes after the resume")
-        self.assertEqual(len([t for t in epic_comments(backend) if "the API is down" in t]), 1, "posted twice")
-
 
 FOCUSED_REASON = "The gate is still being optimized."
 PASS_WORDING = re.compile(r"\bpass(ed|es|ing)?\b", re.IGNORECASE)
@@ -5342,6 +5536,9 @@ def declare(fx: Fixture, text: str, branch: str = "feature/FX-1", path: str = ".
     if not other.exists():
         origin = sh("git", "remote", "get-url", "origin", cwd=fx.main).stdout.strip()
         sh("git", "clone", "-q", origin, other)
+        # A fixture repository like any other: quiet before anything commits in it, so no commit starts maintenance
+        # that races the next one's index write.
+        quieten(other)
     sh("git", "fetch", "-q", "origin", cwd=other)
     sh("git", "checkout", "-q", "-B", branch, f"origin/{branch}", cwd=other)
     target = other / path
@@ -5505,25 +5702,6 @@ class SupervisorPostureTests(unittest.TestCase):
                 self.assertNotIn("fullHealth", closed_of(fx))
                 self.assertNotIn("skipped", json.dumps(closed_of(fx)))
 
-    def test_the_base_moving_to_focused_after_a_failed_run_frees_the_close_and_is_recorded_once(self) -> None:
-        fx = self.fixture()
-        (fx.tmp / "health").write_text("fail")
-        self.once(fx)
-        self.assertTrue(any(h.startswith("fullHealth failed at") for h in self.once(fx)["closeHeldBy"]))
-        self.assertEqual(health_runs(fx), 1)
-        declare(fx, declaration())
-        last = self.once(fx)
-        self.assertEqual(last["closeHeldBy"], [], last)
-        self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
-        self.once(fx)
-        self.assertEqual(health_runs(fx), 1, "a run started once the base said focused")
-        changed = posture_moves(fx)
-        self.assertEqual(len(changed), 1, changed)
-        assert_facts(self, changed[0], "posture.changed",
-                     {"from": "gate", "to": "focused", "source": "origin/feature/FX-1", "why": FOCUSED_REASON})
-        self.assertEqual(len(skips(fx)), 1)
-        self.assertEqual(plan_of(fx)["closeOut"]["fullHealth"], "skipped")
-
     def test_a_failed_run_at_exactly_the_tip_that_says_focused_holds_nothing(self) -> None:
         fx = self.fixture()
         tip = declare(fx, declaration())
@@ -5561,21 +5739,6 @@ class SupervisorPostureTests(unittest.TestCase):
         self.assertEqual(closed_of(fx)["fullHealth"]["reason"], shown)
         self.assertEqual(len(skips(fx)), 1)
 
-    def test_focused_anywhere_but_the_tip_of_the_remote_base_gets_nothing(self) -> None:
-        fx = self.fixture()
-        declare(fx, declaration("gate", "The gate is on."))
-        # A candidate's branch, the lead's working tree, and a local commit nobody pushed.
-        sh("git", "checkout", "-q", "-b", "feature/candidate", "origin/feature/FX-1", cwd=fx.tmp / "declaring")
-        (fx.tmp / "declaring/.agents/delivery-posture.json").write_text(declaration())
-        commit(fx.tmp / "declaring", "a candidate says focused")
-        sh("git", "push", "-q", "origin", "feature/candidate", cwd=fx.tmp / "declaring")
-        (fx.main / ".agents/delivery-posture.json").write_text(declaration())
-        commit(fx.main, "a local commit nobody pushed")
-        (fx.main / ".agents/delivery-posture.json").write_text(declaration("focused", "And the working tree."))
-        self.once(fx)
-        self.assertEqual(health_runs(fx), 1, "fullHealth didn't run under the base's gate")
-        self.assertEqual(skips(fx), [])
-
     def test_a_malformed_declaration_runs_with_the_reason_named_once(self) -> None:
         fx = self.fixture()
         declare(fx, '{"schemaVersion": "delivery-posture/1", "posture": "focused", "reason": "   "}\n')
@@ -5593,33 +5756,6 @@ class SupervisorPostureTests(unittest.TestCase):
             "from": "gate", "to": "gate", "source": "origin/feature/FX-1",
             "why": "posture_malformed: .agents/delivery-posture.json on origin/feature/FX-1: its reason is missing or blank; the posture is gate."})
         self.assertNotIn("closeOut", plan_of(fx))
-
-    def test_the_delivery_s_base_decides_when_the_binding_names_another(self) -> None:
-        for delivery_says, binding_says, runs in (("gate", "focused", 1), ("focused", "gate", 0)):
-            with self.subTest(delivery=delivery_says, binding=binding_says):
-                fx = Fixture(self.generation, self.receipt)
-                self.addCleanup(fx.close)
-                self.addCleanup(stop_supervisors, fx.tmp)
-                path = supervised(fx)
-                fix_criteria(path)
-                d = json.loads(path.read_text())
-                d["baseBranch"] = "feature/FX-1"
-                path.write_text(json.dumps(d, indent=2))
-                binding_path = fx.main / ".agents/orchestration.json"
-                binding = json.loads(binding_path.read_text())
-                binding["base"]["ref"] = "main"
-                binding["bases"] = ["feature/FX-1"]
-                binding_path.write_text(json.dumps(binding, indent=2))
-                commit(fx.main, "FX-1: a binding based elsewhere")
-                sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
-                fx.env["RUN_DELIVERY_BASE"] = "feature/FX-1"
-                code, out = fx.flow("lead-init", cwd=fx.main)
-                self.assertEqual(code, 0, out)
-                self.closable(fx)
-                declare(fx, declaration(delivery_says, "Said on the delivery's base."))
-                declare(fx, declaration(binding_says, "Said on the binding's base."), branch="main")
-                self.once(fx)
-                self.assertEqual(health_runs(fx), runs)
 
     def test_lead_close_with_the_supervisor_down_records_the_skip_the_same_way(self) -> None:
         fx = self.fixture()
@@ -5655,6 +5791,80 @@ class SupervisorPostureTests(unittest.TestCase):
         self.assertNotIn("fullHealth", closed_of(fx))
         self.assertFalse((fx.tmp / "flow-log/FX-1.full-health.jsonl").exists())
         self.assertNotIn("closeOut", plan_of(fx))
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class SupervisorPostureTipTests(unittest.TestCase):
+    """The posture is read at the tip of the delivery's own remote base, and a running supervisor follows that tip as it moves."""
+
+    run_quietly = True
+    setUpClass = classmethod(SupervisorPostureTests.setUpClass.__func__)
+    build_fixture = SupervisorPostureTests.build_fixture
+    closable = SupervisorPostureTests.closable
+    fixture = SupervisorPostureTests.fixture
+    merged = SupervisorPostureTests.merged
+    once = SupervisorPostureTests.once
+
+    def test_the_base_moving_to_focused_after_a_failed_run_frees_the_close_and_is_recorded_once(self) -> None:
+        fx = self.fixture()
+        (fx.tmp / "health").write_text("fail")
+        self.once(fx)
+        self.assertTrue(any(h.startswith("fullHealth failed at") for h in self.once(fx)["closeHeldBy"]))
+        self.assertEqual(health_runs(fx), 1)
+        declare(fx, declaration())
+        last = self.once(fx)
+        self.assertEqual(last["closeHeldBy"], [], last)
+        self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
+        self.once(fx)
+        self.assertEqual(health_runs(fx), 1, "a run started once the base said focused")
+        changed = posture_moves(fx)
+        self.assertEqual(len(changed), 1, changed)
+        assert_facts(self, changed[0], "posture.changed",
+                     {"from": "gate", "to": "focused", "source": "origin/feature/FX-1", "why": FOCUSED_REASON})
+        self.assertEqual(len(skips(fx)), 1)
+        self.assertEqual(plan_of(fx)["closeOut"]["fullHealth"], "skipped")
+
+    def test_focused_anywhere_but_the_tip_of_the_remote_base_gets_nothing(self) -> None:
+        fx = self.fixture()
+        declare(fx, declaration("gate", "The gate is on."))
+        # A candidate's branch, the lead's working tree, and a local commit nobody pushed.
+        sh("git", "checkout", "-q", "-b", "feature/candidate", "origin/feature/FX-1", cwd=fx.tmp / "declaring")
+        (fx.tmp / "declaring/.agents/delivery-posture.json").write_text(declaration())
+        commit(fx.tmp / "declaring", "a candidate says focused")
+        sh("git", "push", "-q", "origin", "feature/candidate", cwd=fx.tmp / "declaring")
+        (fx.main / ".agents/delivery-posture.json").write_text(declaration())
+        commit(fx.main, "a local commit nobody pushed")
+        (fx.main / ".agents/delivery-posture.json").write_text(declaration("focused", "And the working tree."))
+        self.once(fx)
+        self.assertEqual(health_runs(fx), 1, "fullHealth didn't run under the base's gate")
+        self.assertEqual(skips(fx), [])
+
+    def test_the_delivery_s_base_decides_when_the_binding_names_another(self) -> None:
+        for delivery_says, binding_says, runs in (("gate", "focused", 1), ("focused", "gate", 0)):
+            with self.subTest(delivery=delivery_says, binding=binding_says):
+                fx = Fixture(self.generation, self.receipt)
+                self.addCleanup(fx.close)
+                self.addCleanup(stop_supervisors, fx.tmp)
+                path = supervised(fx)
+                fix_criteria(path)
+                d = json.loads(path.read_text())
+                d["baseBranch"] = "feature/FX-1"
+                path.write_text(json.dumps(d, indent=2))
+                binding_path = fx.main / ".agents/orchestration.json"
+                binding = json.loads(binding_path.read_text())
+                binding["base"]["ref"] = "main"
+                binding["bases"] = ["feature/FX-1"]
+                binding_path.write_text(json.dumps(binding, indent=2))
+                commit(fx.main, "FX-1: a binding based elsewhere")
+                sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+                fx.env["RUN_DELIVERY_BASE"] = "feature/FX-1"
+                code, out = fx.flow("lead-init", cwd=fx.main)
+                self.assertEqual(code, 0, out)
+                self.closable(fx)
+                declare(fx, declaration(delivery_says, "Said on the delivery's base."))
+                declare(fx, declaration(binding_says, "Said on the binding's base."), branch="main")
+                self.once(fx)
+                self.assertEqual(health_runs(fx), runs)
 
     def test_one_running_supervisor_honours_the_new_tip_with_no_help(self) -> None:
         fx = self.fixture()
@@ -6011,7 +6221,6 @@ class CloseStoppedPartwayTests(unittest.TestCase):
         self.assertIn(code, (0, 1), out)
         self.assert_finished(fx)
 
-
     def test_a_close_held_only_by_a_running_full_health_still_names_a_resume(self) -> None:
         """A running fullHealth clears when it ends, on a pass of its own, so it alone doesn't name lead-close."""
         fx = self.closable_fixture()
@@ -6082,6 +6291,30 @@ class CloseStoppedPartwayTests(unittest.TestCase):
         state_tool(fx, "journal", "--kind", "delivery.closed", "--data", "{}")
         code, out = fx.flow("lead-run", "--once", cwd=fx.main)
         self.assertEqual(code, 0, out)
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class CloseMarkedOnEachPathTests(unittest.TestCase):
+    """A clean close, a close journaled without marks, and a close reopened and closed again, each read by the record's two marks on each path."""
+
+    run_quietly = True
+    setUpClass = classmethod(CloseStoppedPartwayTests.setUpClass.__func__)
+    assert_finished = CloseStoppedPartwayTests.assert_finished
+    assert_partway = CloseStoppedPartwayTests.assert_partway
+    closable = CloseStoppedPartwayTests.closable
+    closable_fixture = CloseStoppedPartwayTests.closable_fixture
+    closing_entry = CloseStoppedPartwayTests.closing_entry
+    drawn = CloseStoppedPartwayTests.drawn
+    finish_with_resume = CloseStoppedPartwayTests.finish_with_resume
+    fixture = CloseStoppedPartwayTests.fixture
+    marks = CloseStoppedPartwayTests.marks
+    once = CloseStoppedPartwayTests.once
+    status = CloseStoppedPartwayTests.status
+    stopped_at = CloseStoppedPartwayTests.stopped_at
+    # Its own closable delivery, built once by the first case to ask: see `CloseStoppedPartwayTests.closable_fixture`.
+    built: tuple | None = None
+    setUp = CloseStoppedPartwayTests.setUp
+    tearDownClass = classmethod(CloseStoppedPartwayTests.tearDownClass.__func__)
 
     def test_a_clean_close_and_a_clean_second_close_on_each_path(self) -> None:
         for path in ("supervisor", "lead-close"):
@@ -6259,12 +6492,13 @@ class SupervisorPostMergeTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         return fx
 
-    def merged_fixture(self) -> Fixture:
-        """The delivery with FX-2 merged, built once and put back for each case: see `kept_fixture`."""
-        return kept_fixture(self, self.build_merged)
+    def merged_fixture(self, **binding) -> Fixture:
+        """The delivery with FX-2 merged, built once for each binding and put back for each case: see `kept_fixture`.
+        The queue never runs fullHealth, so a case may set its verdict after the merge as well as before it."""
+        return kept_fixture(self, self.build_merged, **binding)
 
-    def build_merged(self) -> Fixture:
-        fx = self.build_fixture()
+    def build_merged(self, **binding) -> Fixture:
+        fx = self.build_fixture(**binding)
         self.merged(fx, "FX-2", "lane-1")
         return fx
 
@@ -6480,10 +6714,155 @@ class SupervisorPostMergeTests(unittest.TestCase):
         self.assertTrue(any(e.get("head") == merged and e.get("result") == "passed" for e in results), results)
         self.assertEqual(json.loads(binding.read_text()), standing)
 
-    def test_a_failure_that_passes_alone_is_flaky_holds_nothing_and_the_next_pass_verifies(self) -> None:
+    def test_a_close_out_run_of_its_own_that_is_flaky_holds_nothing(self) -> None:
         fx = self.fixture(fullHealthRerun=FLAKY_RERUN)
         (fx.tmp / "health").write_text("flaky")
+        (fx.tmp / "flow-log").mkdir(parents=True, exist_ok=True)
+        with open(fx.tmp / "flow-log/plan-changes.jsonl", "a") as changes:
+            changes.write(json.dumps({"type": "change", "id": "c1", "kind": "removed", "subjects": ["FX-2", "FX-3"],
+                                      "by": "lead", "why": "Out of scope.", "at": "2026-01-01T00:00:00Z"}) + "\n")
+        decided(fx)
+        last = self.once(fx)
+        self.assertEqual([e["kind"] for e in self.base_events(fx)], ["base.flaky"])
+        self.assertTrue(last["closeOut"][0].startswith("fullHealth flaky at"), last)
+        self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
+
+    def test_a_merge_runs_full_health_with_the_close_still_held_and_once_at_its_head(self) -> None:
+        fx = self.merged_fixture()
+        for _ in range(3):
+            self.assertTrue(self.once(fx)["closeHeldBy"])
+        self.assertEqual(health_runs(fx), 1, "fullHealth didn't run after the merge, or ran again at its head")
+        head = self.base_tip(fx)
+        [result] = self.results(fx)
+        self.assertEqual((result["head"], result["result"], result["merge"]["subject"]), (head, "passed", "FX-2"))
+        self.assertEqual(passes(fx)[-1]["fullHealth"], f"fullHealth passed at {head[:10]}", passes(fx)[-1])
+
+    def serving_waits(self, fx: Fixture) -> bool:
+        """Whether serve waits for base.repaired, as the installed queue reads the journal."""
+        said = sh(sys.executable, "-B", "-c", "import sys, pathlib; sys.path.insert(0, sys.argv[1]); import delivery_state; "
+                  "print(delivery_state.base_awaits_repair(delivery_state.read_journal(pathlib.Path(sys.argv[2]))))",
+                  fx.release / "skills/orchestrate-work/scripts", fx.tmp / "record").stdout.strip()
+        return said == "True"
+
+    def test_a_lane_that_says_done_during_the_pass_is_cleaned_up_before_the_close(self) -> None:
+        fx = self.fixture()
+        (fx.tmp / "flow-log").mkdir(parents=True, exist_ok=True)
+        with open(fx.tmp / "flow-log/plan-changes.jsonl", "a") as changes:
+            changes.write(json.dumps({"type": "change", "id": "c1", "kind": "removed", "subjects": ["FX-3"], "by": "lead",
+                                      "why": "Out of scope.", "at": "2026-01-01T00:00:00Z"}) + "\n")
+        # The lane is still at work after its hand-off, so the pass's first cleanup leaves its checkout.
+        wt = hand_off(fx, "FX-2", "lane-1")
+        state_tool(fx, "focus", "--lane", "lane-1", "--text", "fixing the docs", "--state", "working")
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        queue_run(fx, "FX-2")
+        decided(fx)
+        (fx.tmp / "health").write_text("lane-done")
+        fx.env.update(FX_STATE_TOOL=str(fx.release / "skills/orchestrate-work/scripts/delivery_state.py"),
+                      FX_RECORD=str(fx.tmp / "record"))
+        last = self.once(fx)
+        self.assertIn("FX-2: waits for lane-1 to move off it", last["cleanup"])
+        self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
+        self.assertTrue((fx.tmp / "flow-log/FX-1.closed.json").exists())
+        self.assertFalse(wt.exists(), "the delivery closed with the lane's checkout left behind")
+        cleaned = [e for e in kinds(fx, "cleanup.done") if e.get("subject") == "FX-2"]
+        self.assertEqual(len(cleaned), 1)
+        self.assertLess(cleaned[0]["id"], kinds(fx, "delivery.closed")[0]["id"])
+
+    def test_its_own_timeout_bounds_it_and_not_the_queue_s_checks(self) -> None:
+        fx = self.fixture(fullHealthTimeoutSeconds=1)
+        # The queue's check takes longer than fullHealth may, and still passes under checkTimeoutSeconds.
+        fx.env["FX_CHECK_SECONDS"] = "2"
         self.merged(fx, "FX-2", "lane-1")
+        (fx.tmp / "health").write_text("slow")
+        started = time.monotonic()
+        self.once(fx)
+        self.assertLess(time.monotonic() - started, 25, "fullHealth wasn't stopped at its own timeout")
+        [result] = self.results(fx)
+        self.assertEqual(result["result"], "failed")
+        self.assertIn("took longer than 1s", result["output"])
+        self.assertEqual(self.base_events(fx)[-1]["kind"], "base.broken")
+        binding = {"checkTimeoutSeconds": 600, "checkTimeoutCeiling": 1200, "fullHealth": ["true"]}
+        timeout = lambda **more: fx.call("full_health_timeout", {**binding, **more}, cwd=fx.main)
+        self.assertEqual((timeout(), timeout(fullHealthTimeoutSeconds=60), timeout(fullHealthTimeoutSeconds=5400)),
+                         (600, 60, 5400))
+
+    def test_a_delivery_that_merged_nothing_runs_it_once_at_close_out(self) -> None:
+        fx = self.fixture()
+        (fx.tmp / "flow-log").mkdir(parents=True, exist_ok=True)
+        with open(fx.tmp / "flow-log/plan-changes.jsonl", "a") as changes:
+            changes.write(json.dumps({"type": "change", "id": "c1", "kind": "removed", "subjects": ["FX-2", "FX-3"],
+                                      "by": "lead", "why": "Out of scope.", "at": "2026-01-01T00:00:00Z"}) + "\n")
+        decided(fx)
+        last = self.once(fx)
+        self.assertEqual(last["fullHealth"], "fullHealth: nothing merged yet", last)
+        self.assertEqual(health_runs(fx), 1)
+        self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
+        [event] = self.base_events(fx)
+        # With nothing merged, the run follows no merge: its facts name none, and it has no subject.
+        assert_facts(self, event, "base.verified", {"source": "fullHealth", "head": self.results(fx)[-1]["head"]})
+        self.assertIsNone(event.get("subject"), event)
+        self.once(fx)
+        self.assertEqual(health_runs(fx), 1)
+
+    def test_nothing_runs_after_a_merge_under_focused(self) -> None:
+        fx = self.fixture()
+        declare(fx, declaration())
+        self.merged(fx, "FX-2", "lane-1")
+        last = self.once(fx)
+        self.assertEqual(last["fullHealth"], "fullHealth: not run after merges under the focused posture", last)
+        self.assertEqual(health_runs(fx), 0)
+        self.assertEqual(self.base_events(fx), [])
+
+    def test_a_break_yields_the_close_under_focused_stays_listed_and_holds_again_under_gate(self) -> None:
+        fx = self.merged_fixture()
+        (fx.tmp / "health").write_text("fail")
+        self.once(fx)
+        declare(fx, declaration())
+        last = self.once(fx)
+        [item] = [item for item in last["needsYou"] if "(base.broken)" in item["source"]]
+        self.assertFalse(item["holding"], item)
+        for words in ("focused posture on origin/feature/FX-1", FOCUSED_REASON[:40], "serve still waits for base.repaired"):
+            self.assertIn(words, item["text"])
+        self.assertFalse([h for h in last["closeHeldBy"] if "broken" in h or "fullHealth" in h], last["closeHeldBy"])
+        self.assertTrue(self.serving_waits(fx), "serve stopped waiting under focused")
+        self.assertEqual(health_runs(fx), 1)
+        # Back to gate with the break unrepaired: it holds again, and the run at the new head decides.
+        declare(fx, declaration("gate", "The gate is back."))
+        last = self.once(fx)
+        self.assertEqual(health_runs(fx), 2)
+        [item] = [item for item in last["needsYou"] if "(base.broken)" in item["source"]]
+        self.assertTrue(item["holding"], item)
+        self.assertTrue(any(h.startswith("The delivery base is broken: The full run failed at ") for h in last["closeHeldBy"]))
+        (fx.tmp / "health").write_text("pass")
+        code, out = fx.flow("lead-resolve", "full-health", "--why", "fixed", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.once(fx)
+        self.assertEqual(self.base_events(fx)[-1]["kind"], "base.repaired")
+        self.assertFalse(self.serving_waits(fx))
+
+
+class SupervisorFlakyBaseTests(unittest.TestCase):
+    """The post-merge tier: a fullHealth failure that passes alone is flaky, holds nothing, and repairs nothing."""
+
+    run_quietly = True
+    setUpClass = classmethod(SupervisorPostMergeTests.setUpClass.__func__)
+    base_events = SupervisorPostMergeTests.base_events
+    base_tip = SupervisorPostMergeTests.base_tip
+    build_fixture = SupervisorPostMergeTests.build_fixture
+    build_merged = SupervisorPostMergeTests.build_merged
+    done = SupervisorPostMergeTests.done
+    merged = SupervisorPostMergeTests.merged
+    merged_fixture = SupervisorPostMergeTests.merged_fixture
+    once = SupervisorPostMergeTests.once
+    queued = SupervisorPostMergeTests.queued
+    results = SupervisorPostMergeTests.results
+    serve_until_idle = SupervisorPostMergeTests.serve_until_idle
+    stage = SupervisorPostMergeTests.stage
+
+    def test_a_failure_that_passes_alone_is_flaky_holds_nothing_and_the_next_pass_verifies(self) -> None:
+        fx = self.merged_fixture(fullHealthRerun=FLAKY_RERUN)
+        (fx.tmp / "health").write_text("flaky")
         last = self.once(fx)
         self.assertEqual([e["kind"] for e in self.base_events(fx)], ["base.flaky"])
         head = self.base_tip(fx)
@@ -6521,9 +6900,8 @@ class SupervisorPostMergeTests(unittest.TestCase):
         self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
 
     def test_a_flaky_run_repairs_no_standing_break_and_lead_resolve_names_what_stands_at_a_moved_head(self) -> None:
-        fx = self.fixture(fullHealthRerun=FLAKY_RERUN)
+        fx = self.merged_fixture(fullHealthRerun=FLAKY_RERUN)
         (fx.tmp / "health").write_text("fail")
-        self.merged(fx, "FX-2", "lane-1")
         self.once(fx)
         [broken] = kinds(fx, "base.broken")
         resolve = lambda: fx.flow("lead-resolve", "full-health", "--why", "flaky", cwd=fx.main)
@@ -6558,8 +6936,7 @@ class SupervisorPostMergeTests(unittest.TestCase):
         self.assertIn("nothing stands: no run is running or due, and no base.broken awaits repair", out)
 
     def test_a_pass_after_a_flaky_run_never_repairs_a_break_the_queue_journalled(self) -> None:
-        fx = self.fixture(fullHealthRerun=FLAKY_RERUN)
-        self.merged(fx, "FX-2", "lane-1")
+        fx = self.merged_fixture(fullHealthRerun=FLAKY_RERUN)
         self.once(fx)
         state_tool(fx, "journal", "--kind", "base.broken", "--data", json.dumps({"source": "queue", "reason": "base_broken", "detail": "lint also fails on the base"}))
         for health, text in (("flaky", "landed by hand\n"), ("pass", "landed again\n")):
@@ -6571,6 +6948,25 @@ class SupervisorPostMergeTests(unittest.TestCase):
         self.queued(fx, "FX-3", "lane-2")
         self.serve_until_idle(fx)
         self.assertEqual(self.stage(fx, "FX-3"), "queued")
+
+
+class SupervisorBaseRepairTests(unittest.TestCase):
+    """The post-merge tier: a standing break, what each lead command says of it, and the repair that clears it."""
+
+    run_quietly = True
+    setUpClass = classmethod(SupervisorPostMergeTests.setUpClass.__func__)
+    base_events = SupervisorPostMergeTests.base_events
+    base_tip = SupervisorPostMergeTests.base_tip
+    build_fixture = SupervisorPostMergeTests.build_fixture
+    build_merged = SupervisorPostMergeTests.build_merged
+    done = SupervisorPostMergeTests.done
+    fixture = SupervisorPostMergeTests.fixture
+    merged = SupervisorPostMergeTests.merged
+    merged_fixture = SupervisorPostMergeTests.merged_fixture
+    once = SupervisorPostMergeTests.once
+    results = SupervisorPostMergeTests.results
+    serve_until_idle = SupervisorPostMergeTests.serve_until_idle
+    serving_waits = SupervisorPostMergeTests.serving_waits
 
     def test_a_standing_break_is_named_by_every_lead_command_and_lead_accept_names_the_repair(self) -> None:
         """While a base.broken stands, lead-accept, its --requeue, lead-flake, lead-known-failure and the status line say
@@ -6692,28 +7088,87 @@ class SupervisorPostMergeTests(unittest.TestCase):
         self.assertIn("named FX-2 the repair", out)
         self.assertEqual((row()["stage"], row()["repair"]), ("queued", named))
 
-    def test_a_close_out_run_of_its_own_that_is_flaky_holds_nothing(self) -> None:
-        fx = self.fixture(fullHealthRerun=FLAKY_RERUN)
-        (fx.tmp / "health").write_text("flaky")
-        (fx.tmp / "flow-log").mkdir(parents=True, exist_ok=True)
-        with open(fx.tmp / "flow-log/plan-changes.jsonl", "a") as changes:
-            changes.write(json.dumps({"type": "change", "id": "c1", "kind": "removed", "subjects": ["FX-2", "FX-3"],
-                                      "by": "lead", "why": "Out of scope.", "at": "2026-01-01T00:00:00Z"}) + "\n")
-        decided(fx)
-        last = self.once(fx)
-        self.assertEqual([e["kind"] for e in self.base_events(fx)], ["base.flaky"])
-        self.assertTrue(last["closeOut"][0].startswith("fullHealth flaky at"), last)
-        self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
-
-    def test_a_merge_runs_full_health_with_the_close_still_held_and_once_at_its_head(self) -> None:
+    def test_a_hand_repair_to_let_the_fix_through_is_followed_by_the_run_s_own_repair(self) -> None:
         fx = self.merged_fixture()
-        for _ in range(3):
-            self.assertTrue(self.once(fx)["closeHeldBy"])
-        self.assertEqual(health_runs(fx), 1, "fullHealth didn't run after the merge, or ran again at its head")
+        (fx.tmp / "health").write_text("fail")
+        self.once(fx)
+        # The lead reopens the queue by hand so the fix, C, can go through it.
+        state_tool(fx, "journal", "--kind", "base.repaired", "--data", json.dumps(
+            {"source": "lead", "head": self.base_tip(fx), "why": "reopened to let the fix through"}))
+        self.assertFalse(self.serving_waits(fx))
+        (fx.tmp / "health").write_text("pass")
+        self.merged(fx, "FX-3", "lane-2")
+        self.done(fx, "lane-1", "lane-2")
+        last = self.once(fx)
+        events = self.base_events(fx)
+        self.assertEqual([e["kind"] for e in events], ["base.broken", "base.repaired", "base.repaired"])
+        # The run's own repair follows FX-3's merge, and answers nothing: the lead's repair already did.
+        self.assertEqual(events[-1]["subject"], "FX-3")
+        assert_facts(self, events[-1], "base.repaired", {"source": "fullHealth", "head": self.base_tip(fx)})
+        # The second repair reopens nothing that was closed, holds nothing, and the run isn't counted twice.
+        self.assertFalse(self.serving_waits(fx))
+        self.assertFalse([item for item in last["needsYou"] if "base.broken" in item["source"]], last["needsYou"])
+        self.assertEqual(health_runs(fx), 2)
+        self.assertEqual([e["result"] for e in self.results(fx)], ["failed", "passed"])
+        self.assertEqual(last["closeHeldBy"], [], last)
+        self.assertEqual(len(kinds(fx, "delivery.closed")), 1)
+        self.once(fx)
+        self.assertEqual(len(self.base_events(fx)), 3, "a later pass journalled the base again")
+
+    def test_the_first_pass_after_a_break_repairs_it_and_close_out_runs_nothing_more(self) -> None:
+        fx = self.merged_fixture()
+        (fx.tmp / "health").write_text("fail")
+        self.once(fx)
+        self.assertEqual([e["kind"] for e in self.base_events(fx)], ["base.broken"])
+        (fx.tmp / "health").write_text("pass")
+        # The fix, C, lands through the queue run by hand, as the lead fixes forward on a broken base.
+        self.merged(fx, "FX-3", "lane-2")
+        self.done(fx, "lane-1", "lane-2")
+        last = self.once(fx)
+        events = self.base_events(fx)
+        self.assertEqual([e["kind"] for e in events], ["base.broken", "base.repaired"])
+        self.assertEqual(health_runs(fx), 2, "close-out ran fullHealth again at the repaired head")
         head = self.base_tip(fx)
-        [result] = self.results(fx)
-        self.assertEqual((result["head"], result["result"], result["merge"]["subject"]), (head, "passed", "FX-2"))
-        self.assertEqual(passes(fx)[-1]["fullHealth"], f"fullHealth passed at {head[:10]}", passes(fx)[-1])
+        # The repair names the merge it follows as its subject, and answers the break it repairs.
+        self.assertEqual(events[-1]["subject"], "FX-3")
+        assert_facts(self, events[-1], "base.repaired", {"source": "fullHealth", "head": head}, answers=(events[0],))
+        self.assertEqual(last["closeHeldBy"], [], last)
+        self.assertEqual(last["closeOut"][0], f"fullHealth passed at {head[:10]}", last)
+        self.assertEqual(len(kinds(fx, "delivery.closed")), 1)
+        self.assertEqual(self.results(fx)[-1]["merge"]["subject"], "FX-3")
+
+    def test_a_pass_never_repairs_a_break_the_queue_found_after_a_hand_repair(self) -> None:
+        fx = self.merged_fixture()
+        (fx.tmp / "health").write_text("fail")
+        self.once(fx)
+        state_tool(fx, "journal", "--kind", "base.repaired", "--data", json.dumps({"source": "lead", "head": "a" * 40, "why": "reopened to let the fix through"}))
+        # The queue then finds a break of its own, and a fix lands by hand.
+        state_tool(fx, "journal", "--kind", "base.broken", "--data", json.dumps({"source": "queue", "reason": "base_broken", "detail": "lint also fails on the base"}))
+        (fx.tmp / "health").write_text("pass")
+        declare(fx, "landed by hand\n", path="src/landed.txt")
+        last = self.once(fx)
+        self.assertEqual([e["kind"] for e in self.base_events(fx)],
+                         ["base.broken", "base.repaired", "base.broken", "base.verified"])
+        self.assertTrue(self.serving_waits(fx), "a fullHealth pass reopened serve over the queue's break")
+        needs = [item for item in last["needsYou"] if "(base.broken)" in item["source"]]
+        self.assertEqual((needs[0]["holding"], needs[0]["clears"]), (True, "journalling base.repaired"), needs)
+
+
+class SupervisorQueueBreakTests(unittest.TestCase):
+    """The post-merge tier: what each run names after its merges, and a break the queue found that no fullHealth run repairs."""
+
+    run_quietly = True
+    setUpClass = classmethod(SupervisorPostMergeTests.setUpClass.__func__)
+    base_events = SupervisorPostMergeTests.base_events
+    base_tip = SupervisorPostMergeTests.base_tip
+    build_fixture = SupervisorPostMergeTests.build_fixture
+    build_merged = SupervisorPostMergeTests.build_merged
+    done = SupervisorPostMergeTests.done
+    merged = SupervisorPostMergeTests.merged
+    merged_fixture = SupervisorPostMergeTests.merged_fixture
+    once = SupervisorPostMergeTests.once
+    results = SupervisorPostMergeTests.results
+    serving_waits = SupervisorPostMergeTests.serving_waits
 
     def test_two_merges_a_pass_names_the_first_and_a_break_names_the_second(self) -> None:
         fx = self.merged_fixture()
@@ -6743,64 +7198,6 @@ class SupervisorPostMergeTests(unittest.TestCase):
         # The break stops serving, as any base.broken does.
         self.assertTrue(self.serving_waits(fx))
 
-    def serving_waits(self, fx: Fixture) -> bool:
-        """Whether serve waits for base.repaired, as the installed queue reads the journal."""
-        said = sh(sys.executable, "-B", "-c", "import sys, pathlib; sys.path.insert(0, sys.argv[1]); import delivery_state; "
-                  "print(delivery_state.base_awaits_repair(delivery_state.read_journal(pathlib.Path(sys.argv[2]))))",
-                  fx.release / "skills/orchestrate-work/scripts", fx.tmp / "record").stdout.strip()
-        return said == "True"
-
-    def test_a_hand_repair_to_let_the_fix_through_is_followed_by_the_run_s_own_repair(self) -> None:
-        fx = self.fixture()
-        (fx.tmp / "health").write_text("fail")
-        self.merged(fx, "FX-2", "lane-1")
-        self.once(fx)
-        # The lead reopens the queue by hand so the fix, C, can go through it.
-        state_tool(fx, "journal", "--kind", "base.repaired", "--data", json.dumps(
-            {"source": "lead", "head": self.base_tip(fx), "why": "reopened to let the fix through"}))
-        self.assertFalse(self.serving_waits(fx))
-        (fx.tmp / "health").write_text("pass")
-        self.merged(fx, "FX-3", "lane-2")
-        self.done(fx, "lane-1", "lane-2")
-        last = self.once(fx)
-        events = self.base_events(fx)
-        self.assertEqual([e["kind"] for e in events], ["base.broken", "base.repaired", "base.repaired"])
-        # The run's own repair follows FX-3's merge, and answers nothing: the lead's repair already did.
-        self.assertEqual(events[-1]["subject"], "FX-3")
-        assert_facts(self, events[-1], "base.repaired", {"source": "fullHealth", "head": self.base_tip(fx)})
-        # The second repair reopens nothing that was closed, holds nothing, and the run isn't counted twice.
-        self.assertFalse(self.serving_waits(fx))
-        self.assertFalse([item for item in last["needsYou"] if "base.broken" in item["source"]], last["needsYou"])
-        self.assertEqual(health_runs(fx), 2)
-        self.assertEqual([e["result"] for e in self.results(fx)], ["failed", "passed"])
-        self.assertEqual(last["closeHeldBy"], [], last)
-        self.assertEqual(len(kinds(fx, "delivery.closed")), 1)
-        self.once(fx)
-        self.assertEqual(len(self.base_events(fx)), 3, "a later pass journalled the base again")
-
-    def test_the_first_pass_after_a_break_repairs_it_and_close_out_runs_nothing_more(self) -> None:
-        fx = self.fixture()
-        (fx.tmp / "health").write_text("fail")
-        self.merged(fx, "FX-2", "lane-1")
-        self.once(fx)
-        self.assertEqual([e["kind"] for e in self.base_events(fx)], ["base.broken"])
-        (fx.tmp / "health").write_text("pass")
-        # The fix, C, lands through the queue run by hand, as the lead fixes forward on a broken base.
-        self.merged(fx, "FX-3", "lane-2")
-        self.done(fx, "lane-1", "lane-2")
-        last = self.once(fx)
-        events = self.base_events(fx)
-        self.assertEqual([e["kind"] for e in events], ["base.broken", "base.repaired"])
-        self.assertEqual(health_runs(fx), 2, "close-out ran fullHealth again at the repaired head")
-        head = self.base_tip(fx)
-        # The repair names the merge it follows as its subject, and answers the break it repairs.
-        self.assertEqual(events[-1]["subject"], "FX-3")
-        assert_facts(self, events[-1], "base.repaired", {"source": "fullHealth", "head": head}, answers=(events[0],))
-        self.assertEqual(last["closeHeldBy"], [], last)
-        self.assertEqual(last["closeOut"][0], f"fullHealth passed at {head[:10]}", last)
-        self.assertEqual(len(kinds(fx, "delivery.closed")), 1)
-        self.assertEqual(self.results(fx)[-1]["merge"]["subject"], "FX-3")
-
     def test_a_pass_after_a_pass_verifies_and_never_repairs_a_break_the_queue_journalled(self) -> None:
         fx = self.merged_fixture()
         self.once(fx)
@@ -6813,23 +7210,6 @@ class SupervisorPostMergeTests(unittest.TestCase):
         # The held queue says how a repair goes first, and that the stopped candidates resume by themselves.
         self.assertIn("name a queued candidate as its repair with", needs[0]["text"])
         self.assertIn("the candidates the break stopped resume on base.repaired, with no --requeue", needs[0]["text"])
-
-    def test_a_pass_never_repairs_a_break_the_queue_found_after_a_hand_repair(self) -> None:
-        fx = self.fixture()
-        (fx.tmp / "health").write_text("fail")
-        self.merged(fx, "FX-2", "lane-1")
-        self.once(fx)
-        state_tool(fx, "journal", "--kind", "base.repaired", "--data", json.dumps({"source": "lead", "head": "a" * 40, "why": "reopened to let the fix through"}))
-        # The queue then finds a break of its own, and a fix lands by hand.
-        state_tool(fx, "journal", "--kind", "base.broken", "--data", json.dumps({"source": "queue", "reason": "base_broken", "detail": "lint also fails on the base"}))
-        (fx.tmp / "health").write_text("pass")
-        declare(fx, "landed by hand\n", path="src/landed.txt")
-        last = self.once(fx)
-        self.assertEqual([e["kind"] for e in self.base_events(fx)],
-                         ["base.broken", "base.repaired", "base.broken", "base.verified"])
-        self.assertTrue(self.serving_waits(fx), "a fullHealth pass reopened serve over the queue's break")
-        needs = [item for item in last["needsYou"] if "(base.broken)" in item["source"]]
-        self.assertEqual((needs[0]["holding"], needs[0]["clears"]), (True, "journalling base.repaired"), needs)
 
     def test_a_pass_never_repairs_a_queue_break_that_fullHealth_s_own_break_followed(self) -> None:
         fx = self.merged_fixture()
@@ -6864,34 +7244,6 @@ class SupervisorPostMergeTests(unittest.TestCase):
                          ["base.verified", "base.broken", "base.repaired", "base.broken", "base.repaired"])
         self.assertFalse(self.serving_waits(fx), "a fullHealth break fullHealth itself repaired left serve waiting")
 
-    def test_a_break_yields_the_close_under_focused_stays_listed_and_holds_again_under_gate(self) -> None:
-        fx = self.fixture()
-        (fx.tmp / "health").write_text("fail")
-        self.merged(fx, "FX-2", "lane-1")
-        self.once(fx)
-        declare(fx, declaration())
-        last = self.once(fx)
-        [item] = [item for item in last["needsYou"] if "(base.broken)" in item["source"]]
-        self.assertFalse(item["holding"], item)
-        for words in ("focused posture on origin/feature/FX-1", FOCUSED_REASON[:40], "serve still waits for base.repaired"):
-            self.assertIn(words, item["text"])
-        self.assertFalse([h for h in last["closeHeldBy"] if "broken" in h or "fullHealth" in h], last["closeHeldBy"])
-        self.assertTrue(self.serving_waits(fx), "serve stopped waiting under focused")
-        self.assertEqual(health_runs(fx), 1)
-        # Back to gate with the break unrepaired: it holds again, and the run at the new head decides.
-        declare(fx, declaration("gate", "The gate is back."))
-        last = self.once(fx)
-        self.assertEqual(health_runs(fx), 2)
-        [item] = [item for item in last["needsYou"] if "(base.broken)" in item["source"]]
-        self.assertTrue(item["holding"], item)
-        self.assertTrue(any(h.startswith("The delivery base is broken: The full run failed at ") for h in last["closeHeldBy"]))
-        (fx.tmp / "health").write_text("pass")
-        code, out = fx.flow("lead-resolve", "full-health", "--why", "fixed", cwd=fx.main)
-        self.assertEqual(code, 0, out)
-        self.once(fx)
-        self.assertEqual(self.base_events(fx)[-1]["kind"], "base.repaired")
-        self.assertFalse(self.serving_waits(fx))
-
     def test_a_batch_names_every_merge_and_a_head_past_the_queue_says_so(self) -> None:
         fx = self.merged_fixture()
         self.merged(fx, "FX-3", "lane-2")
@@ -6909,76 +7261,6 @@ class SupervisorPostMergeTests(unittest.TestCase):
         # A head past the queue is the run's head, still after FX-3's merge.
         assert_facts(self, latest, "base.verified", {"source": "fullHealth", "head": tip, "after": "FX-3"})
         self.assertEqual(latest.get("subject"), "FX-3")
-
-    def test_a_lane_that_says_done_during_the_pass_is_cleaned_up_before_the_close(self) -> None:
-        fx = self.fixture()
-        (fx.tmp / "flow-log").mkdir(parents=True, exist_ok=True)
-        with open(fx.tmp / "flow-log/plan-changes.jsonl", "a") as changes:
-            changes.write(json.dumps({"type": "change", "id": "c1", "kind": "removed", "subjects": ["FX-3"], "by": "lead",
-                                      "why": "Out of scope.", "at": "2026-01-01T00:00:00Z"}) + "\n")
-        # The lane is still at work after its hand-off, so the pass's first cleanup leaves its checkout.
-        wt = hand_off(fx, "FX-2", "lane-1")
-        state_tool(fx, "focus", "--lane", "lane-1", "--text", "fixing the docs", "--state", "working")
-        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
-        self.assertEqual(code, 0, out)
-        queue_run(fx, "FX-2")
-        decided(fx)
-        (fx.tmp / "health").write_text("lane-done")
-        fx.env.update(FX_STATE_TOOL=str(fx.release / "skills/orchestrate-work/scripts/delivery_state.py"),
-                      FX_RECORD=str(fx.tmp / "record"))
-        last = self.once(fx)
-        self.assertIn("FX-2: waits for lane-1 to move off it", last["cleanup"])
-        self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
-        self.assertTrue((fx.tmp / "flow-log/FX-1.closed.json").exists())
-        self.assertFalse(wt.exists(), "the delivery closed with the lane's checkout left behind")
-        cleaned = [e for e in kinds(fx, "cleanup.done") if e.get("subject") == "FX-2"]
-        self.assertEqual(len(cleaned), 1)
-        self.assertLess(cleaned[0]["id"], kinds(fx, "delivery.closed")[0]["id"])
-
-    def test_its_own_timeout_bounds_it_and_not_the_queue_s_checks(self) -> None:
-        fx = self.fixture(fullHealthTimeoutSeconds=1)
-        # The queue's check takes longer than fullHealth may, and still passes under checkTimeoutSeconds.
-        fx.env["FX_CHECK_SECONDS"] = "2"
-        self.merged(fx, "FX-2", "lane-1")
-        (fx.tmp / "health").write_text("slow")
-        started = time.monotonic()
-        self.once(fx)
-        self.assertLess(time.monotonic() - started, 25, "fullHealth wasn't stopped at its own timeout")
-        [result] = self.results(fx)
-        self.assertEqual(result["result"], "failed")
-        self.assertIn("took longer than 1s", result["output"])
-        self.assertEqual(self.base_events(fx)[-1]["kind"], "base.broken")
-        binding = {"checkTimeoutSeconds": 600, "checkTimeoutCeiling": 1200, "fullHealth": ["true"]}
-        timeout = lambda **more: fx.call("full_health_timeout", {**binding, **more}, cwd=fx.main)
-        self.assertEqual((timeout(), timeout(fullHealthTimeoutSeconds=60), timeout(fullHealthTimeoutSeconds=5400)),
-                         (600, 60, 5400))
-
-    def test_a_delivery_that_merged_nothing_runs_it_once_at_close_out(self) -> None:
-        fx = self.fixture()
-        (fx.tmp / "flow-log").mkdir(parents=True, exist_ok=True)
-        with open(fx.tmp / "flow-log/plan-changes.jsonl", "a") as changes:
-            changes.write(json.dumps({"type": "change", "id": "c1", "kind": "removed", "subjects": ["FX-2", "FX-3"],
-                                      "by": "lead", "why": "Out of scope.", "at": "2026-01-01T00:00:00Z"}) + "\n")
-        decided(fx)
-        last = self.once(fx)
-        self.assertEqual(last["fullHealth"], "fullHealth: nothing merged yet", last)
-        self.assertEqual(health_runs(fx), 1)
-        self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
-        [event] = self.base_events(fx)
-        # With nothing merged, the run follows no merge: its facts name none, and it has no subject.
-        assert_facts(self, event, "base.verified", {"source": "fullHealth", "head": self.results(fx)[-1]["head"]})
-        self.assertIsNone(event.get("subject"), event)
-        self.once(fx)
-        self.assertEqual(health_runs(fx), 1)
-
-    def test_nothing_runs_after_a_merge_under_focused(self) -> None:
-        fx = self.fixture()
-        declare(fx, declaration())
-        self.merged(fx, "FX-2", "lane-1")
-        last = self.once(fx)
-        self.assertEqual(last["fullHealth"], "fullHealth: not run after merges under the focused posture", last)
-        self.assertEqual(health_runs(fx), 0)
-        self.assertEqual(self.base_events(fx), [])
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class SupervisorBackgroundHealthTests(unittest.TestCase):
@@ -7018,10 +7300,14 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
                 return {**recorded, "held": held}
             time.sleep(0.02)
 
-    def slow_run_under_a_supervisor(self, seconds: str = "60") -> Fixture:
-        """FX-2 merged by hand, then a running supervisor whose first pass starts a slow fullHealth after it."""
+    def slow_run_under_a_supervisor(self, seconds: str = "60", verdict: str = "slow") -> Fixture:
+        """FX-2 merged by hand, then a running supervisor whose first pass starts a slow fullHealth after it: one that
+        sleeps `seconds`, or with `verdict` "gated", one held open until the test writes `health.release`."""
         fx = self.merged_fixture()
-        (fx.tmp / "health").write_text("slow")
+        (fx.tmp / "health").write_text(verdict)
+        if verdict == "gated":
+            # A case that fails before it opens the gate still lets the run end, before the fixture goes.
+            self.addCleanup(lambda: (fx.tmp / "health.release").touch())
         fx.env["FX_HEALTH_SECONDS"] = seconds
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
@@ -7034,7 +7320,7 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
         return run["held"] and "pid" in run and "head" in run
 
     def test_a_supervisor_keeps_passing_restarts_serve_and_keeps_needs_you_fresh_while_it_runs(self) -> None:
-        fx = self.slow_run_under_a_supervisor()
+        fx = self.slow_run_under_a_supervisor(verdict="gated")
         run = self.run_lock(fx)
         seen = len(passes(fx))
         wait_for(lambda: len(passes(fx)) >= seen + 2, "two passes while fullHealth runs", 30)
@@ -7055,12 +7341,14 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
         self.assertEqual(health_runs(fx), 1)
 
     def test_passes_beside_a_run_and_a_second_start_never_run_it_twice(self) -> None:
-        fx = self.slow_run_under_a_supervisor("8")
+        fx = self.slow_run_under_a_supervisor(verdict="gated")
         head = self.run_lock(fx)["head"]
         # A second start for the same head, as a racing pass would make, leaves the first run alone and runs nothing.
         code, out = fx.flow("full-health-run", "--head", head, "--record", self.identity(fx), cwd=fx.main)
         self.assertEqual(code, 0, out)
         self.assertIn("already runs", out)
+        self.assertTrue(self.run_lock(fx)["held"], "the first run ended before the second start was refused")
+        (fx.tmp / "health.release").touch()
         wait_for(lambda: self.results(fx), "the run's result", 60)
         seen = len(passes(fx))
         wait_for(lambda: len(passes(fx)) >= seen + 2, "two more passes", 30)
@@ -7079,12 +7367,18 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
         self.assertEqual(health_runs(fx), 1)
 
     def test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts(self) -> None:
-        fx = self.slow_run_under_a_supervisor("10")
+        fx = self.slow_run_under_a_supervisor(verdict="gated")
         run = self.run_lock(fx)
         os.killpg(settled_lock(fx)["pid"], signal.SIGKILL)
         self.assertTrue(alive(run["pid"]), "the run died with its supervisor")
+        before = len(passes(fx))
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
+        # The resumed supervisor finds the run still going, and only then does it end.
+        wait_for(lambda: len(passes(fx)) > before and passes(fx)[-1]["fullHealth"].startswith("fullHealth running at "),
+                 "a resumed pass to report the run", 30)
+        self.assertEqual(self.run_lock(fx).get("pid"), run["pid"], "the resumed supervisor started its own run")
+        (fx.tmp / "health.release").touch()
         wait_for(lambda: self.results(fx), "the adopted run's result", 60)
         seen = len(passes(fx))
         wait_for(lambda: len(passes(fx)) >= seen + 2, "two passes after it", 30)
@@ -7168,8 +7462,8 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
             changes.write(json.dumps({"type": "change", "id": "c1", "kind": "removed", "subjects": ["FX-3"], "by": "lead",
                                       "why": "Out of scope.", "at": "2026-01-01T00:00:00Z"}) + "\n")
         decided(fx)
-        (fx.tmp / "health").write_text("slow")
-        fx.env["FX_HEALTH_SECONDS"] = "10"
+        (fx.tmp / "health").write_text("gated")
+        self.addCleanup(lambda: (fx.tmp / "health.release").touch())
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
         self.assertEqual(code, 0, out)
         wait_for(lambda: self.run_lock(fx)["held"], "the fullHealth run to start", 60)
@@ -7180,19 +7474,22 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
         for held in (p["closeHeldBy"] for p in while_running):
             self.assertTrue(any(h.startswith("fullHealth running at ") for h in held), held)
         self.assertEqual(kinds(fx, "delivery.closed"), [], "the delivery closed while fullHealth ran")
+        (fx.tmp / "health.release").touch()
         wait_for(lambda: kinds(fx, "delivery.closed"), "the close once the run passed", 90)
         self.assertEqual(health_runs(fx), 1)
         self.assertEqual([e["kind"] for e in self.base_events(fx)], ["base.verified"])
 
     def test_a_merge_during_a_run_is_checked_by_the_next_run_at_its_head(self) -> None:
-        fx = self.slow_run_under_a_supervisor("15")
+        fx = self.slow_run_under_a_supervisor(verdict="gated")
         first = self.run_lock(fx)["head"]
         hand_off(fx, "FX-3", "lane-2")
         code, out = fx.flow("lead-accept", "FX-3", cwd=fx.main)
         self.assertEqual(code, 0, out)
         wait_for(lambda: [e for e in kinds(fx, "candidate.merged") if e.get("subject") == "FX-3"], "serve merging FX-3", 90)
         self.assertTrue(self.run_lock(fx)["held"], "the first run ended before FX-3 landed")
+        # The next run passes at once; then the gate opens and the first run ends.
         (fx.tmp / "health").write_text("pass")
+        (fx.tmp / "health.release").touch()
         wait_for(lambda: len(self.results(fx)) == 2, "a run at FX-3's head", 120)
         second = self.results(fx)[-1]
         self.assertNotEqual(second["head"], first)

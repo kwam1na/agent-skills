@@ -33,6 +33,7 @@ from tests import test_delivery_views_hosted as publisher_fixtures
 from tests.test_orchestration_render import INVENTORY, RUNS_PAGE, python_argv
 from tests.test_run_delivery import POSIX_ONLY, Fixture, commit, installed_release, sh
 from tests.test_run_delivery_plan_review import OC, finding, results, slug_store
+from tests.quiet_git import quieten
 
 hosted = publisher_fixtures.hosted
 TOKEN = publisher_fixtures.TOKEN
@@ -880,6 +881,7 @@ class ProgramViewTests(unittest.TestCase):
         # sees them only once program-view fetches, and PH-2's Cut from names PH-1's branch it shares no work with.
         other = fx.tmp / "pusher"
         sh("git", "clone", "-q", fx.origin, other)
+        quieten(other)
         for key in ("PH-1", "PH-2"):
             sh("git", "checkout", "-q", "-b", f"integration-{key}", "origin/main", cwd=other)
             (other / f"{key}.txt").write_text(key + "\n")
