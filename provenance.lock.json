@@ -550,7 +550,7 @@
       "outputs": [
         {
           "path": "skills/orchestrate-work/SKILL.md",
-          "sha256": "aa312cc1e494f7b3555759a7c9bd203958f5b547d6c75ded4df9a5ef74456ad5"
+          "sha256": "1757baeceadc3268911888ff62f7abb2e911522a2b35158b199b9753705a871b"
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
@@ -1135,7 +1135,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "c8d999845aee75cdf374444845a6815ad8a7f77ac076309cc09ae277368b041a"
+          "sha256": "23e859e7dbfc248d1fb3a4edbfb2d5313e666aabd2882698e359d33752e351a3"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1191,7 +1191,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "6d1bb25ed5a5ce142a3e8896fa119543e7bccd01db45c0f7f5d4a4a0d5e4461a"
+          "sha256": "8ef760c79884b0b5538f56c339ce0318e6770d900ebedf70c6d3832f2e4c296f"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

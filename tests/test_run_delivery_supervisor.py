@@ -41,6 +41,7 @@ from tests.test_run_delivery import (PATTERN, POSIX_ONLY, Fixture, add_story, co
 from tests.test_run_delivery import stop_and_reap  # a process the case started: stopped, then waited for
 from tests.test_run_delivery import kept_fixture, watch_case
 from tests.test_run_delivery import case_machine, machine, set_capacity  # the case's own machine ledger
+from tests.quiet_git import quieten
 from tests.test_run_delivery_tracker import FileBackend, JiraBackend
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills" / "orchestrate-work" / "scripts"))
@@ -5369,6 +5370,9 @@ def declare(fx: Fixture, text: str, branch: str = "feature/FX-1", path: str = ".
     if not other.exists():
         origin = sh("git", "remote", "get-url", "origin", cwd=fx.main).stdout.strip()
         sh("git", "clone", "-q", origin, other)
+        # A fixture repository like any other: quiet before anything commits in it, so no commit starts maintenance
+        # that races the next one's index write.
+        quieten(other)
     sh("git", "fetch", "-q", "origin", cwd=other)
     sh("git", "checkout", "-q", "-B", branch, f"origin/{branch}", cwd=other)
     target = other / path

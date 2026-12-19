@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import fcntl
 import json
 import os
 import re
 import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -26,8 +28,8 @@ from tests import test_delivery_views_hosted as publisher_fixtures
 from tests.collab_remotes import assert_fast_forwards_only
 from tests.quiet_git import quiet_clone, quieten
 from tests.test_planning_record import B_SECTION, KEY, PlanningRecordCase, journal, record
-from tests.test_run_delivery import POSIX_ONLY, commit, plan_delivery, sh, write_results
-from tests.test_run_delivery_supervisor import hand_off, supervised
+from tests.test_run_delivery import CACHED_MAIN, POSIX_ONLY, commit, plan_delivery, sh, write_results
+from tests.test_run_delivery_supervisor import hand_off, supervised, wait_for
 from tests.test_run_delivery_plan_review import OC, results, slug_store
 from tests.test_run_delivery_tracker import FAKE_ADAPTER, WORKFLOW, blank_store
 
@@ -104,6 +106,20 @@ def own_log(folder: Path, name: str) -> list[dict]:
     """This machine's own entries of a flow log, never the copies its peers carried to it."""
     path = folder.parent / "flow-log" / f"{KEY}.{name}.jsonl"
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.is_file() else []
+
+
+def run_in_flight(folder: Path) -> bool:
+    """Whether a process holds this machine's fullHealth run lock: its run at a head is still going."""
+    lock = folder.parent / "flow-log" / f"{KEY}.full-health.lock"
+    if not lock.is_file():
+        return False
+    with open(lock, "a+") as probe:
+        try:
+            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(probe, fcntl.LOCK_UN)
+    return False
 
 
 def shared_state(folder: Path) -> dict:
@@ -333,15 +349,31 @@ class TwoMachinesTests(PlanningRecordCase):
         self.converged("after the lanes split")
         # b's lane works in b's clone, and b, holding its lane, accepts its hand-off; a's queue merges it.
         self.lane_on(b_repo, "FX-3", "lane-2")
+        # a's fullHealth run at the head FX-3's merge reaches is held open until the test opens its gate.
+        (fx.tmp / "health").write_text("gated")
         self.run_at(b_repo, "lead-accept", "FX-3")
         self.assertEqual(self.merged("FX-3"), seat_a, "a's queue merges b's candidate")
         self.converged("after a's queue merged b's candidate")
         # Only the delivery holder records evidence: b's recording is refused while a holds delivery.
         out = self.run_at(b_repo, "lead-evidence", "record", "FX-3", "--after-build", self.base_build(b_repo), code=2)
         self.assertIn("scope.not_held: only the holder of delivery", out)
-        # The queue moves to b, whose supervisor starts serving it; a's lane hands off, a accepts, and b's queue merges.
-        self.run_at(fx.main, "collab", "give", "--scope", "queue", "--to", seat_b, "--wait", "60")
+        # The queue moves to b while a's run is still going: the give waits for it to record, and keeps its result in
+        # a's partition before the transfer, so b, taking the queue, finds that head run and doesn't run it again.
+        wait_for(lambda: run_in_flight(self.a), "a's fullHealth run at FX-3's merge", 120)
+        said = fx.tmp / "give-queue.out"
+        with open(said, "w") as out:
+            give = subprocess.Popen([sys.executable, "-B", CACHED_MAIN, str(fx.tool), "collab", "give", "--scope", "queue",
+                                     "--to", seat_b, "--wait", "120"], cwd=fx.main, env=self.env, text=True,
+                                    stdout=out, stderr=subprocess.STDOUT)
+        self.addCleanup(lambda: give.poll() is None and (give.kill(), give.wait()))
+        wait_for(lambda: "to record before the queue moves" in said.read_text() or give.poll() is not None,
+                 "the queue's give to wait for a's run", 60)
+        self.assertIsNone(give.poll(), f"the queue moved while a's run was in flight: {said.read_text()}")
+        self.assertNotIn("queue", [e["data"]["scope"] for e in journal(self.a) if e["kind"] == "scope.transferred"])
+        (fx.tmp / "health.release").touch()
+        self.assertEqual(give.wait(timeout=180), 0, said.read_text())
         self.reaches(self.b, "scope.transferred", "the queue reaches b", scope="queue")
+        # The queue moves to b, whose supervisor starts serving it; a's lane hands off, a accepts, and b's queue merges.
         hand_off(fx, "FX-2", "lane-1", assign=False)
         self.run_at(fx.main, "lead-accept", "FX-2")
         self.assertEqual(self.merged("FX-2"), seat_b, "b's queue merges a's candidate")
