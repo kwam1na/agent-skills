@@ -16639,10 +16639,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 405
+        "seq": 445
       },
       "path": "queue[subject=V26-3599]/stage",
-      "value": "checking"
+      "value": "merging"
     },
     {
       "origin": {
@@ -18127,5 +18127,5 @@
       "removed": true
     }
   ],
-  "through": 444
+  "through": 445
 }
