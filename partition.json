@@ -2007,7 +2007,8 @@
             },
             {
               "label": "tests.test_merge_queue",
-              "state": "pending"
+              "startedAt": "2026-12-20T03:57:49.850973Z",
+              "state": "running"
             },
             {
               "label": "tests.test_orchestration_state",
@@ -2969,7 +2970,7 @@
         },
         {
           "id": "tests.test_merge_queue",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_orchestration_state",
