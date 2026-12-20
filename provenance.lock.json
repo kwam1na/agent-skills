@@ -261,6 +261,18 @@
           "sha256": "ac541fcbb4bee9203e1ccb84ae6fd2328f38876c16b7523584d7d14a1bd13dc0"
         },
         {
+          "path": "skills/delivery-views/assets/retrospective.css",
+          "sha256": "b302a6452348b37e4b4c2e19ccfe4b33ede68198c3286f944c5d9ea09413e497"
+        },
+        {
+          "path": "skills/delivery-views/assets/retrospective.html",
+          "sha256": "b01af38fea262b58d360aaad3f758737abcb442737ea53b1a55f4f3858a86a9a"
+        },
+        {
+          "path": "skills/delivery-views/assets/retrospective.js",
+          "sha256": "a6a7036ab924fefcde8183bd8fd53f68b4d1bb520524fb62700a77146a8e9dac"
+        },
+        {
           "path": "skills/delivery-views/assets/run-summary.css",
           "sha256": "99bad06de1e9a44746d1f63cf70bc7f3e401443feaf3358be51425e155c95e0d"
         },
@@ -299,6 +311,10 @@
         {
           "path": "skills/delivery-views/scripts/hosted.py",
           "sha256": "05cd61dcb860852381d9b84d83f80a10abe5c0bcfa64da0739e0866115497d2a"
+        },
+        {
+          "path": "skills/delivery-views/scripts/private_history.py",
+          "sha256": "db434c4db884413f9b954cebf68bd21b56879586c66de46a9a01787154c494c6"
         },
         {
           "path": "skills/delivery-views/scripts/program.py",
@@ -1167,7 +1183,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "d27cd8c3961b64008db79d3b9d0295fb27a974d9f1b8a2a0f3317404e3f2db4b"
+          "sha256": "7330ff3c0161b0bc191215fbf7592561a124284eeaf9fa3f2f851f6d65dd9bb4"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1214,6 +1230,10 @@
           "sha256": "81cf565ba4b0781b33c9b6b58da7f67951a2430c838c39c4909b8391eceaeb30"
         },
         {
+          "path": "skills/run-delivery/references/retrospective.md",
+          "sha256": "239f8f58616add94f695415da714e5ea5610aab6f2ca6f6a5c9d77def6ecfa08"
+        },
+        {
           "path": "skills/run-delivery/scripts/gaps.py",
           "sha256": "5737a6a012a99c7c7d4b74fe92bd0ac1c7ecb02cc630a1c2e0972153b4c42ee8"
         },
@@ -1248,6 +1268,10 @@
         {
           "path": "skills/run-delivery/scripts/rehearse.py",
           "sha256": "333389f283ca6fde526b585723d00d4ae0de6be2b30f3af611268f259fa256a0"
+        },
+        {
+          "path": "skills/run-delivery/scripts/retrospective.py",
+          "sha256": "5f633b8b4ee33f95c188d86bd04d5f4ed999304733a31969eb4ecea2e49825f8"
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
