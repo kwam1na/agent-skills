@@ -1864,37 +1864,37 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 22
+        "seq": 46
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4242: region grants asked of the lead; gates and checks running"
+      "value": "V26-4242 review round 1"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 22
+        "seq": 46
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-20T00:36:20.472555Z"
+      "value": "2026-12-20T00:45:38.107028Z"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 14
+        "seq": 46
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-20T00:24:11.613329Z"
+      "value": "2026-12-20T00:45:38.103767Z"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 14
+        "seq": 46
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "working"
+      "value": "reviewing"
     },
     {
       "origin": {
@@ -3725,5 +3725,5 @@
       "removed": true
     }
   ],
-  "through": 45
+  "through": 46
 }
