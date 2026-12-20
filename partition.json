@@ -1660,7 +1660,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 62
+        "seq": 63
       },
       "path": "laneRegions",
       "value": [
@@ -1778,7 +1778,7 @@
         },
         {
           "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
-          "end": 563,
+          "end": 591,
           "lane": "lane-1",
           "path": "skills/run-delivery/references/config.md",
           "start": 551,
