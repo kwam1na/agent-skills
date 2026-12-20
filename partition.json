@@ -2859,12 +2859,22 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 521
+        "seq": 537
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-20T15:54:41.163370Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3928",
+          "title": "Refuse a hand-off that names a check it never ran"
+        }
       }
     },
     {
@@ -23938,10 +23948,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 533
+        "seq": 537
       },
       "path": "queue[subject=V26-3928]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
