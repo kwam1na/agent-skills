@@ -69,9 +69,9 @@
     "Finish lines show the named outcome, covered evidence and next actor, using the current wording when a label is missing.",
     "Shared suite status omits the local owner path and process id.",
     "Preview and setup derive short finish labels from each outcome while preserving the full wording, authored names and stable ids.",
-    "Private host reports can supply missing facts for the same attempt. Conflicting reports stay separate from confirmed totals.",
+    "Late host reports need both original IDs to add facts or dispute an attempt. Disputed reports stay out of confirmed totals.",
     "The private live view shows only local assignment evidence for the current delivery or displayed runs and clears it on loss of access.",
-    "Now and Who distinguish reserved lanes from working lanes. Local inspection connects each assignment to its next action, selection and confirmed usage."
+    "Now and Who distinguish reserved lanes from working lanes. Local inspection connects each assignment to its outstanding proof, next action, selected class and confirmed usage."
   ],
   "expectedFiles": [
     "skills/compound-delivery-kernel/SKILL.md",

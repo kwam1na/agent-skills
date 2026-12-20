@@ -4252,7 +4252,13 @@
   function assignmentEvidence(doc) {
     var delivery = (doc.state.meta || {}).trackerParent || (collabOf(doc) || {}).key || null;
     if (!models || models.delivery !== delivery) { return null; }
-    function outside(row) { return !isObject(row) || (row.delivery && row.delivery !== delivery); }
+    // A live document can replace its runs before the next private read arrives.
+    // Meters cover the whole read, so one stale row invalidates its totals too.
+    var active = new Set();
+    ["planned", "queue", "lanes"].forEach(function (key) {
+      list(doc.state[key]).filter(isObject).forEach(function (row) { if (text(row.runId)) { active.add(row.runId); } });
+    });
+    function outside(row) { return !isObject(row) || (row.delivery ? row.delivery !== delivery : !active.has(row.run)); }
     return list(models.attempts).some(outside) || list(models.disputes).some(outside) ||
       list(models.consultations).some(outside) ? null : models;
   }
@@ -4304,7 +4310,7 @@
     list(plan.finish).filter(isObject).forEach(function (line) {
       var coverage = coverageOf(doc, counts, line);
       var record = list(doc.state.finish).find(function (item) { return isObject(item) && item.id === line.id; });
-      if (!coverage || record && record.met === true) { return; }
+      if (!coverage || (record && record.met === true && coverage.done === coverage.total)) { return; }
       coverage.units.forEach(function (row) {
         var key = row.unit.subject;
         if (!names.has(key)) { names.set(key, []); }
@@ -4428,7 +4434,8 @@
         var who = lane ? laneLabel(lane) : "";
         var need = NEEDS && NEEDS.running && seconds(NEEDS.staleAfter) > Date.now() / 1000 &&
           list(NEEDS.items).find(function (item) { return isObject(item) && item.subject === subject; });
-        if (closed || (piece && isLanded(piece))) { next = closed ? "Delivery closed" : next; wait = ""; }
+        var finished = Boolean(closed || (piece && isLanded(piece)));
+        if (finished) { next = closed ? "Delivery closed" : next; wait = ""; }
         else if (need) {
           var words = needSaid(doc, need);
           next = [text(words.who) || text(need.who), text(words.clears) || text(need.clears)].filter(Boolean).join(" · ");
@@ -4443,12 +4450,14 @@
         else if (stage === "review") { next = "Reviewer · Check the changes"; }
         else if (stage === "building") { next = who ? who + " · Prepare for review" : "Lead · Confirm the owner"; }
         else if (stage === "stopped") {
-          var failed = list(piece.item.checks).find(function (check) { return check && ["failed", "timed_out"].indexOf(check.state) >= 0; });
+          var failed = list(piece.item.checks).find(function (check) {
+            return isObject(check) && ["failed", "timed_out"].indexOf(shownStep(check).state) >= 0;
+          });
           next = who ? who + " · Resolve " + (failed && text(failed.id) || "the stopped checks") : "Lead · Confirm the owner";
         } else if (stage === "planned") {
           next = who ? "Awaiting a start report from " + who : "Lead · Confirm the owner";
         }
-        return { title: title, wait: wait, outcomes: !closed && outcomes.get(subject), next: next || "Next step unknown" };
+        return { title: title, wait: wait, finished: finished, outcomes: !closed && outcomes.get(subject), next: next || "Next step unknown" };
       }
       return modelChoices({ attempts: list(evidence.attempts).filter(belongs), disputes: list(evidence.disputes).filter(belongs),
         consultations: list(evidence.consultations).filter(belongs), overview: Boolean(overview) }, null, contextFor);

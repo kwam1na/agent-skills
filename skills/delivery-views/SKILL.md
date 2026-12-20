@@ -28,7 +28,9 @@ retains its source and time. Disputed reports stay out of the totals.
 The meter shows how many known attempts reported a value in that unit,
 including measured zero. Subscription coverage requires an explicit report.
 Consultations are separate story decisions. A failed,
-stale or timed-out consultation hands the obligation back to the lead.
+stale or timed-out consultation hands the obligation back to the lead,
+as does a request with no stronger model available. Once the work ends,
+the view keeps the handoff as history.
 Only this clone contributes observations, so coverage is incomplete even
 on a shared delivery. A missing row proves nothing about a launch.
 Follow the link in Now to see the work, owner and next action in Who.

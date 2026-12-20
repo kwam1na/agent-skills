@@ -56,7 +56,7 @@ def request(data):
                 floor=choice(data["floor"], CLASSES), preference=choice(data["preference"], CLASSES),
                 capabilities=codes(data["capabilities"], "vision tools reasoning write read"),
                 effort=choice(data["effort"], "low medium high"),
-                reasons=codes(data["reasons"], "role risk complexity verification retry availability operator"))
+                reasons=codes(data["reasons"], "role risk task-minimum complexity verification retry availability operator"))
     if "roleFloor" in data:
         result["roleFloor"] = choice(data["roleFloor"], CLASSES)
     if "risks" in data:
@@ -161,9 +161,10 @@ def supplement(row, result, data, now):
         elif (key == "billing" and end["cost"] is not None) or (key == "cost" and "billing" in end):
             conflict = True
         else:
-            require(data.get("assignmentId") == row["assignmentId"])
             source = value["source"] if key == "billing" else choice(after.get("source"), HOSTS)
             additions[key] = dict(value=value, source=source, at=now)
+    if conflict or additions:
+        require(data.get("assignmentId") == row["assignmentId"])
     if conflict:
         row["conflict"] = True
     elif additions and not row["conflict"]:

@@ -84,8 +84,10 @@ For example,
 - Leave requested absent for inherited work. Record only actual model and
   effort arguments under selected. Omitted arguments stay null.
   When policy selects a binding, copy its `selected.class` and the returned
-  `requested` object, including any `roleFloor` and `risks`. Do not infer a
-  missing class from the model name or today's policy.
+  `requested` object, including any `roleFloor` and `risks`. The reason
+  `task-minimum` identifies a minimum raised by a task. Keep the operator's
+  explanation out of the receipt. Do not infer a missing class from the
+  model name or today's policy.
 
 When known, send `receipt` the attemptId and status completed, interrupted
 or refused. Add observed only for host-confirmed model or effort, with
@@ -107,8 +109,8 @@ actual host source. Leave cost absent. Do not turn a subscription into zero
 spend. Record a measured zero as cost only when the host reports that value.
 
 Replays count once. A matching addition keeps its own source and time beside
-the original receipt. A contradiction disputes only that attempt. The
-original receipt and the assignment remain unchanged.
+the original receipt. Only a report matching both IDs can add a fact or
+dispute an attempt. The original receipt and the assignment remain unchanged.
 
 Use `list [SUBJECT]`, `inspect SUBJECT` or `export SUBJECT` for local JSON on
 stdout. Pending starts remain visible. Conflicting receipts count separately

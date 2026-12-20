@@ -517,6 +517,7 @@ class ModelPolicyTests(unittest.TestCase):
         self.assertEqual(self.resolve()["arguments"]["model"], "three")
 
     def test_observation_captures_the_selected_class_and_previous_minimum_at_decision_time(self):
+        import runpy
         from types import SimpleNamespace
 
         helper = self.helper
@@ -532,6 +533,28 @@ class ModelPolicyTests(unittest.TestCase):
                 decision = helper.assignment(args, dict(tasks=[task], live=live))
                 replay = helper.assignment(args, dict(tasks=[dict(task, risks=[])], live=live))
                 denied = helper.assignment(args, dict(tasks=[task], live=dict(live, available=[])))
+                explicit = dict(task, subject="SHOP-2", risks=[], raiseTo="frontier", reason="Private reason")
+                raised = helper.assignment(args, dict(tasks=[explicit], live=live))
+                again = helper.assignment(args, dict(tasks=[dict(task, subject="SHOP-2", risks=[])], live=live))
+                floor = helper.assignment(args, dict(tasks=[dict(task, subject="SHOP-3", risks=[])],
+                                                     live=dict(live, floor="frontier")))
+                lower = dict(explicit, subject="SHOP-4", raiseTo="advanced")
+                overshadowed = helper.assignment(args, dict(tasks=[lower], live=dict(live, floor="frontier")))
+                handoff = helper.assignment(args, dict(tasks=[explicit], live=dict(live, modelControl=False)))
+        self.assertEqual(raised, again)
+        self.assertEqual(raised["arguments"], floor["arguments"])
+        self.assertEqual(raised["requested"]["floor"], "frontier")
+        self.assertIn("task-minimum", raised["requested"]["reasons"])
+        self.assertNotIn("task-minimum", floor["requested"]["reasons"])
+        self.assertNotIn("task-minimum", overshadowed["requested"]["reasons"])
+        self.assertEqual(handoff["recommendation"]["requested"], raised["requested"])
+        self.assertNotIn("task-minimum", decision["requested"]["reasons"])
+        self.assertNotIn("Private reason", json.dumps(raised))
+        observer = runpy.run_path(str(self.script.with_name("model_observation.py")))
+        attempt = dict(subject="SHOP-2", stage="execute", role="executor",
+                       requested=raised["requested"], selected=raised["selected"])
+        self.assertEqual(observer["assignment"](attempt)["requested"], raised["requested"])
+        self.assertEqual(denied["recommendation"]["requested"], decision["requested"])
         self.assertEqual(replay, decision)
         self.assertEqual(decision["requested"]["roleFloor"], "standard")
         self.assertEqual(decision["requested"]["floor"], "advanced")

@@ -150,7 +150,7 @@
     }
     button.appendChild(el("span", "state", run.section === "now" ? "Started " + at(run.startedAt) : endedWords(run) + " · " + at(run.lastAt || run.startedAt)));
     item.appendChild(button);
-    var choices = run.runId && modelChoices(models, run.runId);
+    var choices = run.runId && modelChoices(models, run.runId, function () { return { finished: run.section === "ended" }; });
     if (choices) { item.appendChild(choices); }
     if (run.section === "now") { list(run.waits).forEach(function (wait) { if (isObject(wait)) { item.appendChild(waitNode(wait)); } }); }
     if (text(run.piece)) {

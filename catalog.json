@@ -27,7 +27,7 @@
         "Selected work pauses for operator handoff when its assignment requirements cannot be met.",
         "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive.",
         "Strategy rehearsal is advisory. Missing authority or current evidence holds the affected decision.",
-        "Private host reports can supply missing facts for the same attempt. Conflicting reports stay separate from confirmed totals."
+        "Late host reports need both original IDs to add facts or dispute an attempt. Disputed reports stay out of confirmed totals."
       ],
       "dependencies": [],
       "externalTools": [],
@@ -242,7 +242,7 @@
         "Local runs and the line map show requested class and evidence source with incomplete clone coverage when available.",
         "Finish lines show the named outcome, covered evidence and next actor, using the current wording when a label is missing.",
         "Shared suite status omits the local owner path and process id.",
-        "Now and Who distinguish reserved lanes from working lanes. Local inspection connects each assignment to its next action, selection and confirmed usage."
+        "Now and Who distinguish reserved lanes from working lanes. Local inspection connects each assignment to its outstanding proof, next action, selected class and confirmed usage."
       ],
       "dependencies": [
         {

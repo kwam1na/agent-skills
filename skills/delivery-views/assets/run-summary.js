@@ -106,7 +106,10 @@ function modelChoices(data, runId, contextFor) {
       var added = row.supplements || {};
       var base = host && ["model", "effort"].filter(function (key) { return host[key] && !added[key]; });
       fact("Source", [ask && ask.preference + " requested", choice, base && base.length ? source(host.source) : "source unknown"].filter(Boolean).join(" · "));
-      if (ask) { fact("Reason", [ask.posture && name(ask.posture), (ask.reasons || []).join(", ")].filter(Boolean).join(" · ")); }
+      if (ask) {
+        var reasons = (ask.reasons || []).map(function (code) { return code === "task-minimum" ? "task minimum" : code; });
+        fact("Reason", [ask.posture && name(ask.posture), reasons.join(", ")].filter(Boolean).join(" · "));
+      }
       var confirmed = base && base.length ? [end.endedAt] : [];
       Object.keys(added).forEach(function (field) {
         var detail = added[field];
@@ -169,7 +172,7 @@ function modelChoices(data, runId, contextFor) {
       var link = element("a", context.outcomes.join(" · "), "model-link");
       link.setAttribute("href", "#plan");
       link.setAttribute("data-key", page.key("model-outcome", key));
-      var impact = element("p", "Open outcome" + (context.outcomes.length === 1 ? "" : "s") + " · ");
+      var impact = element("p", "Related outcome" + (context.outcomes.length === 1 ? "" : "s") + " · ");
       impact.appendChild(link);
       fold.appendChild(impact);
     }
@@ -178,6 +181,7 @@ function modelChoices(data, runId, contextFor) {
       var raised = classes.indexOf(ask.roleFloor) >= 0 && classes.indexOf(ask.floor) > classes.indexOf(ask.roleFloor);
       var why = raised ? "The minimum rose from " + name(ask.roleFloor) + " to " + name(ask.floor) + "." :
         name(ask.floor) + " minimum · " + name(ask.preference) + " requested.";
+      if ((ask.reasons || []).indexOf("task-minimum") >= 0) { why += " The task requires this minimum."; }
       if (ask.risks && ask.risks.length) { why += " This work involves " + ask.risks.map(risk).join(", ") + "."; }
       fold.appendChild(element("p", why, "model-reason"));
       if (raised) {
@@ -204,8 +208,8 @@ function modelChoices(data, runId, contextFor) {
     var context = contextFor ? contextFor(item) : {};
     fold.appendChild(element("summary", (context.title || item.story) + " · Consultation · " + item.assessment + " · " + outcome));
     fold.appendChild(element("p", "Obligation · " + item.obligation + " · Source · local dispatch"));
-    if (["timeout", "failed", "stale", "interrupted", "unqualified", "disagreement"].indexOf(item.outcome) >= 0) {
-      fold.appendChild(element("p", "Lead · Resolve the outstanding question"));
+    if (["timeout", "failed", "stale", "interrupted", "unqualified", "disagreement", "no-stronger-pair"].indexOf(item.outcome) >= 0) {
+      fold.appendChild(element("p", context.finished ? "Handed back to the lead" : "Lead · Resolve the outstanding question"));
     }
     box.appendChild(runFold(fold, { key: JSON.stringify(["consult", runId, item.delivery, item.story, item.obligation]) }));
   });

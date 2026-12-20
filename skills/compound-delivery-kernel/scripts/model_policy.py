@@ -347,13 +347,17 @@ MATERIAL = {"data", "security", "financial"}
 ADVANCED = MATERIAL | {"contract", "design", "cross-system", "weak-verification"}
 
 
+def risk_floor(risks):
+    if {"cross-system", "disputed-invariant"} <= risks and risks & MATERIAL:
+        return "frontier"
+    return "advanced" if risks & ADVANCED else "fast"
+
+
 def requirement(task, prior):
     risks = set(items(task["risks"], "risks", sorted(ADVANCED | {"disputed-invariant"})))
     risks.update(prior.get("risks", []))
     required = items(task["required"], "required", CAPABILITIES)
-    floor = "advanced" if risks & ADVANCED else "fast"
-    if {"cross-system", "disputed-invariant"} <= risks and risks & MATERIAL:
-        floor = "frontier"
+    floor = risk_floor(risks)
     if "raiseTo" in task:
         enum(task["raiseTo"], CLASSES, "raiseTo")
         require(isinstance(task.get("reason"), str) and task["reason"].strip(), "reason", "explain the raise")
@@ -394,7 +398,7 @@ def assignment(args, payload):
         require(db.execute("SELECT snapshot FROM history WHERE revision=1").fetchone() == (digest([args.work, policy]),),
                 "requirements", "restore the matching history")
         aggregate = dict(floor=live.get("floor", "fast"), required=live.get("required", []))
-        revisions, risks = {}, set()
+        revisions, risks, task_minima = {}, set(), set()
         for task in tasks:
             fields(task, "task", "subject risks required", "raiseTo reason")
             key = task["subject"]
@@ -409,6 +413,9 @@ def assignment(args, payload):
                 prior = {}
             current = requirement(task, prior)
             risks.update(current["risks"])
+            # A stored increase survives a resume even if this request omitted raiseTo.
+            if CLASSES.index(current["floor"]) > CLASSES.index(risk_floor(set(current["risks"]))):
+                task_minima.add(current["floor"])
             if current != prior or args.owner_replan:
                 evidence = dict(task=task, ownerReplan=args.reason if args.owner_replan else None)
                 revisions[key] = db.execute("INSERT INTO history(subject, requirement, evidence) VALUES (?, ?, ?)",
@@ -418,16 +425,23 @@ def assignment(args, payload):
             aggregate["floor"] = max(current["floor"], aggregate["floor"], key=CLASSES.index)
             aggregate["required"] = sorted(set(current["required"]).union(aggregate["required"]))
 
+    def explain(launch):
+        decision = resolve(policy, launch, advisory=True)
+        requested = decision["requested"]
+        if risks:
+            requested["risks"] = sorted(risks)
+            requested["reasons"].append("risk")
+        if requested["floor"] in task_minima:
+            requested["reasons"].append("task-minimum")
+        return decision
+
     launch = dict(live, **aggregate)
-    result = resolve(policy, launch, advisory=True)
-    if risks:
-        result["requested"]["risks"] = sorted(risks)
-        result["requested"]["reasons"].append("risk")
+    result = explain(launch)
     if result["status"] == "handoff":
         restart = dict(launch, modelControl=True, fresh=True)
         restart.pop("resume", None)
         restart.pop("inherited", None)
-        recommendation = resolve(policy, restart, advisory=True)
+        recommendation = explain(restart)
         if policy["mode"] == "select":
             result.update(recommendation=recommendation, action="pause for operator restart or reassignment")
     else:
