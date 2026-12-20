@@ -1,7 +1,9 @@
 {
   "carried": {
     "inputs": {
-      "checkoutsLeft": [],
+      "checkoutsLeft": [
+        "V26-3702"
+      ],
       "closedEntry": null,
       "logs": {
         "acceptance": {
@@ -3505,6 +3507,15 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 49
+      },
+      "path": "queue[subject=V26-3702]/landedSha",
+      "value": "fe0a43dbe7385d3966c5487bf545a1afffe7c014"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 21
       },
       "path": "queue[subject=V26-3702]/lane",
@@ -3685,7 +3696,7 @@
         "seq": 49
       },
       "path": "queue[subject=V26-3702]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
