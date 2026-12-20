@@ -794,19 +794,22 @@ counts at face value, and the unit's open row says "before hand-off".
 - A **unit is proven** when every proof it owes is done or waived and none is
   stale; a **criterion is proven** when its unit is. Removed units count in
   neither N nor M.
-- A **finish line's meter** fills by the share of covered criteria whose units
-  have every `covers.proofs` kind done, and a second segment adds those with
-  the kinds done or waived, so the meter and the title agree. A kind a unit
-  doesn't owe is settled for it. `"all"` covers every criterion; `[]` covers
-  proofs only, over every unit. Its count names the proofs it counts, or
-  "Proven" when it names none. A line with `[]` and no proofs has nothing to
+- A **finish line's meter** names the outcome by its current label. A missing
+  label, a blank, the id or a placeholder such as “Finish 1” gives way to the
+  current wording, then the matching record's wording, then “Outcome unavailable”.
+  Expand the row for the full wording, criteria and supporting evidence.
+  The solid segment counts covered criteria whose units have done every
+  applicable proof. The striped segment counts those settled only by waiver.
+  `"all"` covers every criterion. An empty criteria list with named proof kinds
+  counts units instead, including units owing none of those kinds. Two criteria
+  can share one check. A waiver still leaves evidence for the named actor to
+  supply before the supervisor can mark the line. When every covered proof
+  looks complete but the record lacks the mark, the row reads “Awaiting
+  verification”. Only the matching record id establishes completion, even if
+  a proof later goes stale. A line with `[]` and no proofs has nothing to
   count, so it shows no bar and says so: it is the lead's line, which the
-  supervisor never marks met. Whether the line is met comes only from
-  the record's finish line with the same id; when the record says met while
-  covered proofs are open, the meter says both, and a waived proof counts as
-  settled there. With every covered proof settled and the record not saying met, it
-  reads "Not marked met". A record finish line with no
-  plan entry still shows, with no fill.
+  supervisor never marks met. The lead records the decision and its supporting
+  evidence. Unmatched record rows also have no bar.
 
 ### What needs the engineer
 

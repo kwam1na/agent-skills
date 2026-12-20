@@ -874,17 +874,21 @@ def _plan_covers(value: object, where: str, criteria: set[str], kinds: dict[str,
             raise ConfigError(f"{where}.proofs[{i}]: names no declared proof kind")
 
 
-def _plan_finish(value: object, where: str, criteria: set[str], kinds: dict[str, str]) -> None:
+def _plan_finish(value: object, where: str, criteria: set[str], kinds: dict[str, str], for_display: bool) -> None:
     seen: set[str] = set()
     for i, line in enumerate(_bounded(value, where, PLAN_FINISH)):
         at = f"{where}[{i}]"
-        _plan_object(line, at, {"id", "label", "text", "at", "covers"}, {"id", "label", "text", "at", "covers"})
+        keys = {"id", "label", "text", "at", "covers"}
+        _plan_object(line, at, keys, {"id", "at", "covers"} if for_display else keys)
         ident = _plan_id(line["id"], f"{at}.id")
         if ident in seen:
             raise ConfigError(f"{at}.id: repeats a finish line id")
         seen.add(ident)
-        _text(line["label"], f"{at}.label", PLAN_LABEL)
-        _text(line["text"], f"{at}.text", PLAN_TEXT)
+        # The page can recover absent or empty legacy wording from the paired record. Writing and check-plan
+        # still require both fields. Bad types, overlong text and control characters are always refused.
+        for key, cap in (("label", PLAN_LABEL), ("text", PLAN_TEXT)):
+            if not for_display or line.get(key, "") != "":
+                _text(line[key], f"{at}.{key}", cap)
         _plan_time(line["at"], f"{at}.at")
         _plan_covers(line["covers"], f"{at}.covers", criteria, kinds)
 
@@ -998,7 +1002,7 @@ def _plan_review(value: object) -> None:
         _text(review["endedReason"], "planReview.endedReason", PLAN_TEXT)
 
 
-def validate_plan(value: object, *, planning: bool | None = None) -> dict:
+def validate_plan(value: object, *, planning: bool | None = None, for_display: bool = False) -> dict:
     """A `delivery-plan/1` document, unchanged, or a ConfigError naming the key path and echoing no value. A reader
     that knows its record is not a planning record says so with ``planning=False``, and then a preview's endorsements
     are refused."""
@@ -1026,14 +1030,14 @@ def validate_plan(value: object, *, planning: bool | None = None) -> dict:
         _text(kind["label"], f"{at}.label", PLAN_LABEL)
         kinds[ident] = kind["source"]
     criteria = _plan_units(plan["units"], "units", kinds)
-    _plan_finish(plan["finish"], "finish", criteria, kinds)
+    _plan_finish(plan["finish"], "finish", criteria, kinds, for_display)
     approved = _plan_object(plan["approved"], "approved", {"at", "review", "snapshot"}, {"at", "snapshot"})
     _plan_time(approved["at"], "approved.at")
     if "review" in approved:
         _text(approved["review"], "approved.review", PLAN_TEXT)
     snapshot = _plan_object(approved["snapshot"], "approved.snapshot", {"units", "finish"}, {"units", "finish"})
     frozen = _plan_units(snapshot["units"], "approved.snapshot.units", kinds)
-    _plan_finish(snapshot["finish"], "approved.snapshot.finish", frozen, kinds)
+    _plan_finish(snapshot["finish"], "approved.snapshot.finish", frozen, kinds, for_display)
     seen: set[str] = set()
     for i, change in enumerate(_bounded(plan["changes"], "changes", PLAN_CHANGES)):
         at = f"changes[{i}]"
@@ -1162,7 +1166,7 @@ def _plan_preview(value: object) -> None:
         raise ConfigError("preview.endorsements: is required, and not empty, when the approval is endorsed")
 
 
-def read_plan(path: Path, *, planning: bool | None = None) -> dict:
+def read_plan(path: Path, *, planning: bool | None = None, for_display: bool = False) -> dict:
     """The validated plan at `path`. A file over 1 MiB is refused unread; nothing from the file is echoed."""
     try:
         size = path.stat().st_size
@@ -1182,7 +1186,7 @@ def read_plan(path: Path, *, planning: bool | None = None) -> dict:
         raise ConfigError(f"{path}: isn't JSON (at line {getattr(error, 'lineno', '?')})") from None
     except RecursionError:
         raise ConfigError(f"{path}: nests too deeply to read") from None
-    return validate_plan(value, planning=planning)
+    return validate_plan(value, planning=planning, for_display=for_display)
 
 
 # Command line

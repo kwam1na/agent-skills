@@ -420,9 +420,16 @@ changes: the branch comes down by an explicit refspec into its remote-tracking r
       //  {"mode": "fail", "pattern": "/api/things/[^/?]+$", "args": ["--fail-body", ""]}]
     }
   },
-  "finish": [ { "id": "acs", "text": "Every acceptance criterion met on the delivery base" } ],
+  "finish": [ { "id": "acs", "label": "Acceptance on the delivery base",
+                "text": "Every acceptance criterion met on the delivery base" } ],
                                               // lead-setup drafts one line per top-level item of the plan's
-                                              // `## Finish line`, `finish-N` with `covers: {criteria: [],
+                                              // `## Finish line`. Start each item with a distinct outcome, e.g.
+                                              // "- Refunds appear on statements. Check a partial refund too."
+                                              // plan-view and lead-setup use "Refunds appear on statements" as the
+                                              // label and keep the full text. Long outcomes use a short opening
+                                              // clause if possible. Similar names can include the ending too.
+                                              // An explicit label wins. Use the id for lead-plan and lead-finish.
+                                              // Each draft uses `finish-N` with `covers: {criteria: [],
                                               // proofs: []}`: the lead's to mark (lead-finish) until it narrows
                                               // covers to what the record proves. A line with no `covers` covers
                                               // every criterion. --force keeps the file's finish lines,

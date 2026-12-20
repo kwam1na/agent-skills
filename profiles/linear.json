@@ -72,7 +72,10 @@
     "Local runs and the line map show requested class and evidence source with incomplete clone coverage when available.",
     "Only loopback responses and local inspection show private model choices. Rendered files and archives omit them.",
     "Closed consultations retain the original outcome code without advice or host responses.",
-    "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive."
+    "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive.",
+    "Finish lines show the named outcome, covered evidence and next actor, using the current wording when a label is missing.",
+    "Shared suite status omits the local owner path and process id.",
+    "Preview and setup derive short finish labels from each outcome while preserving the full wording, authored names and stable ids."
   ],
   "expectedFiles": [
     "skills/compound-delivery-kernel/SKILL.md",

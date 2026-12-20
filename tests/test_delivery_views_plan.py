@@ -92,6 +92,31 @@ def refusal(value: object) -> str:
 
 
 class PlanContractTests(unittest.TestCase):
+    def test_legacy_outcomes_can_be_read_without_weakening_the_written_plan_contract(self):
+        from tests.delivery_views_fixtures import render
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "plan.json"
+            for prefix in ("", "approved.snapshot."):
+                for key, limit in (("label", 200), ("text", 600)):
+                    document = plan()
+                    source = document["approved"]["snapshot"] if prefix else document
+                    field = f"{prefix}finish[0].{key}"
+                    del source["finish"][0][key]
+                    old = json.dumps(document)
+                    path.write_text(old)
+                    self.assertEqual(refusal(document), field + ": is required")
+                    self.assertEqual(render.read_plan_block(path.parent)["plan"], document)
+                    self.assertEqual(path.read_text(), old)
+                    for invalid in (7, "a" * (limit + 1)):
+                        source["finish"][0][key] = invalid
+                        path.write_text(json.dumps(document))
+                        self.assertIn(field, render.read_plan_block(path.parent)["unreadable"])
+            document = plan()
+            document["finish"][0]["extra"] = SECRET
+            path.write_text(json.dumps(document))
+            self.assertIn("unreadable", render.read_plan_block(path.parent))
+
     def test_a_valid_plan_is_accepted_whole(self) -> None:
         document = plan()
         self.assertEqual(views.validate_plan(copy.deepcopy(document)), document)

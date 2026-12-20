@@ -7908,9 +7908,90 @@ def leads_line(line: dict) -> bool:
     return not isinstance(covers, dict) or not (covers.get("criteria") or covers.get("proofs"))
 
 
+def usable_finish_name(line: dict, words: str) -> bool:
+    return bool(words and words != line["id"] and not re.fullmatch(r"finish(?:[ ._-]+line)?[ ._-]+\d+", words, re.I))
+
+
+def finish_wording(line: dict) -> str:
+    """Keep a sibling URL out of any excerpt. The complete outcome stays on the line."""
+    text = " ".join(line["text"].split()).removesuffix(".") if isinstance(line.get("text"), str) else ""
+    return re.sub(r"(?:(?:the )?linked page )?https?://\S+", "the linked page", text, flags=re.I)
+
+
+def short_finish_name(sentence: str) -> str:
+    if len(sentence) <= 80:
+        return sentence
+    clause = re.split(r"[,;:] | [—–-] | including ", sentence, maxsplit=1)[0]
+    if len(clause.split()) >= 3 and len(clause) <= 80:
+        return clause
+    excerpt = sentence[:80].rpartition(" ")[0] or sentence[:79]
+    return re.sub(r" (?:that|which|and|the|a|an)$", "", excerpt) + "…"
+
+
+def finish_label(line: dict, taken=(), *, shared=()) -> str:
+    """Name the outcome from its own wording. Keep an authored name, including one longer than an automatic one."""
+    label = line.get("label", "")
+    if not isinstance(label, str):
+        return label  # report the bad type at its key in the plan validator
+    label = label.strip()
+    if usable_finish_name(line, label):
+        return label
+    text = finish_wording(line)
+    if not usable_finish_name(line, text):
+        return "Outcome unavailable"
+    # Prefer one distinctive sentence. Some outcomes differ only at the very end of a long sentence.
+    for sentence in text.split(". "):
+        name = short_finish_name(sentence)
+        if usable_finish_name(line, name) and name not in taken and name not in shared:
+            return name
+    name = text
+    if len(text) > 80:
+        start = text[:46].rpartition(" ")[0] or text[:46]
+        end = text[-31:].partition(" ")[2] or text[-31:]
+        name = f"{start} … {end}"
+    if name in taken:
+        for n in range(2, len(taken) + 2):
+            numbered = f"{name[:75].rstrip()} ({n})"
+            if numbered not in taken:
+                return numbered
+    return name
+
+
+def set_finish_label(line: dict, lines: list[dict]) -> None:
+    """Remember an automatic name in the delivery file only. An authored replacement takes precedence."""
+    label = line.get("label", "").strip()
+    if usable_finish_name(line, label) and label != line.get("generatedLabel"):
+        line["label"] = label
+        line.pop("generatedLabel", None)
+        return
+    taken = {finish_label(item) for item in lines if item is not line}
+    line["label"] = line["generatedLabel"] = finish_label({"id": line["id"], "text": line["text"]}, taken)
+
+
+def named_finish(lines: list[dict]) -> list[dict]:
+    """Resolve older unnamed lines together too. Reserve the authored titles before choosing any new ones."""
+    taken = {line["label"].strip() for line in lines if isinstance(line.get("label"), str)}
+    counts = collections.Counter(name for line in lines
+                                 for name in {short_finish_name(s) for s in finish_wording(line).split(". ")})
+    shared = {name for name, count in counts.items() if count > 1}
+    named = []
+    for line in lines:
+        label = finish_label(line, taken, shared=shared)
+        named.append({**line, "label": label})
+        if isinstance(label, str):
+            taken.add(label)
+    return named
+
+
+def drafted_finish(outcomes: list[str]) -> list[dict]:
+    """Preview and setup use the same names, order and lead-held coverage."""
+    return named_finish([{"id": f"finish-{n}", "text": text, "covers": {"criteria": [], "proofs": []}}
+                         for n, text in enumerate(outcomes, 1)])
+
+
 def plan_finish(c, at: str) -> list[dict]:
-    return [{"id": line["id"], "label": line.get("label", line["id"]), "text": line["text"], "at": line.get("at", at),
-             "covers": plan_covers(line)} for line in c.finish]
+    return [{"id": line["id"], "label": line["label"], "text": line["text"], "at": line.get("at", at),
+             "covers": plan_covers(line)} for line in named_finish(c.finish)]
 
 
 def plan_view(c) -> dict:
@@ -8385,8 +8466,7 @@ def build_preview(c, plan: Path, text: str, commit: str, at: str, store: Path, a
     body_text = paragraph or title
     keep = PREVIEW_OUTCOME_TEXT - len(said)
     body_text = (body_text if len(body_text) <= keep else body_text[:keep - 1] + "…") + said
-    finish = [{"id": f"finish-{n}", "label": f"Finish {n}", "text": line, "at": at,
-               "covers": {"criteria": [], "proofs": []}} for n, line in enumerate(lists["finish"], 1)]
+    finish = [{**line, "at": at} for line in drafted_finish(lists["finish"])]
     preview = {"plan": plan.as_posix()[:600], "commit": commit,
                "approval": "handed" if adopted else "agents-only",
                **({"delivery": adopted["delivery"]} if adopted else {}),
@@ -9867,6 +9947,7 @@ def lead_plan(args) -> None:
             if not args.text:
                 raise Stop(f"finish line {args.finish} is new: give its --text")
             line = {"id": args.finish, "text": args.text, **({"label": args.label} if args.label else {})}
+            set_finish_label(line, lines)
             lines.append(line)
             record_finish = {"id": args.finish, "text": args.text, "met": False}
             change.update(after=covers)
@@ -9887,6 +9968,7 @@ def lead_plan(args) -> None:
             if reworded:
                 reword_finish = (args.finish, args.text)
                 line["text"] = args.text
+                set_finish_label(line, lines)
         line.update(covers=covers, at=now())
         change.update(finish=args.finish)
     with plan_lock(c):
@@ -11359,8 +11441,7 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
     # Each drafted line covers nothing the record proves, so the supervisor never marks it met on its own: a line
     # with no covers would cover every criterion and be met once the stories' proofs land, claiming what hasn't run.
     lines = plan_finish_items(sections)
-    finish = [{"id": f"finish-{n}", "text": text, "covers": {"criteria": [], "proofs": []}}
-              for n, text in enumerate(lines or [], 1)]
+    finish = [{**line, "generatedLabel": line["label"]} for line in drafted_finish(lines or [])]
     if lines is None:
         notes.append("the plan has no 'Finish line' section: drafted no finish lines")
     elif not lines:

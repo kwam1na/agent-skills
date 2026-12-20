@@ -1,8 +1,8 @@
 """The hosted line-map snapshot and stable source-cut guard.
 
 The hosted page shows what the local live view shows, from the same record: the snapshot carries the same cut the
-local page renders from, story, journal facts, files, left-open work and the forge's checks on the change request included, paths on the publishing machine included. The one
-rule kept is that no credential is published. A configured secret's value anywhere in the cut, or a field under a
+local page renders from, story, journal facts, files, left-open work and the forge's checks on the change request included.
+The lead's suite status travels without its local process and checkout diagnostics. A configured secret's value anywhere in the cut, or a field under a
 credential-named key, refuses the cut with a bounded code. A sibling delivery's hosted link is a read capability, so
 it is left out and the page names the sibling without one. The byte, list and text bounds keep the snapshot within
 what the service accepts. No scanner claims to recognize every secret someone may type. No network or subprocess is
@@ -246,22 +246,142 @@ def _without_capabilities(value: dict) -> None:
                 if isinstance(entry, dict) and entry.get('kind') == 'sibling.added' and isinstance(entry.get('data'), dict)]
     names = {}
     for row in holders:
-        link = row.pop('link', None)
+        link = row.get('link')
         if isinstance(link, str) and link:
             names[link] = str(row.get('name') or row.get('sibling') or 'the sibling')
 
-    def scrub(node):
-        if isinstance(node, str):
+    if not names:
+        return
+    omit_links = {id(row) for row in holders}
+    # The reader can clip an address at character 599. Start at the known read path, even inside a
+    # redirect or next to another Markdown link. The host and its homepage are public.
+    addresses = [(link[:-64], link[-64:], name) for link, name in names.items()
+                 if re.search(r'/d/[a-f0-9]{64}$', link)]
+    paths = '|'.join(sorted({re.escape(path) for path, _, _ in addresses}))
+    clipped = re.compile(r'(?:' + paths + r')[a-f0-9]{1,63}(?= ?…)')
+
+    def sibling(matches, original):
+        if not matches:
+            return original
+        return matches[0] if len(matches) == 1 else 'the sibling'
+
+    def replace_prefix(match):
+        return sibling([name for link, name in names.items() if link.startswith(match[0])], match[0])
+
+    # The old writer spliced in the last 31 characters. A final " ." left a space that the
+    # plan stripped. Adding an ordinal could trim up to five characters from the excerpt.
+    excerpt = re.compile(r'(?<=… )(?:(?P<numbered>\S{26,31})(?= \(\d+\))|\S{30,31}(?!\w))')
+    value['plan'] = copy.deepcopy(value.get('plan'))
+    plan = (value['plan'] or {}).get('plan') or {}
+    versions = (plan, plan.get('approved', {}).get('snapshot', {}))
+    # Bind the actual record and plan rows, and each confirmation's evidence, to their outcome.
+    # The record lacks plan coverage and older confirmations can carry just one identifier.
+    outcomes = {}
+    for entry in document.get('journal') or []:
+        if isinstance(entry, dict) and entry.get('kind') == 'finish.met' and isinstance(entry.get('data'), dict):
+            data = entry['data']
+            outcome = data.get('finish') or entry.get('subject')
+            if isinstance(outcome, str):
+                outcomes[id(data)] = outcome
+
+    # Prefer what the original words establish. A public route and a private link followed by
+    # a route can leave identical-looking endings, so check the whole address before guessing.
+    original, public_endings = {}, {}
+    for source in (state, *versions):
+        for line in source.get('finish') or []:
+            if not isinstance(line, dict) or not isinstance(line.get('id'), str):
+                continue
+            outcomes[id(line)] = line['id']
+            text = ' '.join(str(line.get('text') or '').split()).removesuffix('.')
+            tail = text[-31:].rstrip()
             for link, name in names.items():
-                node = node.replace(link, name)
-            return node
+                _, found, after = text.rpartition(link)
+                if found and len(after) < 31:
+                    original.setdefault(tail, set()).add(name + after.rstrip())
+                    break
+            else:
+                if clipped.sub(replace_prefix, text).rstrip().endswith(tail):
+                    public_endings.setdefault(line['id'], set()).add(tail.partition(' ')[2] or tail)
+
+    def replace_excerpt(match, outcome):
+        tail = match[0]
+        endings = public_endings.get(outcome, ())
+        # Numbered titles retain a prefix of the original ending. The wording resolves
+        # ambiguous short matches but cannot make a known private identifier public.
+        public = (any(ending.startswith(tail) for ending in endings) if match['numbered']
+                  else tail in endings or tail[:30] in endings)
+        # A closing quote or punctuation can follow a trimmed title with no intervening space.
+        # Match the complete recorded ending first and leave surrounding prose unchanged.
+        if not public:
+            for width in (31, 30):
+                recorded = original.get(tail[:width])
+                if recorded:
+                    if len(recorded) == 1:
+                        return next(iter(recorded)) + tail[width:]
+                    break
+        if tail.endswith('…') or len(tail) < 31:
+            # A path can reach the excerpt only if the reader already clipped the 64-character id.
+            part = tail.removesuffix('…')
+            path, slash, digits = part.rpartition('/')
+            if slash:
+                matches = [name for address, key, name in addresses
+                           if digits and address.endswith(path + slash) and key.startswith(digits)]
+            else:
+                matches = [name for _, key, name in addresses if digits in key]
+            if matches:
+                return sibling(matches, part) + tail[len(part):]
+        # A query, fragment or further path can leave just one character of the known ending.
+        # Without a URL delimiter require at least the seven digits that could become a forge link.
+        for end in range(len(tail), 0, -1):
+            if end < 7 and (public or not tail[end:].startswith(('?', '#', '/'))):
+                continue
+            matches = [name for _, key, name in addresses if key.endswith(tail[:end])]
+            if matches:
+                return sibling(matches, tail) + tail[end:]
+        return tail
+
+    def without_excerpts(text, outcome):
+        if '…' not in text or not addresses:
+            return text
+        return excerpt.sub(lambda match: replace_excerpt(match, outcome), clipped.sub(replace_prefix, text))
+
+    def replace_links(text):
+        for link, name in names.items():
+            text = text.replace(link, name)
+        return text
+
+    titles = {}
+    for source in versions:
+        for line in source.get('finish', []):
+            # An authored title can include a complete link. Keep the words on either side of it.
+            outcome = outcomes.get(id(line))
+            label = replace_links(line.get('label', '')).strip()
+            safe = without_excerpts(label, outcome)
+            if safe != label:
+                words = without_excerpts(replace_links((line.get('text') or '').strip()), outcome) or safe
+                line['label'] = words if len(words) <= 80 else (words[:80].rpartition(' ')[0] or words[:79]) + '…'
+                titles.setdefault(outcome, {}).setdefault(label, line['label'])
+
+    def scrub(node, outcome=None):
+        if isinstance(node, str):
+            text = replace_links(node)
+            # Resolve a quotation against its own outcome. A numbered title can contain the
+            # whole name of a different one. Prefer a complete match across both plan versions.
+            if '…' in text and outcome in titles:
+                for title in sorted(titles[outcome], key=len, reverse=True):
+                    if title in text:
+                        text = text.replace(title, titles[outcome][title])
+                        break
+            return without_excerpts(text, outcome)
         if isinstance(node, list):
-            return [scrub(entry) for entry in node]
+            return [scrub(entry, outcome) for entry in node]
         if isinstance(node, dict):
-            return {scrub(key): scrub(entry) for key, entry in node.items()}
+            outcome = outcomes.get(id(node), outcome)
+            return {scrub(key): scrub(entry, outcome) for key, entry in node.items()
+                    if key != 'link' or id(node) not in omit_links}
         return node
-    if names:
-        value.update(scrub(value))
+
+    value.update(scrub(value))
 
 
 def _without_merge_nonces(document: dict) -> dict:
@@ -279,6 +399,28 @@ def _without_merge_nonces(document: dict) -> dict:
     return {**document, 'journal': entries}
 
 
+def _public_need(row):
+    """Rebuild suite status from its kind, including old lists which only carried the run's words and owner file."""
+    if not isinstance(row, dict):
+        return row
+    if row.get('kind') != 'suiteRunning':
+        if row.get('kind') or row.get('holding') is True or row.get('who') not in (None, '', 'lead'):
+            return row
+        source = str(row.get('source', '')).replace('\\', '/')
+        if not (str(row.get('text', '')).lstrip().startswith('lead-suite running')
+                or re.search(r'(?:^|/)suite/[^/]+/owner\.json$', source)):
+            return row
+    # Every copy of the prose can contain private values. A shared reader can always use the role wording.
+    headline = "The lead's suite is running"
+    why = "It holds nothing up. The merge queue can continue."
+    safe = {'kind': 'suiteRunning', 'who': 'lead', 'holding': False, 'source': 'lead-suite',
+            'text': f'{headline}. {why}', 'clears': 'the run ends',
+            'said': {'headline': headline, 'why': why, 'who': 'Lead', 'clears': 'Clears when the run ends.'}}
+    if isinstance(row.get('since'), str) and render._MOMENT.fullmatch(row['since']):
+        safe['since'] = row['since']
+    return safe
+
+
 def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str, plan: dict | None = None,
             needs: dict | None = None, files: dict | None = None, repository: Path | None = None,
             forge: dict | None = None, secret_values=(), program: dict | None = None) -> dict:
@@ -286,13 +428,20 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
     history: the hosted page has none to link to. `program`, {name, href}, is the program hub it belongs to on the
     same viewer, as `view.program`."""
     document = _without_merge_nonces(document)
+    if isinstance(needs, dict) and isinstance(needs.get('items'), list):
+        needs = {**needs, 'items': [_public_need(item) for item in needs['items']]}
     named = render.named_runs(document)
     # A caller accidentally joining the local block to a summary must not publish it.
     selected = {key: {field: fact for field, fact in value.items()
                       if field not in ("models", "attempts", "consultations")} if isinstance(value, dict) else value
                 for key, value in runs.items() if key in named}
-    data = render.line_map_data(document, selected, config, theme_key='hosted-delivery', history=None,
-                                plan=plan, needs=needs, files=files, repository=repository, forge=forge)
+    # Remove private links before narration and link discovery. A quoted fragment in confirmation evidence
+    # can otherwise look like a commit id and get its own forge link, even after the text has been cleaned.
+    sources = dict(document=document, runs=selected, config=config, plan=plan, needs=needs, files=files,
+                   forge=forge, program=program)
+    _without_capabilities(sources)
+    program = sources.pop('program')
+    data = render.line_map_data(**sources, theme_key='hosted-delivery', history=None, repository=repository)
     # A review note's file reference opens its file on the forge, as on the local page, when the forge names a fileUrl
     # and the reference names one file in the reviewed tree. Without one the links hold no files at all.
     links = {key: value for key, value in data['links'].items() if key != 'files'}
@@ -305,7 +454,6 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
         data = {**data, 'view': {**data['view'], 'program': copy.deepcopy(kept)}}
     value = copy.deepcopy({'schemaVersion': SCHEMA['properties']['schemaVersion']['const'],
                            'sourceFingerprint': source_fingerprint, **data})
-    _without_capabilities(value)
     validate(value, secret_values=secret_values)
     return value
 

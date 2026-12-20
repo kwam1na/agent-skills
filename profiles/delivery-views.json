@@ -45,7 +45,9 @@
     "Registered model policy checks assignment risks and required tools across lane launches and returns.",
     "Local runs and the line map show requested class and evidence source with incomplete clone coverage when available.",
     "Only loopback responses and local inspection show private model choices. Rendered files and archives omit them.",
-    "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive."
+    "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive.",
+    "Finish lines show the named outcome, covered evidence and next actor, using the current wording when a label is missing.",
+    "Shared suite status omits the local owner path and process id."
   ],
   "expectedFiles": [
     "skills/compound-delivery-kernel/SKILL.md",

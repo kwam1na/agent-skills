@@ -1436,7 +1436,7 @@ def read_plan_block(state_directory: Path, document: object = None) -> dict | No
     # Only a shared record's plan may carry endorsements: a record that isn't shared is no planning record.
     planning = None if not isinstance(meta, dict) else bool(meta.get("collab"))
     try:
-        plan = views_common.read_plan(path, planning=planning)
+        plan = views_common.read_plan(path, planning=planning, for_display=True)
     except views_common.ConfigError as error:
         return {"unreadable": str(error).replace(str(path), "plan.json")}
     return plan_block(plan)

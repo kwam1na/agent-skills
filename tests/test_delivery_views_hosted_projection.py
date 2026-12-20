@@ -99,6 +99,416 @@ def project_full(**kw):
 
 
 class ProjectionTests(unittest.TestCase):
+    def test_a_running_suite_publishes_its_status_without_the_local_owner_file_or_process(self):
+        private = 'owner-MUST-STAY-LOCAL'
+        pid = '975318642'
+        paths = [f'/home/{private}/suite/s7/owner.json', f'/Users/{private}/work/suite/s8/owner.json',
+                 rf'C:\Users\{private}\suite\s9\owner.json', rf'C:\Users/{private}/work\suite/s1/owner.json',
+                 rf'\\server\share\{private}\suite\s3\owner.json']
+        public_row = dict(holding=True, source='tests/account.spec.ts:12', text='Rerun the account test',
+                          clears='the check passes', who='lead')
+        for path in paths:
+            for legacy, stale in ((False, False), (True, True)):
+                with self.subTest(path=path, legacy=legacy):
+                    row = dict(holding=False, source=path, clears='the run ends',
+                               text=f'lead-suite running at abcdef1234 since 2026-11-15T00:02:00Z (pid {pid})'
+                                    '; it holds nothing, and the merge queue runs beside its checkout')
+                    if not legacy:
+                        row.update(kind='suiteRunning', who='lead', since='2026-11-15T00:02:00Z',
+                                   **{name: {'headline': f'local {path}', 'why': f'pid {pid}'}
+                                      for name in ('said', 'saidRole', 'saidAll')})
+                    needs = dict(running=True, at='2026-11-15T00:03:00Z',
+                                 staleAfter='2026-11-16T00:00:00Z' if stale else '2099-01-01T00:00:00Z',
+                                 items=[row, public_row])
+                    with tempfile.TemporaryDirectory() as folder:
+                        written = dict(spec=render.NEEDS_SPEC, **needs)
+                        (Path(folder) / render.NEEDS_FILE).write_text(json.dumps(written))
+                        needs = render.read_needs_block(Path(folder))
+                    self.assertEqual(needs['items'][0], row)
+                    before = copy.deepcopy(needs)
+                    cut = self.project(needs=needs)
+                    self.assertEqual(needs, before)
+                    self.assertEqual(cut['needs']['staleAfter'], needs['staleAfter'])
+                    safe, kept = cut['needs']['items']
+                    self.assertEqual(kept, public_row)
+                    self.assertEqual((safe['kind'], safe['who'], safe['holding'], safe['clears']),
+                                     ('suiteRunning', 'lead', False, 'the run ends'))
+                    if not legacy:
+                        self.assertEqual(safe['since'], '2026-11-15T00:02:00Z')
+                    self.assertIn('suite', safe['text'])
+                    self.assertIn('lead', safe['text'])
+                    self.assertIn('holds nothing', safe['text'])
+                    for forbidden in (private, pid, 'owner.json', 'pid ', path):
+                        self.assertNotIn(forbidden.encode(), public.encode(cut))
+                    public.validate(cut)
+        for needs in (None, {'unreadable': True}, {'items': []}):
+            self.assertEqual(self.project(needs=needs)['needs'], needs)
+        for partial in [dict(source=path) for path in paths] + [dict(text=f'lead-suite running (pid {pid})')]:
+            for row in (partial, {'kind': 'suiteRunning', **partial}):
+                cut = self.project(needs={'running': False, 'items': [row]})
+                self.assertEqual(cut['needs']['items'][0]['source'], 'lead-suite')
+                self.assertNotIn(private.encode(), public.encode(cut))
+                self.assertNotIn(pid.encode(), public.encode(cut))
+        cut = self.project(needs={'items': [{'kind': 'suiteRunning', 'since': paths[1]}]})
+        self.assertEqual(cut['needs']['items'][0]['source'], 'lead-suite')
+        self.assertNotIn('since', cut['needs']['items'][0])
+        self.assertNotIn(private.encode(), public.encode(cut))
+        blockers = [dict(holding=True, source='tests/suite/fixture/owner.json', text='Check the fixture.'),
+                    dict(who='operator', text='lead-suite running requires approval', source='tests/suite.md')]
+        self.assertEqual(self.project(needs={'items': blockers})['needs']['items'], blockers)
+
+    def test_outcome_labels_never_draw_from_local_attempts_or_sibling_read_links(self):
+        from tests.delivery_views_page.sibling_outcomes import BOUNDARIES, linked_lines, mark_outcomes
+        from tests.test_run_delivery import load_tool
+
+        tool = load_tool('delivery_for_sibling_titles')
+        doc, runs, plan, needs, files = full_record()
+        doc['journal'][-2]['data']['text'] = 'Keep the totals from commit 1a2b3c4d.'
+        for legacy in (False, True):
+            previous = None
+            for marker in ('fabc1234', 'cbad9876'):
+                link = 'https://delivery.example.invalid/d/' + 'e' * 32 + marker * 4
+                doc['state']['siblings'][0]['link'] = link
+                wording, lines, frozen = linked_lines(tool, link, plan['plan']['updated'])
+                expected = [s.replace(link, 'web') for s in wording]
+                for index, (size, _) in enumerate(BOUNDARIES, start=6):
+                    self.assertEqual(len(wording[index]), 600)
+                    visible = link if size == 600 else link[:599 - size]
+                    self.assertTrue(wording[index].endswith(visible + ('…' if size > 600 else '')))
+                    expected[index] = wording[index].replace(visible, 'web')
+                self.assertEqual([line['text'] for line in lines], wording)
+                for line in lines:
+                    self.assertNotIn('https://', line['label'])
+                    self.assertNotIn(marker, line['label'])
+                if legacy:
+                    lines = copy.deepcopy(frozen)
+                lines[3]['label'] = 'Confirm totals'
+                plan['plan']['finish'] = lines
+                plan['plan']['approved']['snapshot']['finish'] = frozen
+                mark_outcomes(doc, lines)
+                runs['run-1']['models'] = {'attempts': [{'criterion': 'PRIVATE-CRITERION-' + marker}]}
+                original = copy.deepcopy((doc, plan, runs))
+                cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=plan, needs=needs, files=files)
+                self.assertEqual((doc, plan, runs), original)
+                for forbidden in (marker, 'PRIVATE-CRITERION', link[:45], 'e' * 16, link[-30:], '/d/ee'):
+                    self.assertNotIn(forbidden.encode(), public.encode(cut))
+                self.assertEqual(cut['links']['commits']['1a2b3c4d'], 'https://github.com/example/app/commit/1a2b3c4d')
+                shared = cut['plan']['plan']
+                spoken = json.dumps(cut['document']['story']['beats'], ensure_ascii=False)
+                self.assertGreater(len(expected[1]), 80)
+                self.assertEqual([line['text'] for line in cut['document']['state']['finish']], expected)
+                for source in (shared, shared['approved']['snapshot']):
+                    self.assertEqual([line['text'] for line in source['finish']], expected)
+                    self.assertEqual([line['label'] for line in source['finish'][4:6]],
+                                     ['Confirm the refund before … delivery', 'Confirm the refund before … collection'])
+                    for line, word in zip(source['finish'], ('refunds', 'invoices', 'receipts')):
+                        self.assertIn(word, line['label'])
+                    self.assertTrue(all(len(line['label']) <= 80 for line in source['finish']))
+                marks = [entry['data'] for entry in cut['document']['journal'] if entry['kind'] == 'finish.met']
+                for line, mark in zip(shared['finish'], marks, strict=True):
+                    self.assertIn(line['label'], spoken)
+                    self.assertEqual(mark['evidence'], f'Passed “{line["label"]}” on a phone.')
+                self.assertEqual(shared['finish'][3]['label'], 'Confirm totals')
+                if previous is not None:
+                    self.assertEqual(shared, previous)
+                previous = shared
+
+    def test_a_clipped_sibling_after_a_public_link_matches_only_the_private_address(self):
+        from tests.delivery_views_page.sibling_outcomes import mark_outcomes
+        from tests.test_run_delivery import load_tool
+
+        tool = load_tool('delivery_for_adjacent_links')
+        doc, runs, plan, _, _ = full_record()
+        at = plan['plan']['updated']
+        path = 'https://example.org/d/'
+        shared = '11223344'
+        link = path + shared + 'a' * 56
+        doc['state']['siblings'] = [dict(name='web', link=link, addedAt=at),
+                                    dict(name='shop', link=path + shared + 'b' * 56, addedAt=at)]
+        before = ('[source](https://billing.example.com)[report](', 'https://billing.example.com,',
+                  'https://billing.example.com/?redirect=')
+        texts, expected = [], []
+        for length in range(1, 64):
+            lead = before[length % len(before)]
+            prefix = 'Check ' + '9' * (599 - len('Check  ' + lead + path) - length) + ' ' + lead
+            text = tool.plan_line(prefix + link + ')')
+            self.assertEqual(text, prefix + link[:len(path) + length] + '…')
+            texts.append(text)
+            expected.append(prefix + ('the sibling…' if length <= len(shared) else 'web…'))
+        texts.append(before[0] + link + '), then continue.')
+        expected.append(before[0] + 'web), then continue.')
+        titles = ['See https://docs.example.org/guide…', 'See https://example.org/d/00abc123…',
+                  'Confirm invoices … example.org/', 'Confirm invoices … https://example.org/',
+                  'Confirm invoices … https://example.org/…', 'Check … delivery', f'Confirm … {link}, then continue.']
+        rows = [dict(line, at=at) for line in tool.drafted_finish(texts + ['Check invoices.'] * len(titles))]
+        for line, title in zip(rows[-len(titles):], titles, strict=True):
+            line['label'] = title
+        plan['plan']['finish'] = rows
+        plan['plan']['approved']['snapshot']['finish'] = copy.deepcopy(rows)
+        mark_outcomes(doc, rows)
+        cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=plan)
+        visible = [title.replace(link, 'web') for title in titles]
+        for source in (cut['plan']['plan'], cut['plan']['plan']['approved']['snapshot']):
+            self.assertEqual([line['label'] for line in source['finish'][-len(titles):]], visible)
+            self.assertEqual([line['text'] for line in source['finish'][:len(texts)]], expected)
+        self.assertEqual([line['text'] for line in cut['document']['state']['finish'][:len(texts)]], expected)
+        self.assertEqual([entry['data']['evidence'] for entry in cut['document']['journal'][-len(titles):]],
+                         [f'Passed “{title}” on a phone.' for title in visible])
+        self.assertNotIn(shared.encode(), public.encode(cut))
+
+    def test_old_private_excerpts_in_confirmation_stay_private_even_without_a_readable_plan(self):
+        from tests.delivery_views_page.sibling_outcomes import mark_outcomes
+
+        doc, runs, plan, _, _ = full_record()
+        identifier = '0435eff11072ebccb664459a10592cabca762aa5e4740bb9771ae8ed07a31f37'
+        link = 'https://delivery.example.invalid/d/' + identifier
+        doc['state']['siblings'][0]['link'] = link
+        lines, quotes = [], []
+        # The old writer dropped one final period and spliced the last 31 characters into repeated titles.
+        endings = ['...', ':', '', ').', '…', '/help', '/d/abc', '#details', '?query', 'added', '[next]', '-next',
+                   '#confirmation-and-review', '?view=warehouse-payments', '?view=merchant-payments',
+                   'added-to-the-main-ledger']
+        # The continuation can leave a single identifier character. Seven can already look like a commit.
+        endings.extend('/?#'[size % 3] + 'x' * (30 - size) for size in range(1, 31))
+        for index, ending in enumerate(endings, 1):
+            start = f'Check reports. Confirm invoice {index} on '
+            text = start + link + ending
+            tail = text.removesuffix('.')[-31:]
+            label = start + '… ' + tail
+            lines.append(dict(id=f'finish-{index}', text=text, label=label, at=plan['plan']['updated'],
+                              covers=dict(criteria=[], proofs=[])))
+            quotes.append(start + '… web' + ending.removesuffix('.'))
+        plan['plan']['finish'] = lines
+        plan['plan']['approved']['snapshot']['finish'] = copy.deepcopy(lines)
+        mark_outcomes(doc, lines)
+        doc['journal'][-1]['data']['evidence'] += ' See commit 1a2b3c4d.'
+        for block in (plan, None, {'absent': 'docs/plan.md'}, {'unreadable': 'plan.json at finish'}):
+            with self.subTest(plan=next(iter(block or {}), None)):
+                record = copy.deepcopy(doc)
+                if block is None:
+                    # The confirmation can outlive the original wording too.
+                    for line in record['state']['finish']:
+                        line['text'] = 'The current wording.'
+                cut = public.project(record, runs, FORGE, source_fingerprint='1' * 64, plan=block)
+                if block is plan:
+                    shared = cut['plan']['plan']
+                    labels = [line['text'].replace(link, 'web') for line in lines]
+                    for source in (shared, shared['approved']['snapshot']):
+                        self.assertEqual([line['label'] for line in source['finish']], labels)
+                    activity = ' '.join(beat['words']['line'] for beat in cut['document']['story']['beats']
+                                        if beat['kind'] == 'finish.met')
+                    for label in labels:
+                        self.assertIn(label, activity)
+                else:
+                    labels = quotes
+                expected = [f'Passed “{title}” on a phone.' for title in labels]
+                expected[-1] += ' See commit 1a2b3c4d.'
+                self.assertEqual([entry['data']['evidence'] for entry in cut['document']['journal'][-len(lines):]], expected)
+                self.assertEqual(cut['links']['commits']['1a2b3c4d'], 'https://github.com/example/app/commit/1a2b3c4d')
+                self.assertNotIn(identifier[-7:], cut['links']['commits'])
+                self.assertNotIn(identifier[-8:], cut['links']['commits'])
+                encoded = public.encode(cut)
+                self.assertNotIn(identifier[-7:].encode(), encoded)
+                self.assertFalse(any(identifier[i:i + 8].encode() in encoded for i in range(len(identifier) - 7)))
+
+    def test_numbered_and_trimmed_legacy_titles_keep_each_confirmation_with_its_own_outcome(self):
+        from tests.delivery_views_page.sibling_outcomes import mark_outcomes
+        from tests.test_run_delivery import load_tool
+
+        tool = load_tool('delivery_for_numbered_titles')
+        doc, runs, plan, _, _ = full_record()
+        link = SIBLING[:-64] + 'ab743820' * 8
+        doc['state']['siblings'][0]['link'] = link
+        drafts, historical = [], []
+        # Old names shared a prefix and the last 31 characters. A number could trim the ending again.
+        for task, size in (('Audit invoices', 31), ('Audit old invoices', 29), ('Audit final invoices', 27)):
+            start = f'Compare the reports. {task} for '
+            title = start + '… ' + link[-31:]
+            for month, number in (('August', ''), ('September', ' (2)')):
+                name = title[:75] + number if number else title
+                self.assertEqual(len(name.split(' … ')[1].split(' ')[0]), size if number else 31)
+                drafts.append(dict(text=start + month + ' from ' + link, label=name))
+                historical.append(start + '… web' + number)
+        for month in ('May', 'June'):
+            start = f'Check reports. Confirm {month} on '
+            text = start + link + ' .'
+            name = start + '… ' + text.removesuffix('.')[-31:]
+            self.assertTrue(name.endswith(link[-30:] + ' '))
+            drafts.append(dict(text=text, label=name))
+            historical.append(start + '… web')
+        for index, line in enumerate(drafts):
+            line.update(id=f'finish-{index}', at=plan['plan']['updated'], covers=dict(criteria=[], proofs=[]))
+        final = tool.named_finish(drafts)
+        self.assertTrue(final[-1]['label'].endswith(link[-30:]))
+        plan['plan']['finish'] = final
+        plan['plan']['approved']['snapshot']['finish'] = drafts
+        mark_outcomes(doc, final)
+        for line, event in zip(final[-2:], doc['journal'][-2:], strict=True):
+            event['data']['evidence'] = f'Passed {line["label"]} on a phone.'
+        for block in (plan, None):
+            with self.subTest(plan=bool(block)):
+                cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=block)
+                expected = historical
+                if block:
+                    expected = [line['text'].replace(link, 'web') for line in final]
+                    shared = cut['plan']['plan']
+                    for source in (shared, shared['approved']['snapshot']):
+                        self.assertEqual([line['label'] for line in source['finish']], expected)
+                    activity = ' '.join(beat['words']['line'] for beat in cut['document']['story']['beats']
+                                        if beat['kind'] == 'finish.met')
+                    for title in expected:
+                        self.assertIn(title, activity)
+                marks = {e['data']['finish']: e['data']['evidence'] for e in cut['document']['journal']
+                         if e['kind'] == 'finish.met'}
+                for line, title in zip(final, expected, strict=True):
+                    quote = title if line['text'].endswith(' .') else f'“{title}”'
+                    self.assertEqual(marks[line['id']], f'Passed {quote} on a phone.')
+                self.assertNotIn(link[-30:], cut['links']['commits'])
+                self.assertNotIn(link[-20:-12].encode(), public.encode(cut))
+
+        # The September line later became October and lost its ordinal. Its existing confirmation
+        # still quotes the longer approved title. Older events can carry just one identifier.
+        revised = copy.deepcopy(final[:2])
+        revised[1]['text'] = revised[1]['text'].replace('September', 'October')
+        revised[1]['label'] = revised[1]['label'].removesuffix(' (2)')
+        plan['plan']['finish'] = revised
+        plan['plan']['approved']['snapshot']['finish'] = drafts[:2][::-1]
+        mark_outcomes(doc, revised)
+        august, september = doc['journal'][-2:]
+        del august['data']['finish']
+        september['subject'] = None
+        september['data']['evidence'] = f'Passed “{drafts[1]["label"]}” on a phone.'
+        for block in (plan, None):
+            with self.subTest(revised=bool(block)):
+                cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=block)
+                expected = historical[:2]
+                if block:
+                    shared = cut['plan']['plan']
+                    expected = [line['text'].replace(link, 'web') for line in drafts[:2]]
+                    self.assertEqual([line['label'] for line in shared['approved']['snapshot']['finish']], expected[::-1])
+                    self.assertEqual(shared['finish'][1]['label'], revised[1]['text'].replace(link, 'web'))
+                self.assertEqual([event['data']['evidence'] for event in cut['document']['journal'][-2:]],
+                                 [f'Passed “{title}” on a phone.' for title in expected])
+                self.assertNotIn(link[-20:-12].encode(), public.encode(cut))
+
+    def test_ambiguous_history_uses_a_neutral_name_and_keeps_an_unrelated_public_route(self):
+        from tests.delivery_views_page.sibling_outcomes import mark_outcomes
+
+        doc, runs, _, _, _ = full_record()
+        query = '?view=orders-and-confirmations'
+        links = [SIBLING[:-64] + char * 63 + '7' for char in ('1', '2')]
+        doc['state']['siblings'] = [dict(name=name, link=link, addedAt=doc['journal'][-1]['at'])
+                                    for name, link in zip(('web', 'shop'), links)]
+        lines = [dict(id=f'finish-{n}', text='Check the orders from ' + link + query,
+                      label='Check the orders … ' + (link + query)[-31:]) for n, link in enumerate(links)]
+        lines.append(dict(id='route', text='Check refunds.', label='Open … /checkout/orders/charges/refund'))
+        # A public page can have the very same ending as both private addresses.
+        lines.append(dict(id='orders', text='Read the public page at /reports/7' + query,
+                          label='Read the public page … 7' + query))
+        mark_outcomes(doc, lines)
+        cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64)
+        self.assertEqual([entry['data']['evidence'] for entry in cut['document']['journal'][-len(lines):]],
+                         [f'Passed “Check the orders … the sibling{query}” on a phone.'] * 2 +
+                         ['Passed “Open … /checkout/orders/charges/refund” on a phone.',
+                          f'Passed “Read the public page … 7{query}” on a phone.'])
+
+    def test_short_public_routes_and_real_revisions_survive_a_similar_sibling_identifier(self):
+        from tests.delivery_views_page.sibling_outcomes import mark_outcomes
+        from tests.test_run_delivery import load_tool
+
+        tool = load_tool('delivery_for_public_routes')
+        doc, runs, plan, _, _ = full_record()
+        common = 'A cashier can confirm the order and keep the receipt available after payment under branch code ' + 'B' * 34
+        titles = ['Pay … /checkout', 'Leave … /exit', 'Start … /e4start', 'Check … d/exit', 'Read revision … 1a2b3c4d']
+        routes = ['/checkout', '/cancel', '/dashboard/checkout/confirm-subscription',
+                  '/dashboard/checkout/confirm-registration', '/dashboard/checkout/confirm-reservation .',
+                  '/dashboard/checkout/confirm-reservation/']
+        wording = [common + ' ' + route for route in routes] + ['Check the order.'] * len(titles)
+        lines = [dict(line, at=plan['plan']['updated']) for line in tool.named_finish(tool.drafted_finish(wording))]
+        for line, title in zip(lines[len(routes):], titles, strict=True):
+            line['label'] = title
+        expected = [line['label'] for line in lines]
+        self.assertTrue(expected[0].endswith(' … /checkout'))
+        self.assertTrue(expected[1].endswith(' … /cancel'))
+        self.assertTrue(expected[2].endswith(' … d/checkout/confirm-subscription'))
+        self.assertTrue(expected[3].endswith(' … d/checkout/confirm-registration'))
+        self.assertTrue(expected[4].endswith(' … d/checkout/confirm-reservation'))
+        self.assertTrue(expected[5].endswith(' … d/checkout/confirm-reservation/'))
+        plan['plan']['finish'] = lines
+        plan['plan']['approved']['snapshot']['finish'] = copy.deepcopy(lines)
+        mark_outcomes(doc, lines)
+        for first, last in (('c4', '0'), ('e4', '0'), ('94', 'd'), ('94', '5')):
+            doc['state']['siblings'][0]['link'] = SIBLING[:-64] + first + '0' * 61 + last
+            for block in (plan, None):
+                with self.subTest(first=first, last=last, plan=bool(block)):
+                    cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=block)
+                    if block:
+                        shared = cut['plan']['plan']
+                        for source in (shared, shared['approved']['snapshot']):
+                            self.assertEqual([line['label'] for line in source['finish']], expected)
+                    self.assertEqual([entry['data']['evidence'] for entry in cut['document']['journal'][-len(lines):]],
+                                     [f'Passed “{title}” on a phone.' for title in expected])
+                    self.assertEqual(cut['links']['commits']['1a2b3c4d'], 'https://github.com/example/app/commit/1a2b3c4d')
+
+        route = '/dashboard/checkout/confirm-subscription'
+        wording = [f'{common} in {month} {route}' for month in ('August', 'September', 'October')]
+        wording.append('Pay … d/checkout/confirm-subscription')
+        lines = [dict(line, at=plan['plan']['updated']) for line in tool.named_finish(tool.drafted_finish(wording))]
+        titles = [line['label'] for line in lines]
+        self.assertEqual([title.split(' … ')[1] for title in titles],
+                         ['d/checkout/confirm-subscription', 'd/checkout/confirm-subscript (2)',
+                          'd/checkout/confirm-subscript (3)', 'd/checkout/confirm-subscription'])
+        plan['plan']['finish'] = lines
+        plan['plan']['approved']['snapshot']['finish'] = copy.deepcopy(lines[::-1])
+        mark_outcomes(doc, lines)
+        del doc['journal'][-3]['data']['finish']
+        doc['journal'][-2]['subject'] = None
+        for last in ('d', '5'):
+            doc['state']['siblings'][0]['link'] = SIBLING[:-1] + last
+            for block in (plan, None, {'absent': 'docs/plan.md'}, {'unreadable': 'plan.json at finish'}):
+                with self.subTest(last=last, plan=next(iter(block or {}), None)):
+                    cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=block)
+                    self.assertEqual([row['text'] for row in cut['document']['state']['finish']], wording)
+                    if block is plan:
+                        shared = cut['plan']['plan']
+                        for rows in (shared['finish'], shared['approved']['snapshot']['finish'][::-1]):
+                            self.assertEqual([row['label'] for row in rows], titles)
+                            self.assertEqual([row['text'] for row in rows], wording)
+                    self.assertEqual([event['data']['evidence'] for event in cut['document']['journal'][-4:]],
+                                     [f'Passed “{title}” on a phone.' for title in titles])
+
+    def test_a_private_legacy_title_remains_readable_when_the_plan_omits_its_wording(self):
+        from tests.delivery_views_page.sibling_outcomes import mark_outcomes
+
+        doc, runs, plan, _, _ = full_record()
+        lines, expected = [], []
+        # A repeated final digit can also begin a word immediately after the link.
+        for index, suffix in enumerate(('execute', 'after-payment-added-succeeded', '', '')):
+            start = f'Check reports. Confirm order {index} on '
+            text = start + SIBLING + suffix
+            lines.append(dict(id=f'finish-{index}', text=text, label=start + '… ' + text[-31:],
+                              at=plan['plan']['updated'], covers=dict(criteria=[], proofs=[])))
+            expected.append(start + ('… web' if index < 3 else 'web') + suffix)
+        # Repeating a known private excerpt in the record cannot make it public wording.
+        for suffix in ('', '?order'):
+            text = 'Check invoices … ' + (SIBLING + suffix)[-31:]
+            lines.append(dict(id=f'finish-{len(lines)}', text=text, label=text,
+                              at=plan['plan']['updated'], covers=dict(criteria=[], proofs=[])))
+            expected.append('Check invoices … web' + suffix)
+        mark_outcomes(doc, lines)
+        del lines[0]['text']
+        lines[1]['text'] = ''
+        lines[2]['text'] = '    '
+        plan['plan']['finish'] = lines
+        plan['plan']['approved']['snapshot']['finish'] = copy.deepcopy(lines)
+        cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=plan)
+        shared = cut['plan']['plan']
+        for source in (shared, shared['approved']['snapshot']):
+            self.assertEqual([line['label'] for line in source['finish']], expected)
+        self.assertEqual([entry['data']['evidence'] for entry in cut['document']['journal'][-len(lines):]],
+                         [f'Passed “{title}” on a phone.' for title in expected])
+        self.assertNotIn(SIBLING[-7:].encode(), public.encode(cut))
+
     def test_local_attempts_and_consultations_do_not_travel_with_a_named_run(self):
         doc, runs = source()
         rows = [{"attemptId": "private-sentinel", "selected": {"model": "never-public"}}]

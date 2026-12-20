@@ -234,6 +234,30 @@ class ModelObservationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
+    def test_inspection_matches_the_tracker_parent_before_the_shared_delivery_key(self):
+        # Two otherwise identical attempts, including the same run. Only the record selects which one to show.
+        for key in ("SHOP-1", "TEAM-2"):
+            self.invoke("start", dict(self.start, delivery=key, run="shared-run"))
+        rows = self.invoke("inspect plan-a")["attempts"]
+        self.assertEqual({row["delivery"] for row in rows}, {"SHOP-1", "TEAM-2"})
+        inspect = """
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import render_state
+for meta in ({"trackerParent": "SHOP-1", "collab": {"key": "TEAM-2"}}, {"collab": {"key": "TEAM-2"}}):
+    record = {"state": {"meta": meta, "planned": [{"runId": "shared-run"}]}}
+    page = '<script type="application/json" id="delivery-state">' + json.dumps(record) + '</script>'
+    print(json.dumps(render_state._local_models(Path(".git"), page)))
+"""
+        outputs = subprocess.check_output([sys.executable, "-B", "-c", inspect, ROOT / "skills/orchestrate-work/scripts"],
+                                          cwd=self.root, text=True).splitlines()
+        self.assertEqual(len(outputs), 2)
+        for key, value in zip(("SHOP-1", "TEAM-2"), outputs):
+            local = json.loads(value)
+            self.assertEqual(local["delivery"], key)
+            self.assertEqual(local["attempts"], [row for row in rows if row["delivery"] == key])
+
     def test_partial_host_confirmation_and_agent_claims_do_not_fill_each_other(self):
         for model, effort in (("model-a", None), (None, "low"), ("model-a", "high")):
             ids = self.invoke("start", dict(self.start, prompt="SECRET-PROMPT",

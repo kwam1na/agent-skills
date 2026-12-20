@@ -259,6 +259,56 @@ test("signed-out data-only view enforces CSP, headers, no-referrer and no opener
   });
 });
 
+test("outcome names stay literal and keyboard focus follows the evidence across a new snapshot", async ({ page }, info) => {
+  const id = randomBytes(32).toString("hex");
+  const body = fixture("valid-plan-review.json");
+  const plan = body.plan.plan;
+  const literal = "<em>Finance</em>";
+  const lines = [
+    { label: literal, text: "Statements are handed off.", proofs: ["handed"] },
+    { label: "Finish 2", text: literal + " reviews refunds.", proofs: ["review"] },
+    { label: " ", text: "Publish the report for " + "a".repeat(200), proofs: ["merged"] },
+    { label: "finish-4", text: "Approve the opening balance.", proofs: [] },
+  ].map(({ label, text, proofs }, index) => ({
+    id: "finish-" + (index + 1), label, text, at: plan.updated, covers: { criteria: [], proofs },
+  }));
+  plan.finish = lines;
+  plan.approved.snapshot.finish = lines.map((line) => ({ ...line, label: line.id }));
+  body.document.state.finish = lines.map(({ id, text }, index) => ({ id, text, met: index === 0 }));
+  const mobile = info.project.name === "mobile";
+  if (mobile) await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ colorScheme: mobile ? "dark" : "light" });
+  await publish(id, body);
+  await page.goto(`${origin}/d/${id}`);
+  await openChapter(page, "left");
+  const left = page.locator("#left");
+  const names = left.getByRole("heading", { level: 3 });
+  const buttons = left.locator(".pm-more");
+  await expect(names).toHaveText([literal, lines[1].text, lines[2].text, lines[3].text]);
+  await expect(left.locator(".plan-meter em")).toHaveCount(0);
+  await expect(buttons.first()).toHaveAccessibleName("Details for " + literal);
+  await expect(buttons.nth(1)).toHaveAccessibleName("Details for " + lines[1].text);
+  await buttons.first().focus();
+  await page.keyboard.press("Enter");
+  await expect(left.locator(".pm-details").first()).toContainText(lines[0].text);
+  await expect(left.locator(".pm-next").last()).toContainText("Lead · Record");
+  lines[0].label = literal + " checks deposits";
+  lines[1].text = literal + " reviews every refund.";
+  body.document.state.finish[1].text = lines[1].text;
+  plan.finish = [...lines].reverse();
+  await publish(id, body, 2);
+  await expect(names).toHaveText([lines[3].text, lines[2].text, lines[1].text, lines[0].label]);
+  await expect(buttons.last()).toBeFocused();
+  await expect(buttons.last()).toHaveAttribute("aria-expanded", "true");
+  await expect(buttons.last()).toHaveAccessibleName("Details for " + lines[0].label);
+  await expect(buttons.nth(2)).toHaveAccessibleName("Details for " + lines[1].text);
+  await expect(left.locator(".plan-meter em")).toHaveCount(0);
+  await expect(left).not.toContainText(/finish-\d|Finish \d/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.keyboard.press("Space");
+  await expect(buttons.last()).toHaveAttribute("aria-expanded", "false");
+});
+
 test("polling preserves keyboard selection, folds, viewport and mobile line position", async ({
   page,
 }, info) => {
