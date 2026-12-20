@@ -2894,7 +2894,8 @@
             },
             {
               "label": "tests.test_run_delivery_hosted",
-              "state": "pending"
+              "startedAt": "2026-12-20T17:45:11.602017Z",
+              "state": "running"
             },
             {
               "label": "tests.test_collab_two_machines",
@@ -18783,7 +18784,7 @@
         },
         {
           "id": "tests.test_run_delivery_hosted",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_collab_two_machines",
