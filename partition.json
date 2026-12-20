@@ -2391,7 +2391,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 329
+        "seq": 363
       },
       "path": "meta/checkHistory",
       "value": {
@@ -2399,18 +2399,19 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              23,
               21,
               11,
               13,
-              12
+              12,
+              17
             ]
           },
           "tests.test_declared_mechanics_corpus": {
             "flakes": 0,
             "seconds": [
               9,
-              3
+              3,
+              5
             ]
           },
           "tests.test_forge_adapters": {
@@ -2429,13 +2430,15 @@
             "flakes": 0,
             "seconds": [
               25,
-              11
+              11,
+              13
             ]
           },
           "tests.test_lane_ruling_corpus": {
             "flakes": 0,
             "seconds": [
               2,
+              1,
               1
             ]
           },
@@ -2443,12 +2446,14 @@
             "flakes": 0,
             "seconds": [
               177,
-              115
+              115,
+              78
             ]
           },
           "tests.test_live_address_corpus": {
             "flakes": 0,
             "seconds": [
+              1,
               1,
               1
             ]
@@ -2457,27 +2462,37 @@
             "flakes": 0,
             "seconds": [
               1,
+              0,
               0
+            ]
+          },
+          "tests.test_orchestration_state": {
+            "flakes": 0,
+            "seconds": [
+              82
             ]
           },
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
               167,
-              71
+              71,
+              96
             ]
           },
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
               93,
-              87
+              87,
+              75
             ]
           },
           "tests.test_review_bound_corpus": {
             "flakes": 0,
             "seconds": [
               1,
+              0,
               0
             ]
           },
@@ -2485,14 +2500,16 @@
             "flakes": 0,
             "seconds": [
               7,
-              2
+              2,
+              5
             ]
           },
           "tests.test_run_delivery": {
             "flakes": 0,
             "seconds": [
               1953,
-              1256
+              1256,
+              1198
             ]
           },
           "tests.test_run_delivery_pr_review": {
@@ -2519,7 +2536,8 @@
             "flakes": 0,
             "seconds": [
               18,
-              6
+              6,
+              11
             ]
           },
           "tests.test_waits": {
@@ -2541,7 +2559,8 @@
         },
         "runs": [
           3836,
-          2062
+          2062,
+          3123
         ]
       }
     },
@@ -2549,7 +2568,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 362
+        "seq": 363
       },
       "path": "meta/checking",
       "value": {
@@ -2558,6 +2577,13 @@
           "base": {
             "head": "af48df7a4a99d5ef0cf8474232cc2d19d57778fa",
             "ref": "integrate/forge-tracker"
+          },
+          "baseRerun": {
+            "checks": [
+              "tests.test_run_delivery_peers",
+              "tests.test_run_delivery_supervisor"
+            ],
+            "startedAt": "2026-12-20T09:15:42.488444Z"
           },
           "startedAt": "2026-12-20T08:23:02.991300Z",
           "steps": [
@@ -12749,5 +12775,5 @@
       "removed": true
     }
   ],
-  "through": 363
+  "through": 364
 }
