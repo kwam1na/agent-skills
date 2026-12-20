@@ -13139,10 +13139,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 456
+        "seq": 457
       },
       "path": "queue[subject=V26-4188]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
