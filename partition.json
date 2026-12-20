@@ -2831,7 +2831,8 @@
             },
             {
               "label": "tests.test_narrator",
-              "state": "pending"
+              "startedAt": "2026-12-20T17:38:26.488861Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 82,
@@ -18409,7 +18410,7 @@
         },
         {
           "id": "tests.test_narrator",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
