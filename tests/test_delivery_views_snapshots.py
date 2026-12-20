@@ -135,6 +135,34 @@ def preview_copies(flow, root, marker):
             "archive": "".join(path.read_text() for path in archive.rglob("*") if path.is_file())}
 
 
+class PrivateDecisionArchiveTests(unittest.TestCase):
+    def test_an_actual_archive_and_its_page_keep_public_progress_without_the_private_receipt(self):
+        from tests import test_run_delivery_questions as questions
+        from tests.delivery_views_fixtures import config, render
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "repo"
+        root.mkdir()
+        subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+        quieten(root)
+        work = root / ".orchestration"
+        state = work / "state"
+        sentinels = questions.progress_with_receipt(self, state)
+        settings = SimpleNamespace(main=root, root=root, state=state, work=".orchestration",
+                                   delivery="APP", delivery_path=Path("APP.json"), raw={}, stories={},
+                                   flow_log=work / "flow-log", effective_ownership=lambda _: {},
+                                   flow_raw={"cleanup": {"archive": str(root.parent / "archive")}})
+        flow = questions.run_delivery
+        with mock.patch.object(flow, "CFG", settings):
+            archive, _ = flow.archive_delivery(settings)
+        archived = b"".join(path.read_bytes() for path in archive.rglob("*") if path.is_file())
+        doc = questions.state_tool.show(archive / "state")
+        page = render.render_line_map(doc, {}, config(), theme_key="archive", history=None).encode()
+        for cut in (archived, page):
+            self.assertIn(b"Public progress for the operator", cut)
+            self.assertIn(b"question.answered", cut)
+            for marker in sentinels:
+                self.assertNotIn(marker.encode(), cut)
+
+
 class SnapshotCase(unittest.TestCase):
     def run_kind(self, argv: list[str], transport: Transport, environ: dict, cwd: Path | None = None):
         slept: list[float] = []

@@ -28,6 +28,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests import test_delivery_views_hosted as publisher_fixtures
+from tests import test_collab_partitions as partitions
 from tests.collab_remotes import assert_fast_forwards_only
 from tests.quiet_git import quiet_clone, quieten
 from tests.test_planning_record import B_SECTION, KEY, PlanningRecordCase, journal, record
@@ -608,6 +609,65 @@ class TwoMachinesTests(PlanningRecordCase):
         found = sh("git", "config", "--local", "--get", f"agent-skills.seat.{KEY}", cwd=folder).stdout.strip()
         self.assertRegex(found, r"^s-[0-9a-f]{12}$")
         return found
+
+
+class PrivateDecisionWriterTests(partitions.SharedFixture):
+    def test_a_revocation_while_queued_at_the_original_holder_prevents_acceptance_and_the_effect(self):
+        from tests import test_run_delivery_questions as questions
+        import decisions
+        self.open()
+        self.join(self.b)
+        lead = questions.private_lead(self, self.a.directory, delivery=partitions.KEY)
+        number = lead.ask(questions.private_question())
+        panel = self.enterContext(decisions.QuestionDashboard(lead, number))
+        original = lead.answer
+        before = self.a.surfaces(self.remote)
+        for revoke in (True, False):
+            code, request = panel.begin()
+            self.assertTrue(panel.authorize_answer(code))
+            result = panel.complete(code, request)
+            proof = {k: result[k] for k in ("grant", "scope", "proof")}
+            status, view = panel.request("/read", dict(proof, serial=1, edit=None))
+            self.assertEqual(status, 200)
+            body = dict(proof, serial=1, question=number, revision=view["view"]["revision"],
+                        choice="wait", confirmation=view["view"]["controls"]["wait"])
+
+            def admit(*args, **kwargs):
+                if revoke:
+                    panel.revoke()
+                return original(*args, **kwargs)
+
+            with mock.patch.object(lead, "answer", side_effect=admit) as arrived, \
+                    mock.patch.object(decisions, "persist", wraps=decisions.persist) as accepted:
+                status, response = panel.request("/answer", body)
+            arrived.assert_called_once()
+            self.assertEqual(status, 403 if revoke else 200)
+            self.assertEqual(accepted.call_count, 0 if revoke else 1)
+            self.assertEqual(sum(e["kind"] == "question.answered" for e in self.a.journal()), 0 if revoke else 1)
+            if revoke:
+                self.assertEqual(self.a.surfaces(self.remote), before)
+                self.assertEqual(lead.read(number)["status"], "open")
+
+    def test_a_disconnected_peer_and_a_former_holder_cannot_commit_even_with_the_original_revision(self):
+        from tests import test_run_delivery_questions as questions
+        import decisions
+        self.open()
+        second = self.join(self.b)
+        lead = questions.private_lead(self, self.a.directory, delivery=partitions.KEY)
+        number = lead.ask(questions.private_question())
+        revision = lead.read(number)["revision"]
+        self.a.push()
+        self.b.take()
+        # Neither peer can settle a decision from its copy. The original writer loses delivery between
+        # reading the operator's response and taking the state lock. No sync follows the handover.
+        partitions.collab.give_scope(self.a.directory, "delivery", second)
+        peer = decisions.Lead(self.b.directory, lambda: dict(self.authority, directory=str(self.b.directory)))
+        for machine, client in ((self.a, lead), (self.b, peer)):
+            before = machine.surfaces(self.remote)
+            with self.assertRaises(decisions.Refused):
+                client.answer(number, revision, "session", "wait")
+            self.assertEqual(machine.surfaces(self.remote), before)
+            self.assertFalse(any(row["kind"] == "question.answered" for row in machine.journal()))
 
 
 class ReachBoundTests(unittest.TestCase):

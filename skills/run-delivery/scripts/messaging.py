@@ -434,6 +434,7 @@ class Loop:
         self.can_fetch: bool | None = None
         self.posted = 0
         self.heard = 0
+        self.private = False
         # Whether this stretch of not listening has had its one `auto: not-listening` reply.
         self.quiet_replied = False
 
@@ -467,11 +468,18 @@ class Loop:
                 self.publish(journal, quiet)
                 self.listen(quiet)
             except Transient as error:
+                if self.private:
+                    return "stopped, to retry: check the private delivery's notification route"
                 return f"stopped, to retry: {error}"
         return f"posted {self.posted}, heard {self.heard}"
 
     def publish(self, journal: list[dict], quiet: bool) -> None:
         self.init = tracker_publisher.init_id(journal)
+        self.private = any(e["kind"] == "question.asked" and e["data"].get("private") for e in journal)
+        if self.private:
+            import decisions
+            if not decisions.trusted_receiver(self.adapter.root, self.state_dir, self.delivery, self.conf):
+                raise Transient("check the original lead's notification route")
         self.origins = {entry["id"]: entry["origin"] for entry in journal if isinstance(entry.get("origin"), dict)}
         self.lines = [line for line in read_ledger(self.state_dir) if line.get("init") == self.init]
         self.known: dict[str | None, dict[str, str]] = {}
@@ -549,7 +557,7 @@ class Loop:
         except AdapterFailure as failure:
             if transient(failure.status):
                 raise Transient(f"post: {failure}") from None
-            return "failed", None, str(failure)
+            return "failed", None, self.failure_reason(failure)
         self.known.setdefault(parent, {})[stamp] = ref
         self.posted += 1
         return "post", ref, ""
@@ -563,8 +571,11 @@ class Loop:
         except AdapterFailure as failure:
             if transient(failure.status):
                 raise Transient(f"amend: {failure}") from None
-            return "failed", str(failure)
+            return "failed", self.failure_reason(failure)
         return "amend", ""
+
+    def failure_reason(self, failure):
+        return "Notification failed. Check the original route with the lead." if self.private else str(failure)
 
     def home_body(self) -> str:
         text = (f"The {self.delivery} delivery: the lead's questions to the operator, their answers, and what waits "
@@ -626,9 +637,13 @@ class Loop:
                 self.write(journal=journal_id, action="post", outcome="skip", reason="the post it replies to was never made")
             else:
                 outcome, ref, reason = self.send(self.stamp_of(journal_id), self.fact_body(entry), parent, journal_id)
+                proof = {}
+                if entry["kind"] == "question.asked" and entry["data"].get("private"):
+                    import decisions
+                    proof["route"] = decisions.model.digest(self.conf)
                 self.write(journal=journal_id, action="post", outcome=outcome, messageRef=ref,
                            marker=marker(self.delivery, self.init, self.stamp_of(journal_id)),
-                           **({"replyTo": parent} if parent else {}), **({"reason": reason} if reason else {}))
+                           **proof, **({"replyTo": parent} if parent else {}), **({"reason": reason} if reason else {}))
         amends = rule.get("amends")
         if amends and self.fact_line(journal_id, "amend") is None:
             if amends == "home":
@@ -739,12 +754,18 @@ class Loop:
     def hear(self, message: dict, journal: list[dict]) -> int | None:
         """One fetched reply: dropped and counted from outside the roster, skipped once heard, and otherwise journalled.
         Returns the journal id of a message this fetch journalled, else None."""
+        asked = next((entry for entry in journal if entry["kind"] == "question.asked"
+                      and self.fact_ref(entry["id"]) == message["replyTo"]), None)
+        private = asked and asked["data"].get("private")
         ref = message["messageRef"]
+        if private:
+            # A provider reference can itself contain the sender's identity.
+            ref = "private-" + hashlib.sha256(ref.encode()).hexdigest()
         if any(line.get("inbound") == ref for line in self.lines):
             return None
         label = self.roster().get(message["senderRef"])
         if label is None:
-            self.write(inbound=ref, outcome="dropped", senderRef=message["senderRef"])
+            self.write(inbound=ref, outcome="dropped", senderRef="private" if private else message["senderRef"])
             return None
         known = next((entry for entry in journal if entry["kind"] == "message.received"
                       and entry["data"].get("messageRef") == ref), None)
@@ -760,14 +781,18 @@ class Loop:
         else:
             keep = self.conf["keepCharacters"]
             data["text"], data["truncated"] = text[:keep], len(text) > keep
-        asked = next((entry for entry in journal if entry["kind"] == "question.asked"
-                      and self.fact_ref(entry["id"]) == message["replyTo"]), None)
         if asked is not None:
             data["question"] = asked["id"]
             offered = [option["id"] for option in asked["data"].get("options") or []]
             chosen = next((option for option in offered if option.casefold() == text.strip().casefold()), None)
             if chosen is not None and "withheld" not in data:
                 data["choice"] = chosen
+            if private:
+                import decisions
+                try:
+                    data = decisions.keep_message(self.state_dir, asked, data, self.conf)
+                except (OSError, ValueError, TypeError, KeyError):
+                    raise Transient("private reply unavailable, check the lead's record") from None
         number = journal_fact(self.state_dir, "message.received", data)
         self.write(inbound=ref, outcome="received", journal=number)
         self.heard += 1

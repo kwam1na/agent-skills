@@ -18271,6 +18271,7 @@ def question_needs(doc: dict) -> list[dict]:
     automatic reply names a message without answering it."""
     journal = doc["journal"]
     answered = {e["data"]["question"] for e in journal if e["kind"] == ANSWER_KIND}
+    private = {e["id"] for e in journal if e["kind"] == QUESTION_KIND and e["data"].get("private")}
     named = {e["data"]["message"] for e in journal if e["kind"] == ANSWER_KIND and "message" in e["data"]}
     named |= {e["data"]["inReplyTo"] for e in journal if e["kind"] == REPLY_KIND and "auto" not in e["data"]}
     named |= {target for e in journal if e["kind"] == "decision.recorded" for target in e.get("because", [])}
@@ -18279,11 +18280,15 @@ def question_needs(doc: dict) -> list[dict]:
         data = entry["data"]
         if entry["kind"] == QUESTION_KIND and entry["id"] not in answered:
             text, recommendation = data["text"][:300], data["recommendation"][:300]
+            prompt = (f"Question {entry['id']} for the operator: {text}. The lead recommends: "
+                      f"{recommendation}. Record the answer with {flow_command()} lead-answer {entry['id']} --text T "
+                      "--by WHO --session")
+            clears = f"{flow_command()} lead-answer {entry['id']}"
+            if data.get("private"):
+                prompt = f"{text} {recommendation}"
+                clears = "The operator confirms an answer privately with the lead."
             items.append({"holding": data["holding"], "source": f"journal entry {entry['id']} ({QUESTION_KIND})",
-                          "text": f"Question {entry['id']} for the operator: {text}. The lead recommends: "
-                          f"{recommendation}. Record the answer with {flow_command()} lead-answer {entry['id']} --text T "
-                          "--by WHO --session",
-                          "clears": f"{flow_command()} lead-answer {entry['id']}", "kind": "question", "who": "operator",
+                          "text": prompt, "clears": clears, "kind": "question", "who": "operator",
                           "since": entry.get("at"), **({"subject": entry["subject"]} if entry.get("subject") else {}),
                           "fields": {"entry": entry["id"], "detail": text, "recommendation": recommendation}})
         elif entry["kind"] == MESSAGE_KIND and entry["id"] not in named:
@@ -18297,6 +18302,9 @@ def question_needs(doc: dict) -> list[dict]:
                           "because of it", "kind": "unansweredMessage", "who": "lead", "since": entry.get("at"),
                           "fields": {"entry": entry["id"], "sender": data["sender"], "question": data.get("question"),
                                      "detail": said}})
+            if data.get("question") in private:
+                items[-1].update(text=f"Reply to question {data['question']}. Check the original response privately.",
+                                 clears="The lead checks the reply and records the outcome.")
     return items
 
 
@@ -22755,6 +22763,11 @@ def lead_ask(args) -> None:
     options = question_options(c, args.option or [])
     data = {"text": text, "recommendation": recommendation, "reason": args.reason,
             **({"options": options} if options else {}), "holding": not args.not_holding}
+    if getattr(args, "private", False):
+        import decisions
+        return decisions.command(c, args, Stop, details=data)
+    if _validator(c.release).private_questions(load_state()["journal"]):
+        raise Stop("This delivery uses private questions. Ask with --private in the originating lead checkout.")
     done = state_tool("journal", "--kind", "question.asked", "--data", json.dumps(data),
                       *(["--subject", args.subject] if args.subject else []))
     number = journal_id(done)
@@ -22772,6 +22785,11 @@ def lead_answer(args) -> None:
     question = journal_entry(doc, args.id, "lead-answer")
     if question["kind"] != QUESTION_KIND:
         raise Stop(f"journal entry {question['id']} isn't a {QUESTION_KIND} ({question['kind']})")
+    if question["data"].get("private"):
+        import decisions
+        return decisions.command(cfg(), args, Stop, question=question)
+    if getattr(args, "show", False) or _validator(cfg().release).private_questions(doc["journal"]):
+        raise Stop("Use the current private question in the original lead checkout.")
     answered = next((e for e in doc["journal"] if e["kind"] == ANSWER_KIND
                      and e["data"]["question"] == question["id"]), None)
     if answered is not None:
@@ -26009,17 +26027,19 @@ def main(argv: list[str] | None = None) -> None:
                    "irreversible-action, access-grant, no-lane-can-start or ambiguous-intent")
     p.add_argument("--option", action="append", metavar="ID=LABEL", help="an answer the question offers; 2 to 6 of them")
     p.add_argument("--not-holding", action="store_true", help="the question doesn't hold the delivery's close")
+    p.add_argument("--private", action="store_true", help="use private questions for this delivery from now on")
     p.add_argument("--subject", help="the story it is about")
     p.set_defaults(fn=lead_ask)
     p = command(sub, "lead-answer", help="record the operator's answer to a question")
     p.add_argument("id", help="the question's journal id")
-    p.add_argument("--text", help="the answer, in the operator's words; required with --session, and by default a "
+    p.add_argument("--text", help="public questions only. The answer in the operator's words, required with --session, and by default a "
                    "message's own text with --message")
-    p.add_argument("--choice", help="the option the operator chose, by its id; by default a message's own choice")
-    p.add_argument("--by", help="who answered, by a label; required with --session, and by default a message's sender")
+    p.add_argument("--choice", help="public questions only. The option id, by default a message's own choice")
+    p.add_argument("--by", help="public questions only. The respondent, required with --session, by default a message's sender")
     given = p.add_mutually_exclusive_group(required=True)
-    given.add_argument("--session", action="store_true", help="the answer was given in the lead's session")
+    given.add_argument("--session", action="store_true", help="answer a private question in the original terminal or record a public session answer")
     given.add_argument("--message", type=int, help="the answer was the roster message.received with this journal id")
+    given.add_argument("--show", action="store_true", help="inspect this private question and any accepted answer")
     p.set_defaults(fn=lead_answer)
     p = command(sub, "lead-reply", help="record a reply to a recorded message or question")
     p.add_argument("--to", required=True, help="the message.received or question.asked it replies to, by journal id")

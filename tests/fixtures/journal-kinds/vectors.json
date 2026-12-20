@@ -3571,6 +3571,19 @@
     {
       "kind": "question.answered",
       "lane": null,
+      "subject": null,
+      "data": {
+        "question": 4,
+        "answer": "The lead recorded the answer privately.",
+        "by": "The operator",
+        "via": "dashboard"
+      },
+      "head": "The operator answered question 4 on the paired dashboard",
+      "line": "The lead recorded the answer privately."
+    },
+    {
+      "kind": "question.answered",
+      "lane": null,
       "subject": "APP-12",
       "data": {
         "question": 4,

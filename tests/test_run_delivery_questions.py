@@ -14,7 +14,9 @@ import json
 import re
 import sys
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -90,6 +92,171 @@ class QuestionRecord(unittest.TestCase):
         facts = {"sender": "ama", "senderRef": "u-1", "messageRef": f"m-{len(self.journal())}", "replyTo": "p-1",
                  "text": "How far along is it?", "truncated": False, **data}
         return state_tool.append_journal(self.state, kind="message.received", data=facts)["id"]
+
+
+def private_question():
+    return {"text": "Should review wait? private-intent", "reason": "ambiguous-intent",
+            "recommendation": "Wait for the original reviewer. private-reason", "holding": True,
+            "options": [{"id": "wait", "label": "Wait for the original reviewer. private-answer"},
+                        {"id": "replan", "label": "Ask the lead to replan."}]}
+
+
+def private_lead(test, state, *, delivery="APP", route=None):
+    import decisions
+    test.authority = dict(directory=str(state.resolve()), repository="test-repository", delivery=delivery,
+                          lead="private-lead", head="c" * 40, policy="registered", route=route)
+    test.enterContext(mock.patch.object(decisions, "terminal_identity", return_value="originating-session"))
+    return decisions.Lead(state, lambda: test.authority.copy())
+
+
+def progress_with_receipt(test, state):
+    state_tool.init(state, "Public progress for the operator")
+    state_tool.append_journal(state, kind="record.started", data={"base": {"ref": "main", "head": "a" * 40}})
+    lead = private_lead(test, state)
+    number = lead.ask(private_question())
+    receipt = lead.answer(number, lead.read(number)["revision"], "session", "wait")
+    private = json.dumps(lead.read(number))
+    sentinels = ("private-intent", "private-answer", "private-reason", "private-lead",
+                 receipt["actor"], receipt["operation"], receipt["revision"])
+    for marker in sentinels:
+        test.assertIn(marker, private)
+    return sentinels
+
+
+class PrivateQuestions(QuestionRecord):
+    """The private lead owns the answer. The public record owns the progress and close hold."""
+
+    def setUp(self):
+        super().setUp()
+        import decisions
+        self.decisions = decisions
+        self.lead = private_lead(self, self.state)
+        self.enterContext(mock.patch.object(decisions, "registered_lead", return_value=self.lead))
+        self.number = self.lead.ask(private_question())
+        self.revision = self.lead.read(self.number)["revision"]
+
+    def test_explicit_opt_in_closes_legacy_and_raw_journal_routes_under_the_writer_lock(self):
+        self.assertTrue(self.journal()[-1]["data"]["private"])
+        self.assertEqual(len(self.needs()), 1)
+        public = json.dumps(self.needs())
+        self.assertIn("Review the choices privately", public)
+        for marker in ("--text", "--by", "run_delivery.py", "private-reason", "private-answer", "private-intent"):
+            self.assertNotIn(marker, public)
+        self.refused(run_delivery.lead_ask, asked(), "private")
+        self.refused(run_delivery.lead_answer, answered(self.number, choice="wait", by="a relay"), "terminal")
+        state_tool.patch(self.state, writer="lead", version=1, changes={
+            "finish": [{"id": "goal", "text": "The progress remains visible.", "met": False}]})
+        for kind, data in [
+            ("question.asked", private_question()), ("question.asked", dict(private_question(), private=True)),
+            ("question.answered", dict(question=self.number, by="Operator", via="session", answer="wait")),
+            ("question.answered", dict(question=self.number, by="Operator", via="dashboard", answer="wait")),
+        ]:
+            before = state_tool.show(self.state)
+            with self.assertRaisesRegex(state_tool.StateError, "private"):
+                state_tool.append_journal(self.state, kind=kind, data=data)
+            with self.assertRaisesRegex(state_tool.StateError, "private"):
+                state_tool.journal_patched(self.state, kind=kind, data=data, version=2,
+                                           selector="finish[id=goal]", changes={"met": True})
+            self.assertEqual(state_tool.show(self.state), before)
+        # The real element is writable with an ordinary journal entry.
+        result = state_tool.journal_patched(self.state, kind="decision.recorded", data={"text": "Done", "why": "Pass"},
+                                           version=2, selector="finish[id=goal]", changes={"met": True})
+        self.assertTrue(result["state"]["finish"][0]["met"])
+
+    def test_direct_terminal_after_dashboard_exit_and_same_response_on_both_surfaces(self):
+        with self.decisions.QuestionDashboard(self.lead, self.number) as dashboard:
+            dashboard.revoke()
+        args = SimpleNamespace(id=self.number, session=True, text=None, by=None, choice=None, message=None)
+        with mock.patch("builtins.input", side_effect=["wait", "yes"]):
+            reply = self.run_command(run_delivery.lead_answer, args)
+        view = self.lead.read(self.number)
+        receipt = view["receipt"]
+        self.assertEqual((view["status"], receipt["via"], receipt["choice"], receipt["revision"]),
+                         ("recorded", "session", "wait", self.revision))
+        self.assertEqual(receipt["appliedBy"], "private-lead")
+        self.assertNotEqual(receipt["by"], receipt["appliedBy"])
+        self.assertEqual(self.needs(), [])
+        self.assertIn(receipt["operation"], reply)
+        self.assertIn("wait · Wait for the original reviewer", reply)
+        self.assertNotIn("sourceRevision", reply)
+        shown = self.run_command(run_delivery.lead_answer, SimpleNamespace(id=self.number, show=True))
+        self.assertEqual(json.loads(shown)["receipt"], receipt)
+        for value in ("private-answer", "private-lead", receipt["operation"], self.revision, receipt["by"]):
+            self.assertIn(value, shown)
+            self.assertNotIn(value, json.dumps(self.journal()))
+        self.assertIn("question.answered", json.dumps(self.journal()))
+
+    def test_unavailable_private_storage_never_restores_legacy_permissions(self):
+        path = self.decisions.private_file(self.state, self.journal()[-1])
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+        before = self.journal()
+        path.chmod(0o644)
+        with self.assertRaises(self.decisions.Refused):
+            self.lead.read(self.number)
+        path.chmod(0o600)
+        self.assertEqual(self.lead.read(self.number)["status"], "open")
+        old = path.with_suffix(".bak")
+        path.rename(old)
+        for symlink in (False, True):
+            if symlink:
+                path.symlink_to(old)
+            with self.assertRaises(self.decisions.Refused):
+                self.lead.answer(self.number, self.revision, "session", "wait")
+            self.refused(run_delivery.lead_ask, asked(), "private")
+            self.assertEqual(self.journal(), before)
+
+    def test_cancelling_the_terminal_confirmation_leaves_no_intent_or_effect(self):
+        args = SimpleNamespace(id=self.number, session=True, text=None, by=None, choice=None, message=None)
+        before = self.journal()
+        for answers in ([""], ["wait", "no"], ["replan", ""]):
+            with mock.patch("builtins.input", side_effect=answers):
+                self.run_command(run_delivery.lead_answer, args)
+            self.assertEqual(self.journal(), before)
+            self.assertEqual(self.lead.read(self.number)["status"], "open")
+
+    def test_one_winner_when_paired_confirmation_and_direct_answer_reach_the_same_lock(self):
+        from contextlib import nullcontext
+        barrier = threading.Barrier(2)
+        def attempt(via, choice):
+            barrier.wait(timeout=10)
+            try:
+                return self.lead.answer(self.number, self.revision, via, choice,
+                                        authorize=nullcontext if via == "dashboard" else None)
+            except self.decisions.Refused:
+                return None
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(attempt, "session", "wait")
+            second = pool.submit(attempt, "dashboard", "replan")
+            [winner] = [reply for reply in (first.result(), second.result()) if reply]
+        self.assertEqual(self.lead.read(self.number)["receipt"], winner)
+        self.assertEqual(len([entry for entry in self.journal() if entry["kind"] == "question.answered"]), 1)
+        before = self.journal()
+        same = self.lead.answer(self.number, self.revision, winner["via"], winner["choice"],
+                                authorize=nullcontext if winner["via"] == "dashboard" else None)
+        self.assertEqual(same, winner)
+        with self.assertRaises(self.decisions.Refused):
+            self.lead.answer(self.number, self.revision, "session", "replan" if winner["choice"] == "wait" else "wait")
+        self.assertEqual(self.journal(), before)
+
+    def test_stale_grant_wrong_question_and_untrusted_terminal_do_not_claim_an_answer(self):
+        other = self.lead.ask(private_question())
+        before = self.journal()
+        for key in ("head", "repository", "delivery", "policy", "lead", "directory"):
+            with self.subTest(key=key), mock.patch.dict(self.authority, {key: "changed"}), \
+                    self.assertRaises(self.decisions.Refused):
+                self.lead.answer(self.number, self.revision, "session", "wait")
+        for number, revision, via, choice in ((other, self.revision, "session", "wait"),
+                                               (self.number, self.revision, "session", "invented"),
+                                               (self.number, self.revision, "dashboard", "wait"),
+                                               (self.number, self.revision, "relay", "wait")):
+            with self.assertRaises(self.decisions.Refused):
+                self.lead.answer(number, revision, via, choice)
+        with mock.patch.object(self.decisions, "terminal_identity", return_value=None), self.assertRaises(self.decisions.Refused):
+            self.lead.answer(self.number, self.revision, "session", "wait")
+        self.assertEqual(self.journal(), before)
+        self.lead.answer(self.number, self.revision, "session", "wait")
+        self.assertEqual(self.lead.read(other)["status"], "open")
 
 
 class AskingTests(QuestionRecord):

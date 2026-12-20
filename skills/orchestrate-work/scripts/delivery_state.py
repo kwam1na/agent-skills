@@ -848,6 +848,15 @@ QUESTION_KIND, ANSWER_KIND, MESSAGE_KIND, REPLY_KIND = "question.asked", "questi
 QUESTION_OPTIONS = (2, 6)
 
 
+PRIVATE_ANSWER = {"by": "The operator", "answer": "The lead recorded the answer privately."}
+PRIVATE_REPLY = "Private reply. Ask the lead to check the original message."
+
+
+def private_questions(entries: list[dict]) -> bool:
+    """Opt-in lasts for this record, even when its private storage is unavailable."""
+    return any(item["kind"] == QUESTION_KIND and item["data"].get("private") for item in entries)
+
+
 def _question_problems(entry: dict, earlier: list[object]) -> list[str]:
     """What the registry cannot say about a question, an answer, a message or a reply, whose facts it has checked: the
     entries they name by id, which must be earlier entries of the right kinds."""
@@ -885,6 +894,13 @@ def _question_problems(entry: dict, earlier: list[object]) -> list[str]:
             offered = [option["id"] for option in question["data"].get("options", [])]
             if "choice" in data and data["choice"] not in offered:
                 problems.append(f"/data/choice: question {question['id']} offers no option {data['choice']}")
+            if question["data"].get("private"):
+                if "choice" in data or any(data.get(key) != value for key, value in PRIVATE_ANSWER.items()):
+                    problems.append("/data: a private answer carries only its public status")
+                if entry.get("origin", {}).get("seat") != question.get("origin", {}).get("seat"):
+                    problems.append("/origin: only the originating lead records a private answer")
+            elif data["via"] == "dashboard":
+                problems.append("/data/via: only a private question accepts a dashboard answer")
         if data["via"] == "message" and "message" not in data:
             problems.append(f"/data/message: an answer given by message names its {MESSAGE_KIND}")
         elif data["via"] != "message" and "message" in data:
@@ -894,8 +910,14 @@ def _question_problems(entry: dict, earlier: list[object]) -> list[str]:
     if kind == MESSAGE_KIND:
         if "text" in data and "withheld" in data:
             problems.append("/data: a message keeps its text or withholds it, not both")
-        if "question" in data and named("question", (QUESTION_KIND,)) is None:
-            problems.append(f"/data/question: entry {data['question']} is not a {QUESTION_KIND}")
+        if "question" in data:
+            question = named("question", (QUESTION_KIND,))
+            if question is None:
+                problems.append(f"/data/question: entry {data['question']} is not a {QUESTION_KIND}")
+            elif question["data"].get("private") and (
+                    data["sender"] != "The operator" or data["senderRef"] != "private"
+                    or data.get("text", PRIVATE_REPLY) != PRIVATE_REPLY or "choice" in data):
+                problems.append("/data: a reply to a private question carries only its public status")
         if "choice" in data and "question" not in data:
             problems.append("/data/choice: only a reply to a question chooses an option")
     if kind == REPLY_KIND and named("inReplyTo", (MESSAGE_KIND, QUESTION_KIND)) is None:
@@ -3558,8 +3580,19 @@ def append_journal(
         return _append_journal_locked(directory, current, entries, entry)
 
 
-def _append_journal_locked(directory: Path, current: dict, entries: list[dict], entry: dict) -> dict:
+def _append_journal_locked(directory: Path, current: dict, entries: list[dict], entry: dict, *,
+                           private_question: bool = False) -> dict:
     """Append validated evidence while the caller holds the state lock."""
+    if (entry["kind"] in (QUESTION_KIND, ANSWER_KIND) and not private_question
+            and (entry["data"].get("private") or private_questions(entries))):
+        # A combined element patch pre-stamps the local origin. Only a different seat may be ingesting
+        # the delivery holder's already-recorded progress. An ingest never imports a permission to answer.
+        origin = entry.get("origin")
+        shared = collab_of(current)
+        if (not shared or not origin or origin["seat"] == local_seat(directory, shared["key"])
+                or not holds(entries, origin["seat"], "delivery", at=origin)
+                or entry["kind"] == QUESTION_KIND and not entry["data"].get("private")):
+            raise StateError("writer_not_owned", "use the private lead question workflow for this delivery")
     entry = _originate(directory, current, entries, [entry])[0]
     requesting = getattr(_COLLAB, "requesting", None)
     if requesting is not None and (entry["kind"] != "seat.requested" or entry["data"].get("seat") != requesting

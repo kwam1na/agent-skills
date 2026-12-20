@@ -1,0 +1,572 @@
+#!/usr/bin/env python3
+"""One private question in the registered lead checkout. The only effect here is recording its answer."""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+from pathlib import Path
+import secrets
+import stat
+import sys
+import tempfile
+import threading
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "orchestrate-work/scripts"))
+import delivery_state as state
+import messaging
+import preview_dashboard as dashboard
+import rehearsal
+
+model = rehearsal.model
+MONITOR = "Monitor Needs you with the lead. Return to the original conversation to answer."
+RESTRICTED = "This decision requires a direct answer in the original terminal."
+UNAVAILABLE = "The private question is unavailable. Check the original lead checkout and writer."
+STALE = "This decision changed. Check the latest record with the lead before answering."
+DENIED = "This request cannot answer the private question. Check the original terminal and permissions."
+
+
+class Refused(ValueError):
+    """Safe operator wording only. Never include a request, credential or diagnostic."""
+
+
+def require(condition, reason=DENIED):
+    if not condition:
+        raise Refused(reason)
+
+
+def terminal_identity():
+    if not dashboard.terminal():
+        return None
+    return model.digest([os.geteuid(), os.getsid(0), os.ttyname(sys.stdin.fileno())])
+
+
+def account():
+    return "Local account " + str(os.geteuid())
+
+
+def source(delivery):
+    """Resolve exactly the registered lead and ordinary state location. No Config, hooks or network reads."""
+    import rehearse
+    model.token(delivery, "delivery")
+    root = Path.cwd()
+    main = model.store().parent.resolve().parent
+    require(not model.git("rev-parse", "--show-prefix").strip())
+    registration = rehearse.flow.registry_path(main, delivery)
+    require(registration.resolve() == registration)
+    registered = model.read_json(registration, "registration")
+    branch = model.git("branch", "--show-current").decode().strip()
+    require(branch and registered.get("key") == delivery and registered.get("base") == branch
+            and registered.get("lead") == str(root))
+    installation = rehearse.dashboard_installation(root)
+    if root != main:
+        require(installation == rehearse.dashboard_installation(main))
+    head = model.git("rev-parse", "--verify", "HEAD").decode().strip()
+    setup = model.registered_document(head, f".agents/deliveries/{delivery}.json", "delivery", {})
+    require(setup.get("delivery") == delivery and setup.get("schemaVersion") == "delivery-flow-delivery/1"
+            and setup.get("baseBranch") == branch)
+    own, binding, _ = rehearse.settings(head)
+    directory = rehearse.record_directory(setup, own, binding)
+    require(str(directory) == registered.get("state"))
+    # A candidate or lane cannot replace the project's roster, lift session restrictions or redirect the state.
+    base = model.git("-C", str(main), "rev-parse", "--verify", "HEAD").decode().strip()
+    trusted, rules, _ = rehearse.settings(base)
+    require(rehearse.record_directory(setup, trusted, rules) == directory
+            and own.get("messaging") == trusted.get("messaging"))
+    route = messaging.settings(trusted)
+    require(not route["problems"])
+    return dict(directory=str(directory), root=str(root), repository=model.digest(str(main)), delivery=delivery,
+                lead=f"Lead for {delivery}", head=head, branch=branch, policy=model.registered_commit(),
+                rules=model.digest([trusted, rules, installation]), route=route["conf"])
+
+
+def registered_lead(delivery, directory=None):
+    authority = source(delivery)
+    here = Path(authority["directory"])
+    require(directory is None or here == directory.resolve())
+    return Lead(here, lambda: source(delivery))
+
+
+def trusted_receiver(root, directory, delivery, route):
+    """The same adapter argv in an unrelated checkout does not identify the configured receiver."""
+    try:
+        trusted = source(delivery)
+        return (trusted["root"] == str(root.resolve()) and trusted["directory"] == str(directory.resolve())
+                and trusted["delivery"] == delivery and trusted["route"] == route)
+    except Exception:
+        return False
+
+
+def private_file(directory, question, message=None):
+    """A sibling of the live record. Neither archives, partitions nor view builders traverse it."""
+    folder = directory.resolve().parent / ".operator-questions"
+    name = model.digest([directory.name, question["id"], question["at"], message])
+    return folder / (name + ".json")
+
+
+def private_path(path, *, directory=False):
+    info = path.lstat()
+    require(info.st_uid == os.geteuid() and not info.st_mode & 0o077 and
+            (stat.S_ISDIR(info.st_mode) if directory else
+             stat.S_ISREG(info.st_mode) and info.st_nlink == 1), UNAVAILABLE)
+
+
+def saved(path):
+    private_path(path.parent, directory=True)
+    private_path(path)
+    return model.read_json(path, "private")
+
+
+def persist(path, data):
+    """Keep accepted intent across a process loss before the journal append or its acknowledgement."""
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    private_path(path.parent, directory=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as stream:
+        try:
+            json.dump(data, stream, indent=2, ensure_ascii=False, allow_nan=False)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.replace(stream.name, path)
+            folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(folder)
+            finally:
+                os.close(folder)
+        finally:
+            Path(stream.name).unlink(missing_ok=True)
+
+
+def keep_message(directory, question, data, route):
+    """Called only by the configured receiver after its roster and secret checks."""
+    path = private_file(directory, question, data["messageRef"])
+    public = dict(sender="The operator", senderRef="private", messageRef=data["messageRef"],
+                  replyTo=data["replyTo"], truncated=data["truncated"], question=question["id"])
+    if "withheld" in data:
+        public["withheld"] = data["withheld"]
+    else:
+        public["text"] = state.PRIVATE_REPLY
+    detail = dict(route=model.digest(route), message=data, public=public)
+    if path.exists():
+        require(saved(path) == detail)
+    else:
+        persist(path, detail)
+    return public
+
+
+def option(details, choice):
+    chosen = next((item for item in details["options"] if item["id"] == choice), None)
+    require(chosen)
+    return chosen
+
+
+def roster_answer(directory, question, details, journal, route, number):
+    """Match the exact original response and receiving route. A journal line on its own proves neither."""
+    received = next((e for e in journal if e["id"] == number and e["kind"] == "message.received"), None)
+    require(received and received["data"].get("question") == question["id"] and route)
+    public = received["data"]
+    require("withheld" not in public and not public["truncated"])
+    path = private_file(directory, question, public["messageRef"])
+    require(path.exists())
+    record = saved(path)
+    require(record["route"] == model.digest(route) and record["public"] == public)
+    message = record["message"]
+    require({"sender": message["senderRef"], "label": message["sender"]} in route["roster"])
+    lines = ledger(directory, journal)
+    require(any(line.get("outcome") == "received" and line.get("journal") == number
+                and line.get("inbound") == message["messageRef"] for line in lines))
+    require(any(line.get("outcome") == "post" and line.get("journal") == question["id"]
+                and line.get("route") == record["route"]
+                and line.get("messageRef") == message["replyTo"] for line in lines))
+    choice = next((item["id"] for item in details["options"]
+                   if item["id"].casefold() == message["text"].strip().casefold()), None)
+    require(choice)
+    return dict(via="message", actor=message["senderRef"], by=message["sender"], message=number,
+                answer=message["text"], choice=choice)
+
+
+def ledger(directory, journal):
+    start = messaging.tracker_publisher.init_id(journal)
+    return [line for line in messaging.read_ledger(directory) if line.get("init") == start]
+
+
+def notice(directory, journal, question, route):
+    # A route receipt confirms a post, never the recipient's attention or the requested work.
+    status = "absent"
+    if route:
+        route_id = model.digest(route)
+        line = next((row for row in ledger(directory, journal) if row.get("journal") == question
+                     and row.get("action") == "post" and row.get("route") == route_id), {})
+        status = {"post": "sent", "failed": "failed"}.get(line.get("outcome"), "unconfirmed")
+    return dict(status=status, guidance=MONITOR)
+
+
+class Lead:
+    """Single point of admission. The credential guard is acquired inside the record lock and held through commit."""
+
+    def __init__(self, directory, authority):
+        self.directory, self.authority = directory.resolve(), authority
+
+    @contextlib.contextmanager
+    def locked(self):
+        with state.file_lock(self.directory / state.WRITER_LOCK, shared=True), \
+                state.file_lock(self.directory / state.STATE_LOCK):
+            current = state.read_state(self.directory, for_write=True)
+            journal = state.read_journal(self.directory)
+            shared = state.collab_of(current)
+            meta = current["meta"]
+            require(journal and journal[0]["kind"] == "record.started" and not meta.get("closing")
+                    and not any(e["kind"] == "delivery.closed" for e in journal), UNAVAILABLE)
+            if shared:
+                require(not shared.get("heldReason") and state._collab().delivery_taken(self.directory, journal),
+                        "Only the connected lead holding this delivery can answer. Return to that lead.")
+            trusted = self.authority()
+            require(trusted["directory"] == str(self.directory)
+                    and meta.get("trackerParent", trusted["delivery"]) == trusted["delivery"], STALE)
+            yield current, journal, trusted
+
+    def ask(self, details, subject=None):
+        require(details.get("options"), "Give this private question two to six options and their consequences.")
+        with self.locked() as (current, journal, trusted):
+            answered = {e["data"]["question"] for e in journal if e["kind"] == "question.answered"}
+            require(not any(e["kind"] == "question.asked" and not e["data"].get("private")
+                            and e["id"] not in answered for e in journal),
+                    "Resolve the earlier public question before enabling private answers.")
+            require(not subject or any(r["subject"] == subject for r in rows(current)))
+            restricted = session_only(details, trusted)
+            terminal = terminal_identity()
+            require(not restricted or terminal, RESTRICTED)
+            entry = {"id": len(journal) + 1, "kind": "question.asked", "at": state.now(), "subject": subject,
+                     "lane": None, "data": details}
+            require(not state.journal_errors([*journal, state._originate(self.directory, current, journal, [entry])[0]]))
+            private = dict(details=details, record=model.digest(journal[0]), repository=trusted["repository"],
+                           request=message_scope(current, trusted, subject),
+                           delivery=trusted["delivery"], subject=subject, terminal=terminal, restricted=restricted)
+            persist(private_file(self.directory, entry), private)
+            entry["data"] = dict(private=True, reason=details["reason"], holding=details["holding"],
+                                 text=f"Question {entry['id']} needs an operator decision.",
+                                 recommendation="Review the choices privately with the lead in the original conversation.")
+            state._append_journal_locked(self.directory, current, journal, entry, private_question=True)
+            return entry["id"]
+
+    def decision(self, number, current, journal, trusted):
+        question = next((e for e in journal if e["id"] == number and e["kind"] == "question.asked"), None)
+        require(question and question["data"].get("private"))
+        path = private_file(self.directory, question)
+        require(path.exists(), UNAVAILABLE)
+        private = saved(path)
+        require(private["repository"] == trusted["repository"] and private["delivery"] == trusted["delivery"]
+                and private["subject"] == question["subject"] and private["record"] == model.digest(journal[0]), STALE)
+        subject = question["subject"]
+        row = next((item for item in rows(current) if item["subject"] == subject), None)
+        require(not subject or row, STALE)
+        meta = current["meta"]
+        scope = {k: v for k, v in trusted.items() if k != "route"}
+        scope.update(route=model.digest(trusted["route"]), writer=meta.get("writerGeneration"), actor=account(),
+                     target=meta.get("baseHead"), integration=meta.get("integration"), question=number, subject=subject,
+                     seat=state.holder(journal, "delivery"), record=private["record"])
+        revision = model.digest([scope, question, private["details"], row, current.get("laneOwnership")])
+        answer = next((e for e in journal if e["kind"] == "question.answered"
+                       and e["data"]["question"] == number), None)
+        pending = private.get("accepted")
+        receipt = None
+        if answer:
+            require(pending and answer["data"] == public_answer(pending)
+                    and answer["at"] == pending["effectAt"], UNAVAILABLE)
+            receipt = dict(pending, status="recorded", entry=answer["id"])
+        elif pending:
+            receipt = dict(pending, status="accepted")
+            receipt.pop("effectAt", None)
+        restricted = private["restricted"] or session_only(private["details"], trusted)
+        view = dict(source={"delivery": trusted["delivery"], "question": number,
+                            "repository": trusted["repository"], "actor": account()},
+                    sourceRevision=revision, revision=revision, number=number, at=question["at"],
+                    headline=meta["headline"], subject=subject, title=row.get("title", subject) if row else None,
+                    continues=[r.get("title", r["subject"]) for r in rows(current)
+                               if r != row and r["stage"] in ("building", "review")],
+                    owner="Operator", restricted=restricted, receipt=receipt,
+                    status=receipt["status"] if receipt else "open",
+                    notice=notice(self.directory, journal, number, trusted["route"]), **private["details"])
+        if receipt:
+            view["notice"]["guidance"] = ("Return to the lead to discuss the next step." if answer else
+                                          "Check the pending answer with the lead before continuing.")
+        return question, private, view
+
+    def read(self, number):
+        with self.locked() as record:
+            return self.decision(number, *record)[2]
+
+    def answer(self, number, revision, via, choice=None, *, message=None, authorize=None):
+        with self.locked() as (current, journal, trusted):
+            question, private, view = self.decision(number, current, journal, trusted)
+            require(view["revision"] == revision, STALE)
+            require(not view["restricted"] or via == "session", RESTRICTED)
+            if via == "message":
+                require(choice is None)
+                require(private["request"] == message_scope(current, trusted, view["subject"]), STALE)
+                response = roster_answer(self.directory, question, view, journal, trusted["route"], message)
+            else:
+                require(via in ("session", "dashboard") and message is None)
+                if via == "session":
+                    terminal = terminal_identity()
+                    require(terminal and (not view["restricted"] or terminal == private["terminal"]), RESTRICTED)
+                else:
+                    require(authorize is not None)
+                response = dict(via=via, actor=account(), by=account(), choice=choice, answer=option(view, choice)["label"])
+            guard = authorize if via == "dashboard" else contextlib.nullcontext
+            with guard():
+                accepted = private.get("accepted")
+                if accepted:
+                    require(accepted["revision"] == revision and all(accepted.get(k) == v for k, v in response.items()),
+                            "Another response is already recorded or pending. Refresh to see it.")
+                    if view["status"] == "recorded":
+                        return view["receipt"]
+                else:
+                    accepted = dict(response, question=number, revision=revision, operation=secrets.token_hex(16),
+                                    subject=view["subject"], delivery=trusted["delivery"], repository=trusted["repository"],
+                                    reason=view["reason"], appliedBy=trusted["lead"], acceptedAt=state.now(),
+                                    prior="open", effect="Record the answer for the lead")
+            # The only effect is an append to this locked journal. A clean, validated journal without
+            # that entry proves absence. A retry still requires the exact request and fresh authority.
+            accepted["effectAt"] = state.now()
+            persist(private_file(self.directory, question), dict(private, accepted=accepted))
+            require(self.authority() == trusted, STALE)
+            if via == "session":
+                require(terminal_identity() == terminal, RESTRICTED)
+            with guard():
+                entry = {"id": len(journal) + 1, "at": accepted["effectAt"], "kind": "question.answered",
+                         "lane": None, "subject": question["subject"], "data": public_answer(accepted)}
+                written = state._append_journal_locked(self.directory, current, journal, entry, private_question=True)
+                return dict(accepted, status="recorded", entry=written["id"])
+
+
+def rows(current):
+    return [*current.get("planned", []), *current["queue"]]
+
+
+def message_scope(current, trusted, subject):
+    """A queued reply is about the question as originally sent. A new candidate needs fresh confirmation."""
+    row = next((r for r in rows(current) if r["subject"] == subject), None)
+    meta = current["meta"]
+    return model.digest([trusted, row, meta.get("writerGeneration"), meta.get("baseHead"), meta.get("integration")])
+
+
+def public_answer(accepted):
+    data = dict(state.PRIVATE_ANSWER, question=accepted["question"], via=accepted["via"])
+    if accepted["via"] == "message":
+        data["message"] = accepted["message"]
+    return data
+
+
+def session_only(details, trusted):
+    return details["reason"] in (trusted["route"] or {}).get("sessionOnly", [])
+
+
+def terminal_text(value):
+    """Question and message text cannot change the terminal or imitate a second prompt."""
+    return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in value)
+
+
+def describe(view):
+    number, receipt = view["number"], view["receipt"]
+    print(f"Question {number} · {terminal_text(view['title'] or view['headline'])}")
+    print(terminal_text(view["text"]))
+    if receipt:
+        print(f"{view['status'].capitalize()} · {terminal_text(receipt['answer'])} · "
+              f"{terminal_text(receipt['by'])} via {receipt['via']}")
+        print(f"See lead-answer {number} --show for the receipt.")
+        if view["status"] == "recorded":
+            return
+        require(receipt["via"] == "session" and receipt["revision"] == view["revision"],
+                "Check the pending answer with the lead on the original route.")
+    else:
+        print("The lead recommends · " + terminal_text(view["recommendation"]))
+        if view["continues"]:
+            print("Can continue · " + terminal_text(", ".join(view["continues"])))
+        status = view["notice"]["status"]
+        if status != "sent":
+            coverage = {"absent": "No notification route is configured.", "failed": "The notification failed.",
+                        "unconfirmed": "The notification is unconfirmed."}
+            print(coverage[status] + " Monitor Needs you with the lead.")
+    for item in view["options"]:
+        if not receipt or receipt["choice"] == item["id"]:
+            print(f"  {terminal_text(item['id'])} · {terminal_text(item['label'])}")
+
+
+def command(config, args, stop, question=None, details=None):
+    """Use the installed lead path. No caller can turn a relay into an interactive response."""
+    try:
+        writer = registered_lead(getattr(config, "delivery", None), config.state)
+        if details is not None:
+            number = writer.ask(details, args.subject)
+            print(f"recorded question {number}. Use lead-answer {number} --show in the original terminal.")
+            return
+        number = question["id"]
+        view = writer.read(number)
+        require(all(getattr(args, key, None) is None for key in ("by", "text", "choice")), DENIED)
+        if getattr(args, "show", False):
+            require(terminal_identity(), RESTRICTED)
+            return print(json.dumps(view, ensure_ascii=True, indent=2))
+        if args.message is not None:
+            receipt = writer.answer(number, view["revision"], "message", message=args.message)
+        else:
+            require(args.session and terminal_identity(), RESTRICTED)
+            describe(view)
+            if view["status"] == "recorded":
+                return
+            choice = input("Choose an option by its ID, or press Enter to leave it open > ").strip()
+            if not choice:
+                return
+            consequence = option(view, choice)["label"]
+            print("Record this answer for the lead? " + terminal_text(consequence))
+            if input("Type yes to confirm > ").strip() != "yes":
+                return
+            receipt = writer.answer(number, view["revision"], "session", choice)
+        evidence = f" Receipt {receipt['operation']}." if terminal_identity() else ""
+        print(f"Answer recorded for question {number}.{evidence} No work was started.")
+    except Refused as error:
+        raise stop(str(error)) from None
+    except Exception:
+        raise stop(UNAVAILABLE) from None
+
+
+class QuestionDashboard(dashboard.Dashboard):
+    """A separate service, with the preview's one pairing flow and a single operation on a single question."""
+
+    def __init__(self, lead, number, **options):
+        self.lead, self.number = lead, number
+        self.terminal = terminal_identity()
+        require(self.terminal, RESTRICTED)
+        super().__init__(self.question, rehearsal, {}, **options)
+        self.static["/"] = ("text/html", (dashboard.ASSETS / "decisions.html").read_bytes())
+        self.static["/decisions.js"] = ("text/javascript", (dashboard.ASSETS / "decisions.js").read_bytes())
+        self.static["/decisions.css"] = ("text/css", (dashboard.ASSETS / "decisions.css").read_bytes())
+
+    def question(self):
+        require(terminal_identity() == self.terminal, RESTRICTED)
+        return self.lead.read(self.number)
+
+    def authorize_answer(self, code):
+        return self._authorize(code, "answer")
+
+    def reading(self, context, edit):
+        return {"view": context}
+
+    def present(self, response, grant):
+        view = response["view"]
+        unavailable = None
+        if view["restricted"]:
+            unavailable = RESTRICTED
+        elif grant["permission"] != "answer":
+            unavailable = "Read only. Answer with the lead or pair a new tab with permission to answer."
+        elif view["status"] == "accepted" and view["receipt"]["via"] != "dashboard":
+            unavailable = "Return to the original conversation to complete the pending answer."
+        elif view["status"] == "accepted" and view["receipt"]["revision"] != view["revision"]:
+            unavailable = STALE
+        controls = {}
+        if not unavailable and view["status"] != "recorded":
+            for item in view["options"]:
+                if not view["receipt"] or view["receipt"]["choice"] == item["id"]:
+                    controls[item["id"]] = secrets.token_urlsafe(32)
+        grant["controls"] = controls
+        return {"view": dict(view, controls=controls, unavailable=unavailable)}
+
+    def eligible(self, body):
+        grant = self.credentials(body)
+        return (grant and grant["permission"] == "answer" and body["question"] == self.number
+                and body["revision"] == self.revision and grant["serial"] == body["serial"]
+                and grant.get("controls", {}).get(body["choice"]) == body["confirmation"])
+
+    @contextlib.contextmanager
+    def admission(self, body):
+        # No lock is held on the way into the writer. A revoke, timeout or newer read wins while queued.
+        with self.lock:
+            require(self.eligible(body) and terminal_identity() == self.terminal)
+            yield
+
+    def request(self, path, body):
+        if path != "/answer":
+            if path == "/read" and body.get("edit") is not None:
+                return dashboard.DENIED
+            return super().request(path, body)
+        keys = {"grant", "scope", "proof", "serial", "question", "revision", "choice", "confirmation"}
+        if (set(body) != keys or type(body["serial"]) is not int or type(body["question"]) is not int
+                or not all(isinstance(body[k], str) for k in keys - {"serial", "question"})):
+            return dashboard.DENIED
+        with self.lock:
+            if not self.eligible(body):
+                return dashboard.DENIED
+            grant = self.grants[body["grant"]]
+            if grant.get("submitting"):
+                return dashboard.DENIED
+            grant["submitting"] = True
+        try:
+            self.lead.answer(self.number, self.revision, "dashboard", body["choice"],
+                             authorize=lambda: self.admission(body))
+        except Refused as error:
+            if str(error) == STALE:
+                with self.lock:
+                    self.grants.pop(body["grant"], None)
+                return dashboard.STALE
+            return dashboard.DENIED
+        finally:
+            with self.lock:
+                grant.pop("submitting", None)
+                if grant["serial"] == body["serial"]:
+                    grant["controls"] = {}
+        return 200, {"status": "recorded"}
+
+
+def serve(lead, number):
+    with QuestionDashboard(lead, number) as panel:
+        print(f"Private decision {panel.origin}/\n{account()} · {ascii(Path.cwd().name)} · "
+              f"{panel.source['delivery']} · question {number} · revision {panel.revision[:10]}")
+        print("Check the question in your own terminal. Never approve another person's code or a relayed code.")
+        print("allow grants five minutes of reading. answer permits only recording this answer. No work starts.")
+        thread = threading.Thread(target=panel.serve_forever, daemon=True)
+        thread.start()
+        try:
+            while terminal_identity() == panel.terminal:
+                command = input("allow CODE · answer CODE · revoke · quit > ").strip()
+                if command == "quit" or terminal_identity() != panel.terminal:
+                    break
+                action, _, code = command.partition(" ")
+                if command == "revoke":
+                    panel.revoke()
+                    print("Access revoked.")
+                elif action == "answer" and panel.authorize_answer(code.upper()):
+                    print("Tab approved for this question.")
+                elif action == "allow" and panel.authorize(code.upper()):
+                    print("Tab approved for reading only.")
+                else:
+                    print("No matching request. Check your own tab.")
+        except (KeyboardInterrupt, EOFError):
+            pass
+        finally:
+            panel.revoke()
+            panel.shutdown()
+            thread.join()
+    return 0
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--delivery", required=True)
+    parser.add_argument("--question", type=int, required=True)
+    args = parser.parse_args(argv)
+    os.environ.update(GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0")
+    try:
+        return serve(registered_lead(args.delivery), args.question)
+    except Refused as error:
+        print(error)
+    except Exception:
+        print(UNAVAILABLE)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

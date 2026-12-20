@@ -1456,5 +1456,176 @@ class PairedPreviewTests(unittest.TestCase):
         self.assertFalse(self.shop.marker.exists())
 
 
+@unittest.skipIf(os.name == "nt", "A trusted foreground terminal requires POSIX.")
+class PairedDecisionTests(unittest.TestCase):
+    """Use the same real loopback transport probes as the read-only pairing."""
+
+    request, begin = PairedPreviewTests.request, PairedPreviewTests.begin
+
+    def setUp(self):
+        from tests import test_run_delivery_questions as questions
+        import decisions
+        self.decisions = decisions
+        self.state = Path(self.enterContext(tempfile.TemporaryDirectory())) / "state"
+        decisions.state.init(self.state, "Public progress")
+        decisions.state.append_journal(self.state, kind="record.started", data={"base": {"ref": "main", "head": HEAD}})
+        self.lead = questions.private_lead(self, self.state)
+        self.number = self.lead.ask(questions.private_question())
+        self.clock = 100
+        self.server = decisions.QuestionDashboard(self.lead, self.number, clock=lambda: self.clock)
+        self.addCleanup(self.server.server_close)
+        thread = threading.Thread(target=self.server.serve_forever, args=(.02,), daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(self.server.shutdown)
+        self.addCleanup(self.server.revoke)
+        self.headers = {"Origin": self.server.origin, "Content-Type": "application/json",
+                        "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "same-origin", "Sec-Fetch-Dest": "empty"}
+
+    def pair(self, answer=False):
+        pair, reply = self.begin()
+        approve = self.server.authorize_answer if answer else self.server.authorize
+        self.assertTrue(approve(pair["code"]))
+        self.assertFalse(approve(pair["code"]))
+        proof = json.loads(reply.read())
+        self.assertEqual(proof.pop("status"), "approved")
+        self.assertGreater(proof.pop("ttl"), 0)
+        return proof
+
+    def preview(self, proof, serial=1):
+        return self.request("/read", proof | dict(serial=serial, edit=None))["view"]
+
+    def confirm(self, proof, serial=1):
+        view = self.preview(proof, serial)
+        return proof | dict(question=self.number, revision=view["revision"], serial=serial,
+                            choice="wait", confirmation=view["controls"]["wait"])
+
+    def test_an_answer_is_bound_to_the_origin_question_choice_and_one_display_of_one_tab(self):
+        viewer, actor, other = self.pair(), self.pair(True), self.pair(True)
+        self.assertEqual(self.preview(viewer)["controls"], {})
+        self.assertIn("Pair this tab", self.request("/", None))
+        self.assertIn("Confirm", self.request("/decisions.js", None))
+        body = self.confirm(actor)
+        before = self.decisions.state.show(self.state)
+        for change in (viewer, other, {"question": self.number + 1}, {"choice": "replan"}, {"choice": "wait "},
+                       {"by": SECRET}, {"command": SECRET}, {"revision": SECRET}, {"scope": SECRET},
+                       {"confirmation": SECRET}, {"serial": True}, {"serial": 0}, {"grant": "expired"}):
+            self.request("/answer", body | change, 403)
+        for headers in ({"Sec-Fetch-Dest": "iframe"}, {"Sec-Fetch-Site": "cross-site"},
+                        {"Origin": "null"}, {"Origin": "http://127.0.0.1:1"}, {"Host": "elsewhere.invalid"}):
+            self.request("/answer", body, 403, headers=self.headers | headers)
+        newer = self.confirm(actor, 2)
+        self.request("/answer", body, 403)
+        self.assertEqual(self.decisions.state.show(self.state), before)
+        self.assertEqual(self.request("/answer", newer), {"status": "recorded"})
+        self.request("/answer", newer, 403)
+        receipt = self.preview(actor, 3)["receipt"]
+        self.assertEqual(receipt["via"], "dashboard")
+        self.assertEqual(self.lead.read(self.number)["receipt"], receipt)
+        self.assertEqual(self.preview(other)["receipt"], receipt)
+        self.assertEqual(len(self.decisions.state.read_journal(self.state)), len(before["journal"]) + 1)
+        self.assertNotIn(newer["confirmation"], json.dumps(receipt))
+
+    def test_revocation_and_expiry_win_even_after_http_validation_and_before_writer_admission(self):
+        before = self.decisions.state.show(self.state)
+        original = self.lead.answer
+        for invalidate in (self.server.revoke, lambda: setattr(self, "clock", self.clock + 301)):
+            actor = self.pair(True)
+            body = self.confirm(actor)
+            def arrive(*args, **kwargs):
+                invalidate()
+                return original(*args, **kwargs)
+            with mock.patch.object(self.lead, "answer", side_effect=arrive) as reached:
+                self.request("/answer", body, 403)
+            reached.assert_called_once()
+            self.request("/access", actor, 403)
+            self.assertEqual(self.decisions.state.show(self.state), before)
+        for field in ("delivery", "repository", "head", "policy"):
+            actor = self.pair(True)
+            body = self.confirm(actor)
+            with mock.patch.dict(self.authority, {field: SECRET}):
+                self.request("/answer", body, 409)
+            self.request("/access", actor, 403)
+            self.assertEqual(self.decisions.state.show(self.state), before)
+        self.request("/answer", self.confirm(self.pair(True)))
+        self.assertEqual(self.lead.read(self.number)["status"], "recorded")
+
+    def test_a_revoked_or_expired_grant_cannot_commit_an_already_accepted_answer(self):
+        before = self.decisions.state.show(self.state)
+        persist = self.decisions.persist
+        operation = None
+        for invalidate in (self.server.revoke, lambda: setattr(self, "clock", self.clock + 301)):
+            actor = self.pair(True)
+            body = self.confirm(actor)
+
+            def interrupt(*args):
+                persist(*args)
+                invalidate()
+
+            with mock.patch.object(self.decisions, "persist", side_effect=interrupt) as saved:
+                self.request("/answer", body, 403)
+            saved.assert_called_once()
+            self.assertEqual(self.decisions.state.show(self.state), before)
+            receipt = self.lead.read(self.number)["receipt"]
+            self.assertEqual(receipt["status"], "accepted")
+            self.assertNotIn("effectAt", receipt)
+            operation = operation or receipt["operation"]
+            self.assertEqual(operation, receipt["operation"])
+        current = self.pair(True)
+        self.request("/answer", self.confirm(current))
+        done = self.preview(current, 2)["receipt"]
+        self.assertEqual((done["operation"], done["status"]), (operation, "recorded"))
+
+    def test_opposite_terminal_and_http_responses_reach_the_same_writer_and_only_one_can_win(self):
+        from concurrent.futures import ThreadPoolExecutor
+        actor = self.pair(True)
+        body = self.confirm(actor)
+        original = self.lead.answer
+        race = threading.Barrier(2, timeout=5)
+
+        def together(*args, **kwargs):
+            race.wait()
+            return original(*args, **kwargs)
+
+        def terminal():
+            try:
+                return self.lead.answer(self.number, body["revision"], "session", "replan")
+            except self.decisions.Refused:
+                return None
+
+        with mock.patch.object(self.lead, "answer", side_effect=together), ThreadPoolExecutor() as workers:
+            direct = workers.submit(terminal)
+            connection = http.client.HTTPConnection(*self.server.server_address, timeout=5)
+            self.addCleanup(connection.close)
+            connection.request("POST", "/answer", json.dumps(body), self.headers)
+            response = connection.getresponse()
+            response.read()
+            winner = direct.result()
+        self.assertEqual(response.status, 403 if winner else 200)
+        receipt = self.preview(actor, 2)["receipt"]
+        self.assertEqual(receipt, self.lead.read(self.number)["receipt"])
+        self.assertEqual(receipt["choice"], "replan" if winner else "wait")
+        self.assertEqual(receipt["revision"], body["revision"])
+        self.assertEqual(receipt["appliedBy"], self.authority["lead"])
+        self.assertEqual(receipt["actor"], self.decisions.account())
+        self.assertEqual(sum(e["kind"] == "question.answered" for e in self.decisions.state.read_journal(self.state)), 1)
+
+    def test_an_unavailable_writer_and_a_denial_never_echo_the_request_or_log_the_receipt(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            actor = self.pair(True)
+            body = self.confirm(actor)
+            self.request("/answer", body | {"choice": SECRET}, 403)
+            with mock.patch.object(self.lead, "answer", side_effect=OSError(SECRET)):
+                failure = self.request("/answer", body, 503)
+            self.assertEqual(self.lead.read(self.number)["status"], "open")
+            self.request("/answer", self.confirm(actor, 2))
+            receipt = self.preview(actor, 3)["receipt"]
+        diagnostics = output.getvalue() + json.dumps(failure)
+        for item in (SECRET, body["confirmation"], actor["grant"], actor["proof"], receipt["operation"],
+                     receipt["actor"], receipt["answer"], receipt["appliedBy"]):
+            self.assertNotIn(item, diagnostics)
+
+
 if __name__ == "__main__":
     unittest.main()

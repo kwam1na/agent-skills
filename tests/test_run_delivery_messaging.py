@@ -40,6 +40,7 @@ class InProcessAdapter(messaging.Adapter):
 
     def __init__(self, channel: fake.FakeChannel):
         self.channel = channel
+        self.root = channel.state.parent
         self.prefix = ["fake"]
 
     def call(self, *args: str) -> dict:
@@ -931,6 +932,132 @@ class AnsweringByMessageTests(questions.QuestionRecord):
         self.assertEqual([{key: given[key] for key in ("id", "message", "session", "text", "by", "choice")}
                           for given in reached],
                          [{"id": "7", "message": 9, "session": False, "text": None, "by": None, "choice": None}])
+
+
+class PrivateRosterAnswers(Channel):
+    def setUp(self):
+        super().setUp()
+        import decisions
+        self.decisions = decisions
+        self.lead = questions.private_lead(self, self.state, delivery="V-1", route=self.conf())
+        self.authority["root"] = str(self.root.resolve())
+        self.enterContext(mock.patch.object(decisions, "source", side_effect=lambda key: self.authority.copy()))
+        self.enterContext(mock.patch.object(decisions, "registered_lead", return_value=self.lead))
+        here = SimpleNamespace(release=waits.PRODUCT_ROOT, state=self.state, flow_raw={"messaging": block()})
+        self.enterContext(mock.patch.object(run_delivery, "cfg", return_value=here))
+        self.loop().pass_once()
+
+    def reply(self, number, text, **options):
+        loop = self.loop(**options)
+        loop.pass_once()
+        self.channel.reply(self.ref_of(number), "u-ama", text)
+        loop.pass_once()
+        return [entry["id"] for entry in state_tool.read_journal(self.state)
+                if entry["kind"] == "message.received"][-1]
+
+    def record(self, number, message, **fields):
+        args = AnsweringByMessageTests().by_message(number, message, **fields)
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            run_delivery.lead_answer(args)
+        return output.getvalue()
+
+    def test_an_immutable_roster_response_survives_restart_without_leaving_private_text_on_the_record(self):
+        number = self.lead.ask(questions.private_question())
+        message = self.reply(number, "  WaIT ")
+        before = state_tool.show(self.state)
+        for field, value in (("by", "some other operator"), ("text", "Wait"), ("choice", "replan")):
+            with self.subTest(field=field), self.assertRaises(run_delivery.Stop):
+                self.record(number, message, **{field: value})
+            self.assertEqual(state_tool.show(self.state), before)
+        with self.assertRaisesRegex(state_tool.StateError, "private"):
+            self.received(self.ref_of(number), "forged", question=number, choice="wait")
+        forged = self.journal("message.received", sender="The operator", senderRef="private",
+                              messageRef="forged", replyTo=self.ref_of(number), question=number,
+                              text=state_tool.PRIVATE_REPLY, truncated=False)
+        with self.assertRaises(run_delivery.Stop):
+            self.record(number, forged)
+        with mock.patch.dict(self.authority, route=self.conf(roster=[{"sender": "someone", "label": "Ama"}])), \
+                self.assertRaises(run_delivery.Stop):
+            self.record(number, message)
+        with mock.patch.dict(self.authority, head="d" * 40), self.assertRaises(run_delivery.Stop):
+            self.record(number, message)
+        with mock.patch.dict(self.authority, route=self.conf(conversation="other")):
+            self.assertEqual(self.lead.read(number)["notice"]["status"], "unconfirmed")
+            with self.assertRaises(run_delivery.Stop):
+                self.record(number, message)
+        output = self.record(number, message)
+        self.loop().pass_once()
+        restarted = self.decisions.Lead(self.state, lambda: self.authority.copy())
+        receipt = restarted.read(number)["receipt"]
+        self.assertEqual((receipt["via"], receipt["by"], receipt["actor"], receipt["answer"], receipt["choice"]),
+                         ("message", "Ama", "u-ama", "  WaIT ", "wait"))
+        self.assertIn(receipt["operation"], output)
+        self.assertIn(receipt["operation"], self.record(number, message))
+        self.assertEqual(sum(entry["kind"] == "question.answered" for entry in state_tool.read_journal(self.state)), 1)
+        shared = json.dumps([[call["body"] for call in self.posts() + self.amends()],
+                             self.ledger(), state_tool.show(self.state)])
+        for marker in ("private-answer", "private-reason", "private-intent", "WaIT", "u-ama", "Ama",
+                       receipt["operation"], "private-lead"):
+            self.assertNotIn(marker, shared)
+
+    def test_withheld_truncated_and_session_only_responses_cannot_be_filled_in_or_relayed(self):
+        for flags, reply in (({}, "withheld-secret"), (dict(keepCharacters=2), "wait"),
+                             (dict(sessionOnly=["ambiguous-intent"]), "wait")):
+            self.secrets = ["withheld-secret"]
+            self.authority["route"] = self.conf(**flags)
+            number = self.lead.ask(questions.private_question())
+            message = self.reply(number, reply, **flags)
+            revision = self.lead.read(number)["revision"]
+            for change in ({}, {"text": "wait"}):
+                with self.assertRaises(run_delivery.Stop):
+                    self.record(number, message, **change)
+            if flags.get("sessionOnly"):
+                with self.assertRaises(self.decisions.Refused):
+                    self.lead.answer(number, revision, "dashboard", "wait", authorize=contextlib.nullcontext)
+                with mock.patch.object(self.decisions, "terminal_identity", return_value="different"), \
+                        self.assertRaises(self.decisions.Refused):
+                    self.lead.answer(number, revision, "session", "wait")
+            self.assertEqual(self.lead.read(number)["status"], "open")
+            self.assertEqual(self.lead.answer(number, revision, "session", "wait")["via"], "session")
+        self.assertNotIn("withheld-secret", json.dumps(state_tool.show(self.state)))
+
+    def test_existing_loop_resolves_a_lost_post_and_distinguishes_absent_from_failed(self):
+        self.authority["route"] = None
+        number = self.lead.ask(questions.private_question())
+        self.assertEqual(self.lead.read(number)["notice"]["status"], "absent")
+        self.assertEqual(len(self.posts()), 1, "only the existing home post")
+        self.authority["route"] = self.conf()
+        self.channel.fail("post", "lost response", None, applied=True)
+        self.loop().pass_once()
+        self.assertEqual(self.lead.read(number)["notice"]["status"], "unconfirmed")
+        self.loop().pass_once()
+        self.assertEqual(self.lead.read(number)["notice"]["status"], "sent")
+        self.assertEqual(len(self.posts()), 2)
+        self.assertIn("lead", self.posts()[-1]["body"])
+        second = self.lead.ask(questions.private_question())
+        self.channel.fail("post", "private-diagnostic", 400)
+        self.loop().pass_once()
+        self.loop().pass_once()
+        self.assertEqual(len(self.channel.snapshot()["messages"]), 2)
+        outstanding = self.lead.read(second)
+        self.assertEqual((outstanding["status"], outstanding["notice"]["status"]), ("open", "failed"))
+        self.assertIn("Needs you", outstanding["notice"]["guidance"])
+        self.assertNotIn("private-diagnostic", json.dumps(outstanding))
+        self.assertNotIn("private-diagnostic", json.dumps(self.ledger()))
+
+    def test_the_same_adapter_in_another_checkout_cannot_stand_in_for_the_configured_receiver(self):
+        number = self.lead.ask(questions.private_question())
+        worker = self.loop()
+        worker.pass_once()
+        self.channel.reply(self.ref_of(number), "u-ama", "wait")
+        before = self.channel.snapshot(), self.ledger(), state_tool.show(self.state)
+        for field, value in (("root", str(self.root / "other")), ("delivery", "V-2"),
+                             ("route", self.conf(conversation="other")), ("directory", str(self.root / "record"))):
+            with self.subTest(field=field), mock.patch.dict(self.authority, {field: value}):
+                self.assertIn("stopped", worker.pass_once())
+                self.assertEqual((self.channel.snapshot(), self.ledger(), state_tool.show(self.state)), before)
+        worker.pass_once()
+        self.assertEqual(state_tool.read_journal(self.state)[-1]["kind"], "message.received")
 
 
 class ProfileTests(unittest.TestCase):

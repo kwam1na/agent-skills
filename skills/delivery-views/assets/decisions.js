@@ -1,0 +1,142 @@
+// This renderer receives the latest authorized projection. It never handles a pairing credential.
+"use strict";
+window.privateDecision = function ({app, element, paragraph, button, details, say, submit}) {
+  let choice = null, last = null;
+  const at = stamp => new Date(stamp).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"});
+  const via = {session: "original session", dashboard: "paired dashboard", message: "roster message"};
+  const next = "The lead will record this answer. Starting or changing work requires a separate action.";
+
+  function action(id, words, kind, run) {
+    const control = button(id, words);
+    control.className = kind;
+    control.addEventListener("click", () => {
+      if (app.contains(control) && !control.disabled) run();
+    });
+    return control;
+  }
+
+  function card(view, serial) {
+    const {receipt, status, number} = view;
+    const recorded = status === "recorded";
+    const panel = element("section", "decision" + (recorded ? " resolved" : ""));
+    panel.id = recorded ? "receipt" : "decision";
+    panel.setAttribute("data-key", page.key("question", number));
+    panel.tabIndex = -1;
+    panel.setAttribute("aria-labelledby", "question-title");
+    const title = element("h1", "", view.text);
+    title.id = "question-title";
+    const label = recorded ? "Answer recorded · " + at(receipt.effectAt) :
+      receipt ? "Awaiting confirmation · " + at(receipt.acceptedAt) : view.owner + " decision · " + at(view.at);
+    panel.append(element("p", "status", label), title);
+    if (receipt) {
+      const selected = view.options.find(item => item.id === receipt.choice);
+      panel.append(element("p", "answer", selected?.label || receipt.answer),
+        paragraph("From " + receipt.by + " · " + via[receipt.via]));
+      if (recorded) panel.append(paragraph("Recorded by " + receipt.appliedBy + ". No work was started by this answer."));
+      else panel.append(paragraph("Accepted by the lead. The record does not yet confirm the answer. Check the original request before continuing."));
+      panel.append(details("evidence", "Receipt and evidence", ["Operation · " + receipt.operation,
+        "Revision · " + receipt.revision, "Accepted · " + at(receipt.acceptedAt),
+        receipt.via === "message" ? "Original reply · " + receipt.answer : null,
+        recorded ? "Recorded · journal entry " + receipt.entry : null]));
+      if (recorded) return panel;
+    } else {
+      panel.append(element("p", "", view.holding ? "This decision holds the delivery open." :
+        "The delivery can close while this question is open."));
+      if (view.title) panel.append(paragraph("Affected work · " + view.title));
+      if (view.continues.length) panel.append(paragraph("Can continue · " + view.continues.join(", ")));
+      if (view.recommendation) panel.append(paragraph("The lead recommends · " + view.recommendation));
+    }
+    if (view.unavailable) {
+      panel.append(element("p", "notice", view.unavailable));
+      if (!receipt) panel.append(details("options", "Review the choices",
+        view.options.map(item => item.id + " · " + item.label)));
+      return panel;
+    }
+    const options = view.options.filter(item => Object.hasOwn(view.controls, item.id));
+    const selected = options.find(item => item.id === choice);
+    const actions = element("div", "choices");
+    if (selected) {
+      panel.append(element("h2", "", selected.label), paragraph(next));
+      actions.append(action("confirm", "Confirm this answer", "primary", () =>
+        submit({question: number, revision: view.revision, serial, choice: selected.id,
+          confirmation: view.controls[selected.id]})),
+      action("cancel", "Back to choices", "quiet", () => {
+        choice = null;
+        draw(view, "reader", serial);
+        document.getElementById("option-" + selected.id)?.focus();
+      }));
+    } else {
+      if (!receipt) panel.append(paragraph("Choose an answer to review it before sending."));
+      for (const item of options) {
+        actions.append(action("option-" + item.id, receipt ? "Complete the original answer" : item.label, "quiet", () => {
+          choice = item.id;
+          draw(view, "reader", serial);
+          document.getElementById("confirm")?.focus();
+          say(item.label + ". " + next);
+        }));
+      }
+    }
+    panel.append(actions);
+    return panel;
+  }
+
+  function work(view) {
+    const section = element("section", "work"), heading = element("div", "heading");
+    heading.append(element("h2", "", view.headline));
+    const track = element("ol", "track"), recorded = view.status === "recorded";
+    const step = element("li", "step " + (recorded ? "active" : "current"));
+    step.append(element("h3", "", view.title || "Delivery decision"));
+    if (view.subject) step.append(element("p", "meta", view.subject));
+    step.append(action("return", recorded ? "See the recorded answer" : "Return to this decision", "link", () =>
+      document.getElementById(recorded ? "receipt" : "decision")?.focus()));
+    track.append(step);
+    for (const title of view.continues) {
+      const row = element("li", "step active");
+      row.append(element("h3", "", title), paragraph("In progress"));
+      track.append(row);
+    }
+    const route = {sent: "Notification posted. Recipient confirmation is unknown.",
+      absent: "No notification route is configured.", failed: "The notification failed.",
+      unconfirmed: "Notification delivery is unconfirmed."};
+    const guidance = recorded ? "Return to the lead to discuss the next step." :
+      view.status === "accepted" ? "Check the pending answer with the lead before continuing." :
+      view.unavailable ? view.notice.guidance : "Answer here or talk it over with the lead.";
+    section.append(heading, track, paragraph(route[view.notice.status]), paragraph(guidance),
+      details("scope", "Decision details", ["Delivery · " + view.source.delivery,
+        "Question · " + view.number, "Revision · " + view.revision]));
+    return section;
+  }
+
+  function draw(view, why, serial) {
+    if (view.status === "recorded" || !Object.hasOwn(view.controls, choice)) choice = null;
+    const prior = document.activeElement, inQuestion = prior?.closest("#decision, #receipt");
+    const intro = element("div", "intro");
+    intro.append(element("p", "eyebrow", view.source.delivery + " · Question " + view.number), button("refresh", "Refresh"));
+    const grid = element("div", "decision-grid"), panel = card(view, serial);
+    grid.append(panel, work(view));
+    page.redraw(() => app.replaceChildren(intro, grid), why);
+    if (inQuestion && !panel.contains(document.activeElement)) panel.focus({preventScroll: true});
+    if (why === "reader" && page.motion(true)) panel.animate?.([{opacity: .7}, {opacity: 1}], {duration: 350});
+    if (last !== view.status || why === "status") {
+      say(view.status === "recorded" ? "Answer recorded. " + view.receipt.answer :
+        view.status === "accepted" ? "Awaiting confirmation from the lead." :
+        why === "status" ? "No answer is recorded yet. Check with the lead." : view.text);
+    }
+    last = view.status;
+  }
+
+  function wait() {
+    const panel = document.getElementById("decision");
+    panel.querySelectorAll("button").forEach(item => { item.disabled = true; });
+    panel.append(paragraph("Checking the answer with the lead…"));
+    panel.focus({preventScroll: true});
+    say("Checking the answer with the lead.");
+  }
+
+  function reason(kind) {
+    if (kind === "stale") return "The decision changed. Ask the lead to reopen the latest question in the original terminal.";
+    if (kind === "denied") return "Access ended or was refused. Pair this tab again in the original terminal.";
+    return "The lead’s record is unavailable. Check the answer in your conversation before trying again.";
+  }
+  return {draw, wait, reason, clear() { choice = last = null; }};
+};

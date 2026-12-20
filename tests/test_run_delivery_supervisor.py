@@ -410,6 +410,57 @@ def alive(pid: int) -> bool:
     return True
 
 
+class PrivateQuestionRecovery(unittest.TestCase):
+    """An accepted operation is private. The locked journal is independent evidence of its only effect."""
+
+    def test_reopen_before_and_after_the_answer_is_durable(self):
+        from tests import test_run_delivery_questions as questions
+        import decisions
+        state = decisions.state
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory())) / "state"
+        state.init(directory, "Recovery")
+        state.append_journal(directory, kind="record.started", data={"base": {"ref": "main", "head": "b" * 40}})
+        lead = questions.private_lead(self, directory)
+        number = lead.ask(questions.private_question())
+        revision = lead.read(number)["revision"]
+        before = state.read_journal(directory)
+        with mock.patch.object(decisions, "persist", side_effect=OSError("disk interrupted")), \
+                self.assertRaises(OSError):
+            lead.answer(number, revision, "session", "wait")
+        self.assertEqual(lead.read(number)["status"], "open")
+        self.assertEqual(state.read_journal(directory), before)
+        append = state._append_journal_locked
+        with mock.patch.object(state, "_append_journal_locked", side_effect=OSError("interrupted after acceptance")), \
+                self.assertRaises(OSError):
+            lead.answer(number, revision, "session", "wait")
+        restarted = questions.private_lead(self, directory)
+        accepted = restarted.read(number)
+        self.assertEqual(accepted["status"], "accepted")
+        self.assertNotIn("effectAt", accepted["receipt"])
+        # A crash can leave part of the next line, including an incomplete character.
+        with (directory / state.JOURNAL_FILE).open("ab") as stream:
+            stream.write(b'{"kind":"question.answered","data":"\xc2')
+        self.assertEqual(state.read_journal(directory), before)
+        with self.assertRaises(decisions.Refused):
+            restarted.answer(number, revision, "session", "replan")
+        with mock.patch.dict(self.authority, head="d" * 40), self.assertRaises(decisions.Refused):
+            restarted.answer(number, revision, "session", "wait")
+        self.assertEqual(state.read_journal(directory), before)
+
+        def lost(*args, **kwargs):
+            append(*args, **kwargs)
+            raise OSError("reply lost")
+        with mock.patch.object(state, "_append_journal_locked", side_effect=lost) as called, self.assertRaises(OSError):
+            restarted.answer(number, revision, "session", "wait")
+        called.assert_called_once()
+        resumed = questions.private_lead(self, directory)
+        receipt = resumed.read(number)["receipt"]
+        self.assertEqual(receipt["operation"], accepted["receipt"]["operation"])
+        self.assertEqual(receipt["status"], "recorded")
+        self.assertEqual(resumed.answer(number, revision, "session", "wait"), receipt)
+        self.assertEqual(len(state.read_journal(directory)), len(before) + 1)
+
+
 class ModuleUnitsTests(unittest.TestCase):
     """The runner plans this module as one unit per class, and runs every class that starts supervisors on a quiet
     machine, or alone."""

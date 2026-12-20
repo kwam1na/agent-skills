@@ -43,6 +43,29 @@ class ScopeFixture(partitions.SharedFixture):
         return refused.exception
 
 
+class PrivateAnswerScopeTests(ScopeFixture):
+    def test_only_the_original_delivery_holder_can_resolve_and_peers_ingest_only_progress(self):
+        from tests import test_run_delivery_questions as questions
+        import decisions
+        owner = questions.private_lead(self, self.a.directory, delivery=KEY)
+        number = owner.ask(questions.private_question())
+        revision = owner.read(number)["revision"]
+        self.a.push()
+        self.b.take()
+        peer = decisions.Lead(self.b.directory, lambda: dict(self.authority, directory=str(self.b.directory)))
+        self.assertTrue(self.b.journal()[-1]["data"]["private"])
+        before = self.b.surfaces(self.remote)
+        with self.assertRaises(decisions.Refused):
+            peer.answer(number, revision, "session", "wait")
+        self.assertEqual(self.b.surfaces(self.remote), before)
+        owner.answer(number, revision, "session", "replan")
+        self.a.push()
+        self.b.take()
+        self.assertEqual(self.b.journal()[-1]["kind"], "question.answered")
+        self.assertNotIn("private-answer", json.dumps(self.b.journal()))
+        self.assertEqual(sum(row["kind"] == "question.answered" for row in self.a.journal()), 1)
+
+
 class WriteAndTransferTests(ScopeFixture):
     """Only a scope's holder writes its fields, passes it on, or, holding delivery, admits a seat."""
 
