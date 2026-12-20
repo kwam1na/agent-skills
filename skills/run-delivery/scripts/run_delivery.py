@@ -18130,7 +18130,7 @@ def park_step(c, doc: dict, needs: list[dict]) -> dict | None:
     """Park the delivery while only the operator can move it: write parked.json beside the record, so serve reads the
     forge and tracker on the binding's parkedRefreshSeconds until the journal moves, and return the "parked" item for
     "Needs you". Anything else able to move it, or a binding that never parks, removes the file and returns None."""
-    delivery_state = _validator()
+    delivery_state = _validator(c.release)
     path = c.state / delivery_state.PARKED_FILE
     member = (c.shelf.json(".agents/orchestration.json") or {}).get("state")
     try:
