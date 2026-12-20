@@ -2155,37 +2155,37 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 286
+        "seq": 341
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4185 review round 2"
+      "value": "V26-4185 handed off (PR #751); waiting for the lead's acceptance and next story"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 286
+        "seq": 341
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-20T08:43:45.660701Z"
+      "value": "2026-12-20T10:06:58.241835Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 340
+        "seq": 341
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-20T10:06:42.295844Z"
+      "value": "2026-12-20T10:06:58.234706Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 340
+        "seq": 341
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "handed"
+      "value": "working"
     },
     {
       "origin": {
