@@ -1916,7 +1916,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 528
+        "seq": 529
       },
       "path": "laneRegions",
       "value": [
@@ -2087,13 +2087,6 @@
           "path": "tests/test_run_delivery.py",
           "start": 12327,
           "story": "V26-4187"
-        },
-        {
-          "baseHead": "142865580767ae8da5e5552390f03137161233d6",
-          "end": 3869,
-          "lane": "lane-2",
-          "path": "tests/test_run_delivery_supervisor.py",
-          "start": 102
         },
         {
           "baseHead": "142865580767ae8da5e5552390f03137161233d6",
@@ -16531,5 +16524,5 @@
       "removed": true
     }
   ],
-  "through": 529
+  "through": 530
 }
