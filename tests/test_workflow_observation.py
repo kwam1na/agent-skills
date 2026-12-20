@@ -738,6 +738,18 @@ class StrategyFixture:
 
 
 class StrategyTests(StrategyFixture, unittest.TestCase):
+    def test_a_returned_proposal_neither_changes_nor_tracks_its_inputs(self):
+        result = self.proposal()
+        original = json.dumps(result)
+        self.facts["scope"]["revision"] += 1
+        self.facts["grant"]["permissions"].clear()
+        self.config["limits"]["checks"].clear()
+        self.assertEqual(json.dumps(result), original)
+        result["scope"]["revision"] = 10
+        result["authority"]["grant"].append("assign")
+        self.assertEqual(self.facts["scope"]["revision"], 2)
+        self.assertEqual(self.facts["grant"]["permissions"], [])
+
     def test_frozen_role_targets_and_financial_floor(self):
         original = json.dumps(self.example)
         for row in self.example["expected"]:

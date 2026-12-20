@@ -141,7 +141,8 @@ facts the preview cannot establish readiness. Include only opaque references and
   in `capacity` from `reviewer`, `adversarial` and `human`. The operator's `grant` repeats the exact
   `scope` with `operator`, current `fresh` flag, concurrency ceiling and granted `permissions` drawn from
   `assign`, `integrate`, `retry` and `delegate`. No preset grants authority. For retries include `retry`
-  with `accepted`, `failure` and prior retry count `attempts`.
+  with `accepted`, the accepted proposal's exact `revision`, `failure` and prior retry count `attempts`.
+  Only `temporary` qualifies. A changed assignment needs its own acceptance.
 - Project qualified records into `evidence` keyed by check name. Each repeats its `check` and `scope`
   with a `record` reference, `fresh` flag, `role` and `result`. Only `passed` counts. Ordinary checks use
   `command`. For `independent` and `adversarial`, use the approved reviewer and adversarial roles,

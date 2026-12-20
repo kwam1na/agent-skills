@@ -1,4 +1,5 @@
 """Rehearse one proposed delivery. This reader neither accepts a proposal nor dispatches work."""
+import copy
 import importlib.util
 import json
 import os
@@ -128,7 +129,9 @@ def validate_facts(facts, request):
                 validate_scope(row["scope"])
     if "retry" in facts:
         retry = facts["retry"]
-        fields(retry, "retry", "accepted failure attempts")
+        fields(retry, "retry", "accepted revision failure attempts")
+        require(isinstance(retry["revision"], str) and re.fullmatch(r"[a-f0-9]{64}", retry["revision"]),
+                "retry.revision", "supply the accepted proposal revision")
         require(type(retry["accepted"]) is bool and type(retry["attempts"]) is int and retry["attempts"] >= 0,
                 "retry", "supply acceptance and a nonnegative previous attempt count")
         enum(retry["failure"], ("temporary", "permanent", "uncertain"), "retry.failure")
@@ -288,8 +291,8 @@ def decisions(result, facts, limits):
     integration = required + (["integration"] if autonomy != "autonomous" else []) + (["human"] if critical else [])
     retry = assignment + (["retry"] if autonomy != "autonomous" else [])
     previous = facts.get("retry", {})
-    eligible_retry = (previous.get("accepted") is True and previous.get("failure") == "temporary"
-                      and previous.get("attempts") == 0)
+    eligible_retry = (previous.get("accepted") is True and previous.get("revision") == result["revision"]
+                      and previous.get("failure") == "temporary" and previous.get("attempts") == 0)
     output = {}
     for action, approvals, grants in (("acceptance", required, ()), ("assignment", assignment, ("assign",)),
                                       ("integration", integration, ("integrate",)), ("retry", retry, ("assign", "retry"))):
@@ -300,7 +303,7 @@ def decisions(result, facts, limits):
         if action == "integration":
             missing.extend(item["name"] for item in result["checks"] if not item["satisfied"])
         if action == "retry" and not eligible_retry:
-            missing.append("first temporary failure of an accepted assignment")
+            missing.append("first temporary failure of an accepted assignment at this revision")
         missing.extend(result["issues"])
         output[action] = dict(eligible=not missing, missing=list(dict.fromkeys(missing)),
                               approvals=list(dict.fromkeys(approvals)))
@@ -370,7 +373,7 @@ def refusal(reason):
 def resolve(request, facts, policy, strategy, commit):
     """Pure decision for already authenticated inputs. Only the originating lead supplies facts."""
     try:
-        return proposal(request, facts, policy, strategy, commit)
+        return copy.deepcopy(proposal(request, facts, policy, strategy, commit))
     except ValueError as exc:
         return refusal(str(exc))
 

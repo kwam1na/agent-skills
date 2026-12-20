@@ -124,13 +124,24 @@ class StrategyDecisionTests(unittest.TestCase):
                 self.assertTrue(self.proposal(autonomy=autonomy)["decisions"]["integration"]["eligible"])
 
     def test_retry_must_be_one_granted_exception_on_an_accepted_revision(self):
-        self.trial.facts["retry"] = {"accepted": True, "failure": "temporary", "attempts": 0}
-        self.approve(self.proposal(autonomy="guided"), "strategy")
+        accepted = self.proposal(autonomy="guided")
+        self.trial.facts["retry"] = {"accepted": True, "revision": accepted["revision"],
+                                     "failure": "temporary", "attempts": 0}
+        self.approve(accepted, "strategy")
         guided = self.proposal(autonomy="guided")
         self.assertEqual(guided["decisions"]["retry"]["missing"], ["retry"])
         self.approve(guided, "retry")
         self.assertTrue(self.proposal(autonomy="guided")["decisions"]["retry"]["eligible"])
+        changed = self.proposal(autonomy="autonomous")
+        self.assertFalse(changed["decisions"]["retry"]["eligible"])
+        self.trial.facts["retry"]["revision"] = changed["revision"]
         self.assertTrue(self.proposal(autonomy="autonomous")["decisions"]["retry"]["eligible"])
+        for field, value in (("target", "target-b"), ("candidate", "candidate-b"), ("revision", 2)):
+            with patch.dict(self.trial.facts["scope"], {field: value}), \
+                    patch.dict(self.trial.facts["grant"]["scope"], {field: value}):
+                stale = self.proposal(autonomy="autonomous")
+                self.assertTrue(stale["decisions"]["assignment"]["eligible"])
+                self.assertFalse(stale["decisions"]["retry"]["eligible"])
         for change in (dict(attempts=1), dict(failure="uncertain"), dict(accepted=False)):
             with patch.dict(self.trial.facts["retry"], change):
                 self.assertFalse(self.proposal(autonomy="autonomous")["decisions"]["retry"]["eligible"])
@@ -139,8 +150,10 @@ class StrategyDecisionTests(unittest.TestCase):
         self.trial.facts["grant"]["permissions"].append("retry")
         self.trial.facts["limits"]["checkpoints"] = ["owner"]
         for mode in ("guided", "autonomous"):
-            self.approve(self.proposal(autonomy=mode), "strategy", "retry")
-            self.assertIn("checkpoint:owner", self.proposal(autonomy=mode)["decisions"]["retry"]["missing"])
+            updated = self.proposal(autonomy=mode)
+            self.trial.facts["retry"]["revision"] = updated["revision"]
+            self.approve(updated, "strategy", "retry")
+            self.assertEqual(self.proposal(autonomy=mode)["decisions"]["retry"]["missing"], ["checkpoint:owner"])
 
     def test_assurance_accumulates_obligations_without_treating_advice_as_approval(self):
         for assurance, additions in (("standard", []), ("thorough", ["independent"]),
