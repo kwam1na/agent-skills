@@ -89,146 +89,154 @@
       "plan": {
         "approvals": [
           {
-            "state": "waiting",
-            "text": "The lead approves this plan under the operator's standing grant once its review aligns, and records that it did."
-          },
-          {
-            "state": "waiting",
-            "text": "The tracker edits above are made before `lead-setup`, and the delivery base is asked at setup."
-          },
-          {
-            "state": "waiting",
-            "text": "The wave's candidate, carrying this epic and epic 6, is cut, applied here, and promoted on the same commit (program decision 4)."
+            "id": "base",
+            "state": "done",
+            "text": "Base: lands on integrate/reviewed-work, its own integration base, reviewed into main at close-out",
+            "who": "kwamina"
           }
         ],
         "approved": {
-          "at": "2026-12-20T00:14:51Z",
+          "at": "2026-12-20T06:29:14.781892Z",
+          "review": "taken after the delivery started · after 6 review rounds · every lens aligned",
           "snapshot": {
             "finish": [
               {
-                "at": "2026-12-20T00:14:51Z",
+                "at": "2026-12-20T06:29:14.781892Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
                 },
                 "id": "finish-1",
-                "label": "Finish 1",
+                "label": "finish-1",
                 "text": "A lane's earlier story lands with a change inside the lane's claim, and the landing carries that claim to the merge commit; the lane's in-flight story, forked and reviewed before the landing, reduces that aligned round, runs `base-merge`, and hands off with the review carried. That row fails at `aa879842`. The same with the lead regranting the lane's claim at the base head after a base change outside it. A claim regranted ahead of the fork whose own lines changed since is refused at reduce with today's regrant words, and a carry whose claimed lines the merge changed is still refused, naming t…"
               },
               {
-                "at": "2026-12-20T00:14:51Z",
+                "at": "2026-12-20T06:29:14.781892Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
                 },
                 "id": "finish-2",
-                "label": "Finish 2",
+                "label": "finish-2",
                 "text": "A story whose lane merged an authorized base commit without fetching past it reduces with no grant for files only the merge brought; a resolution hunk in a file the lane doesn't own is refused, naming the file and the merge."
               },
               {
-                "at": "2026-12-20T00:14:51Z",
+                "at": "2026-12-20T06:29:14.781892Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
                 },
                 "id": "finish-3",
-                "label": "Finish 3",
+                "label": "finish-3",
                 "text": "A lane that edits skill file A and its lock entry, merges a base that changed other lines of file A, and regenerates the lock, hands off with its review carried; that row is refused at `aa879842`. A story whose lock change adds or removes an output is refused, and so is a 64-hex value changed in a file that is not a listing. The carry fixture accepts with `trailer.separators` set to `=` in the lead checkout and asserts both heads in `handoff.checked`; a claim anchored off the delivery base is refused in `granted_lines`."
               },
               {
-                "at": "2026-12-20T00:14:51Z",
+                "at": "2026-12-20T06:29:14.781892Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
                 },
                 "id": "finish-4",
-                "label": "Finish 4",
+                "label": "finish-4",
                 "text": "`handoff --checks` naming a check with no record is refused, naming it."
               },
               {
-                "at": "2026-12-20T00:14:51Z",
+                "at": "2026-12-20T06:29:14.781892Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
                 },
                 "id": "finish-5",
-                "label": "Finish 5",
+                "label": "finish-5",
                 "text": "A story assigned `--after` a queued blocker is assigned by the supervisor on the blocker's merge, once, with the merge commit as `base`; the lead's wait wakes on it with the message file. The views show the pending assignment as waiting on the blocker. Another story's merge and a stopped and re-queued blocker leave it pending; a blocker removed from the plan, or canceled in the tracker with no merged row, gives one Needs you item. An unassigned story whose blockers all merged, on an idle lane, gives one `readyToStart` item, which clears on assignment; one whose blocker has not merged gives no…"
               },
               {
-                "at": "2026-12-20T00:14:51Z",
+                "at": "2026-12-20T06:29:14.781892Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
                 },
                 "id": "finish-6",
-                "label": "Finish 6",
+                "label": "finish-6",
                 "text": "`lead-plan change --kind changed --subjects KEY --after` records the before and after, and the record and live view show the new dependencies; `claims-check --wait` returns 0 once the lead's grant covers the last request, and 1 with the remaining requests when the time runs out."
               },
               {
-                "at": "2026-12-20T00:14:51Z",
+                "at": "2026-12-20T06:29:14.781892Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
                 },
                 "id": "finish-7",
-                "label": "Finish 7",
+                "label": "finish-7",
                 "text": "Seat 2 captures a review; seat 1, after fetch and ingest, holds the artifact byte for byte and journals `base.merge.authorized` for that story. A `review.recorded` whose artifact never arrived is refused naming its seat and digest; a tampered one is refused as damaged. The two-machine delivery test's records hold each other's artifacts once converged."
               },
               {
-                "at": "2026-12-20T00:14:51Z",
+                "at": "2026-12-20T06:29:14.781892Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
                 },
                 "id": "finish-8",
-                "label": "Finish 8",
+                "label": "finish-8",
                 "text": "A second `review.lens.returned` for one subject, round and lens after the latest start is refused and journals nothing; `review-reduce` after the supervisor journaled the return succeeds. The runner is refused all three lane review kinds. `review-prepare` writes no meta when its `review.started` journal is refused for another reason."
               },
               {
-                "at": "2026-12-20T00:14:51Z",
+                "at": "2026-12-20T06:29:14.781892Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
                 },
                 "id": "finish-9",
-                "label": "Finish 9",
+                "label": "finish-9",
                 "text": "A recorded signal is honoured in the between-pass wait."
               },
               {
-                "at": "2026-12-20T00:14:51Z",
+                "at": "2026-12-20T06:29:14.781892Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
                 },
                 "id": "finish-10",
-                "label": "Finish 10",
+                "label": "finish-10",
                 "text": "`round_detail` counts a closure repeated by the same lens once, in both projections."
               },
               {
-                "at": "2026-12-20T00:14:51Z",
+                "at": "2026-12-20T06:29:14.781892Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
                 },
                 "id": "finish-11",
-                "label": "Finish 11",
+                "label": "finish-11",
                 "text": "Every new kind, field, code and wait cause is in the registry, the schemas, the guide and the words tables, and every journal-kinds and Needs you pin passes."
               },
               {
-                "at": "2026-12-20T00:14:51Z",
+                "at": "2026-12-20T06:29:14.781892Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
                 },
                 "id": "finish-12",
-                "label": "Finish 12",
+                "label": "finish-12",
                 "text": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised."
               }
             ],
             "units": [
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4192-1",
+                    "text": "A lane whose claims a landing carried to its merge commit can reduce an aligned round taken before that landing."
+                  },
+                  {
+                    "id": "v26-4192-2",
+                    "text": "After the lead regrants a lane's claims at the base head, the lane's authorized base merge carries its aligned review."
+                  },
+                  {
+                    "id": "v26-4192-3",
+                    "text": "A carry whose claimed lines the merge changed is still refused, naming them."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -238,7 +246,20 @@
                 "title": "Reduce and carry a lane's review when a landing or a regrant moves its claims to a newer base"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4241-1",
+                    "text": "A story with a clean authorized merge passes reduce without any grant for merge-only files."
+                  },
+                  {
+                    "id": "v26-4241-2",
+                    "text": "A story whose merge resolution edits an unowned file is refused, naming that file."
+                  },
+                  {
+                    "id": "v26-4241-3",
+                    "text": "The base is read from the record's authorization and the head's history, not from a remote-tracking ref."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -248,7 +269,20 @@
                 "title": "Count only a story's own changes and its resolutions after an authorized base merge"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4185-1",
+                    "text": "A story that edits a listed file and its lock entry, carried across an authorized base merge that changes another listed file, hands off with its review carried."
+                  },
+                  {
+                    "id": "v26-4185-2",
+                    "text": "A story whose lock change adds or removes an output is still refused."
+                  },
+                  {
+                    "id": "v26-4185-3",
+                    "text": "The rule applies to any regenerable listing whose outputs the story neither adds nor removes."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -258,7 +292,16 @@
                 "title": "Carry a reviewed story across a base merge when its lock differs only in recomputed digests"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-3928-1",
+                    "text": "A named check with no record is refused, naming it and the command that records it."
+                  },
+                  {
+                    "id": "v26-3928-2",
+                    "text": "A check recorded at an older head is shown as today."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -268,7 +311,24 @@
                 "title": "Refuse a hand-off that names a check it never ran"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4227-1",
+                    "text": "A story assigned --after a queued blocker is assigned automatically on the blocker's merge, with the merge commit as its base, and the lead is woken with the lane's message."
+                  },
+                  {
+                    "id": "v26-4227-2",
+                    "text": "The views show a pending assignment as waiting on the blocker's merge."
+                  },
+                  {
+                    "id": "v26-4227-3",
+                    "text": "A blocker closed unmerged turns the pending assignment into one Needs you item."
+                  },
+                  {
+                    "id": "v26-4227-4",
+                    "text": "An unassigned story whose blockers have all merged, on an idle lane, gives one Needs you item. It clears on assignment."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -278,7 +338,16 @@
                 "title": "Queue a story's assignment to start when its blocker merges"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4193-1",
+                    "text": "After the change, the record and the live view show the story's new dependencies, and the plan log records the before and after."
+                  },
+                  {
+                    "id": "v26-4193-2",
+                    "text": "claims-check --wait returns 0 as soon as the lead's grant covers the last request, and 1 with the remaining requests when the time runs out."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -288,7 +357,20 @@
                 "title": "Let the lead change a running story's dependencies, and let a lane wait for its region grants"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4194-1",
+                    "text": "A story reviewed on one seat can be authorized for a base merge with lead-authorize-base-merge on the lead's seat. The fix can either carry the peer's review artifacts with the review.recorded entry that names them, or read them from the writer's partition."
+                  },
+                  {
+                    "id": "v26-4194-2",
+                    "text": "On the seat that holds the lane's scope, lead-accept verifies the carried review with no file copied by hand; on any seat, the story's captured review reads as it does on the seat that captured it."
+                  },
+                  {
+                    "id": "v26-4194-3",
+                    "text": "A missing peer artifact is named, with its writer seat and digest. It is never reported as a bare \"not a regular file\"."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -298,7 +380,20 @@
                 "title": "Carry a peer seat's review artifacts with its partition, so any seat can authorize its base merge"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-3596-1",
+                    "text": "A second return of the same lens for the same subject and round after its latest review.started is refused lens_return_duplicate, with the journal bytes unchanged."
+                  },
+                  {
+                    "id": "v26-3596-2",
+                    "text": "A return of another lens, a return after a restart or a new round's review.started, and a return for another subject are journaled."
+                  },
+                  {
+                    "id": "v26-3596-3",
+                    "text": "The supervisor's pass journals the return, and review-reduce then succeeds and journals no second one."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -308,7 +403,16 @@
                 "title": "Refuse a second return of the same lens for one round"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-3599-1",
+                    "text": "A signal whose raise was lost before the wait ends the wait with 128 + SIGTERM, and the status names the signal."
+                  },
+                  {
+                    "id": "v26-3599-2",
+                    "text": "With no signal recorded, a short wait returns at its deadline with stop_asked false."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -318,7 +422,20 @@
                 "title": "Honour a recorded signal in the supervisor's wait between passes"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4157-1",
+                    "text": "A finding raised, closed, and listed as closed again by the same lens has no second settled note, in the native and the plan projection, and fit_plan_review counts its closure once."
+                  },
+                  {
+                    "id": "v26-4157-2",
+                    "text": "A finding raised again after its closure and closed again keeps the later round's settled note."
+                  },
+                  {
+                    "id": "v26-4157-3",
+                    "text": "Another lens closing the finding's id is settled as today, with the finding's own state unchanged."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -326,6 +443,37 @@
                 ],
                 "subject": "V26-4157",
                 "title": "Count a closure once when the same lens closes a finding again"
+              },
+              {
+                "criteria": [
+                  {
+                    "id": "v26-4326-1",
+                    "text": "Taking either side of a moved-code conflict whole is refused, naming the lost hunk."
+                  },
+                  {
+                    "id": "v26-4326-2",
+                    "text": "A correct hand resolution passes, before and after `git add`."
+                  },
+                  {
+                    "id": "v26-4326-3",
+                    "text": "Keeping both sides of a moved block is refused, naming each test defined twice or the parse error."
+                  },
+                  {
+                    "id": "v26-4326-4",
+                    "text": "A named exception is recorded with its reason, and the review brief shows it."
+                  },
+                  {
+                    "id": "v26-4326-5",
+                    "text": "A row with a hunk that fails only because the other side's insertion sits inside it, and passes once that insertion is set aside."
+                  }
+                ],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4326",
+                "title": "Check that both sides' changes survive a hand-resolved merge conflict, in lead-integrate merged and base-merge"
               }
             ]
           }
@@ -334,137 +482,128 @@
         "evidence": {},
         "finish": [
           {
-            "at": "2026-12-20T00:14:51Z",
+            "at": "2026-12-20T06:29:14.781892Z",
             "covers": {
               "criteria": [],
               "proofs": []
             },
             "id": "finish-1",
-            "label": "Finish 1",
+            "label": "finish-1",
             "text": "A lane's earlier story lands with a change inside the lane's claim, and the landing carries that claim to the merge commit; the lane's in-flight story, forked and reviewed before the landing, reduces that aligned round, runs `base-merge`, and hands off with the review carried. That row fails at `aa879842`. The same with the lead regranting the lane's claim at the base head after a base change outside it. A claim regranted ahead of the fork whose own lines changed since is refused at reduce with today's regrant words, and a carry whose claimed lines the merge changed is still refused, naming t…"
           },
           {
-            "at": "2026-12-20T00:14:51Z",
+            "at": "2026-12-20T06:29:14.781892Z",
             "covers": {
               "criteria": [],
               "proofs": []
             },
             "id": "finish-2",
-            "label": "Finish 2",
+            "label": "finish-2",
             "text": "A story whose lane merged an authorized base commit without fetching past it reduces with no grant for files only the merge brought; a resolution hunk in a file the lane doesn't own is refused, naming the file and the merge."
           },
           {
-            "at": "2026-12-20T00:14:51Z",
+            "at": "2026-12-20T06:29:14.781892Z",
             "covers": {
               "criteria": [],
               "proofs": []
             },
             "id": "finish-3",
-            "label": "Finish 3",
+            "label": "finish-3",
             "text": "A lane that edits skill file A and its lock entry, merges a base that changed other lines of file A, and regenerates the lock, hands off with its review carried; that row is refused at `aa879842`. A story whose lock change adds or removes an output is refused, and so is a 64-hex value changed in a file that is not a listing. The carry fixture accepts with `trailer.separators` set to `=` in the lead checkout and asserts both heads in `handoff.checked`; a claim anchored off the delivery base is refused in `granted_lines`."
           },
           {
-            "at": "2026-12-20T00:14:51Z",
+            "at": "2026-12-20T06:29:14.781892Z",
             "covers": {
               "criteria": [],
               "proofs": []
             },
             "id": "finish-4",
-            "label": "Finish 4",
+            "label": "finish-4",
             "text": "`handoff --checks` naming a check with no record is refused, naming it."
           },
           {
-            "at": "2026-12-20T00:14:51Z",
+            "at": "2026-12-20T06:29:14.781892Z",
             "covers": {
               "criteria": [],
               "proofs": []
             },
             "id": "finish-5",
-            "label": "Finish 5",
+            "label": "finish-5",
             "text": "A story assigned `--after` a queued blocker is assigned by the supervisor on the blocker's merge, once, with the merge commit as `base`; the lead's wait wakes on it with the message file. The views show the pending assignment as waiting on the blocker. Another story's merge and a stopped and re-queued blocker leave it pending; a blocker removed from the plan, or canceled in the tracker with no merged row, gives one Needs you item. An unassigned story whose blockers all merged, on an idle lane, gives one `readyToStart` item, which clears on assignment; one whose blocker has not merged gives no…"
           },
           {
-            "at": "2026-12-20T00:14:51Z",
+            "at": "2026-12-20T06:29:14.781892Z",
             "covers": {
               "criteria": [],
               "proofs": []
             },
             "id": "finish-6",
-            "label": "Finish 6",
+            "label": "finish-6",
             "text": "`lead-plan change --kind changed --subjects KEY --after` records the before and after, and the record and live view show the new dependencies; `claims-check --wait` returns 0 once the lead's grant covers the last request, and 1 with the remaining requests when the time runs out."
           },
           {
-            "at": "2026-12-20T00:14:51Z",
+            "at": "2026-12-20T06:29:14.781892Z",
             "covers": {
               "criteria": [],
               "proofs": []
             },
             "id": "finish-7",
-            "label": "Finish 7",
+            "label": "finish-7",
             "text": "Seat 2 captures a review; seat 1, after fetch and ingest, holds the artifact byte for byte and journals `base.merge.authorized` for that story. A `review.recorded` whose artifact never arrived is refused naming its seat and digest; a tampered one is refused as damaged. The two-machine delivery test's records hold each other's artifacts once converged."
           },
           {
-            "at": "2026-12-20T00:14:51Z",
+            "at": "2026-12-20T06:29:14.781892Z",
             "covers": {
               "criteria": [],
               "proofs": []
             },
             "id": "finish-8",
-            "label": "Finish 8",
+            "label": "finish-8",
             "text": "A second `review.lens.returned` for one subject, round and lens after the latest start is refused and journals nothing; `review-reduce` after the supervisor journaled the return succeeds. The runner is refused all three lane review kinds. `review-prepare` writes no meta when its `review.started` journal is refused for another reason."
           },
           {
-            "at": "2026-12-20T00:14:51Z",
+            "at": "2026-12-20T06:29:14.781892Z",
             "covers": {
               "criteria": [],
               "proofs": []
             },
             "id": "finish-9",
-            "label": "Finish 9",
+            "label": "finish-9",
             "text": "A recorded signal is honoured in the between-pass wait."
           },
           {
-            "at": "2026-12-20T00:14:51Z",
+            "at": "2026-12-20T06:29:14.781892Z",
             "covers": {
               "criteria": [],
               "proofs": []
             },
             "id": "finish-10",
-            "label": "Finish 10",
+            "label": "finish-10",
             "text": "`round_detail` counts a closure repeated by the same lens once, in both projections."
           },
           {
-            "at": "2026-12-20T00:14:51Z",
+            "at": "2026-12-20T06:29:14.781892Z",
             "covers": {
               "criteria": [],
               "proofs": []
             },
             "id": "finish-11",
-            "label": "Finish 11",
+            "label": "finish-11",
             "text": "Every new kind, field, code and wait cause is in the registry, the schemas, the guide and the words tables, and every journal-kinds and Needs you pin passes."
           },
           {
-            "at": "2026-12-20T00:14:51Z",
+            "at": "2026-12-20T06:29:14.781892Z",
             "covers": {
               "criteria": [],
               "proofs": []
             },
             "id": "finish-12",
-            "label": "Finish 12",
+            "label": "finish-12",
             "text": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised."
           }
         ],
-        "outOfScope": [
-          "Moving a lane's acceptance to a seat that doesn't hold its scope, or carrying gate and in-app evidence between machines (decision 15).",
-          "Starting lane sessions, or a lane-side wait (V26-4227 item 5; decision 10).",
-          "Regenerable paths that are not listings (V26-4185 scope).",
-          "Rewriting the plan markdown on a dependency change (decision 12).",
-          "The queue's review gate and its carry across a clean sync, and the queue's listing judgement (epic 2, V26-4229 and V26-3608, delivered before this epic).",
-          "Pushing stops and stalls to the lead, and every other view fact producer (epic 3). This epic adds two Needs you kinds and one wait cause through the functions that exist.",
-          "Which checks a hand-off should run (epic 5, V26-4167): this epic only refuses a named check the lane never ran."
-        ],
         "outcome": {
-          "summary": "Plan preview (agent review only): Keep reviewed work and ownership without hand-work - Plan",
+          "summary": "Keep reviewed work and ownership without hand-work",
           "text": "A lane's aligned review, and the ownership it was judged by, survive the moves a running delivery makes, and the lead coordinates lanes by command rather than by hand:"
         },
         "planReview": {
@@ -760,150 +899,6 @@
           ],
           "state": "aligned"
         },
-        "preview": {
-          "approval": "endorsed",
-          "commit": "675cf449784ad8b91db3ac16b0d00f31c38f02ee",
-          "decisions": [
-            {
-              "body": [
-                "(program decision 4). This epic adds journal kinds and fields, so its wave goes out as a candidate before its final."
-              ],
-              "head": "Candidate first"
-            },
-            {
-              "body": [
-                "(program decision 1)."
-              ],
-              "head": "The base is asked at setup"
-            },
-            {
-              "body": [
-                "(program decision 3)."
-              ],
-              "head": "Overtaken pins close with their reason"
-            },
-            {
-              "body": [
-                "`mapped` gains a keyword `back`, default False. With `back=True`, a claim whose `baseHead` descends from the target base, on a file changed between them, is mapped from its anchor's blob to the target's by the same rules a forward map uses: `hunks` with both algorithms agreeing, a round trip, `refuse_ambiguous_shifts`, and the claimed lines identical at both. Where any check fails, the `ChangedSinceError` it raises today stands, words unchanged. `change_report`, `check_change`, `problems` and `foreign_spans` pass `back=True`; `carry_span`, `settle`, `owned_by`, `owner_words` and the queue's o…"
-              ],
-              "head": "A claim maps back only where its lines read the same."
-            },
-            {
-              "body": [
-                "`check_base_merge_delta`'s fallback for a claim granted after the pre-merge base (`d524684e`) carries the hand-off; this story proves it end to end with a landing and with a regrant, and changes `check_base_merge_delta` only if that proof fails."
-              ],
-              "head": "V26-4192's third bullet is delivered."
-            },
-            {
-              "body": [
-                "One function, `story_base(c, key, head)`, gives the base a story's change is judged from: the merge base of `c.base_ref` and `head`, unless `head`'s history holds a two-parent merge whose second parent a `base.merge.authorized` entry for `key` names. Then it is the newest such merged-in base that the merge base is an ancestor of. `review_prepare`, `review_reduce` (both of its reads) and `handoff` call it in place of their `merge-base`; `claims_check` takes it in V26-4193 (decision 13). No command gains a fetch. `lead-accept` keeps its own merge base, read after its fetch."
-              ],
-              "head": "The ownership base after an authorized merge."
-            },
-            {
-              "body": [
-                "When `check_candidate_ownership` refuses a path that is in `merge_resolutions(M)` for an authorized merge `M` in the head's history, the refusal says \"changed by the base merge `<M>`'s resolution\" beside the path, and its `whole_file_requests` stay as today."
-              ],
-              "head": "A resolution outside the lane names its merge."
-            },
-            {
-              "body": [
-                "In `check_base_merge_delta`, a path that the base binding names in `regenerable.listings` reads the same when (a) its listed outputs are the same set at `old_base` and `prior`, and the same set at `new_base` and `head` (the story adds and removes no output), and (b) its hunks match once every run of 64 lowercase hex digits is replaced by one placeholder. Outputs are read with `listing_reader` and `listed_outputs`, only for a listing path whose raw hunks differ, so an unchanged lock costs nothing. A story that adds or removes an output is compared on raw hunks, as today. Every other path is co…"
-              ],
-              "head": "The lock's digests."
-            },
-            {
-              "body": [
-                "`handoff --checks` refuses an id with no record in the lane's records at all (\"named only\"), naming it and the command that records it; an id recorded at an older head is shown as today, and the queue decides whether it applies. The `always-run` note is unchanged."
-              ],
-              "head": "A hand-off's named checks."
-            },
-            {
-              "body": [
-                {
-                  "items": [
-                    "`lead-assign KEYS --lane LANE --title T --after BLOCKER [--note N] [--grant PATH ...] [--force]` queues the assignment when BLOCKER is a story of the delivery with no merged queue row; it journals one `assignment.queued` per key (`{lane, title, after, note?, grants?}`) and assigns nothing. When BLOCKER has merged, it assigns at once, as today, and says so. `--after` with `--own-co-changed` is refused: that option commits the delivery file, which the supervisor never does. `--force` is read at queueing; readiness is not checked again when it fires.",
-                    "`lead-assign KEY --withdraw` journals `assignment.withdrawn` for a pending one. A plain `lead-assign KEY` while one is pending assigns now, and its `lane.assigned` answers the queued entry, which ends it.",
-                    "A new supervisor step, `assignments`, after `reconcile`, delivery-scoped in `SHARED_STEPS`, fires each pending assignment whose blocker has a `candidate.merged` entry. It resolves the blocker's merge commit with `merge_commit(c.root, c.base_ref, head)` from that entry's `head`, as `settle_landings` does, and while that returns None it waits and fires nothing. A merge the queue landed beside a commit from outside it carries `data.beside` on its `candidate.merged`; its landed commit is the first-parent commit on `c.base_ref` whose first parent is `beside[-1]` and whose tree equals `git merge-tr…",
-                    "`lane.assigned` answering an `assignment.queued` is a wake kind for the lead: its words name the story, the lane, the blocker's merge commit and the message file to send. Lane sessions are not started (out of scope).",
-                    "A stopped or re-queued blocker leaves the assignment pending. A blocker closed unmerged is one that leaves the delivery's stories, or whose tracker item the snapshot reads closed (a completed or canceled state type) while no merged queue row names it. Then Needs you lists one item, kind `assignmentStranded`, \"KEY was to start on LANE when BLOCKER merged, and BLOCKER closed without merging\", cleared by `lead-assign KEY` or `--withdraw`."
-                  ]
-                }
-              ],
-              "head": "A queued assignment."
-            },
-            {
-              "body": [
-                "`waits` gives a planned story with a pending assignment the cause `queued`, words \"starts on LANE when BLOCKER merges\", in place of `order` for that key. Needs you lists one item, kind `readyToStart`, not holding, \"KEY is ready to start on LANE\", for a planned story with no `lane.assigned` and no pending assignment, whose every `after` key has a merged row, and whose plan lane's row is idle or absent; it clears on assignment."
-              ],
-              "head": "What the views say."
-            },
-            {
-              "body": [
-                "`lead-plan change --kind changed --subjects KEY --after [KEYS ...]`, with no `--criterion` and no `--text`, sets KEY's `after` in the delivery file and the record's `planned` entry, refuses a key that isn't a story of the delivery or a read sibling's, a cycle, and a story already merged, and records a `changed` change with `before` and `after` in words (\"after FX-1\", \"not blocked\"). It commits the delivery file as other plan changes do. The plan markdown's lane sentence is not rewritten; the plan chapter shows the change. `--kind changed` with `--criterion` keeps its meaning, and `--after` to…"
-              ],
-              "head": "A dependency change."
-            },
-            {
-              "body": [
-                "It polls every 2 seconds, fetching and reading the record each time, prints what is needed once and again only when it changes, and exits 0 as soon as nothing needs a claim, or 1 with the remaining requests when the time runs out, as one `claims-check` exits. It reads its base through `story_base`."
-              ],
-              "head": "`claims-check --wait SECONDS`."
-            },
-            {
-              "body": [
-                {
-                  "items": [
-                    "`commit_partition` adds, beside `partition.json` and `journal.jsonl`, a `review-artifacts/` tree holding `<digest>.json` for each of the seat's own `review.recorded` entries whose file this record holds. The tip digest covers the names, so an unchanged set commits nothing.",
-                    "`ingest`, before it appends a peer's `review.recorded`, writes the peer's blob to the local `review-artifacts/<digest>.json` when no file is there, through one new state-tool function that refuses a symlink and never overwrites. It does not check the digest: the readers already do, so a tampered artifact is refused as \"damaged\" exactly as a local one is. A missing blob doesn't hold the entry.",
-                    "`_read_review_file`'s callers that read a captured artifact (`aligned_capture`, `base_merge_evidence` and the evidence readers) name a missing file as \"review artifact `<digest>`, recorded by seat `<seat>`, hasn't reached this record; it arrives with that seat's next partition push\", using the capture entry's origin. The code stays `review_artifact_invalid`.",
-                    "A collab constant, `CARRIED_FILES`, lists what a partition carries beside its two files, and the guide's collab section lists it."
-                  ]
-                }
-              ],
-              "head": "A partition carries the review artifacts its entries name."
-            },
-            {
-              "body": [
-                "A lane's gates and in-app evidence live in its checkout, on its machine, and the existing rule gives its acceptance to the seat holding its scope. This epic makes the review evidence readable on every seat; it doesn't move acceptance. V26-4194's acceptance criterion is rewritten to say so (Tracker changes before setup)."
-              ],
-              "head": "Acceptance of a peer-reviewed story stays with the lane's seat."
-            },
-            {
-              "body": [
-                "`append_journal`, under its state lock, refuses a `review.lens.returned` whose subject, `round` and `lens` match one journaled after the subject's latest `review.started`, with the code `lens_return_duplicate`, writing nothing. `journal_returns` reads that code as already journaled and goes on; any other refusal stops it as today. `ingest` keeps appending through `_append_journal_locked`: a peer's entries were deduplicated on their own seat."
-              ],
-              "head": "A duplicate lens return."
-            },
-            {
-              "body": [
-                "`Supervisor.run`'s inner wait loop becomes a method, `wait_between_passes(seconds)`, unchanged in behaviour, so a test drives it in-process beside the existing pass-step test."
-              ],
-              "head": "The between-pass wait."
-            },
-            {
-              "body": [
-                "In `round_detail`, a `resolvedFindings` entry for `(lens, id)` whose state is already `resolved` from an earlier closure by the same lens, with no raise of it since, adds no settled note and changes no state, in both the plan and the native projection. A finding raised again and closed again counts again. V26-4159 is the same defect, found from the line map's side; it closes as a duplicate."
-              ],
-              "head": "A closure counts once."
-            },
-            {
-              "body": [
-                "Lane 1 owns ownership and the carry (`region_ownership.py`, `story_base`, `check_base_merge_delta`, the hand-off's checks). Lane 2 owns coordination (`lead_assign`, `lead_plan`, `claims_check`, the supervisor's `assignments` step, `waits`, `needs_you`). Lane 3 owns the review record (`collab.py`, `append_journal`, `journal_returns`, `Supervisor.run`'s wait, `review_projection.py`). No function is edited by two lanes; `claims_check` waits for lane 1's `story_base` (V26-4193 is after V26-4241)."
-              ],
-              "head": "Three lanes."
-            }
-          ],
-          "endorsements": [
-            {
-              "commit": "675cf449784ad8b91db3ac16b0d00f31c38f02ee",
-              "label": "Kwamina",
-              "seat": "s-60313bdcf9cd"
-            }
-          ],
-          "layout": "delivery",
-          "plan": "docs/plans/workflow-hardening/reviewed-work.md"
-        },
         "proofKinds": [
           {
             "id": "review",
@@ -925,7 +920,20 @@
         "schemaVersion": "delivery-plan/1",
         "units": [
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4192-1",
+                "text": "A lane whose claims a landing carried to its merge commit can reduce an aligned round taken before that landing."
+              },
+              {
+                "id": "v26-4192-2",
+                "text": "After the lead regrants a lane's claims at the base head, the lane's authorized base merge carries its aligned review."
+              },
+              {
+                "id": "v26-4192-3",
+                "text": "A carry whose claimed lines the merge changed is still refused, naming them."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -935,7 +943,20 @@
             "title": "Reduce and carry a lane's review when a landing or a regrant moves its claims to a newer base"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4241-1",
+                "text": "A story with a clean authorized merge passes reduce without any grant for merge-only files."
+              },
+              {
+                "id": "v26-4241-2",
+                "text": "A story whose merge resolution edits an unowned file is refused, naming that file."
+              },
+              {
+                "id": "v26-4241-3",
+                "text": "The base is read from the record's authorization and the head's history, not from a remote-tracking ref."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -945,7 +966,20 @@
             "title": "Count only a story's own changes and its resolutions after an authorized base merge"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4185-1",
+                "text": "A story that edits a listed file and its lock entry, carried across an authorized base merge that changes another listed file, hands off with its review carried."
+              },
+              {
+                "id": "v26-4185-2",
+                "text": "A story whose lock change adds or removes an output is still refused."
+              },
+              {
+                "id": "v26-4185-3",
+                "text": "The rule applies to any regenerable listing whose outputs the story neither adds nor removes."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -955,7 +989,16 @@
             "title": "Carry a reviewed story across a base merge when its lock differs only in recomputed digests"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-3928-1",
+                "text": "A named check with no record is refused, naming it and the command that records it."
+              },
+              {
+                "id": "v26-3928-2",
+                "text": "A check recorded at an older head is shown as today."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -965,7 +1008,24 @@
             "title": "Refuse a hand-off that names a check it never ran"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4227-1",
+                "text": "A story assigned --after a queued blocker is assigned automatically on the blocker's merge, with the merge commit as its base, and the lead is woken with the lane's message."
+              },
+              {
+                "id": "v26-4227-2",
+                "text": "The views show a pending assignment as waiting on the blocker's merge."
+              },
+              {
+                "id": "v26-4227-3",
+                "text": "A blocker closed unmerged turns the pending assignment into one Needs you item."
+              },
+              {
+                "id": "v26-4227-4",
+                "text": "An unassigned story whose blockers have all merged, on an idle lane, gives one Needs you item. It clears on assignment."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -975,7 +1035,16 @@
             "title": "Queue a story's assignment to start when its blocker merges"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4193-1",
+                "text": "After the change, the record and the live view show the story's new dependencies, and the plan log records the before and after."
+              },
+              {
+                "id": "v26-4193-2",
+                "text": "claims-check --wait returns 0 as soon as the lead's grant covers the last request, and 1 with the remaining requests when the time runs out."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -985,7 +1054,20 @@
             "title": "Let the lead change a running story's dependencies, and let a lane wait for its region grants"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4194-1",
+                "text": "A story reviewed on one seat can be authorized for a base merge with lead-authorize-base-merge on the lead's seat. The fix can either carry the peer's review artifacts with the review.recorded entry that names them, or read them from the writer's partition."
+              },
+              {
+                "id": "v26-4194-2",
+                "text": "On the seat that holds the lane's scope, lead-accept verifies the carried review with no file copied by hand; on any seat, the story's captured review reads as it does on the seat that captured it."
+              },
+              {
+                "id": "v26-4194-3",
+                "text": "A missing peer artifact is named, with its writer seat and digest. It is never reported as a bare \"not a regular file\"."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -995,7 +1077,20 @@
             "title": "Carry a peer seat's review artifacts with its partition, so any seat can authorize its base merge"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-3596-1",
+                "text": "A second return of the same lens for the same subject and round after its latest review.started is refused lens_return_duplicate, with the journal bytes unchanged."
+              },
+              {
+                "id": "v26-3596-2",
+                "text": "A return of another lens, a return after a restart or a new round's review.started, and a return for another subject are journaled."
+              },
+              {
+                "id": "v26-3596-3",
+                "text": "The supervisor's pass journals the return, and review-reduce then succeeds and journals no second one."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1005,7 +1100,16 @@
             "title": "Refuse a second return of the same lens for one round"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-3599-1",
+                "text": "A signal whose raise was lost before the wait ends the wait with 128 + SIGTERM, and the status names the signal."
+              },
+              {
+                "id": "v26-3599-2",
+                "text": "With no signal recorded, a short wait returns at its deadline with stop_asked false."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1015,7 +1119,20 @@
             "title": "Honour a recorded signal in the supervisor's wait between passes"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4157-1",
+                "text": "A finding raised, closed, and listed as closed again by the same lens has no second settled note, in the native and the plan projection, and fit_plan_review counts its closure once."
+              },
+              {
+                "id": "v26-4157-2",
+                "text": "A finding raised again after its closure and closed again keeps the later round's settled note."
+              },
+              {
+                "id": "v26-4157-3",
+                "text": "Another lens closing the finding's id is settled as today, with the finding's own state unchanged."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1023,9 +1140,40 @@
             ],
             "subject": "V26-4157",
             "title": "Count a closure once when the same lens closes a finding again"
+          },
+          {
+            "criteria": [
+              {
+                "id": "v26-4326-1",
+                "text": "Taking either side of a moved-code conflict whole is refused, naming the lost hunk."
+              },
+              {
+                "id": "v26-4326-2",
+                "text": "A correct hand resolution passes, before and after `git add`."
+              },
+              {
+                "id": "v26-4326-3",
+                "text": "Keeping both sides of a moved block is refused, naming each test defined twice or the parse error."
+              },
+              {
+                "id": "v26-4326-4",
+                "text": "A named exception is recorded with its reason, and the review brief shows it."
+              },
+              {
+                "id": "v26-4326-5",
+                "text": "A row with a hunk that fails only because the other side's insertion sits inside it, and passes once that insertion is set aside."
+              }
+            ],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4326",
+            "title": "Check that both sides' changes survive a hand-resolved merge conflict, in lead-integrate merged and base-merge"
           }
         ],
-        "updated": "2026-12-20T00:19:24.041438Z"
+        "updated": "2026-12-20T06:29:14.792639Z"
       }
     }
   },
