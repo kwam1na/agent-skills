@@ -1705,7 +1705,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 140
+        "seq": 146
       },
       "path": "laneRegions",
       "value": [
@@ -1724,46 +1724,6 @@
           "path": "tests/test_run_delivery_pr_review.py",
           "start": 786,
           "story": "V26-4228"
-        },
-        {
-          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
-          "end": 341,
-          "lane": "lane-3",
-          "path": "tests/test_run_delivery_pr_review.py",
-          "start": 339,
-          "story": "V26-4217"
-        },
-        {
-          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
-          "end": 411,
-          "lane": "lane-3",
-          "path": "tests/test_run_delivery_pr_review.py",
-          "start": 392,
-          "story": "V26-4217"
-        },
-        {
-          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
-          "end": 429,
-          "lane": "lane-3",
-          "path": "tests/test_run_delivery_pr_review.py",
-          "start": 417,
-          "story": "V26-4217"
-        },
-        {
-          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
-          "end": 473,
-          "lane": "lane-3",
-          "path": "tests/test_run_delivery_pr_review.py",
-          "start": 468,
-          "story": "V26-4217"
-        },
-        {
-          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
-          "end": 757,
-          "lane": "lane-3",
-          "path": "tests/test_run_delivery_pr_review.py",
-          "start": 732,
-          "story": "V26-4217"
         },
         {
           "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
@@ -1820,30 +1780,6 @@
           "path": "skills/run-delivery/references/config.md",
           "start": 582,
           "story": "V26-4228"
-        },
-        {
-          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
-          "end": 271,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/references/config.md",
-          "start": 260,
-          "story": "V26-4217"
-        },
-        {
-          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
-          "end": 319,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/references/config.md",
-          "start": 272,
-          "story": "V26-4217"
-        },
-        {
-          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
-          "end": 582,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/references/config.md",
-          "start": 569,
-          "story": "V26-4217"
         },
         {
           "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
@@ -1924,46 +1860,6 @@
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 23616,
           "story": "V26-4228"
-        },
-        {
-          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
-          "end": 6166,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 6164,
-          "story": "V26-4217"
-        },
-        {
-          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
-          "end": 6169,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 6167,
-          "story": "V26-4217"
-        },
-        {
-          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
-          "end": 6199,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 6197,
-          "story": "V26-4217"
-        },
-        {
-          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
-          "end": 6207,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 6202,
-          "story": "V26-4217"
-        },
-        {
-          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
-          "end": 23572,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 23570,
-          "story": "V26-4217"
         },
         {
           "baseHead": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
@@ -6645,12 +6541,12 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 52
+        "seq": 146
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-b99736ab18b3",
-        "seq": 51
+        "seq": 145
       }
     },
     {
@@ -6779,5 +6675,5 @@
       "removed": true
     }
   ],
-  "through": 146
+  "through": 159
 }
