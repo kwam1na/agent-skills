@@ -5698,7 +5698,7 @@ class SupervisorFollowUpTests(unittest.TestCase):
         self.assertTrue((fx.tmp / "flow-log/FX-1.closed.json").exists(), last)
         self.assertEqual([call for call in backend.read()["calls"] if call[0] == "create"], [])
         friction = Path(json.loads((fx.tmp / "flow-log/FX-1.closed.json").read_text())["friction"]).read_text()
-        self.assertIn("was refused", friction)
+        self.assertIn("wasn't filed: the tracker refused it", friction)
 
     def test_the_close_doesnt_wait_for_the_publisher_to_post_delivery_closed(self) -> None:
         fx, backend = self.fixture()
