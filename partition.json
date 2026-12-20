@@ -1381,7 +1381,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 85
+        "seq": 95
       },
       "path": "laneRegions",
       "value": [
@@ -1577,38 +1577,6 @@
         },
         {
           "baseHead": "d18c1d3e05bc486df43610aae04d76ec7ab0afea",
-          "end": 501,
-          "lane": "lane-1",
-          "path": "tests/test_region_claims.py",
-          "start": 499,
-          "story": "V26-4192"
-        },
-        {
-          "baseHead": "d18c1d3e05bc486df43610aae04d76ec7ab0afea",
-          "end": 277,
-          "lane": "lane-1",
-          "path": "tests/test_region_claims.py",
-          "start": 269,
-          "story": "V26-4192"
-        },
-        {
-          "baseHead": "d18c1d3e05bc486df43610aae04d76ec7ab0afea",
-          "end": 597,
-          "lane": "lane-1",
-          "path": "tests/test_region_claims.py",
-          "start": 561,
-          "story": "V26-4192"
-        },
-        {
-          "baseHead": "d18c1d3e05bc486df43610aae04d76ec7ab0afea",
-          "end": 623,
-          "lane": "lane-2",
-          "path": "tests/test_region_claims.py",
-          "start": 597,
-          "story": "V26-4227"
-        },
-        {
-          "baseHead": "d18c1d3e05bc486df43610aae04d76ec7ab0afea",
           "end": 10338,
           "lane": "lane-1",
           "path": "skills/run-delivery/scripts/run_delivery.py",
@@ -1709,6 +1677,46 @@
           "lane": "lane-1",
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 15101,
+          "story": "V26-4192"
+        },
+        {
+          "baseHead": "d18c1d3e05bc486df43610aae04d76ec7ab0afea",
+          "end": 501,
+          "lane": "lane-1",
+          "path": "tests/test_region_claims.py",
+          "start": 499,
+          "story": "V26-4192"
+        },
+        {
+          "baseHead": "d18c1d3e05bc486df43610aae04d76ec7ab0afea",
+          "end": 277,
+          "lane": "lane-1",
+          "path": "tests/test_region_claims.py",
+          "start": 269,
+          "story": "V26-4192"
+        },
+        {
+          "baseHead": "d18c1d3e05bc486df43610aae04d76ec7ab0afea",
+          "end": 597,
+          "lane": "lane-1",
+          "path": "tests/test_region_claims.py",
+          "start": 561,
+          "story": "V26-4192"
+        },
+        {
+          "baseHead": "d18c1d3e05bc486df43610aae04d76ec7ab0afea",
+          "end": 623,
+          "lane": "lane-2",
+          "path": "tests/test_region_claims.py",
+          "start": 597,
+          "story": "V26-4227"
+        },
+        {
+          "baseHead": "d18c1d3e05bc486df43610aae04d76ec7ab0afea",
+          "end": 364,
+          "lane": "lane-1",
+          "path": "tests/test_region_claims.py",
+          "start": 350,
           "story": "V26-4192"
         }
       ]
@@ -2732,5 +2740,5 @@
       "removed": true
     }
   ],
-  "through": 95
+  "through": 96
 }
