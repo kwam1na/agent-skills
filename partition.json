@@ -1769,7 +1769,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 333
+        "seq": 334
       },
       "path": "laneRegions",
       "value": [
@@ -1828,14 +1828,6 @@
           "path": "skills/run-delivery/references/config.md",
           "start": 912,
           "story": "V26-4235"
-        },
-        {
-          "baseHead": "550cdc078059b7a9e66f091ad3a30d185a634254",
-          "end": 600,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/references/config.md",
-          "start": 598,
-          "story": "V26-4259"
         },
         {
           "baseHead": "550cdc078059b7a9e66f091ad3a30d185a634254",
@@ -11673,12 +11665,12 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 260
+        "seq": 334
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-b99736ab18b3",
-        "seq": 260
+        "seq": 332
       }
     },
     {
@@ -11879,5 +11871,5 @@
       "removed": true
     }
   ],
-  "through": 334
+  "through": 335
 }
