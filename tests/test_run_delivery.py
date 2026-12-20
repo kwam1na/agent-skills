@@ -5443,7 +5443,12 @@ if command == ["pr", "list"]:
 elif command == ["pr", "create"]:
     print("https://github.com/o/n/pull/4")
 elif command == ["pr", "view"]:
-    print(json.dumps({"url": "https://github.com/o/n/pull/3", "state": "OPEN", "isDraft": True, "headRefOid": "abc",
+    # Open until a merge at the pull request's head "abc" is logged, then merged, as the merge's confirmation reads it.
+    with open(os.environ["FAKE_GH_LOG"]) as logged:
+        merges = [json.loads(line) for line in logged if json.loads(line)[:2] == ["pr", "merge"]]
+    merged = any(m[m.index("--match-head-commit") + 1] == "abc" for m in merges if "--match-head-commit" in m)
+    print(json.dumps({"url": "https://github.com/o/n/pull/3", "state": "MERGED" if merged else "OPEN", "isDraft": True,
+                      "headRefOid": "abc",
                       "headRefName": "feature/X-1", "baseRefName": "main",
                       "statusCheckRollup": [{"name": "build", "conclusion": "SUCCESS", "completedAt": "2026-01-01T00:00:01Z"},
                                             {"context": "lint", "state": "PENDING"},
@@ -5927,10 +5932,11 @@ class RunDeliveryReleaseAndNamesTests(unittest.TestCase):
                     self.assertEqual(done.returncode, 0, done.stderr)
                     said[args[0]] = json.loads(done.stdout)
             calls = [json.loads(line) for line in log.read_text().splitlines()]
+            # The merge reads the pull request's state first, and again until it reads merged.
             self.assertEqual([c[:2] for c in calls], [["pr", "list"], ["pr", "view"], ["pr", "create"], ["pr", "view"],
-                                                      ["pr", "ready"], ["pr", "merge"]])
+                                                      ["pr", "ready"], ["pr", "view"], ["pr", "merge"], ["pr", "view"]])
             self.assertIn("--draft", calls[2])
-            self.assertEqual(calls[5][2:], [url, "--squash", "--match-head-commit", "abc", "--repo", "o/n"])
+            self.assertEqual(calls[6][2:], [url, "--squash", "--match-head-commit", "abc", "--repo", "o/n"])
             self.assertTrue(said["get"]["draft"])
             self.assertEqual(said["reviews"], {"checks": [{"name": "build", "state": "passed", "at": "2026-01-01T00:00:01Z",
                                                            "doneAt": "2026-01-01T00:00:01Z"},
@@ -5947,8 +5953,9 @@ class RunDeliveryReleaseAndNamesTests(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertEqual(json.loads(done.stdout), {"url": url, "state": "merged"})
             calls = [json.loads(line) for line in log.read_text().splitlines()]
-            self.assertEqual(calls[-2][:6], ["pr", "list", "--head", "feature/X-1", "--state", "open"])
-            self.assertEqual(calls[-1][2:], [url, "--merge", "--match-head-commit", "abc", "--repo", "o/n"])
+            self.assertEqual(calls[-3][:6], ["pr", "list", "--head", "feature/X-1", "--state", "open"])
+            self.assertEqual(calls[-2][2:], [url, "--merge", "--match-head-commit", "abc", "--repo", "o/n"])
+            self.assertEqual(calls[-1][:2], ["pr", "view"])
             for refused, extra, words in ((["--head", "def"], {}, "head branch was modified"),
                                           (["--head", "abc"], {"FAKE_GH_PRS": "0"}, "has no open pull requests"),
                                           (["--head", "abc"], {"FAKE_GH_PRS": "2"}, "has 2 open pull requests"),
@@ -5983,6 +5990,7 @@ class RunDeliveryReleaseAndNamesTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("forge_bitbucket_for_tests", self.adapter("bitbucket"))
         calls = []
         open_prs = [1]
+        merged = [False]  # the pull request reads merged once a merge was posted, in that run of the adapter
 
         def answer(request, timeout=None):
             calls.append((request.get_method(), request.full_url, json.loads(request.data) if request.data else None))
@@ -5990,12 +5998,14 @@ class RunDeliveryReleaseAndNamesTests(unittest.TestCase):
                 body = {"values": [{"links": {"html": {"href": f"https://bitbucket.org/ws/repo/pull-requests/{7 + i}"}}}
                                    for i in range(open_prs[0])]}
             elif request.get_method() == "GET":
-                body = {"source": {"commit": {"hash": "abc123def456"}}}
+                body = {"state": "MERGED" if merged[0] else "OPEN", "source": {"commit": {"hash": "abc123def456"}}}
             else:
+                merged[0] = request.full_url.endswith("/merge")
                 body = {}
             return contextlib.closing(io.BytesIO(json.dumps(body).encode()))
 
         def adapter(*argv):
+            merged[0] = False
             module = importlib.util.module_from_spec(spec)
             with mock.patch.dict(os.environ, {"FLOW_FORGE_REPOSITORY": "ws/repo", "FLOW_FORGE_TOKEN_ENV": "FX_TOKEN",
                                               "FX_TOKEN": "bb-secret"}), \
@@ -6017,14 +6027,16 @@ class RunDeliveryReleaseAndNamesTests(unittest.TestCase):
         self.assertEqual(calls[-1], ("PUT", api, {"draft": False}))
         self.assertEqual(adapter("merge", "--url", url, "--strategy", "merge", "--head", "abc123def456"),
                          {"url": url, "state": "merged"})
-        self.assertEqual(calls[-2:], [("GET", api, None), ("POST", api + "/merge", {"merge_strategy": "merge_commit",
-                                                                                     "close_source_branch": False})])
+        self.assertEqual(calls[-3:], [("GET", api, None), ("POST", api + "/merge", {"merge_strategy": "merge_commit",
+                                                                                     "close_source_branch": False}),
+                                      ("GET", api, None)])
         calls.clear()
         # --source finds the branch's open pull request first.
         self.assertEqual(adapter("merge", "--source", "feature/X-1", "--strategy", "squash", "--head", "abc123def456"),
                          {"url": url, "state": "merged"})
         self.assertIn('source.branch.name%3D%22feature/X-1%22', calls[0][1])
-        self.assertEqual(calls[-1], ("POST", api + "/merge", {"merge_strategy": "squash", "close_source_branch": False}))
+        self.assertEqual(calls[-2:], [("POST", api + "/merge", {"merge_strategy": "squash", "close_source_branch": False}),
+                                      ("GET", api, None)])
         # It refuses a moved head, a branch with no open pull request or two, and a merge not pinned to a head.
         for count, argv, words in ((1, ["--head", "fff000"], "not merged"), (0, ["--head", "abc123def456"], "has no open"),
                                    (2, ["--head", "abc123def456"], "has 2 open"), (1, [], "needs --head")):
