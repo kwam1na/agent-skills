@@ -283,9 +283,28 @@ def hand_off(fx: Fixture, key: str, lane: str, assign: bool = True, deferred: bo
     url = next(u for u, pr in json.loads((fx.tmp / "forge.json").read_text()).items() if pr["source"] == f"feature/{key}")
     if before is not None:
         before(wt, url)
+    if checks:
+        skipped_before(wt, key, checks)
     code, out = fx.flow("handoff", key, "--pr", url, *(["--checks", checks] if checks is not None else []), cwd=wt)
     assert code == 0, out
     return out if checks is not None else wt
+
+
+def skipped_before(wt: Path, key: str, checks: str) -> None:
+    """A skipped record, at the head's parent, of each check `checks` names that the lane keeps no record of: a
+    hand-off refuses a named check with no record at all, and a skipped one is carried as no evidence and is no run at
+    the head's tree, so a hand-off and its proposals read as they would without it."""
+    review = wt / ".orchestration/review" / key
+    kept = review / "checks.jsonl"
+    gates = json.loads((review / "gates.json").read_text()) if (review / "gates.json").exists() else {}
+    have = {json.loads(line).get("check") for line in (kept.read_text().splitlines() if kept.exists() else [])}
+    have |= {r["record"].get("check") for r in gates.get("results", []) if isinstance(r.get("record"), dict)}
+    parent, tree = (sh("git", "rev-parse", ref, cwd=wt).stdout.strip() for ref in ("HEAD~1", "HEAD~1^{tree}"))
+    with kept.open("a") as out:
+        for name in (part.strip() for part in checks.split(",")):
+            if name and name not in have:
+                out.write(json.dumps({"check": name, "head": parent, "tree": tree, "result": "skipped",
+                                      "at": "2026-01-01T00:00:00Z", "where": "runner"}) + "\n")
 
 
 def remove_live_record(folder: Path) -> None:
