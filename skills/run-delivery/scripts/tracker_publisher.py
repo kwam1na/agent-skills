@@ -748,6 +748,16 @@ class Publisher:
             if line.get("ticket") == subject and line.get("move") == "start" and line["outcome"] == "transition":
                 return "the story already started"
         later = [e for e in self.journal if e["id"] > entry["id"] and e.get("subject") == subject]
+        if (entry.get("data") or {}).get("backfilled"):
+            # Recorded late, for a story already running: any start recorded for it is its start, at any time, and a
+            # hand-off before the entry came before it was written.
+            if any(e["kind"] == "lane.assigned" for e in later):
+                return "reassigned before it started"
+            if any(s.get("subject") == subject for s in self.starts):
+                return None
+            if any(e["kind"] in PAST_START for e in later):
+                return "start never recorded: the story was handed off or merged first"
+            return "wait" if subject in self.held else "removed before it started"
         if entry.get("origin"):
             # A shared record's start names the assignment it follows, so no clocks from two machines are compared.
             if any(s.get("subject") == subject and s.get("assigned") == entry["id"] for s in self.starts):

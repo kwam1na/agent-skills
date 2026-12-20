@@ -5774,6 +5774,10 @@ def start_owed(c, doc: dict, key: str) -> bool:
     assigned = [e for e in journal if e["kind"] == "lane.assigned" and e.get("subject") == key]
     if not assigned:
         return False
+    if (assigned[-1].get("data") or {}).get("backfilled") and not any(
+            s.get("subject") == key for s in tracker_publisher.read_flow(c.flow_log, c.delivery, tracker_publisher.LANE_STARTS)):
+        # Recorded late, for a story with no start recorded: its start move may never come, so it holds nothing back.
+        return False
     init = tracker_publisher.init_id(journal)
     return not any(line["journal"] == assigned[-1]["id"] and line.get("init") == init
                    for line in tracker_publisher.read_ledger(c.state))
@@ -5903,6 +5907,9 @@ def recorded_starts(c, key: str, journal: list[dict]) -> list[dict]:
     """The starts recorded since the story's last assignment. On a shared record a start names the assignment it
     follows, by its journal id, so no clocks are compared."""
     assigned = last_assignment(journal, key)
+    if assigned and (assigned.get("data") or {}).get("backfilled"):
+        # Recorded late, for a story already running: any start of it counts, as the tracker publisher reads it.
+        assigned = None
     since = assigned["at"] if assigned else None
     shared = bool(assigned and assigned.get("origin"))
     return [s for s in tracker_publisher.read_flow(c.flow_log, c.delivery, tracker_publisher.LANE_STARTS)
@@ -5916,6 +5923,43 @@ def record_start(c, key: str, lane: str, journal: list[dict]) -> dict:
     return tracker_publisher.record_lane_start(c.flow_log, c.delivery, key, lane,
                                                assigned["id"] if assigned and assigned.get("origin") else None,
                                                carried_stamp(c, tracker_publisher.LANE_STARTS, key))
+
+
+def unstarted_assignments(c, doc: dict) -> list[dict]:
+    """Each story running with no `lane.assigned` in the journal, as lead-assign would journal it, `{subject, lane,
+    title}`: one lead-init seeded on a lane before it journaled the assignment. Running: a start recorded for it in the
+    flow log, or a stage past planned, and not merged or settled. One with a review round in flight, or a standing hold,
+    waits for a later pass, since every reader takes a later assignment to end either."""
+    state, journal = doc["state"], doc["journal"]
+    assigned = {e.get("subject") for e in journal if e["kind"] == "lane.assigned"}
+    started = {s.get("subject") for s in tracker_publisher.read_flow(c.flow_log, c.delivery, tracker_publisher.LANE_STARTS)}
+    queued = {item["subject"]: item for item in state.get("queue", [])}
+    done = ({key for key, item in queued.items() if item.get("stage") == "merged"}
+            | {item["subject"] for item in state.get("planned", []) if item.get("stage") == "settled"})
+    tool = _validator(c.release)
+    held = tool._holds(journal)
+    planned = {item["subject"]: item for item in state.get("planned", [])}
+    found = []
+    for key in [*planned, *(key for key in queued if key not in planned)]:
+        if key in assigned or key in done or key in held or tool._round_in_flight(journal, key) is not None:
+            continue
+        item = planned.get(key) or queued[key]
+        if key in started or key in queued or item.get("stage") != "planned":
+            title = (c.stories.get(key) or {}).get("title") or item.get("title") or key
+            found.append({"subject": key, "lane": item.get("lane") or c.lane_of(key, state), "title": title})
+    return found
+
+
+def backfill_assignments(c, doc: dict) -> list[str]:
+    """The supervisor's `starts` step: one `lane.assigned`, marked `backfilled`, for each story unstarted_assignments
+    finds, so the tracker publisher makes its start move. Journaled once: the story then has one, so no later pass writes
+    another. Returns what it journaled."""
+    said = []
+    for item in unstarted_assignments(c, doc):
+        state_tool("journal", "--kind", "lane.assigned", "--lane", item["lane"], "--subject", item["subject"],
+                   "--data", json.dumps({"title": item["title"], "backfilled": True}))
+        said.append(f"{item['subject']} assigned to {item['lane']}, recorded late")
+    return said
 
 
 def lane_start(args) -> None:
@@ -11955,6 +11999,10 @@ def lead_init(args) -> None:
     for item in planned:  # in plan order: the plan's approval refines each story, when the tracker refines
         if (approved := story_approved(c, item["subject"])) is not None:
             state_tool("journal", "--kind", "story.approved", "--subject", item["subject"], "--data", json.dumps(approved))
+    for lane in c.lanes:  # each story seeded on a lane is assigned it as lead-assign does, after every approval
+        if (key := seeded_story(planned, lane)) is not None:
+            state_tool("journal", "--kind", "lane.assigned", "--lane", lane, "--subject", key,
+                       "--data", json.dumps({"title": c.stories[key]["title"], "seeded": True}))
     if plan_declared(c):
         with plan_lock(c):
             if not any(entry["type"] == "snapshot" for entry in read_plan_log(c)):
@@ -12335,10 +12383,15 @@ def seeded_lanes(c, planned: list[dict]) -> list[dict]:
     tracker can't start yet."""
     at, rows = now(), []
     for lane in c.lanes:
-        first = next((entry["subject"] for entry in planned if entry["lane"] == lane and entry["stage"] == "planned"), None)
+        first = seeded_story(planned, lane)
         rows.append({"id": lane, "title": lane, "focus": f"assigned {first}" if first else "",
                      "state": "assigned" if first else "idle", "waitingOn": None, "since": at})
     return rows
+
+
+def seeded_story(planned: list[dict], lane: str) -> str | None:
+    """The story lead-init seeds on a lane: its first planned story, or None."""
+    return next((entry["subject"] for entry in planned if entry["lane"] == lane and entry["stage"] == "planned"), None)
 
 
 def assignment_problem(c, key: str, state: dict) -> str | None:
@@ -15423,7 +15476,9 @@ def started_before_ledger(key: str, lines: list[dict]) -> bool:
         return False
     moment = lambda at: datetime.datetime.fromisoformat(at.replace("Z", "+00:00"))
     first = [moment(line["at"]) for line in lines if isinstance(line.get("at"), str)]
-    assigned = [moment(e["at"]) for e in load_state()["journal"] if e["kind"] == "lane.assigned" and e.get("subject") == key]
+    # lead-init's seed is not a start: a story it seeded starts when its lane does, which the ledger records.
+    assigned = [moment(e["at"]) for e in load_state()["journal"] if e["kind"] == "lane.assigned" and e.get("subject") == key
+                and not (e.get("data") or {}).get("seeded")]
     return bool(first and assigned) and min(assigned) < min(first)
 
 
@@ -21300,6 +21355,7 @@ class Supervisor:
                  ("finish", lambda: journal_finish_met(c, load_state())),
                  ("deferrals", lambda: deferral_breaches(c, load_state())),
                  ("peerWaits", lambda: write_peer_waits(c)), ("laneChanges", lambda: write_lane_changes(c)),
+                 ("starts", lambda: backfill_assignments(c, load_state())),
                  ("publish", lambda: render_views(c, only="publishers")),
                  ("blockers", self.blockers), ("needs", derive),
                  ("render", lambda: render_views(c, only="renderers")), ("latest", lambda: str(copy_latest(c))))
@@ -24398,7 +24454,7 @@ COLLAB_POLL_FLOOR = 2
 # the lanes it holds, whose checkouts and review rounds are on its machine; "every" runs on every seat. The
 # orchestration guide's "Which machine runs what" table says the same.
 SHARED_STEPS = {"reconcile": "delivery", "regions": "delivery", "peers": "delivery", "target": "delivery", "grants": "delivery", "planView": "delivery",
-                "finish": "delivery",
+                "finish": "delivery", "starts": "delivery",
                 "publish": "delivery", "cleanupBeforeClose": "delivery", "friction": "delivery", "closeOut": "delivery", "carried": "delivery",
                 "fullHealth": "queue", "lenses": "lane", "cleanup": "lane", "deferrals": "lane", "blockers": "every", "inputs": "every",
                 "peerWaits": "every", "laneChanges": "every", "needs": "every", "render": "every", "latest": "every"}

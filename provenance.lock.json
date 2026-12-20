@@ -550,15 +550,15 @@
       "outputs": [
         {
           "path": "skills/orchestrate-work/SKILL.md",
-          "sha256": "856a2357dde16c010ba8d5b41672ce44f52f1df59959fc0149674fbb9dd1c1d1"
+          "sha256": "e2e2807f1aae5baf59600522eda8bfa44f0e1cc28ab1f199e66f29ad810a646e"
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "sha256": "eea7baad19048c0d0d349e34a93ffce4a7715542dbc6aa4e1e38f2f69a820bb2"
+          "sha256": "8f717d697064b83308ad0078443f236342d94d3fd8f0e8c5288cd47b15504e0a"
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "be55fb70b8962e7a484bbc722984b5e02fceb8453bf2cf6526d822469e18fbb0"
+          "sha256": "bbcb6678d0285e2284277ab3583fbf07db50f462f9b5cf1a895b6ad2f1abd44a"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
@@ -1139,7 +1139,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "7ba205cf7c405e502bb25d094fc5baa97117f07a38bf35d76807dbf3f54f727c"
+          "sha256": "d2cf73eb9584ee24c06d87128d94342c4b2454799aa53e73ecb0762e5c7a99b2"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1175,7 +1175,7 @@
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "39312e33e1c994264ae9bf6981d2e9a615b3220824159f528c6cd10a797f7702"
+          "sha256": "63d5269a9fc0bcfea4ae0159a7b5938bcf7365b1721d6fc545af7812519b64cb"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",
@@ -1195,11 +1195,11 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "aa3045cf59ad38fdd7b07acb736561c1140f7630ac2846cf1fc51c359a427efa"
+          "sha256": "a7498189cb15e1213bccce72540eb997f8e83ddd3991ab018e3cad846f23cbac"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
-          "sha256": "0aa3b9b34ccb55ac909228add44300c24c599b191a11118a5f0b22e93ac47a52"
+          "sha256": "4812cff350cb406444b8a592f4452505d7a3012fabc57ab792fbcc370c167221"
         },
         {
           "path": "skills/run-delivery/templates/evidence.html",

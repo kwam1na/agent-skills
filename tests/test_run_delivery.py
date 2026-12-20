@@ -12365,6 +12365,20 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
         self.assertIn("feature/FX-2 kept: no command of this delivery recorded making it", out)
         self.assertIn("git branch -D feature/FX-2", out)
         self.assertIn("feature/FX-2", sh("git", "branch", "--list", "feature/FX-2", cwd=m).stdout)
+        # An unlisted checkout of FX-2 holding a review: its evidence is copied, the checkout stays, and no pass journals
+        # cleanup.done, since nothing was removed.
+        lane = m / "lanes/FX-2"
+        sh("git", "worktree", "add", "-q", lane, "feature/FX-2", cwd=m)
+        (lane / ".orchestration/review/FX-2").mkdir(parents=True)
+        (lane / ".orchestration/review/FX-2/gates.json").write_text("{}")
+        for _ in range(2):
+            code, out = fx.flow("lead-cleanup", "FX-2", cwd=m)
+            self.assertIn(f"{lane} kept: no command of this delivery recorded making it", out)
+            self.assertTrue((fx.tmp / "evidence/FX-2/gates.json").exists(), out)
+            self.assertTrue(lane.exists(), out)
+            self.assertFalse([e for e in map(json.loads, (fx.tmp / "record/journal.jsonl").read_text().splitlines())
+                              if e.get("kind") == "cleanup.done" and e.get("subject") == "FX-2"], out)
+        sh("git", "worktree", "remove", "--force", lane, cwd=m)
         # Another story's line, written after FX-3's assignment as a push's is, isn't FX-3's own: its patterns still decide.
         now = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
         with (ledger / "FX-1.jsonl").open("a") as own:
@@ -13592,7 +13606,7 @@ class RunDeliverySetupTests(unittest.TestCase):
         # Nothing carried over: a fresh journal from id 1, a fresh plan log, and no drift.
         journal = self.record(fx)["journal"]
         self.assertEqual(journal[0]["id"], 1)
-        self.assertFalse(any(e.get("kind") == "lane.assigned" for e in journal), journal)
+        self.assertFalse(any(e.get("kind") == "lane.assigned" and not e["data"].get("seeded") for e in journal), journal)
         self.assertFalse((fx.tmp / "flow-log/FX-1.supervisor.lock").exists())
         log = [json.loads(line) for line in (fx.tmp / "flow-log/plan-changes.jsonl").read_text().splitlines()]
         self.assertEqual([entry["type"] for entry in log], ["snapshot"])
@@ -13650,7 +13664,7 @@ class RunDeliverySetupTests(unittest.TestCase):
         self.assertEqual(code, 2, out)
         self.assertIn("stories with no plan section: FX-9", out)
         self.assertIn("fix: add a heading naming each to docs/plan.md", out)
-        self.assertFalse(any(e.get("kind") == "lane.assigned" for e in self.record(fx)["journal"]))
+        self.assertFalse(any(e.get("kind") == "lane.assigned" and not e["data"].get("seeded") for e in self.record(fx)["journal"]))
         code, out = fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane one", cwd=m)
         self.assertEqual(code, 0, out)
 
@@ -16794,7 +16808,7 @@ class LaneStartAndReadinessTests(unittest.TestCase):
     def test_lead_init_records_each_lane_with_its_first_story_so_it_starts_with_no_assignment(self) -> None:
         fx = self.delivery(assign=False)
         self.assertEqual(self.rows(fx), [("lane-1", "assigned", "assigned FX-2"), ("lane-2", "assigned", "assigned FX-3")])
-        self.assertEqual([e for e in self.record(fx)["journal"] if e["kind"] == "lane.assigned"], [])
+        self.assertEqual([(e["subject"], e["lane"], e["data"]) for e in self.record(fx)["journal"] if e["kind"] == "lane.assigned"], [("FX-2", "lane-1", {"title": "Thing one", "seeded": True}), ("FX-3", "lane-2", {"title": "Thing two", "seeded": True})])
         self.doctor(fx)
         self.assertEqual(fx.doctor_lines["story assignments"][0], "ok", fx.doctor_lines["story assignments"])
         code, out = fx.flow("lead-brief", cwd=fx.main)
@@ -17134,7 +17148,7 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         _, out = self.assign(fx, "--force")
         self.assertIn("FX-3 is in To Be Refined: \"Start work\" isn't offered", out)
         self.assertIn("lane-start FX-3", out)
-        [assigned] = [e for e in self.record(fx)["journal"] if e["kind"] == "lane.assigned"]
+        [assigned] = [e for e in self.record(fx)["journal"] if e["kind"] == "lane.assigned" and not e["data"].get("seeded")]
         self.assertEqual((assigned["subject"], assigned["lane"], assigned["data"]), ("FX-3", "lane-2", {"title": "Thing two"}))
         self.assertNotIn("because", assigned)
 

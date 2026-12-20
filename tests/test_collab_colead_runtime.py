@@ -520,6 +520,7 @@ class PassFixture(CoLeadFixture):
             ("post_merge_step", "fullHealth", ""), ("journal_lens_returns", "lenses", []),
             ("journal_finish_met", "finish", []), ("deferral_breaches", "deferrals", []),
             ("write_peer_waits", "peerWaits", ""), ("write_lane_changes", "laneChanges", ""),
+            ("backfill_assignments", "starts", []),
             ("copy_latest", "latest", ""), ("write_needs", "needs", None), ("close_out", "closeOut", ([], False)),
             ("write_friction_stub", "friction", ""), ("auto_grant_step", "grants", ""),
             ("planning_plan_step", "planView", ""), ("inputs_step", "inputs", "")) if step not in real]
@@ -620,11 +621,11 @@ class SupervisorRoleTests(PassFixture):
                       "render", "latest"]
         ran, entry = self.one_pass(self.a)
         # With nothing holding it, a's close cleans up once more before it closes, and draws the views after.
-        self.assertEqual(sorted(ran), sorted(["reconcile", "regions", "fullHealth", "peers", "grants", "finish", "publish",
-                                              "cleanup", "closeOut", "render", *everywhere]))
+        self.assertEqual(sorted(ran), sorted(["reconcile", "regions", "fullHealth", "peers", "grants", "finish", "starts",
+                                              "publish", "cleanup", "closeOut", "render", *everywhere]))
         ran, entry = self.one_pass(self.b)
         self.assertEqual(sorted(ran), sorted(everywhere))
-        self.assertEqual(entry["publish"], "held by another seat: delivery")
+        self.assertEqual((entry["starts"], entry["publish"]), ("held by another seat: delivery",) * 2)
         self.assertEqual(entry["close"], "closed by the delivery holder's machine")
         # Given the queue, b runs full health; a, keeping delivery, no longer does.
         self.give("queue", self.b)
