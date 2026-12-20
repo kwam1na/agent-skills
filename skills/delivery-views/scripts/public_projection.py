@@ -253,7 +253,6 @@ def _without_capabilities(value: dict) -> None:
     if not names:
         return
     omit_links = {id(row) for row in holders}
-    replacements = dict(names)
     # The reader can clip an address at character 599. Start at the known read path, even inside a
     # redirect or next to another Markdown link. The host and its homepage are public.
     addresses = [(link[:-64], link[-64:], name) for link, name in names.items()
@@ -269,29 +268,40 @@ def _without_capabilities(value: dict) -> None:
     def replace_prefix(match):
         return sibling([name for link, name in names.items() if link.startswith(match[0])], match[0])
 
-    # The old writer kept the last 31 characters, dropping the first word if the cut contained a
-    # space. A private fragment at the start therefore occupies a single 31-character token.
-    # Adding an ordinal could trim up to five more characters from the end of the title.
-    excerpt = re.compile(r'(?<=… )(?:\S{31}(?!\w)|\S{26,30}(?= \(\d+\)))')
+    # The old writer spliced in the last 31 characters. A final " ." left a space that the
+    # plan stripped. Adding an ordinal could trim up to five characters from the excerpt.
+    excerpt = re.compile(r'(?<=… )(?:\S{30,31}(?!\w)|\S{26,29}(?= \(\d+\)))')
     value['plan'] = copy.deepcopy(value.get('plan'))
     plan = (value['plan'] or {}).get('plan') or {}
     versions = (plan, plan.get('approved', {}).get('snapshot', {}))
-    # Prefer the actual boundary in the original words. The next word may start with the same
-    # character the identifier ends in, and the plan may no longer have the record's wording.
-    original = {}
+    # Prefer what the original words establish. A public route and a private link followed by
+    # a route can leave identical-looking endings, so check the whole address before guessing.
+    original, public_endings = {}, set()
     for source in (state, *versions):
         for line in source.get('finish') or []:
-            text = str(line.get('text') or '').rstrip().removesuffix('.')
+            text = ' '.join(str(line.get('text') or '').split()).removesuffix('.')
+            tail = text[-31:].rstrip()
             for link, name in names.items():
                 _, found, after = text.rpartition(link)
                 if found and len(after) < 31:
-                    original.setdefault(text[-31:], set()).add(name + after)
+                    original.setdefault(tail, set()).add(name + after.rstrip())
+                    break
+            else:
+                if clipped.sub(replace_prefix, text).rstrip().endswith(tail):
+                    public_endings.add((line.get('id'), tail))
 
-    def replace_excerpt(match):
+    def replace_excerpt(match, outcome):
         tail = match[0]
-        recorded = original.get(tail, ())
-        if len(recorded) == 1:
-            return next(iter(recorded))
+        # A closing quote or punctuation can follow a trimmed title with no intervening space.
+        # Match the complete recorded ending first and leave surrounding prose unchanged.
+        for width in (31, 30):
+            if (outcome, tail[:width]) in public_endings:
+                return tail
+            recorded = original.get(tail[:width])
+            if recorded:
+                if len(recorded) == 1:
+                    return next(iter(recorded)) + tail[width:]
+                break
         if tail.endswith('…') or len(tail) < 31:
             # A path can reach the excerpt only if the reader already clipped the 64-character id.
             part = tail.removesuffix('…')
@@ -313,36 +323,52 @@ def _without_capabilities(value: dict) -> None:
                 return sibling(matches, tail) + tail[end:]
         return tail
 
-    def without_excerpts(text):
+    def without_excerpts(text, outcome):
         if '…' not in text or not addresses:
             return text
-        return excerpt.sub(replace_excerpt, clipped.sub(replace_prefix, text))
+        return excerpt.sub(lambda match: replace_excerpt(match, outcome), clipped.sub(replace_prefix, text))
 
-    def replace_known(text, mapping):
-        for original, name in mapping.items():
-            text = text.replace(original, name)
+    def replace_links(text):
+        for link, name in names.items():
+            text = text.replace(link, name)
         return text
 
-    def scrub(node):
-        if isinstance(node, str):
-            return without_excerpts(replace_known(node, replacements))
-        if isinstance(node, list):
-            return [scrub(entry) for entry in node]
-        if isinstance(node, dict):
-            return {scrub(key): scrub(entry) for key, entry in node.items()
-                    if key != 'link' or id(node) not in omit_links}
-        return node
-
+    titles = {}
     for source in versions:
         for line in source.get('finish', []):
             # An authored title can include a complete link. Keep the words on either side of it.
-            label = replace_known(line.get('label', ''), names)
-            safe = without_excerpts(label)
+            outcome = line.get('id')
+            label = replace_links(line.get('label', '')).strip()
+            safe = without_excerpts(label, outcome)
             if safe != label:
-                words = scrub((line.get('text') or '').strip()) or safe
+                words = without_excerpts(replace_links((line.get('text') or '').strip()), outcome) or safe
                 line['label'] = words if len(words) <= 80 else (words[:80].rpartition(' ')[0] or words[:79]) + '…'
-                # The narrator and a lead's confirmation can both quote the original title.
-                replacements.setdefault(label, line['label'])
+                titles.setdefault(outcome, {}).setdefault(label, line['label'])
+
+    def scrub(node, outcome=None):
+        if isinstance(node, str):
+            text = replace_links(node)
+            # Resolve a quotation against its own outcome. A numbered title can contain the
+            # whole name of a different one. Prefer a complete match across both plan versions.
+            if '…' in text and outcome in titles:
+                for title in sorted(titles[outcome], key=len, reverse=True):
+                    if title in text:
+                        text = text.replace(title, titles[outcome][title])
+                        break
+            return without_excerpts(text, outcome)
+        if isinstance(node, list):
+            return [scrub(entry, outcome) for entry in node]
+        if isinstance(node, dict):
+            if node.get('kind') == 'finish.met':
+                outcome = node.get('subject')
+            if isinstance(node.get('finish'), str):
+                outcome = node['finish']
+            elif 'covers' in node:
+                outcome = node.get('id')
+            return {scrub(key): scrub(entry, outcome) for key, entry in node.items()
+                    if key != 'link' or id(node) not in omit_links}
+        return node
+
     value.update(scrub(value))
 
 

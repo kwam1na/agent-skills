@@ -311,6 +311,82 @@ class ProjectionTests(unittest.TestCase):
                 self.assertNotIn(identifier[-7:].encode(), encoded)
                 self.assertFalse(any(identifier[i:i + 8].encode() in encoded for i in range(len(identifier) - 7)))
 
+    def test_numbered_and_trimmed_legacy_titles_keep_each_confirmation_with_its_own_outcome(self):
+        from tests.delivery_views_page.sibling_outcomes import mark_outcomes
+        from tests.test_run_delivery import load_tool
+
+        tool = load_tool('delivery_for_numbered_titles')
+        doc, runs, plan, _, _ = full_record()
+        link = SIBLING[:-64] + 'ab743820' * 8
+        doc['state']['siblings'][0]['link'] = link
+        drafts, historical = [], []
+        # Old names shared a prefix and the last 31 characters. A number could trim the ending again.
+        for task, size in (('Audit invoices', 31), ('Audit old invoices', 29), ('Audit final invoices', 27)):
+            start = f'Compare the reports. {task} for '
+            title = start + '… ' + link[-31:]
+            for month, number in (('August', ''), ('September', ' (2)')):
+                name = title[:75] + number if number else title
+                self.assertEqual(len(name.split(' … ')[1].split(' ')[0]), size if number else 31)
+                drafts.append(dict(text=start + month + ' from ' + link, label=name))
+                historical.append(start + '… web' + number)
+        for month in ('May', 'June'):
+            start = f'Check reports. Confirm {month} on '
+            text = start + link + ' .'
+            name = start + '… ' + text.removesuffix('.')[-31:]
+            self.assertTrue(name.endswith(link[-30:] + ' '))
+            drafts.append(dict(text=text, label=name))
+            historical.append(start + '… web')
+        for index, line in enumerate(drafts):
+            line.update(id=f'finish-{index}', at=plan['plan']['updated'], covers=dict(criteria=[], proofs=[]))
+        final = tool.named_finish(drafts)
+        self.assertTrue(final[-1]['label'].endswith(link[-30:]))
+        plan['plan']['finish'] = final
+        plan['plan']['approved']['snapshot']['finish'] = drafts
+        mark_outcomes(doc, final)
+        for line, event in zip(final[-2:], doc['journal'][-2:], strict=True):
+            event['data']['evidence'] = f'Passed {line["label"]} on a phone.'
+        for block in (plan, None):
+            with self.subTest(plan=bool(block)):
+                cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=block)
+                expected = historical
+                if block:
+                    expected = [line['text'].replace(link, 'web') for line in final]
+                    shared = cut['plan']['plan']
+                    for source in (shared, shared['approved']['snapshot']):
+                        self.assertEqual([line['label'] for line in source['finish']], expected)
+                    activity = ' '.join(beat['words']['line'] for beat in cut['document']['story']['beats']
+                                        if beat['kind'] == 'finish.met')
+                    for title in expected:
+                        self.assertIn(title, activity)
+                marks = {e['data']['finish']: e['data']['evidence'] for e in cut['document']['journal']
+                         if e['kind'] == 'finish.met'}
+                for line, title in zip(final, expected, strict=True):
+                    quote = title if line['text'].endswith(' .') else f'“{title}”'
+                    self.assertEqual(marks[line['id']], f'Passed {quote} on a phone.')
+                self.assertNotIn(link[-30:], cut['links']['commits'])
+                self.assertNotIn(link[-20:-12].encode(), public.encode(cut))
+
+    def test_ambiguous_history_uses_a_neutral_name_and_keeps_an_unrelated_public_route(self):
+        from tests.delivery_views_page.sibling_outcomes import mark_outcomes
+
+        doc, runs, _, _, _ = full_record()
+        query = '?view=orders-and-confirmations'
+        links = [SIBLING[:-64] + char * 63 + '7' for char in ('1', '2')]
+        doc['state']['siblings'] = [dict(name=name, link=link, addedAt=doc['journal'][-1]['at'])
+                                    for name, link in zip(('web', 'shop'), links)]
+        lines = [dict(id=f'finish-{n}', text='Check the orders from ' + link + query,
+                      label='Check the orders … ' + (link + query)[-31:]) for n, link in enumerate(links)]
+        lines.append(dict(id='route', text='Check refunds.', label='Open … /checkout/orders/charges/refund'))
+        # A public page can have the very same ending as both private addresses.
+        lines.append(dict(id='orders', text='Read the public page at /reports/7' + query,
+                          label='Read the public page … 7' + query))
+        mark_outcomes(doc, lines)
+        cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64)
+        self.assertEqual([entry['data']['evidence'] for entry in cut['document']['journal'][-len(lines):]],
+                         [f'Passed “Check the orders … the sibling{query}” on a phone.'] * 2 +
+                         ['Passed “Open … /checkout/orders/charges/refund” on a phone.',
+                          f'Passed “Read the public page … 7{query}” on a phone.'])
+
     def test_short_public_routes_and_real_revisions_survive_a_similar_sibling_identifier(self):
         from tests.delivery_views_page.sibling_outcomes import mark_outcomes
         from tests.test_run_delivery import load_tool
@@ -319,20 +395,27 @@ class ProjectionTests(unittest.TestCase):
         doc, runs, plan, _, _ = full_record()
         common = 'A cashier can confirm the order and keep the receipt available after payment under branch code ' + 'B' * 34
         titles = ['Pay … /checkout', 'Leave … /exit', 'Start … /e4start', 'Check … d/exit', 'Read revision … 1a2b3c4d']
-        wording = [common + ' /checkout', common + ' /cancel'] + ['Check the order.'] * len(titles)
-        lines = [dict(line, at=plan['plan']['updated']) for line in tool.drafted_finish(wording)]
-        for line, title in zip(lines[2:], titles, strict=True):
+        routes = ['/checkout', '/cancel', '/dashboard/checkout/confirm-subscription',
+                  '/dashboard/checkout/confirm-registration', '/dashboard/checkout/confirm-reservation .',
+                  '/dashboard/checkout/confirm-reservation/']
+        wording = [common + ' ' + route for route in routes] + ['Check the order.'] * len(titles)
+        lines = [dict(line, at=plan['plan']['updated']) for line in tool.named_finish(tool.drafted_finish(wording))]
+        for line, title in zip(lines[len(routes):], titles, strict=True):
             line['label'] = title
         expected = [line['label'] for line in lines]
         self.assertTrue(expected[0].endswith(' … /checkout'))
         self.assertTrue(expected[1].endswith(' … /cancel'))
+        self.assertTrue(expected[2].endswith(' … d/checkout/confirm-subscription'))
+        self.assertTrue(expected[3].endswith(' … d/checkout/confirm-registration'))
+        self.assertTrue(expected[4].endswith(' … d/checkout/confirm-reservation'))
+        self.assertTrue(expected[5].endswith(' … d/checkout/confirm-reservation/'))
         plan['plan']['finish'] = lines
         plan['plan']['approved']['snapshot']['finish'] = copy.deepcopy(lines)
         mark_outcomes(doc, lines)
-        for first in ('c4', 'e4', '94'):
-            doc['state']['siblings'][0]['link'] = SIBLING[:-64] + first + '0' * 62
+        for first, last in (('c4', '0'), ('e4', '0'), ('94', 'd'), ('94', '5')):
+            doc['state']['siblings'][0]['link'] = SIBLING[:-64] + first + '0' * 61 + last
             for block in (plan, None):
-                with self.subTest(first=first, plan=bool(block)):
+                with self.subTest(first=first, last=last, plan=bool(block)):
                     cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=block)
                     if block:
                         shared = cut['plan']['plan']
