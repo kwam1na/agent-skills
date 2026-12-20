@@ -2673,7 +2673,8 @@
             },
             {
               "label": "tests.test_lead_wait",
-              "state": "pending"
+              "startedAt": "2026-12-20T07:47:28.321476Z",
+              "state": "running"
             },
             {
               "label": "tests.test_region_claims",
@@ -6977,7 +6978,7 @@
         },
         {
           "id": "tests.test_lead_wait",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_region_claims",
@@ -9352,7 +9353,7 @@
         },
         {
           "id": "tests.test_lead_wait",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_region_claims",
