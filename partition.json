@@ -1441,10 +1441,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 9
+        "seq": 13
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-20T00:19:29.008510Z"
+      "value": "2026-12-20T00:22:12.632225Z"
     },
     {
       "origin": {
@@ -1459,10 +1459,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 9
+        "seq": 13
       },
       "path": "lanes[id=lane-2]/title",
-      "value": "lane-2"
+      "value": "Queue a story's assignment to start when its blocker merges"
     },
     {
       "origin": {
@@ -1504,10 +1504,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 9
+        "seq": 14
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-20T00:19:29.008510Z"
+      "value": "2026-12-20T00:22:18.945900Z"
     },
     {
       "origin": {
@@ -1522,10 +1522,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 9
+        "seq": 14
       },
       "path": "lanes[id=lane-3]/title",
-      "value": "lane-3"
+      "value": "Carry a peer seat's review artifacts with its partition, so any seat can authorize its base merge"
     },
     {
       "origin": {
@@ -2349,5 +2349,5 @@
       "value": 0
     }
   ],
-  "through": 13
+  "through": 15
 }
