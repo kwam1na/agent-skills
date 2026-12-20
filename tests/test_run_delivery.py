@@ -285,6 +285,15 @@ if os.environ.get("FAKE_FORGE_CALLS"):  # what was asked of the forge, in order,
 if args.c == "ready":
     prs[args.url]["draft"] = False; json.dump(prs, open(state, "w")); print(json.dumps({"url": args.url, "draft": False}))
     sys.exit(0)
+if args.c == "retarget" and os.environ.get("FAKE_FORGE_RETARGET", "").startswith("transient"):
+    # "transient" fails every time; "transient:N" the first N times, counted beside the state.
+    counted = state + ".retargets"
+    failed = int(open(counted).read()) if os.path.exists(counted) else 0
+    limit = os.environ["FAKE_FORGE_RETARGET"].partition(":")[2]
+    if not limit or failed < int(limit):
+        open(counted, "w").write(str(failed + 1))
+        sys.stderr.write("forge: 503 Service Unavailable\n")
+        sys.exit(75)
 if args.c == "retarget":
     if prs[args.url]["state"] != "open":
         sys.exit(args.url + " is " + prs[args.url]["state"] + ", not open; not retargeted")
@@ -5391,6 +5400,9 @@ LOG, MODE = os.environ["FAKE_HTTP_LOG"], os.environ.get("FAKE_HTTP_MODE", "ok")
 PR = {"links": {"html": {"href": "https://bitbucket.org/ws/repo/pull-requests/7"}}, "state": "OPEN",
       "source": {"commit": {"hash": "abc"}, "branch": {"name": "feature/X-1"}}, "destination": {"branch": {"name": "main"}}}
 def answer(request, timeout=None):
+    # The fake stands in for Bitbucket alone: any other host, such as the tracker's, is unreachable.
+    if not request.full_url.startswith("https://api.bitbucket.org/"):
+        raise urllib.error.URLError("no route to " + request.full_url.split("/")[2])
     with open(LOG, "a") as log:
         log.write(json.dumps({"method": request.get_method(), "url": request.full_url,
                               "body": json.loads(request.data) if request.data else None}) + "\n")
@@ -5431,7 +5443,12 @@ if command == ["pr", "list"]:
 elif command == ["pr", "create"]:
     print("https://github.com/o/n/pull/4")
 elif command == ["pr", "view"]:
-    print(json.dumps({"url": "https://github.com/o/n/pull/3", "state": "OPEN", "isDraft": True, "headRefOid": "abc",
+    # Open until a merge at the pull request's head "abc" is logged, then merged, as the merge's confirmation reads it.
+    with open(os.environ["FAKE_GH_LOG"]) as logged:
+        merges = [json.loads(line) for line in logged if json.loads(line)[:2] == ["pr", "merge"]]
+    merged = any(m[m.index("--match-head-commit") + 1] == "abc" for m in merges if "--match-head-commit" in m)
+    print(json.dumps({"url": "https://github.com/o/n/pull/3", "state": "MERGED" if merged else "OPEN", "isDraft": True,
+                      "headRefOid": "abc",
                       "headRefName": "feature/X-1", "baseRefName": "main",
                       "statusCheckRollup": [{"name": "build", "conclusion": "SUCCESS", "completedAt": "2026-01-01T00:00:01Z"},
                                             {"context": "lint", "state": "PENDING"},
@@ -5915,10 +5932,11 @@ class RunDeliveryReleaseAndNamesTests(unittest.TestCase):
                     self.assertEqual(done.returncode, 0, done.stderr)
                     said[args[0]] = json.loads(done.stdout)
             calls = [json.loads(line) for line in log.read_text().splitlines()]
+            # The merge reads the pull request's state first, and again until it reads merged.
             self.assertEqual([c[:2] for c in calls], [["pr", "list"], ["pr", "view"], ["pr", "create"], ["pr", "view"],
-                                                      ["pr", "ready"], ["pr", "merge"]])
+                                                      ["pr", "ready"], ["pr", "view"], ["pr", "merge"], ["pr", "view"]])
             self.assertIn("--draft", calls[2])
-            self.assertEqual(calls[5][2:], [url, "--squash", "--match-head-commit", "abc", "--repo", "o/n"])
+            self.assertEqual(calls[6][2:], [url, "--squash", "--match-head-commit", "abc", "--repo", "o/n"])
             self.assertTrue(said["get"]["draft"])
             self.assertEqual(said["reviews"], {"checks": [{"name": "build", "state": "passed", "at": "2026-01-01T00:00:01Z",
                                                            "doneAt": "2026-01-01T00:00:01Z"},
@@ -5935,8 +5953,9 @@ class RunDeliveryReleaseAndNamesTests(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertEqual(json.loads(done.stdout), {"url": url, "state": "merged"})
             calls = [json.loads(line) for line in log.read_text().splitlines()]
-            self.assertEqual(calls[-2][:6], ["pr", "list", "--head", "feature/X-1", "--state", "open"])
-            self.assertEqual(calls[-1][2:], [url, "--merge", "--match-head-commit", "abc", "--repo", "o/n"])
+            self.assertEqual(calls[-3][:6], ["pr", "list", "--head", "feature/X-1", "--state", "open"])
+            self.assertEqual(calls[-2][2:], [url, "--merge", "--match-head-commit", "abc", "--repo", "o/n"])
+            self.assertEqual(calls[-1][:2], ["pr", "view"])
             for refused, extra, words in ((["--head", "def"], {}, "head branch was modified"),
                                           (["--head", "abc"], {"FAKE_GH_PRS": "0"}, "has no open pull requests"),
                                           (["--head", "abc"], {"FAKE_GH_PRS": "2"}, "has 2 open pull requests"),
@@ -5971,6 +5990,7 @@ class RunDeliveryReleaseAndNamesTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("forge_bitbucket_for_tests", self.adapter("bitbucket"))
         calls = []
         open_prs = [1]
+        merged = [False]  # the pull request reads merged once a merge was posted, in that run of the adapter
 
         def answer(request, timeout=None):
             calls.append((request.get_method(), request.full_url, json.loads(request.data) if request.data else None))
@@ -5978,12 +5998,14 @@ class RunDeliveryReleaseAndNamesTests(unittest.TestCase):
                 body = {"values": [{"links": {"html": {"href": f"https://bitbucket.org/ws/repo/pull-requests/{7 + i}"}}}
                                    for i in range(open_prs[0])]}
             elif request.get_method() == "GET":
-                body = {"source": {"commit": {"hash": "abc123def456"}}}
+                body = {"state": "MERGED" if merged[0] else "OPEN", "source": {"commit": {"hash": "abc123def456"}}}
             else:
+                merged[0] = request.full_url.endswith("/merge")
                 body = {}
             return contextlib.closing(io.BytesIO(json.dumps(body).encode()))
 
         def adapter(*argv):
+            merged[0] = False
             module = importlib.util.module_from_spec(spec)
             with mock.patch.dict(os.environ, {"FLOW_FORGE_REPOSITORY": "ws/repo", "FLOW_FORGE_TOKEN_ENV": "FX_TOKEN",
                                               "FX_TOKEN": "bb-secret"}), \
@@ -6005,14 +6027,16 @@ class RunDeliveryReleaseAndNamesTests(unittest.TestCase):
         self.assertEqual(calls[-1], ("PUT", api, {"draft": False}))
         self.assertEqual(adapter("merge", "--url", url, "--strategy", "merge", "--head", "abc123def456"),
                          {"url": url, "state": "merged"})
-        self.assertEqual(calls[-2:], [("GET", api, None), ("POST", api + "/merge", {"merge_strategy": "merge_commit",
-                                                                                     "close_source_branch": False})])
+        self.assertEqual(calls[-3:], [("GET", api, None), ("POST", api + "/merge", {"merge_strategy": "merge_commit",
+                                                                                     "close_source_branch": False}),
+                                      ("GET", api, None)])
         calls.clear()
         # --source finds the branch's open pull request first.
         self.assertEqual(adapter("merge", "--source", "feature/X-1", "--strategy", "squash", "--head", "abc123def456"),
                          {"url": url, "state": "merged"})
         self.assertIn('source.branch.name%3D%22feature/X-1%22', calls[0][1])
-        self.assertEqual(calls[-1], ("POST", api + "/merge", {"merge_strategy": "squash", "close_source_branch": False}))
+        self.assertEqual(calls[-2:], [("POST", api + "/merge", {"merge_strategy": "squash", "close_source_branch": False}),
+                                      ("GET", api, None)])
         # It refuses a moved head, a branch with no open pull request or two, and a merge not pinned to a head.
         for count, argv, words in ((1, ["--head", "fff000"], "not merged"), (0, ["--head", "abc123def456"], "has no open"),
                                    (2, ["--head", "abc123def456"], "has 2 open"), (1, [], "needs --head")):
@@ -9083,8 +9107,8 @@ def troubleshooting_section() -> str:
 DOCTOR_LABELS = ["host and tools", "orchestration binding", "merge queue candidate step", "diff-scoped checks", "configuration",
                  "lens lens.outcome-correctness", "lens lens.adversarial-testing", "release generation",
                  "host hooks", "release on the delivery base", "gates", "lane checkouts ignored", "tracker issue URL",
-                 "pipeline PR review", "gh", "forge find", "forge write access", "tracker snapshot scope", "tracker snapshot token",
-                 "snapshots and publishers", "messaging channel",
+                 "pipeline PR review", "gh", "forge find", "forge write access", "forge rate budget", "tracker snapshot scope",
+                 "tracker snapshot token", "tracker create fields", "snapshots and publishers", "messaging channel",
                  "hosted delivery", "in-app adapters", "in-app adapter contract", "video evidence tools",
                  "Node", "keep awake", "harness configuration", "knowledge library properties", "delivery file", "formatting", "delivery record folder", "plan chapter", "added stories' reasons",
                  "plan sections", "story files", "story readiness", "story assignments", "story summaries", "headline and outcome", "context sections", "finish lines",
@@ -11891,6 +11915,67 @@ tool.main(sys.argv[3:])
         self.assertEqual(code, 2, again)
         self.assertIn(f"already lands on its integration base {self.BRANCH}", again)
 
+    def made(self, fx) -> list[tuple[str, str, str]]:
+        """The integration branch's lines in the delivery's resource ledger: (resource, madeBy, role), as written."""
+        lines = fx.call("read_resources", fx.main, "FX-1", cwd=fx.main) or []
+        return [(line["resource"], line["madeBy"], line.get("role")) for line in lines
+                if line.get("name") == self.BRANCH and "madeBy" in line]
+
+    def stopped_after_recording(self, fx, resource: str) -> None:
+        """The move stopped just after it recorded `resource` and before it saved its next phase, as a crash there
+        would stop it: the ledger lists the branch while the pending move still reads the step that made it."""
+        probe = """import importlib.util, sys
+spec = importlib.util.spec_from_file_location("switch_probe", sys.argv[1])
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+real = tool.made_here
+def stop_after(c, resource, *args, **kwargs):
+    real(c, resource, *args, **kwargs)
+    if resource == sys.argv[2]:
+        raise tool.Stop("fixture interruption after recording " + sys.argv[2])
+tool.made_here = stop_after
+tool.main(sys.argv[3:])
+"""
+        done = sh(sys.executable, "-B", "-c", probe, fx.tool, resource, "lead-sync", "--to-integration", self.BRANCH,
+                  "--reason", self.REASON, "--no-supervisor", cwd=fx.main, env=fx.env, check=False)
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn(f"fixture interruption after recording {resource}", done.stderr)
+
+    def test_a_move_resumed_after_recording_a_branch_records_it_once(self) -> None:
+        for resource in ("branch", "remote-branch"):
+            with self.subTest(stopped_after=resource):
+                fx = self.fixture()
+                self.stopped_after_recording(fx, resource)
+                code, out = self.switch(fx, "--resume", reason=None)
+                self.assertEqual(code, 0, out)
+                self.assert_moved(fx, out)
+                self.assertEqual(self.made(fx), [("branch", "lead-sync", "integration"),
+                                                 ("remote-branch", "lead-sync", "integration")])
+
+    def test_the_move_records_its_branches_and_lead_retire_removes_them_once_landed(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        skill = " ".join((ROOT / "skills/run-delivery/SKILL.md").read_text(encoding="utf-8").split())
+        self.assertIn("`lead-setup --integration` the lead's checkout and the integration branch, `lead-sync "
+                      "--to-integration` the integration branch it makes, local and remote,", skill)
+        code, out = self.switch(fx)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.made(fx), [("branch", "lead-sync", "integration"),
+                                         ("remote-branch", "lead-sync", "integration")])
+        # The integration lands on its target, and the lead's checkout leaves it, as the close leaves it.
+        sh("git", "push", "-q", "origin", f"{self.BRANCH}:feature/FX-1", cwd=m)
+        sh("git", "switch", "-q", "--detach", cwd=m)
+        done, left = fx.call("retire_resources", m, "FX-1", delete_remote=False, cwd=m)
+        self.assertTrue(any(f"deleted the local branch {self.BRANCH}" in line for line in done), done)
+        [kept] = [line for line in left if self.BRANCH in line]
+        self.assertIn("cleanup.deleteRemoteBranches is not true", kept)
+        self.assertTrue(sh("git", "ls-remote", "origin", f"refs/heads/{self.BRANCH}", cwd=m).stdout.strip())
+        done, left = fx.call("retire_resources", m, "FX-1", delete_remote=True, cwd=m)
+        self.assertTrue(any(self.BRANCH in line for line in done), done)
+        self.assertFalse([line for line in left if self.BRANCH in line], left)
+        self.assertEqual(sh("git", "branch", "--list", self.BRANCH, cwd=m).stdout.strip(), "")
+        self.assertEqual(sh("git", "ls-remote", "origin", f"refs/heads/{self.BRANCH}", cwd=m).stdout.strip(), "")
+
     def test_each_refusal_names_what_blocks_the_move_and_writes_nothing(self) -> None:
         fx = self.fixture()
         m = fx.main
@@ -11994,6 +12079,9 @@ tool.main(sys.argv[3:])
                 self.assertEqual(code, 2, out)
                 self.assertIn("no interrupted base switch exists", out)
                 self.assertEqual(len(self.journal(fx, "base.switched")), 1)
+                # The resumed move lists each branch it made once, whichever step it stopped after.
+                self.assertEqual(self.made(fx), [("branch", "lead-sync", "integration"),
+                                                 ("remote-branch", "lead-sync", "integration")])
 
     def test_a_move_that_published_nothing_is_abandoned_and_the_delivery_runs_on_as_before(self) -> None:
         for phase in ("creating", "committing", "publishing"):
@@ -12001,12 +12089,18 @@ tool.main(sys.argv[3:])
                 fx = self.fixture()
                 before = self.unmoved(fx)
                 self.interrupted(fx, phase)
+                ledger = fx.call("read_resources", fx.main, "FX-1", cwd=fx.main)
                 code, out = fx.flow("lead-sync", "--abandon", cwd=fx.main)
                 self.assertEqual(code, 0, out)
                 self.assertIn(f"abandoned the pending switch of FX-1 onto {self.BRANCH}", out)
                 self.assertIn("supervisor: parked; resume with", out)
                 self.assertFalse(self.pending(fx).exists())
                 self.assertEqual(self.unmoved(fx), before)
+                # The branch the move made and deleted is no longer listed standing; a move stopped before it made
+                # one leaves the ledger as it was, with no removal of a branch it never listed.
+                self.assertFalse(fx.call("listed_resource", fx.main, "FX-1", "branch", self.BRANCH, cwd=fx.main))
+                if phase == "creating":
+                    self.assertEqual(fx.call("read_resources", fx.main, "FX-1", cwd=fx.main), ledger)
                 code, out = fx.flow("lead-sync", "--abandon", cwd=fx.main)
                 self.assertEqual(code, 2, out)
                 self.assertIn("no base move is pending", out)
@@ -12014,6 +12108,7 @@ tool.main(sys.argv[3:])
                 code, out = self.switch(fx)
                 self.assertEqual(code, 0, out)
                 self.assert_moved(fx, out)
+                self.assertTrue(fx.call("listed_resource", fx.main, "FX-1", "branch", self.BRANCH, cwd=fx.main))
         for left in ("lead/FX-1",):
             with self.subTest(started_on=left):
                 fx = self.fixture()
@@ -12058,6 +12153,25 @@ tool.main(sys.argv[3:])
         self.assertEqual(json.loads((fx.tmp / "forge.json").read_text())[fx.pr]["destination"], "feature/FX-1")
         self.assertEqual(len(self.journal(fx, "base.switched")), 1)
         self.assertFalse(self.pending(fx).exists())
+
+    def test_a_transient_retarget_is_retried_for_120_seconds(self) -> None:
+        fx_pr = "https://forge.test/pr/1"
+        for retargets, sleeps, said in (
+            ("transient:2", [5, 10], f"FX-3: {fx_pr} now targets {self.BRANCH}"),
+            ("transient", [5, 10, 20, 40, 45], f"the lane does retarget {fx_pr} to {self.BRANCH} by hand"),
+        ):
+            with self.subTest(retargets):
+                fx = self.fixture()
+                clocked = fx.tmp / "clock.json"
+                clocked.write_text(json.dumps({"now": 1_800_000_000}))
+                fx.env.update(FAKE_FORGE_RETARGET=retargets, RUN_DELIVERY_CLOCK=str(clocked))
+                code, out = self.switch(fx)
+                self.assertEqual(code, 0, out)
+                self.assertIn(said, out)
+                self.assertEqual(json.loads(clocked.read_text())["sleeps"], sleeps)
+        self.assertIn("forge retarget failed transiently (exit 75): forge: 503 Service Unavailable", out)
+        self.assertIn("retried for 120 seconds", out)
+        self.assertEqual(json.loads((fx.tmp / "forge.json").read_text())[fx_pr]["destination"], "feature/FX-1")
 
     def test_a_pushed_branch_with_no_recorded_change_request_follows_by_the_forge_s_find(self) -> None:
         fx = self.fixture()
@@ -12251,8 +12365,25 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
         self.assertIn("feature/FX-2 kept: no command of this delivery recorded making it", out)
         self.assertIn("git branch -D feature/FX-2", out)
         self.assertIn("feature/FX-2", sh("git", "branch", "--list", "feature/FX-2", cwd=m).stdout)
+        # Another story's line, written after FX-3's assignment as a push's is, isn't FX-3's own: its patterns still decide.
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+        with (ledger / "FX-1.jsonl").open("a") as own:
+            own.write(json.dumps({"resource": "branch", "name": "wip/FX-2", "madeBy": "push", "story": "FX-2",
+                                  "at": now}) + "\n")
         code, out = fx.flow("lead-cleanup", "FX-3", cwd=m)
         self.assertIn("deleted the local branch feature/FX-3", out)
+        # Once FX-3 has a ledger line of its own, the ledger judges it, though its lane was assigned before the first
+        # line: its pattern branch, unlisted, is kept and named.
+        sh("git", "branch", "feature/FX-3", "origin/feature/FX-1", cwd=m)
+        with (ledger / "FX-1.jsonl").open("a") as own:
+            own.write(json.dumps({"resource": "branch", "name": "wip/FX-3", "madeBy": "push", "story": "FX-3",
+                                  "at": now}) + "\n")
+        code, out = fx.flow("lead-cleanup", "FX-3", cwd=m)
+        self.assertIn("feature/FX-3 kept: no command of this delivery recorded making it", out)
+        self.assertIn("feature/FX-3", sh("git", "branch", "--list", "feature/FX-3", cwd=m).stdout)
+        with (ledger / "FX-1.jsonl").open("a") as own:
+            for story in ("FX-2", "FX-3"):
+                own.write(json.dumps({"resource": "branch", "name": f"wip/{story}", "removed": "lead-cleanup", "at": now}) + "\n")
         # Before the close has archived the record, nothing goes: a lane or a lens may still work from it.
         code, out = fx.flow("lead-retire", cwd=m)
         self.assertEqual(code, 1, out)
@@ -13733,7 +13864,8 @@ class DoctorWholeReportTests(DoctorCase):
         out = self.doctor(fx, "--run-adapters", "--run-gates", expect_code=0)
         lines = doctor_lines(out)
         self.assertEqual(list(lines), DOCTOR_LABELS, out)
-        expected_skips = {"pipeline PR review", "gh", "forge write access", "tracker snapshot scope", "plan chapter", "added stories' reasons",
+        expected_skips = {"pipeline PR review", "gh", "forge write access", "forge rate budget", "tracker snapshot scope",
+                          "plan chapter", "added stories' reasons",
                           "story summaries", "pull requests marked ready", "delivery supervisor", "hosted delivery",
                           "formatting"}
         expected_skips |= set() if self.ffmpeg else {"video evidence tools"}
@@ -14726,9 +14858,40 @@ class DoctorAdapterAndPortTests(DoctorCase):
         lines = doctor_lines(self.doctor(fx, env=signed_in, expect_code=0))
         self.assertEqual(lines["gh"][0], "ok")
         self.assertEqual(lines["forge find"][0], "ok")
+        self.forge_budget_rows(fx, signed_in)
         (bin_dir / "gh").write_text(f"#!{sys.executable}\nimport sys\nsys.exit(1)\n")
         out = self.doctor(fx, env=signed_in, expect_code=1)
         self.assertEqual(failing(out), {"gh": "gh isn't signed in; fix: gh auth login"})
+
+    def forge_budget_rows(self, fx: Fixture, env: dict) -> None:
+        """The forge-budget row reads the account gh calls with: its calls in the last hour and its limit, ok, and an
+        active backoff, warn, which fails nothing."""
+        machine = fx.tmp / "machine"
+        env = {**env, "AGENT_SKILLS_MACHINE_DIR": str(machine), "GH_TOKEN": "gh-doctor-sentinel"}
+        sys.path.insert(0, str(fx.release / "skills/orchestrate-work/scripts"))
+        try:
+            import forge_budget
+        finally:
+            sys.path.pop(0)
+        budget = forge_budget.Budget("github.com", "gh-doctor-sentinel", directory=machine)
+        budget.acquire("merge", time.time())
+        budget.report(status=200, headers={"x-ratelimit-limit": "5000", "x-ratelimit-remaining": "4999",
+                                           "x-ratelimit-reset": str(int(time.time()) + 1800)})
+        account = forge_budget.digest("gh-doctor-sentinel")[:8]
+        status, detail = doctor_lines(self.doctor(fx, env=env, expect_code=0))["forge rate budget"]
+        self.assertEqual(status, "ok", detail)
+        # Doctor's own `find` probe went through the budget too, as a review call.
+        self.assertIn(f"github.com account {account}: 2 calls in the last hour (merge 1, review 1)", detail)
+        self.assertIn("the forge's limit 5000, 4999 left", detail)
+        self.assertIn("no backoff", detail)
+        budget.report(status=429, headers={"retry-after": "600"})
+        # Offline, since the backoff holds doctor's own `find` too; the row reads only the machine.
+        out = self.doctor(fx, "--offline", env=env, expect_code=0)
+        status, detail = doctor_lines(out)["forge rate budget"]
+        self.assertEqual(status, "warn", detail)
+        self.assertIn("backoff until", detail)
+        self.assertIn("(the forge answered 429)", detail)
+        self.assertNotIn("gh-doctor-sentinel", out)
 
     def test_bitbucket_forge_rows_name_the_token_and_never_claim_write_access(self) -> None:
         fx = self.fixture()

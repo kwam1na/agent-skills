@@ -830,6 +830,10 @@ gains an `init` flag, the test first runs `lead-add-lane` before `lead-init` (re
 before adding a lane", nothing written), then initializes and goes on as today, and adds a run from a worktree on a
 story branch (refused, "run this in the lead checkout", nothing written). No new fixture is built.
 
+### V26-4354. Pin the held wording for a follow-up the tracker refuses
+
+Lane 3, tier 1, after V26-3704. Added mid-delivery: V26-4242 changed held_words and left the supervisor pin on "was refused", so the module fails at the base (decision 365).
+
 ## Tracker changes before setup
 
 **Close as obsolete**, each with its reason in the ticket:

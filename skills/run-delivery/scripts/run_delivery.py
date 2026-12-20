@@ -5649,10 +5649,24 @@ def call_adapter(kind: str, prefix: list[str], args: tuple[str, ...], env: dict[
         raise Stop(f"{kind} {args[0]} printed no JSON: {done.stdout.strip()[-200:]}; the adapter it ran: {ran}")
 
 
-def forge(*args: str) -> dict:
+# The forge budget class a command's adapter calls take instead of their subcommand's (FLOW_FORGE_PRIORITY), or None.
+FORGE_PRIORITY: str | None = None
+
+
+# How long run-delivery retries a transient `ready` or `retarget`, writes it is safe to repeat.
+WRITE_RETRY_SECONDS = 120
+
+
+def forge(*args: str, within: float | None = None, bound: str = "until the wait's deadline") -> dict:
+    """The forge adapter's answer. With `within`, a time on the tool's clock, a transient failure is retried until
+    then, as a wait's calls are, and `bound` says how long; without it, it refuses at once."""
     f = cfg().forge
     prefix = f.get("argv") or [sys.executable, "-B", str(TOOL / "adapters" / f"forge_{f['adapter']}.py")]
     env = {**os.environ, "FLOW_FORGE_REPOSITORY": f.get("repository", ""), "FLOW_FORGE_TOKEN_ENV": f.get("tokenEnv", "")}
+    if FORGE_PRIORITY:
+        env["FLOW_FORGE_PRIORITY"] = FORGE_PRIORITY
+    if within is not None:
+        return retried(lambda: call_adapter("forge", prefix, args, env), within, bound)
     return call_adapter("forge", prefix, args, env)
 
 
@@ -6206,9 +6220,20 @@ def pr_review_config() -> dict | None:
             raise bad("id", "must be lowercase letters, digits and hyphens, starting with a letter")
         if any(r["id"] == rid for r in reviewers):
             raise bad("id", "is another reviewer's too: each reviewer's id is its own")
-        for member in ("account", "author", "signature", "report"):
+        for member in ("signature", "report"):
             if member in entry and not (isinstance(entry[member], str) and entry[member]):
                 raise bad(member, "must be a non-empty string")
+        for member in ("account", "author"):
+            # One identity, or several the reviewer may post under: any one of them counts.
+            value = entry.get(member)
+            if member not in entry or (isinstance(value, str) and value):
+                continue
+            if not isinstance(value, list) or not value:
+                raise bad(member, "must be a non-empty string, or a non-empty list of them")
+            if not all(isinstance(v, str) and v for v in value):
+                raise bad(member, f"must list non-empty strings, not {value!r}")
+            if len(set(value)) != len(value):
+                raise bad(member, f"lists {sorted(v for v in set(value) if value.count(v) > 1)[0]!r} twice")
         if not entry.get("account") and not entry.get("author"):
             raise bad("account", "or `author` is needed: the forge account id, or the display name, it posts as")
         if "required" in entry and not isinstance(entry["required"], bool):
@@ -6238,15 +6263,17 @@ def instant(stamp: object) -> float:
 
 
 def reviewer_matches(reviewer: dict, found: dict, legacy: bool) -> bool:
-    """By account when the reviewer names one, else by author; and by signature, as plain text, when set.
+    """By account when the reviewer names one (any of a list), else by author (any of a list); and by signature, as
+    plain text, when set.
     The list never matches an empty body, which a bodiless approval has; the legacy shape matches as it always did."""
     body = found.get("body") or ""
     if not legacy and not body:
         return False
-    if reviewer.get("account"):
-        if found.get("account") != reviewer["account"]:
+    accounts = pr_review_gates.identities(reviewer, "account")
+    if accounts:
+        if found.get("account") not in accounts:
             return False
-    elif found.get("author") != reviewer.get("author"):
+    elif found.get("author") not in pr_review_gates.identities(reviewer, "author"):
         return False
     return reviewer.get("signature", "") in body
 
@@ -6329,9 +6356,10 @@ def silent_refusal(read: dict, head: str, reviewers: list[dict]) -> Silent | Non
                   + "".join(f"; and {refusal}" for refusal in unmet))
 
 
-def retried(call: Callable[[], dict], deadline: float) -> dict:
+def retried(call: Callable[[], dict], deadline: float, bound: str = "until the wait's deadline") -> dict:
     """A forge call inside a wait's loop: a transient failure (exit 75) is tried again after 5 seconds, doubling to at
-    most 60, never sleeping past the deadline. At the deadline the refusal carries the last transient message."""
+    most 60, never sleeping past the deadline. At the deadline the refusal carries the last transient message, and
+    `bound`, how long it was retried."""
     clk, delay = clock(), BACKOFF_FIRST
     while True:
         try:
@@ -6339,7 +6367,7 @@ def retried(call: Callable[[], dict], deadline: float) -> dict:
         except Transient as error:
             left = deadline - clk.time()
             if left <= 0:
-                raise Transient(f"{error} (a transient failure, retried until the wait's deadline)") from None
+                raise Transient(f"{error} (a transient failure, retried {bound})") from None
             clk.sleep(min(delay, left))
             delay = min(delay * 2, BACKOFF_MOST)
 
@@ -6480,11 +6508,11 @@ def pr_review(args) -> None:
                    f"command): remove review.pr from {c.name}, or use an adapter that answers `reviews`")
     head = clean_head()
     pushed(key, head)
-    url = forge("find", "--source", c.branch(key)).get("url")
-    if not url:
-        raise Stop(f"no open PR for {c.branch(key)}: open the draft PR first")
     clk = clock()
     deadline = clk.time() + (wait_seconds(conf) if args.wait else 0)
+    url = forge("find", "--source", c.branch(key), within=deadline if args.wait else None).get("url")
+    if not url:
+        raise Stop(f"no open PR for {c.branch(key)}: open the draft PR first")
     while True:
         read = read_pr_reviews(url, head, conf, deadline if args.wait else None)
         left = deadline - clk.time()
@@ -6549,7 +6577,10 @@ def pr_review_current(args) -> None:
     It runs in the queue's checkout of the base, where no delivery is named, so it reads only the repository's own
     configuration. Every refusal is one line on stderr, an adapter's own included, for the queue's log. A wait that
     ended before the review arrived exits 4, a last forge call that failed transiently 75 (as the adapter did), a
-    silent reviewer 3, and any other refusal 2."""
+    silent reviewer 3, and any other refusal 2. A merge waits on it, so its forge calls are merge calls in the
+    forge budget."""
+    global FORGE_PRIORITY
+    FORGE_PRIORITY = "merge"
     try:
         review_gate(args)
     except (Pending, Transient) as error:
@@ -6557,6 +6588,8 @@ def pr_review_current(args) -> None:
         sys.exit(PENDING_EXIT if isinstance(error, Pending) else TRANSIENT_EXIT)
     except Stop as error:
         raise type(error)(" ".join(str(error).split())) from None
+    finally:
+        FORGE_PRIORITY = None
 
 
 def review_gate(args) -> None:
@@ -6568,13 +6601,13 @@ def review_gate(args) -> None:
     if not forge_answers("reviews"):
         raise Stop(f"PR reviews are unsupported by this forge adapter ({c.forge.get('adapter')} has no `reviews` "
                    f"command): remove review.pr from {c.name}, or use an adapter that answers `reviews`")
-    url = forge("find", "--source", args.branch).get("url")
-    if not url:
-        raise Stop(f"no open PR for {args.branch}")
     wait = wait_seconds(conf) if args.wait else 0
     clk = clock()
     deadline = clk.time() + wait
     within = deadline if args.wait else None
+    url = forge("find", "--source", args.branch, within=within).get("url")
+    if not url:
+        raise Stop(f"no open PR for {args.branch}")
     while True:
         # Read each time: a forge can show the PR at its old head for a while after the queue pushes the synced one.
         def get() -> dict:
@@ -13157,7 +13190,8 @@ def open_story_steps(c, intent: dict) -> list[str]:
             moved = None
             if forge_answers("retarget"):
                 try:
-                    forge("retarget", "--url", url, "--destination", branch)
+                    forge("retarget", "--url", url, "--destination", branch,
+                          within=clock().time() + WRITE_RETRY_SECONDS, bound=f"for {WRITE_RETRY_SECONDS} seconds")
                     moved = True
                 except Stop as error:
                     moved = str(error)
@@ -13250,6 +13284,9 @@ def switch_base(c, args) -> None:
                     git("branch", "--no-track", branch, start)
                 elif made != start:
                     raise Stop(f"{branch} is at {made}, not the move's start {start}; inspect it before resuming")
+                # The ledger lists the branch the move made, once, so lead-retire removes it after the close.
+                if not listed_resource(c.main, c.delivery, "branch", branch):
+                    made_here(c, "branch", branch, "lead-sync", role="integration")
                 intent["phase"] = "committing"
                 save_base_move(path, intent)
             if intent["phase"] == "committing":
@@ -13283,6 +13320,8 @@ def switch_base(c, args) -> None:
                         raise Stop(f"publishing {branch} did not finish: {pushed.stderr or pushed.stdout}; retry with "
                                    f"{switch_command(branch)}")
                 git("branch", "-q", f"--set-upstream-to={c.remote}/{branch}", branch, check=False)
+                if not listed_resource(c.main, c.delivery, "remote-branch", branch):
+                    made_here(c, "remote-branch", branch, "lead-sync", role="integration")
                 intent["phase"] = "reconciling"
                 save_base_move(path, intent)
             if intent["phase"] == "reconciling":
@@ -13358,6 +13397,9 @@ def abandon_base_switch(c, args, intent: dict) -> None:
                 raise Stop(f"{left} moved off the switch's start {intent['start']}; inspect it before removing the "
                            f"pending switch at {path}")
             git("branch", "-q", "-D", branch, check=False)
+            # The move recorded the branch it made: its removal is recorded too, so the ledger lists nothing gone.
+            if listed_resource(c.main, c.delivery, "branch", branch):
+                resource_removed(c.main, c.delivery, "branch", branch, "lead-sync")
             path.unlink()
     except delivery_state.StateError as error:
         raise Stop(f"{error.code}: {error}") from None
@@ -15259,7 +15301,8 @@ def accept_named(c, args) -> None:
     if ready and not merged and not problems and pr.get("draft") is not False:
         # Before the hand-off is released, so the runner never takes a draft the merge step would refuse.
         try:
-            forge("ready", "--url", item.get("changeRequest") or "")
+            forge("ready", "--url", item.get("changeRequest") or "", within=clock().time() + WRITE_RETRY_SECONDS,
+                  bound=f"for {WRITE_RETRY_SECONDS} seconds")
         except Stop as error:
             problems.append(f"the draft pull request couldn't be marked ready, so the hand-off stays pending: {error}")
         else:
@@ -17834,7 +17877,13 @@ FULL_HEALTH_RUNNING_CLEARS = "the run ending, or lead-close, which stops it"
 
 def tracker_item(item: dict) -> dict:
     """A tracker "Needs you" item with where it comes from and what clears it: the publisher's lag, marked `lag`,
-    clears when it posts; a ledger line stays. Neither holds the close: the tracker is a mirror."""
+    clears when it posts; a held create, marked `held`, when it is filed; a ledger line stays. None holds the close:
+    the tracker is a mirror."""
+    if item.get("held"):
+        shown = {key: value for key, value in item.items() if key != "held"}
+        return {**shown, "source": "tracker ledger", "clears": "the follow-up being filed, on the pass after its "
+                "settings change or by tracker-retry --archive once the record is closed",
+                "kind": "trackerHeld", "who": "lead", "fields": {"detail": item["text"]}}
     if not item.get("lag"):
         return {**item, "source": "tracker ledger", "clears": "nothing: it stays listed for the friction note",
                 "kind": "trackerLedger", "who": "lead", "fields": {"detail": item["text"]}}
@@ -18321,8 +18370,8 @@ NEED_WORDS = ("headline", "why", "clears", "who")
 # saw it, for what only that machine can do or read. A blocker is its lane's, else its journal entry's seat's, and a
 # scope asked for is its holder's: `<scope>` is the scope the item names.
 NEED_SCOPES = {
-    "trackerLedger": "delivery", "trackerLag": "delivery", "messagingLedger": "delivery", "compounding": "delivery",
-    "regrant": "delivery",
+    "trackerLedger": "delivery", "trackerLag": "delivery", "trackerHeld": "delivery", "messagingLedger": "delivery",
+    "compounding": "delivery", "regrant": "delivery",
     "laneOutside": "delivery", "sibling": "delivery", "free": "delivery", "paused": "delivery",
     "healthRunning": "queue", "healthFailed": "queue", "healthFlaky": "queue", "baseHealth": "queue",
     "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
@@ -19963,8 +20012,13 @@ def tracker_left(c, doc: dict) -> dict | None:
     marks = {mark["journal"]: mark["followup"] for mark in tracker_publisher.read_flow(c.flow_log, c.delivery,
                                                                                       tracker_publisher.MARKS)
              if mark.get("followup") and mark.get("journal") in unposted}
+    init = tracker_publisher.init_id(sorted(doc["journal"], key=lambda e: e["id"]))
+    last = {line["journal"]: line for line in tracker_publisher.read_ledger(c.state) if line.get("init") == init}
+    held = [last[number] for number in unposted if (last.get(number) or {}).get("outcome") == "held"]
     return {"unposted": unposted,
             "unfiled": [f"{marks[number]['story']}-{marks[number]['finding']}" for number in sorted(marks)],
+            "held": [{"followup": line.get("followup"), "type": line.get("type"),
+                      "fields": [field["id"] for field in line.get("fields") or []]} for line in held],
             "error": (tracker_publisher.read_error(c.state) or {}).get("error")}
 
 
@@ -19981,6 +20035,11 @@ def tracker_words(tracker: dict | None, archive: Path) -> list[str]:
     if tracker["unfiled"]:
         said.append(f"the tracker hasn't filed follow-ups {', '.join(tracker['unfiled'])}: the same tracker-retry "
                     "files them")
+    for held in tracker.get("held") or []:
+        if held["fields"]:
+            keys = ", ".join(f"tracker.createFields.{held['type']}.{field}" for field in held["fields"])
+            said.append(f"the tracker refused the follow-up {held['followup']} for a field it requires: set {keys} "
+                        "in .agents/run-delivery.json before that tracker-retry")
     return said
 
 
@@ -23262,8 +23321,10 @@ class Doctor:
             ("gh", "gh", ("config",), self.gh),
             ("forge", "forge find", ("config", "gh"), self.forge),
             ("forge-write", "forge write access", ("config",), self.forge_write),
+            ("forge-budget", "forge rate budget", ("config",), self.forge_budget),
             ("tracker-scope", "tracker snapshot scope", ("config", "binding"), self.tracker_scope),
             ("tracker-token", "tracker snapshot token", ("binding",), self.tracker_token),
+            ("tracker-fields", "tracker create fields", ("config", "binding"), self.tracker_fields),
             ("publishing", "snapshots and publishers", ("config", "binding"), self.publishing),
             ("messaging", "messaging channel", ("config",), self.messaging),
             ("hosted", "hosted delivery", ("config",), self.hosted),
@@ -23623,8 +23684,8 @@ class Doctor:
             for member in ("account", "author"):
                 by: dict[str, list[str]] = {}
                 for r in unsigned:
-                    if r.get(member):
-                        by.setdefault(r[member], []).append(r["id"])
+                    for value in pr_review_gates.identities(r, member):
+                        by.setdefault(value, []).append(r["id"])
                 for value, ids in by.items():
                     if len(ids) > 1:
                         warnings_.append(f"{' and '.join(ids)} share the {member} {value!r} with no `signature`, so "
@@ -23670,6 +23731,25 @@ class Doctor:
             return self.not_applicable("no forge configured")
         return "skipped-ok", "(not verified: doctor never writes to a forge; open-pr is the first write)"
 
+    def forge_budget(self):
+        """The machine's forge budget for the account the configured adapter calls with: its calls in the last hour by
+        class, the limit and reset the forge last said, an operator's set budget, and a backoff, which warns."""
+        f = self.c.forge
+        if f.get("argv") or f.get("adapter") not in ("github", "bitbucket"):
+            return self.not_applicable("only the shipped forge adapters take the forge budget")
+        # The budget the adapters beside this tool take: this release's own.
+        scripts = str(TOOL.parent / "orchestrate-work" / "scripts")
+        if scripts not in sys.path:
+            sys.path.insert(0, scripts)
+        import forge_budget  # noqa: E402
+        if f["adapter"] == "github":
+            host, credential = forge_budget.github_account(os.environ)
+        else:
+            host, credential = "bitbucket.org", os.environ.get(f.get("tokenEnv") or "")
+            if not credential:
+                return self.not_applicable("the Bitbucket adapter's token variable is unset, so its account isn't known")
+        return forge_budget.row(host, credential)
+
     def messaging(self):
         """The `messaging` block: absent is fine; a malformed one names its field."""
         c = self.delivery or self.c
@@ -23699,6 +23779,44 @@ class Doctor:
                                f"snapshot or adapter reads {'it' if len(unset) == 1 else 'them'}; fix: export "
                                f"{', '.join(unset)}")
         return "ok", f"{', '.join(names) or 'no variables'} set"
+
+    def tracker_fields(self):
+        """The fields a follow-up's create needs that the configuration doesn't give: the adapter's `fields` for the
+        follow-up type in the tracker's project, against `tracker.createFields`. A doctor row, not a refusal: a
+        delivery may file no follow-up at all."""
+        conf = tracker_publisher.settings(self.root, self.c.flow_raw, self.binding or {})
+        if conf["mode"] != "publisher" or not conf["publisher"] or conf["problems"]:
+            return self.not_applicable("no tracker publisher files follow-ups")
+        if OFFLINE:
+            return "skipped", "(--offline)"
+        project = tracker_publisher.project_of(conf, self.args.doctor_delivery or self.args.delivery
+                                               or setting("RUN_DELIVERY_DELIVERY"))
+        if not project:
+            return self.not_applicable("no tracker project to file follow-ups in")
+        kind = conf["followupType"]
+        try:
+            answer = tracker_publisher.Adapter(conf, self.root).call("fields", "--project", project, "--type", kind)
+        except (tracker_publisher.AdapterFailure, tracker_publisher.Transient) as error:
+            if conf["adapter"]["name"] == "argv":
+                return "skipped", f"(the tracker adapter doesn't answer `fields`: {error})"
+            if isinstance(error, tracker_publisher.Transient) or error.status is None:
+                return "warn", (f"the tracker couldn't be asked what a {kind} follow-up needs: {error}; a follow-up "
+                                "it refuses is held and named in Needs you")
+            return "wrong", (f"the tracker adapter's `fields` failed: {error}; fix: check the tracker's settings and "
+                             "token, or run doctor with --offline")
+        required = answer.get("required")
+        if not isinstance(required, list):
+            return "skipped", "(the tracker adapter doesn't answer `fields`: it printed no `required` list)"
+        named = tracker_publisher.named_fields(required)
+        given = (conf["createFields"] or {}).get(kind) or {}
+        missing = [field for field in named if field["id"] not in given]
+        if missing:
+            needs = ", ".join(f"{field['name']} ({field['id']})" for field in missing)
+            keys = ", ".join(f"tracker.createFields.{kind}.{field['id']}" for field in missing)
+            return "wrong", (f"a {kind} follow-up in {project} needs {needs}, which tracker.createFields.{kind} doesn't "
+                             f"give, so its create would be held; fix: set {keys} in .agents/run-delivery.json")
+        return "ok", (f"a {kind} follow-up in {project} needs no field the configuration doesn't give"
+                      + (f" ({', '.join(field['id'] for field in named)} given)" if named else ""))
 
     def tracker_scope(self):
         """The Jira snapshot's --scope and --status-state, against the project: run with --check, it names each

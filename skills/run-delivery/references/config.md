@@ -116,6 +116,9 @@ checks may need no file at all.
                                               // its --site, else https://api.linear.app
     "project": "APP",                         // where follow-ups are filed; default: the delivery key's prefix
     "followupType": "Task",                   // the issue type a follow-up is filed as
+    "createFields": {"Task": {"components": [{"name": "Core"}]}},
+                                              // per issue type, fields a create sets as given (Jira's `fields`,
+                                              // Linear's IssueCreateInput); never one the adapter sets itself
     "transitions": {                          // every status move; absent: none
       "source": "https://wiki/workflow",      // the team's workflow page
       "start": ["Refined", "Start work"],     // a story's start, in order: the publisher makes it on lane.assigned
@@ -264,6 +267,8 @@ with the stories whose brief asks for it.
                                               // before it is absent (default 300)
   "reviewers": [
     { "id": "gatekeeper", "account": "{a1b2...}", "required": true },
+    { "id": "pipeline-bot", "account": ["{c3d4...}", "{e5f6...}"], "required": true },
+                                              // posts under either account, run to run: either one counts
     { "id": "second-look", "author": "Review Bot", "signature": "<!-- second-look -->", "required": false }
   ]
 }
@@ -271,17 +276,21 @@ with the stories whose brief asks for it.
 
 - **A reviewer** is `{id, account?, author?, signature?, required?, gate?, report?}`. `id` is lowercase letters, digits
   and hyphens, starting with a letter, and each is its own. It needs `account`, the forge's account id (Bitbucket's
-  `user.uuid`, GitHub's login), or `author`, the display name it posts as. `required` is `true` unless set `false`.
+  `user.uuid`, GitHub's login), or `author`, the display name it posts as. Either takes one string, or a non-empty
+  list of distinct non-empty strings for a reviewer that posts under any one of several identities, such as a pipeline
+  bot whose runs post under different accounts. `required` is `true` unless set `false`.
   `gate` is `"approval"` or `"verdict"`, and `"approval"` needs `account`. `report` is a non-empty string.
-- **What is refused.** Any other member, a duplicate or malformed `id`, an empty list, a negative or non-integer number
+- **What is refused.** Any other member, a duplicate or malformed `id`, an empty `reviewers` list, an `account` or
+  `author` list that is empty or holds an empty string, a duplicate or anything but a string, a negative or non-integer number
   (a string among them) and an `"approval"` gate without `account` are refused by every reader, naming the reviewer and
   the member: `pr-review`, `pr-review-current`, `handoff`, `lead-accept`, `lead-brief`, and the doctor, which reports it
   `wrong`. The doctor warns, without failing, when a reviewer has neither `account` nor `signature`, since a display
-  name alone also matches another bot posting under it, and when two reviewers share an `account` or an `author` and
-  neither has a `signature`.
-- **Matching.** A PR comment is a reviewer's when its `account` equals the reviewer's `account`, if set, else when its
-  author is the reviewer's `author`; with `signature`, its body must also contain that text, as plain text, not a
-  pattern. A comment with an empty body never matches. The reviewer's review is its latest matching comment.
+  name alone also matches another bot posting under it, and when two reviewers share an `account` or an `author`,
+  one of a list's values included, and neither has a `signature`.
+- **Matching.** A PR comment is a reviewer's when its `account` is the reviewer's `account`, or any one of its list, if
+  set, else when its author is the reviewer's `author`, or any one of its list; with `signature`, its body must also
+  contain that text, as plain text, not a pattern. An `"approval"` gate is met by an approval from any one of the
+  reviewer's accounts. The record keeps the matched comment's own `account`. A comment with an empty body never matches. The reviewer's review is its latest matching comment.
 - **Current, pending, absent, silent.** Each read classifies every reviewer. It is `current` once every check at the head
   passed and its review is no earlier than the latest check. The settle starts when every check has passed, at the
   latest `doneAt` among them (a check without one counts its `at`), and ends `settleSeconds` later, the end itself
@@ -521,17 +530,24 @@ The command is called with one of:
 - `get --url URL` prints `{"url", "state": "open"|"merged"|"closed", "draft", "head", "source", "destination"}`. It
   refuses a URL that isn't one of the repository's PRs. `head` may be abbreviated, to 7 characters at least.
 - `ready --url URL` marks a draft ready and prints `{"url", "draft": false}`. `lead-accept` calls it, before the queue
-  may take the candidate, when the delivery's `authority` grants `readyPullRequests`. A refusal leaves the hand-off
-  pending.
+  may take the candidate, when the delivery's `authority` grants `readyPullRequests`, retrying a transient failure for
+  up to 120 seconds. A refusal, or a transient failure past those 120 seconds, leaves the hand-off pending.
 - `retarget --url URL --destination D` moves an open PR to the base `D` and prints `{"url", "destination"}`. It
   refuses a PR that is not open, and leaves one already on `D` as it is. `lead-sync --to-integration` calls it for each
-  open story. A repository's own forge command need not answer it: where it doesn't, the move names the PR and the base
+  open story, retrying a transient failure for up to 120 seconds. A repository's own forge command need not answer it: where it doesn't, the move names the PR and the base
   to move it to, and goes on.
 - `merge --url URL --strategy merge|squash [--head SHA]` merges the PR through the forge and prints `{"url", "state":
-  "merged"}`, refusing a PR whose head moved from `--head`.
+  "merged"}`, refusing a PR whose head moved from `--head`. It prints merged only once the PR reads merged: after the
+  forge's answer it reads the PR every 5 seconds for at most `FLOW_FORGE_MERGE_WAIT_SECONDS` (120 by default),
+  following a Bitbucket merge answered 202 through the merge task its `Location` names first. A PR still open at that
+  bound exits 75, saying the forge accepted the merge and hasn't finished it; one that reads declined or closed, or a
+  merge task that reads failed, exits 1 with the reason. A PR already merged with its head at `--head` prints merged
+  without merging again, so a merge step tried again after exit 75 finds the merge done; without `--head`, a PR that
+  reads merged prints merged, its head unchecked. One merged at another head is refused.
 - `merge --source BRANCH --head SHA --strategy merge|squash [--destination D]` merges the branch's one open PR, at
   exactly `--head`. It refuses a branch with no open PR or with more than one, and a PR whose head isn't `--head`. With
-  `--destination`, it also refuses a PR that doesn't target `D`, naming the base it does target. `--destination` is
+  `--destination`, it also refuses a PR that doesn't target `D`, naming the base it does target. A branch with no open
+  PR but one merged at `--head` (and targeting `D`, with `--destination`) prints merged without merging again. `--destination` is
   optional, but a binding that serves several bases should pass it as `{base}`, or a PR retargeted in the forge merges
   into another base. A binding's `merge` step, which knows the branch and the checked head but not the PR, calls it
   directly: `["python3", "-B", ".agent-skills/current/skills/run-delivery/adapters/forge_bitbucket.py", "merge",
@@ -549,17 +565,50 @@ The command is called with one of:
 command.
 
 An adapter exits 0 with its JSON, 1 with a message on stderr, or 75 (`EX_TEMPFAIL`) when the failure is transient: a
-timeout, a connection error, or an HTTP 5xx or 429. A 4xx, and anything else, is exit 1. A `forge.argv` adapter of
-your own should do the same. Among run-delivery's commands only a PR-review wait retries exit 75: `reviews` in
-`pr-review --wait`, and `get` and `reviews` in `pr-review-current --wait`, from 5 seconds doubling to at most 60, until
-the wait's deadline, where the refusal carries the last transient message. `pr-review-current` exits 75 for a
+timeout, a connection error, an HTTP 5xx or 429, a 403 the forge marks as a rate limit, or a call the forge budget held
+past its wait (below). Any other 4xx, and anything else, is exit 1. A `forge.argv` adapter of
+your own should do the same. Among run-delivery's commands a PR-review wait retries exit 75: `find` and `reviews` in
+`pr-review --wait`, and `find`, `get` and `reviews` in `pr-review-current --wait`, from 5 seconds doubling to at most
+60, until the wait's deadline, where the refusal carries the last transient message. `lead-accept`'s `ready` and
+`lead-sync --to-integration`'s `retarget`, writes that are safe to repeat, are retried the same way for at most 120
+seconds. run-delivery never retries `open` or `merge`. `pr-review-current` exits 75 for a
 last call that failed transiently, with or without `--wait`, and 4 when its wait ended before every required review
-arrived, so the merge queue can tell either from a refusal, which exits 2. The `find` before each wait, every call
-without `--wait`, and every other command refuse at once. The merge queue tries the binding's `candidate`, `ready`,
+arrived, so the merge queue can tell either from a refusal, which exits 2. Every call without `--wait`, and every
+other command, refuse at once. The merge queue tries the binding's `candidate`, `ready`,
 `reviewGate` and `merge` steps again on exit 75 the same way, for the binding's `forgeRetrySeconds` (300 by default),
 then puts the candidate back to the queue as `forge_unavailable` and leaves the base alone. So a `reviewGate`'s `timeoutSeconds` must exceed `review.pr`'s `waitSeconds` by at least 120,
 so that the last backoff and one adapter call fit inside it. With `forge.mergeNeedsReady` set, `doctor` reports a delivery without the `readyPullRequests` grant, and
 `lead-init` refuses it.
+
+### The forge rate budget
+
+Every process on a machine that calls a forge with one account shares one rate budget, kept by orchestrate-work's
+`forge_budget.py` in the machine directory under `forge/`: one `forge-budget/1` file per account, mode 0600, keyed by
+the forge's web host and the SHA-256 of the token, cut to 24 characters, so no token is written. Both shipped adapters
+and the delivery views' forge snapshots take it. Each call waits for admission, and its answer is reported: the forge's
+`x-ratelimit-*` numbers where it sends them, and a rate-limit answer, which backs off every process on the account
+until the forge's `Retry-After` or reset, else for 60 seconds, doubling inside a backoff to at most 900. Calls go by
+class, highest first: `merge` (`merge`, `ready`, `retarget`, `candidate`, `open` and `get`), `review` (`reviews` and
+`find`) and `snapshot`. Under pressure a snapshot waits while a quarter of the forge's limit is left and a review while
+a tenth is, so a merge goes first; waiting callers go by class, then by arrival.
+
+- `FLOW_FORGE_WAIT_SECONDS` (60 by default) bounds an adapter's wait for admission; held past it, the adapter exits 75
+  naming the account and when the budget opens, so a wait or the merge queue tries it again as any transient failure.
+- `FLOW_FORGE_PRIORITY` names a class other than the subcommand's. `pr-review-current` passes `merge`, since a merge
+  waits on it.
+- An adapter of your own (`forge.argv`) takes the budget by importing `forge_budget.py` and calling
+  `Budget(host, token).acquire(class, deadline)` before each call and `report(status=..., headers=...)` after it, or
+  `report(limited=True)` when it can tell only that the forge rate-limited it.
+- For a forge that publishes no limit, `python3 -B .agent-skills/current/skills/orchestrate-work/scripts/forge_budget.py
+  budget --host H --token-env NAME --calls N --window-seconds S` sets one for the account, and `--clear` removes it;
+  `forge_budget.py status` shows every account's calls in the last hour, limit, set budget and backoff, and `doctor`'s
+  forge-budget row shows the configured adapter's.
+
+A budget it can't use, such as an unwritable machine directory, is said once, and the call goes ahead.
+
+Beside the budget, `forge/cache/` keeps the delivery views' forge snapshot answers for their `--cache-seconds` (60 by
+default, at most 600), per account and address, so the deliveries on one repository share each listing page within
+that age at the cost of one call. The adapters' own calls are never served from it.
 
 ### A PR reviewer's gate
 
@@ -570,7 +619,8 @@ gate is checked nowhere. Without `gate`, the review only has to be current, as b
   `^\*\*Verdict:\*\*\s*(.+)$`; later lines are ignored. It says approve when its first word, lowercased and stripped of
   punctuation, is `approve` or `approved`: `Approve`, `Approved.` and `APPROVE` do, `Not approved` and `Request changes`
   don't. A review with no such line is unmet, saying the line is missing.
-- `"approval"` needs the reviewer's `account`, and is met when one of the PR's approvals has that `account`. Display
+- `"approval"` needs the reviewer's `account`, and is met when one of the PR's approvals has that `account`, or any one
+  of the reviewer's listed accounts. Display
   names are never compared. For it, `reviews` also prints `"approvals": [{account, name, at, commit?}]`: the GitHub
   adapter's are each account's latest deciding review (approved, changes requested or dismissed) when it approved,
   each with the `commit` it was given at, and the Bitbucket
@@ -888,7 +938,8 @@ can't be read stops the run until it is repaired.
 **The ledger.** The publisher keeps `tracker-published.jsonl` beside the record, one JSON line per journal id and
 outcome: `{"journal", "init", "outcome", "writer", "at", "ticket"?, "action"?, "move"?, "transition"?, "reason"?, "error"?,
 "final"?}`. The outcomes are `comment`, `transition` and `create` for an action taken, `skip` for an entry with nothing
-to post, `handled` for a move not offered from the ticket's status, and `failed` for a permanent rejection. Every entry
+to post, `handled` for a move not offered from the ticket's status, `failed` for a permanent rejection, and `held` for a
+follow-up's create the tracker refused for good, which is never final. Every entry
 gets at least one line; the ledger covers an entry once a command's line names it or the publisher's line for it is
 `final`. `init` is the record's init id (below): a ledger left beside a replaced record covers none of the new
 record's entries. A lane or lead command that posts or moves for an entry it journals takes the ledger's lock
@@ -899,7 +950,14 @@ and the publisher posts it later. A run that finds the lock held exits 0 at once
 **What is posted.** Entries are taken in id order. A transient failure stops the run, and the next retries from there:
 a network error, a timeout, a 5xx, 409, 423, 429 or 401, or a 403 that the status read of the epic (or, with no epic or
 an unreadable one, of the project) also gets. Any other 4xx writes `failed` and the run goes on; nothing is journalled,
-and the failure shows in "Needs you". Each comment is cut to the adapter's `commentLimit`, with a pointer to the record.
+and the failure shows in "Needs you". A follow-up's create is the exception, the one write whose loss loses work: a
+create refused so is `held`, with the `error`, the `fields` its refusal named (`[{"id", "name"}]`), the `followup` and
+its `type`, and `settings`, a digest of what the create sends: the project, the epic it files under, the follow-up type
+and that type's `createFields`. The whole entry waits, and a later one goes on. A run skips a held entry while that
+digest is unchanged and files it on the first run after it changes; `tracker-retry --archive` always tries it again.
+"Needs you" shows it as the `trackerHeld` item, holding nothing: the field the tracker named and the
+`tracker.createFields.<type>.<field id>` key that gives it, or the tracker's refusal when it named none. A comment or
+move refused permanently is `failed`, as before. Each comment is cut to the adapter's `commentLimit`, with a pointer to the record.
 Where each kind posts, and under what heading, is its `tracker` in the registry of kinds
 (`skills/orchestrate-work/references/journal-kinds.json`), which the publisher reads each run and keeps no copy of: a
 kind with none gets a `skip` line. An entry is posted in its kind's words, its head and then its line, as the
@@ -950,7 +1008,8 @@ it is never inferred from `review.pr`.
 `trackerLag` item, naming the unposted entries and its last error, and it holds nothing; the close-out files its
 follow-ups into the record and journals `delivery.closed` without waiting for the publisher. What the ledger didn't
 cover when the close archived the record goes into `closed.json` as `tracker`: `{"unposted": [journal ids],
-"unfiled": [follow-up ids], "error"}`, absent when the tracker had everything. The same `closed.json` is written at the
+"unfiled": [follow-up ids], "held": [{"followup", "type", "fields": [field ids]}], "error"}`, absent when the tracker had
+everything; `held` lists the follow-ups whose create was held, and the close's words name the key each field needs. The same `closed.json` is written at the
 archive's top, and the close-out summary and the archived friction note's "What the close-out left to you" list them
 with the command that posts them: `tracker-retry --archive PATH`. It runs the publisher over the archived record, its
 ledger, its marks and its delivery, with the tracker settings of the checkout it runs in, and needs no lead checkout.
@@ -1005,13 +1064,21 @@ The command is called with one of these, and prints one JSON object on stdout:
   `markers --project P --marker LABEL` prints `{"items": [{"key"}]}`, the project's items carrying that label.
 - `comment --ticket KEY --marker M --body-file F` posts the file as a comment, storing the marker with it.
 - `transition --ticket KEY --name NAME --marker M` makes the move, storing the marker with it.
-- `create --project P --title T --body-file F --marker LABEL [--parent KEY] [--type TYPE]` files an item carrying the
-  label, and prints `{"key"}`.
+- `create --project P --title T --body-file F --marker LABEL [--parent KEY] [--type TYPE] [--fields-file F]` files an
+  item carrying the label, and prints `{"key"}`. `--fields-file` is a JSON object of fields the create sets as given,
+  the type's `createFields`; the publisher passes it only when the type has some.
+- `fields --project P --type TYPE` prints `{"required": [{"id", "name"}]}`: the fields a create of that type requires
+  that have no default and that the adapter doesn't set itself. Doctor's `tracker-fields` row asks it. It is optional:
+  an adapter that doesn't answer it leaves that row skipped.
 
-A failure exits non-zero and prints `{"error", "httpStatus"}`, `httpStatus` null when the tracker wasn't reached. The
+A failure exits non-zero and prints `{"error", "httpStatus"}`, `httpStatus` null when the tracker wasn't reached. A
+failed `create` may add `fields`, the fields the tracker's refusal named, as ids or as `{"id", "name"}`; it is optional,
+and the contract stays `tracker-adapter/1`. The
 shipped Jira adapter, `tracker_jira.py` in the skill's adapters folder, takes `--site`, `--user-env` and `--token-env` before the operation,
 as the delivery-views Jira snapshot does; it stores markers as issue properties and on the comment or move itself,
-and labels follow-ups, which it finds by JQL within the project.
+and labels follow-ups, which it finds by JQL within the project. Its `fields` reads the type's create metadata
+(`issue/createmeta/{project}/issuetypes`, then the type's), and a refused create names each key of Jira's `errors`,
+with its name from that metadata.
 
 The shipped Linear adapter, `tracker_linear.py` beside it, takes `--token-env` (default `LINEAR_API_KEY`) before the
 operation, and sends that personal key to Linear's GraphQL API as it is, as the delivery-views Linear snapshot does.
@@ -1027,7 +1094,8 @@ It keeps this contract exactly:
   leaves the ticket in its target status with no marker, which the publisher reads as made by someone else.
 - `--project` is the team key; `create` labels the item with its marker, reusing a workspace label or the team's own
   of that name and making one otherwise, cuts its title to 255 characters, and ignores `--type`, as Linear has no
-  issue types.
+  issue types. `--fields-file` sets its keys in the IssueCreateInput, and `fields` names none: Linear's create
+  requires nothing of the caller.
 - `commentLimit` is 99,000 UTF-16 code units: Linear refuses a body over 100,000, and the rest is the marker's room.
 - Linear reports a failure as GraphQL `errors`, at HTTP 200 or otherwise. The adapter maps it whatever the HTTP status:
   `RATELIMITED` to 429, `AUTHENTICATION_ERROR` to 401 and `FORBIDDEN` to 403, in that order when an answer carries
