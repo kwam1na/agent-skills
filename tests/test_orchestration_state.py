@@ -6265,6 +6265,9 @@ ADOPTER_FILES = frozenset({".agents/orchestration.json", ".agents/delivery-postu
                            "<state>/lead-woke.json",
                            # run-delivery's lead-suite: the flow log it appends each run of the lead's suite to
                            "<delivery>.suite.jsonl",
+                           # and the message the supervisor writes for a queued assignment it gives, as the guide
+                           # and the skill page's input table name it
+                           "assignments/<KEY>.md", "assignments/{key}.md",
                            # and the owner file beside each of its checkouts, which the merge queue's guard reads
                            "owner.json",
                            # a shared record's sync loop, which the supervisor runs

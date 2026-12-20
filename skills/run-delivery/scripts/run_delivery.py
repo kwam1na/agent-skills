@@ -14212,6 +14212,57 @@ def in_flight_before(c, state: dict, lane: str, landed: str, merge: str, story: 
     return found
 
 
+def landed_onto(merge: dict) -> str | None:
+    """The base commit a `candidate.merged` landed onto when the queue merged it beside commits from outside it: the
+    last of its ``beside``; None for a merge onto the base head the queue synced with."""
+    return (merge["data"].get("beside") or [None])[-1]
+
+
+def assignments_step(c) -> str:
+    """Decision 10, a supervisor step: each assignment the lead queued whose blocker has a `candidate.merged`, given
+    once the base holds that merge, from its merge commit, through the same writes lead-assign makes. Its
+    `lane.assigned` answers the queued entry, and the lane's message is written to the lead's files for the lead's
+    wait to name. While the base doesn't hold the merge yet, nothing is given."""
+    doc = load_state()
+    pending = queued_assignments(c, doc)
+    if not pending:
+        return "none queued"
+    merges = {entry["subject"]: entry for entry in doc["journal"] if entry["kind"] == "candidate.merged"}
+    helper, fetched, said = _region_ownership(), False, []
+    for key, queued in pending.items():
+        data = queued["data"]
+        merge = merges.get(data["after"])
+        if key not in c.stories:
+            said.append(f"{key} left the plan, so its queued assignment waits for the lead to withdraw it")
+            continue
+        if merge is None:
+            said.append(f"{key} waits for {data['after']} to merge")
+            continue
+        if not fetched:
+            git("fetch", "-q", c.remote, c.base_branch)
+            fetched = True
+        try:
+            landed = helper.merge_commit(c.root, c.base_ref, merge["data"]["head"], landed_onto(merge))
+        except helper.RegionError as error:
+            raise Stop(f"can't find where {data['after']} landed on {c.base_ref}, for {key}'s queued assignment: "
+                       f"{error}") from error
+        if landed is None:
+            said.append(f"{key} waits for {data['after']}'s merge to reach {c.base_ref}")
+            continue
+        # What the assignment warns of, the files outside the lane, goes to the lead with the lane's message.
+        import io
+        warned = io.StringIO()
+        with contextlib.redirect_stdout(warned):
+            message = assign_stories(c, [key], data["lane"], data["title"], data.get("note"),
+                                     list(data.get("grants") or []), True, answers={key: queued["id"]}, base=landed)
+        path = lead_file(c, f"assignments/{key}.md")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        warnings = warned.getvalue().strip()
+        path.write_text(message + "\n" + (f"\nFor the lead, as lead-assign would have said:\n\n{warnings}\n" if warnings else ""))
+        said.append(f"assigned {key} to {data['lane']} from {landed[:12]}, where {data['after']} landed; its message is {path}")
+    return "; ".join(said)
+
+
 def settle_landings(c) -> str:
     """Decision 2, a supervisor step: each `candidate.merged` not settled yet, in journal order, one versioned patch
     under the ownership lock, then its entries. A record that settled none, from an earlier release, starts at its
@@ -14235,7 +14286,7 @@ def settle_landings(c) -> str:
                 git("fetch", "-q", c.remote, c.base_branch)
                 fetched = True
             try:
-                landed = helper.merge_commit(c.root, c.base_ref, merge["data"]["head"])
+                landed = helper.merge_commit(c.root, c.base_ref, merge["data"]["head"], landed_onto(merge))
             except helper.RegionError as error:
                 raise Stop(f"can't find where {merge['subject']} landed on {c.base_ref}: {error}") from error
             outcome: dict = {}
@@ -14263,7 +14314,7 @@ def settle_landings(c) -> str:
                 raise Stop(f"settling {merge['subject']}'s landing: {error}") from error
             if written is None and landed is None:
                 later = [entry for entry in merges if entry["id"] > merge["id"]]
-                if any(helper.merge_commit(c.root, c.base_ref, entry["data"]["head"]) for entry in later):
+                if any(helper.merge_commit(c.root, c.base_ref, entry["data"]["head"], landed_onto(entry)) for entry in later):
                     raise Stop(f"can't find where {merge['subject']} (journal entry {merge['id']}) landed on "
                                f"{c.base_ref}, though a later merge is there: its claims wait, and so does every later "
                                "landing's settle, until the lead settles its claims by hand and sets regionsSettled")
@@ -14474,9 +14525,34 @@ def lead_assign(args) -> None:
     keys = [c.require(k) for k in args.keys]
     require_lead_checkout(c)
     require_scope(c, "delivery", "assigns stories to lanes")
+    if getattr(args, "withdraw", False):
+        if args.lane or args.title or args.note or args.after or args.grant or args.force or args.own_co_changed:
+            raise Stop("--withdraw takes the stories alone")
+        pending = queued_assignments(c)
+        missing = [key for key in keys if key not in pending]
+        if missing:
+            raise Stop(f"{', '.join(missing)} has no queued assignment to withdraw; nothing was withdrawn")
+        for key in keys:
+            data = pending[key]["data"]
+            state_tool("journal", "--kind", "assignment.withdrawn", "--lane", data["lane"], "--subject", key,
+                       "--data", "{}", "--answers", str(pending[key]["id"]))
+            print(f"withdrew {key}'s queued assignment: it was to start on {data['lane']} when {data['after']} merged")
+        return
+    if not args.lane or not args.title:
+        raise Stop("lead-assign needs --lane and --title, or --withdraw")
     problems = plan_problems(c, keys)
     if problems:
         raise Stop("; ".join(problems))
+    merged_after = False
+    if getattr(args, "after", None):
+        if args.own_co_changed:
+            raise Stop("--after with --own-co-changed is refused: that option commits the delivery file, which the "
+                       "supervisor never does when it gives the assignment. Assign with --own-co-changed once "
+                       f"{args.after} merges")
+        if args.after not in c.stories or args.after in keys:
+            raise Stop(f"--after {args.after} isn't another story of {c.delivery}; nothing was assigned")
+        merged_after = any(item["subject"] == args.after and item["stage"] == "merged"
+                           for item in c.record_state()["queue"])
     # Before anything is written: a story its tracker isn't ready to start is refused unless the lead forces it.
     readiness = {key: story_readiness(c, key) for key in keys}
     unready = [line for state, line in readiness.values() if state == "not-ready"]
@@ -14489,45 +14565,86 @@ def lead_assign(args) -> None:
     grants = list(dict.fromkeys(args.grant or []))
     if grants and "laneOwnership" not in c.record_state():
         raise Stop("--grant claims files in the record: seed this record with lead-own --seed first")
+    if getattr(args, "after", None) and not merged_after:
+        # Decision 10: queued, not assigned; the supervisor's assignments step gives it when the blocker merges.
+        for key in keys:
+            data = {"lane": args.lane, "title": args.title, "after": args.after,
+                    **({"note": args.note} if args.note else {}), **({"grants": grants} if grants else {})}
+            state_tool("journal", "--kind", "assignment.queued", "--lane", args.lane, "--subject", key,
+                       "--data", json.dumps(data))
+        print(f"queued {', '.join(keys)} for {args.lane}: the supervisor assigns {'them' if len(keys) > 1 else 'it'} "
+              f"when {args.after} merges, from its merge commit, and lead-wait wakes with the lane's message. "
+              f"Withdraw with {flow_command()} lead-assign {' '.join(keys)} --withdraw")
+        return
+    if merged_after:
+        print(f"{args.after} has merged already, so {', '.join(keys)} {'are' if len(keys) > 1 else 'is'} assigned now")
     plan_root = lead_plan_checkout(c) if args.own_co_changed else None
+    # A plain assignment of a story with one queued ends that queued one: its lane.assigned answers it.
+    pending = queued_assignments(c)
+    answering = {key: pending[key]["id"] for key in keys if key in pending}
+    message = assign_stories(c, keys, args.lane, args.title, args.note, grants, args.force, plan_root=plan_root,
+                             answers=answering)
+    said = [line + ("; assigned anyway (--force)" if state == "not-ready" else "")
+            for state, line in readiness.values() if line]
+    if said:
+        print("Readiness, from the tracker snapshot:")
+        for line in said:
+            print(f"  {line}")
+        print()
+    print(f"Assignment message for {args.lane} ({args.title}):\n")
+    print(message)
+
+
+def queued_assignments(c, doc: dict | None = None) -> dict[str, dict]:
+    """The assignments queued on a blocker that still wait, by story: the state tool's reading of the record."""
+    return _validator(c.release).pending_assignments(doc if doc is not None else load_state())
+
+
+def assign_stories(c, keys: list[str], lane: str, title: str, note: str | None, grants: list[str], force: bool, *,
+                   answers: dict[str, int] | None = None, base: str | None = None, plan_root: Path | None = None) -> str:
+    """What lead-assign does once its checks pass, in the same order: the grants, the lanes, planned and queue rows,
+    the plan, the warnings it prints, one `lane.assigned` per story, answering the `assignment.queued` ``answers``
+    names for it and naming the ``base`` it starts from when given. Returns the lane's assignment message. A queued
+    assignment the supervisor gives runs through it too, with no co-changed claims (``plan_root``)."""
+    answers = answers or {}
     # Each named path, a story's solution note say, is the lane's before the story is assigned to it.
     if grants:
         with ownership_lock(c):
-            grant_named(c, args.lane, grants)
+            grant_named(c, lane, grants)
     register_stories(c)
-    row = {"id": args.lane, "title": args.title, "focus": f"assigned {', '.join(keys)}", "state": "assigned",
+    row = {"id": lane, "title": title, "focus": f"assigned {', '.join(keys)}", "state": "assigned",
            "waitingOn": None, "since": now()}
 
     def assign(doc: dict) -> dict:
         state = doc["state"]
-        if args.lane not in c.effective_ownership(state):
-            raise Stop(f"{args.lane} is not a lane of {c.delivery}; add it first with lead-add-lane --lane {args.lane}")
+        if lane not in c.effective_ownership(state):
+            raise Stop(f"{lane} is not a lane of {c.delivery}; add it first with lead-add-lane --lane {lane}")
         # The row is replaced where it stands: an assignment never reorders the lanes.
         rows = state["lanes"]
-        changes = {"lanes": [row if entry["id"] == args.lane else entry for entry in rows]
-                   if any(entry["id"] == args.lane for entry in rows) else [*rows, row]}
+        changes = {"lanes": [row if entry["id"] == lane else entry for entry in rows]
+                   if any(entry["id"] == lane for entry in rows) else [*rows, row]}
         if "laneOwnership" not in state:
             for key in keys:
-                if c.lane_of(key, state) != args.lane:
-                    raise Stop(f"{key} is planned for {c.lane_of(key, state)}, not {args.lane}; seed ownership first")
+                if c.lane_of(key, state) != lane:
+                    raise Stop(f"{key} is planned for {c.lane_of(key, state)}, not {lane}; seed ownership first")
             return changes
         planned, queue = state.get("planned", []), state["queue"]
-        moving = [entry for entry in planned if entry["subject"] in keys and entry["lane"] != args.lane]
+        moving = [entry for entry in planned if entry["subject"] in keys and entry["lane"] != lane]
         for entry in moving:
             if entry.get("noChange"):
                 raise Stop(f"{entry['subject']} has a no-change hand-off; settle it before changing its lane")
         changes["planned"] = [
-            {**entry, "lane": args.lane} if entry in moving else entry for entry in planned
+            {**entry, "lane": lane} if entry in moving else entry for entry in planned
         ]
         changes["queue"] = [
-            {**item, "assignedLane": args.lane}
-            if item["subject"] in keys and c.lane_of(item["subject"], state) != args.lane else item
+            {**item, "assignedLane": lane}
+            if item["subject"] in keys and c.lane_of(item["subject"], state) != lane else item
             for item in queue
         ]
         # A reassignment alone doesn't give the receiving lane work on a candidate already in the queue.
         if not any(entry["subject"] in keys and entry["stage"] != "settled" for entry in planned):
             rows = state["lanes"]
-            changes["lanes"] = rows if any(entry["id"] == args.lane for entry in rows) else [
+            changes["lanes"] = rows if any(entry["id"] == lane for entry in rows) else [
                 *rows, {**row, "state": "idle", "focus": ""}
             ]
         previous = {entry["lane"] for entry in moving}
@@ -14542,7 +14659,7 @@ def lead_assign(args) -> None:
 
     if c.record_state().get("laneRegions"):
         git("fetch", "-q", c.remote, c.base_branch)
-    patch_from(assign, f"{args.lane}'s assignment")
+    patch_from(assign, f"{lane}'s assignment")
     rebuild_plan(c)
     tracked = tracked_at_base(c)
     regions = c.record_state().get("laneRegions", [])
@@ -14552,64 +14669,64 @@ def lead_assign(args) -> None:
             for path in story_named_files(c, key, tracked):
                 if path in regional_paths:
                     print(f"{key} names a region-owned file {path} ({owner_words(c, path)}). "
-                          f"{args.lane} may change only its mapped spans.")
+                          f"{lane} may change only its mapped spans.")
     co_changes = [line for key in keys if (line := co_change_warning(c, key, tracked))]
     warnings = [*(named_outside(c, key, outside) for key in keys if (outside := outside_lane(c, key, tracked))),
                 *co_changes]
     if warnings:
-        print(f"Files outside {args.lane}'s owns, before it starts (lead-accept refuses a change to any of them):")
+        print(f"Files outside {lane}'s owns, before it starts (lead-accept refuses a change to any of them):")
         for line in warnings:
             print(f"  {line}")
-        if args.own_co_changed:
+        if plan_root is not None:
             with ownership_lock(c):
-                own_co_changed(c, args.lane, keys, tracked, plan_root)
+                own_co_changed(c, lane, keys, tracked, plan_root)
             print()
         elif co_changes:
             print(f"Grant a named file with lead-own, or plan the story on the lane that owns it; claim the co-changed "
-                  f"files for {args.lane} by assigning with --own-co-changed.\n")
+                  f"files for {lane} by assigning with --own-co-changed.\n")
         else:
-            print(f"Move each to {args.lane}'s owns now, or plan the story on the lane that owns it.\n")
+            print(f"Move each to {lane}'s owns now, or plan the story on the lane that owns it.\n")
         # A named file no lane holds, such as a story's solution note, is claimed by the assignment's --grant.
         ownership = c.effective_ownership(c.record_state())
         unheld = [path for path in dict.fromkeys(f for key in keys for f in outside_lane(c, key, tracked))
                   if not owners_of(ownership, path) and path not in {claim["path"] for claim in regions}]
-        if unheld and not args.own_co_changed:
-            rerun = [*keys, "--lane", args.lane, "--title", args.title, *(["--note", args.note] if args.note else []),
-                     *(["--force"] if args.force else []),
+        if unheld and plan_root is None:
+            rerun = [*keys, "--lane", lane, "--title", title, *(["--note", note] if note else []),
+                     *(["--force"] if force else []),
                      *(arg for path in [*grants, *unheld] for arg in ("--grant", path))]
             print(f"Or claim each file no lane holds with the assignment: {flow_command()} lead-assign "
                   f"{shlex.join(rerun)}\n")
     print_peer_claims(c, [path for key in keys for path in story_named_files(c, key, tracked)])
     # One entry per story, so each ticket's start is its own, made when its lane begins it.
     for key in keys:
-        state_tool("journal", "--kind", "lane.assigned", "--lane", args.lane, "--subject", key, "--data", json.dumps({"title": c.stories[key]["title"], **({"note": args.note} if args.note else {})}))
-    said = [line + ("; assigned anyway (--force)" if state == "not-ready" else "")
-            for state, line in readiness.values() if line]
-    if said:
-        print("Readiness, from the tracker snapshot:")
-        for line in said:
-            print(f"  {line}")
-        print()
-    print(f"Assignment message for {args.lane} ({args.title}):\n")
-    print(f"You are {args.lane} in the {c.delivery} delivery. Read the lane brief first: {c.root / c.lane_brief}\n")
-    seat = lane_seat_words(c, args.lane)
+        state_tool("journal", "--kind", "lane.assigned", "--lane", lane, "--subject", key, "--data",
+                   json.dumps({"title": c.stories[key]["title"], **({"note": note} if note else {}),
+                               **({"base": base} if base else {})}),
+                   *(("--answers", str(answers[key])) if key in answers else ()))
+    lines: list[str] = []
+    lines.append(f"You are {lane} in the {c.delivery} delivery. Read the lane brief first: {c.root / c.lane_brief}\n")
+    seat = lane_seat_words(c, lane)
     if seat:
-        print(f"{seat}\n")
-    print("Your stories, in order (one branch, one review and one hand-off each):")
+        lines.append(f"{seat}\n")
+    lines.append("Your stories, in order (one branch, one review and one hand-off each):")
     for key in keys:
-        print(f"- {key} {c.issue_url.format(key=key)} ({c.label(key)}: {c.stories[key]['title']})")
+        lines.append(f"- {key} {c.issue_url.format(key=key)} ({c.label(key)}: {c.stories[key]['title']})")
     if grants:
-        print(f"\nGranted to you with this assignment, each a whole-file claim: {', '.join(grants)}")
-    print(f"\nBegin each story from the lead checkout {c.root.resolve()}, with:")
+        lines.append(f"\nGranted to you with this assignment, each a whole-file claim: {', '.join(grants)}")
+    if base:
+        lines.append(f"\nIts blocker landed at {base[:12]}; {c.base_branch} holds it, so begin from there.")
+    lines.append(f"\nBegin each story from the lead checkout {c.root.resolve()}, with:")
     for key in keys:
-        print(f"  {flow_command()} lane-start {key} --base {c.base_branch}")
-    if args.note:
-        print(f"\nNote from the lead: {args.note}")
-    print(f"\nRecord: {c.state}")
-    print("\nWhen you hand off a story, or are blocked, end your turn with a short report that opens with the story "
-          "key and the outcome (handed off, or blocked and on what): the lead sees its first lines. Then the branch, "
-          "PR, reviewed head, review rounds and verdicts, gates, in-app checks, and any decision you need from the "
-          "lead. The lead checks the hand-off and tells you when to start your next story.")
+        lines.append(f"  {flow_command()} lane-start {key} --base {c.base_branch}")
+    if note:
+        lines.append(f"\nNote from the lead: {note}")
+    lines.append(f"\nRecord: {c.state}")
+    lines.append("\nWhen you hand off a story, or are blocked, end your turn with a short report that opens with the story "
+                 "key and the outcome (handed off, or blocked and on what): the lead sees its first lines. Then the "
+                 "branch, PR, reviewed head, review rounds and verdicts, gates, in-app checks, and any decision you need "
+                 "from the lead. The lead checks the hand-off and tells you when to start your next story.")
+    return "\n".join(lines)
+
 
 def grant_named(c, lane: str, paths: list[str]) -> None:
     """lead-assign --grant: each path a whole-file claim for ``lane`` in the record, in order, through lead-own
@@ -17252,13 +17369,20 @@ def unread_words(unread: list[dict]) -> str:
     return f"{count}, the latest wake {latest['wake']} ({woke})"
 
 
-def wake_words(wake: dict) -> list[str]:
-    """One wake in the lead's words: what woke it, then each event, lane, signal and claim it carries."""
+def wake_words(wake: dict, c=None) -> list[str]:
+    """One wake in the lead's words: what woke it, then each event, lane, signal and claim it carries. An assignment
+    the supervisor gave when its blocker merged names the message file to send its lane, among the lead's files of
+    ``c``'s delivery."""
     if not wake.get("ok", True):
         return [f"Wake {wake['wake']}: the wait failed: {wake.get('error') or wake.get('code')}"]
     lines = [f"Wake {wake['wake']} ({wake.get('woke')}), through journal entry {wake.get('through')}:"]
     for event in wake.get("events") or []:
         lines.append(f"- entry {event.get('id')}, {event.get('kind')}: {event.get('line') or event.get('head')}")
+        base = (event.get("data") or {}).get("base") if event.get("kind") == "lane.assigned" else None
+        if base:
+            subject = event.get("subject")
+            message = lead_file(c, f"assignments/{subject}.md") if c is not None else f"assignments/{subject}.md"
+            lines.append(f"  {subject} starts on {event.get('lane')} from {base[:12]}: send the lane its message, {message}")
     for lane in wake.get("blockedLanes") or []:
         lines.append(f"- {lane.get('id')} is blocked, waiting on {lane.get('waitingOn')}: {lane.get('focus')}")
     for lane in wake.get("quietLanes") or []:
@@ -17284,7 +17408,7 @@ def lead_wake(args) -> None:
         print("No wake is unread.")
     else:
         for wake in unread:
-            print("\n".join(wake_words(wake)))
+            print("\n".join(wake_words(wake, c)))
     if unread:
         mark = wake_mark(c)
         staging = mark.with_name(f".{mark.name}.{os.getpid()}")
@@ -17972,6 +18096,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                           **({"subject": entry["subject"]} if entry.get("subject") else {}),
                           **({"lane": entry["lane"]} if entry.get("lane") else {}),
                           "fields": {"entry": entry["id"], "detail": holding_words(entry)[:300]}})
+    items += stranded_needs(c, doc)
     items += question_needs(doc)
     if (doc["state"].get("meta") or {}).get("collab"):
         # On a shared record, feedback that stops approval holds until the holder of its section settles it.
@@ -18033,6 +18158,38 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
     items += lane_change_needs(c, doc["state"])
     items += format_needs(c, doc, record_needs(doc, items))
     return say_needs(c, doc, items + waits_needing(c, doc, items))
+
+
+def stranded_assignments(c, doc: dict) -> list[tuple[str, dict]]:
+    """The queued assignments whose blocker closed without merging, each ``(story, its assignment.queued)``: the
+    blocker left the delivery's stories, settled with no change, or the tracker snapshot reads its item completed or
+    canceled while no merged queue row names it. A blocker stopped or put back in the queue leaves its assignment
+    waiting."""
+    if not any(entry["kind"] == "assignment.queued" for entry in doc["journal"]):
+        return []
+    merged = {item["subject"] for item in doc["state"]["queue"] if item["stage"] == "merged"}
+    # A blocker settled with no change never merges either: nothing would ever give the assignment.
+    settled = {item["subject"] for item in doc["state"].get("planned", []) if item["stage"] == "settled"}
+    tracked = tracker_snapshot_items(c) or {}
+    return [(key, queued) for key, queued in queued_assignments(c, doc).items()
+            if (after := queued["data"]["after"]) not in merged
+            and (after not in c.stories or after in settled
+                 or (tracked.get(after) or {}).get("state") in ("completed", "canceled"))]
+
+
+def stranded_needs(c, doc: dict) -> list[dict]:
+    """One "Needs you" item for each queued assignment whose blocker closed without merging, the lead's to assign or
+    withdraw; it holds nothing."""
+    items = []
+    for key, queued in stranded_assignments(c, doc):
+        lane, after = queued["data"]["lane"], queued["data"]["after"]
+        assign = f"{flow_command()} lead-assign {key} --lane {lane} --title {shlex.quote(queued['data']['title'])}"
+        items.append({"holding": False, "source": f"journal entry {queued['id']} (assignment.queued)",
+                      "text": f"{key} was to start on {lane} when {after} merged, and {after} closed without merging",
+                      "clears": f"{assign}, or {flow_command()} lead-assign {key} --withdraw",
+                      "kind": "assignmentStranded", "who": "lead", "subject": key, "lane": lane,
+                      "since": queued.get("at"), "fields": {"on": after}})
+    return items
 
 
 def question_needs(doc: dict) -> list[dict]:
@@ -18302,6 +18459,7 @@ NEED_SCOPES = {
     "trackerLedger": "delivery", "trackerLag": "delivery", "messagingLedger": "delivery", "compounding": "delivery",
     "regrant": "delivery",
     "laneOutside": "delivery", "sibling": "delivery", "free": "delivery", "paused": "delivery",
+    "assignmentStranded": "delivery",
     "healthRunning": "queue", "healthFailed": "queue", "healthFlaky": "queue", "baseHealth": "queue",
     "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
     "stale": "queue", "suiteRunning": "queue",
@@ -21207,7 +21365,7 @@ class Supervisor:
                 taken = take_delivery(c)
                 if taken:
                     entry["delivery"] = taken
-        steps = (("inputs", lambda: inputs_step(c)), ("reconcile", reconcile_once), ("regions", lambda: settle_landings(c)), ("cleanup", cleanup), ("fullHealth", lambda: post_merge_step(c, self.once)),
+        steps = (("inputs", lambda: inputs_step(c)), ("reconcile", reconcile_once), ("assignments", lambda: assignments_step(c)), ("regions", lambda: settle_landings(c)), ("cleanup", cleanup), ("fullHealth", lambda: post_merge_step(c, self.once)),
                  ("peers", lambda: self.peer_merges(entry)), ("target", lambda: self.target_settles(entry)),
                  ("grants", lambda: auto_grant_step(c)),
                  ("planView", lambda: planning_plan_step(c)),
@@ -24253,7 +24411,7 @@ COLLAB_POLL_FLOOR = 2
 # record: "delivery" and "queue" run only where the seat holds that scope; "lane" runs on every seat, for the stories of
 # the lanes it holds, whose checkouts and review rounds are on its machine; "every" runs on every seat. The
 # orchestration guide's "Which machine runs what" table says the same.
-SHARED_STEPS = {"reconcile": "delivery", "regions": "delivery", "peers": "delivery", "target": "delivery", "grants": "delivery", "planView": "delivery",
+SHARED_STEPS = {"reconcile": "delivery", "assignments": "delivery", "regions": "delivery", "peers": "delivery", "target": "delivery", "grants": "delivery", "planView": "delivery",
                 "finish": "delivery",
                 "publish": "delivery", "cleanupBeforeClose": "delivery", "friction": "delivery", "closeOut": "delivery", "carried": "delivery",
                 "fullHealth": "queue", "lenses": "lane", "cleanup": "lane", "deferrals": "lane", "blockers": "every", "inputs": "every",
@@ -25615,8 +25773,12 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(fn=lead_add_lane)
     p = command(sub, "lead-claims", help="whether the queue would accept each story's ownership after syncing it")
     p.add_argument("keys", nargs="*"); p.set_defaults(fn=lead_claims)
-    p = command(sub, "lead-assign"); p.add_argument("keys", nargs="+"); p.add_argument("--lane", required=True)
-    p.add_argument("--title", required=True); p.add_argument("--note")
+    p = command(sub, "lead-assign"); p.add_argument("keys", nargs="+"); p.add_argument("--lane")
+    p.add_argument("--title"); p.add_argument("--note")
+    p.add_argument("--after", metavar="BLOCKER",
+                   help="queue the assignment to start when BLOCKER, a story of the delivery, merges; assigned at once "
+                        "when it has merged already")
+    p.add_argument("--withdraw", action="store_true", help="end the stories' queued assignments")
     p.add_argument("--force", action="store_true",
                    help="assign a story whose tracker item doesn't offer its next start move")
     p.add_argument("--own-co-changed", action="store_true",
