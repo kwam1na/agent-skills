@@ -1580,7 +1580,26 @@ class LeadCoordinationTests(unittest.TestCase):
                 self.assertEqual(self.client("red", "read")["status"], "uncertain")
                 self.assertEqual(self.client("red", *self.landed)["status"], "uncertain")
                 self.assertEqual(self.forge.posts, [])
-            self.assertEqual(self.client("red", "read")["requests"][0]["timing"], "acknowledged")
+            recovered = self.client("red", "read")
+            self.assertEqual(recovered["requests"][0]["timing"], "acknowledged")
+            self.assertEqual((recovered["commentCount"], len(recovered["messages"])), (3, 2))
+
+    def test_an_invalid_comment_count_never_proves_an_empty_thread(self):
+        grant = self.grant("blue")
+        original = self.command.api
+        for count in (-1, False, "0", 0.0, None):
+            def invalid(endpoint, body=None, **kwargs):
+                row = original(endpoint, body, **kwargs)
+                if endpoint == self.forge.endpoint:
+                    row["comments"] = count
+                return row
+
+            with self.subTest(count=count), mock.patch.object(self.command, "api", invalid):
+                self.assertEqual(self.client("blue", "read")["status"], "uncertain")
+                self.assertEqual(self.client("blue", *self.request)["status"], "uncertain")
+                self.assertEqual(self.forge.posts, [])
+                self.assertEqual(json.loads(grant.read_text())["pending"], {})
+        self.assertEqual(self.client("blue", "read")["commentCount"], 0)
 
     def test_conflicting_forge_or_custom_adapter_never_reaches_the_network(self):
         self.grant("blue")
@@ -1694,6 +1713,10 @@ class LeadCoordinationTests(unittest.TestCase):
 
     def test_the_account_must_still_match_after_reading_the_issue(self):
         self.grant("blue")
+        self.forge.login, self.forge.switch_login = "other-user", "shared"
+        self.assertEqual(self.client("blue", *self.request)["status"], "held")
+        self.assertEqual([argv[6] for argv in self.forge.args], ["user"])
+        self.forge.login = "shared"
         self.forge.switch_login = "other-user"
         self.assertEqual(self.client("blue", *self.request)["status"], "held")
         self.assertEqual(self.forge.posts, [])
@@ -1702,23 +1725,54 @@ class LeadCoordinationTests(unittest.TestCase):
         self.assertEqual(self.client("blue", *self.request)["status"], "confirmed")
         self.assertEqual(len(self.forge.posts), 1)
 
+    def test_an_account_recheck_failure_never_removes_another_pending_item_or_reserves_an_unsent_one(self):
+        grant = self.grant("blue")
+        self.forge.failure = "delay"
+        self.assertEqual(self.client("blue", *self.request)["status"], "uncertain")
+        prior = grant.read_bytes()
+        other = ["send", "REQUEST", "op-2", "--timing", "later"]
+        original = self.command.api
+        for defect, expected in (("denied", "held"), ("invalid", "held"), ("unavailable", "uncertain")):
+            users = []
+
+            def failure(endpoint, body=None, **kwargs):
+                if endpoint == "user":
+                    users.append(endpoint)
+                    if len(users) == 2:
+                        if defect == "unavailable":
+                            raise self.command.Uncertain("Lookup failed")
+                        return {} if defect == "invalid" else {"login": "other-user"}
+                return original(endpoint, body, **kwargs)
+
+            with self.subTest(defect=defect), mock.patch.object(self.command, "api", failure):
+                self.assertEqual(self.client("blue", *other)["status"], expected)
+                self.assertEqual(grant.read_bytes(), prior)
+                self.assertEqual(len(self.forge.posts), 1)
+        self.assertEqual(self.client("blue", *self.request)["status"], "uncertain")
+        self.assertEqual(len(self.forge.posts), 1)
+        self.forge.failure = None
+        self.assertEqual(self.client("blue", *other)["status"], "confirmed")
+        self.assertEqual(len(self.forge.posts), 2)
+
     def test_only_a_fixed_cli_environment_allows_writing_and_it_cannot_change_during_the_send(self):
         grant = self.grant("blue")
-        os.environ.clear()
-        self.assertEqual(self.client("blue", *self.request)["status"], "held")
+        for environment in ({}, {"GH_TOKEN": "   "}, {"GITHUB_TOKEN": " \t "}):
+            with mock.patch.object(self.command.os, "environ", environment):
+                self.assertEqual(self.client("blue", *self.request)["status"], "held")
         self.assertEqual(self.forge.args, [])
         self.assertEqual(self.client("blue", "read")["status"], "complete")
         self.assertEqual(self.forge.posts, [])
         self.assertEqual(json.loads(grant.read_text())["pending"], {})
-        os.environ["GITHUB_TOKEN"] = "controlled-fixture"
+        alternative = {"GITHUB_TOKEN": "controlled-fixture"}
         contexts = []
 
         def changing_environment(argv, **kwargs):
             contexts.append(kwargs.get("env"))
-            os.environ["GH_TOKEN"] = "other-fixture"
+            alternative["GH_TOKEN"] = "other-fixture"
             return self.forge.gh(argv, **kwargs)
 
-        with mock.patch.object(self.command.subprocess, "run", changing_environment):
+        with mock.patch.object(self.command.os, "environ", alternative), \
+                mock.patch.object(self.command.subprocess, "run", changing_environment):
             result = self.client("blue", *self.request)
         self.assertEqual(result["status"], "confirmed")
         self.assertEqual(len(self.forge.posts), 1)
@@ -1727,7 +1781,22 @@ class LeadCoordinationTests(unittest.TestCase):
 
     def test_all_public_fields_reject_private_paths_or_token_shaped_data_before_sending(self):
         self.grant("blue")
+        snippets = [
+            '{"API_KEY": "placeholder"}', '{"GITHUB_TOKEN":"placeholder"}', "'password': 'placeholder'",
+            "release --password sample", "--client-secret sample", "Bearer placeholder", "private_key=sample",
+            "run -token sample", "run --client-secret-value sample", "api key=sample", "private-key=sample",
+            "accesskey=sample", "run --token-file sample", "run --password=sample",
+            "Authorization: sample", "Cookie: sample", "passwd=sample", "credential=sample", "access_key_id=sample",
+            "source=C:\\local\\notes", r"source=\\machine\share", "source=~/notes", "read nested/.git/config",
+            "read .aws/config", "read .npmrc", "read .netrc", "github_pat_placeholder",
+            *("gh" + kind + "_placeholder" for kind in "pousr"),
+        ]
+        for text in snippets:
+            with self.subTest(text=text):
+                self.assertEqual(self.client("blue", *self.request, "--note", text)["status"], "held")
         for details in (["--note", "source=/Users/test/private"], ["--timing", "AUTH_TOKEN=placeholder"],
+                        ["--note", '{"LINEAR_API_KEY":"fixture-only"}'], ["--timing", '{"API_KEY": "placeholder"}'],
+                        ["--timing", "run --password fixture-only"], ["--note", "run --token fixture-only"],
                         ["--note", "GITHUB_TOKEN=example"], ["--note", "See .orchestration/state/secrets"],
                         ["--note", "read ../private"], ["--path", "private/.ssh/id_rsa"],
                         ["--path", "src/ghp_placeholder"], ["--note", "https://user:password@example.test"]):
@@ -1735,11 +1804,17 @@ class LeadCoordinationTests(unittest.TestCase):
                 self.assertEqual(self.client("blue", *self.request, *details)["status"], "held")
         self.assertEqual(self.client("blue", "send", "REQUEST", "ghp_placeholder", "--timing", "now")["status"],
                          "held")
+        original = self.forward
         for sender, recipient in (("ghp_placeholder", "red"), ("blue", "ghp_placeholder")):
             self.forward = [*self.forward[:4], "--lead", sender + "=shared", "--peer", recipient + "=shared"]
             self.grant("blue")
             self.assertEqual(self.client("blue", *self.request)["status"], "held")
         self.assertEqual(self.forge.posts, [])
+        self.forward = original
+        note = "Dependencies tracked in src/path.py"
+        self.assertEqual(self.client("blue", *self.request, "--note", note)["status"], "confirmed")
+        self.assertEqual(len(self.forge.posts), 1)
+        self.assertEqual(json.loads(self.forge.posts[0])["body"].splitlines()[-1], "Note: " + note)
 
     def test_the_last_send_can_still_be_reconciled_when_others_extend_the_thread(self):
         self.grant("blue")
@@ -1752,10 +1827,40 @@ class LeadCoordinationTests(unittest.TestCase):
         self.assertEqual(self.client("blue", *fresh)["status"], "held")
         self.forge.add("another comment")
         link = self.forge.link + "#issuecomment-5000"
+        self.assertEqual(self.client("blue", "read")["commentCount"], 5001)
         self.assertEqual(self.client("blue", "reconcile"), {"status": "confirmed", "receipts": {"REQUEST op-1": link}})
         self.assertEqual(self.client("blue", *self.request)["permalink"], link)
         self.assertEqual(self.client("blue", *fresh)["status"], "held")
         self.assertEqual(len(self.forge.posts), 1)
+
+    def test_distinct_landings_keep_their_order_independently_of_timing_until_the_request_is_ambiguous(self):
+        self.grant("red")
+        body = "REQUEST blue → red · op-1"
+        self.forge.add(body)
+
+        def request():
+            return self.client("blue", "read")["requests"][0]
+
+        self.assertEqual(request()["landing"], "unreported")
+        expected = []
+        for commit in ("b" * 40, "a" * 40):
+            result = self.client("red", "send", "LANDED", "op-1", "--commit", commit)
+            self.assertEqual(result["status"], "confirmed")
+            expected.append({"commit": commit, "permalink": self.forge.link + f"#issuecomment-{len(expected) + 2}"})
+            self.assertEqual(result["permalink"], expected[-1]["permalink"])
+            current = request()
+            self.assertEqual((current["timing"], current["landing"], current["landings"]),
+                             ("unanswered", "reported", expected))
+        self.forge.add("ACK red → blue · op-1")
+        self.forge.add("CONFLICT red → blue · op-1")
+        disputed = request()
+        self.assertEqual((disputed["timing"], disputed["landing"], disputed["landings"]),
+                         ("uncertain", "reported", expected))
+        self.forge.add(body)
+        duplicate = request()
+        self.assertEqual((duplicate["timing"], duplicate["landing"], duplicate["landings"]),
+                         ("uncertain", "uncertain", []))
+        self.assertEqual(len(self.forge.posts), 2)
 
     def test_duplicate_commit_with_a_different_body_holds_even_when_one_payload_matches(self):
         self.grant("red")
@@ -1773,6 +1878,12 @@ class LeadCoordinationTests(unittest.TestCase):
         self.assertEqual(self.client("red", "reconcile")["status"], "uncertain")
         self.assertEqual(len(self.forge.posts), 1)
         self.forge.visible[-1]["body"] = posted.replace("a" * 40, "b" * 40)
+        corrected = self.client("blue", "read")["requests"][0]
+        self.assertEqual(corrected["landing"], "reported")
+        self.assertEqual(corrected["landings"], [
+            {"commit": "a" * 40, "permalink": self.forge.link + "#issuecomment-2"},
+            {"commit": "b" * 40, "permalink": self.forge.link + "#issuecomment-3"},
+        ])
         result = self.client("red", *self.landed)
         self.assertEqual(result["permalink"], self.forge.link + "#issuecomment-2")
         self.assertEqual(len(self.forge.posts), 1)

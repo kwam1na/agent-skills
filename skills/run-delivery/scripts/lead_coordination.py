@@ -22,9 +22,11 @@ TOKEN = r"[a-z0-9][a-z0-9_-]{0,63}"
 KINDS = ("REQUEST", "ACK", "CONFLICT", "LANDED")
 HEADER = re.compile(rf"({'|'.join(KINDS)}) ({TOKEN}) → ({TOKEN}) · ({TOKEN})")
 SHA = r"[a-f0-9]{40}(?:[a-f0-9]{24})?"
+ACCESS_FIELD = r"(?:password|passwd|token|secret|(?:api|private|access)[-_ ]?key|credential|authorization|cookie)"
 PRIVATE = re.compile(
     r"gh[pousr]_|github_pat_|\bbearer\s+|"
-    r"(?:password|passwd|token|secret|api[-_]?key|private[-_]?key|credential|authorization|cookie)[a-z0-9_-]*\s*[:=]|"
+    rf"{ACCESS_FIELD}[a-z0-9_-]*['\"]?\s*[:=]|"
+    rf"(?<![a-z0-9_-])--?[a-z0-9_-]*{ACCESS_FIELD}[a-z0-9_-]*\s+\S|"
     r"(?:^|[^a-z0-9_.-])(?:~?/|[a-z]:[\\/]|\\\\)|"
     r"(?:^|[^a-z0-9_.-])\.(?:\.|env|git|orchestration|ssh|aws|npmrc|netrc)(?=[.\\/\s]|$)",
     re.IGNORECASE,
@@ -274,15 +276,10 @@ def send(path, grant, args):
         if prior and (args.kind != "LANDED" or any(m["commit"] == args.commit for m in prior)):
             raise Uncertain("This identity already has a different or ambiguous message. Check the thread.")
         require(len(pending) < LIMIT, "pending store full. Reconcile earlier sends first")
+        # Finish the preflight before reserving. A failed account lookup leaves every older reservation intact.
+        require(api("user", env=env)["login"].lower() == scope["author"], "the active GitHub account changed")
         pending[key] = expected
         persist(path, grant)
-        # Check the same account again after a potentially long paginated read.
-        try:
-            require(api("user", env=env)["login"].lower() == scope["author"], "the active GitHub account changed")
-        except (Held, Uncertain, KeyError, TypeError, AttributeError):
-            del pending[key]  # No write was attempted.
-            persist(path, grant)
-            raise
         try:
             api(f"repos/{scope['repository']}/issues/{scope['issue']}/comments", body, env=env)
         except Uncertain:

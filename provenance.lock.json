@@ -1199,7 +1199,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/lead_coordination.py",
-          "sha256": "59e88044cec51efe489a1afc56dbbd21602bab902cf624facb4658121b24cc11"
+          "sha256": "8146e279e604747985cd6f42efcc12c897bfd40b036fa3acde4b567db1dc79fc"
         },
         {
           "path": "skills/run-delivery/scripts/messaging.py",
