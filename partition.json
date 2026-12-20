@@ -2899,21 +2899,17 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 612
+        "seq": 620
       },
       "path": "meta/sources",
       "value": {
         "forge": {
-          "lastReadAt": "2026-12-20T16:03:14Z",
-          "reason": "the command exited with 1",
-          "since": "2026-12-20T16:06:19.209597Z",
-          "status": "stale"
+          "since": "2026-12-20T17:54:03.804545Z",
+          "status": "observed"
         },
         "tracker": {
-          "lastReadAt": "2026-12-20T16:03:13Z",
-          "reason": "the command exited with 1",
-          "since": "2026-12-20T16:06:19.209568Z",
-          "status": "stale"
+          "since": "2026-12-20T17:54:03.804521Z",
+          "status": "observed"
         }
       }
     },
@@ -21572,5 +21568,5 @@
       "removed": true
     }
   ],
-  "through": 617
+  "through": 620
 }
