@@ -3405,9 +3405,13 @@ class LeadAuthorizedMergeTests(CharacterizationCase):
                                  ("ownership.revoked", "lane-1", {"path": "src/app.txt"}, None, None)])
 
         self.assertTrue(state("show")["reviewEvidence"]["FX-2"]["unavailable"])
+        # The lead's checkout reads trailers with another separator too: acceptance reads the base merge's own.
+        sh("git", "config", "trailer.separators", "=", cwd=m)
         flow("lead-accept", "FX-2")
         doc = self.shown(record)
         self.assertEqual(doc["state"]["queue"][0]["head"], head)
+        checked = next(e for e in reversed(doc["journal"]) if e["kind"] == "handoff.checked" and e["subject"] == "FX-2")
+        self.assertIn(f"review captured at {reviewed} and carried to {head}", checked["data"]["notes"])
         captured = next(e["data"] for e in doc["journal"]
                         if e["kind"] == "review.recorded" and e["subject"] == "FX-2")
         self.assertEqual(captured["candidateRef"], reviewed)
@@ -3481,6 +3485,188 @@ class LeadAuthorizedMergeTests(CharacterizationCase):
         self.assertIn("writer_not_owned: FX-2 changes files outside lane-1's", out)
         self.assertIn(f"{file}: {file} [9, 17) at {changed[:12]}: the file changed since {base[:12]}", out)
         self.assertIn(f"Regrant it at {base[:12]}", out)
+
+    def test_a_listing_whose_merge_recomputed_only_digests_carries_the_review(self) -> None:
+        """Decision 8: a regenerable listing reads the same across an authorized base merge when the story adds and
+        removes none of its outputs and its hunks differ only in recomputed sha256 digests. Any other difference in it,
+        and a 64-hex value in a file that is no listing, is refused as before; an unchanged listing is never read."""
+        fx = self.assigned_fixture()
+        m = fx.main
+        lock, a, b, hexed = "outputs.lock.json", "src/one-a.txt", "src/one-b.txt", "src/one-hex.txt"
+        calls = fx.tmp / "listing-calls"
+        failing = fx.tmp / "listing-fails"
+        (m / "tools/list_outputs.py").write_text(
+            "import json, os, sys\nopen(sys.argv[1], 'a').write('listed\\n')\n"
+            "sys.exit(1) if os.path.exists(sys.argv[2]) else None\n"
+            "print(json.dumps(sorted(entry['path'] for entry in json.load(sys.stdin)['outputs'])))\n")
+        (m / ".agents/orchestration.json").write_text(json.dumps({"regenerable": {
+            "paths": [lock], "regenerators": [["true"]], "listings": [
+                {"path": lock, "argv": [sys.executable, "-B", "tools/list_outputs.py", str(calls), str(failing)]}]}},
+            indent=2))
+        delivery = m / ".agents/deliveries/FX-1.json"
+        data = json.loads(delivery.read_text())
+        data["stories"]["FX-2"]["inApp"] = "none"
+        delivery.write_text(json.dumps(data, indent=2))
+        digest = lambda n: f"{n:064x}"
+
+        def regenerate(root, outputs=(a, b), version=1):
+            # As the binding's own regenerator does: each listed output's sha256, one line each.
+            listed = [{"path": path, "sha256": hashlib.sha256((root / path).read_bytes()).hexdigest()} for path in outputs]
+            (root / lock).write_text(json.dumps({"version": version, "outputs": listed}, indent=2) + "\n")
+
+        def lines(name, *edits):
+            text = [f"{name} {n}\n" for n in range(1, 11)]
+            for line, value in edits:
+                text[line - 1] = value
+            return "".join(text)
+
+        (m / a).write_text(lines("a"))
+        (m / b).write_text(lines("b"))
+        (m / hexed).write_text(f"value {digest(0)}\n")
+        regenerate(m)
+        commit(m, "A listing of two outputs")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+
+        def flow(*args, cwd=m):
+            code, out = fx.flow(*args, cwd=cwd)
+            self.assertEqual(code, 0, out)
+            return out
+
+        def head_of(cwd):
+            return sh("git", "rev-parse", "HEAD", cwd=cwd).stdout.strip()
+
+        def base_moves(files):
+            for path, text in files.items():
+                (m / path).write_text(text)
+            regenerate(m)
+            commit(m, "The base moves")
+            flow("lead-push")
+            return head_of(m)
+
+        wt = fx.lane("FX-2")
+        (wt / a).write_text(lines("a", (2, "a two, the story's\n")))
+        (wt / hexed).write_text(f"value {digest(1)}\n")
+        regenerate(wt)
+        commit(wt, "FX-2: the story")
+        reviewed = head_of(wt)
+        review = wt / ".orchestration/review/FX-2"
+        review.mkdir(parents=True)
+        (review / "context.md").write_text("- fixture evidence\n")
+        flow("gate", "FX-2", cwd=wt)
+
+        def reviewed_round(n):
+            flow("review-prepare", "FX-2", "--round", n, cwd=wt)
+            write_results(review, n, "FX-2", fx.lenses(wt))
+            flow("review-reduce", "FX-2", "--round", n, cwd=wt)
+
+        reviewed_round(1)
+        flow("push", "FX-2", cwd=wt)
+        body = fx.tmp / "body.md"
+        body.write_text("Summary\n")
+        url = "https://forge.test/pr/1"
+        flow("open-pr", "FX-2", "--title", "FX-2: one", "--body-file", body, cwd=wt)
+
+        def merged(base, resolve=None, outputs=(a, b)):
+            # The merge the lead authorizes, finished as printed after the listing is regenerated and any resolution.
+            sh("git", "reset", "-q", "--hard", reviewed, cwd=wt)
+            out = flow("lead-authorize-base-merge", "FX-2", "--reviewed", reviewed, "--base", base)
+            printed = out.splitlines()
+            merge = shlex.split(next(line for line in printed if line.startswith("git merge ")))
+            finish = shlex.split(printed[printed.index(next(line for line in printed if line.startswith("If a merge"))) + 1])
+            sh(*merge, "--no-commit", cwd=wt, check=False)
+            regenerate(wt, outputs)
+            if resolve:
+                resolve()
+            sh("git", "add", "-A", cwd=wt)
+            sh(*finish, cwd=wt)
+            sh("git", "push", "-q", "--force", "origin", "HEAD:feature/FX-2", cwd=wt)
+            return head_of(wt)
+
+        def handed():
+            return fx.flow("handoff", "FX-2", "--pr", url, cwd=wt)
+
+        def carried():
+            code, out = handed()
+            self.assertEqual(code, 2, out)
+            self.assertNotIn("review the new head", out)
+            self.assertIn("gates ran at", out)  # past the carry, at the gates it reran no gate for
+
+        def refused(*named):
+            code, out = handed()
+            self.assertEqual(code, 2, out)
+            self.assertIn("review the new head", out)
+            self.assertIn(f"changes the story delta for {', '.join(named)}\n", out)
+
+        def calls_made():
+            return len(calls.read_text().splitlines()) if calls.exists() else 0
+
+        # A base that changes only another output: the listing's hunks read the same, and the carry reads no listing.
+        merged(base_moves({b: lines("b", (8, "b eight, the base's\n"))}))
+        before = calls_made()
+        carried()
+        unread = calls_made() - before
+        self.assertEqual(unread, 3)  # the hand-off's own listing check, which reads it whatever the carry does
+        moved = base_moves({a: lines("a", (2, "a two, the story's\n"), (8, "a eight, the base's\n"))
+                            .replace("a two, the story's\n", "a 2\n"), b: lines("b", (8, "b eight, the base's\n"))})
+        with self.subTest("the story adds an output in the merge: compared as written"):
+            def adds():
+                (wt / "src/one-c.txt").write_text("c\n")
+                regenerate(wt, (a, b, "src/one-c.txt"))
+            merged(moved, adds)
+            refused(lock, "src/one-c.txt")
+        with self.subTest("the merge also changes a field that is no digest"):
+            merged(moved, lambda: regenerate(wt, version=2))
+            refused(lock)
+        with self.subTest("a 64-hex value in a file that is no listing"):
+            merged(moved, lambda: (wt / hexed).write_text(f"value {digest(2)}\n"))
+            refused(hexed)
+        with self.subTest("the merge also changes the listing's mode"):
+            merged(moved, lambda: (wt / lock).chmod(0o755))
+            refused(lock)
+        # The base changes other lines of a file the story changed: its digest differs only in value, and carries.
+        before = calls_made()
+        merged(moved)
+        carried()
+        self.assertEqual(calls_made() - before, unread + 4)  # the outputs at both bases, the reviewed head and the merge
+        with self.subTest("a listing that can't be read at one of those commits"):
+            failing.write_text("")
+            refused(lock)
+            failing.unlink()
+        # The story's own reviewed change adds an output: its review isn't carried, though the masked lines match.
+        flow("lead-own", "--grant", lock, "--lane", "lane-1")
+        sh("git", "reset", "-q", "--hard", reviewed, cwd=wt)
+        (wt / "src/one-c.txt").write_text("c\n")
+        regenerate(wt, (a, b, "src/one-c.txt"))
+        commit(wt, "FX-2: the story adds an output")
+        reviewed = adding = head_of(wt)
+        reviewed_round(2)
+        merged(moved, outputs=(a, b, "src/one-c.txt"))
+        refused(lock)
+        # Without it again, reviewed once more, the merge carries the review into the hand-off.
+        sh("git", "reset", "-q", "--hard", adding, cwd=wt)
+        (wt / "src/one-c.txt").unlink()
+        regenerate(wt)
+        commit(wt, "FX-2: the story lists its two outputs again")
+        reviewed = head_of(wt)
+        reviewed_round(3)
+        head = merged(moved)
+        flow("gate", "FX-2", cwd=wt)
+        flow("handoff", "FX-2", "--pr", url, cwd=wt)
+        hand = [e for e in self.shown(fx.tmp / "record")["journal"] if e["kind"] == "candidate.handed"][-1]
+        self.assertEqual((hand["data"]["head"], hand["data"]["carry"]["from"], hand["data"]["carry"]["baseCommits"]),
+                         (head, reviewed, [moved]))
+
+    def test_the_digest_mask_reads_only_whole_64_hex_runs(self) -> None:
+        """Decision 8's mask: each run of exactly 64 lowercase hex digits becomes one placeholder; shorter, longer and
+        uppercase runs stay as they are."""
+        run64 = "0123456789abcdef" * 4
+        for line, expected in ((f'+  "sha256": "{run64}",', '+  "sha256": "<sha256>",'),
+                               (f"-{run64} {run64}", "-<sha256> <sha256>"),
+                               (f"+{run64}0", f"+{run64}0"),
+                               (f"+{run64[:-1]}", f"+{run64[:-1]}"),
+                               (f"+{run64.upper()}", f"+{run64.upper()}")):
+            with self.subTest(line=line):
+                self.assertEqual(self.call("digests_masked", [line]), [expected])
 
     def test_a_merge_authorized_after_it_was_made_and_lines_granted_at_its_base_hand_off(self) -> None:
         """The lead authorizes a merge the lane already made, by its exact commit and parents, and the lane hands it off
@@ -3703,6 +3889,23 @@ class LeadAuthorizedMergeTests(CharacterizationCase):
         flow("lead-push")
         flow("lead-own", "--revoke-region", file, *regranted)
         flow("lead-own", "--region", file, *story_claim)
+
+        # A claim anchored off the delivery base, on a file unchanged since the fork, holds no line after the merge:
+        # with the claim at the merged-in base set aside, it is the only one on the file a merge could take.
+        state_tool = fx.release / "skills/orchestrate-work/scripts/delivery_state.py"
+        kept = self.shown(record)["state"]
+        off = {"lane": "lane-1", "path": file, "baseHead": off_base, "start": 2, "end": 5}
+        regions = [claim for claim in kept["laneRegions"] if (claim["path"], claim["baseHead"]) != (file, upstream)]
+        sh(sys.executable, "-B", state_tool, "--dir", record, "patch", "--writer", "lead", "--version", kept["version"],
+           "--patch", json.dumps({"laneRegions": [*regions, off]}))
+        at(merged)
+        text = (wt / file).read_text().splitlines(keepends=True)
+        (wt / file).write_text("".join([*text[:2], "off-base edit\n", *text[3:]]))
+        commit(wt, "FX-2: a line only an off-base claim covers")
+        refused(f"{file} changes after the base merge {merged[:12]} outside any region the lead granted lane-1")
+        now = self.shown(record)["state"]
+        sh(sys.executable, "-B", state_tool, "--dir", record, "patch", "--writer", "lead", "--version", now["version"],
+           "--patch", json.dumps({"laneRegions": kept["laneRegions"]}))
 
         # Lines inside regions granted at the merged-in base and later, on a file unchanged since it, hand off.
         after_merge(12, 17)

@@ -7155,6 +7155,16 @@ def separator_marked(hunk: list) -> list:
     return [line for index, line in enumerate(marked) if index not in taken]
 
 
+DIGEST_RUN = "(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])"
+
+
+def digests_masked(hunk: list) -> list:
+    """Decision 8: one hunk's lines, bytes or str, with each run of 64 lowercase hex digits read as one placeholder,
+    so a listing's recomputed sha256 reads as the line it replaced."""
+    return [re.sub(DIGEST_RUN, "<sha256>", line) if isinstance(line, str)
+            else re.sub(DIGEST_RUN.encode(), b"<sha256>", line) for line in hunk]
+
+
 def shown_lines(lines: list[bytes], limit: int = 10) -> list[str]:
     text = [line.decode("utf-8", "replace") for line in lines[:limit]]
     if len(lines) > limit:
@@ -7163,10 +7173,12 @@ def shown_lines(lines: list[bytes], limit: int = 10) -> list[str]:
 
 
 def check_base_merge_delta(c, state: dict, lane: str, prior: str, head: str, old_base: str, new_base: str,
-                           merges_after: bool = False) -> None:
+                           merges_after: bool = False, key: str | None = None) -> None:
     """Decision 1's carry: the story's own change, `old_base..prior`, reads the same as `new_base..head`. The same
     paths, each with the same status and modes and the same hunks in order, compared both ways. Who owns what the base
-    touched doesn't matter; a region claim must still map from the old base to the new one, for ownership."""
+    touched doesn't matter; a region claim must still map from the old base to the new one, for ownership. Decision 8:
+    a listing the base binding declares reads the same when the story adds and removes none of its outputs and its
+    hunks differ only in recomputed digests."""
     helper = _region_ownership()
     regions = [claim for claim in state.get("laneRegions", []) if claim["lane"] == lane]
     differing = []
@@ -7191,6 +7203,24 @@ def check_base_merge_delta(c, state: dict, lane: str, prior: str, head: str, old
             raise Stop(f"{claim['path']} [{claim['start']}, {claim['end']}) at {claim['baseHead'][:12]} does not map across "
                        f"the base merge {head[:12]} ({error}): the lead regrants it at {new_base[:12]}, the base the "
                        f"merge brings in") from error
+    listings = {entry["path"]: entry["argv"] for entry in ((c.binding or {}).get("regenerable") or {}).get("listings") or []}
+    reading: list = []
+
+    def same_outputs(path: str) -> bool:
+        """Whether the story adds and removes none of the outputs ``path`` lists: the same set at the old base and
+        the reviewed head, and at the new base and the merge. Read only for a listing whose raw hunks differ."""
+        if not reading:
+            reading.extend(listing_reader(c, key, head))
+        merge_queue, reader, values = reading
+        try:
+            old_base_set, prior_set, new_base_set, head_set = (
+                set(reader.listed_outputs(repo(), path, listings[path], commit, which, values))
+                for commit, which in ((old_base, "old base"), (prior, "reviewed head"), (new_base, "new base"),
+                                      (head, "merge")))
+        except merge_queue.Stop:
+            return False
+        return old_base_set == prior_set and new_base_set == head_set
+
     try:
         before, after = (delta_entries(helper, c.root, base, tip)
                          for base, tip in ((old_base, prior), (new_base, head)))
@@ -7200,7 +7230,9 @@ def check_base_merge_delta(c, state: dict, lane: str, prior: str, head: str, old
                    delta_hunks(helper, c.root, old_base, prior, raw_path) if raw_path in before else [])
             new = (after.get(raw_path),
                    delta_hunks(helper, c.root, new_base, head, raw_path) if raw_path in after else [])
-            if old == new:
+            if old == new or (path in listings and old[0] == new[0]
+                              and [digests_masked(h) for h in old[1]] == [digests_masked(h) for h in new[1]]
+                              and same_outputs(path)):
                 continue
             differing.append(path)
             if first is None:
@@ -7277,7 +7309,7 @@ def verify_base_merge(c, key: str, lane: str, reviewed: str, head: str, doc: dic
             raise Stop(f"{base} does not advance the candidate's delivery-base ancestor")
         following = lineage[history[index + 1]] if index + 1 < len(history) else []
         check_base_merge_delta(c, doc["state"], lane, prior, merge, old_base, new_base,
-                               merges_after=len(following) == 2 and following[0] == merge)
+                               merges_after=len(following) == 2 and following[0] == merge, key=key)
         base_commits.append(base)
         prior = merge
     return {"reviewed": reviewed, "baseCommits": base_commits}
@@ -9523,10 +9555,11 @@ def lead_plan(args) -> None:
     c = cfg()
     if args.action == "change":
         # A flag the kind doesn't read is refused rather than ignored: --criterion on a story's removal once removed
-        # the whole story. --lane and --after are for a story --kind added brings into the delivery.
+        # the whole story. --lane is for a story --kind added brings into the delivery, and --after for that story or,
+        # with --kind changed alone, a story's new dependencies.
         takes = {"subjects": ("added", "removed", "relaxed", "changed", "lenses"),
                  "criterion": ("added", "removed", "relaxed", "changed"),
-                 "text": ("added", "relaxed", "changed", "finish"), "lane": ("added",), "after": ("added",),
+                 "text": ("added", "relaxed", "changed", "finish"), "lane": ("added",), "after": ("added", "changed"),
                  "finish": ("finish",), "covers": ("finish",), "label": ("finish",), "lenses": ("lenses",)}
         for flag, kinds in takes.items():
             given = getattr(args, flag) != [] if flag == "subjects" else getattr(args, flag) is not None  # --subjects defaults to []
@@ -9576,6 +9609,7 @@ def lead_plan(args) -> None:
     if unknown and not new_story:
         raise Stop(f"{', '.join(unknown)} isn't a story of {c.delivery}")
     planned_after = None
+    new_after = None  # (story, its new `after`), for its planned entry once the change is committed
     record_finish = None
     reword_finish = None
     wording = None  # a finish line's (before, after) wording, recorded as its own change when its covers change too
@@ -9607,6 +9641,45 @@ def lead_plan(args) -> None:
         current = (c.root / c.plan).read_text()
         if story_section(plan_sections(current), key) is None:
             plan_text = plan_with_story(current, key, args.title, args.lane, after, args.why)
+    elif args.kind == "changed" and args.after is not None:
+        # A story's dependencies alone: its `after` in the delivery file and its planned entry. The plan's own lane
+        # sentence is left as it reads; the plan chapter shows the change.
+        if args.criterion is not None or args.text is not None:
+            raise Stop("--kind changed takes --after alone or --criterion with --text: --after changes a story's "
+                       "dependencies, --criterion one of its criteria")
+        if len(change["subjects"]) != 1:
+            raise Stop("--kind changed with --after takes one story in --subjects")
+        key = change["subjects"][0]
+        if (c.state / "state.json").exists() and any(item["subject"] == key and item["stage"] == "merged"
+                                                     for item in load_state()["state"]["queue"]):
+            raise Stop(f"{key} has merged, so its dependencies no longer order anything")
+        after = list(dict.fromkeys(args.after))
+        held = sibling_story_keys(getattr(c, "state", None))
+        strangers = [other for other in after if other not in stories and other not in held]
+        if strangers:
+            raise Stop(f"--after {', '.join(strangers)} isn't a story of {c.delivery} or of a sibling delivery it has "
+                       "read")
+        cycle = dependency_cycle(stories, key, after)
+        if cycle:
+            raise Stop(f"--after {cycle[1]} would make a cycle: {' after '.join(cycle)}")
+        before = list(stories[key].get("after") or [])
+        if after == before:
+            # The delivery file already reads so. A planned entry that doesn't is an earlier run's failed patch: this
+            # run patches it alone, committing and recording nothing.
+            if not (c.state / "state.json").exists() or all(
+                    (item.get("after") or []) == after for item in load_state()["state"].get("planned", [])
+                    if item["subject"] == key):
+                raise Stop(f"{key} is already {after_words(before)}: nothing to change")
+            patch_planned_after(key, after)
+            print(f"{key}'s planned entry now reads {after_words(after)}, as the delivery file does; nothing was "
+                  "committed or recorded")
+            return
+        if after:
+            stories[key]["after"] = after
+        else:
+            stories[key].pop("after", None)
+        change.update(before=after_words(before), after=after_words(after))
+        new_after = (key, after)
     elif args.kind in ("added", "changed", "relaxed"):
         if len(change["subjects"]) != 1 or not args.criterion or args.text is None:
             raise Stop(f"--kind {args.kind} takes one story in --subjects, --criterion and --text")
@@ -9762,6 +9835,8 @@ def lead_plan(args) -> None:
         if planned_after is not None:  # as it stands now: a story registered since the check above stays planned
             patch_from(lambda doc: {"planned": [p for p in doc["state"].get("planned", [])
                                                 if p["subject"] not in change["subjects"]]}, "the plan change's planned work")
+        if new_after is not None and (c.state / "state.json").exists():
+            patch_planned_after(*new_after)
         if record_finish is not None:
             patch_from(lambda doc: {"finish": [*doc["state"]["finish"], record_finish]}, "the new finish line")
         if reword_finish is not None and (c.state / "state.json").exists():  # the record's line reads as the plan's
@@ -9787,6 +9862,41 @@ def lead_plan(args) -> None:
           f"recorded {ids}: {args.kind} {', '.join(change['subjects']) or change.get('finish', '')}".rstrip())
     print(f"committed the delivery file{' and the plan' if plan_text is not None else ''}; push it so lanes see it: "
           f"{plan_publish_command(c)}")
+
+
+def patch_planned_after(key: str, after: list[str]) -> None:
+    """The record's planned entry for ``key`` ordered after ``after``, none for not blocked."""
+    patch_from(lambda doc: None if all(item["subject"] != key or (item.get("after") or []) == after
+                                       for item in doc["state"].get("planned", []))
+               else {"planned": [{**{k: v for k, v in item.items() if k != "after"},
+                                  **({"after": after} if after else {})} if item["subject"] == key else item
+                                 for item in doc["state"]["planned"]]}, "the story's new dependencies")
+
+
+def after_words(after: list[str]) -> str:
+    """A story's dependencies as a plan change's before or after reads them."""
+    return f"after {', '.join(after)}" if after else "not blocked"
+
+
+def dependency_cycle(stories: dict, key: str, after: list[str]) -> list[str] | None:
+    """The cycle giving ``key`` the dependencies ``after`` would make among the delivery's stories, as the path from
+    ``key`` back to it, or None. A sibling delivery's key orders nothing here."""
+    def path_to_key(node: str, seen: set[str]) -> list[str] | None:
+        if node == key:
+            return [node]
+        if node in seen or node not in stories:
+            return None
+        seen.add(node)
+        for dep in stories[node].get("after") or []:
+            found = path_to_key(dep, seen)
+            if found is not None:
+                return [node, *found]
+        return None
+    for dep in after:
+        found = path_to_key(dep, set())
+        if found is not None:
+            return [key, *found]
+    return None
 
 
 def plan_approval(c, raw: dict, args) -> None:
@@ -10221,31 +10331,60 @@ def runs_of(numbers: list[int]) -> list[tuple[int, int]]:
     return [(start, end) for start, end in runs]
 
 
+# How often `claims-check --wait` reads the record again, and the clock and sleep it reads it by: seams a test can drive.
+CLAIMS_POLL = 2.0
+claims_clock = time.monotonic
+claims_sleep = time.sleep
+
+
 def claims_check(args) -> None:
     """Decision 7, a lane command: what the story's committed change needs claimed, and the lead's request for each.
-    Writes nothing and journals nothing; exits 1 when anything is needed."""
+    Writes nothing and journals nothing; exits 1 when anything is needed. With --wait it fetches and reads the record
+    again every CLAIMS_POLL seconds, printing the report again only when it changes, until nothing is needed (exit 0)
+    or the time runs out (exit 1, naming what is still needed)."""
     c = cfg()
     key = c.require(args.key)
     helper = _region_ownership()
-    git("fetch", "-q", c.remote, c.base_branch)
-    head = git("rev-parse", "HEAD")
-    base = git("merge-base", c.base_ref, head)
-    state = c.record_state()
-    lane = c.lane_of(key, state)
-    try:
-        held, needed = claims_report(c, helper, lane, key, base, head, state)
-    except helper.RegionError as error:
-        raise Stop(str(error)) from error
-    print(f"{key} on {lane}, {head[:12]} against its merge base {base[:12]} with {c.base_ref}:")
-    for line in held:
-        print(f"  holds {line}")
-    if not needed:
-        print("  nothing more to claim")
-        return
-    print("Needs a claim (ask the lead to run each request):")
-    for line in needed:
-        print(f"  {line}" if not line.startswith("  ") else line)
-    sys.exit(1)
+    wait = getattr(args, "wait", None)
+    deadline = claims_clock() + wait if wait is not None else None
+    shown = None
+    while True:
+        git("fetch", "-q", c.remote, c.base_branch)
+        head = git("rev-parse", "HEAD")
+        base = story_base(c, key, head)
+        state = c.record_state()
+        lane = c.lane_of(key, state)
+        try:
+            held, needed = claims_report(c, helper, lane, key, base, head, state)
+        except helper.RegionError as error:
+            raise Stop(str(error)) from error
+        report = (head, base, held, needed)
+        if report != shown:
+            print(f"{key} on {lane}, {head[:12]} against {base[:12]}, its merge base with {c.base_ref} or the newest base "
+                  "it merged with the lead's authorization:")
+            for line in held:
+                print(f"  holds {line}")
+            if not needed:
+                print("  nothing more to claim")
+            else:
+                print("Needs a claim (ask the lead to run each request):")
+                for line in needed:
+                    print(f"  {line}" if not line.startswith("  ") else line)
+                if shown is None and deadline is not None:
+                    print(f"waiting up to {wait:g}s for the lead's grants, reading the record every {CLAIMS_POLL:g}s")
+            sys.stdout.flush()
+            shown = report
+        if not needed:
+            return
+        if deadline is None:
+            sys.exit(1)
+        left = deadline - claims_clock()
+        if left <= 0:
+            print(f"{key} still needs a claim after {wait:g}s:")
+            for line in needed:
+                print(f"  {line}" if not line.startswith("  ") else line)
+            sys.exit(1)
+        claims_sleep(min(CLAIMS_POLL, left))
 
 
 def lead_claims(args) -> None:
@@ -21349,6 +21488,17 @@ class Supervisor:
         if self.signalled is not None:
             self.on_signal(self.signalled, None)
 
+    def wait_between_passes(self, seconds: float) -> None:
+        """Wait out the time between passes, keeping the children up, until it ends, a stop is asked or the record is
+        lost. A signal recorded before or during the wait, its raise lost, is honoured here."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline and not self.stop_asked():
+            self.honour_signal()
+            if self.lose():
+                break
+            self.keep_alive()
+            time.sleep(0.2)
+
     def stop_children(self) -> None:
         for proc in self.children.values():
             if proc.poll() is None:
@@ -21684,13 +21834,7 @@ class Supervisor:
                 self.honour_signal()
                 if closed or self.once or self.stop_asked() or self.lose():
                     break
-                deadline = time.monotonic() + supervisor_pass_seconds(c)
-                while time.monotonic() < deadline and not self.stop_asked():
-                    self.honour_signal()
-                    if self.lose():
-                        break
-                    self.keep_alive()
-                    time.sleep(0.2)
+                self.wait_between_passes(supervisor_pass_seconds(c))
                 if self.stop_asked() or self.lost or self.moved_to:
                     break
             if not closed and self.stop_asked():
@@ -25629,7 +25773,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("argv", nargs=argparse.REMAINDER, help="after --: the command to run")
     p.set_defaults(fn=claim)
     p = command(sub, "claims-check", help="what your committed change still needs claimed, with the lead's request for each")
-    p.add_argument("key"); p.set_defaults(fn=claims_check)
+    p.add_argument("key")
+    p.add_argument("--wait", type=float, metavar="SECONDS",
+                   help="wait up to SECONDS for the lead's grants, reading the record every 2 seconds; exits 0 once "
+                        "nothing needs a claim, or 1 with what is still needed")
+    p.set_defaults(fn=claims_check)
     p = command(sub, "build"); p.add_argument("key", nargs="?"); p.set_defaults(fn=build)
     p = command(sub, "app-check"); p.add_argument("key"); p.add_argument("name")
     p.add_argument("--mode", choices=("hold", "fail", "loaded"), required=True)
@@ -25986,7 +26134,8 @@ def main(argv: list[str] | None = None) -> None:
     q.add_argument("--label", help="finish: a new line's label"); q.add_argument("--why", required=True)
     q.add_argument("--by", default="lead"); q.add_argument("--ref"); q.add_argument("--title")
     q.add_argument("--lane", help="added, for a story not yet in the delivery: its lane")
-    q.add_argument("--after", nargs="*", help="added, for a story not yet in the delivery: the stories it comes after")
+    q.add_argument("--after", nargs="*", help="added, for a story not yet in the delivery: the stories it comes after; "
+                                              "changed, alone: a story's new dependencies, none for not blocked")
     q.add_argument("--decision", type=int, metavar="N", help="with --amendment: the plan's decision N this change amends")
     q.add_argument("--amendment", metavar="TEXT",
                    help="with --decision: the words appended under that decision, marked with this change's id")
