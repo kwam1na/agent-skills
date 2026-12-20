@@ -2743,94 +2743,12 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 497
+        "seq": 498
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "c3bd4857b29b63e733cef869b73e78f059ed4825",
-            "ref": "integrate/reviewed-work"
-          },
-          "startedAt": "2026-12-20T13:38:18.661259Z",
-          "steps": [
-            {
-              "finishedAt": "2026-12-20T13:43:58.334287Z",
-              "label": "tests.test_delivery_views_review_projection",
-              "startedAt": "2026-12-20T13:43:50.650822Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 101,
-              "finishedAt": "2026-12-20T13:40:14.225920Z",
-              "label": "tests.test_linear_qualification",
-              "startedAt": "2026-12-20T13:38:44.465384Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 65,
-              "finishedAt": "2026-12-20T13:41:38.458614Z",
-              "label": "tests.test_registry",
-              "startedAt": "2026-12-20T13:40:20.278339Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 60,
-              "finishedAt": "2026-12-20T13:42:52.678331Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-20T13:41:43.002918Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T13:44:23.101024Z",
-              "label": "tests.test_delivery_views_history",
-              "startedAt": "2026-12-20T13:44:04.468750Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T13:44:34.041124Z",
-              "label": "tests.test_delivery_views_hosted_projection",
-              "startedAt": "2026-12-20T13:44:27.243105Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T13:45:24.704156Z",
-              "label": "tests.test_delivery_views_render",
-              "startedAt": "2026-12-20T13:44:39.562737Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 3,
-              "finishedAt": "2026-12-20T13:43:31.791337Z",
-              "label": "tests.test_runless_reviews",
-              "startedAt": "2026-12-20T13:43:23.418435Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T13:46:00.345210Z",
-              "label": "tests.test_release_integration",
-              "startedAt": "2026-12-20T13:45:30.906414Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-20T13:43:44.565582Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-20T13:43:37.792109Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 13,
-              "finishedAt": "2026-12-20T13:43:17.293914Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-20T13:42:58.503834Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4157",
-          "title": "Count a closure once when the same lens closes a finding again"
-        }
+        "now": null
       }
     },
     {
