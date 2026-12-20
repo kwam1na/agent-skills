@@ -143,6 +143,22 @@
         "proofs": []
       },
       "label": "Private history stays on the device"
+    },
+    {
+      "id": "finish-4",
+      "text": "Two leads can exchange a request and a reply through their configured forge. A lost reply can be reconciled without posting twice.",
+      "label": "Leads use the selected forge",
+      "covers": {
+        "criteria": [
+          "v26-4355-1",
+          "v26-4355-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "at": "2026-12-20T20:30:40.264561Z"
     }
   ],
   "authority": {
