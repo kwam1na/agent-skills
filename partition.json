@@ -2129,7 +2129,8 @@
             },
             {
               "label": "tests.test_journal_shape",
-              "state": "pending"
+              "startedAt": "2026-12-20T04:36:05.120005Z",
+              "state": "running"
             },
             {
               "label": "tests.test_needs_kinds_docs",
@@ -3409,7 +3410,7 @@
         },
         {
           "id": "tests.test_journal_shape",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_needs_kinds_docs",
