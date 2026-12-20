@@ -603,9 +603,9 @@ class LandingTests(CommandCase):
         self.grant("lib/s.txt", "lane-1", base, 2, 5, "--story", "FX-5")
         self.grant("lib/s.txt", "lane-1", base, 8, 10)
         main = self.fx.main
-        # FX-5's synced head, from the base, changes a line inside its story's claim.
+        # FX-5's synced head, from the base, changes a line inside its story's claim and one inside its lane's.
         sh("git", "checkout", "-q", "-b", "fx5-beside", base, cwd=main)
-        (main / "lib/s.txt").write_text("".join([*lines[:3], "s story\n", *lines[4:]]))
+        (main / "lib/s.txt").write_text("".join([*lines[:3], "s story\n", *lines[4:8], "s lane\n", *lines[9:]]))
         commit(main, "FX-5: its change")
         head = sh("git", "rev-parse", "HEAD", cwd=main).stdout.strip()
         sh("git", "checkout", "-q", "feature/FX-1", cwd=main)
