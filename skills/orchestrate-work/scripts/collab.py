@@ -604,10 +604,10 @@ def _own_carried(directory: Path, journal_text: str) -> dict[str, dict[str, Path
                 continue
             digest = (entry.get("data") or {}).get("digest")
             try:
-                path = tool._review_artifact_path(directory, digest)
+                path = tool._review_artifact_path(directory, digest)  # refuses a symlinked file or folder
             except tool.StateError:
                 continue
-            if path.is_file() and not path.is_symlink():
+            if path.is_file():
                 carried.setdefault(folder, {})[path.name] = path
     return carried
 

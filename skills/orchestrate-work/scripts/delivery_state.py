@@ -3834,12 +3834,14 @@ def _read_review_file(path: Path, limit: int, budget: list[int] | None = None) -
 
 def _read_captured(directory: Path, capture: dict, budget: list[int] | None = None) -> bytes:
     """The bytes of the artifact a ``review.recorded`` entry names. One a peer seat captured that hasn't reached this
-    record is named by its digest and that seat, from the entry's origin."""
+    record is named by its digest and that seat, from the entry's origin; this seat's own, which no partition brings
+    back, is named as missing."""
     digest = capture["data"]["digest"]
     path = _review_artifact_path(directory, digest)
     if not path.exists() and not path.is_symlink():
         seat = (capture.get("origin") or {}).get("seat")
-        if seat is not None:
+        collab = collab_of(read_state(directory)) if seat is not None else None
+        if seat is not None and seat != (local_seat(directory, collab["key"]) if collab else None):
             raise StateError("review_artifact_invalid", f"review artifact {digest}, recorded by seat {seat}, hasn't reached "
                              "this record; it arrives with that seat's next partition push")
         raise StateError("review_artifact_invalid", f"review artifact {digest} is missing from this record")
@@ -3856,8 +3858,6 @@ def store_carried_review_artifact(directory: Path, digest: str, raw: bytes) -> b
     if len(raw) > REVIEW_ARTIFACT_LIMIT:
         raise StateError("review_artifact_invalid", "review artifact exceeds its byte limit")
     path.parent.mkdir(exist_ok=True)
-    if path.parent.is_symlink():
-        raise StateError("review_artifact_invalid", "review artifacts must not be symlinks")
     handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
         with os.fdopen(handle, "wb") as stream:
