@@ -2210,10 +2210,27 @@ class LensReturnDuplicateTests(unittest.TestCase):
         self.assertEqual(self.back("work-a", 1, OC)["data"]["round"], 1)
         self.start("work-a", 2)
         self.assertEqual(self.back("work-a", 2, OC)["data"]["round"], 2)
-        # And another subject's round is its own.
+        # A return naming another round is its own, even within one start.
+        self.assertEqual(self.back("work-a", 1, OC)["data"]["round"], 1)
+        # And another subject's round is its own: its window opens at its own latest start, not at another lane's.
         self.assertEqual(self.back("work-b", 1, OC)["subject"], "work-b")
+        self.start("work-c", 1)
+        before = journal.read_bytes()
+        with self.assertRaises(state_tool.StateError) as refused:
+            self.back("work-b", 1, OC)
+        self.assertEqual(refused.exception.code, "lens_return_duplicate")
+        self.assertEqual(journal.read_bytes(), before)
         kinds = [(entry["kind"], entry["subject"], entry["data"].get("lens")) for entry in state_tool.read_journal(self.directory)]
-        self.assertEqual(kinds.count(("review.lens.returned", "work-a", OC)), 3)
+        self.assertEqual(kinds.count(("review.lens.returned", "work-a", OC)), 4)
+        self.assertEqual(kinds.count(("review.lens.returned", "work-b", OC)), 1)
+
+    def test_the_guide_names_the_refusal_and_its_two_readers(self) -> None:
+        guide = " ".join(GUIDE.read_text().split())
+        for phrase in ("A lens returns once to each start of a round.",
+                       "latest `review.started` is refused with `lens_return_duplicate`, and nothing is written.",
+                       "run-delivery's supervisor pass and `review-reduce` both journal a lens's return, whichever sees"
+                       " it first, and each reads that refusal as already journaled."):
+            self.assertIn(phrase, guide)
 
 
 def entry(number: int, at: str, kind: str, subject: str | None = None, lane: str | None = None, *,
