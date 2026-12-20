@@ -1759,7 +1759,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 451
+        "seq": 452
       },
       "path": "knownFailures",
       "value": [
@@ -1775,6 +1775,19 @@
           "tests": [
             ".*SupervisorFollowUpTests\\.test_a_follow_up_refused_for_good_is_shown_not_retried_and_doesnt_hold_the_close",
             ".*LiveViewAddressTests\\.test_.*"
+          ]
+        },
+        {
+          "baseHead": "6155e4018a2b2611e0d238d03a1455f104b01b8e",
+          "check": "tests.test_run_delivery_peers",
+          "decision": {
+            "seat": "s-b99736ab18b3",
+            "seq": 452
+          },
+          "reason": "lead-wait wakes on load pressure; redeclared at the moved base (decision 361).",
+          "repair": "V26-4264",
+          "tests": [
+            ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
           ]
         }
       ]
@@ -14442,5 +14455,5 @@
       "removed": true
     }
   ],
-  "through": 451
+  "through": 452
 }
