@@ -1879,13 +1879,14 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 345
+        "seq": 421
       },
       "path": "laneOwnership",
       "value": {
         "lane-1": [
           "tests/test_lead_assign_owns.py",
-          "tests/test_merge_check.py"
+          "tests/test_merge_check.py",
+          "tests/test_journal_shape.py"
         ],
         "lane-2": [
           "skills/orchestrate-work/references/journal-kinds.json",
@@ -1897,7 +1898,6 @@
           "tests/test_lead_wait.py",
           "tests/test_lead_plan_changes.py",
           "tests/test_journal_kinds.py",
-          "tests/test_journal_shape.py",
           "tests/fixtures/journal-kinds/vectors.json",
           "tests/delivery_views_page/*",
           "skills/orchestrate-work/references/wait-words.json"
@@ -15669,5 +15669,5 @@
       "removed": true
     }
   ],
-  "through": 421
+  "through": 422
 }
