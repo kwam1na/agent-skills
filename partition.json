@@ -1,7 +1,9 @@
 {
   "carried": {
     "inputs": {
-      "checkoutsLeft": [],
+      "checkoutsLeft": [
+        "V26-3928"
+      ],
       "closedEntry": null,
       "logs": {
         "acceptance": {
@@ -1935,7 +1937,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 513
+        "seq": 562
       },
       "path": "laneRegions",
       "value": [
@@ -1968,46 +1970,6 @@
           "start": 6202
         },
         {
-          "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
-          "end": 52,
-          "lane": "lane-1",
-          "path": "tests/test_own_deliveries.py",
-          "start": 21,
-          "story": "V26-4326"
-        },
-        {
-          "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
-          "end": 1155,
-          "lane": "lane-1",
-          "path": ".agents/orchestration.json",
-          "start": 1153,
-          "story": "V26-4326"
-        },
-        {
-          "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
-          "end": 1150,
-          "lane": "lane-1",
-          "path": ".agents/orchestration.json",
-          "start": 1148,
-          "story": "V26-4326"
-        },
-        {
-          "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
-          "end": 320,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/SKILL.md",
-          "start": 318,
-          "story": "V26-4326"
-        },
-        {
-          "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
-          "end": 334,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/SKILL.md",
-          "start": 333,
-          "story": "V26-4326"
-        },
-        {
           "baseHead": "e0dc9edc5422b47ba35cc5cf65d7f9cdd0aea281",
           "end": 317,
           "lane": "lane-2",
@@ -2022,70 +1984,6 @@
           "path": "tests/test_run_delivery.py",
           "start": 9812,
           "story": "V26-3928"
-        },
-        {
-          "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
-          "end": 6976,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 6966,
-          "story": "V26-4326"
-        },
-        {
-          "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
-          "end": 6984,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 6977,
-          "story": "V26-4326"
-        },
-        {
-          "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
-          "end": 7018,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 6986,
-          "story": "V26-4326"
-        },
-        {
-          "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
-          "end": 22135,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 22120,
-          "story": "V26-4326"
-        },
-        {
-          "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
-          "end": 22255,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 22208,
-          "story": "V26-4326"
-        },
-        {
-          "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
-          "end": 25646,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 25645,
-          "story": "V26-4326"
-        },
-        {
-          "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
-          "end": 25836,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 25835,
-          "story": "V26-4326"
-        },
-        {
-          "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
-          "end": 22387,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 22261,
-          "story": "V26-4326"
         },
         {
           "baseHead": "e0dc9edc5422b47ba35cc5cf65d7f9cdd0aea281",
@@ -25260,12 +25158,12 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 500
+        "seq": 562
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-60313bdcf9cd",
-        "seq": 499
+        "seq": 559
       }
     },
     {
@@ -25575,5 +25473,5 @@
       "removed": true
     }
   ],
-  "through": 562
+  "through": 564
 }
