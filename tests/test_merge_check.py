@@ -56,6 +56,24 @@ BOTH = MOVED.replace("        for n in range(3):\n", "        for n in range(3):
 TWICE = "import unittest\n\n\n" + FAST + ADDED[ADDED.index("class Slow"):]
 
 
+LOCK = "outputs.lock.json"
+
+
+def lock_of(text: str) -> str:
+    """A listing's one output digest, recomputed from the module's text as a regenerator writes it."""
+    import hashlib
+    return json.dumps({"outputs": [{"path": "src/mod", "sha256": hashlib.sha256(text.encode()).hexdigest()}]},
+                      indent=2) + "\n"
+
+
+def declare_listing(root: Path) -> None:
+    """The fixture binding declares LOCK a regenerable listing, as this repository declares its provenance lock."""
+    bound = root / ".agents/orchestration.json"
+    binding = json.loads(bound.read_text()) if bound.exists() else {}
+    binding["regenerable"] = {"paths": [LOCK], "regenerators": [["true"]], "listings": [{"path": LOCK, "argv": ["true"]}]}
+    bound.write_text(json.dumps(binding, indent=2) + "\n")
+
+
 def line_of(text: str, line: str, after: int = 0) -> int:
     return text.splitlines().index(line, after) + 1
 
@@ -237,22 +255,38 @@ class MergeCheckCommandTests(rd.CharacterizationCase):
         code, out = fx.flow("lead-integrate", "merged", "--head", earlier, "--conflict", "src/app.txt", cwd=m)
         self.assertEqual(code, 0, out)
         self.landed(fx)
+        declare_listing(m)
         (m / path).write_text(BASE)
-        commit(m, "FX-1: a test module")
+        (m / LOCK).write_text(lock_of(BASE))
+        commit(m, "FX-1: a test module, and a listing of its digest")
         sh("git", "push", "-q", "origin", "HEAD:feature/FX-1", "HEAD:main", cwd=m)
         self.move_target(fx, path, ADDED)
+        self.move_target(fx, LOCK, lock_of(ADDED))
         (m / path).write_text(MOVED)
+        (m / LOCK).write_text(lock_of(MOVED))
         commit(m, "FX-1: move test_two")
         sh("git", "fetch", "-q", "origin", "main", cwd=m)
         sh("git", "merge", "-q", "origin/main", cwd=m, check=False)
-        (m / path).write_text(MOVED)  # the integration's side whole: the target's line is lost
-        sh("git", "add", path, cwd=m)
+
+        def resolved(text):
+            (m / path).write_text(text)
+            (m / LOCK).write_text(lock_of(text))  # the listing recomputed from the merged tree: neither side's digest
+            sh("git", "add", path, LOCK, cwd=m)
+
+        # Both sides kept, the listing recomputed: recorded with no --keep, though neither side's digest survives.
+        resolved(BOTH)
+        kept = sh("git", "commit-tree", sh("git", "write-tree", cwd=m).stdout.strip(), "-p", "HEAD", "-p", "origin/main",
+                  "-m", "FX-1: merge main, both sides kept", cwd=m).stdout.strip()
+        code, out = fx.flow("lead-integrate", "merged", "--head", kept, "--conflict", path, "--conflict", LOCK, cwd=m)
+        self.assertEqual(code, 0, out)
+        resolved(MOVED)  # the integration's side whole: the target's line is lost
         sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--no-edit", cwd=m)
         merge = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
         before = len(self.shown(fx)["journal"])
-        code, out = fx.flow("lead-integrate", "merged", "--head", merge, "--conflict", path, cwd=m)
+        code, out = fx.flow("lead-integrate", "merged", "--head", merge, "--conflict", path, "--conflict", LOCK, cwd=m)
         self.assertEqual(code, 2, out)
         self.assertIn(f"the merge {merge[:10]}: the merge doesn't keep both sides", out)
+        self.assertNotIn(f"{LOCK}:", out)
         self.assertIn(f"{path}:10 (theirs's hunk, 1 lines) is not in the result", out)
         self.assertEqual(len(self.shown(fx)["journal"]), before)
         for argv, said in ((["--keep", f"{path}:10"], "--keep needs --why"),
@@ -291,9 +325,16 @@ class MergeCheckCommandTests(rd.CharacterizationCase):
         data = json.loads(delivery.read_text())
         data["stories"]["FX-2"]["inApp"] = "none"
         delivery.write_text(json.dumps(data, indent=2))
+        declare_listing(m)
         (m / path).write_text(BASE)
-        commit(m, "A test module")
+        (m / LOCK).write_text(lock_of(BASE))
+        commit(m, "A test module, and a listing of its digest")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+
+        def resolve(text):
+            (wt / path).write_text(text)
+            (wt / LOCK).write_text(lock_of(text))  # recomputed from the merged tree, as the regenerator writes it
+            sh("git", "add", path, LOCK, cwd=wt)
 
         def flow(*args, cwd=m, code=0):
             done, out = fx.flow(*args, cwd=cwd)
@@ -302,6 +343,7 @@ class MergeCheckCommandTests(rd.CharacterizationCase):
 
         wt = fx.lane("FX-2")
         (wt / path).write_text(MOVED)
+        (wt / LOCK).write_text(lock_of(MOVED))
         commit(wt, "FX-2: move test_two")
         reviewed = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
         review = wt / ".orchestration/review/FX-2"
@@ -311,6 +353,7 @@ class MergeCheckCommandTests(rd.CharacterizationCase):
         write_results(review, 1, "FX-2", fx.lenses(wt))
         flow("review-reduce", "FX-2", "--round", 1, cwd=wt)
         (m / path).write_text(ADDED)
+        (m / LOCK).write_text(lock_of(ADDED))
         commit(m, "Add a line inside test_two")
         flow("lead-push")
         self.assertIn("--keep and --why go with --finish", flow("base-merge", "FX-2", "--keep", f"{path}:10", cwd=wt, code=2))
@@ -319,35 +362,35 @@ class MergeCheckCommandTests(rd.CharacterizationCase):
         moved = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
         beside = sh("git", "commit-tree", f"{moved}^{{tree}}", "-p", f"{moved}~1", "-m", "Beside the base", cwd=m).stdout.strip()
         sh("git", "merge", "-q", "--no-commit", beside, cwd=wt, check=False)
-        sh("git", "checkout", "-q", "--theirs", path, cwd=wt)
-        sh("git", "add", path, cwd=wt)
+        sh("git", "checkout", "-q", "--theirs", path, LOCK, cwd=wt)
+        sh("git", "add", path, LOCK, cwd=wt)
         self.assertIn(f"no base merge authorized for FX-2 names {beside[:10]}", flow("base-merge", "FX-2", "--finish", cwd=wt, code=2))
         sh("git", "merge", "--abort", cwd=wt)
         self.assertIn("If a merge stops on a conflict, resolve it, `git add` the files, then finish it with:", out)
         finish = out[out.index("If a merge stops on a conflict, resolve it, `git add` the files, then finish it with:") + 1]
         self.assertTrue(finish.endswith("base-merge FX-2 --finish"), finish)
         sh(*shlex.split(next(line for line in out if line.startswith("git merge "))), cwd=wt, check=False)
-        (wt / path).write_text(MOVED)
-        sh("git", "add", path, cwd=wt)
+        resolve(MOVED)
         out = flow("base-merge", "FX-2", "--finish", cwd=wt, code=2)
+        self.assertNotIn(f"{LOCK}:", out)
         self.assertIn(f"{path}:10 (theirs's hunk, 1 lines) is not in the result", out)
         self.assertEqual(sh("git", "rev-parse", "-q", "--verify", "MERGE_HEAD", cwd=wt, check=False).returncode, 0)
         (wt / path).write_text(BOTH)  # fixed in the working tree, not yet staged: the commit would record the index
         out = flow("base-merge", "FX-2", "--finish", cwd=wt, code=2)
         self.assertIn(f"{path}:10 (theirs's hunk, 1 lines) is not in the result", out)
-        sh("git", "add", path, cwd=wt)
+        # Staged with the listing recomputed: neither side's digest survives, and it commits with no --keep.
+        resolve(BOTH)
         out = flow("base-merge", "FX-2", "--finish", cwd=wt)
         self.assertIn("both sides kept", out)
         parents = sh("git", "rev-list", "--parents", "-n", "1", "HEAD", cwd=wt).stdout.split()[1:]
         self.assertEqual(len(parents), 2)
         self.assertIn("Delivery-Base-Merge", sh("git", "log", "-1", "--format=%B", cwd=wt).stdout)
-        self.assertEqual((wt / path).read_text(), BOTH)
+        self.assertEqual(((wt / path).read_text(), (wt / LOCK).read_text()), (BOTH, lock_of(BOTH)))
         # Again from the reviewed head, leaving the base's line out on purpose: named, it is committed and journalled.
         sh("git", "reset", "-q", "--hard", reviewed, cwd=wt)
         out = flow("base-merge", "FX-2", cwd=wt).splitlines()
         sh(*shlex.split(next(line for line in out if line.startswith("git merge "))), cwd=wt, check=False)
-        (wt / path).write_text(MOVED)
-        sh("git", "add", path, cwd=wt)
+        resolve(MOVED)
         why = "the base's assertion is covered elsewhere"
         out = flow("base-merge", "FX-2", "--finish", "--keep", f"{path}:10", "--why", why, cwd=wt)
         self.assertIn(f"except {path}:10, as named", out)

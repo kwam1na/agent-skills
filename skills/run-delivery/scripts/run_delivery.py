@@ -6981,7 +6981,8 @@ def finish_base_merge(c, key: str, lane: str, keeps: list[str], why: str | None)
         raise Stop(f"no base merge authorized for {key} names {theirs[:10]}, the commit being merged: run base-merge "
                    f"{key}, or ask the lead to authorize it")
     # The staged text, which the commit records, rather than the working tree's.
-    missing, problems = merge_check(both_changed(ours, theirs), ours, theirs, lambda path: side_text("", path))
+    checked = [path for path in both_changed(ours, theirs) if path not in regenerated_listings(c)]
+    missing, problems = merge_check(checked, ours, theirs, lambda path: side_text("", path))
     merge_check_refusal(missing, problems, keeps, f"{key}'s base merge of {theirs[:10]}")
     message = base_merge_message(key, grants[-1]["data"]["token"])
     if keeps:
@@ -7133,14 +7134,28 @@ def worktree_text(path: str) -> str | None:
     return None if "\0" in text else text
 
 
+def regenerated_listings(c) -> set[str]:
+    """The listings the base binding declares regenerable. Each is recomputed from the merged tree, as the merge queue
+    regenerates it, so neither side's digests survive by design: the merge check leaves them to the regenerator."""
+    return {entry["path"] for entry in ((c.binding or {}).get("regenerable") or {}).get("listings") or []}
+
+
 def merge_check_command(args) -> None:
     """Check, during a conflicted merge, that the resolution so far keeps both sides of each path both changed, or of
     each PATH named; writes nothing."""
     ours, theirs = merging()
-    paths = list(args.paths or both_changed(ours, theirs))
+    try:
+        listed = regenerated_listings(cfg())
+    except (Stop, SystemExit):  # a repository with no delivery: nothing it declares is regenerated
+        listed = set()
+    asked = list(args.paths or both_changed(ours, theirs))
+    paths = [path for path in asked if path not in listed]
     missing, problems = merge_check(paths, ours, theirs, worktree_text)
     merge_check_refusal(missing, problems, [], "merge-check")
-    print(f"both sides survive in {', '.join(paths) if paths else 'every path (no path changed on both sides)'}")
+    left = [path for path in asked if path in listed]
+    print(f"both sides survive in {', '.join(paths) if paths else 'every path (no path changed on both sides)'}"
+          + (f"; {', '.join(left)} {'is a listing' if len(left) == 1 else 'are listings'} the regenerator writes, "
+             "not checked" if left else ""))
 
 
 def print_base_merge(key: str, token: str, bases: list[str]) -> None:
@@ -22474,8 +22489,8 @@ def lead_integrate(args) -> None:
         if keeps and not args.conflict:
             raise Stop("--keep names a hunk of a hand-resolved conflict: name its path with --conflict")
         # Each hand-resolved path keeps both sides, unless the lead names a hunk it leaves out.
-        missing, problems = merge_check(list(args.conflict or []), parents[0], parents[1],
-                                        lambda path: side_text(head, path))
+        missing, problems = merge_check([path for path in args.conflict or [] if path not in regenerated_listings(c)],
+                                        parents[0], parents[1], lambda path: side_text(head, path))
         merge_check_refusal(missing, problems, keeps, f"the merge {head[:10]}")
         done = state_tool("journal", "--kind", "integration.merged", "--subject", c.delivery, "--data", json.dumps(
             {"target": target, "targetHead": parents[1], "head": head, "conflicts": list(args.conflict or [])}))
