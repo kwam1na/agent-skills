@@ -24,6 +24,16 @@ Require current program membership, credentials and permissions independently of
 
 Verify [membership and capacity](plan.md#scenarios-that-must-distinguish-success-from-failure) with real and stale members on two seats, a changed plan, one outside wait and one late arrival. Changing a revision or the member set before confirmation gives zero effects. Disconnect during application. Reconcile individual requests without repeating an accepted effect or acting on an excluded member. Verify opt-in future defaults never silently extend a batch. Use actual admission records to enforce one shared limit across participants, independent of display counters. If any writer can bypass the ledger, do not accept the limit. Model partial reservations, concurrent attempts, cancellations, retries, consultations, unavailable authority and the warning thresholds. Reject any unsupported hard monetary cap. Count existing-session messages separately from actual new launches.
 
+### Activation evidence
+
+| Slice | Producer | Example and required result |
+| --- | --- | --- |
+| Scoped effects and recovery | Operator decisions lead | One accepted member decision survives retry and membership drift blocks a stale batch. |
+| Membership and waiting | Hardening leads for lifecycle, reviewed work, stops and forge and tracker | Exercise V26-4332 with a missing member, one member closed on another seat, an external wait, a stale publisher and an unconfirmed merge. Suppress actions on stale data. |
+| Limits | Program controls lead | Two active deliveries and a retry share one final slot. No admission when one seat cannot reach the writer. |
+
+For each row the member lead records the tested integration commit, exact installed package digest, host, surface, example record, outcome and owner. All installed results are pending at the planning cut. Use the previous deliverable's actual interface and the [program proof table](plan.md#dependencies-on-workflow-hardening) at integration and again in the isolated adopter. Record Codex and Claude Code support separately, with the installed lead command, private browser and permitted hosted projection as applicable. Hold unverified effects and label unavailable information. Invalidate the affected evidence on binding, producer, authority, host or schema change. Use the existing producer once it lands. Check overlap in [the coordination thread](https://github.com/kwam1na/agent-skills/issues/743) before editing any files named there.
+
 ## Units and order
 
 | Tier | Lane | Items, in order | Owns |

@@ -24,6 +24,16 @@ Reproduce the four unlabeled finish lines before changing their source. Use the 
 
 Test a fresh and legacy projection through each existing public or private renderer. Compare captures on two browser widths and both themes, a slow update, a reordering and keyboard-only navigation. Preserve focus by identity. Exercise actual/private model receipts using separate fixtures for model-only, both confirmations, conflict, expiry and unknown values. Inspect raw shared JSON, archive, saved HTML and history for distinctive injected private values even when rendering fails. Simulate revocation with a fetch outstanding. An unavailable hardening producer leaves the affected field explicitly incomplete.
 
+### Activation evidence
+
+| Slice | Producer | Example and required result |
+| --- | --- | --- |
+| Strategy and private entry | Strategy and preview leads | Show a confirmed model with unknown effort and refuse a revoked user. Only the paired page requires preview. Independent private inspection can proceed. |
+| Live evidence | Hardening leads for verdicts, reviewed work, forge and tracker, check evidence and stops | Render mixed ownership, a timed-out check, known failed evidence, a distant wait and stale publication with exact actors and no false progress. |
+| Completion language | Visibility lead with the plans and docs lead | Carry a real authored label across a changed plan. Keep an old unnamed criterion intelligible. Check V26-4298 and the mixed key case in V26-4331. |
+
+For each row the member lead records the tested integration commit, exact installed package digest, host, surface, example record, outcome and owner. All installed results are pending at the planning cut. Use the previous deliverable's actual interface and the [program proof table](plan.md#dependencies-on-workflow-hardening) at integration and again in the isolated adopter. Record Codex and Claude Code support separately, with the installed lead command, private browser and permitted hosted projection as applicable. Hold unverified effects and label unavailable information. Invalidate the affected evidence on binding, producer, authority, host or schema change. Use the existing producer once it lands. Check overlap in [the coordination thread](https://github.com/kwam1na/agent-skills/issues/743) before editing any files named there.
+
 ## Units and order
 
 | Tier | Lane | Items, in order | Owns |

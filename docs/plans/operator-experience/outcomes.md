@@ -24,6 +24,16 @@ Build directly on the private observation and comparison protocol. Render a deli
 
 Follow the [visual and authority decisions](plan.md#one-decision-across-two-surfaces) for a private retrospective and restricted access from the hub. Verify two concurrent lanes with overlapping work and waits, independent clocks, incomplete history, expired evidence and a revoked viewer. Compare overlapping elapsed time against independently computed expected values. Inspect raw outbound and retained shared bytes. Verify rollback in a disposable adopter, preserving pending decisions and restricting writes across generation changes. Record which installed paths were actually exercised. Coordinate the guide with other deliveries as they land. The program lead owns final verification across all six before recommending adoption.
 
+### Activation evidence
+
+| Slice | Producer | Example and required result |
+| --- | --- | --- |
+| Comparisons and receipts | Model engine and operator visibility leads | Compare an eligible metered cohort to the pilot gaps. One removed meter suppresses savings. Keep the rest of the delivery report available. |
+| Status and completeness | Hardening leads for verdicts, external outcomes, stops, check evidence, program lifecycle and plans and docs | Show a waived failed check, a delayed final publish and an independently verified release. Separate missing documentation from completed evidence. |
+| Private access and program links | Operator preview and program leads | The local report works independently. Test a program link only after the private hub route exists. Deny a revoked or cross-delivery client. |
+
+For each row the member lead records the tested integration commit, exact installed package digest, host, surface, example record, outcome and owner. All installed results are pending at the planning cut. Use the previous deliverable's actual interface and the [program proof table](plan.md#dependencies-on-workflow-hardening) at integration and again in the isolated adopter. Record Codex and Claude Code support separately, with the installed lead command, private browser and permitted hosted projection as applicable. Hold unverified effects and label unavailable information. Invalidate the affected evidence on binding, producer, authority, host or schema change. Use the existing producer once it lands. Check overlap in [the coordination thread](https://github.com/kwam1na/agent-skills/issues/743) before editing any files named there.
+
 ## Units and order
 
 | Tier | Lane | Items, in order | Owns |

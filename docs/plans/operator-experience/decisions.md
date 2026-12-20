@@ -26,6 +26,16 @@ Persist a narrow operation identity before external effects. Check every retry, 
 
 Prove pauses, limited capacity, advice, assurance, cancellations, reassignment and holds with success and refusal paths on the CLI and dashboard. One independent lane stays active under a narrow hold. Record a real notification exercise without using private sign-in credentials or paid services. A disabled producer gives a clearly explained unavailable action. No alternative route may bypass admission, sign-off or stale-evidence checks. Test controlled fixtures before any real launch. The installed handoff under the credit example must satisfy the program's dispatch, merge and recovery cases.
 
+### Activation evidence
+
+| Slice | Producer | Example and required result |
+| --- | --- | --- |
+| Strategy, preview and visibility | Preceding operator deliveries | Run the immutable accepted rehearsal through fresh and resumed review. A stale authorization prevents the first dispatch. |
+| Assignments and recovery | Hardening leads for reviewed work, stops, forge and tracker | A queued release respects pauses, an absent operator receives an actionable notice, and an accepted but unconfirmed effect is reconciled before retry. |
+| Integration | Hardening leads for queue verdicts, check evidence and program lifecycle | A sign-off or required check holds both target paths. Verify partial runs, target movement, waiver and separate final promotion. |
+
+For each row the member lead records the tested integration commit, exact installed package digest, host, surface, example record, outcome and owner. All installed results are pending at the planning cut. Use the previous deliverable's actual interface and the [program proof table](plan.md#dependencies-on-workflow-hardening) at integration and again in the isolated adopter. Record Codex and Claude Code support separately, with the installed lead command, private browser and permitted hosted projection as applicable. Hold unverified effects and label unavailable information. Invalidate the affected evidence on binding, producer, authority, host or schema change. Use the existing producer once it lands. Check overlap in [the coordination thread](https://github.com/kwam1na/agent-skills/issues/743) before editing any files named there.
+
 ## Units and order
 
 | Tier | Lane | Items, in order | Owns |

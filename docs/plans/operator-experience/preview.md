@@ -20,13 +20,29 @@ Deliver epic 2 of the [approved program](plan.md) on `integrate/operator-preview
 
 ### Read-only boundary
 
-Use the first delivery's resolver and coordination contract. The lead can present the structured proposal, compare a draft against repository settings and discard it. A preflight must not activate a model, create a ticket or assignment, pin a policy, change a runtime grant or start a delivery. Pairing creates only ephemeral access state. Feed the installed browser and command the same fixtures and compare both with an independent expected record. Verify zero dispatches, external writes and changed pins with spies and filesystem evidence.
+Use the strategy delivery's trusted resolver for the proposal. Keep coordination independent. The lead can present the structured proposal, compare a draft against repository settings and discard it. A preflight must not activate a model, create a ticket or assignment, pin a policy, change a runtime grant or start a delivery. Pairing creates only ephemeral access state. Feed the installed browser and command the same fixtures and compare both with an independent expected record. Verify zero dispatches, external writes and changed pins with spies and filesystem evidence.
 
 The private entry lives separately from every existing public endpoint. Require a deliberate approval from an authenticated trusted session, short-lived identity and exact origin, narrow repository and delivery scope, loopback binding, no permission from a URL or IP, and revocation. Keep secrets out of history, referrers, errors, caches, shared and archived files. Pin Host as well as Origin and secure the frame and content policies. Reject unpaired and redirected clients. Test a current identity and vary only the repository, delivery, origin, expiry or grant. Fetch during revocation and prove no detail reappears. No control mutation on this entry at this step.
 
 ### Visual rehearsal
 
 Build an original comparison on the existing delivery design. Include one clear proposed outcome followed by the changed obligations and an expandable roster. Follow the [visual and access decisions](plan.md#one-decision-across-two-surfaces) in both themes and screen widths. Show the first decision, fixed rules, actual extra work and unavailable dependencies without raw IDs. Keep an operator's edited draft stable during refresh and make staleness explicit. The lead's path is always available. Show cost or notification uncertainty without claiming a route works. Verify with a first-time operator and keyboard only.
+
+### Paired validation cases
+
+Use the frozen CLI and lead expectations from the strategy delivery in `test_delivery_views_plan`. Compare the installed private page against those exact fields and the independent expectations. Vary one choice at a time and compare the effective result with the previewed obligations, including an unaffected active assignment. In `test_run_delivery_plan_preview` capture policy, actor, coverage, costs, host surfaces and approval boundaries as explicit facts. Vary each independently, including an ambiguous request, an untrusted source and an unsupported posture. Require no dispatch, consent, decision, grant, model call or remote mutation from rehearsal, even when discarded or stale. Distinguish a verified notification route from a failed one, a missing one and a lead-only wake. Exercise missing installation, missing model, unknown capability, known zero, unavailable meter and an estimate without provenance.
+
+On the installed loopback service use a fresh browser context for an authorized session, an unrelated one for denials and a second server as an untrusted origin. Deny issue, read and replay attempts with a missing or copied pairing request, expired challenge, revoked grant, forged origin, wrong Host, alternate scope, stale revision or nonlocal bind. Never allow a read from an approval URL. Compare a permitted refresh with a response arriving after revocation. Inspect actual response headers, history, DOM after navigation, shared projection and error logs for private sentinels. A clear local identity boundary must also block cross-site requests and framing. Inspect focus through live updates, no horizontal overflow, reduced motion, long localized labels and keyboard-only use on both themes and widths. Preserve the authorized start path but keep execution outside this delivery.
+
+### Activation evidence
+
+| Slice | Producer | Example and required result |
+| --- | --- | --- |
+| Strategy and decisions | Operator strategy producer | Freeze the proposal from a clean checkout, compare its scope, summary, reasons and exact assignments and limits against the command and lead. After the controls delivery, accept that revision or hold for material change. |
+| Live order and external evidence | Hardening leads for reviewed work, forge and tracker, and check evidence | Show the changed order after regrant. Mark a partial, refused or rate-limited check incomplete. Compare fresh and legacy setup criteria against the plans and docs producer. |
+| Notification readiness | Hardening stops lead and configured operator notifier | Show the verified route, then show an absent listener, failed delivery and no route without recommending unattended use. |
+
+For each row the member lead records the tested integration commit, exact installed package digest, host, surface, example record, outcome and owner. All installed results are pending at the planning cut. Use the previous deliverable's actual interface and the [program proof table](plan.md#dependencies-on-workflow-hardening) at integration and again in the isolated adopter. Record Codex and Claude Code support separately, with the installed lead command, private browser and permitted hosted projection as applicable. Hold unverified effects and label unavailable information. Invalidate the affected evidence on binding, producer, authority, host or schema change. Use the existing producer once it lands. Check overlap in [the coordination thread](https://github.com/kwam1na/agent-skills/issues/743) before editing any files named there.
 
 ## Units and order
 
