@@ -588,6 +588,16 @@ class FreeToStartTests(unittest.TestCase):
         journal(document, "story.held", "APP-3", {"text": "the budget"})
         self.assertEqual(self.free(document), [])
 
+    def test_a_story_whose_blockers_all_merged_is_one_item_until_it_is_assigned(self) -> None:
+        # Decision 17: this is the story ready to start, with no item of its own beside it.
+        document = record()
+        self.assertNotIn("APP-2", self.free(document))  # its blocker hasn't merged
+        merge(document, "APP-1")
+        self.assertEqual(self.free(document).count("APP-2"), 1)
+        row(document, "lane-1").update(state="assigned", focus="assigned APP-2")
+        journal(document, "lane.assigned", "APP-2", {"title": "Waits"}, lane="lane-1")
+        self.assertNotIn("APP-2", self.free(document))
+
     def test_the_idle_lane_an_acceptance_left_waiting_on_its_story_still_counts_as_idle(self) -> None:
         document = record()
         merge(document, "APP-1")
