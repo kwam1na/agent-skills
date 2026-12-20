@@ -330,11 +330,21 @@ def is_strict_ancestor(repo: Path, older: str, newer: str) -> bool:
     return older != newer and not git(repo, "merge-base", "--is-ancestor", older, newer, check=False).returncode
 
 
-def merge_commit(repo: Path, base: str, synced: str) -> str | None:
+def merge_commit(repo: Path, base: str, synced: str, onto: str | None = None) -> str | None:
     """The commit on ``base``'s first-parent line that landed ``synced``: its tree, on a first parent that ``synced``
-    contains. A squash, a merge commit and a fast-forward are all found. None when ``base`` doesn't hold it yet."""
-    tree = git(repo, "rev-parse", f"{synced}^{{tree}}").stdout.decode().strip()
+    contains. A squash, a merge commit and a fast-forward are all found. A merge the queue landed beside commits from
+    outside it names the last of them as ``onto``: then the landed commit is the one whose first parent is ``onto`` and
+    whose tree is ``synced`` merged into ``onto``, as the queue accepted it. None when ``base`` doesn't hold it yet."""
     listed = git(repo, "log", "--first-parent", "--format=%H %T %P", base).stdout.decode().splitlines()
+    if onto is not None:
+        parent = git(repo, "rev-parse", "--verify", "-q", f"{onto}^{{commit}}", check=False).stdout.decode().strip()
+        written = git(repo, "merge-tree", "--write-tree", "--no-messages", parent, synced, check=False) if parent else None
+        if written is None or written.returncode != 0:
+            return None
+        tree = written.stdout.decode().split()[0]
+        return next((commit for commit, commit_tree, *parents in (line.split() for line in listed)
+                     if commit_tree == tree and parents[:1] == [parent]), None)
+    tree = git(repo, "rev-parse", f"{synced}^{{tree}}").stdout.decode().strip()
     for line in listed:
         commit, commit_tree, *parents = line.split()
         if commit_tree != tree:

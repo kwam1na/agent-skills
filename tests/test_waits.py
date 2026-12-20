@@ -173,6 +173,63 @@ class OrderTests(unittest.TestCase):
         self.assertEqual([wait for wait in state_tool.waits(document) if wait["cause"] in ("order", "files")], [])
 
 
+class QueuedTests(unittest.TestCase):
+    """An assignment the lead queued on a blocker: the story waits for that blocker's merge on the lane it names, in
+    place of its order wait on it, until the assignment is given or withdrawn."""
+
+    def queued(self, document: dict, subject: str = "APP-2", after: str = "APP-1", lane: str = "lane-1") -> dict:
+        return journal(document, "assignment.queued", subject, {"lane": lane, "title": lane, "after": after}, lane=lane)
+
+    def test_a_queued_story_waits_on_its_blocker_s_merge_on_its_lane_in_place_of_its_order(self) -> None:
+        document = record()
+        entry = self.queued(document)
+        [wait] = of(document, "APP-2")
+        self.assertEqual({key: wait[key] for key in ("on", "cause", "stage", "frees", "needsSomeone", "since")},
+                         {"on": "APP-1", "cause": "queued", "stage": "review", "frees": "landed", "needsSomeone": False,
+                          "since": entry["at"]})
+        self.assertEqual(wait["words"], "Starts on Lane 1 when APP-1 merges.")
+        # The idle lane it is queued on says what its next story waits for, and draws no blocker pill for it.
+        [lane] = of(document, "lane-1")
+        self.assertEqual((lane["cause"], lane["on"], lane["words"]),
+                         ("queued", "APP-2", "Lane 1 is next on APP-2, which starts on it when APP-1 merges."))
+        self.assertNotIn("blocker", lane)
+
+    def test_its_other_after_keys_still_wait_by_order(self) -> None:
+        document = record()
+        planned(document, "APP-2")["after"] = ["APP-1", "APP-4"]
+        self.queued(document)
+        self.assertEqual(shape(of(document, "APP-2")), [("queued", "APP-1"), ("order", "APP-4")])
+
+    def test_it_still_waits_once_the_blocker_merged_until_the_assignment_is_given(self) -> None:
+        document = record()
+        self.queued(document)
+        merge(document, "APP-1")
+        self.assertEqual(shape(of(document, "APP-2")), [("queued", "APP-1")])
+        self.assertNotIn("APP-2", [item["subject"] for item in state_tool.free_to_start(document, state_tool.waits(document))])
+        journal(document, "lane.assigned", "APP-2", {"title": "lane-1", "base": "c" * 40}, lane="lane-1")
+        self.assertEqual(of(document, "APP-2"), [])
+
+    def test_a_pending_assignment_ends_at_an_assignment_or_a_withdrawal_and_the_latest_queued_one_stands(self) -> None:
+        document = record()
+        self.assertEqual(state_tool.pending_assignments(document), {})
+        first = self.queued(document)
+        self.assertEqual(state_tool.pending_assignments(document), {"APP-2": first})
+        later = self.queued(document, after="APP-4", lane="lane-2")
+        self.assertEqual(state_tool.pending_assignments(document), {"APP-2": later})
+        self.assertEqual(shape(of(document, "APP-2")), [("queued", "APP-4"), ("order", "APP-1")])
+        journal(document, "assignment.withdrawn", "APP-2", lane="lane-2")
+        self.assertEqual(state_tool.pending_assignments(document), {})
+        self.assertEqual(shape(of(document, "APP-2")), [("order", "APP-1")])
+        self.queued(document)
+        journal(document, "lane.assigned", "APP-2", {"title": "lane-1"}, lane="lane-1")
+        self.assertEqual(state_tool.pending_assignments(document), {})
+        # Another story's assignment or withdrawal ends nothing.
+        third = self.queued(document, subject="APP-3", after="APP-1", lane="lane-3")
+        journal(document, "assignment.withdrawn", "APP-2", lane="lane-1")
+        journal(document, "lane.assigned", "APP-4", {"title": "lane-2"}, lane="lane-2")
+        self.assertEqual(state_tool.pending_assignments(document), {"APP-3": third})
+
+
 class FilesTests(unittest.TestCase):
     """c2: a planned story whose files another lane holds says which lane, and for which story."""
 
@@ -700,6 +757,8 @@ class NeedsYouRowTests(unittest.TestCase):
                                 {"subject": "APP-2", "lane": "lane-2"}, "APP-2's start isn't recorded"),
             "stopped": ({"detail": "e2e failed"}, {"subject": "APP-1"}, "APP-1 was stopped"),
             "free": ({}, {"subject": "APP-2", "lane": "lane-1"}, "APP-2 is free to start"),
+            "assignmentStranded": ({"on": "APP-1"}, {"subject": "APP-2", "lane": "lane-1"},
+                                   "APP-2 was to start on Lane 1 when APP-1 merged"),
             "sibling": ({"on": "ZZZ-1"}, {"subject": "APP-4"}, "APP-4 comes after ZZZ-1, which no sibling lists"),
             "paused": ({"reason": "a break"}, {}, "Serving is paused"),
             "report": ({"about": "APP-3", "detail": "moved"}, {}, "A report for the lead on APP-3"),
@@ -856,6 +915,7 @@ class SeatStampTests(unittest.TestCase):
             "trackerLedger": "delivery", "trackerLag": "delivery", "messagingLedger": "delivery", "compounding": "delivery",
             "regrant": "delivery",
             "laneOutside": "delivery", "sibling": "delivery", "free": "delivery", "paused": "delivery",
+            "assignmentStranded": "delivery",
             "healthRunning": "queue", "healthFailed": "queue", "healthFlaky": "queue", "baseHealth": "queue",
             "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
             "stale": "queue", "suiteRunning": "queue",
@@ -1476,8 +1536,10 @@ class TableTests(unittest.TestCase):
             self.assertIn("templates", table[group])
         self.assertEqual(set(table["listening"]["templates"]), {"text", "clears", "head", "unread", "unreadClears",
                                                                 "unreadHead"})
-        self.assertEqual(set(table["waits"]["templates"]), {"order", "sibling", "files", "claim", "slot", "review", "held"})
-        self.assertEqual(set(table["lanes"]["templates"]), {"order", "sibling", "files", "claim", "held", "waiting"})
+        self.assertEqual(set(table["waits"]["templates"]), {"order", "queued", "sibling", "files", "claim", "slot", "review",
+                                                             "held"})
+        self.assertEqual(set(table["lanes"]["templates"]), {"order", "queued", "sibling", "files", "claim", "held",
+                                                             "waiting"})
         self.assertEqual(set(table["needsYou"]["templates"]), {"count", "free", "stopped", "headline", "why", "clears", "who",
                                                                "whom", "part", "more", "shared", "summary", "heading",
                                                                "holding", "age", "leftOpen"})
@@ -1485,7 +1547,8 @@ class TableTests(unittest.TestCase):
         self.assertEqual(state_tool.wait_said(table, "needsYou", "count", {"count": 3}), "3 pieces wait on it.")
 
     def test_every_cause_a_wait_gives_is_one_the_table_orders(self) -> None:
-        self.assertEqual(state_tool.WAIT_CAUSES, ("order", "sibling", "files", "lane", "claim", "slot", "review", "held"))
+        self.assertEqual(state_tool.WAIT_CAUSES,
+                         ("order", "queued", "sibling", "files", "lane", "claim", "slot", "review", "held"))
 
 
 def marked(table: dict) -> dict:
@@ -1504,7 +1567,7 @@ def marked(table: dict) -> dict:
 
 
 # The fixed words of the real templates, each of which a view may show only inside a marked sentence.
-FIXED = ("Waits for", "before it finishes", "Held by the lead", "is next on", "Waited on by", "free to start", "pieces wait on it",
+FIXED = ("Waits for", "Starts on", "starts on it when", "before it finishes", "Held by the lead", "is next on", "Waited on by", "free to start", "pieces wait on it",
          "piece waits on it", "was stopped.", "can't reach the lead", "watching again")
 MARK = re.compile(r"⟦([a-zA-Z]+\.[a-zA-Z]+(?:\.[a-zA-Z0-9]+)?)⟧")
 
