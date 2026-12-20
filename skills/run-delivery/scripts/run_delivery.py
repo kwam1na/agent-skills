@@ -10319,7 +10319,7 @@ def claims_check(args) -> None:
     while True:
         git("fetch", "-q", c.remote, c.base_branch)
         head = git("rev-parse", "HEAD")
-        base = git("merge-base", c.base_ref, head)
+        base = story_base(c, key, head)
         state = c.record_state()
         lane = c.lane_of(key, state)
         try:
@@ -10328,7 +10328,8 @@ def claims_check(args) -> None:
             raise Stop(str(error)) from error
         report = (head, base, held, needed)
         if report != shown:
-            print(f"{key} on {lane}, {head[:12]} against its merge base {base[:12]} with {c.base_ref}:")
+            print(f"{key} on {lane}, {head[:12]} against {base[:12]}, its merge base with {c.base_ref} or the newest base "
+                  "it merged with the lead's authorization:")
             for line in held:
                 print(f"  holds {line}")
             if not needed:

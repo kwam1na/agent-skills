@@ -1037,7 +1037,8 @@ class ClaimsCheckTests(CommandCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.fx, _ = command_fixture(cls, {"FX-5": "lane-1", "FX-7": "lane-2", "FX-8": "lane-3", "FX-9": "lane-3"})
+        cls.fx, _ = command_fixture(cls, {"FX-5": "lane-1", "FX-7": "lane-2", "FX-8": "lane-3", "FX-9": "lane-3",
+                                               "FX-6": "lane-2"})
 
     def requests(self, out: str) -> list[list[str]]:
         import shlex
@@ -1181,6 +1182,32 @@ class ClaimsCheckTests(CommandCase):
         # The request is printed once while it stays the same, and the grant then holds the file.
         self.assertEqual(self.requests("".join(seen) + rest), [request], "".join(seen) + rest)
         self.assertIn("holds lib/w.txt", rest)
+
+    def test_claims_check_judges_the_change_from_the_newest_base_the_lead_authorized_the_lane_to_merge(self) -> None:
+        import shlex
+        from tests.test_run_delivery import commit, sh, write_results
+        a = numbered(10, "a")
+        base = self.push_base({"lib/auth.txt": a})
+        self.grant("lib/auth.txt", "lane-2", base, 2, 4)
+        wt = self.fx.lane("FX-6")
+        (wt / "lib/auth.txt").write_text("".join([*a[:2], "a 3 lane\n", *a[3:]]))
+        commit(wt, "FX-6: one line")
+        review = wt / ".orchestration/review/FX-6"
+        review.mkdir(parents=True)
+        (review / "context.md").write_text("- fixture evidence\n")
+        self.flow("review-prepare", "FX-6", "--round", 1, cwd=wt)
+        write_results(review, 1, "FX-6", self.fx.lenses(wt))
+        self.flow("review-reduce", "FX-6", "--round", 1, cwd=wt)
+        # The base moves outside the lane's span and gains a file no lane owns; the lane merges it as authorized.
+        moved = self.push_base({"lib/auth.txt": [*a[:8], "a 9 landed\n", *a[9:]], "lib/auth-base.txt": ["base\n"]})
+        out = self.flow("base-merge", "FX-6", cwd=wt)
+        sh(*shlex.split(next(line for line in out.splitlines() if line.startswith("git merge "))), cwd=wt)
+        out = self.flow("claims-check", "FX-6", cwd=wt)
+        self.assertIn(f"against {moved[:12]}, its merge base with origin/feature/FX-1 or the newest base it merged", out)
+        self.assertIn("holds lib/auth.txt [3, 4): inside lane-2's [2, 4)", out)
+        self.assertIn("nothing more to claim", out)
+        self.assertNotIn("lib/auth-base.txt", out)
+        self.assertNotIn("[8, 9)", out)
 
 
 if __name__ == "__main__":
