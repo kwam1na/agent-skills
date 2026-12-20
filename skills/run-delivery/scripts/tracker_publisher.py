@@ -1125,9 +1125,10 @@ def main(argv: list[str] | None = None) -> int:
     with ledger_lock(state_dir, wait=False) as taken:
         if not taken:
             return 0  # Another run holds the ledger: it, or the next pass, posts these.
-        if shared and not ready_to_publish(state_dir):
-            # Under the lock, which a delivery handover holds while it journals the transfer: a shared record's updates
-            # are posted only by the seat holding delivery, once it has taken it.
+        # A handover can change the holder while this run waits for the ledger. Even an unshared
+        # render can predate recovery of a shared record in the same directory.
+        ready = ready_to_publish(state_dir) if shared else posts_here(doc, state_dir)
+        if not ready:
             return 0
         publisher = Publisher(doc, state_dir, conf, Adapter(conf, root), delivery, state_dir.parent / "flow-log")
         code, error = publisher.run()

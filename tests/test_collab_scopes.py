@@ -8,6 +8,7 @@ clones, each a seat.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
@@ -47,6 +48,35 @@ class ScopeFixture(partitions.SharedFixture):
 
 
 class PrivateAnswerScopeTests(ScopeFixture):
+    def assert_cached_renderer_held(self):
+        from tests import test_collab_colead_runtime as runtime
+        from tests import test_run_delivery_questions as questions
+        flow = questions.run_delivery
+        tracker = flow.tracker_publisher
+        previous = self.a.repo / "previous"
+        state_tool.init(previous, "Before sharing", seed={"meta": {"trackerParent": KEY}})
+        state_tool.append_journal(previous, kind="record.started", data={"base": self.base})
+        state_tool.append_journal(previous, kind="decision.recorded", data={"text": "Wait.", "why": "A fixture."})
+        cached = state_tool.show(previous)
+        # Feed identical old bytes to the real renderer entry point. Each receiver starts without any markers.
+        stdin = json.dumps(cached).encode("utf-8")
+        for target, expected in ((previous, 2), (self.a.directory, 0)):
+            receiver = runtime.FakeTracker()
+            with mock.patch.object(tracker, "settings", return_value=runtime.PublisherFixture.CONF), \
+                    mock.patch.object(tracker, "Adapter", return_value=receiver) as adapter, \
+                    mock.patch.object(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(stdin))):
+                self.assertEqual(tracker.main(["--state-dir", str(target), "--repo", str(self.a.repo)]), 0)
+                self.assertEqual(len(receiver.posted), expected)
+                if not expected:
+                    adapter.assert_not_called()
+                    self.assertEqual(tracker.read_ledger(target), [])
+        here = SimpleNamespace(state=self.a.directory, release=partitions.PRODUCT_ROOT, delivery=KEY)
+        with mock.patch.object(flow, "hosted_call") as hosted, mock.patch.object(tracker, "Adapter") as adapter:
+            self.assertEqual(flow.start_hosted(here), {"state": "held_elsewhere"})
+            self.assertEqual(tracker.retry(cached, here.state, self.root, KEY, {}, self.root)[0], 0)
+            hosted.assert_not_called()
+            adapter.assert_not_called()
+
     def assert_publishers(self, directory, ready, *, cached=None):
         from tests import test_run_delivery_messaging as receiver
         messaging = receiver.messaging
@@ -77,6 +107,7 @@ class PrivateAnswerScopeTests(ScopeFixture):
                 self.assertEqual(result, "nothing journalled yet" if cached else messaging.NOT_HERE)
         self.assertIs(collab.delivery_taken(directory), False)
         self.assert_publishers(directory, False, cached=cached)
+        self.assert_cached_renderer_held()
 
         def resumed():
             self.assertIs(collab.delivery_taken(directory), True)
@@ -115,12 +146,6 @@ class PrivateAnswerScopeTests(ScopeFixture):
         cached = {"state": state_tool.initial_state("Previous record"), "journal": []}
         flow = questions.run_delivery
         here = SimpleNamespace(state=directory, release=partitions.PRODUCT_ROOT, delivery=KEY)
-        tracker = flow.tracker_publisher
-        with mock.patch.object(flow, "hosted_call") as hosted, mock.patch.object(tracker, "Adapter") as adapter:
-            self.assertEqual(flow.start_hosted(here), {"state": "held_elsewhere"})
-            self.assertEqual(tracker.retry(cached, directory, self.root, KEY, {}, self.root)[0], 0)
-            hosted.assert_not_called()
-            adapter.assert_not_called()
         for key in (KEY, other, None):
             seed = {"meta": {"trackerParent": key}} if key else None
             with self.subTest(seed=key):

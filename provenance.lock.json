@@ -1271,7 +1271,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
-          "sha256": "f3f8410c5f455bcef3caa3aaf4c0c9265b31148bc4a8054539f3d788c3cfffe7"
+          "sha256": "3bcf30cd03e4bd886c391929ba6b51d1e229e0cbce6732e80604e7b774d5a32d"
         },
         {
           "path": "skills/run-delivery/templates/evidence.html",
