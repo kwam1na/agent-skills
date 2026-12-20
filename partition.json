@@ -13186,10 +13186,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 268
+        "seq": 355
       },
       "path": "queue[subject=V26-3596]/syncedHead",
-      "value": null
+      "value": "4a6163199b8d95e64030fb591d3159e6d310bb15"
     },
     {
       "origin": {
