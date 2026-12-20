@@ -1,0 +1,67 @@
+---
+title: Learn from completed work - Plan
+type: feat
+date: 2026-12-20
+topic: operator-experience-outcomes
+reviewSlug: operator-experience-outcomes
+execution: code
+status: proposed
+---
+
+# Learn from completed work - Plan
+
+## Goal
+
+A retrospective explains what happened, what was measured and which conclusions are safe. An observation can become a draft without changing defaults.
+
+## Scope
+
+Deliver epic 6 of the [approved program](plan.md) on `integrate/operator-outcomes`. Start after V26-4341. Its exact scenarios, constraints, testing assignments, visual decisions, activation rules and non-goals apply to this delivery. Check V26-4248, V26-4249, V26-4251, V26-4252, V26-4253, V26-4254 for overlapping ownership and producer readiness. Use the [hardening acceptance table](plan.md#dependencies-on-workflow-hardening) to decide readiness feature by feature. A missing prerequisite holds its dependent action. It never turns an unknown into a pass.
+
+### Evidence and adoption
+
+Build directly on the private observation and comparison protocol. Render a delivery independently of a program. Preserve the published inconclusive example, and exercise a synthetic fully metered counterpart with a known recommendation. Change a single meter, effort report, follow-up window, retry, conflict or cohort dimension. Verify individual denominators, separate measured zeros and missing data and refuse unjustified savings. A draft leaves both the next and current delivery unchanged. Only a trusted policy change affects future work. Distinguish merged, released, applied and independently confirmed, including waived checks with a retained failing result.
+
+Follow the [visual and authority decisions](plan.md#one-decision-across-two-surfaces) for a private retrospective and restricted access from the hub. Verify two concurrent lanes with overlapping work and waits, independent clocks, incomplete history, expired evidence and a revoked viewer. Compare overlapping elapsed time against independently computed expected values. Inspect raw outbound and retained shared bytes. Verify rollback in a disposable adopter, preserving pending decisions and restricting writes across generation changes. Record which installed paths were actually exercised. Coordinate the guide with other deliveries as they land. The program lead owns final verification across all six before recommending adoption.
+
+## Units and order
+
+| Tier | Lane | Items, in order | Owns |
+| --- | --- | --- | --- |
+| 1 | 1 | V26-4352, V26-4353 | `skills/compound-delivery-kernel/`, `skills/delivery-views/`, `skills/run-delivery/`, `tests/test_workflow_observation.py`, `tests/test_delivery_views_history.py`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_registry.py`, `tests/test_release_integration.py`, `tests/test_core_boundary.py`, `tests/test_profile_inventory.py`, `tests/test_catalog.py`, `docs/`, `catalog.json`, `profiles/`, `provenance.lock.json`, `tests/delivery_views_page/`, `hosted/delivery-viewer/` and `tests/test_delivery_views_snapshots.py` |
+
+## Stories
+
+### V26-4352. Explain elapsed work, quality and measured costs privately
+
+Lane 1, tier 1, not blocked. Characterization-first. Files: `skills/compound-delivery-kernel/`, `skills/delivery-views/`, `skills/run-delivery/`, `tests/test_workflow_observation.py`, `tests/test_delivery_views_history.py`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_registry.py`, `tests/test_release_integration.py`, `tests/test_core_boundary.py`, `tests/test_profile_inventory.py`, `tests/test_catalog.py`, `docs/`, `catalog.json`, `profiles/`, `provenance.lock.json`, `tests/delivery_views_page/`, `hosted/delivery-viewer/` and `tests/test_delivery_views_snapshots.py`.
+
+Extend history with outcomes, delays, rework, consultations and metered coverage. Explain comparable cohorts, unknowns, verdicts and an optional draft strategy. Filtering or drafting changes no default. Missing, waived and confirmed evidence remain distinct. No private receipt escapes to a shared page or an expired record.
+
+Replay the published pilot gaps and a conclusive controlled cohort, remove one meter, vary follow-up, overlap waits and add a duplicate receipt. Compare subsequent defaults before and after drafting. Verify in `test_workflow_observation`, `test_delivery_views_history`, `test_delivery_views_page`, `test_delivery_views_hosted_projection` and the installed product. Preserve executable regression evidence for each decision boundary.
+
+### V26-4353. Document adoption, verification and rollback for operators
+
+Lane 1, tier 1, after V26-4352. Sensor-only. Files: `skills/compound-delivery-kernel/`, `skills/delivery-views/`, `skills/run-delivery/`, `tests/test_release_integration.py`, `tests/test_registry.py`, `tests/test_workflow_observation.py`, `tests/test_delivery_views_history.py`, `tests/test_core_boundary.py`, `tests/test_profile_inventory.py`, `tests/test_catalog.py`, `docs/`, `catalog.json`, `profiles/` and `provenance.lock.json`.
+
+Update onboarding, workflow guidance and recovery examples from installed adopter evidence. Explain limitations, notification coverage, upgrade, revocation, safe fallback and comparative evidence. The guide distinguishes merged, released, applied and independently verified behavior. Record failed or unavailable exercises accurately. An operator can restore inherited behavior without discarding pending decisions.
+
+Rehearse the guide in an isolated adopter. Check rollback with active pins and pending requests. Confirm links and compare what is visible to a local operator and a shared-link recipient. Verify in `test_release_integration`, `test_registry`, `test_workflow_observation`, `test_delivery_views_history` and the installed product. Preserve executable regression evidence for each decision boundary.
+
+## Shared resources and sensors
+
+One lane owns the shared catalog, inventory, profiles and generated provenance updates. Use the provenance writer. Extend existing tests. The member owns affected assertion pins and fixture inventory. Characterize existing behavior first and prove each added scenario can fail for its intended reason. Use an isolated worktree, private Python and Node dependencies, separate temporary stores, cache, ports, sessions and review checkouts. Serialize live account access with the program lead until reconciliation. Refresh any checks selected by the merge base after a move. Run changed modules, registry, provenance, profile and installed archive checks. Where a page changes, test the browser and hosted projection, actual screenshots, both themes, 375 and 1280 px, keyboard, focus and reduced motion. Use the [program evidence table](plan.md#evidence-and-test-ownership) for release and migration checks, including the exact suite before tagging.
+
+## Out of scope
+
+Changing another program's producer, broadening existing grants, unapproved providers, external pilot charges, public controls, unrelated changes or treating an unverified host as available.
+
+## Finish line
+
+- An operator can explain the result and its limits.
+- Adopters can verify and reverse the change.
+- The installed delivery retains inherited behavior and each permitted path meets its evidence requirements.
+
+## Approval handoffs
+
+The operator authorized implementation and delivery at program alignment on December 20. Require unbounded plan review and bounded implementation review, each with independent correctness and adversarial testing. Check the coordination thread before integration and release. Escalate scope or authority changes. Follow the program's adoption and release rules.

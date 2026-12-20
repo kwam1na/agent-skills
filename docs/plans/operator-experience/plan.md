@@ -5,7 +5,8 @@ date: 2026-12-20
 topic: operator-experience
 reviewSlug: operator-experience
 execution: code
-status: proposed
+status: approved
+approved: 2026-12-20
 ---
 
 # Operator experience for autonomous delivery - Plan
@@ -33,14 +34,14 @@ Only offer that recommendation when a fresh review is allowed and a verified alt
 
 | # | Epic | Scope | Depends on | Group |
 | --- | --- | --- | --- | --- |
-| 1 | Choose a delivery strategy | Turn plain language and saved preferences into one explainable proposal under repository rules. Establish coordination between leads. | none | Before work starts |
-| 2 | Preview work and readiness | Show the work, limits, required approvals and consequences of a change before committing to it. | 1 | Before work starts |
-| 3 | See who is doing what and why | Explain assignments, progress, interruptions and resource coverage in private, with safe shared progress. | 1 | While work runs |
-| 4 | Resolve decisions and recover work | Let authorized operators act in conversation or the dashboard with one decision history and safe recovery. | 2, 3 | While work runs |
-| 5 | Steer several deliveries together | Prioritize decisions on the program hub and preview scoped changes across eligible members. | 4 | Across deliveries |
-| 6 | Learn from completed work | Explain outcomes, rework, time and measured resource use, including the limits of comparison. | 3 | Across deliveries |
+| 1 | [V26-4334](strategy.md): Choose a delivery strategy | Turn plain language and saved preferences into one explainable proposal under repository rules. Establish coordination between leads. | none | Before work starts |
+| 2 | [V26-4338](preview.md): Preview work and readiness | Show the work, limits, required approvals and consequences of a change before committing to it. | 1 | Before work starts |
+| 3 | [V26-4341](visibility.md): See who is doing what and why | Explain assignments, progress, interruptions and resource coverage in private, with safe shared progress. | 1 | While work runs |
+| 4 | [V26-4344](decisions.md): Resolve decisions and recover work | Let authorized operators act in conversation or the dashboard with one decision history and safe recovery. | 2, 3 | While work runs |
+| 5 | [V26-4348](programs.md): Steer several deliveries together | Prioritize decisions on the program hub and preview scoped changes across eligible members. | 4 | Across deliveries |
+| 6 | [V26-4351](outcomes.md): Learn from completed work | Explain outcomes, rework, time and measured resource use, including the limits of comparison. | 3 | Across deliveries |
 
-Numbers above describe internal order only. External prerequisites below apply even if the hub shows no internal blocker. These are proposed lines. At ticketing, link each real epic key to its plan in this folder and verify the hub resolves six members. Never insert hardening keys as members. Each epic gets its own reviewed delivery plan, tracker criteria, file claims and release evidence before execution.
+Numbers above describe internal order only. External prerequisites below apply even if the hub shows no internal blocker. The six links identify the only members. Hardening remains a separate program. Each epic gets its own reviewed delivery plan, tracker criteria, file claims and release evidence before execution.
 
 ## How the six deliveries work
 
