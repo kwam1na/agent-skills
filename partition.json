@@ -2168,37 +2168,37 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 129
+        "seq": 130
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-4190: started"
+      "value": "V26-4190: needs 5 region grants before review"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 129
+        "seq": 130
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-20T03:46:42.209034Z"
+      "value": "2026-12-20T04:21:24.859023Z"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 129
+        "seq": 130
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-20T03:46:42.204393Z"
+      "value": "2026-12-20T04:21:24.856243Z"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 129
+        "seq": 130
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "working"
+      "value": "blocked"
     },
     {
       "origin": {
@@ -2213,10 +2213,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 128
+        "seq": 130
+      },
+      "path": "lanes[id=lane-3]/waitingBy",
+      "value": "lane"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 130
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": null
+      "value": "lead"
     },
     {
       "origin": {
@@ -5629,15 +5638,6 @@
           "title": "Confirm a merge the forge accepted, and retry a write that is safe to repeat"
         }
       }
-    },
-    {
-      "origin": {
-        "seat": "s-b99736ab18b3",
-        "seen": {},
-        "seq": 98
-      },
-      "path": "lanes[id=lane-3]/waitingBy",
-      "removed": true
     },
     {
       "origin": {
