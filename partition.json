@@ -2564,12 +2564,22 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 229
+        "seq": 239
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-20T07:15:19.483521Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4227",
+          "title": "Batch of 2: V26-4227, V26-4241"
+        }
       }
     },
     {
@@ -9553,5 +9563,5 @@
       "removed": true
     }
   ],
-  "through": 238
+  "through": 239
 }
