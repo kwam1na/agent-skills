@@ -292,9 +292,28 @@ def hand_off(fx: Fixture, key: str, lane: str, assign: bool = True, deferred: bo
     url = next(u for u, pr in json.loads((fx.tmp / "forge.json").read_text()).items() if pr["source"] == f"feature/{key}")
     if before is not None:
         before(wt, url)
+    if checks:
+        skipped_before(wt, key, checks)
     code, out = fx.flow("handoff", key, "--pr", url, *(["--checks", checks] if checks is not None else []), cwd=wt)
     assert code == 0, out
     return out if checks is not None else wt
+
+
+def skipped_before(wt: Path, key: str, checks: str) -> None:
+    """A skipped record, at the head's parent, of each check `checks` names that the lane keeps no record of: a
+    hand-off refuses a named check with no record at all, and a skipped one is carried as no evidence and is no run at
+    the head's tree, so a hand-off and its proposals read as they would without it."""
+    review = wt / ".orchestration/review" / key
+    kept = review / "checks.jsonl"
+    gates = json.loads((review / "gates.json").read_text()) if (review / "gates.json").exists() else {}
+    have = {json.loads(line).get("check") for line in (kept.read_text().splitlines() if kept.exists() else [])}
+    have |= {r["record"].get("check") for r in gates.get("results", []) if isinstance(r.get("record"), dict)}
+    parent, tree = (sh("git", "rev-parse", ref, cwd=wt).stdout.strip() for ref in ("HEAD~1", "HEAD~1^{tree}"))
+    with kept.open("a") as out:
+        for name in (part.strip() for part in checks.split(",")):
+            if name and name not in have:
+                out.write(json.dumps({"check": name, "head": parent, "tree": tree, "result": "skipped",
+                                      "at": "2026-01-01T00:00:00Z", "where": "runner"}) + "\n")
 
 
 def remove_live_record(folder: Path) -> None:
@@ -2794,11 +2813,24 @@ class HandOffNamesChecksTests(unittest.TestCase):
         head["selection"]["catalogue"] = [{**catalogue["tests.test_one"]},
                                           {**catalogue["tests.test_two"], "argv": [sys.executable, "-B", "tools/gone.py"]},
                                           new, needy, {**new, "id": "check"}]
-        out = hand_off(fx, "FX-2", "lane-1", checks="tests.test_two,tests.test_new", files={
+        lane = {}
+
+        def ran_new(wt: Path, url: str) -> None:
+            # A pass of the check the story adds, at the head, as the lane's runner records one: the candidate's
+            # catalogue here reuses a binding check's id on purpose, which run-checks refuses, so it can't run it.
+            lane["head"] = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+            tree = sh("git", "rev-parse", "HEAD^{tree}", cwd=wt).stdout.strip()
+            with (wt / ".orchestration/review/FX-2/checks.jsonl").open("a") as kept:
+                kept.write(json.dumps({"check": "tests.test_new", "head": lane["head"], "tree": tree,
+                                       "result": "passed", "at": "2026-01-01T00:00:00Z", "where": "runner"}) + "\n")
+
+        out = hand_off(fx, "FX-2", "lane-1", checks="tests.test_two,tests.test_new", before=ran_new, files={
             ".agents/orchestration.json": json.dumps(head, indent=2),
             "tests/test_new.py": f"from pathlib import Path\nPath({str(ran)!r}).write_text('ran')\n",
             "tests/test_three.py": "# a module in neither catalogue\n"})
         self.assertIn("- checks run: tests.test_two, tests.test_new (added by this story)", out)
+        # The added check's record is shown with its head, as a base check's is.
+        self.assertIn(f"tests.test_new recorded at {lane['head'][:10]}: passed", out)
         self.assertEqual(self.item(fx)["namedChecks"], ["tests.test_two", "tests.test_new"])
         handed = self.item(fx)["head"]
         # The lane's working tree, not its head, now says otherwise: acceptance reads the head.
@@ -3877,6 +3909,131 @@ class SupervisorPassTests(unittest.TestCase):
         queue_run(fx, key)
         self.assertTrue([e for e in kinds(fx, "candidate.merged") if e.get("subject") == key], record(fx)["journal"][-3:])
         return wt
+
+    def queue_after(self, fx: Fixture, key: str = "FX-3", after: str = "FX-2", lane: str = "lane-2") -> dict:
+        """The lead queues ``key``'s assignment on ``after``'s merge; returns its assignment.queued."""
+        code, out = fx.flow("lead-assign", key, "--lane", lane, "--title", "Lane 2", "--after", after, cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"queued {key} for {lane}: the supervisor assigns it when {after} merges", out)
+        return kinds(fx, "assignment.queued")[-1]
+
+    def given(self, fx: Fixture, key: str = "FX-3") -> list[dict]:
+        return [entry for entry in kinds(fx, "lane.assigned") if entry["subject"] == key]
+
+    def test_a_queued_assignment_is_given_once_its_blocker_merges_from_its_merge_commit(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        for argv, said in ((("--after", "FX-2", "--own-co-changed"), "--after with --own-co-changed is refused"),
+                           (("--after", "FX-9"), "--after FX-9 isn't another story of FX-1"),
+                           (("--after", "FX-3"), "--after FX-3 isn't another story of FX-1")):
+            code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2", *argv, cwd=m)
+            self.assertEqual(code, 2, out)
+            self.assertIn(said, out)
+        self.assertEqual(kinds(fx, "assignment.queued"), [])
+        queued = self.queue_after(fx)
+        assert_facts(self, queued, "assignment.queued", {"lane": "lane-2", "title": "Lane 2", "after": "FX-2"})
+        self.assertEqual(self.given(fx), [])
+        [wait] = [w for w in delivery_state.waits(record(fx)) if w["subject"] == "FX-3"]
+        self.assertEqual((wait["cause"], wait["on"], wait["words"]), ("queued", "FX-2", "Starts on Lane 2 when FX-2 merges."))
+        # Another pass before the blocker merges gives nothing.
+        last = self.once(fx)
+        self.assertEqual(last["assignments"], "FX-3 waits for FX-2 to merge")
+        self.assertEqual(self.given(fx), [])
+        self.merged(fx, "FX-2", "lane-1")
+        sh("git", "fetch", "-q", "origin", cwd=m)
+        landed = sh("git", "rev-parse", "origin/feature/FX-1", cwd=m).stdout.strip()
+        last = self.once(fx)
+        message = fx.tmp / "flow-log/FX-1.assignments/FX-3.md"
+        self.assertEqual(last["assignments"], f"assigned FX-3 to lane-2 from {landed[:12]}, where FX-2 landed; its "
+                         f"message is {message}")
+        [given] = self.given(fx)
+        assert_facts(self, given, "lane.assigned", {"title": "Thing two", "base": landed}, answers=(queued,))
+        said = message.read_text()
+        self.assertTrue(said.startswith("You are lane-2 in the FX-1 delivery."), said)
+        self.assertIn(f"Its blocker landed at {landed[:12]}; feature/FX-1 holds it, so begin from there.", said)
+        self.assertEqual(next(row for row in record(fx)["state"]["lanes"] if row["id"] == "lane-2")["state"], "assigned")
+        self.assertEqual(delivery_state.pending_assignments(record(fx)), {})
+        # The next pass gives nothing more.
+        last = self.once(fx)
+        self.assertEqual(last["assignments"], "none queued")
+        self.assertEqual(len(self.given(fx)), 1)
+
+    def stranded(self, last: dict) -> list[dict]:
+        return [item for item in last["needsYou"] if item.get("kind") == "assignmentStranded"]
+
+    def test_a_queued_assignment_ends_at_a_withdrawal_or_a_plain_assignment_and_strands_on_a_canceled_blocker(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        code, out = fx.flow("lead-assign", "FX-3", "--withdraw", cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn("FX-3 has no queued assignment to withdraw; nothing was withdrawn", out)
+        first = self.queue_after(fx)
+        # The tracker reads the blocker canceled with no merged row: one item in Needs you, from the pass itself.
+        snapshot = fx.tmp / "record/snapshots/tracker.json"
+        snapshot.parent.mkdir(parents=True, exist_ok=True)
+        snapshot.write_text(json.dumps({"source": "tracker", "takenAt": "2026-12-20T00:00:00Z",
+                                        "items": [{"subject": "FX-2", "state": "canceled"}]}))
+        [item] = self.stranded(self.once(fx))
+        self.assertEqual((item["subject"], item["holding"], item["text"]),
+                         ("FX-3", False, "FX-3 was to start on lane-2 when FX-2 merged, and FX-2 closed without merging"))
+        code, out = fx.flow("lead-assign", "FX-3", "--withdraw", "--lane", "lane-2", cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn("--withdraw takes the stories alone", out)
+        self.assertIn("FX-3", delivery_state.pending_assignments(record(fx)))
+        code, out = fx.flow("lead-assign", "FX-3", "--withdraw", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn("withdrew FX-3's queued assignment: it was to start on lane-2 when FX-2 merged", out)
+        assert_facts(self, kinds(fx, "assignment.withdrawn")[-1], "assignment.withdrawn", {}, answers=(first,))
+        self.assertEqual(self.stranded(self.once(fx)), [])
+        snapshot.unlink()
+        second = self.queue_after(fx)
+        code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2", cwd=m)
+        self.assertEqual(code, 0, out)
+        [given] = self.given(fx)
+        self.assertEqual(given["answers"], [second["id"]])
+        self.assertNotIn("base", given["data"])
+        self.assertEqual(delivery_state.pending_assignments(record(fx)), {})
+        self.merged(fx, "FX-2", "lane-1")
+        self.assertEqual(self.once(fx)["assignments"], "none queued")
+        self.assertEqual(len(self.given(fx)), 1)
+        # --after a blocker that has merged already assigns at once, and queues nothing.
+        queued = len(kinds(fx, "assignment.queued"))
+        code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2", "--after", "FX-2", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn("FX-2 has merged already, so FX-3 is assigned now", out)
+        self.assertEqual(len(kinds(fx, "assignment.queued")), queued)
+        self.assertEqual(len(self.given(fx)), 2)
+
+    def test_a_blocker_landed_beside_two_outside_commits_gives_the_assignment_from_its_landed_commit(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        queued = self.queue_after(fx)
+        wt = hand_off(fx, "FX-2", "lane-1")
+        head = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+        for name in ("outside-a", "outside-b"):
+            (m / f"{name}.txt").write_text(f"{name}\n")
+            commit(m, f"FX-1: {name}, outside the queue")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        beside = sh("git", "rev-list", "--reverse", "HEAD~2..HEAD", cwd=m).stdout.split()
+        # Another story's merge, already on the base, gives nothing: only the blocker's merge does.
+        state_tool(fx, "journal", "--kind", "candidate.merged", "--subject", "FX-4", "--data", json.dumps({"head": beside[0]}))
+        self.assertEqual(self.once(fx)["assignments"], "FX-3 waits for FX-2 to merge")
+        self.assertEqual(self.given(fx), [])
+        self.assertIn("FX-3", delivery_state.pending_assignments(record(fx)))
+        state_tool(fx, "journal", "--kind", "candidate.merged", "--subject", "FX-2",
+                   "--data", json.dumps({"head": head, "beside": beside}))
+        # The base holds the outside commits, not the landing: nothing is given, and the pass says why.
+        last = self.once(fx)
+        self.assertEqual(last["assignments"], "FX-3 waits for FX-2's merge to reach origin/feature/FX-1")
+        self.assertEqual(self.given(fx), [])
+        sh("git", "fetch", "-q", "origin", "feature/FX-2", cwd=m)
+        sh("git", "merge", "-q", "--no-ff", "-m", "FX-1: land FX-2 beside the outside commits", "FETCH_HEAD", cwd=m)
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        landed = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        self.once(fx)
+        [given] = self.given(fx)
+        self.assertEqual((given["data"]["base"], given["answers"]), (landed, [queued["id"]]))
+        self.assertNotEqual(landed, beside[-1])
 
     def test_a_story_added_without_its_why_holds_neither_an_acceptance_nor_a_pass(self) -> None:
         fx = Fixture(self.generation, self.receipt)

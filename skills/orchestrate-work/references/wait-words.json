@@ -69,6 +69,7 @@
     "description": "A story's wait, by its cause.",
     "templates": {
       "order": "Waits for {on:ticket} to land. {where}",
+      "queued": "Starts on {lane:lane} when {on:ticket} merges.",
       "files": "Waits for {on:ticket} to land. {onLane:lane} holds {files:list} for it.",
       "review": "In review: round {round} under way at {head:commit}, {back} of {lenses:count:lens|lenses} back.",
       "claim": {
@@ -100,6 +101,7 @@
     "description": "A lane's own sentences: an idle lane whose next story waits, by that story's cause, and a lane waiting on another story to land.",
     "templates": {
       "order": "{subject:lane} is next on {next:ticket}, which waits for {on:ticket} to land.",
+      "queued": "{subject:lane} is next on {next:ticket}, which starts on it when {on:ticket} merges.",
       "claim": {
         "by": "named",
         "cases": {
@@ -196,6 +198,7 @@
           "startUnrecorded": "{subject:ticket}'s start isn't recorded",
           "stopped": "{subject:ticket} was stopped",
           "free": "{subject:ticket} is free to start",
+          "assignmentStranded": "{subject:ticket} was to start on {lane:lane} when {on:ticket} merged",
           "paused": "Serving is paused",
           "report": "A report for the lead[ on {about}]",
           "stale": "The {name} is not answering",
@@ -243,6 +246,7 @@
           "startUnrecorded": "Its checkout {path} is prepared, and the record still shows it planned.",
           "stopped": "[{detail}]",
           "free": "{lane:lane} is idle.",
+          "assignmentStranded": "{on:ticket} closed without merging.",
           "paused": "[{reason}]",
           "report": "[{detail}]",
           "stale": "[{reason}]",
@@ -290,6 +294,7 @@
           "startUnrecorded": "Clears when {command} records the start.",
           "stopped": "Clears when {subject:ticket} is put back, lands or settles.",
           "free": "Clears when {subject:ticket} is assigned, held, or waits again.",
+          "assignmentStranded": "Clears when {subject:ticket} is assigned, or its queued assignment is withdrawn.",
           "paused": "Clears when the lead lifts the hold.",
           "report": "Clears when the report leaves the record.",
           "stale": "Clears when the {name} answers again.",

@@ -1,0 +1,500 @@
+{
+  "model": {
+    "version": 1,
+    "mode": "select",
+    "posture": "balanced",
+    "requireConfirmed": true,
+    "hosts": {
+      "codex": [
+        {
+          "model": "sample-small",
+          "effort": "normal",
+          "portable": "medium",
+          "class": "standard",
+          "capabilities": [
+            "read",
+            "tools",
+            "write"
+          ],
+          "surfaces": [
+            "session",
+            "subagent"
+          ]
+        },
+        {
+          "model": "sample-careful",
+          "effort": "deep",
+          "portable": "high",
+          "class": "advanced",
+          "capabilities": [
+            "read",
+            "tools",
+            "write"
+          ],
+          "surfaces": [
+            "session",
+            "subagent"
+          ]
+        },
+        {
+          "model": "sample-strong",
+          "effort": "maximum",
+          "portable": "high",
+          "class": "frontier",
+          "capabilities": [
+            "read",
+            "tools",
+            "write"
+          ],
+          "surfaces": [
+            "session",
+            "subagent"
+          ]
+        }
+      ],
+      "claude-code": [
+        {
+          "model": "sample-small",
+          "effort": "normal",
+          "portable": "medium",
+          "class": "standard",
+          "capabilities": [
+            "read",
+            "tools",
+            "write"
+          ],
+          "surfaces": [
+            "session",
+            "subagent"
+          ]
+        },
+        {
+          "model": "sample-careful",
+          "effort": "deep",
+          "portable": "high",
+          "class": "advanced",
+          "capabilities": [
+            "read",
+            "tools",
+            "write"
+          ],
+          "surfaces": [
+            "session",
+            "subagent"
+          ]
+        },
+        {
+          "model": "sample-strong",
+          "effort": "maximum",
+          "portable": "high",
+          "class": "frontier",
+          "capabilities": [
+            "read",
+            "tools",
+            "write"
+          ],
+          "surfaces": [
+            "session",
+            "subagent"
+          ]
+        }
+      ]
+    }
+  },
+  "strategy": {
+    "version": 1,
+    "presets": {
+      "routine": {
+        "intelligence": "balanced",
+        "autonomy": "guided",
+        "assurance": "standard"
+      },
+      "careful": {
+        "intelligence": "quality",
+        "autonomy": "supervised",
+        "assurance": "critical"
+      }
+    },
+    "defaults": {
+      "preset": "routine"
+    },
+    "limits": {
+      "concurrency": 4,
+      "permissions": [
+        "assign",
+        "integrate",
+        "retry",
+        "delegate"
+      ],
+      "checks": [
+        "tests"
+      ]
+    }
+  },
+  "filter": {
+    "request": {
+      "version": 1,
+      "delivery": "catalog",
+      "outcome": "Add a category filter"
+    },
+    "facts": {
+      "version": 1,
+      "scope": {
+        "delivery": "catalog",
+        "subject": "filter",
+        "candidate": "candidate-a",
+        "target": "target-a",
+        "revision": 1
+      },
+      "outcome": "Add a category filter",
+      "author": "implementer",
+      "task": {
+        "risks": [],
+        "required": [
+          "write"
+        ]
+      },
+      "live": [
+        {
+          "role": "executor",
+          "host": "codex",
+          "surface": "subagent",
+          "fresh": true,
+          "modelControl": true,
+          "effortControl": true,
+          "capabilities": [
+            "read",
+            "tools",
+            "write"
+          ],
+          "available": [
+            {
+              "model": "sample-small",
+              "effort": "normal"
+            },
+            {
+              "model": "sample-careful",
+              "effort": "deep"
+            },
+            {
+              "model": "sample-strong",
+              "effort": "maximum"
+            }
+          ]
+        }
+      ],
+      "confirmation": {
+        "model": true,
+        "effort": true,
+        "notification": false
+      },
+      "limits": {
+        "concurrency": 6,
+        "checks": [
+          "smoke"
+        ]
+      },
+      "capacity": [
+        "reviewer",
+        "adversarial",
+        "human"
+      ],
+      "grant": {
+        "scope": {
+          "delivery": "catalog",
+          "subject": "filter",
+          "candidate": "candidate-a",
+          "target": "target-a",
+          "revision": 1
+        },
+        "operator": "maintainer",
+        "fresh": true,
+        "permissions": [
+          "assign",
+          "integrate",
+          "retry",
+          "delegate"
+        ],
+        "concurrency": 4
+      }
+    }
+  },
+  "credit": {
+    "request": {
+      "version": 1,
+      "delivery": "balance",
+      "outcome": "Record credit on a balance",
+      "preferences": {
+        "intelligence": "economy",
+        "assurance": "thorough"
+      }
+    },
+    "facts": {
+      "version": 1,
+      "scope": {
+        "delivery": "balance",
+        "subject": "credit",
+        "candidate": "candidate-a",
+        "target": "target-a",
+        "revision": 1
+      },
+      "outcome": "Record credit on a balance",
+      "author": "implementer",
+      "task": {
+        "risks": [
+          "financial"
+        ],
+        "required": [
+          "write"
+        ]
+      },
+      "live": [
+        {
+          "role": "executor",
+          "host": "codex",
+          "surface": "subagent",
+          "fresh": true,
+          "modelControl": true,
+          "effortControl": true,
+          "capabilities": [
+            "read",
+            "tools",
+            "write"
+          ],
+          "available": [
+            {
+              "model": "sample-small",
+              "effort": "normal"
+            },
+            {
+              "model": "sample-careful",
+              "effort": "deep"
+            },
+            {
+              "model": "sample-strong",
+              "effort": "maximum"
+            }
+          ]
+        }
+      ],
+      "confirmation": {
+        "model": true,
+        "effort": true,
+        "notification": false
+      },
+      "limits": {
+        "concurrency": 6,
+        "checks": [
+          "smoke"
+        ]
+      },
+      "capacity": [
+        "reviewer",
+        "adversarial",
+        "human"
+      ],
+      "grant": {
+        "scope": {
+          "delivery": "balance",
+          "subject": "credit",
+          "candidate": "candidate-a",
+          "target": "target-a",
+          "revision": 1
+        },
+        "operator": "maintainer",
+        "fresh": true,
+        "permissions": [
+          "assign",
+          "integrate",
+          "retry",
+          "delegate"
+        ],
+        "concurrency": 4
+      }
+    }
+  },
+  "installed": {
+    "filter": {
+      "preferences": {
+        "autonomy": "supervised",
+        "assurance": "critical"
+      },
+      "choices": {
+        "intelligence": {
+          "value": "balanced",
+          "source": "repository",
+          "preset": "routine"
+        },
+        "autonomy": {
+          "value": "supervised",
+          "source": "delivery"
+        },
+        "assurance": {
+          "value": "critical",
+          "source": "delivery"
+        }
+      },
+      "checks": {
+        "tests": "command",
+        "smoke": "command",
+        "independent": "reviewer",
+        "adversarial": "adversarial"
+      },
+      "approvals": {
+        "acceptance": [
+          "strategy"
+        ],
+        "assignment": [
+          "strategy",
+          "assignment"
+        ],
+        "integration": [
+          "strategy",
+          "integration",
+          "human"
+        ],
+        "retry": [
+          "strategy",
+          "assignment",
+          "retry"
+        ]
+      },
+      "eligible": {
+        "acceptance": false,
+        "assignment": false,
+        "integration": false,
+        "retry": false
+      }
+    },
+    "credit": {
+      "preferences": {
+        "intelligence": "economy",
+        "autonomy": "autonomous",
+        "assurance": "thorough"
+      },
+      "choices": {
+        "intelligence": {
+          "value": "economy",
+          "source": "delivery"
+        },
+        "autonomy": {
+          "value": "autonomous",
+          "source": "delivery"
+        },
+        "assurance": {
+          "value": "thorough",
+          "source": "delivery"
+        }
+      },
+      "checks": {
+        "tests": "command",
+        "smoke": "command",
+        "independent": "reviewer"
+      },
+      "approvals": {
+        "acceptance": [],
+        "assignment": [],
+        "integration": [],
+        "retry": []
+      },
+      "eligible": {
+        "acceptance": true,
+        "assignment": true,
+        "integration": false,
+        "retry": false
+      }
+    }
+  },
+  "expected": [
+    {
+      "subject": "filter",
+      "role": "planner",
+      "intelligence": "economy",
+      "floor": "advanced",
+      "model": "sample-careful",
+      "effort": "deep",
+      "class": "advanced",
+      "reason": "required-minimum"
+    },
+    {
+      "subject": "filter",
+      "role": "planner",
+      "intelligence": "balanced",
+      "floor": "advanced",
+      "model": "sample-strong",
+      "effort": "maximum",
+      "class": "frontier",
+      "reason": "role-target"
+    },
+    {
+      "subject": "filter",
+      "role": "planner",
+      "intelligence": "quality",
+      "floor": "advanced",
+      "model": "sample-strong",
+      "effort": "maximum",
+      "class": "frontier",
+      "reason": "strongest-eligible"
+    },
+    {
+      "subject": "filter",
+      "role": "executor",
+      "intelligence": "economy",
+      "floor": "standard",
+      "model": "sample-small",
+      "effort": "normal",
+      "class": "standard",
+      "reason": "required-minimum"
+    },
+    {
+      "subject": "filter",
+      "role": "executor",
+      "intelligence": "balanced",
+      "floor": "standard",
+      "model": "sample-small",
+      "effort": "normal",
+      "class": "standard",
+      "reason": "role-target"
+    },
+    {
+      "subject": "filter",
+      "role": "executor",
+      "intelligence": "quality",
+      "floor": "standard",
+      "model": "sample-strong",
+      "effort": "maximum",
+      "class": "frontier",
+      "reason": "strongest-eligible"
+    },
+    {
+      "subject": "credit",
+      "role": "executor",
+      "intelligence": "economy",
+      "floor": "advanced",
+      "model": "sample-careful",
+      "effort": "deep",
+      "class": "advanced",
+      "reason": "required-minimum"
+    },
+    {
+      "subject": "credit",
+      "role": "executor",
+      "intelligence": "balanced",
+      "floor": "advanced",
+      "model": "sample-careful",
+      "effort": "deep",
+      "class": "advanced",
+      "reason": "role-target"
+    },
+    {
+      "subject": "credit",
+      "role": "executor",
+      "intelligence": "quality",
+      "floor": "advanced",
+      "model": "sample-strong",
+      "effort": "maximum",
+      "class": "frontier",
+      "reason": "strongest-eligible"
+    }
+  ]
+}

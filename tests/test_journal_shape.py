@@ -121,6 +121,7 @@ INVENTORY = {
         # A run that steps off the machine's wait with --now --why: claim's and lead-suite's.
         _key("journal_override", {"decision.recorded"}): 1,
         _key("lead_integrate", {"integration.merged"}): 1,
+        _key("lead_integrate", {"decision.recorded"}): 1,
         _key("integration_review_prepare", {"review.started"}): 1,
         _key("record_integration_round", {"review.round"}): 1,
         _key("lead_integrate", {"integration.requested"}): 1,
@@ -140,7 +141,9 @@ INVENTORY = {
         _key("settle_landings", {"ownership.carried"}): 1,
         _key("change_carry", {"ownership.carried"}): 1,
         _key("change_ownership", {"ownership.granted", "ownership.revoked"}): 1,
-        _key("lead_assign", {"lane.assigned"}): 1,
+        _key("assign_stories", {"lane.assigned"}): 1,
+        _key("lead_assign", {"assignment.queued"}): 1,
+        _key("lead_assign", {"assignment.withdrawn"}): 1,
         _key("change_claims", {"ownership.claimed"}): 1,
         _key("accept_no_change", {"handoff.checked"}): 1,
         _key("accept_named", {"handoff.checked"}): 1,

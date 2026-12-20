@@ -417,6 +417,9 @@ changes: the branch comes down by an explicit refspec into its remote-tracking r
       "label": "S1",                          // optional short name the plan uses
       "why": "Review found the gap it closes", // a story added after lead-init: its reason, which its `added`
                                               // change carries; registration refuses one added without it
+      "after": ["EPIC-1"],                    // the stories it comes after; once running, lead-plan change --kind
+                                              // changed --subjects EPIC-2 --after [KEYS...] changes it, none for not
+                                              // blocked, and the plan chapter shows the change
       "pinned": ["/api/things/[^/?]+$"],      // request patterns its in-app checks may hold or fail
       "inApp": "checks"
       // none | loaded | checks (a passing hold, a passing fail, and every pinned pattern used; the default when
@@ -429,9 +432,16 @@ changes: the branch comes down by an explicit refspec into its remote-tracking r
       //  {"mode": "fail", "pattern": "/api/things/[^/?]+$", "args": ["--fail-body", ""]}]
     }
   },
-  "finish": [ { "id": "acs", "text": "Every acceptance criterion met on the delivery base" } ],
+  "finish": [ { "id": "acs", "label": "Acceptance on the delivery base",
+                "text": "Every acceptance criterion met on the delivery base" } ],
                                               // lead-setup drafts one line per top-level item of the plan's
-                                              // `## Finish line`, `finish-N` with `covers: {criteria: [],
+                                              // `## Finish line`. Start each item with a distinct outcome, e.g.
+                                              // "- Refunds appear on statements. Check a partial refund too."
+                                              // plan-view and lead-setup use "Refunds appear on statements" as the
+                                              // label and keep the full text. Long outcomes use a short opening
+                                              // clause if possible. Similar names can include the ending too.
+                                              // An explicit label wins. Use the id for lead-plan and lead-finish.
+                                              // Each draft uses `finish-N` with `covers: {criteria: [],
                                               // proofs: []}`: the lead's to mark (lead-finish) until it narrows
                                               // covers to what the record proves. A line with no `covers` covers
                                               // every criterion. --force keeps the file's finish lines,
@@ -841,14 +851,15 @@ lead. Any other session, and a closed delivery, is neither, and both hooks allow
 
 These are not the host hooks above. run-delivery's own commits run none of the repository's git hooks: `lead-plan
 change` and `lead-plan approval`, which commit the delivery file and the plan, and `lead-sync --merge`, which merges
-the default branch and commits the prepared merge, and `lead-sync --to-integration`, which commits the delivery file
-and the binding on the new integration base. Each runs git with `core.hooksPath` set to an empty folder,
+the default branch and commits the prepared merge, `lead-sync --to-integration`, which commits the delivery file
+and the binding on the new integration base, and `base-merge --finish`, which commits a lane's authorized base merge
+once the merge check passes, on text the lane resolved by hand that its `gate` guards check instead. Each runs git with `core.hooksPath` set to an empty folder,
 `run-delivery/empty-hooks` under the git common directory, as the merge queue does under `hooks: "bypass"`, and does so
 whatever the binding's `hooks` says. Every hook is skipped, `pre-commit`, `commit-msg` and a secret scanner's included,
 not only a formatter: the tool wrote the files it commits, and a merge brings in commits that already passed their
 authors' hooks. The setting is passed on the command line and never written to the repository's shared configuration.
 A commit the lead makes with plain git still runs every hook, and so does the operator checkout's fast-forward at
-close. So does a lane's, unless `format.laneHooks` is `bypass`: then `lane-start` turns on git's
+close. So does a lane's own commit, other than `base-merge --finish`, unless `format.laneHooks` is `bypass`: then `lane-start` turns on git's
 `extensions.worktreeConfig` and sets `core.hooksPath` to the same empty folder in the lane worktree's own
 configuration, and says so, so that worktree's plain-git commits run no hook while the main checkout and every other
 worktree keep theirs. It does this on every run, so a lane checkout made before the setting gets it on its next

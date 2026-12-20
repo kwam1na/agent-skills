@@ -104,7 +104,7 @@ class CorpusValidationTests(unittest.TestCase):
         missing = root / "skills" / "deliver-work" / "SKILL.md"
         missing.unlink()
         core = root / "skills" / "compound-delivery-kernel"
-        (core / "references").mkdir()
+        (core / "references").mkdir(exist_ok=True)
         (core / "references" / "one.md").write_text("[two](two.md)\n", encoding="utf-8")
         (core / "references" / "two.md").write_text("[three](three.md)\n", encoding="utf-8")
         (core / "references" / "three.md").write_text("end\n", encoding="utf-8")

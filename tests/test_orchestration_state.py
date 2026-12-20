@@ -2150,11 +2150,87 @@ class ReviewRoundTests(unittest.TestCase):
                                       data=review(1, "2026-10-20T10:00:00Z", "2026-10-20T10:01:00Z"), writer="runner")
         self.assertEqual(refused.exception.code, "kind_not_owned")
         self.assertEqual(self.journal(), [])
+        # Nor a round starting, nor a lens coming back.
+        for kind, data in (("review.started", {"round": 1, "head": "a" * 40, "lenses": [OC], "restart": False}),
+                           ("review.lens.returned", returned(1, OC))):
+            with self.subTest(kind=kind), self.assertRaises(state_tool.StateError) as refused:
+                state_tool.append_journal(self.directory, kind=kind, subject="w", data=data, writer="runner")
+            self.assertEqual(refused.exception.code, "kind_not_owned")
+        self.assertEqual(self.journal(), [])
         # The runner's other entries are unaffected, and say they are the runner's.
         state_tool.append_journal(self.directory, kind="check.started", data={}, subject="w", writer="runner")
         self.assertEqual(self.journal()[-1]["kind"], "check.started")
         source = (SKILL / "scripts" / "merge_queue.py").read_text(encoding="utf-8")
         self.assertIn('writer="runner"', source[source.index("def journal(self"):source.index("def checking(self")])
+
+
+OC, AT = "lens.outcome-correctness", "lens.adversarial-testing"
+
+
+def returned(round_number: int, lens: str) -> dict:
+    """A lens's return to a round: its verdict and its findings by severity."""
+    return {"round": round_number, "lens": lens, "verdict": "approve", "findings": {"P0": 0, "P1": 0, "P2": 0, "P3": 0}}
+
+
+class LensReturnDuplicateTests(unittest.TestCase):
+    """A lens returns once to each start of a round: a second return of the same lens to the same round is refused,
+    writing nothing, until the round starts again."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name) / "state"
+        state_tool.init(self.directory, "Epic underway")
+
+    def start(self, subject: str, round_number: int, restart: bool = False) -> dict:
+        return state_tool.append_journal(self.directory, kind="review.started", subject=subject,
+                                         data={"round": round_number, "head": "a" * 40, "lenses": [OC, AT],
+                                               "restart": restart})
+
+    def back(self, subject: str, round_number: int, lens: str) -> dict:
+        return state_tool.append_journal(self.directory, kind="review.lens.returned", subject=subject,
+                                         data=returned(round_number, lens))
+
+    def test_a_second_return_of_one_lens_to_one_round_is_refused_until_the_round_starts_again(self) -> None:
+        journal = self.directory / state_tool.JOURNAL_FILE
+        # work-b's round starts first, so work-a's returns below are journaled after it.
+        self.start("work-b", 1)
+        self.start("work-a", 1)
+        self.back("work-a", 1, OC)
+        before = journal.read_bytes()
+        with self.assertRaises(state_tool.StateError) as refused:
+            self.back("work-a", 1, OC)
+        self.assertEqual(refused.exception.code, "lens_return_duplicate")
+        self.assertIn("work-a", str(refused.exception))
+        self.assertIn(OC, str(refused.exception))
+        self.assertEqual(journal.read_bytes(), before)
+        # Another lens to the same round, the same lens after a restart, and after the next round's start are each new.
+        self.assertEqual(self.back("work-a", 1, AT)["data"]["lens"], AT)
+        self.start("work-a", 1, restart=True)
+        self.assertEqual(self.back("work-a", 1, OC)["data"]["round"], 1)
+        self.start("work-a", 2)
+        self.assertEqual(self.back("work-a", 2, OC)["data"]["round"], 2)
+        # A return naming another round is its own, even within one start.
+        self.assertEqual(self.back("work-a", 1, OC)["data"]["round"], 1)
+        # And another subject's round is its own: its window opens at its own latest start, not at another lane's.
+        self.assertEqual(self.back("work-b", 1, OC)["subject"], "work-b")
+        self.start("work-c", 1)
+        before = journal.read_bytes()
+        with self.assertRaises(state_tool.StateError) as refused:
+            self.back("work-b", 1, OC)
+        self.assertEqual(refused.exception.code, "lens_return_duplicate")
+        self.assertEqual(journal.read_bytes(), before)
+        kinds = [(entry["kind"], entry["subject"], entry["data"].get("lens")) for entry in state_tool.read_journal(self.directory)]
+        self.assertEqual(kinds.count(("review.lens.returned", "work-a", OC)), 4)
+        self.assertEqual(kinds.count(("review.lens.returned", "work-b", OC)), 1)
+
+    def test_the_guide_names_the_refusal_and_its_two_readers(self) -> None:
+        guide = " ".join(GUIDE.read_text().split())
+        for phrase in ("A lens returns once to each start of a round.",
+                       "latest `review.started` is refused with `lens_return_duplicate`, and nothing is written.",
+                       "run-delivery's supervisor pass and `review-reduce` both journal a lens's return, whichever sees"
+                       " it first, and each reads that refusal as already journaled."):
+            self.assertIn(phrase, guide)
 
 
 def entry(number: int, at: str, kind: str, subject: str | None = None, lane: str | None = None, *,
@@ -6217,6 +6293,9 @@ ADOPTER_FILES = frozenset({".agents/orchestration.json", ".agents/delivery-postu
                            "<state>/lead-woke.json",
                            # run-delivery's lead-suite: the flow log it appends each run of the lead's suite to
                            "<delivery>.suite.jsonl",
+                           # and the message the supervisor writes for a queued assignment it gives, as the guide
+                           # and the skill page's input table name it
+                           "assignments/<KEY>.md", "assignments/{key}.md",
                            # and the owner file beside each of its checkouts, which the merge queue's guard reads
                            "owner.json",
                            # a shared record's sync loop, which the supervisor runs
@@ -7060,6 +7139,9 @@ class SkillTextTests(unittest.TestCase):
                     self.assertTrue(name in names or name in ADOPTER_FILES, name)
             for name in re.findall(r"`([^`\s]*/[^`\s]*\.(?:json|jsonl|py|md|mjs|yaml|html))`", text):
                 with self.subTest(path=path.name, name=name):
+                    if name == "$compound-delivery-kernel/references/model-policy.md":
+                        self.assertTrue((SKILL.parent / name.removeprefix("$")).is_file(), name)
+                        continue
                     self.assertTrue(name.removeprefix("<skill>/") in shipped or name in ADOPTER_FILES, name)
             # A versioned format name is one of the skill's own schemas.
             schemas = set(json.loads(SCHEMA_FILE.read_text(encoding="utf-8")))

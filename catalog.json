@@ -20,7 +20,14 @@
         "delivery-posture"
       ],
       "degradedBehavior": [
-        "Delivery review retains its declared bound; plan review is unbounded and may end by operator decision."
+        "Delivery review retains its declared bound; plan review is unbounded and may end by operator decision.",
+        "Unavailable local model observation leaves dispatch and review unchanged.",
+        "Without registered model policy, keep inherited dispatch. An invalid registered policy stops affected selection.",
+        "Selected reviews hold results until the dispatcher qualifies the final host response.",
+        "Selected work pauses for operator handoff when its assignment requirements cannot be met.",
+        "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive.",
+        "Strategy rehearsal is advisory. Missing authority or current evidence holds the affected decision.",
+        "Late host reports need both original IDs to add facts or dispute an attempt. Disputed reports stay out of confirmed totals."
       ],
       "dependencies": [],
       "externalTools": [],
@@ -42,6 +49,10 @@
     {
       "capabilities": [
         "compounding-workflow"
+      ],
+      "degradedBehavior": [
+        "Private model observation is optional and never gates this workflow.",
+        "Selected work pauses for operator handoff when its assignment requirements cannot be met."
       ],
       "dependencies": [
         {
@@ -227,7 +238,13 @@
         "The line map's runs refresh redraws only when a block it reads has changed, What happened eases its height only on the reader's own depth or filter change, and a plan first published to the hosted page mid-visit gets its chapter as every chapter is made, watched and arriving like the others.",
         "The runs and history pages follow the line map's page rules: a push or runs event keeps the runs page's place, open panels and focus, each row opens through the one fold, a link to a run or a history row opens it, and neither page keeps anything in the browser's storage.",
         "While the integration suite runs at the integration's head, Now's Suite mark is live with its clock and its sentence names the head and what follows; a finished run that failed stops the mark until a later run there passes, whatever a round says. A row under the marks draws the run with its clock, a bar with the budget marked and its over-budget state, and the last finished run is one line; a start with no usual time or budget draws no bar, and a finished run that names no tests or log says what it has. While the run goes the local page draws its progress under the row, units done of all, tests passed and each failure as it lands with its first line and log, from the suite-progress.json its fullHealth keeps beside the record, read only while its commit is the running head and it is not final; without one the row draws its clock alone, and the hosted page never carries it.",
-        "On the program hub a member from another repository whose hosted page can't be read keeps the copy from its last read, or reads plan-side without one, and a keyed row that names neither a plan in the program's folder nor a repository is warned about; a program plan that declares no groups lists its lines flat in plan order."
+        "On the program hub a member from another repository whose hosted page can't be read keeps the copy from its last read, or reads plan-side without one, and a keyed row that names neither a plan in the program's folder nor a repository is warned about; a program plan that declares no groups lists its lines flat in plan order.",
+        "Local runs and the line map show requested class and evidence source with incomplete clone coverage when available.",
+        "Finish lines show the named outcome, covered evidence and next actor, using the current wording when a label is missing.",
+        "Long task names wrap on the opening line and in What's left, keeping the full title and chapter menu available on phones.",
+        "Shared notices name the active decision, owner and hold status. Program headlines follow the line asking for a decision. Public command examples remain readable while local file paths, process IDs and failed check output stay on the originating machine.",
+        "Now and Who distinguish reserved lanes from working lanes. Local inspection connects each assignment to its outstanding proof, next action, selected class and confirmed usage.",
+        "The private comparison assets need a paired local rehearsal. Shared and archived views never grant access."
       ],
       "dependencies": [
         {
@@ -253,6 +270,11 @@
     {
       "capabilities": [
         "diagnosis-workflow"
+      ],
+      "degradedBehavior": [
+        "Private model observation is optional and never gates this workflow.",
+        "Skip unavailable optional exploration and hand off unavailable required assignments under selection.",
+        "Selected work pauses for operator handoff when its assignment requirements cannot be met."
       ],
       "dependencies": [
         {
@@ -378,7 +400,10 @@
         "Optional tracking and sensors may be absent; declared product gates and recovery remain authoritative and cannot be replaced with executor-invented evidence.",
         "Unsupported v2 reporting remains explicit; retain selected output without changing delivery authority.",
         "Terminal handoffs retain the bound review release identity and any release installed mid-review.",
-        "Shared sensor resources follow the declared allocation; explicit caller scope remains authoritative for stale test pins."
+        "Shared sensor resources follow the declared allocation; explicit caller scope remains authoritative for stale test pins.",
+        "Private model observation is optional and never gates this workflow.",
+        "Skip unavailable optional exploration and hand off unavailable required assignments under selection.",
+        "Selected work pauses for operator handoff when its assignment requirements cannot be met."
       ],
       "dependencies": [
         {
@@ -504,7 +529,9 @@
         "Native subagent dispatch and aggregation remain available without Python helpers; unavailable lenses remain explicit acquisition states.",
         "Unsupported v2 reporting remains explicit; retain selected output without changing delivery authority.",
         "Every host-convention lens uses a separate verified candidate checkout; unavailable isolation remains explicit.",
-        "Base-move replay identity compares delivered path and line bytes, independent of shifted hunk positions or context."
+        "Base-move replay identity compares delivered path and line bytes, independent of shifted hunk positions or context.",
+        "Private model observation is optional and never gates this workflow.",
+        "Selected reviews hold results until the dispatcher qualifies the final host response."
       ],
       "dependencies": [
         {
@@ -596,8 +623,13 @@
         "A merge-queue forge step that answers 75 (try again later) is tried again within the binding's forgeRetrySeconds, then the candidate goes back to the queue as forge_unavailable with the base untouched; a commit landing on the base beside a merge is recorded on candidate.merged as beside, while a merge onto a rewritten base or with any other tree stays merged_unverified; and a candidate the base moves under again after its re-sync goes back to the queue. Each such pause journals candidate.stopped with requeued and its cause.",
         "lead-known-failure declares a check the base itself fails on named tests at the current remote base, in the record's knownFailures, and journals the lead's decision with its reason and repair. A candidate whose only failures of that check are those tests, from a complete list of named failures, merges: the check stays failed with known on its row, check.excused is journaled in place of check.failed, and the line map words it a known failure on the main line, never a flake. A timed-out run, an unread report or an incomplete list is never excused. The base re-run reads the same declaration as the base passing, recording known. The queue's own landing moves each declaration to the merged head unless the landed candidate ran its check and passed it, and any other base move leaves it read by nothing.",
         "workRoot may hold a lead-suite checkout whose run is alive, by its folder's owner.json naming the pid and when that pid started, so the queue keeps running beside the lead's suite; one whose run has ended, whose pid another process now holds, or whose folder names no start is refused as a checkout left behind, with the command that removes it.",
+        "Private model observation is optional and never gates this workflow.",
+        "Skip unavailable optional exploration and hand off unavailable required assignments under selection.",
+        "Selected work pauses for operator handoff when its assignment requirements cannot be met.",
+        "Only loopback responses and local inspection show private model choices. Rendered files and archives omit them.",
         "A claim behind the machine's first waiting claim starts by backfill when it isn't exclusive, fits the slots free now, has a measured cost and ends, by its slowest passed run, before the first waiter could start or within the slots it leaves spare, never once that waiter has waited 1800 seconds; machine.py status, a waiting line, the ledger's blockedBy and a lead-wait claim wake say what each waiting claim waits on.",
-        "A candidate queued while the queue's turn waits for machine slots joins that turn, unless the queue is held or its base awaits repair: the turn's claim keeps its place in the line and takes the larger set's slots and label, turn.joined names the joiner, and once the claim is admitted the members are fixed and run as one batch. A candidate queued after admission waits for the next turn."
+        "A candidate queued while the queue's turn waits for machine slots joins that turn, unless the queue is held or its base awaits repair: the turn's claim keeps its place in the line and takes the larger set's slots and label, turn.joined names the joiner, and once the claim is admitted the members are fixed and run as one batch. A candidate queued after admission waits for the next turn.",
+        "The private live view shows only local assignment evidence for the current delivery or displayed runs and clears it on loss of access."
       ],
       "dependencies": [
         {
@@ -640,7 +672,10 @@
       ],
       "degradedBehavior": [
         "Planning remains complete without optional tracking and reports unavailable optional sensors without replacing repository authority.",
-        "Nonconverging plan review is not guaranteed to terminate without an operator decision; parallel resources and extension test pins are planned."
+        "Nonconverging plan review is not guaranteed to terminate without an operator decision; parallel resources and extension test pins are planned.",
+        "Private model observation is optional and never gates this workflow.",
+        "Skip unavailable optional exploration and hand off unavailable required assignments under selection.",
+        "Selected work pauses for operator handoff when its assignment requirements cannot be met."
       ],
       "dependencies": [
         {
@@ -705,6 +740,7 @@
         "bounded-terminal-notification"
       ],
       "degradedBehavior": [
+        "Lead coordination reads one selected GitHub issue on demand. Sending requires an explicit private writer grant. An uncertain send waits for an exact receipt without reposting.",
         "lead-ask, lead-answer --session and lead-reply journal a question, its answer in the session and a reply; \"Needs you\" lists an open question as the operator's, holding the close unless asked --not-holding, and a recorded message no reply, answer or decision names as the lead's, holding nothing, both the delivery's on a shared record; with no messaging channel, questions and answers are still recorded and shown.",
         "On a shared record the supervisor raises peerHeld, generationDiffers and seatSplit for the seat whose pass saw them, seatRequest for the delivery holder and scopeRequest for the requested scope's holder, none holding the close.",
         "On a shared record a seat with no lead-wait running says in \"Needs you\" that its lead can't hear only the lanes it holds and the queue's pieces on them; another seat's lanes are that seat's lead's to hear.",
@@ -769,7 +805,15 @@
         "A lane's change to a file outside its claims is refused at review-prepare, review-reduce and handoff, naming the lead-own --grant, or --move for a file another lane holds, that clears it before review; lead-accept --take is for a file the lead narrowed out of the lane's claims after the lane handed off.",
         "review-prepare, review-reduce, handoff and lead-accept verify a change to an output the base binding declares under regenerable.shared in place of a claim, keeping a passing result by commit and base binding, and the lead reads what is shared from the base branch's head, never its working tree.",
         "A blocker the supervisor recorded for a lead-suite checkout whose run is still alive, by the pid its folder names, is left out of Needs you and holds nothing until that run ends; a folder that names no pid is judged as any blocker.",
-        "A lead wake for a long claim wait says what the claim waits on, behind the first waiter and what that waits on, as the machine ledger words it."
+        "Private model observation is optional and never gates this workflow.",
+        "Selected reviews hold results until the dispatcher qualifies the final host response.",
+        "Selected work pauses for operator handoff when its assignment requirements cannot be met.",
+        "Unavailable, stale or exhausted read-only consultation routes to the lead with the owner still in control.",
+        "Closed consultations retain the original outcome code without advice or host responses.",
+        "A lead wake for a long claim wait says what the claim waits on, behind the first waiter and what that waits on, as the machine ledger words it.",
+        "Preview and setup derive short finish labels from each outcome while preserving the full wording, authored names and stable ids.",
+        "Rehearse a plan in the current host without starting work. The preview names any missing permissions, measurements or notification routes.",
+        "A private dashboard needs confirmation in the trusted local terminal. The conversation remains available when pairing fails."
       ],
       "dependencies": [
         {

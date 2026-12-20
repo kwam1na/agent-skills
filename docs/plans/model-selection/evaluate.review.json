@@ -1,0 +1,101 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/model-selection/evaluate.md",
+  "planSha256": "0f6769938872f79a67c1e34049c616cb70e052c7c2ecb0fce210832ee0a83af1",
+  "planCommit": "6f5e9cd75464c9e31bb340603ee39eaedefa3070",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "b7fec8e821ec569db075f0745ac5ba83b18ed515",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-19T14:43:30.339669Z",
+      "finishedAt": "2026-12-19T14:47:43.921025Z",
+      "open": [
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "6f5e9cd75464c9e31bb340603ee39eaedefa3070",
+      "outcome": "aligned",
+      "startedAt": "2026-12-19T14:48:24.735842Z",
+      "finishedAt": "2026-12-19T14:49:29.906149Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "model-selection-evaluate.plan",
+        "candidateRef": "6f5e9cd75464c9e31bb340603ee39eaedefa3070",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Start and end identity checks returned tree 25a1078f18bd50587b7ee20082b3e5d8cf570ec4 and empty git status --porcelain.",
+          "GPT-6, host-convention. Native subagent with no progress or permission signals exposed. Round 1 carried no findings or outstanding approval conditions. Plan only, no sensors or mutations.",
+          "The independently derived delta adds comparison checks only in `evaluate.md` (docs/plans/model-selection/evaluate.md:49-55). Odd cases run inherited first, including all four critical cases (docs/plans/model-selection/pilot/protocol.md:5-9). The plan reports this limitation.",
+          "The new checks isolate equal critical misses, additional quality failures, incomplete pairs, time regression, mismatched cohorts and currency, and verify blinded scoring copies against originals. The favorable offline control exercises the rule without authorizing broadening on the small pilot (docs/plans/model-selection/evaluate.md:25-27) (docs/plans/model-selection/evaluate.md:53-55).",
+          "Approval conditions satisfied. No changes requested."
+        ]
+      },
+      "resultSha256": "533b2a2ee9193ecdc56663143820234052d60e12ec861afad6ff15808c8e5595"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "model-selection-evaluate.plan",
+        "candidateRef": "6f5e9cd75464c9e31bb340603ee39eaedefa3070",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r1-1",
+            "state": "fixed",
+            "resolution": "`tests/test_workflow_observation.py` must demonstrate a positive recommendation and a reasoned veto for a shared critical miss, then independently exercise quality, completeness and duration regressions (docs/plans/model-selection/evaluate.md:53)."
+          },
+          {
+            "id": "adversarial-testing-r1-2",
+            "state": "fixed",
+            "resolution": "`evaluate.md` now isolates host, currency, other matching dimensions and window changes, requiring unmatched coverage or separate totals and denying savings and broadening (docs/plans/model-selection/evaluate.md:54)."
+          },
+          {
+            "id": "adversarial-testing-r1-3",
+            "state": "fixed",
+            "resolution": "`tests/fixtures/model-selection/` must exercise the actual scoring handoff, preserve the scoreable fact, retain markers in originals and exclude the answer key from both dispatch inputs (docs/plans/model-selection/evaluate.md:55)."
+          }
+        ],
+        "evidence": [
+          "Start and end git rev-parse HEAD^{tree} returned 25a1078f18bd50587b7ee20082b3e5d8cf570ec4 with empty git status --porcelain both times.",
+          "Model class GPT-6 Codex, realization basis host-convention. Native subagent with no progress or permission signals.",
+          "Derived the diff from b7fec8e821ec569db075f0745ac5ba83b18ed515 to 6f5e9cd75464c9e31bb340603ee39eaedefa3070. Rechecked all three carried mutations against the new acceptance checks. Plan-only review with no sensors or test runs. Hypothetical mutations stayed within the planned changes and their callers.",
+          "Declined an order-balance finding because the frozen pilot files match 5ffc3637745a5f9684c972fb4f9db931ad817eaf and the revision explicitly requires reporting the inherited-first limitation in the critical subset (docs/plans/model-selection/evaluate.md:51).",
+          "All three prior approval conditions are met. No new findings or outstanding approval conditions."
+        ]
+      },
+      "resultSha256": "5d247325d43e7c1d77f1c398c863f9d763eac23b92515a47c8b160a0ac9d94ef"
+    }
+  ],
+  "residualRisks": [
+    "2 review rounds; findings open after each round: 3, 0."
+  ]
+}

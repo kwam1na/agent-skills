@@ -991,6 +991,117 @@ def posture_vector_repo(vector: dict, folder: Path, skeleton: Path | None = None
     return clone, env
 
 
+def register_selection(fx, confirmed=False):
+    bindings = [dict(model=name, effort="native", portable="high", capabilities=["read"],
+                     surfaces=["subagent"], **{"class": tier})
+                for name, tier in (("one", "frontier"), ("two", "advanced"), ("three", "frontier"))]
+    policy = dict(version=1, mode="select", requireConfirmed=confirmed, hosts={"codex": bindings})
+    path = fx.main / ".agents/model-policy.json"
+    path.write_text(json.dumps(policy))
+    commit(fx.main, "Register test policy")
+    directory = fx.main / ".git/model-selection"
+    directory.mkdir()
+    (directory / "source.json").write_text(json.dumps(dict(
+        commit=sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip())))
+    path.unlink()
+    commit(fx.main, "Candidate deletes model policy")
+
+
+def interrupt_preparation(case, fx, cwd, cmd, *, after_log=False):
+    fault = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import run_delivery as flow
+publish = flow.model_review.atomic_json
+log = flow.append_log
+def interrupted(path, data):
+    if path.name.endswith('.meta.json'):
+        raise OSError('injected metadata write failure')
+    publish(path, data)
+def after(name, *args):
+    log(name, *args)
+    if name == 'prepares':
+        raise OSError('injected preparation log failure')
+if sys.argv[2] == 'log':
+    flow.append_log = after
+else:
+    flow.model_review.atomic_json = interrupted
+flow.main(sys.argv[3:])
+"""
+    p = subprocess.run([sys.executable, "-B", "-c", fault, str(fx.tool.parent),
+                        "log" if after_log else "metadata", *cmd],
+                       cwd=cwd, env=fx.env, text=True, capture_output=True, timeout=90)
+    case.assertEqual(p.returncode, 2, p.stderr)
+    case.assertIn("injected preparation log failure" if after_log else "injected metadata write failure", p.stderr)
+    state_path = next((fx.main / ".git/model-selection").glob("review-*.json"))
+    return json.loads(state_path.read_text())["pending"]
+
+
+class SelectedRound:
+    """Exercise the installed command as the dispatcher, with no observation dependency."""
+    def __init__(self, fx, folder, n=1):
+        self.fx = fx
+        self.meta = folder / f"round-{n}.meta.json"
+        self.data = json.loads(self.meta.read_text())
+        self.marker = self.data["selection"]
+        self.live = dict(host="codex", surface="subagent", fresh=True, capabilities=["read"],
+                         modelControl=True, effortControl=True,
+                         available=[dict(model=m, effort="native") for m in ("one", "two", "three")])
+
+    def command(self, action, lens, *extra):
+        return ["review-model", action, "--meta", str(self.meta), "--preparation", self.marker["preparation"],
+                "--lens", lens, *extra]
+
+    def run(self, action, lens, *extra, data=None, error=None):
+        p = subprocess.run([sys.executable, "-B", self.fx.tool, *self.command(action, lens, *extra)],
+                           input=json.dumps(self.live if data is None else data), cwd=self.fx.main,
+                           env=self.fx.env, capture_output=True, text=True, timeout=45)
+        if error:
+            expect(p.returncode == 2 and error in p.stderr, p.stdout + p.stderr)
+            return
+        expect(p.returncode == 0, p.stdout + p.stderr)
+        return json.loads(p.stdout)
+
+    def finish(self, lens, decision, status="completed", error=None, **fields):
+        if status == "completed" and "resultDigest" not in fields and Path(decision["result"]).exists():
+            fields["resultDigest"] = hashlib.sha256(Path(decision["result"]).read_bytes()).hexdigest()
+        result = self.run("qualify", lens, "--attempt", decision["attempt"],
+                          data=dict(status=status, **fields), error=error)
+        return result and result["status"]
+
+    def interrupt_publication(self, cwd, *args):
+        probe = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import run_delivery as tool
+original = tool.model_review.atomic_json
+def interrupted(path, doc):
+    if path.name == 'round-1.json':
+        raise OSError('injected publication fault')
+    return original(path, doc)
+tool.model_review.atomic_json = interrupted
+tool.main(sys.argv[2:])
+"""
+        child = subprocess.run([sys.executable, "-B", "-c", probe, str(self.fx.tool.parent), *args],
+                               cwd=cwd, env=self.fx.env, capture_output=True, text=True, timeout=90)
+        expect(child.returncode == 2 and "injected publication fault" in child.stderr, child.stdout + child.stderr)
+        expect(not (self.meta.parent / "round-1.json").exists(), "partial verdict published")
+
+    def assert_consumed(self, lens, decision):
+        store = self.fx.main / ".git/model-selection"
+        state = json.loads(next(store.glob("review-*.json")).read_text())
+        n = self.data["round"]
+        outcome = json.loads((self.meta.parent / f"round-{n}.json").read_text())
+        digest = hashlib.sha256(Path(decision["result"]).read_bytes()).hexdigest()
+        expect(outcome["outcome"] == "aligned" and outcome["resultDigests"][lens] == digest, outcome)
+        expect(state["consumed"][lens] == dict(attempt=decision["attempt"], digest=digest), state["consumed"])
+
+    def result(self, lens):
+        return json.dumps(lens_result(lensId=lens, subjectRef=self.marker["subject"],
+                                      candidateRef=self.data["candidate"], round=self.data["round"],
+                                      evidence=["tree " + self.data["tree"]]))
+
+
 def write_results(review: Path, n: int, key: str, lenses, findings=None, resolved=None, candidate=None, only=None):
     meta = json.loads((review / f"round-{n}.meta.json").read_text())
     for i, (lens, (short, _)) in enumerate(lenses):
@@ -1107,12 +1218,14 @@ class CharacterizationCase(unittest.TestCase):
         return self.call("rules", rep, mode=mode, spec=spec, pinned=list(pinned), build_head=head,
                          allowed_errors=list(allowed), error_pattern="^ERROR", sets=("allowed_errors",))
 
-    def lens_round_one(self, bound: int = 3) -> tuple:
+    def lens_round_one(self, bound: int = 3, selected=False, interrupt=False) -> tuple:
         """FX-2 with a counting prepare step, through round 1's prepare: (fixture, lane, review folder, lenses,
         prepares log, each lens's checkout by short name)."""
         fx = self.fixture()
         m = fx.main
         setup_delivery(fx)
+        if selected:
+            register_selection(fx)
         prepares = fx.tmp / "prepares.log"
         config = m / ".agents/run-delivery.json"
         settings = json.loads(config.read_text())
@@ -1131,8 +1244,13 @@ class CharacterizationCase(unittest.TestCase):
         context = review / "context.md"
         context.write_text(context.read_text().replace(next(line for line in context.read_text().splitlines()
                                                             if line.startswith(CONTEXT_TODO)), "- evidence"))
-        code, out = fx.flow("review-prepare", "FX-2", "--round", "1", cwd=wt)
+        cmd = ["review-prepare", "FX-2", "--round", "1"]
+        if interrupt:
+            pending = interrupt_preparation(self, fx, wt, cmd)
+        code, out = fx.flow(*cmd, cwd=wt)
         self.assertEqual(code, 0, out)
+        if interrupt:
+            self.assertEqual(SelectedRound(fx, review).data, pending)
         checkouts = {short: Path(re.search(r"Your private checkout: `([^`]+)`",
                                            (review / f"brief-r1-{short}.md").read_text()).group(1)) for _, (short, _) in lenses}
         return fx, wt, review, lenses, prepares, checkouts
@@ -1423,6 +1541,625 @@ class ReleaseInstallTests(CharacterizationCase):
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class ModelSelectionTests(CharacterizationCase):
+    def test_installed_consultation_is_bounded_and_read_only(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        fx = self.fixture()
+        setup_delivery(fx)
+        lane = fx.lane("FX-2")
+        other = fx.lane("FX-3")
+        kernel = fx.release / "skills/compound-delivery-kernel/scripts/model_policy.py"
+        folder = fx.main / ".git/model-selection"
+        folder.mkdir()
+        rows = [dict(model=name, effort="native", portable="high", capabilities=["read"],
+                     surfaces=["session", "subagent"], **{"class": name})
+                for name in ("standard", "advanced", "frontier")]
+        policy = dict(version=1, mode="select", posture="economy", requireConfirmed=True,
+                      hosts={"codex": rows, "claude-code": rows})
+
+        def pinned(mode):
+            (fx.main / ".agents/model-policy.json").write_text(json.dumps(dict(policy, mode=mode)))
+            commit(fx.main, "Operator policy")
+            (folder / "source.json").write_text(json.dumps(dict(
+                commit=sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip())))
+            return json.loads(sh(sys.executable, "-B", kernel, "pin", mode, cwd=fx.main).stdout)["policyDigest"]
+
+        pins = {"select": pinned("select")}
+        pins["repin"] = json.loads(sh(sys.executable, "-B", kernel, "pin", "repin", cwd=fx.main).stdout)["policyDigest"]
+        self.assertEqual(pins["select"], pins["repin"])
+        pins.update({mode: pinned(mode) for mode in ("observe", "off")})
+        available = [dict(model=r["model"], effort="native") for r in rows]
+        live = dict(host="codex", surface="subagent", fresh=True, modelControl=True,
+                    effortControl=True, capabilities=["read"], available=available)
+        owner = dict(live, surface="session", inherited=available[0], modelControl=False)
+        advice = dict(decision="Keep the invariant.", evidence=["src/one.txt:1"], checks=["rerun the check"])
+        completed = dict(status="completed", **available[1])
+        request = dict(question="Which invariant holds?", owner=owner, live=live)
+
+        # A scheduler may serialize both contenders on its own. Check the actual lock
+        # at both boundaries as well as launching two independent processes.
+        probe = """
+import fcntl, sys
+sys.path.insert(0, sys.argv[1])
+import run_delivery as flow
+review = flow.model_review
+def guarded(fn):
+    def check(path, *args):
+        if path.name.startswith("consult-"):
+            with (path.parent / ".review.lock").open("a") as second:
+                try:
+                    fcntl.flock(second, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    pass
+                else:
+                    raise AssertionError("unlocked consultation")
+        return fn(path, *args)
+    return check
+review.policy.read_json = guarded(review.policy.read_json)
+review.atomic_json = guarded(review.atomic_json)
+flow.main(sys.argv[2:])
+"""
+        def event(name, obligation="one", *, cwd=lane, mode="select", error=None, caller="owner", **data):
+            story = "FX-3" if cwd == other else "FX-2"
+            args = [sys.executable, "-B", fx.tool, "consult", story, obligation, mode, pins[mode]]
+            if data.get("repair") == "second":
+                args[2:3] = ["-c", probe, fx.tool.parent]
+            result = sh(*args, cwd=cwd, env=fx.env, input=json.dumps(dict(event=name, caller=caller, **data)),
+                        check=False)
+            if error:
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(error, result.stderr)
+                return
+            self.assertEqual(result.returncode, 0, result.stderr)
+            out = json.loads(result.stdout)
+            if out["status"] != "launch":
+                self.assertNotIn("dispatch", out)
+                self.assertEqual(out["arguments"], {})
+            if out["status"] != "advice":
+                self.assertNotIn("advice", out)
+            self.assertEqual(out["authority"], "owner")
+            return out
+
+        def launch(out, model="advanced", obligation="one", checkout=lane):
+            self.assertEqual(out["status"], "launch")
+            self.assertEqual(out["arguments"], dict(model=model, effort="native"))
+            self.assertEqual(out["dispatch"]["assessment"], model)
+            self.assertEqual(out["dispatch"]["requested"]["floor"], model)
+            self.assertEqual(out["dispatch"]["requested"]["policyDigest"], pins["select"])
+            self.assertEqual(out["obligation"], obligation)
+            self.assertEqual(out["story"], checkout.name)
+            self.assertEqual(out["candidate"], sh("git", "rev-parse", "HEAD", cwd=checkout).stdout.strip())
+            self.assertIn("Read only", out["prompt"])
+            self.assertIn("Never edit, accept, close findings, review this work or request another consultation", out["prompt"])
+            self.assertIn(out["candidate"], out["prompt"])
+            self.assertIn(obligation, out["prompt"])
+            self.assertIn(request["question"], out["prompt"])
+            self.assertIsInstance(out["attempt"], str)
+            self.assertTrue(out["attempt"].strip())
+            return out["attempt"]
+
+        def fail(attempt, obligation="one", cwd=lane):
+            return event("repair-failed", obligation, repair=attempt, cwd=cwd, **request)
+
+        for mode in ("off", "observe"):
+            self.assertEqual(event("design", mode=mode, **request)["status"], "inherited")
+        for cause in ("credential", "infrastructure", "permission", "incomplete", "passed"):
+            ignored = event(cause)
+            self.assertEqual((ignored["status"], ignored["failures"]), ("continue", 0))
+        for caller in ("consultant", "reviewer"):
+            event("design", caller=caller, error="owner only", **request)
+        event("design", cwd=fx.main, error="story branch", **request)
+        event("design", error="focused question", **dict(request, question="   "))
+        for result in (fail("first"), fail("rerun"), fail("first", "different"), fail("first", cwd=other)):
+            self.assertEqual((result["status"], result["failures"]), ("continue", 1))
+        sh("git", "-c", "user.name=test", "-c", "user.email=t@t", "commit", "--allow-empty", "-qm", "rerun", cwd=lane)
+        self.assertEqual(fail("new-head")["failures"], 1)
+        (lane / "src/one.txt").write_text("new repair")
+        commit(lane, "distinct repair")
+        self.assertEqual(fail("first")["failures"], 1)
+        for cause in ("credential", "infrastructure", "permission", "incomplete", "passed"):
+            ignored = event(cause)
+            self.assertEqual((ignored["status"], ignored["failures"]), ("continue", 1))
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(fail, ["second", "second"]))
+        self.assertEqual(sorted(o["status"] for o in results), ["launch", "pending"])
+        active = next(o for o in results if o["status"] == "launch")
+        attempt = launch(active)
+        self.assertEqual(active["failures"], 2)
+        event("design", mode="repin", error="restore the original consultation", **request)
+        concurrent = launch(event("conflict", "parallel", **request), obligation="parallel")
+        self.assertNotEqual(attempt, concurrent)
+        event("return", "parallel", mode="repin", attempt=concurrent, response=completed, advice=advice,
+              error="restore the original consultation")
+        event("return", "parallel", response=completed, advice=advice, error="attempt")
+        event("return", "parallel", attempt=attempt, response=completed, advice=advice, error="attempt")
+        event("return", attempt=concurrent, response=completed, advice=advice, error="attempt")
+        self.assertEqual(event("status", "parallel")["attempt"], concurrent)
+        self.assertEqual(event("return", "parallel", attempt=concurrent,
+                               response=completed, advice=advice)["advice"], advice)
+        pending = event("conflict", **request)
+        self.assertEqual((pending["status"], pending["attempt"]), ("pending", attempt))
+        self.assertEqual(event("status", "different")["status"], "continue")
+        event("return", "different", attempt=attempt, response=completed, advice=advice, error="attempt")
+        event("return", attempt="wrong", response=completed, advice=advice, error="attempt")
+        event("return", response=completed, advice=advice, error="attempt")
+        self.assertEqual(event("status")["status"], "pending")
+        (lane / "src/one.txt").write_text("different candidate")
+        commit(lane, "stale advice")
+        stale = event("return", attempt=attempt, response=completed, advice=advice)
+        self.assertEqual((stale["status"], stale["reason"]), ("handoff", "stale"))
+        exhausted = fail("third")
+        self.assertEqual((exhausted["status"], exhausted["reason"], exhausted["to"]), ("handoff", "exhausted", "lead"))
+        closed = {state.get("attempt"): state for path in folder.glob("consult-*.json")
+                  for state in [json.loads(path.read_text())]}
+        self.assertEqual(closed[attempt]["outcome"], "stale")
+        self.assertEqual(closed[concurrent]["outcome"], "advice")
+        self.assertNotIn(advice["decision"], json.dumps(closed))
+        wrapper = fx.release / "skills/orchestrate-work/scripts/render_state.py"
+        observer = kernel.with_name("model_observation.py")
+        identity = dict(delivery=active["delivery"], subject="FX-2", story="FX-2", run="run-1", stage="execute",
+                        role="lane", selected=dict(host="codex", surface="session", model="installed-sentinel"))
+        attempts = []
+        for _ in range(2):
+            ids = json.loads(sh(sys.executable, "-B", observer, "start", input=json.dumps(identity), cwd=lane).stdout)
+            attempts.append(ids["attemptId"])
+            sh(sys.executable, "-B", observer, "receipt", input=json.dumps(dict(ids, status="completed")), cwd=lane)
+        for name, data in [("state", {"state": {"meta": {"trackerParent": active["delivery"]}}}),
+                           ("run-page", {"runs": [{"runId": "run-1"}]})]:
+            page = folder / "test.html"
+            page.write_text(f'<script type="application/json" id="delivery-{name}">{json.dumps(data)}</script>')
+            inspected = json.loads(sh(sys.executable, "-B", wrapper, "models", page, cwd=lane).stdout)
+            self.assertEqual(inspected["attempts"][0]["selected"]["model"], "installed-sentinel")
+            self.assertEqual([row["attemptId"] for row in inspected["attempts"]], attempts)
+            self.assertEqual({r["outcome"] for r in inspected["consultations"]}, {"stale", "advice"})
+            self.assertNotIn(advice["decision"], json.dumps(inspected))
+        store = folder.parent / "model-observations/v1.json"
+        kept = json.loads(store.read_text())
+        kept["attempts"][0]["receipt"]["endedAt"] = 1
+        store.write_text(json.dumps(kept))
+        for path in folder.glob("consult-*.json"):
+            entry = json.loads(path.read_text())
+            if entry.get("attempt") == attempt:
+                path.write_text(json.dumps(dict(entry, endedAt=1)))
+        recent = json.loads(sh(sys.executable, "-B", wrapper, "models", page, cwd=lane).stdout)
+        self.assertEqual([r["attemptId"] for r in recent["attempts"]], attempts[1:])
+        self.assertEqual([r["outcome"] for r in recent["consultations"]], ["advice"])
+        self.assertEqual(event("design", **request)["status"], "handoff")
+        launch(event("design", cwd=other, **request), checkout=other)
+
+        dirty = launch(event("design", "dirty", **request), obligation="dirty")
+        pending_dirty = launch(event("design", "dirty-return", **request), obligation="dirty-return")
+        untouched = lane / "untracked"
+        untouched.write_text("pending edit")
+        event("design", "uncommitted", error="commit the repair", **request)
+        for outdated in (event("return", "dirty-return", attempt=pending_dirty, response=completed, advice=advice),
+                         event("status", "dirty")):
+            self.assertEqual((outdated["status"], outdated["reason"], outdated["to"]), ("handoff", "stale", "lead"))
+        self.assertEqual(event("return", "dirty", attempt=dirty, response=completed, advice=advice)["reason"], "exhausted")
+        untouched.unlink()
+        event("design", "uncommitted", error="focused question", **dict(request, question=" "))
+        launch(event("design", "uncommitted", **request), obligation="uncommitted")
+        for obligation, identifier in (("dirty", dirty), ("dirty-return", pending_dirty)):
+            retry = event("return", obligation, attempt=identifier, response=completed, advice=advice)
+            self.assertEqual((retry["status"], retry["reason"], retry["to"]), ("handoff", "exhausted", "lead"))
+        self.assertEqual(fail("one", "stable")["failures"], 1)
+        (lane / "src/one.txt").write_text("repair stable")
+        commit(lane, "stable repair")
+        stable = launch(fail("two", "stable"), obligation="stable")
+        result = event("return", "stable", attempt=stable, response=completed, advice=advice)
+        self.assertEqual((result["status"], result["advice"], result["attempt"]), ("advice", advice, stable))
+        self.assertEqual(result["candidate"], sh("git", "rev-parse", "HEAD", cwd=lane).stdout.strip())
+        self.assertEqual(event("return", "stable", attempt=stable, response=completed, advice=advice)["reason"],
+                         "exhausted")
+        self.assertEqual(event("disagreement", "stable", attempt=stable)["status"], "handoff")
+        explicit = dict(request, live=dict(live, floor="frontier"))
+        launch(event("design", "raised", **explicit), "frontier", "raised")
+        stronger = dict(request, owner=dict(owner, inherited=available[1]))
+        launch(event("conflict", "conflict", **stronger), "frontier", "conflict")
+        for key, changes in (("ceiling", dict(owner=dict(owner, inherited=available[2]))),
+                             ("missing", dict(live=dict(live, available=available[:1]))),
+                             ("isolation", dict(live=dict(live, fresh=False))),
+                             ("write", dict(live=dict(live, capabilities=["read", "write"]))),
+                             ("owner", dict(owner=dict(owner, available=[]))),
+                             ("cross-host", dict(live=dict(live, host="claude-code"))),
+                             ("restricted", dict(live=dict(live, ceiling="standard"))),
+                             ("visual", dict(live=dict(live, required=["vision"]))),
+                             ("denied", dict(live=dict(live, pin="standard")))):
+            denied = event("design", key, **dict(request, **changes))
+            self.assertEqual((denied["status"], denied["to"]), ("handoff", "lead"))
+        for name in ("timeout", "failed", "disagreement", "interrupted"):
+            identifier = launch(event("design", name, **request), obligation=name)
+            failed = event(name, name, attempt=identifier)
+            self.assertEqual((failed["status"], failed["to"]), ("handoff", "lead"))
+            self.assertEqual(event("design", name, **request)["reason"], "exhausted")
+        for key, response, content in (
+                ("unconfirmed", dict(status="completed"), advice),
+                ("wrong-model", dict(completed, model="standard"), advice),
+                ("wrong-effort", dict(completed, effort="low"), advice),
+                ("refused", dict(status="refused"), advice),
+                ("close", completed, dict(advice, verdict="approved")),
+                ("decision", completed, dict(advice, decision=" ")),
+                ("checks", completed, dict(advice, checks=[""])),
+                ("scalar", completed, dict(advice, evidence="file")),
+                ("scalar-checks", completed, dict(advice, checks="test")),
+                ("empty", completed, dict(advice, evidence=[]))):
+            identifier = launch(event("design", key, **request), obligation=key)
+            held = event("return", key, attempt=identifier, response=response, advice=content)
+            self.assertEqual((held["status"], held["to"]), ("handoff", "lead"))
+        self.assertEqual(sh("git", "status", "--porcelain", cwd=lane).stdout, "")
+
+    def test_private_receipts_preserve_inherited_runless_review(self):
+        fx = self.fixture()
+        path = plan_delivery(fx)
+        config = json.loads(path.read_text())
+        lens = "lens.outcome-correctness"
+        config["planReview"] = {"lenses": [lens]}
+        path.write_text(json.dumps(config, indent=2))
+        commit(fx.main, "FX-1: review the plan")
+        skill = " ".join((self.generation / "skills/run-delivery/SKILL.md").read_text().split())
+        folder = fx.main.resolve() / ".orchestration/review/FX-1/plan"
+        store = fx.main / ".git/model-observations"
+        candidate = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
+        evidence = ["Reviewed refund refusal at tree " + sh("git", "rev-parse", "HEAD^{tree}", cwd=fx.main).stdout.strip()]
+        brief = folder / "brief-r1-outcome-correctness.md"
+        prompt = f"Read {brief} and follow it exactly. Your final message is only the JSON it asks for."
+        finding = dict(id="outcome-correctness-r1-1", severity="P1", summary="Missing refusal case",
+                       location="docs/plan.md:1", failureScenario="silent loss", proposedChange="add case")
+        seen = set()
+
+        def flow(action, *args):
+            code, out = fx.flow("plan-review", action, *args, cwd=fx.main)
+            self.assertEqual(code, 0, out)
+            return out
+
+        def exercise(findings, mode):
+            # Same candidate and paths, fresh runless review.
+            for old in (folder, store):
+                if old.exists():
+                    shutil.rmtree(old)
+            handoff = flow("prepare")
+            self.assertFalse(store.exists(), "preparation alone is not dispatch")
+            for rule in ("Run start before each native launch or resume", "run receipt after the host returns",
+                         "Keep private observation fields out of reviewer prompts, results, evidence and journals",
+                         "Never change launch arguments, retry work or change a verdict because observation failed"):
+                self.assertIn(rule, skill)
+                self.assertIn(rule, handoff)
+            self.assertIn("Run start before each native launch or resume and run receipt after the host returns "
+                          "with the returned attemptId and status", handoff)
+            prefix, = re.findall(r"Recorder: (python3 -B [^\n]+)", handoff)
+            self.assertEqual(prefix, "python3 -B .agent-skills/current/skills/compound-delivery-kernel/scripts/model_observation.py")
+            template, = re.findall(r"Private start fields: (.+)", handoff)
+            fields = json.loads(template)
+            self.assertEqual(fields, dict(stage="plan-review", role="reviewer", delivery="FX-1", subject="FX-1.plan",
+                                          candidate=candidate, round=1))
+            prompts = re.findall(r"^- (lens\.[\w.-]+)\n  prompt: (.+)$", handoff, re.M)
+            self.assertEqual(prompts, [(lens, prompt)])
+            trace, failures = [], []
+
+            def record(action, data=None):
+                if mode == action:
+                    store.mkdir(exist_ok=True)
+                    store.chmod(0o755)
+                process = subprocess.run([sys.executable, *shlex.split(prefix)[1:], *action.split()],
+                                         cwd=fx.main, env=fx.env, text=True, input=json.dumps(data), capture_output=True)
+                if mode == action:
+                    store.chmod(0o700)
+                    self.assertNotEqual(process.returncode, 0)
+                    self.assertIn("Model observation unavailable", process.stderr)
+                    failures.append(action)
+                    return None
+                self.assertEqual(process.returncode, 0, process.stderr)
+                return json.loads(process.stdout)
+
+            def attempts():
+                return record("inspect FX-1.plan")["attempts"]
+
+            def launch(**arguments):
+                trace.append(arguments)
+                return dict(schemaVersion="review-lens-result/1", lensId=lens, subjectRef="FX-1.plan",
+                            candidateRef=candidate, round=1, findings=findings, evidence=evidence,
+                            outcome="changes-requested" if findings else "aligned")
+
+            for name, text in prompts:
+                start = dict(fields, lens=name, selected=dict(host="codex", surface="subagent"))
+                ids = record("start", start) if mode != "off" else None
+                if ids:
+                    pending, = attempts()
+                    self.assertIsNone(pending["receipt"])
+                    for key, value in (fields | ids | {"lens": name}).items():
+                        self.assertEqual(pending[key], value)
+                    for identity in ids.values():
+                        self.assertRegex(identity, "^[0-9a-f]{32}$")
+                        self.assertNotIn(identity, seen)
+                        seen.add(identity)
+                result = launch(prompt=text)
+                if ids:
+                    record("receipt", dict(attemptId=ids["attemptId"], status="completed"))
+                message = fx.tmp / "message.json"
+                message.write_text(json.dumps(result))
+                flow("save", "--lens", name, "--from", message)
+            acquired = (folder / "result-r1-outcome-correctness.json").read_text()
+            flow("reduce")
+            journal = (folder / "round-1.json").read_text()
+            saved, reduced = json.loads(acquired), json.loads(journal)
+            self.assertEqual(saved["evidence"], evidence)
+            self.assertEqual(saved["findings"], findings)
+            self.assertEqual(reduced["entries"][0]["result"], saved)
+            self.assertEqual(reduced["outcome"], "unresolved" if findings else "aligned")
+            self.assertEqual([f["id"] for f in reduced["open"]], [f["id"] for f in findings])
+            self.assertEqual(failures, [mode] if mode in ("start", "receipt") else [])
+            if mode in ("off", "start"):
+                self.assertEqual(attempts(), [])
+            else:
+                row, = attempts()
+                self.assertEqual(row["attemptId"], ids["attemptId"])
+                if mode == "receipt":
+                    self.assertIsNone(row["receipt"])
+                else:
+                    self.assertEqual(row["receipt"]["status"], "completed")
+                for identity in ids.values():
+                    self.assertNotIn(identity, acquired + journal + brief.read_text())
+            self.assertEqual(trace, [dict(prompt=prompt)])
+            return trace, saved, reduced["open"], reduced["outcome"]
+
+        for findings in ([], [finding]):
+            baseline = exercise(findings, "off")
+            for mode in ("record", "start", "receipt"):
+                with self.subTest(mode=mode, findings=findings):
+                    self.assertEqual(exercise(findings, mode), baseline)
+
+
+    def test_replacement_serializes_with_qualified_reduction_even_for_identical_bytes(self):
+        import socket
+
+        fx, wt, folder, lenses, _, _ = self.lens_round_one(selected=True)
+        probe = """
+import json, os, socket, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import run_delivery as tool
+channel = socket.socket(fileno=int(sys.argv[2]))
+mode, lens = sys.argv[3:5]
+review = tool.model_review
+
+def barrier(message):
+    channel.sendall(message)
+    assert channel.recv(1) == b'!'
+
+if mode == 'reduce':
+    original = review.qualified
+    def checked(state, name):
+        raw = original(state, name)
+        if name == lens:
+            barrier(b'A')
+        return raw
+    review.qualified = checked
+else:
+    # Supply distinct B bytes (or identical bytes under B's own id) if replacement wins.
+    alternate = review.uuid.uuid4()
+    review.uuid.uuid4 = lambda: alternate
+    staged = Path(sys.argv[sys.argv.index('--meta') + 1]).parent / ('result-' + alternate.hex + '.json')
+    staged.write_bytes(bytes.fromhex(os.environ['REPLACEMENT_BYTES']))
+    original = review.fcntl.flock
+    def contending(fd, operation):
+        if os.path.samestat(os.fstat(fd), (review.policy.store() / '.review.lock').stat()):
+            try:
+                original(fd, operation | review.fcntl.LOCK_NB)
+            except BlockingIOError:
+                barrier(b'B')
+            else:
+                barrier(b'X')
+        return original(fd, operation)
+    review.fcntl.flock = contending
+tool.main(sys.argv[5:])
+"""
+        lens = lenses[0][0]
+        for n, identical in ((1, False), (2, True)):
+            if n == 2:
+                (wt / "src/one.txt").write_text("amendment\n")
+                commit(wt, "FX-2: amendment")
+                code, out = fx.flow("review-prepare", "FX-2", "--round", "2", cwd=wt)
+                self.assertEqual(code, 0, out)
+            review = SelectedRound(fx, folder, n)
+            for name, _ in lenses:
+                live = review.live
+                if n > 1:
+                    live = dict(live, inherited=dict(model="two" if name == lens else "one", effort="native"))
+                selection = review.run("dispatch", name, *(["--resume"] if n > 1 else []), data=live)
+                result = json.loads(review.result(name))
+                if n > 1:
+                    result["resolvedFindings"] = []
+                raw = json.dumps(result).encode()
+                Path(selection["result"]).write_bytes(raw)
+                self.assertEqual(review.finish(name, selection), "qualified")
+                if name == lens:
+                    first, original = selection, raw
+
+            replacement = original if identical else json.dumps(dict(json.loads(original), outcome="changes-requested",
+                findings=[dict(id="outcome-correctness-r1-1", severity="P1", summary="different")])).encode()
+
+            with contextlib.ExitStack() as stack:
+                def launch(role, args):
+                    reader, writer = socket.socketpair()
+                    stack.enter_context(reader)
+                    stack.enter_context(writer)
+                    reader.settimeout(45)
+                    contender = subprocess.Popen([sys.executable, "-B", "-c", probe, str(fx.tool.parent),
+                                              str(writer.fileno()), role, lens, *args], cwd=wt,
+                                             env=dict(fx.env, REPLACEMENT_BYTES=replacement.hex()),
+                                             start_new_session=True, pass_fds=(writer.fileno(),), stdout=subprocess.PIPE,
+                                             stderr=subprocess.STDOUT, stdin=subprocess.PIPE)
+                    stack.callback(stop_and_reap, contender)
+                    writer.close()
+                    return contender, reader
+
+                reducer, checked = launch("reduce", ["review-reduce", "FX-2", "--round", str(n)])
+                self.assertEqual(checked.recv(1), b"A")
+                flags = ["--resume"] if n > 1 else []
+                request = dict(review.live, inherited=first["expected"]) if n > 1 else review.live
+                writer, attempted = launch("replace", review.command("dispatch", lens, "--replace",
+                                                                      first["attempt"], *flags))
+                writer.stdin.write(json.dumps(request).encode())
+                writer.stdin.close()
+                writer.stdin = None
+                self.assertEqual(attempted.recv(1), b"B", "replacement must contend on the consumption lock")
+                # Even a direct uncooperative late write cannot alter the checked bytes.
+                Path(first["result"]).write_bytes(replacement)
+                attempted.sendall(b"!")
+                checked.sendall(b"!")
+                output = reducer.communicate(timeout=60)[0]
+                self.assertEqual(reducer.returncode, 0, output)
+                output = writer.communicate(timeout=60)[0]
+                self.assertEqual(writer.returncode, 2, output)
+                self.assertIn(b"consumed", output)
+            state = json.loads(next((fx.main / ".git/model-selection").glob("review-*.json")).read_text())
+            digest = hashlib.sha256(original).hexdigest()
+            self.assertEqual(state["consumed"][lens], dict(attempt=first["attempt"], digest=digest))
+            outcome = json.loads((folder / f"round-{n}.json").read_text())
+            self.assertEqual(outcome["resultDigests"][lens], digest)
+            self.assertEqual(outcome["outcome"], "aligned")
+            journal = [json.loads(line) for line in (fx.tmp / "record/journal.jsonl").read_text().splitlines()]
+            returned = [e["data"]["verdict"] for e in journal if e["kind"] == "review.lens.returned"
+                        and e["data"]["lens"] == lens and e["data"]["round"] == n]
+            self.assertEqual(returned, ["approve"])
+            self.assertEqual(sum(e["kind"] == "review.round" for e in journal), n)
+
+    def test_already_prepared_story_remains_inherited_on_adoption(self):
+        fx, wt, folder, lenses, _, _ = self.lens_round_one()
+        register_selection(fx)
+        code, out = fx.flow("review-prepare", "FX-2", "--round", "1", "--restart", cwd=wt)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("review-model dispatch", out)
+        self.assertNotIn("selection", json.loads((folder / "round-1.meta.json").read_text()))
+        write_results(folder, 1, "FX-2", lenses)
+        code, out = fx.flow("review-reduce", "FX-2", "--round", "1", cwd=wt)
+        self.assertEqual(code, 0, out)
+        self.assertIn("aligned", out)
+
+    def test_selected_review_results_are_bound_to_live_attempts(self):
+        fx, wt, folder, lenses, _, _ = self.lens_round_one(selected=True, interrupt=True)
+        review = SelectedRound(fx, folder)
+        lens = lenses[0][0]
+        other = lenses[1][0]
+
+        def command(action, *args, code=0):
+            got, text = fx.flow("review-" + action, "FX-2", "--round", "1", *args, cwd=wt)
+            self.assertEqual(got, code, text)
+            return text
+
+        restart = ["review-prepare", "FX-2", "--round", "1", "--restart"]
+        pending = interrupt_preparation(self, fx, wt, restart)
+        self.assertEqual(interrupt_preparation(self, fx, wt, restart, after_log=True), pending)
+        self.assertIn("review-model dispatch", command("prepare", "--restart"))
+        review = SelectedRound(fx, folder)
+        self.assertEqual(review.data, pending)
+        log = next(fx.tmp.rglob("FX-2.prepares.jsonl"))
+        entries = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertEqual([(e["round"], e["candidate"], e["restart"]) for e in entries],
+                         [(1, pending["candidate"], False), (1, pending["candidate"], True)])
+
+        # The lead in the main checkout dispatches on behalf of a lane.
+        first = review.run("dispatch", lens)
+        self.assertEqual(first["arguments"], dict(model="two", effort="native"))
+        self.assertIn(first["result"], first["prompt"])
+        self.assertIn(first["result"], Path(first["prompt"].split()[1]).read_text())
+        refused = review.run("dispatch", other)
+        self.assertEqual(review.finish(other, refused, "refused"), "refused")
+        second = review.run("dispatch", other, "--replace", refused["attempt"])
+        self.assertNotEqual(second["selected"]["bindingDigest"], refused["selected"]["bindingDigest"])
+        self.assertEqual(second["previous"], refused["attempt"])
+        self.assertEqual(second["assessment"], "frontier")
+        Path(second["result"]).write_text(review.result(other))
+        self.assertEqual(review.finish(other, second), "qualified")
+        review.run("dispatch", lens, "--replace", first["attempt"], error="reconcile")
+        raw = review.result(lens)
+        message = fx.tmp / "message"
+        message.write_text(raw)
+        command("save", "--lens", lens, "--from", message, code=2)
+        command("save", "--lens", lens, "--from", message, "--attempt", first["attempt"])
+        self.assertEqual(Path(first["result"]).read_text(), raw)
+        command("wait", "--seconds", "0", code=4)
+        self.assertIn("qualified", command("reduce", code=2))
+        self.assertEqual(review.finish(lens, first, "interrupted"), "interrupted")
+        review.run("dispatch", lens, "--replace", first["attempt"], error="reconcile")
+        command("wait", "--seconds", "0", code=4)
+        self.assertEqual(review.finish(lens, first, model="wrong"), "conflict")
+        self.assertIn("qualified", command("reduce", code=2))
+        command("wait", "--seconds", "0", code=4)
+        next_one = review.run("dispatch", lens, "--replace", first["attempt"])
+        self.assertNotEqual(first["result"], next_one["result"])
+        review.finish(lens, first, error="stale")
+        Path(first["result"]).write_text(raw)
+        Path(next_one["result"]).write_text(raw)
+        command("wait", "--seconds", "0", code=4)
+        review.run("qualify", lens, "--attempt", next_one["attempt"], data={"status": "completed"},
+                   error="resultDigest")
+        checked = hashlib.sha256(raw.encode()).hexdigest()
+        Path(next_one["result"]).write_text(raw + " ")
+        review.finish(lens, next_one, resultDigest=checked, error="resultDigest differs")
+        command("wait", "--seconds", "0", code=4)
+        Path(next_one["result"]).write_text(raw)
+        self.assertEqual(review.finish(lens, next_one, resultDigest=checked), "qualified")
+        state_path = next((fx.main / ".git/model-selection").glob("review-*.json"))
+        state = state_path.read_bytes()
+        state_path.unlink()
+        self.assertIn("missing selection state", command("reduce", code=2))
+        state_path.write_bytes(state)
+        Path(next_one["result"]).write_text(raw + " ")
+        command("wait", "--seconds", "0", code=4)
+        self.assertIn("changed", command("reduce", code=2))
+        Path(next_one["result"]).write_text(raw)
+        command("wait", "--seconds", "0")
+        final = review.run("dispatch", lens, "--replace", next_one["attempt"])
+        Path(final["result"]).write_text(raw)
+        command("wait", "--seconds", "0", code=4)
+        self.assertIn("qualified", command("reduce", code=2))
+        self.assertFalse((folder / "round-1.json").exists())
+        self.assertFalse(any(e["kind"] == "review.lens.returned" for e in
+                             [json.loads(line) for line in (fx.tmp / "record/journal.jsonl").read_text().splitlines()]))
+        Path(final["result"]).write_text(json.dumps(dict(json.loads(raw), round=7)))
+        self.assertEqual(review.finish(lens, final), "qualified")
+        self.assertIn("--replace " + final["attempt"], command("reduce", code=2))
+        command("wait", "--seconds", "0", code=4)
+        final = review.run("dispatch", lens, "--replace", final["attempt"])
+        Path(final["result"]).write_text(raw)
+        (fx.main / ".git/model-observations").write_text("unavailable")
+        self.assertEqual(review.finish(lens, final), "qualified")
+        restored = state_path.read_bytes()
+        stale = json.loads(state)["active"][lens]
+        current = json.loads(restored)
+        self.assertEqual(stale["digest"], current["active"][lens]["digest"])
+        self.assertNotEqual(stale["attempt"], current["active"][lens]["attempt"])
+        current["active"][lens]["qualification"] = stale["qualification"]
+        state_path.write_text(json.dumps(current))
+        command("wait", "--seconds", "0", code=4)
+        self.assertIn("changed", command("reduce", code=2))
+        state_path.write_bytes(restored)
+        command("wait", "--seconds", "0")
+        review.interrupt_publication(wt, "review-reduce", "FX-2", "--round", "1")
+        Path(final["result"]).write_text("changed after consumption")
+        self.assertIn("consumed", command("prepare", "--restart", code=2))
+        self.assertIn("aligned", command("reduce"))
+        self.assertEqual(json.loads((folder / "round-1.json").read_text())["resultDigests"][lens], checked)
+        review.run("dispatch", lens, "--replace", final["attempt"], error="consumed")
+        self.assertIn("aligned", command("reduce"))
+        journal = [json.loads(line) for line in (fx.tmp / "record/journal.jsonl").read_text().splitlines()]
+        self.assertEqual(sum(e["kind"] == "review.round" for e in journal), 1)
+        self.assertEqual(sum(e["kind"] == "review.lens.returned" for e in journal), len(lenses))
+
+        (folder / "round-2.meta.json").write_bytes(review.meta.read_bytes())
+        for action, args in (("wait", ["--seconds", "0"]), ("prepare", ["--restart"]), ("reduce", [])):
+            with self.subTest(action=action):
+                if action == "prepare":
+                    sh("git", "commit", "--allow-empty", "-m", "FX-2: new candidate", cwd=wt)
+                code, out = fx.flow("review-" + action, "FX-2", "--round", "2", *args, cwd=wt)
+                self.assertEqual(code, 2, out)
+                self.assertIn("different round", out)
+                self.assertFalse((folder / "round-2.json").exists())
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class ReviewRoundRulesTests(CharacterizationCase):
     """Review rounds and their rules: lens results, findings, deferrals, grants and recorded rounds."""
 
@@ -1688,6 +2425,11 @@ class ReviewRoundRulesTests(CharacterizationCase):
                                                                     if line.startswith(CONTEXT_TODO)), "- evidence"))
                 code, out = fx.flow("review-prepare", "FX-2", "--round", str(n), cwd=wt)
             self.assertEqual(code, 0, out)
+            fields = json.loads(re.search(r"Private start fields: (.+)", out).group(1))
+            self.assertEqual(fields, dict(subject="FX-2", role="reviewer", stage="story-review", round=n,
+                                          candidate=sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip(),
+                                          delivery="FX-1", story="FX-2", lane="lane-1"))
+            self.assertIn("Run start before each native launch or resume and run receipt after the host returns", out)
             if n == 1:
                 write_results(review, 1, "FX-2", lenses)
                 # A P3 deferred in round 1, which round 2 leaves out of resolvedFindings: still a valid result.
@@ -2712,6 +3454,11 @@ class BaseMergeCarryTests(CharacterizationCase):
         self.assertEqual(code, 0, out)
         code, out = fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1", cwd=m)
         self.assertEqual(code, 0, out)
+        lead, message = out.split("Assignment message for lane-1", 1)
+        self.assertIn("model_policy.py assignment WORK DIGEST before launch and before every later assignment or return", lead)
+        self.assertIn("Run start before sending each actual lane assignment and receipt on return", lead)
+        self.assertIn("session or subagent for launch and existing for later stories", lead)
+        self.assertNotIn("private model observation", message)
         sh("git", "checkout", "-q", "-b", "feature/FX-2", cwd=m)
         (m / "src/one.txt").write_text("one\n")
         commit(m, "FX-2: one")
@@ -3414,9 +4161,13 @@ class LeadAuthorizedMergeTests(CharacterizationCase):
                                  ("ownership.revoked", "lane-1", {"path": "src/app.txt"}, None, None)])
 
         self.assertTrue(state("show")["reviewEvidence"]["FX-2"]["unavailable"])
+        # The lead's checkout reads trailers with another separator too: acceptance reads the base merge's own.
+        sh("git", "config", "trailer.separators", "=", cwd=m)
         flow("lead-accept", "FX-2")
         doc = self.shown(record)
         self.assertEqual(doc["state"]["queue"][0]["head"], head)
+        checked = next(e for e in reversed(doc["journal"]) if e["kind"] == "handoff.checked" and e["subject"] == "FX-2")
+        self.assertIn(f"review captured at {reviewed} and carried to {head}", checked["data"]["notes"])
         captured = next(e["data"] for e in doc["journal"]
                         if e["kind"] == "review.recorded" and e["subject"] == "FX-2")
         self.assertEqual(captured["candidateRef"], reviewed)
@@ -3424,6 +4175,254 @@ class LeadAuthorizedMergeTests(CharacterizationCase):
         hand = next(e for e in doc["journal"] if e["kind"] == "candidate.handed")
         self.assertEqual(hand["data"]["carry"], {"from": reviewed, "to": head, "digest": captured["digest"],
                                                  "baseCommits": [upstream, second]})
+
+    def test_a_regrant_at_the_base_head_keeps_the_review_reducing_and_carried(self) -> None:
+        """The lead regrants a lane's claim at the base head after the base moved above it: the lane's round taken at
+        its fork still reduces, and its authorized base merge carries it. A regrant over changed claimed lines doesn't."""
+        fx = self.assigned_fixture()
+        m = fx.main
+        lines = [f"line {n}\n" for n in range(20)]
+        file = "src/shared.txt"
+        delivery = m / ".agents/deliveries/FX-1.json"
+        data = json.loads(delivery.read_text())
+        data["stories"]["FX-2"]["inApp"] = "none"
+        delivery.write_text(json.dumps(data, indent=2))
+        (m / file).write_text("".join(lines))
+        commit(m, "Add shared text")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        base = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+
+        def flow(*args, cwd=m):
+            code, out = fx.flow(*args, cwd=cwd)
+            self.assertEqual(code, 0, out)
+            return out
+
+        def regrant(at: str) -> None:
+            flow("lead-own", "--lane", "lane-1", "--region", file, "--base", at, "--start", 9, "--end", 17)
+
+        flow("lead-own", "--lane", "lane-1", "--region", file, "--base", base, "--start", 8, "--end", 16)
+        wt = fx.lane("FX-2")
+        (wt / file).write_text("".join(lines[:10] + ["lane edit\n"] + lines[11:]))
+        commit(wt, "FX-2: reviewed change")
+        reviewed = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+        review = wt / ".orchestration/review/FX-2"
+        review.mkdir(parents=True)
+        (review / "context.md").write_text("- fixture evidence\n")
+        flow("review-prepare", "FX-2", "--round", 1, cwd=wt)
+        write_results(review, 1, "FX-2", fx.lenses(wt))
+        (m / file).write_text("upstream\n" + "".join(lines))
+        commit(m, "Add an upstream line above the region")
+        flow("lead-push")
+        upstream = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        regrant(upstream)
+        self.assertEqual([(c["baseHead"], c["start"], c["end"]) for c in self.shown(fx.tmp / "record")["state"]["laneRegions"]],
+                         [(upstream, 9, 17)])
+        flow("review-reduce", "FX-2", "--round", 1, cwd=wt)
+        out = flow("base-merge", "FX-2", cwd=wt)
+        sh(*shlex.split(next(line for line in out.splitlines() if line.startswith("git merge "))), cwd=wt)
+        head = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+        flow("push", "FX-2", cwd=wt)
+        body = fx.tmp / "body.md"
+        body.write_text("Summary\n")
+        flow("open-pr", "FX-2", "--title", "FX-2: one", "--body-file", body, cwd=wt)
+        flow("gate", "FX-2", cwd=wt)
+        flow("handoff", "FX-2", "--pr", "https://forge.test/pr/1", cwd=wt)
+        hand = [e for e in self.shown(fx.tmp / "record")["journal"] if e["kind"] == "candidate.handed"][-1]
+        self.assertEqual((hand["data"]["head"], hand["data"]["carry"]["from"], hand["data"]["carry"]["baseCommits"]),
+                         (head, reviewed, [upstream]))
+        # The base changes a claimed line and the lead regrants over it: the round's ownership no longer holds.
+        (m / file).write_text("upstream\n" + "".join(lines[:13] + ["changed upstream\n"] + lines[14:]))
+        commit(m, "Change a claimed line in the base")
+        flow("lead-push")
+        changed = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        regrant(changed)
+        code, out = fx.flow("review-reduce", "FX-2", "--round", 1, cwd=wt)
+        self.assertEqual(code, 2, out)
+        self.assertIn("writer_not_owned: FX-2 changes files outside lane-1's", out)
+        self.assertIn(f"{file}: {file} [9, 17) at {changed[:12]}: the file changed since {base[:12]}", out)
+        self.assertIn(f"Regrant it at {base[:12]}", out)
+
+    def test_a_listing_whose_merge_recomputed_only_digests_carries_the_review(self) -> None:
+        """Decision 8: a regenerable listing reads the same across an authorized base merge when the story adds and
+        removes none of its outputs and its hunks differ only in recomputed sha256 digests. Any other difference in it,
+        and a 64-hex value in a file that is no listing, is refused as before; an unchanged listing is never read."""
+        fx = self.assigned_fixture()
+        m = fx.main
+        lock, a, b, hexed = "outputs.lock.json", "src/one-a.txt", "src/one-b.txt", "src/one-hex.txt"
+        calls = fx.tmp / "listing-calls"
+        failing = fx.tmp / "listing-fails"
+        (m / "tools/list_outputs.py").write_text(
+            "import json, os, sys\nopen(sys.argv[1], 'a').write('listed\\n')\n"
+            "sys.exit(1) if os.path.exists(sys.argv[2]) else None\n"
+            "print(json.dumps(sorted(entry['path'] for entry in json.load(sys.stdin)['outputs'])))\n")
+        (m / ".agents/orchestration.json").write_text(json.dumps({"regenerable": {
+            "paths": [lock], "regenerators": [["true"]], "listings": [
+                {"path": lock, "argv": [sys.executable, "-B", "tools/list_outputs.py", str(calls), str(failing)]}]}},
+            indent=2))
+        delivery = m / ".agents/deliveries/FX-1.json"
+        data = json.loads(delivery.read_text())
+        data["stories"]["FX-2"]["inApp"] = "none"
+        delivery.write_text(json.dumps(data, indent=2))
+        digest = lambda n: f"{n:064x}"
+
+        def regenerate(root, outputs=(a, b), version=1):
+            # As the binding's own regenerator does: each listed output's sha256, one line each.
+            listed = [{"path": path, "sha256": hashlib.sha256((root / path).read_bytes()).hexdigest()} for path in outputs]
+            (root / lock).write_text(json.dumps({"version": version, "outputs": listed}, indent=2) + "\n")
+
+        def lines(name, *edits):
+            text = [f"{name} {n}\n" for n in range(1, 11)]
+            for line, value in edits:
+                text[line - 1] = value
+            return "".join(text)
+
+        (m / a).write_text(lines("a"))
+        (m / b).write_text(lines("b"))
+        (m / hexed).write_text(f"value {digest(0)}\n")
+        regenerate(m)
+        commit(m, "A listing of two outputs")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+
+        def flow(*args, cwd=m):
+            code, out = fx.flow(*args, cwd=cwd)
+            self.assertEqual(code, 0, out)
+            return out
+
+        def head_of(cwd):
+            return sh("git", "rev-parse", "HEAD", cwd=cwd).stdout.strip()
+
+        def base_moves(files):
+            for path, text in files.items():
+                (m / path).write_text(text)
+            regenerate(m)
+            commit(m, "The base moves")
+            flow("lead-push")
+            return head_of(m)
+
+        wt = fx.lane("FX-2")
+        (wt / a).write_text(lines("a", (2, "a two, the story's\n")))
+        (wt / hexed).write_text(f"value {digest(1)}\n")
+        regenerate(wt)
+        commit(wt, "FX-2: the story")
+        reviewed = head_of(wt)
+        review = wt / ".orchestration/review/FX-2"
+        review.mkdir(parents=True)
+        (review / "context.md").write_text("- fixture evidence\n")
+        flow("gate", "FX-2", cwd=wt)
+
+        def reviewed_round(n):
+            flow("review-prepare", "FX-2", "--round", n, cwd=wt)
+            write_results(review, n, "FX-2", fx.lenses(wt))
+            flow("review-reduce", "FX-2", "--round", n, cwd=wt)
+
+        reviewed_round(1)
+        flow("push", "FX-2", cwd=wt)
+        body = fx.tmp / "body.md"
+        body.write_text("Summary\n")
+        url = "https://forge.test/pr/1"
+        flow("open-pr", "FX-2", "--title", "FX-2: one", "--body-file", body, cwd=wt)
+
+        def merged(base, resolve=None, outputs=(a, b)):
+            # The merge the lead authorizes, finished as printed after the listing is regenerated and any resolution.
+            sh("git", "reset", "-q", "--hard", reviewed, cwd=wt)
+            out = flow("lead-authorize-base-merge", "FX-2", "--reviewed", reviewed, "--base", base)
+            printed = out.splitlines()
+            merge = shlex.split(next(line for line in printed if line.startswith("git merge ")))
+            finish = shlex.split(printed[printed.index(next(line for line in printed if line.startswith("If a merge"))) + 1])
+            sh(*merge, "--no-commit", cwd=wt, check=False)
+            regenerate(wt, outputs)
+            if resolve:
+                resolve()
+            sh("git", "add", "-A", cwd=wt)
+            sh(*finish, cwd=wt)
+            sh("git", "push", "-q", "--force", "origin", "HEAD:feature/FX-2", cwd=wt)
+            return head_of(wt)
+
+        def handed():
+            return fx.flow("handoff", "FX-2", "--pr", url, cwd=wt)
+
+        def carried():
+            code, out = handed()
+            self.assertEqual(code, 2, out)
+            self.assertNotIn("review the new head", out)
+            self.assertIn("gates ran at", out)  # past the carry, at the gates it reran no gate for
+
+        def refused(*named):
+            code, out = handed()
+            self.assertEqual(code, 2, out)
+            self.assertIn("review the new head", out)
+            self.assertIn(f"changes the story delta for {', '.join(named)}\n", out)
+
+        def calls_made():
+            return len(calls.read_text().splitlines()) if calls.exists() else 0
+
+        # A base that changes only another output: the listing's hunks read the same, and the carry reads no listing.
+        merged(base_moves({b: lines("b", (8, "b eight, the base's\n"))}))
+        before = calls_made()
+        carried()
+        unread = calls_made() - before
+        self.assertEqual(unread, 3)  # the hand-off's own listing check, which reads it whatever the carry does
+        moved = base_moves({a: lines("a", (2, "a two, the story's\n"), (8, "a eight, the base's\n"))
+                            .replace("a two, the story's\n", "a 2\n"), b: lines("b", (8, "b eight, the base's\n"))})
+        with self.subTest("the story adds an output in the merge: compared as written"):
+            def adds():
+                (wt / "src/one-c.txt").write_text("c\n")
+                regenerate(wt, (a, b, "src/one-c.txt"))
+            merged(moved, adds)
+            refused(lock, "src/one-c.txt")
+        with self.subTest("the merge also changes a field that is no digest"):
+            merged(moved, lambda: regenerate(wt, version=2))
+            refused(lock)
+        with self.subTest("a 64-hex value in a file that is no listing"):
+            merged(moved, lambda: (wt / hexed).write_text(f"value {digest(2)}\n"))
+            refused(hexed)
+        with self.subTest("the merge also changes the listing's mode"):
+            merged(moved, lambda: (wt / lock).chmod(0o755))
+            refused(lock)
+        # The base changes other lines of a file the story changed: its digest differs only in value, and carries.
+        before = calls_made()
+        merged(moved)
+        carried()
+        self.assertEqual(calls_made() - before, unread + 4)  # the outputs at both bases, the reviewed head and the merge
+        with self.subTest("a listing that can't be read at one of those commits"):
+            failing.write_text("")
+            refused(lock)
+            failing.unlink()
+        # The story's own reviewed change adds an output: its review isn't carried, though the masked lines match.
+        flow("lead-own", "--grant", lock, "--lane", "lane-1")
+        sh("git", "reset", "-q", "--hard", reviewed, cwd=wt)
+        (wt / "src/one-c.txt").write_text("c\n")
+        regenerate(wt, (a, b, "src/one-c.txt"))
+        commit(wt, "FX-2: the story adds an output")
+        reviewed = adding = head_of(wt)
+        reviewed_round(2)
+        merged(moved, outputs=(a, b, "src/one-c.txt"))
+        refused(lock)
+        # Without it again, reviewed once more, the merge carries the review into the hand-off.
+        sh("git", "reset", "-q", "--hard", adding, cwd=wt)
+        (wt / "src/one-c.txt").unlink()
+        regenerate(wt)
+        commit(wt, "FX-2: the story lists its two outputs again")
+        reviewed = head_of(wt)
+        reviewed_round(3)
+        head = merged(moved)
+        flow("gate", "FX-2", cwd=wt)
+        flow("handoff", "FX-2", "--pr", url, cwd=wt)
+        hand = [e for e in self.shown(fx.tmp / "record")["journal"] if e["kind"] == "candidate.handed"][-1]
+        self.assertEqual((hand["data"]["head"], hand["data"]["carry"]["from"], hand["data"]["carry"]["baseCommits"]),
+                         (head, reviewed, [moved]))
+
+    def test_the_digest_mask_reads_only_whole_64_hex_runs(self) -> None:
+        """Decision 8's mask: each run of exactly 64 lowercase hex digits becomes one placeholder; shorter, longer and
+        uppercase runs stay as they are."""
+        run64 = "0123456789abcdef" * 4
+        for line, expected in ((f'+  "sha256": "{run64}",', '+  "sha256": "<sha256>",'),
+                               (f"-{run64} {run64}", "-<sha256> <sha256>"),
+                               (f"+{run64}0", f"+{run64}0"),
+                               (f"+{run64[:-1]}", f"+{run64[:-1]}"),
+                               (f"+{run64.upper()}", f"+{run64.upper()}")):
+            with self.subTest(line=line):
+                self.assertEqual(self.call("digests_masked", [line]), [expected])
 
     def test_a_merge_authorized_after_it_was_made_and_lines_granted_at_its_base_hand_off(self) -> None:
         """The lead authorizes a merge the lane already made, by its exact commit and parents, and the lane hands it off
@@ -3647,6 +4646,23 @@ class LeadAuthorizedMergeTests(CharacterizationCase):
         flow("lead-own", "--revoke-region", file, *regranted)
         flow("lead-own", "--region", file, *story_claim)
 
+        # A claim anchored off the delivery base, on a file unchanged since the fork, holds no line after the merge:
+        # with the claim at the merged-in base set aside, it is the only one on the file a merge could take.
+        state_tool = fx.release / "skills/orchestrate-work/scripts/delivery_state.py"
+        kept = self.shown(record)["state"]
+        off = {"lane": "lane-1", "path": file, "baseHead": off_base, "start": 2, "end": 5}
+        regions = [claim for claim in kept["laneRegions"] if (claim["path"], claim["baseHead"]) != (file, upstream)]
+        sh(sys.executable, "-B", state_tool, "--dir", record, "patch", "--writer", "lead", "--version", kept["version"],
+           "--patch", json.dumps({"laneRegions": [*regions, off]}))
+        at(merged)
+        text = (wt / file).read_text().splitlines(keepends=True)
+        (wt / file).write_text("".join([*text[:2], "off-base edit\n", *text[3:]]))
+        commit(wt, "FX-2: a line only an off-base claim covers")
+        refused(f"{file} changes after the base merge {merged[:12]} outside any region the lead granted lane-1")
+        now = self.shown(record)["state"]
+        sh(sys.executable, "-B", state_tool, "--dir", record, "patch", "--writer", "lead", "--version", now["version"],
+           "--patch", json.dumps({"laneRegions": kept["laneRegions"]}))
+
         # Lines inside regions granted at the merged-in base and later, on a file unchanged since it, hand off.
         after_merge(12, 17)
         head = head_of(wt)
@@ -3682,6 +4698,109 @@ class LeadAuthorizedMergeTests(CharacterizationCase):
         journal.write_bytes(kept)
         flow("lead-accept", "FX-2")
         self.assertEqual(self.shown(record)["state"]["queue"][0]["head"], head)
+
+    def test_the_story_is_judged_from_the_base_its_authorized_merge_brought_in(self) -> None:
+        """The ownership check after a base merge judges the story's own change from the merged-in base the record
+        authorized for it, read from the record and the head's history rather than the remote-tracking ref, which here
+        is never fetched past the fork. A base merged without an authorization, or with one for another story, counts
+        as the story's own change, and a resolution in a file the lane doesn't own names its merge."""
+        fx = self.assigned_fixture()
+        m = fx.main
+        delivery = m / ".agents/deliveries/FX-1.json"
+        data = json.loads(delivery.read_text())
+        data["stories"]["FX-2"]["inApp"] = "none"
+        delivery.write_text(json.dumps(data, indent=2))
+        (m / "src/shared.txt").write_text("".join(f"shared {n}\n" for n in range(1, 11)))
+        commit(m, "FX-2 needs no in-app check; lanes share a file by lines")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        record = fx.tmp / "record"
+
+        def flow(*args, cwd=m, ok=True):
+            code, out = fx.flow(*args, cwd=cwd)
+            self.assertEqual(code == 0, ok, out)
+            return out
+
+        def head_of(cwd):
+            return sh("git", "rev-parse", "HEAD", cwd=cwd).stdout.strip()
+
+        def base_gains(path):
+            (m / path).write_text(f"{path}\n")
+            sh("git", "add", path, cwd=m)
+            sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", f"Add {path}, which no lane owns", cwd=m)
+            sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+            return head_of(m)
+
+        flow("lead-own", "--lane", "lane-1", "--region", "src/shared.txt", "--base", head_of(m), "--start", 2, "--end", 4)
+        wt = fx.lane("FX-2")
+        fork = head_of(wt)
+        (wt / "src/one.txt").write_text("one\n")
+        commit(wt, "FX-2: one")
+        reviewed = head_of(wt)
+        review = wt / ".orchestration/review/FX-2"
+        review.mkdir(parents=True)
+        (review / "context.md").write_text("- fixture evidence\n")
+
+        def reduce(n, ok=True):
+            # The lane's remote-tracking base as a checkout that hasn't fetched since it forked reads it.
+            sh("git", "update-ref", "refs/remotes/origin/feature/FX-1", fork, cwd=wt)
+            return flow("review-reduce", "FX-2", "--round", n, cwd=wt, ok=ok)
+
+        def reviewed_round(n):
+            flow("review-prepare", "FX-2", "--round", n, cwd=wt)
+            write_results(review, n, "FX-2", fx.lenses(wt))
+
+        reviewed_round(1)
+        reduce(1)  # no base merge in the history: the merge base, as before
+        # The lead authorizes the base head with a file no lane owns, and the lane merges it as printed.
+        moved = base_gains("src/unowned.txt")
+        out = flow("lead-authorize-base-merge", "FX-2", "--reviewed", reviewed, "--base", moved)
+        sh(*shlex.split(next(line for line in out.splitlines() if line.startswith("git merge "))), cwd=wt)
+        merged = head_of(wt)
+        reviewed_round(2)
+        self.assertIn("round 2: aligned", reduce(2))
+        self.assertIn("round 2: aligned", reduce(2))  # reduced already: the re-run reads the same base
+        # A base the lane merges with no authorization counts as the story's own change; so does one the lead
+        # authorized for another story of the delivery.
+        again = base_gains("src/unowned-again.txt")
+        sh("git", "merge", "-q", "--no-ff", "--no-edit", again, cwd=wt)
+        reviewed_round(3)
+        journal = record / "journal.jsonl"
+        rows = journal.read_text().splitlines()
+        mine = json.loads(next(row for row in reversed(rows) if json.loads(row)["kind"] == "base.merge.authorized"))
+        for authorized_for in (None, "FX-3"):
+            with self.subTest(authorized_for=authorized_for):
+                if authorized_for:
+                    # Written as the lead's authorization of that story would be; no review of FX-3 is needed here.
+                    other = {**mine, "id": json.loads(rows[-1])["id"] + 1, "subject": authorized_for, "lane": "lane-2",
+                             "data": {**mine["data"], "baseCommits": [again]}}
+                    journal.write_text("\n".join([*rows, json.dumps(other, sort_keys=True, separators=(",", ":"))]) + "\n")
+                out = reduce(3, ok=False)
+                self.assertIn("writer_not_owned: FX-2 changes files outside lane-1's: ['src/unowned-again.txt']", out)
+        journal.write_text("\n".join(rows) + "\n")
+        # Authorized as a second merge, the newer merged-in base is the one the story is judged from.
+        sh("git", "reset", "-q", "--hard", merged, cwd=wt)
+        out = flow("lead-authorize-base-merge", "FX-2", "--reviewed", merged, "--base", again)
+        sh(*shlex.split(next(line for line in out.splitlines() if line.startswith("git merge "))), cwd=wt)
+        twice = head_of(wt)
+        flow("review-prepare", "FX-2", "--round", 3, "--restart", cwd=wt)
+        write_results(review, 3, "FX-2", fx.lenses(wt))
+        self.assertIn("round 3: aligned", reduce(3))
+        # Resolutions in a file the lane doesn't own and outside its lines of a shared one, in a merge the lead
+        # authorized: each refused path names the merge.
+        third = base_gains("src/unowned-third.txt")
+        sh("git", "merge", "-q", "--no-ff", "--no-commit", third, cwd=wt)
+        (wt / "src/unowned.txt").write_text("resolved by the lane\n")
+        (wt / "src/shared.txt").write_text("".join(f"shared {n}\n" for n in range(1, 8)) + "resolved\nshared 9\nshared 10\n")
+        sh("git", "add", "-A", cwd=wt)
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--no-edit", cwd=wt)
+        resolved = head_of(wt)
+        sh("git", "push", "-q", "--force", "origin", "HEAD:feature/FX-2", cwd=wt)
+        flow("lead-authorize-base-merge", "FX-2", "--reviewed", twice, "--base", third, "--merge", resolved)
+        out = flow("review-prepare", "FX-2", "--round", 4, "--grace", cwd=wt, ok=False)
+        self.assertIn("writer_not_owned: FX-2 changes files outside lane-1's", out)
+        self.assertIn(f"src/unowned.txt (changed by the base merge {resolved}'s resolution)", out)
+        self.assertIn("src/shared.txt: [8, 9) is outside a single owned span [(2, 4)] at", out)
+        self.assertIn(f"Revise the claim before review (changed by the base merge {resolved}'s resolution)", out)
 
     def test_a_conflicted_authorized_base_merge_finished_as_printed_carries_the_review(self) -> None:
         """The authorization prints the command that finishes a conflicted merge. The trailer is read with every `#`
@@ -4425,6 +5544,8 @@ class FlowShipAndCleanupTests(CharacterizationCase):
         code, out = fx.flow("lead-init", cwd=m); expect(code == 0, out)
         code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
         brief = " ".join((m / "docs/lane-brief.md").read_text().split())
+        self.assertIn("Run `start` before each launch or resume and `receipt` after return", brief)
+        self.assertIn("If the lead dispatches for you, only the lead records those attempts", brief)
         authority = brief[brief.index("**Authority.**"):][:900]
         self.assertNotIn("readyPullRequests", brief)
         self.assertIn("never merge, mark ready or approve a pull request", authority)
@@ -6428,7 +7549,9 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         fx = self.fixture()
         code, out, drafted = self.setup(fx, self.with_finish(plan_format_example()))
         self.assertEqual(code, 0, out)
-        self.assertEqual(drafted["finish"], [{"id": f"finish-{n}", "text": text, "covers": {"criteria": [], "proofs": []}}
+        self.assertEqual(drafted["finish"], [{"id": f"finish-{n}", "label": text.split(". ")[0].removesuffix("."),
+                                              "generatedLabel": text.split(". ")[0].removesuffix("."),
+                                              "text": text, "covers": {"criteria": [], "proofs": []}}
                                              for n, text in enumerate(self.FINISH_TEXTS, 1)])
         self.assertIn("drafted 3 finish lines from 'Finish line': each is the lead's to mark until its covers name "
                       "what the record proves; narrow covers on any line the record can prove", out)
@@ -6445,6 +7568,111 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual([(line["id"], line["text"]) for line in drafted["finish"]],
                          [(f"finish-{n}", text) for n, text in enumerate(self.FINISH_TEXTS, 1)])
+
+    def test_installed_outcomes_follow_the_plan_from_preview_through_close_without_a_metadata_edit(self) -> None:
+        from tests.test_run_delivery_plan_preview import HOSTED, UNPUBLISHED, folder
+
+        fx = self.fixture()
+        record = fx.tmp / "record"
+        fx.env["DELIVERY_STATE"] = str(record)
+        # The fixture enables the preview without a publisher. Every delivery and plan file is tool-written.
+        (fx.main / ".agents/delivery-views.json").write_text(json.dumps(HOSTED))
+        wording = ["Visitors see a greeting.", "Guests stay anonymous. Check the shared page.",
+                   "The greeting fits on a phone.", "The lead checks the final copy."]
+        plan = "---\nreviewSlug: greeting\n---\n\n" + self.with_finish(
+            plan_format_example(), "## Finish line\n\n" + "".join(f"- {line}\n" for line in wording) + "\n")
+        path = "docs/format-plan.md"
+        (fx.main / path).write_text(plan)
+        commit(fx.main, "EX-1: the plan")
+
+        def flow(*argv):
+            code, out = fx.flow(*argv, cwd=fx.main)
+            self.assertEqual(code, 0, out)
+            return out
+
+        def lines(where):
+            return [(line["id"], line["label"], line["text"]) for line in json.loads(where.read_text())["finish"]]
+
+        self.assertEqual(flow("plan-view", "--plan", path), UNPUBLISHED + "\n")
+        preview = lines(folder(fx, "greeting") / "plan.json")
+        self.assertEqual(preview, [(f"finish-{n}", line.split(".")[0], line) for n, line in enumerate(wording, 1)])
+        snapshot = fx.tmp / "tracker.json"
+        snapshot.write_text(json.dumps({"takenAt": "2026-11-09T00:00:00Z", "source": "tracker", "items": [
+            {"subject": f"EX-{n}", "title": title, "state": "backlog", "criteria": [title]}
+            for n, title in enumerate(wording[:3], 2)]}))
+        flow("lead-setup", "EX-1", "--plan", path, "--base", "feature/FX-1", "--no-authority",
+             "--tracker-snapshot", str(snapshot))
+        delivery = fx.main / ".agents/deliveries/EX-1.json"
+        self.assertEqual(lines(delivery), preview)
+        commit(fx.main, "EX-1: generated delivery")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+        lead = ["--delivery", "EX-1"]
+        flow(*lead, "lead-init", "--no-supervisor")
+        current = record / "plan.json"
+        self.assertEqual(lines(current), preview)
+        frozen = json.loads(current.read_text())["approved"]
+        flow(*lead, "lead-plan", "change", "--kind", "finish", "--finish", "finish-2",
+             "--text", "Only returning visitors see their name. Check the shared page.", "--why", "Clarify privacy.")
+        flow(*lead, "lead-reconcile")
+        changed = lines(current)
+        self.assertEqual(changed, lines(delivery))
+        self.assertEqual(changed[1], ("finish-2", "Only returning visitors see their name",
+                                      "Only returning visitors see their name. Check the shared page."))
+        self.assertEqual(changed[:1] + changed[2:], preview[:1] + preview[2:])
+        flow(*lead, "lead-finish", "finish-4", "--evidence", "The lead approved the greeting in docs/copy.md.")
+        state = json.loads((record / "state.json").read_text())
+        self.assertEqual([(line["id"], line["met"]) for line in state["finish"]],
+                         [(f"finish-{n}", n == 4) for n in range(1, 5)])
+        sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py", "--dir", record,
+           "journal", "--kind", "delivery.closed", "--data", "{}", cwd=fx.main, env=fx.env)
+        flow(*lead, "lead-close", "--without-compounding", "Early close in the fixture.")
+        [archived] = (fx.tmp / "archive/EX-1").glob("*/record/plan.json")
+        self.assertEqual(lines(archived), changed)
+        self.assertEqual(json.loads(archived.read_text())["approved"], frozen)
+
+    def test_legacy_names_distinguish_similar_sentences_and_keep_an_explicit_title(self) -> None:
+        tool = load_tool("run_delivery_for_legacy_finish")
+        common = "The balance is correct. The customer sees " + "the detailed history of " * 5
+        lines = [{"id": f"finish-{n}", "text": common + item + "."}
+                 for n, item in enumerate(["charges", "deposits", "refunds", "credits"], 1)]
+        lines[1]["label"] = "  "
+        lines[2]["label"] = "Finish 3"
+        lines[3]["label"] = "Credits by month"
+        lines.append({"id": "release", "label": "release", "text": "Publish the new statement."})
+        lines.extend({"id": name, "text": common + name + " with all deposits from the previous month."}
+                     for name in ("March", "April"))
+        prepared = tool.plan_finish(argparse.Namespace(finish=lines), "2026-11-03T12:00:00Z")
+        labels = [line["label"] for line in prepared]
+        self.assertEqual(len(set(labels)), len(lines))
+        self.assertIn("charges", labels[0])
+        self.assertIn("deposits", labels[1])
+        self.assertIn("refunds", labels[2])
+        self.assertEqual(labels[3], "Credits by month")
+        self.assertEqual(labels[4], "Publish the new statement")
+        self.assertEqual([line["text"] for line in prepared], [line["text"] for line in lines])
+        self.assertTrue(all(len(label) <= 80 for label in labels))
+        renamed = {"id": "release", "text": "Show the latest statement.", "label": "Statement ready",
+                   "generatedLabel": labels[4]}
+        tool.set_finish_label(renamed, [renamed])
+        self.assertEqual(renamed["label"], "Statement ready")
+        self.assertNotIn("generatedLabel", renamed)
+
+    def test_a_long_outcome_ends_at_a_clause_or_word_boundary_and_keeps_all_the_evidence(self) -> None:
+        tool = load_tool("run_delivery_for_receipt_names")
+        wording = ["The receipt shows the amount still owed, even when a returning customer opens the receipt from a phone.",
+                   "The customer can download an itemized list of refunds from every statement during the previous month.",
+                   "A cashier can find each receipt. Totals must remain correct for every sale including an additional "
+                   "payment shown on the linked page https://delivery.example.invalid/d/" + "a" * 64,
+                   "A cashier can find each receipt. The record must preserve additions to the balance and subtract any "
+                   "refunds that were successfully posted.",
+                   "Open the linked page https://delivery.example.invalid/d/" + "b" * 64]
+        lines = tool.drafted_finish(wording)
+        self.assertEqual([line["text"] for line in lines], wording)
+        self.assertEqual(lines[0]["label"], "The receipt shows the amount still owed")
+        self.assertEqual(lines[1]["label"], "The customer can download an itemized list of refunds from every statement…")
+        self.assertEqual(lines[2]["label"], "Totals must remain correct for every sale")
+        self.assertEqual(lines[3]["label"], "The record must preserve additions to the balance and subtract any refunds…")
+        self.assertEqual(lines[4]["label"], "Open the linked page")
 
     def test_the_supervisor_never_marks_a_drafted_finish_line_met_once_every_proof_lands(self) -> None:
         fx = self.fixture()
@@ -9463,8 +10691,9 @@ class LiveLeadChangesTests(unittest.TestCase):
 
     def test_a_lane_records_its_check_runs_and_the_queue_reuses_one_at_the_same_tree(self) -> None:
         """`check` keeps what run-checks prints; a gate named by id leaves a runner record and an inline gate a checkout
-        record; the hand-off carries each check's latest record and shows each --checks id as recorded or named only;
-        and a queue run from the main checkout, under another TMPDIR and PATH, reuses the lane's record."""
+        record; the hand-off refuses --checks naming checks the lane has no record of, and carries each check's latest
+        record, showing each --checks id with its record's head; and a queue run from the main checkout, under another
+        TMPDIR and PATH, reuses the lane's record."""
         from tests.test_run_delivery_supervisor import hand_off, kinds, record, supervised
 
         fx = Fixture(self.release.generation, self.release.receipt)
@@ -9497,6 +10726,10 @@ class LiveLeadChangesTests(unittest.TestCase):
             review = wt / ".orchestration/review/FX-2"
             seen.update(wt=wt, head=sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip(),
                         gates=json.loads((review / "gates.json").read_text()))
+            # Before check runs anything, unit's only record is the gate's: it is not refused, the other two are.
+            code, out = fx.flow("handoff", "FX-2", "--pr", url, "--checks", "unit,other,excluded", cwd=wt)
+            self.assertNotEqual(code, 0, out)
+            seen["refused"] = out
             code, out = fx.flow("check", "FX-2", "check,unit", cwd=wt, env=lane_env)
             self.assertEqual(code, 0, out)
             seen.update(out=out, kept=[json.loads(line) for line in (review / "checks.jsonl").read_text().splitlines()])
@@ -9504,8 +10737,17 @@ class LiveLeadChangesTests(unittest.TestCase):
                          "--remote", "origin", "--base", "feature/FX-1", "run-checks", "--head", seen["head"], "--checks",
                          "check,unit", cwd=wt, env=lane_env)
             seen["printed"] = json.loads(printed.stdout)
+            # A run of other before the lane's last commit: its record, at the parent, is the one the lane keeps. A
+            # failed run of excluded, which reuse excludes: a record all the same, though the hand-off carries none.
+            parent = sh("git", "rev-parse", "HEAD~1", cwd=wt).stdout.strip()
+            unit = next(r for r in seen["kept"] if r["check"] == "unit")
+            older = {**unit, "check": "other", "head": parent}
+            with (review / "checks.jsonl").open("a") as kept:
+                kept.write(json.dumps(older) + "\n")
+                kept.write(json.dumps({**unit, "check": "excluded", "result": "failed"}) + "\n")
+            seen.update(parent=parent, older=older)
 
-        out = hand_off(fx, "FX-2", "lane-1", checks="unit,other", before=before)
+        out = hand_off(fx, "FX-2", "lane-1", checks="unit,other,excluded", before=before)
         head, kept = seen["head"], seen["kept"]
         timeless = lambda r: {k: v for k, v in r.items() if k not in ("at", "seconds")}
         with self.subTest("check keeps what run-checks prints, at HEAD, and says each check's median and the prepare"):
@@ -9526,14 +10768,20 @@ class LiveLeadChangesTests(unittest.TestCase):
             self.assertEqual(set(results["lint"]["record"]),
                              {"check", "definition", "head", "tree", "result", "seconds", "at", "where"})
             self.assertEqual(results["lint"]["record"]["where"], "checkout")
+        with self.subTest("a hand-off naming checks the lane never recorded is refused, naming each and how to record it"):
+            self.assertIn("--checks names checks this lane has no record of: other, excluded", seen["refused"])
+            self.assertIn(" check FX-2 other,excluded", seen["refused"])
+            self.assertNotIn("Hand-off", seen["refused"])
         with self.subTest("the hand-off carries the latest record of each check, and shows each --checks id"):
-            self.assertIn(f"- checks run: unit, other\n- checks run, as recorded: unit recorded at {head[:10]}: passed; "
-                          "other named only\n", out)
-            self.assertIn(f"- check records: check passed at {head[:10]} (runner); unit passed at {head[:10]} (runner)", out)
+            self.assertIn(f"- checks run: unit, other, excluded\n- checks run, as recorded: unit recorded at {head[:10]}: "
+                          f"passed; other recorded at {seen['parent'][:10]}: passed; excluded recorded, with no record "
+                          "the hand-off carries\n", out)
+            self.assertIn(f"- check records: check passed at {head[:10]} (runner); other passed at {seen['parent'][:10]} "
+                          f"(runner); unit passed at {head[:10]} (runner)", out)
             item = next(i for i in record(fx)["state"]["queue"] if i["subject"] == "FX-2")
             fields = ("check", "definition", "head", "tree", "result", "where", "environment", "host", "seconds", "at")
             self.assertEqual([{k: v for k, v in e.items() if k != "recordedAt"} for e in item["evidence"]],
-                             [{k: r[k] for k in fields} for r in kept])
+                             [{k: r[k] for k in fields} for r in sorted([*kept, seen["older"]], key=lambda r: r["check"])])
         with self.subTest("a queue run from the main checkout at the same tree reuses the lane's record"):
             code, accepted = fx.flow("lead-accept", "FX-2", "--full-suite", cwd=m)
             self.assertEqual(code, 0, accepted)
@@ -9605,7 +10853,7 @@ class LiveLeadChangesTests(unittest.TestCase):
                              "--keep-going runs the gates after a failed id gate and a failed inline gate")
             self.assertEqual({n: r["result"] for n, r in fx.call("handoff_records", "FX-2", failed, cwd=wt,
                                                                 delivery="FX-1").items()},
-                             {"check": "failed", "unit": "passed", "always": "passed"})
+                             {"check": "failed", "unit": "passed", "always": "passed", "other": "passed"})
 
     def setup_checks_at_push(self, fx: Fixture, binding_path: Path, entry) -> None:
         """`lead-push` runs, with the guards, the checks of the binding's setup readers, the reader entries naming the
@@ -16722,6 +17970,194 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         doc = self.record(fx)["state"]
         return next(entry["stage"] for entry in [*doc.get("planned", []), *doc["queue"]] if entry["subject"] == key)
 
+    def test_installed_assignment_boundaries(self):
+        fx = self.delivery(init=False)
+        m = fx.main
+        path = m / ".agents/deliveries/FX-1.json"
+        doc = json.loads(path.read_text())
+        doc["stories"]["FX-3"]["lane"] = "lane-1"
+        doc["lanes"] = {"lane-1": {"owns": ["src/one*", "src/two*"]}}
+        path.write_text(json.dumps(doc, indent=2))
+        commit(m, "FX-1: preassign both stories")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        code, out = fx.flow("lead-init", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn("model_policy.py assignment WORK DIGEST before launch", out)
+        self.assertIn("even for a waiting lane", out)
+        tool = fx.release / "skills/compound-delivery-kernel/scripts/model_policy.py"
+        rows = [dict(model=name, effort="native", portable="high", capabilities=["read", *tools],
+                     surfaces=["session", "subagent"], **{"class": tier})
+                for name, tier, tools in (("small", "standard", ["tools"]), ("first", "advanced", ["vision"]),
+                                          ("both", "advanced", ["tools", "vision"]), ("large", "frontier", []))]
+        rows.append(dict(rows[2], model="agent", surfaces=["subagent"]))
+        policy = dict(version=1, mode="select", posture="economy", hosts={"codex": rows})
+        folder = m / ".git/model-selection"
+        folder.mkdir()
+
+        def pin(mode):
+            document = dict(policy, mode=mode)
+            if mode == "hostless":
+                document = dict(version=1, mode="observe", roles={"executor": dict(minimum="advanced", required=["write"])})
+            (m / ".agents/model-policy.json").write_text(json.dumps(document))
+            commit(m, "Operator policy")
+            (folder / "source.json").write_text(json.dumps(dict(
+                commit=sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip())))
+            if mode == "select":
+                sh(sys.executable, "-B", tool, "pin", "other", cwd=m)
+            return json.loads(sh(sys.executable, "-B", tool, "pin", mode, cwd=m).stdout)["policyDigest"]
+
+        pinned = {mode: pin(mode) for mode in ("select", "observe", "off", "hostless")}
+        live = dict(role="executor", host="codex", surface="session", fresh=True, modelControl=True,
+                    effortControl=True, capabilities=["read", "tools", "vision"],
+                    available=[dict(model=row["model"], effort="native") for row in rows])
+
+        def assign(*tasks, mode="select", flags=(), waiting=None, **changes):
+            payload = dict(tasks=tasks, live=dict(live, **changes))
+            if waiting is not None:
+                payload["waiting"] = waiting
+            return json.loads(sh(sys.executable, "-B", tool, "assignment", mode, pinned[mode], *flags,
+                                 input=json.dumps(payload), cwd=m).stdout)
+
+        def task(key, *risks, tools=()):
+            return dict(subject=key, risks=risks, required=tools)
+
+        def selected(result, floor, model):
+            self.assertEqual(result["status"], "selected")
+            self.assertEqual(result["requested"]["policyDigest"], pinned["select"])
+            self.assertEqual(result["expected"], dict(model=model, effort="native"))
+            self.assertEqual((result["requested"]["floor"], result["arguments"]),
+                             (floor, dict(model=model, effort="native")))
+
+        selected(assign(task("filter")), "standard", "small")
+        selected(assign(task("lead"), role="lead"), "advanced", "first")
+        selected(assign(task("live"), floor="advanced", required=["tools"]), "advanced", "both")
+        selected(assign(task("history", "cross-system", tools=["tools"])), "advanced", "both")
+        selected(assign(task("history")), "advanced", "both")
+        for risk in ("security", "data"):
+            selected(assign(task("disputed-" + risk, "cross-system", "disputed-invariant", risk)), "frontier", "large")
+        selected(assign(task("partial", "cross-system", "disputed-invariant")), "advanced", "first")
+        selected(assign(task("partial", "data")), "frontier", "large")
+        history = folder / "select.sqlite"
+        original = history.read_bytes()
+        history.write_bytes((folder / "other.sqlite").read_bytes())
+        with self.assertRaisesRegex(AssertionError, "restore the matching history"):
+            assign(task("history"))
+        history.unlink()
+        with self.assertRaisesRegex(AssertionError, "select.sqlite"):
+            assign(task("history"))
+        self.assertFalse(history.exists())
+        history.write_bytes(original)
+        selected(assign(task("history")), "advanced", "both")
+        combined = assign(task("history", "disputed-invariant", "financial"))
+        self.assertEqual((combined["status"], combined["requested"]["floor"], combined["requested"]["capabilities"]),
+                         ("handoff", "frontier", ["read", "tools"]))
+        for risk in ("contract", "design", "cross-system", "weak-verification", "data", "security", "financial"):
+            selected(assign(task(risk, risk)), "advanced", "first")
+        dispute = ("disputed-invariant", "cross-system", "financial")
+        selected(assign(task("money", *dispute)), "frontier", "large")
+        for missing in dispute:
+            selected(assign(task("without-" + missing, *set(dispute).difference([missing]), "design")),
+                     "advanced", "first")
+        with self.assertRaisesRegex(AssertionError, "reason: explain the raise"):
+            assign(dict(task("raise"), raiseTo="advanced"))
+        with self.assertRaisesRegex(AssertionError, "duplicate assignments"):
+            assign(task("duplicate", "design"), task("duplicate"))
+        selected(assign(task("duplicate")), "standard", "small")
+        raised = assign(dict(task("raise"), raiseTo="advanced", reason="reconciliation"))
+        selected(raised, "advanced", "first")
+        selected(assign(task("raise"), floor="standard"), "advanced", "first")
+        with self.assertRaisesRegex(AssertionError, "owner-replan: name one subject"):
+            assign(task("raise"), flags=("--owner-replan", raised["requirementsDigest"], "--reason", " "))
+        selected(assign(task("raise"), flags=("--owner-replan", raised["requirementsDigest"],
+                                              "--reason", "owner removed reconciliation")), "standard", "small")
+        with self.assertRaisesRegex(AssertionError, "current single-subject"):
+            assign(task("raise"), flags=("--owner-replan", raised["requirementsDigest"], "--reason", "stale"))
+        a, b = task("FX-2", tools=["tools"]), task("FX-3", "cross-system", tools=["vision"])
+        launch = ("--lane-launch",)
+        start = assign(a, b, flags=launch)
+        selected(start, "advanced", "both")
+        reverse = assign(b, a)
+        selected(reverse, "advanced", "both")
+        self.assertEqual(reverse["requested"]["capabilities"], ["read", "tools", "vision"])
+        self.assertEqual(start["requested"]["capabilities"], ["read", "tools", "vision"])
+        for denied in (assign(a, b, available=live["available"][:2]), assign(a, b, fresh=False)):
+            self.assertEqual((denied["status"], denied["arguments"]), ("handoff", {}))
+        only_agent = live["available"][-1:]
+        subagent = assign(a, b, flags=launch, surface="subagent", available=only_agent)
+        selected(subagent, "advanced", "agent")
+        self.assertEqual(assign(a, b, surface="session", available=only_agent)["status"], "handoff")
+        self.assertEqual(subagent["selected"]["surface"], "subagent")
+        self.assertNotEqual(start["selected"]["bindingDigest"], subagent["selected"]["bindingDigest"])
+        with self.assertRaisesRegex(AssertionError, "waiting: use"):
+            assign()
+        selected(assign(a, waiting=False), "standard", "small")
+        for invalid in ({}, {"waiting": False}, {"waiting": 1}):
+            with self.assertRaisesRegex(AssertionError, "waiting: use"):
+                assign(flags=launch, **invalid)
+        with self.assertRaisesRegex(AssertionError, "waiting: omit"):
+            assign(a, flags=launch, waiting=True)
+        with self.assertRaisesRegex(AssertionError, "lane-launch: use"):
+            assign(flags=launch, waiting=True, role="lead")
+        waiting = assign(flags=launch, waiting=True)
+        selected(waiting, "standard", "small")
+        solo = dict(inherited=waiting["expected"], modelControl=False)
+        binding = waiting["selected"]["bindingDigest"]
+        with self.assertRaisesRegex(AssertionError, "waiting: use"):
+            assign(waiting=True, **solo)
+        with self.assertRaisesRegex(AssertionError, "lane-launch: use"):
+            assign(waiting=True, flags=launch, resume=binding)
+        with self.assertRaisesRegex(AssertionError, "lane-launch: use"):
+            assign(waiting=True, flags=launch, resume=binding, **solo)
+        inherited = assign(flags=launch, waiting=True, surface="subagent", effortControl=False, **solo)
+        self.assertEqual((inherited["status"], inherited["arguments"], inherited["expected"]),
+                         ("selected", {}, waiting["expected"]))
+        self.assertEqual(inherited["selected"]["surface"], "subagent")
+        self.assertEqual(inherited["selected"]["disposition"], "inherited")
+        for unavailable in (dict(modelControl=False), dict(**solo, fresh=False), dict(**solo, available=[])):
+            refusal = assign(flags=launch, waiting=True, surface="subagent", **unavailable)
+            self.assertEqual((refusal["status"], refusal["arguments"]), ("handoff", {}))
+        self.assertEqual(assign(a, resume=binding, **solo)["status"], "selected")
+        floor_only = task("higher", "design")
+        for denied in (assign(floor_only, **solo), assign(floor_only, resume=binding, **solo),
+                       assign(b, resume=binding, **solo)):
+            self.assertEqual(denied["requested"]["floor"], "advanced")
+            self.assertEqual(denied["action"], "pause for operator restart or reassignment")
+            self.assertEqual((denied["status"], denied["arguments"]), ("handoff", {}))
+            self.assertEqual(denied["recommendation"]["expected"]["model"], "first")
+        self.assertEqual(self.stage(fx), "planned")
+        self.assertFalse((m / "lanes/FX-3").exists())
+        hostless = assign(a, mode="hostless", **solo)
+        self.assertEqual((hostless["status"], hostless["arguments"]), ("inherited", {}))
+        self.assertEqual(hostless["recommendation"]["status"], "handoff")
+        self.assertEqual(hostless["recommendation"]["rejected"], ["unsupported-host"])
+        self.assertEqual(hostless["recommendation"]["arguments"], {})
+        request = hostless["recommendation"]["requested"]
+        self.assertEqual((request["floor"], request["capabilities"], request["policyDigest"]),
+                         ("advanced", ["read", "tools", "write"], pinned["hostless"]))
+        direct = assign(floor_only, mode="observe")
+        self.assertEqual(direct["recommendation"]["requested"]["policyDigest"], pinned["observe"])
+        observed = assign(floor_only, mode="observe", **solo)
+        self.assertEqual(observed["recommendation"]["requested"]["policyDigest"], pinned["observe"])
+        self.assertEqual((observed["status"], observed["arguments"]), ("inherited", {}))
+        self.assertEqual(observed["recommendation"]["expected"]["model"], "first")
+        self.assertEqual(assign(b, mode="off", **solo), dict(status="inherited", mode="off", arguments={}))
+        for index, item in enumerate((a, b, a)):
+            result = assign(item, inherited=start["expected"], resume=start["selected"]["bindingDigest"])
+            self.assertEqual((result["status"], result["arguments"], result["expected"]),
+                             ("selected", {}, start["expected"]))
+            key = item["subject"]
+            code, out = fx.flow("lane-start", key, "--base", "feature/FX-1", cwd=m)
+            self.assertEqual(code, 0, out)
+            checkout = m / "lanes" / key
+            self.assertEqual(sh("git", "branch", "--show-current", cwd=checkout).stdout.strip(), "feature/" + key)
+            self.assertEqual(self.stage(fx, key), "building")
+            self.assertEqual(next(row["lane"] for row in self.record(fx)["state"]["planned"]
+                                  if row["subject"] == key), "lane-1")
+            marker = checkout / "session-marker"
+            if index == 2:
+                self.assertEqual(marker.read_text(), key)
+            marker.write_text(key)
+
     def started(self, fx) -> str:
         code, out = fx.flow("lane-start", "FX-3", "--base", "feature/FX-1", cwd=fx.main)
         self.assertEqual(code, 0, out)
@@ -19635,6 +21071,71 @@ class IntegrationStepTests(unittest.TestCase):
         lenses = dict(fx.lenses(fx.main))
         return [(lens, lenses[lens]) for lens in story["story_lenses"] if lens not in story["on_request"]]
 
+    def test_selected_integration_rechecks_target_and_pinned_reviewer(self):
+        fx = self.fixture()
+        register_selection(fx)
+        self.landed(fx)
+        self.lead_commit(fx, "src/app.txt", "lead change\n")
+        folder = self.folder(fx)
+        code, out = self.integration(fx, "prepare", 1)
+        self.assertEqual(code, 0, out)
+        first = SelectedRound(fx, folder)
+        lens = first.data["lenses"][0]
+        first.live["available"] = first.live["available"][:1]
+        dispatch = first.run("dispatch", lens)
+        self.assertEqual(dispatch["assessment"], "frontier")
+        Path(dispatch["result"]).write_text(first.result(lens))
+        self.assertEqual(first.finish(lens, dispatch), "qualified")
+        self.move_target(fx, "src/other.txt", "new target\n")
+        self.assertIn("moved", self.integration(fx, "reduce", 1)[1])
+        self.merge_target(fx)
+        restart = ["lead-integrate", "review-prepare", "--round", "1", "--restart"]
+        pending = interrupt_preparation(self, fx, fx.main, restart)
+        code, out = self.integration(fx, "prepare", 1, "--restart")
+        self.assertEqual(code, 0, out)
+        second = SelectedRound(fx, folder)
+        self.assertEqual(second.data, pending)
+        self.assertNotEqual(second.marker["preparation"], first.marker["preparation"])
+        first.finish(lens, dispatch, error="stale")
+        inherited = dict(second.live, inherited=dispatch["expected"])
+        revoked = dict(inherited, available=second.live["available"][1:])
+        self.assertEqual(second.run("dispatch", lens, "--resume", data=revoked)["status"], "handoff")
+        self.assertEqual(second.run("dispatch", lens, "--resume", data=dict(inherited, fresh=False))["status"],
+                         "handoff")
+        active = second.run("dispatch", lens, "--resume", data=inherited)
+        self.assertEqual(active["requested"]["floor"], "frontier")
+        self.assertEqual(active["arguments"], {})
+        self.assertNotEqual(active["attempt"], dispatch["attempt"])
+        self.assertEqual(active["selected"]["bindingDigest"], dispatch["selected"]["bindingDigest"])
+        message = fx.tmp / "returned"
+        message.write_text(second.result(lens))
+        code, out = self.integration(fx, "save", 1, "--lens", lens, "--from", message,
+                                     "--attempt", active["attempt"])
+        self.assertEqual(code, 0, out)
+        for other in second.data["lenses"][1:]:
+            extra = second.run("dispatch", other)
+            Path(extra["result"]).write_text(second.result(other))
+            self.assertEqual(second.finish(other, extra), "qualified")
+        self.assertIn("qualified", self.integration(fx, "reduce", 1)[1])
+        self.assertFalse((folder / "round-1.json").exists())
+        self.assertEqual(second.finish(lens, active), "qualified")
+        second.run("dispatch", lens, "--replace", active["attempt"], error="resume the same reviewer")
+        second.interrupt_publication(fx.main, "lead-integrate", "review-reduce", "--round", "1")
+        Path(active["result"]).unlink()
+        code, out = self.integration(fx, "reduce", 1)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(json.loads((folder / "round-1.json").read_text())["restarts"]), 1)
+        Path(active["result"]).write_text(message.read_text())
+        second.assert_consumed(lens, active)
+        second.run("dispatch", lens, "--replace", active["attempt"], "--resume", data=inherited,
+                   error="consumed")
+
+        (folder / "round-2.meta.json").write_bytes(second.meta.read_bytes())
+        code, out = self.integration(fx, "reduce", 2)
+        self.assertEqual(code, 2, out)
+        self.assertIn("different round", out)
+        self.assertFalse((folder / "round-2.json").exists())
+
     def test_an_integration_review_prepares_reduces_journals_and_posts_each_round_end_to_end(self) -> None:
         fx = self.fixture()
         m = fx.main
@@ -19654,6 +21155,10 @@ class IntegrationStepTests(unittest.TestCase):
         (lens_a, (short_a, _)), (lens_b, (short_b, _)) = lenses[0], lenses[1]
         code, out = self.integration(fx, "prepare", 1)
         self.assertEqual(code, 0, out)
+        self.assertIn("Run start before each native launch or resume and run receipt after the host returns", out)
+        fields = json.loads(re.search(r"Private start fields: (.+)", out).group(1))
+        self.assertEqual(fields, dict(subject="FX-1", role="reviewer", stage="integration-review",
+                                      delivery="FX-1", round=1, candidate=merge))
         self.assertIn(f"start: {start} (the record's meta.baseHead, where the last story landed)", out)
         folder = self.folder(fx)
         for lens, (short, _) in lenses:

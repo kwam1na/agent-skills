@@ -256,6 +256,8 @@
   // The running suite's progress, as lead-suite's fullHealth keeps it beside the record: suite-progress/1, its commit,
   // units done of all, tests passed and what has failed so far. Without it the suite's row draws its clock alone.
   var suiteBlock = document.getElementById("delivery-suite");
+  var modelBlock = document.getElementById("delivery-models");
+  var models = modelBlock ? readNeeds(modelBlock.textContent) : null;
   var SUITE = suiteBlock ? readNeeds(suiteBlock.textContent) : null;
   var integrationBlock = document.getElementById("delivery-integration");
   var FORGE = integrationBlock ? readForge(integrationBlock.textContent) : null;
@@ -1282,7 +1284,8 @@
       stop.style.setProperty("--c", laneColour(text(piece.item.lane)));
       stop.style.setProperty("--i", String(index));
       // Its name opens toward the room it has: rightward near the start, leftward near the finish.
-      stop.classList.add(index < all.length / 3 ? "opens-right" : index >= all.length * 2 / 3 ? "opens-left" : "opens-mid");
+      var last = all.length - 1;
+      stop.classList.add(index <= last / 3 ? "opens-right" : index >= last * 2 / 3 ? "opens-left" : "opens-mid");
       stop.setAttribute("aria-label", (key ? key + ", " : "") + titleOf(doc, piece.item) + ", " + words);
       stop.appendChild(add(el("span", "starting-name"), (key ? key + " · " : "") + titleOf(doc, piece.item), el("small", "starting-stage", words)));
       stops.appendChild(add(el("li"), stop));
@@ -1755,6 +1758,13 @@
     var nowNode = nowBlock(doc, all);
     var seats = seatLine(doc);
     var nodes = (kicker.firstChild ? [kicker, title] : [title]).concat(seats ? [seats] : [], [nowNode]);
+    var lanes = list(doc.state.lanes).filter(isObject), local = assignmentEvidence(doc);
+    var liveLanes = !closed && lanes.length, summary = local && modelOverview(local, true);
+    if (liveLanes || summary) {
+      var link = withKey(el("a", "model-link", liveLanes ? "Who · " + laneSummary(lanes) : "See assignments"), "now", "who");
+      link.setAttribute("href", "#who");
+      nodes.push(add(el("p", liveLanes ? "model-now" : "model-now model-overview"), link, summary));
+    }
     // The outcome when it says more than the name, then how much of the plan is proven and how often it changed,
     // linked to the plan chapter.
     var said = outcome && outcome !== text(meta.headline) && outcome !== name ? outcome : null;
@@ -3129,7 +3139,8 @@
     if (finish.length) {
       var squaresX = postX - (finish.length * 11) / 2 - 12;
       finish.forEach(function (line, k) {
-        var name = text(line.text) || text(line.id) || "Finish line " + (k + 1);
+        var planned = plan && list(plan.finish).find(function (item) { return isObject(item) && item.id === line.id; });
+        var name = outcomeName(planned, line).label;
         var square = shape(svg, "rect", { class: "mg-square " + (line.met === true ? "met" : "unmet"), x: squaresX + k * 11, y: postY - 44,
           width: 8, height: 8, rx: 1.5, tabindex: 0, role: "img", "data-key": page.key("finish", text(line.id) || name), "aria-label": name + (line.met === true ? ", met" : ", not met") });
         look.wire(square, null, "Finish line · " + (line.met === true ? "met" : "not met"), name);
@@ -3866,24 +3877,33 @@
   // moved comes once their views are written, so that re-read waits for nothing.
   var runsAsked = null;
   // The blocks a refresh reads, and each as the page now has it, so a refresh that finds nothing new draws nothing.
-  var REFRESHED = ["runs", "links", "reviews", "needs", "files", "left-open", "integration", "suite"];
+  var REFRESHED = ["runs", "links", "reviews", "needs", "files", "left-open", "integration", "suite", "models"];
   var inUse = {};
   REFRESHED.forEach(function (name) {
     var block = document.getElementById("delivery-" + name);
     inUse[name] = block ? block.textContent : null;
   });
+  var readNumber = 0;
   function refreshRuns(wait) {
     if (typeof fetch !== "function" || typeof location !== "object" || !/^https?:$/.test(location.protocol)) { return; }
     clearTimeout(runsAsked);
     runsAsked = setTimeout(function () {
-      fetch(location.href, { cache: "no-store" }).then(function (answer) { return answer.text(); }).then(function (page) {
-        // The eight blocks the served page carries for the line map, each read as written: only one that differs from the
+      var number = ++readNumber;
+      var request = store && store.readLocalPage ? store.readLocalPage() : fetch(location.href, { cache: "no-store" });
+      request.then(function (answer) {
+        if (!answer.ok) { throw new Error(); }
+        return answer.text();
+      }).then(function (page) {
+        if (number !== readNumber) { return; }
+        // The blocks the served page carries for the line map, each read as written: only one that differs from the
         // block in use is taken, and the page redraws only when one did.
         var read = {};
         REFRESHED.forEach(function (name) {
           var found = new RegExp('<script type="application/json" id="delivery-' + name + '">([^<]*)<\\/script>').exec(page);
           read[name] = found ? found[1] : null;
         });
+        if (store && store.localAccess && !store.localAccess()) { read.models = null; }
+        if (!read.models && models) { clearLocalChoices(); models = null; }
         var changed = REFRESHED.filter(function (name) { return read[name] !== inUse[name]; });
         if (!changed.length) { return; }
         changed.forEach(function (name) { inUse[name] = read[name]; });
@@ -3895,9 +3915,16 @@
         LEFT_OPEN = read["left-open"] !== null ? readNeeds(read["left-open"]) : null;
         FORGE = read.integration !== null ? readForge(read.integration) : null;
         SUITE = read.suite !== null ? readNeeds(read.suite) : null;
+        models = read.models !== null ? readNeeds(read.models) : null;
         if (isObject(next)) { runs = next; }
         safely(lastGood || shown, "runs");
-      }).catch(function () { /* the runs already shown stay */ });
+      }).catch(function () {
+        if (number === readNumber) {
+          models = null;
+          inUse.models = null;
+          clearLocalChoices();
+        }
+      });
     }, typeof wait === "number" ? wait : 3000);
   }
 
@@ -4215,22 +4242,105 @@
     var since = then === null || Date.now() / 1000 < then ? "" : duration(Date.now() / 1000 - then);
     return [el("span", "chip queue", "In merge queue"), el("span", "on", QUEUE_PHASE[item.stage] + (since ? " \u00b7 " + since : ""))];
   }
+  function laneSummary(lanes) {
+    var counts = { working: 0, assigned: 0, waiting: 0, stopped: 0, inactive: 0, unknown: 0 };
+    var states = table({ working: "working", reviewing: "working", assigned: "assigned", waiting: "waiting",
+      blocked: "stopped", stopped: "stopped", handed: "inactive", done: "inactive", idle: "inactive" });
+    lanes.forEach(function (lane) { counts[states[lane.state] || "unknown"] += 1; });
+    return Object.keys(counts).filter(function (key) { return counts[key]; })
+      .map(function (key) { return counts[key] + " " + key; }).join(", ");
+  }
+  function assignmentEvidence(doc) {
+    var delivery = (doc.state.meta || {}).trackerParent || (collabOf(doc) || {}).key || null;
+    if (!models || models.delivery !== delivery) { return null; }
+    // A live document can replace its runs before the next private read arrives.
+    // Meters cover the whole read, so one stale row invalidates its totals too.
+    var active = new Set();
+    ["planned", "queue", "lanes"].forEach(function (key) {
+      list(doc.state[key]).filter(isObject).forEach(function (row) { if (text(row.runId)) { active.add(row.runId); } });
+    });
+    function outside(row) { return !isObject(row) || (row.delivery ? row.delivery !== delivery : !active.has(row.run)); }
+    return list(models.attempts).some(outside) || list(models.disputes).some(outside) ||
+      list(models.consultations).some(outside) ? null : models;
+  }
+  function modelOverview(data, compact) {
+    var valid = list(data.attempts), disputed = list(data.disputes), rows = valid.concat(disputed);
+    var count = rows.length, notes = [];
+    if (!count) { return null; }
+    if (disputed.length) { notes.push(disputed.length + " disputed"); }
+    if (compact) {
+      var active = valid.filter(function (row) {
+        return (row.receipt || {}).status !== "refused" && (row.selected || {}).disposition !== "refused";
+      });
+      if (active.length < valid.length) { notes.push((valid.length - active.length) + " refused"); }
+      ["model", "effort"].forEach(function (key) {
+        var missing = active.filter(function (row) { return !((row.receipt || {}).observed || {})[key]; }).length;
+        if (missing) { notes.push((key === "model" ? "Model" : "Effort") + " unconfirmed for " + plural(missing, "attempt")); }
+      });
+      return el("span", "model-overview", " · " + (notes.length ? notes.join(" · ") : "Model and effort confirmed for " + plural(count, "attempt")));
+    }
+    var retries = rows.filter(function (row) { return row.previous; }).length;
+    var advice = list(data.consultations).length;
+    notes.unshift(plural(count, "attempt"));
+    if (retries) { notes.push(retries === 1 ? "1 retry" : retries + " retries"); }
+    if (advice) { notes.push(plural(advice, "consultation")); }
+    var box = add(el("section", "model-overview"), el("strong", null, "This clone only · Incomplete coverage"),
+      el("span", null, notes.join(" · ")));
+    var meters = data.meters || {};
+    if (!data.meters && valid.some(function (row) { return row.receipt && (row.receipt.usage || row.receipt.cost); })) {
+      box.appendChild(el("span", "model-meter", "See each attempt for usage and spend"));
+      return box;
+    }
+    Object.keys(meters).forEach(function (unit) {
+      var meter = meters[unit];
+      box.appendChild(el("span", "model-meter", meter.total + " " + unit + " · " + meter.measured + " of " + count
+        + (meter.partial ? " · " + meter.partial + " partial" : "")));
+    });
+    if (!Object.keys(meters).some(function (unit) { return /tokens$/.test(unit); })) {
+      box.appendChild(el("span", "model-meter", "Tokens unknown · 0 of " + count));
+    }
+    if (!Object.keys(meters).some(function (unit) { return /^[A-Z]{3}$/.test(unit); })) {
+      box.appendChild(el("span", "model-meter", "No spend reported · 0 of " + count));
+    }
+    return box;
+  }
+  function assignmentOutcomes(doc) {
+    var names = new Map();
+    if (!plan || !list(plan.finish).length) { return names; }
+    var counts = planCounts(doc);
+    list(plan.finish).filter(isObject).forEach(function (line) {
+      var coverage = coverageOf(doc, counts, line);
+      var record = list(doc.state.finish).find(function (item) { return isObject(item) && item.id === line.id; });
+      if (!coverage || (record && record.met === true && coverage.done === coverage.total)) { return; }
+      coverage.units.forEach(function (row) {
+        var key = row.unit.subject;
+        if (!names.has(key)) { names.set(key, []); }
+        names.get(key).push(outcomeName(line, record).label);
+      });
+    });
+    return names;
+  }
   function drawWho(doc, all) {
     whoDrawn = [doc, all];
     var inner = parts.who;
+    var evidence = assignmentEvidence(doc);
+    var outcomes = evidence && assignmentOutcomes(doc);
     var lanes = list(doc.state.lanes).filter(isObject);
     var colours = laneColours(doc, all);
     var focus = isObject(doc.focus) ? doc.focus : {};
-    var busy = lanes.filter(function (lane) { return lane.state !== "idle" && lane.state !== "done"; }).length;
     var closed = closedEntry(doc);
-    var heading = closed ? "This delivery is closed; no lane is working."
+    var heading = closed ? "This delivery is closed."
       : !lanes.length ? "No one has reported in yet."
-      : busy === lanes.length ? lanes.length + (lanes.length === 1 ? " lane is" : " lanes are") + " working on this."
-      : busy + " of " + lanes.length + " lanes are working right now.";
+      : laneSummary(lanes) + ".";
     var nodes = [el("div", "kicker", "Who's doing what"), figures(el("h2", "title"), "who", heading)];
+    var overview = evidence && modelOverview(evidence, false);
+    if (overview) { nodes.push(overview); }
     var seen = Object.create(null);
     if (lanes.length) {
-      nodes.push(el("p", "say", "Each lane " + (closed ? "was" : "is") + " a separate session working in parallel on its own part of the work."));
+      // A story may outlive its lane. Keep unassigned and delivery-wide rows below the roster.
+      if (!closed && lanes.some(function (lane) { return lane.state === "assigned"; })) {
+        nodes.push(el("p", "say", "Assigned lanes are reserved until they report a start."));
+      }
       var people = el("div", "people");
       lanes.forEach(function (lane) {
         var mark = text(lane.state) + "|" + text(lane.focus) + "|" + text(lane.waitingOn);
@@ -4256,6 +4366,8 @@
           else if (heldFor(lane.since)) { st.appendChild(el("span", "on", heldFor(lane.since))); }
         }
         add(row, add(el("span", "swatch"), persona("lane")), who, st);
+        var local = choicesFor(lane.id);
+        if (local) { row.appendChild(local); }
         if (next && next.blockers.length) { row.appendChild(nextBlock(doc, next, colours)); }
         people.appendChild(row);
       });
@@ -4288,6 +4400,73 @@
         });
         nodes.push(waiting);
       }
+    }
+    function choicesFor(laneId) {
+      if (!evidence) { return null; }
+      function belongs(entry) {
+        var piece = all.find(function (p) { return p.item.subject === (entry.story || entry.subject); });
+        var owner = entry.lane || (piece && piece.item.lane);
+        return (owner && lanes.some(function (lane) { return lane.id === owner; }) ? owner : null) === laneId;
+      }
+      function namedWait(wait, keys) {
+        var names = [];
+        keys.forEach(function (key) {
+          if (!text(key) || key === "lead") { return; }
+          var piece = all.find(function (p) { return p.item.subject === key; });
+          var title = titleOf(doc, piece ? piece.item : { subject: key });
+          if (title && title !== key) { names.push(keys.length > 1 ? title + " (" + key + ")" : title); }
+        });
+        return [wait.words].concat(names).join(" · ");
+      }
+      function contextFor(row) {
+        var subject = row.story || row.subject;
+        var piece = all.find(function (p) { return p.item.subject === subject; });
+        var title = titleOf(doc, piece ? piece.item : { subject: subject });
+        var owner = lanes.find(function (lane) { return lane.id === laneId; });
+        var waits = waitsOf(doc, "waits", subject).map(function (item) {
+          return namedWait(item, item.cause === "review" ? [] : [item.on]);
+        });
+        var wait = waits.concat(waitsOf(doc, "waitedOn", subject).map(function (item) {
+          return namedWait(item, list(item.by));
+        })).join(" ");
+        var next = piece && pieceWords(doc, piece.item);
+        var stage = piece && stageKey(piece.item);
+        var lane = piece && (stage === "stopped" && piece.item.assignedLane || piece.item.lane);
+        var who = lane ? laneLabel(lane) : "";
+        var need = NEEDS && NEEDS.running && seconds(NEEDS.staleAfter) > Date.now() / 1000 &&
+          list(NEEDS.items).find(function (item) { return isObject(item) && item.subject === subject; });
+        var finished = Boolean(closed || (piece && isLanded(piece)));
+        if (finished) { next = closed ? "Delivery closed" : next; wait = ""; }
+        else if (need) {
+          var words = needSaid(doc, need);
+          next = [text(words.who) || text(need.who), text(words.clears) || text(need.clears)].filter(Boolean).join(" · ");
+        } else if (row.conflict) { next = "Lead · Check the conflicting reports"; }
+        else if (piece && owner && piece.item.lane === owner.id && piece.planned && ["building", "review"].indexOf(stage) >= 0 &&
+            (owner.state === "blocked" || owner.state === "waiting")) {
+          next = (owner.state === "blocked" ? "Blocked" : "Waiting") + (owner.waitingOn ? " on " + text(owner.waitingOn) : "");
+          var age = heldFor(owner.since);
+          if (age) { next += " " + age; }
+        } else if (stage === "pending") { next = "Lead · Check the handoff"; }
+        else if (stage === "nochange") { next = "Lead · Check the no-change evidence"; }
+        else if (stage === "review") { next = "Reviewer · Check the changes"; }
+        else if (stage === "building") { next = who ? who + " · Prepare for review" : "Lead · Confirm the owner"; }
+        else if (stage === "stopped") {
+          var failed = list(piece.item.checks).find(function (check) {
+            return isObject(check) && ["failed", "timed_out"].indexOf(shownStep(check).state) >= 0;
+          });
+          next = who ? who + " · Resolve " + (failed && text(failed.id) || "the stopped checks") : "Lead · Confirm the owner";
+        } else if (stage === "planned") {
+          next = who ? "Awaiting a start report from " + who : "Lead · Confirm the owner";
+        }
+        return { title: title, wait: wait, finished: finished, outcomes: !closed && outcomes.get(subject), next: next || "Next step unknown" };
+      }
+      return modelChoices({ attempts: list(evidence.attempts).filter(belongs), disputes: list(evidence.disputes).filter(belongs),
+        consultations: list(evidence.consultations).filter(belongs), overview: Boolean(overview) }, null, contextFor);
+    }
+    var choices = choicesFor(null);
+    if (choices) { nodes.push(choices); }
+    if (evidence && collabOf(doc) && !overview && !list(evidence.consultations).length) {
+      nodes.push(el("p", "say model-overview", "No model choices recorded in this clone · Incomplete coverage"));
     }
     if (list(doc.state.laneRegions).filter(isObject).length && filesToShow()) { nodes.push(filesView(doc, colours)); }
     var leases = list(doc.state.leases).filter(isObject);
@@ -4353,7 +4532,7 @@
         // keeps its own link.
         var title = withKey(el("button", "left-title", titleOf(doc, piece.item)), "left", key);
         title.type = "button";
-        title.setAttribute("aria-label", "Show " + titleOf(doc, piece.item) + " on the line");
+        title.setAttribute("aria-label", title.textContent + " — View on the line");
         var row = add(el("li"), ring, key ? issue(key) : null, title, el("span", "left-state", pieceWords(doc, piece.item)));
         waitLines(doc, key, "span", "left-wait").forEach(function (line) { row.appendChild(line); });
         row.addEventListener("click", function (event) {
@@ -4377,7 +4556,7 @@
     // With a plan, its meters take the list's place and show every line the record has.
     var meters = plan ? planMeters(doc) : null;
     if (meters) {
-      nodes.push(el("div", "kicker", "The finish line"), meters);
+      nodes.push(meters);
     } else if (finish.length) {
       var after = el("div", "after");
       var first = true;
@@ -4386,7 +4565,7 @@
         var current = !met && first;
         if (!met) { first = false; }
         // After a close nothing comes next: a line either was met or wasn't.
-        after.appendChild(add(el("div", met ? "met" : current && !closedOut ? "on" : ""), el("span", null, met ? "Met" : closedOut ? "Not met" : current ? "Next" : "Then"), text(line.text)));
+        after.appendChild(add(el("div", met ? "met" : current && !closedOut ? "on" : ""), el("span", null, met ? "Met" : closedOut ? "Not met" : current ? "Next" : "Then"), outcomeName(null, line).label));
       });
       nodes.push(el("div", "kicker", "The finish line"), after);
     }
@@ -4493,7 +4672,11 @@
     if (kindSource(kind) === "producer") {
       var entry = own(own(plan.evidence, subject), kind);
       if (!isObject(entry) || entry.state === "todo") { return { state: "todo", words: "to do" }; }
-      if (item && entry.head !== item.head) { return { state: "stale", words: "for another head" }; }
+      if (item && entry.head !== item.head) {
+        return entry.state === "waived"
+          ? { state: "stale", wasWaived: true, words: "waived for an earlier commit", reason: text(entry.reason) }
+          : { state: "stale", words: "for another head" };
+      }
       return entry.state === "waived" ? { state: "waived", words: "waived", reason: text(entry.reason) } : { state: "done", words: "done" };
     }
     if (kind === "handed") {
@@ -4562,81 +4745,217 @@
     return add(el("span", "plan-now-plan"), link, figures(el("span"), "plan-changes", " · " + timesChanged(list(plan.changes).length)));
   }
 
-  /** The criteria a finish line covers, or null when it covers proofs only, over every unit. */
-  function coveredCriteria(units, covers) {
-    var criteria = [];
-    units.forEach(function (unit) { list(unit.criteria).filter(isObject).forEach(function (criterion) { criteria.push({ id: criterion.id, unit: unit }); }); });
-    if (!isObject(covers) || covers.criteria === "all") { return criteria; }
-    var named = list(covers.criteria);
-    if (!named.length) { return null; }
-    return criteria.filter(function (criterion) { return named.indexOf(criterion.id) >= 0; });
-  }
-  /**
-   * A finish line's meter: the share whose covered proofs are done, then the share done or waived, named by what it
-   * counts. "Met" is the record's word; a line covering no criteria and no proofs has nothing to count, so no bar.
-   */
-  function meter(counts, line, recordLine) {
-    var met = Boolean(recordLine) && recordLine.met === true;
-    var label = line ? text(line.label) || text(line.id) : text(recordLine.text) || text(recordLine.id);
-    var done = 0, either = 0, total = 0, noun = "criteria", measured = "Proven";
-    var kinds = [];
-    var moved = line ? finishMoved(line) : null;
-    if (line) {
-      kinds = list(isObject(line.covers) ? line.covers.proofs : []).map(text);
-      if (kinds.length) { measured = kinds.map(kindLabel).join(", "); }
-      var settled = function (unit, waivedToo) {
-        var proof = counts.proofs[text(unit.subject)];
-        if (!kinds.length) { return proof.proven && (waivedToo || !proof.waived); }
-        // A kind the unit does not owe is settled for it, so the meter and the title agree.
-        return kinds.every(function (kind) {
-          if (proof.owed.indexOf(kind) < 0) { return true; }
-          var state = proof.states[kind].state;
-          return state === "done" || (waivedToo && state === "waived");
-        });
-      };
-      var covered = coveredCriteria(counts.units, line.covers);
-      if (covered === null && !kinds.length) {
-        // Nothing to count: the lead marks it, so its bar is all or nothing and its line says whose word it is.
-        var marked = el("div", "pm-bar");
-        var whole = el("i", "pm-done");
-        whole.style.width = met ? "100%" : "0%";
-        marked.appendChild(whole);
-        return add(el("div", "plan-meter" + (met ? " met" : "")), add(el("div", "pm-head"), el("span", "pm-label", label), el("span", "pm-state", met ? "Met" : "Not yet")),
-          marked, el("div", "pm-count", met ? "Marked met by the lead" : "The lead marks this one"), moved);
-      }
-      var rows = covered === null ? counts.units : covered.map(function (criterion) { return criterion.unit; });
-      if (covered === null) { noun = "units"; }
-      total = rows.length;
-      done = rows.filter(function (unit) { return settled(unit, false); }).length;
-      either = rows.filter(function (unit) { return settled(unit, true); }).length;
+  /** Names are display text. Match only the current line and its record by id, never an older snapshot or a run. */
+  function outcomeName(line, record) {
+    var id = text((line || record).id);
+    function wording(value) {
+      var words = text(value).trim();
+      return words === id || /^finish(?:[ ._-]+line)?[ ._-]+\d+$/i.test(words) ? "" : words;
     }
-    // The record can say met while proofs it covers are still open: say both rather than let one hide the other.
-    var open = met && line && either < total;
-    var counted = !met && line && total > 0 && either === total;
-    var box = el("div", "plan-meter" + (open ? " open" : met ? " met" : ""));
-    var head = add(el("div", "pm-head"), el("span", "pm-label", label), el("span", "pm-state", open ? "Met, proofs open" : met ? "Met" : counted ? "Ready to mark" : "Not yet"));
-    var bar = el("div", "pm-bar");
-    var full = el("i", "pm-done");
-    var waived = el("i", "pm-waived");
-    full.style.width = (total ? done / total * 100 : 0) + "%";
-    waived.style.width = (total ? (either - done) / total * 100 : 0) + "%";
-    add(bar, full, waived);
-    // The count first, then what it counts: "10 of 21 criteria · review, merged".
-    var words = line ? done + " of " + total + " " + noun + (kinds.length ? " · " + measured.toLowerCase() : " proven") +
-      (either > done ? ", " + (either - done) + " more by waiver" : "") : "Not in the plan";
-    return add(box, head, bar, figures(el("div", "pm-count"), "meter:" + (line ? text(line.id) : text(recordLine.id)), words), moved);
+    var full = wording(line && line.text) || wording(record && record.text);
+    return { label: wording(line && line.label) || full || "Outcome unavailable", full: full };
   }
-  /** One meter per finish line: the plan's, in order, then any the record has that the plan does not. */
+
+  /** A criterion inherits its unit's evidence. A proof-only line counts each live unit once. Keep one result
+   * per owed proof of each unit, even if several of its criteria are covered. A waiver is never a pass. */
+  function coverageOf(doc, counts, line) {
+    var covers = isObject(line.covers) ? line.covers : {};
+    var kinds = list(covers.proofs).map(text);
+    var named = list(covers.criteria);
+    var unitsOnly = Array.isArray(covers.criteria) && !named.length;
+    if (unitsOnly && !kinds.length) { return null; }
+    var covered = { units: [], total: 0, done: 0, waived: 0, unitsOnly: unitsOnly, started: false };
+    counts.units.forEach(function (unit) {
+      var criteria = list(unit.criteria).filter(function (criterion) {
+        return isObject(criterion) && (!named.length || named.indexOf(criterion.id) >= 0);
+      });
+      var amount = unitsOnly ? 1 : criteria.length;
+      if (!amount) { return; }
+      var proof = counts.proofs[text(unit.subject)];
+      var owed = proof.owed.filter(function (kind) { return !kinds.length || kinds.indexOf(kind) >= 0; });
+      var piece = queueItem(doc, unit.subject) || list(doc.state.planned).find(function (entry) {
+        return isObject(entry) && subjectOf(entry) === unit.subject;
+      });
+      var missing = owed.filter(function (kind) { return proof.states[kind].state !== "done"; });
+      covered.units.push({ unit: unit, proof: proof, owed: owed, piece: piece, criteria: unitsOnly ? [] : criteria,
+        noChange: piece && stageKey(piece) === "nochange" ? piece.noChange : null });
+      covered.total += amount;
+      if (!missing.length) { covered.done += amount; }
+      else if (missing.every(function (kind) { return proof.states[kind].state === "waived"; })) { covered.waived += amount; }
+      if ((piece && piece.stage !== "planned") || owed.some(function (kind) {
+        return ["done", "stale", "waived"].indexOf(proof.states[kind].state) >= 0;
+      })) { covered.started = true; }
+    });
+    return covered;
+  }
+
+  /** Explain the first outstanding proof, leaving the other results in the disclosure. */
+  function nextProof(row, kind, closed) {
+    var result = row.proof.states[kind];
+    var title = "“" + (text(row.unit.title) || unitName(row.unit)) + "”";
+    if (row.noChange) {
+      return closed ? "The lead did not accept the no-change evidence for " + title + " before close."
+        : "Lead · Accept the no-change evidence for " + title;
+    }
+    if (closed) { return title + " · " + (result.state === "waived" ? kindLabel(kind) + " was waived." : proofSaid(kind, row.proof, true)); }
+    var assigned = row.piece && ((row.piece.stage === "stopped" && text(row.piece.assignedLane)) || text(row.piece.lane));
+    if (!assigned) { return "Lead · Confirm who owns " + title; }
+    var lane = laneLabel(assigned);
+    if (kind === "review") {
+      return "Reviewer · Check " + title + (result.state === "stale" ? " again on the current commit" : "");
+    }
+    if (kind === "handed") {
+      if (result.words === "waiting for the lead to accept") { return "Lead · Accept the handoff for " + title; }
+      return lane + (result.words === "stopped" ? " · Resolve the stopped checks for " : " · Hand off ") + title;
+    }
+    if (kind === "merged") {
+      if (!row.proof.handed) { return lane + " · Hand off " + title + " to the merge queue"; }
+      if (row.piece.pending) { return "Lead · Accept " + title + " for the merge queue"; }
+      if (row.piece.stage === "stopped") { return lane + " · Resolve the stopped checks for " + title; }
+      return "Merge queue · Land " + title;
+    }
+    return lane + " · Show the " + kindLabel(kind).toLowerCase() + " for " + title +
+      (result.state === "stale" ? " on the current commit" : "");
+  }
+
+  function proofSummary(coverage, met, closed) {
+    var done = [], pending = null, waived = null;
+    coverage.units.forEach(function (row) {
+      row.owed.forEach(function (kind) {
+        var state = row.proof.states[kind].state;
+        if (state === "done") {
+          var label = row.proof.settled ? "No change needed"
+            : kind === "review" ? "Reviewed" : kind === "handed" ? "Handed off" : kind === "merged" ? "Merged" : kindLabel(kind);
+          if (done.indexOf(label) < 0) { done.push(label); }
+        } else if (state === "waived") { waived = waived || nextProof(row, kind, closed); }
+        else { pending = pending || nextProof(row, kind, closed); }
+      });
+    });
+    if (pending || waived) {
+      var state = met ? (pending ? "Marked complete, proof missing" : "Marked complete with a waiver")
+        : closed ? "Incomplete at close" : !pending ? "Proof waived" : !coverage.started ? "Not started" : "In progress";
+      return { state: state, next: pending || waived, waiting: Boolean(met || waived) };
+    }
+    if (!coverage.total) {
+      return { state: met ? "Marked complete, no coverage" : "No coverage", waiting: true,
+        next: closed ? "No matching work was recorded." : "Lead · Check which work this outcome covers" };
+    }
+    if (!met) {
+      return { state: closed ? "Incomplete at close" : "Awaiting verification", waiting: true,
+        next: closed ? "The record closed without a completion mark." : "Supervisor · Verify the evidence before recording completion" };
+    }
+    var evidence = spokenList(done.map(function (label, i) { return i ? label.toLowerCase() : label; }));
+    if (done.length === 1 && coverage.units.length === 1) {
+      evidence += " · " + (text(coverage.units[0].unit.title) || unitName(coverage.units[0].unit));
+    }
+    return { state: "Complete", next: done.length ? evidence : "No check was required for this work." };
+  }
+
+  /** Open evidence only on demand: many outcomes can cover the same large plan. */
+  function outcomeDetails(box, id, name, coverage, mark, closed) {
+    if (name.full) { box.appendChild(el("p", "pm-full", name.full)); }
+    if (mark && text(mark.data.evidence)) { box.appendChild(el("p", "pm-confirmed", text(mark.data.evidence))); }
+    if (!coverage) { return; }
+    coverage.units.forEach(function (row) {
+      var subject = text(row.unit.subject);
+      var ticket = withKey(issue(subject), "outcome-unit", id + ":" + subject);
+      var unit = add(el("div", "pm-unit"), add(el("p"), ticket, " ", text(row.unit.title)));
+      row.criteria.forEach(function (criterion) {
+        unit.appendChild(el("p", "pm-criterion", text(criterion.text) || "Criterion unavailable"));
+      });
+      var waiting = row.noChange && row.owed.some(function (kind) { return row.proof.states[kind].state !== "done"; });
+      if (waiting) {
+        unit.appendChild(el("p", "pm-result", closed ? "The lead did not accept the no-change evidence before close."
+          : "Waiting for the lead to accept the no-change evidence."));
+        if (text(row.noChange.evidence)) { unit.appendChild(el("p", null, text(row.noChange.evidence))); }
+      }
+      if (!row.owed.length) { unit.appendChild(el("p", null, "No check required.")); }
+      row.owed.forEach(function (kind) {
+        var result = row.proof.states[kind];
+        // Lead acceptance settles the outstanding record proofs together. Keep each producer's own evidence.
+        if (waiting && kindSource(kind) !== "producer" && result.state !== "done") { return; }
+        var proof = own(own(plan.evidence, subject), kind);
+        var items = isObject(proof) && !row.proof.settled ? list(proof.items).map(text).filter(Boolean) : [];
+        var note = add(el("p", "pm-result"), el("strong", null, kindLabel(kind)), " · ", result.words,
+          result.reason ? " · " + result.reason : null, items.length ? " · " + items.join(", ") : null);
+        unit.appendChild(note);
+      });
+      box.appendChild(unit);
+    });
+  }
+
+  function meter(doc, counts, line, recordLine, closed) {
+    var id = text((line || recordLine).id);
+    var met = Boolean(recordLine) && recordLine.met === true;
+    var name = outcomeName(line, recordLine);
+    var coverage = line && coverageOf(doc, counts, line);
+    var mark = met && entriesOf(doc).filter(function (entry) {
+      return entry.kind === "finish.met" && (entry.data.finish === id || entry.subject === id);
+    }).pop();
+    var status, words, bar = null;
+    if (!line || !recordLine) {
+      status = { state: !line ? (met ? "Marked complete outside the plan" : "Not in the plan") : "Not in the record",
+        next: closed ? "The plan and record differed at close." : "Lead · Reconcile the plan and the record", waiting: true };
+      words = "Coverage unavailable";
+    } else if (!coverage) {
+      status = { state: met ? "Confirmed" : closed ? "Unconfirmed at close" : "Needs confirmation", waiting: !met,
+        next: met ? (mark && text(mark.data.evidence) || "No supporting evidence in this record.")
+          : closed ? "The lead left this outcome unconfirmed." : "Lead · Record the decision and its supporting evidence" };
+    } else {
+      status = proofSummary(coverage, met, closed);
+      var total = coverage.total;
+      var noun = coverage.unitsOnly ? (total === 1 ? "unit" : "units") : (total === 1 ? "criterion" : "criteria");
+      words = total ? coverage.done + " of " + total + " " + noun + " proven" +
+        (coverage.waived ? ", " + coverage.waived + " by waiver" : "") : "No matching " + noun;
+      if (total) {
+        bar = el("div", "pm-bar");
+        bar.setAttribute("aria-hidden", "true");
+        var full = el("i", "pm-done"), waived = el("i", "pm-waived");
+        full.style.width = (coverage.done / total * 100) + "%";
+        waived.style.width = (coverage.waived / total * 100) + "%";
+        add(bar, full, waived);
+        if (total <= 12) {
+          for (var n = 1; n < total; n += 1) {
+            var gap = el("i", "pm-gap");
+            gap.style.left = (n / total * 100) + "%";
+            bar.appendChild(gap);
+          }
+        }
+      }
+    }
+    var box = el("article", "plan-meter" + (met ? " met" : "") + (status.waiting ? " open" : ""));
+    var head = add(el("div", "pm-head"), el("h3", "pm-label", name.label), el("p", "pm-state", status.state));
+    var moved = line && finishMoved(line);
+    var progress = words || moved ? add(el("div", "pm-progress"), bar,
+      words ? figures(el("div", "pm-count"), "meter:" + id, words) : null, moved) : null;
+    add(box, head, progress, el("p", "pm-next", status.next));
+    if (name.full || coverage && coverage.units.length || mark && text(mark.data.evidence)) {
+      var more = el("button", "pm-more");
+      more.setAttribute("aria-label", "Details for " + name.label);
+      var details = el("div", "pm-details");
+      add(box, more, details);
+      page.fold({ button: more, region: details }, { key: "outcome:" + id, onOpen: function () {
+        if (!details.childNodes.length) { outcomeDetails(details, id, name, coverage, mark, closed); }
+      } });
+    }
+    return box;
+  }
+
+  /** Show the plan in order, then unmatched record lines. The tally is the record's, even during a plan edit. */
   function planMeters(doc) {
-    if (!plan) { return null; }
     var counts = planCounts(doc);
     var record = list(doc.state.finish).filter(isObject);
     var lines = list(plan.finish).filter(isObject);
+    if (!record.length && !lines.length) { return null; }
+    var closed = closedEntry(doc);
     var row = el("div", "plan-meters");
-    lines.forEach(function (line) { row.appendChild(meter(counts, line, record.filter(function (entry) { return entry.id === line.id; })[0] || null)); });
+    var met = record.filter(function (line) { return line.met === true; }).length;
+    var count = record.length ? met + " of " + record.length + (record.length === 1 ? " outcome" : " outcomes") + " complete" : "No recorded outcomes";
+    row.appendChild(add(el("div", "pm-title"), el("h2", null, "The finish line"), el("span", "pm-total", count)));
+    lines.forEach(function (line) { row.appendChild(meter(doc, counts, line, record.find(function (entry) { return entry.id === line.id; }), closed)); });
     record.filter(function (entry) { return !lines.some(function (line) { return line.id === entry.id; }); })
-      .forEach(function (entry) { row.appendChild(meter(counts, null, entry)); });
-    return row.children.length ? row : null;
+      .forEach(function (entry) { row.appendChild(meter(doc, counts, null, entry, closed)); });
+    return row;
   }
 
   /** The criteria a change touched: the ones it names, or every criterion of the units it added. */
@@ -4669,9 +4988,12 @@
     });
     if (stray.length) { flags.push({ title: "Work in the record isn't in the plan", why: stray.join(", "), fix: stray.length === 1 ? "Add it to the plan as a unit." : "Add each to the plan as a unit." }); }
     var planIds = list(plan.finish).filter(isObject).map(function (line) { return text(line.id); });
-    var recordIds = list(doc.state.finish).filter(isObject).map(function (line) { return text(line.id); });
-    var onlyPlan = planIds.filter(function (id) { return recordIds.indexOf(id) < 0; });
-    var onlyRecord = recordIds.filter(function (id) { return planIds.indexOf(id) < 0; });
+    var record = list(doc.state.finish).filter(isObject);
+    var recordIds = record.map(function (line) { return text(line.id); });
+    var onlyPlan = list(plan.finish).filter(isObject).filter(function (line) { return recordIds.indexOf(line.id) < 0; })
+      .map(function (line) { return outcomeName(line).label; });
+    var onlyRecord = list(doc.state.finish).filter(isObject).filter(function (line) { return planIds.indexOf(line.id) < 0; })
+      .map(function (line) { return outcomeName(null, line).label; });
     if (onlyPlan.length || onlyRecord.length) {
       flags.push({ title: "The plan and the record disagree on finish lines", why: [onlyPlan.length ? "Only in the plan: " + onlyPlan.join(", ") : "",
         onlyRecord.length ? "Only in the record: " + onlyRecord.join(", ") : ""].filter(Boolean).join(". "), fix: "Make the plan's finish lines match the record's." });
@@ -4686,7 +5008,11 @@
         .forEach(function (change) {
           touchedCriteria(change).forEach(function (id) { if (live[id] && named.indexOf(id) < 0 && missed.indexOf(id) < 0) { missed.push(id); } });
         });
-      if (missed.length) { flags.push({ title: "A finish line no longer covers the plan", why: (text(line.label) || text(line.id)) + " omits " + missed.join(", "), fix: "Add the missing criteria to the line's covers, or have it cover all." }); }
+      if (missed.length) {
+        var paired = record.find(function (entry) { return entry.id === line.id; });
+        flags.push({ title: "A finish line no longer covers the plan", why: outcomeName(line, paired).label + " omits " + missed.join(", "),
+          fix: "Add the missing criteria to the line's covers, or have it cover all." });
+      }
     });
     var touched = [];
     changes.filter(function (change) { return change.kind === "relaxed" || change.kind === "changed" || change.kind === "removed"; }).forEach(function (change) {
@@ -4810,6 +5136,7 @@
         : words === "waiting for the lead to accept" ? "It's waiting for the lead to accept it." : "It hasn't been handed off yet.";
     }
     if (kindSource(kind) === "producer") {
+      if (state.wasWaived) { return kindLabel(kind) + " was waived for an earlier commit." + (state.reason ? " " + state.reason : ""); }
       return kindLabel(kind) + (state.state === "stale" ? " was done for an earlier commit." : closed ? " was never done." : " is still to do.");
     }
     return state.state === "stale" ? "Its approval is for an earlier commit." : state.state === "none" ? "No review is recorded for it."
@@ -6354,6 +6681,14 @@
   safely(embedded, "first");
   var store = globalThis.deliveryStateStore;
   if (isObject(store)) {
+    if (store.onLocalAccessLost) {
+      store.onLocalAccessLost(function () {
+        readNumber += 1;
+        models = null;
+        inUse.models = null;
+        clearLocalChoices();
+      });
+    }
     if (typeof store.onStatus === "function") {
       try {
         // The adapter reports the connection with every pushed record; only a change is drawn.
@@ -6394,7 +6729,12 @@
   }
   // Relative times and running checks follow the page's own clock between writes.
   // Each tick also re-reads the served page: a supervisor's pass rewrites its Needs you list without a record push.
-  if (typeof setInterval === "function") { setInterval(function () { refreshRuns(); safely(lastGood || shown, "tick"); }, 30000); }
+  if (typeof setInterval === "function") {
+    setInterval(function () {
+      if (!store || !store.readLocalPage) { refreshRuns(); } // Private visits already poll more often.
+      safely(lastGood || shown, "tick");
+    }, 30000);
+  }
   // The run line is drawn at the page's width, so a new width redraws it.
   var resizing = null;
   if (typeof addEventListener === "function") {

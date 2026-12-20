@@ -1753,7 +1753,25 @@ class LiveRunsPageTests(unittest.TestCase):
             (root / ".agents" / "orchestration.json").write_text(json.dumps(binding), encoding="utf-8")
             (root / "state").mkdir()
             wrapper = Path(render.__file__).resolve().parents[2] / "orchestrate-work" / "scripts" / "render_state.py"
-            live = subprocess.Popen([sys.executable, "-B", str(wrapper), "live", "--dir", "state", "--binding", ".agents/orchestration.json"],
+            observer = wrapper.parents[2] / "compound-delivery-kernel/scripts/model_observation.py"
+
+            def observe(command, **data):
+                return json.loads(subprocess.check_output([sys.executable, "-B", observer, command], cwd=root,
+                                                          input=json.dumps(data).encode()))
+
+            run = json.loads(CAPTURED["runs list --json"])["runs"][0]["runId"]
+            assignment = dict(subject="APP-1", stage="execute", role="executor", delivery="APP", story="APP-1",
+                              selected=dict(host="codex", surface="session", disposition="substituted",
+                                            model="private-sentinel", effort="native"),
+                              requested=dict(policyVersion="v1", policyDigest="a"*64, posture="balanced",
+                                             floor="standard", preference="advanced", capabilities=["read"],
+                                             effort="high", reasons=["risk"]))
+            ids = observe("start", run=run, **assignment)
+            observe("start", run="unrelated", **assignment)
+            # Keep the initial empty-directory render. The test supplies its own subsequent line-map files.
+            serve = ("import sys; sys.path.insert(0, sys.argv.pop(1)); import render_state as live; "
+                     "live.LiveView.watch = lambda self: self.stopping.wait(); sys.exit(live.main())")
+            live = subprocess.Popen([sys.executable, "-B", "-c", serve, str(wrapper.parent), "live", "--dir", "state", "--binding", ".agents/orchestration.json"],
                                     cwd=repository.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             try:
                 address = json.loads(live.stdout.readline())["live"]
@@ -1773,6 +1791,114 @@ class LiveRunsPageTests(unittest.TestCase):
                 # The fixture's store is not on this machine, so the server says the runs aren't watched.
                 self.assertEqual(block(page, "delivery-run-page-view")["watched"], "unwatched")
                 self.assertIn("onRuns", page)
+                self.assertNotIn("private-sentinel", page)
+
+                def link(name):
+                    start = int(time.time())
+                    url = json.loads(subprocess.check_output([sys.executable, "-B", wrapper, "models",
+                                                              root / "state" / name, "--live"], cwd=root))["local"]
+                    self.assertTrue(url.startswith(f"http://{address}/view/{name}#local-models="))
+                    grant = url.partition("#local-models=")[2]
+                    self.assertTrue(start + 1800 <= int(grant.partition("-")[0]) <= int(time.time()) + 1800)
+                    return grant
+
+                def read(name, grant):
+                    request = urllib.request.Request(f"http://{address}/view/{name}", headers={"X-Local-Models": grant})
+                    with urllib.request.urlopen(request, timeout=10) as answer:
+                        self.assertEqual(answer.headers["Cache-Control"], "no-store")
+                        return answer.read().decode()
+
+                token = link("runs.html")
+                self.assertNotIn(token, page)
+                self.assertNotIn("private-sentinel", read("runs.html", token[:-1] + ("1" if token[-1] == "0" else "0")))
+                self.assertNotIn("private-sentinel", read("line-map.html", token))
+                import hmac
+                key = json.loads((root / f".git/delivery-live/{live.pid}.models").read_text())["key"]
+                expired = hmac.digest(bytes.fromhex(key), b"1:runs.html", "sha256").hex()
+                self.assertNotIn("private-sentinel", read("runs.html", "1-" + expired))
+                # Simulate a valid bearer reaching a non-loopback listener without binding a real network port.
+                probe = """
+import json, sys
+from pathlib import Path
+from unittest.mock import Mock
+sys.path.insert(0, sys.argv[1])
+import render_state as live
+config = json.loads(Path(".agents/orchestration.json").read_text())["state"]
+view = live.LiveView(Path("state"), config, common=Path(".git"))
+view.model_key = bytes.fromhex(sys.argv[2])
+handler = live._live_handler(view, lambda value: True)
+for host in ("127.0.0.1", "192.0.2.1"):
+    request = Mock(headers={"X-Local-Models": sys.argv[3]})
+    request.server.server_address = (host, 80)
+    handler._view(request, "runs.html")
+    assert b'id="delivery-run-page"' in request._plain.call_args.args[1]
+    print(b"private-sentinel" in request._plain.call_args.args[1])
+"""
+                # Use independent test-only credentials, never send the real link or server key on argv.
+                simulated = hmac.digest(bytes(32), b"9999999999:runs.html", "sha256").hex()
+                trial = subprocess.check_output([sys.executable, "-B", "-c", probe, wrapper.parent, bytes(32).hex(),
+                                                 "9999999999-" + simulated], cwd=root)
+                self.assertEqual(trial.splitlines(), [b"True", b"False"])
+                page = read("runs.html", token)
+                self.assertEqual([r["attemptId"] for r in block(page, "delivery-models")["attempts"]],
+                                 [ids["attemptId"]])
+                observe("receipt", **ids, status="completed", observed=dict(model="actual", source="host-response"),
+                        cost=dict(value=0, coverage="partial", unit="USD"))
+                refreshed = block(read("runs.html", token), "delivery-models")
+                self.assertEqual(refreshed["attempts"][0]["receipt"]["cost"]["coverage"], "partial")
+                self.assertEqual(refreshed["attempts"][0]["receipt"]["observed"]["model"], "actual")
+                doc = document_naming([run])
+                doc["state"]["meta"] = {"trackerParent": "APP"}
+                line = render.render_line_map(doc, {}, config(), theme_key="k", history=None)
+                self.assertNotIn("private-sentinel", line)
+                line_path = root / "state" / "line-map.html"
+                line_path.write_text(line)
+                line_token = link("line-map.html")
+                self.assertNotIn("private-sentinel", read("line-map.html", token))
+                local = block(read("line-map.html", line_token), "delivery-models")
+                self.assertIn(refreshed["attempts"][0], local["attempts"])
+                self.assertEqual(local["coverage"], "incomplete")
+                doc["state"]["meta"]["trackerParent"] = "OTHER"
+                line_path.write_text(render.render_line_map(doc, {}, config(), theme_key="k", history=None))
+                self.assertNotIn("private-sentinel", read("line-map.html", line_token))
+                doc["state"]["meta"]["collab"] = {"key": "shared"}
+                line_path.write_text(render.render_line_map(doc, {}, config(), theme_key="k", history=None))
+                empty = block(read("line-map.html", line_token), "delivery-models")
+                self.assertEqual((empty["attempts"], empty["coverage"]), ([], "incomplete"))
+                for parent, key, count in [("APP", "OTHER", 2), ("OTHER", "APP", 0),
+                                           (None, "OTHER", 0), (None, "APP", 2)]:
+                    meta = {"collab": {"key": key}}
+                    if parent:
+                        meta["trackerParent"] = parent
+                    plan = {"state": {"meta": meta, "planned": [], "queue": []}}
+                    line_path.write_text(render.render_line_map(plan, {}, config(), theme_key="k", history=None))
+                    shared = block(read("line-map.html", line_token), "delivery-models")
+                    self.assertEqual((shared["delivery"], len(shared["attempts"]), shared["coverage"]),
+                                     (parent or key, count, "incomplete"))
+                self.assertFalse(any(b"private-sentinel" in p.read_bytes()
+                                     for p in (root / "state").rglob("*") if p.is_file()))
+                observe("receipt", **ids, status="interrupted")
+                self.assertNotIn("private-sentinel", read("runs.html", token))
+                conflict = block(read("runs.html", token), "delivery-models")
+                self.assertEqual([row["attemptId"] for row in conflict["disputes"]], [ids["attemptId"]])
+                self.assertEqual(conflict["attempts"], [])
+                from tests.delivery_views_page.model_attempts import exercise_receipts
+
+                def send(command, data, fails=False):
+                    if fails:
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            observe(command, **data)
+                    else:
+                        return observe(command, **data)
+
+                doc["state"]["meta"] = {"trackerParent": "SHOP-1", "collab": {"key": "APP"}}
+                saved = render.render_line_map(doc, {}, config(), theme_key="k", history=None)
+                line_path.write_text(saved)
+                exercise_receipts(self, send, lambda: block(read("line-map.html", line_token), "delivery-models"),
+                                  root / ".git")
+                self.assertEqual(line_path.read_text(), saved)
+                self.assertNotIn("private-ledger", read("line-map.html", token))
+                self.assertNotIn("private-ledger", read("line-map.html", ""))
             finally:
                 # Stopped by the PID this test recorded.
                 live.terminate()

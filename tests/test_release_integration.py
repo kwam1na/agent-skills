@@ -50,6 +50,19 @@ KNOWLEDGE_ADAPTER_FILES = (
 
 
 class ReleaseIntegrationTests(unittest.TestCase):
+    def test_strategy_is_the_same_installed_kernel_command_in_every_selected_profile(self):
+        name = "skills/compound-delivery-kernel/scripts/delivery_strategy.py"
+        self.assertNotIn(name, _release_view(ROOT, "bootstrap"))
+        for profile in ("core", "delivery-views", "run-delivery", "linear", "jira"):
+            with self.subTest(profile=profile):
+                self.assertEqual(_release_view(ROOT, profile)[name], (ROOT / name).read_bytes())
+
+    def test_model_observer_ships_with_the_kernel(self):
+        name = "skills/compound-delivery-kernel/scripts/model_observation.py"
+        for profile in ("core", "delivery-views", "run-delivery", "linear", "jira"):
+            with self.subTest(profile=profile):
+                self.assertEqual(_release_view(ROOT, profile)[name], (ROOT / name).read_bytes())
+
     def test_hosted_outputs_reach_every_selected_profile_without_service_payload(self) -> None:
         profiles={path.stem:json.loads(path.read_text()) for path in (ROOT/'profiles').glob('*.json')}
         lock=json.loads((ROOT/'provenance.lock.json').read_text())
@@ -119,9 +132,16 @@ class ReleaseIntegrationTests(unittest.TestCase):
             "skills/run-delivery/hooks.json",
             "skills/run-delivery/references/adopting.md",
             "skills/run-delivery/references/config.md",
+            "skills/run-delivery/references/lead-coordination.md",
+            "skills/run-delivery/references/rehearsal.md",
             "skills/run-delivery/scripts/pr_review_gates.py",
             "skills/run-delivery/scripts/gaps.py",
+            "skills/run-delivery/scripts/lead_coordination.py",
+            "skills/run-delivery/scripts/model_review.py",
             "skills/run-delivery/scripts/plan_sync.py",
+            "skills/run-delivery/scripts/preview_dashboard.py",
+            "skills/run-delivery/scripts/rehearsal.py",
+            "skills/run-delivery/scripts/rehearse.py",
             "skills/run-delivery/scripts/run_delivery.py",
             "skills/run-delivery/scripts/messaging.py",
             "skills/run-delivery/scripts/tracker_publisher.py",
@@ -140,6 +160,9 @@ class ReleaseIntegrationTests(unittest.TestCase):
             "skills/delivery-views/assets/line-map.css",
             "skills/delivery-views/assets/line-map.js",
             "skills/delivery-views/assets/page.js",
+            "skills/delivery-views/assets/preview.css",
+            "skills/delivery-views/assets/preview.html",
+            "skills/delivery-views/assets/preview.js",
             "skills/delivery-views/assets/program.css",
             "skills/delivery-views/assets/program.js",
             "skills/delivery-views/assets/run-summary.css",

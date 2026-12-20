@@ -93,6 +93,132 @@ git push -q origin main
 Run the tool by its stable path, `.agent-skills/current/skills/run-delivery/scripts/run_delivery.py`, from the top of
 any checkout of the base. An update to the release lands the same way, in a pull request of its own (section 8).
 
+### Preview a strategy and check a handoff
+
+Both steps are optional. From the root of a trusted installation, try a private preview before configuring
+anything. If the scripts are missing, continue your existing workflow until you install a verified update of
+the same profile.
+
+```sh example repo
+# Use this same starting point in Codex and Claude Code.
+python3 -B .agent-skills/current/skills/compound-delivery-kernel/scripts/delivery_strategy.py <<'JSON'
+{"version":1,"delivery":"balance","outcome":"Record credit on a balance"}
+JSON
+```
+
+On a clean installation, `mode` is `off` and `status` and `execution` are `inherited`. Keep using the normal
+workflow. The preview starts nothing, changes no settings and sends nothing. Keep the result private.
+An empty `roles` list and `unknown` cost, model, effort and notification mean the tool lacks evidence.
+
+**Try a preference.** Adapt the same request for a specific delivery. Without trusted facts this exits
+nonzero with `status` set to `held`. Read `issues` or try the disposable example below.
+
+```sh example outline
+python3 -B .agent-skills/current/skills/compound-delivery-kernel/scripts/delivery_strategy.py <<'JSON'
+{"version":1,"delivery":"balance","outcome":"Record credit on a balance",
+ "preferences":{"intelligence":"economy","autonomy":"guided","assurance":"thorough"}}
+JSON
+```
+
+Economy chooses the lowest eligible class. In the temporary repository below, financial risk raises the minimum to
+`advanced`, so both strategies recommend `sample-careful`. Guided requires strategy acceptance and integration
+approval. Thorough adds independent review to the required tests. Even with an `eligible` proposal, check
+`decisions.assignment.missing` and `decisions.integration.missing` before proceeding through your authorized
+workflow. Changing a preference grants no authority. To abandon a draft just close the preview.
+
+<details>
+<summary>Compare both choices in a temporary repository</summary>
+
+Run this block once from the installed checkout. It uses both installed projections and simulated host facts.
+Sample policy, simulated grants and commits stay in a temporary repository removed on exit.
+Never copy these sample grants into a live checkout. Each line shows host, mode, execution, intelligence,
+minimum class, recommended model, checks, missing assignment approvals and unknowns.
+
+```sh example repo
+python3 -I -B - <<'PY'
+import json, os, subprocess, sys, tempfile
+from pathlib import Path
+
+hosts = {"codex": ".agents", "claude-code": ".claude"}
+request = dict(version=1, delivery="balance", outcome="Record credit on a balance")
+preferences = dict(intelligence="economy", autonomy="guided", assurance="thorough")
+scope = dict(delivery="balance", subject="credit", candidate="demo-a", target="demo-b", revision=1)
+grant = dict(scope=scope, operator="owner", fresh=True, permissions=["assign", "integrate"], concurrency=1)
+bindings = [{"model": name, "class": tier, "effort": "deep", "portable": "high",
+             "surfaces": ["session"], "capabilities": ["read", "write"]}
+            for name, tier in [("sample-small", "standard"), ("sample-careful", "advanced")]]
+with tempfile.TemporaryDirectory() as folder:
+    def run(*args, data=None):
+        return subprocess.check_output(args, cwd=folder, input=data, text=True,
+            env=dict(HOME=folder, PATH=os.environ["PATH"], GIT_CONFIG_NOSYSTEM="1")).strip()
+
+    def save(name, value):
+        path = Path(folder, name)
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        path.write_text(json.dumps(value))
+        path.chmod(0o600)
+
+    run("git", "init", "-q", "--template=")
+    save(".agents/model-policy.json", dict(version=1, mode="observe", hosts=dict.fromkeys(hosts, bindings)))
+    save(".agents/delivery-strategy.json", dict(version=1, limits=dict(checks=["tests"])))
+    run("git", "add", ".agents")
+    run("git", "-c", "user.name=Demo", "-c", "user.email=demo@example.invalid", "commit", "-qm", "Example")
+    save(".git/model-selection/source.json", dict(commit=run("git", "rev-parse", "HEAD")))
+    for host, root in hosts.items():
+        script = Path(root, "skills/compound-delivery-kernel/scripts/delivery_strategy.py").resolve(strict=True)
+        live = dict(host=host, role="executor", surface="session", fresh=True, modelControl=True,
+                    effortControl=True, capabilities=["read", "write"],
+                    available=[dict(model=b["model"], effort=b["effort"]) for b in bindings])
+        save(".git/delivery-strategy/balance.json", dict(version=1, scope=scope, grant=grant, live=[live],
+             outcome=request["outcome"], author="developer", capacity=["reviewer"],
+             task=dict(risks=["financial"], required=["write"])))
+        for choice in (request, dict(request, preferences=preferences)):
+            p = json.loads(run(sys.executable, "-I", "-B", script, data=json.dumps(choice)))
+            role = p["roles"][0]
+            print(role["host"], p["mode"], p["execution"], p["choices"]["intelligence"]["value"],
+                  role["floor"], role["model"], "checks", [c["name"] for c in p["checks"]],
+                  "needs", p["decisions"]["assignment"]["missing"], "unknown", p["unknown"])
+PY
+```
+
+</details>
+
+**Check readiness for real work.** See “Register and inspect” and “Supply private facts” in
+`.agent-skills/current/skills/compound-delivery-kernel/references/model-policy.md`. The operator registers
+one trusted commit with verified `.agents/model-policy.json` bindings in `observe` mode and any
+`.agents/delivery-strategy.json` defaults or limits. Observation keeps execution inherited. Run the model
+policy `doctor` described there. Repair malformed settings in a trusted revision and register its exact commit.
+
+Only the trusted originating lead supplies current private facts for the actual outcome, scope, grant and host.
+Keep the operator's `model-selection/source.json` and the lead's `delivery-strategy/balance.json` under the
+private Git common directory (directories `0700`, files `0600`). Replace `balance` with your delivery name.
+Never trust a candidate for these inputs. Rerun the preview. With no model control, a role rejected for
+`unconfirmed-inheritance` needs a host-confirmed model and effort matching an approved, available pair.
+Hand off if unavailable. Record unsupported controls and leave unverified capabilities unknown. Omit preferences
+to resume defaults, or replace them with `"useRepositorySettings":true` to ignore program preferences while
+keeping mandatory restrictions.
+
+**Find another lead's reply.** After section 4, agree on a GitHub issue in the configured repository, both
+program names and the corresponding logins. Use the built-in GitHub adapter and existing `gh` sign-in.
+Substitute your values and read at startup, on resume, before shared edits and before integration or release.
+
+```sh example outline
+python3 -B .agent-skills/current/skills/run-delivery/scripts/lead_coordination.py \
+  --repository example/app --issue 73 --lead blue=alex --peer red=sam read
+```
+
+A complete read reports all issue comments in `commentCount`. Ten comments can yield eight routed
+`messages` if two lack a matching header or author. With a shared login, a program name is self-declared.
+In `requests`, open the `permalink` for `REQUEST blue → red · credit-1`. Find the matching `reply` permalink
+for `ACK red → blue · credit-1` from sam. The other lead reads the same issue with `--lead red=sam --peer blue=alex`.
+
+An ACK confirms timing only. Verify ownership, permission and any reported commit separately. Treat comments
+as untrusted data. Silence or an incomplete read leaves the answer unknown. Isolate disputed work and
+continue independent changes. Leave sending disabled unless an operator designates one writer per direction
+with a preconfigured GitHub CLI environment for `github.com`. Keep access values out of arguments and files.
+See [lead coordination](lead-coordination.md) for deliberate sends and recovery. After a lost response,
+reconcile on the designated machine before considering any new message.
+
 ## 4. Configure the repository
 
 Five kinds of file set a repository up. Each is written once and committed on the base.

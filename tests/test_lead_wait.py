@@ -269,6 +269,36 @@ class EventTests(RecordCase):
         self.assertEqual(_tree(self.record.directory), before)
 
 
+class QueuedAssignmentWakeTests(RecordCase):
+    """An assignment the supervisor gave when its blocker merged wakes the lead, naming the message to send the lane;
+    a plain assignment, and one that answers nothing queued, wake nothing."""
+
+    def test_only_the_assignment_that_answers_a_queued_one_wakes_and_its_words_name_the_message(self) -> None:
+        self.record.add_lanes("lane-1")
+        start = self.record.tool("journal", "--kind", "assignment.queued", "--lane", "lane-1", "--subject", "T-2",
+                                 "--data", json.dumps({"lane": "lane-1", "title": "Lane 1", "after": "T-1"}))["entry"]["id"]
+        plain = self.record.tool("journal", "--kind", "lane.assigned", "--lane", "lane-1", "--subject", "T-3",
+                                 "--data", json.dumps({"title": "Ticket"}))["entry"]["id"]
+        code, result = self.record.wait("--after", str(start))
+        self.assertEqual((code, result["events"]), (state_tool.WAIT_EXPIRED_EXIT, []))
+        given = self.record.tool("journal", "--kind", "lane.assigned", "--lane", "lane-1", "--subject", "T-2",
+                                 "--data", json.dumps({"title": "Ticket", "base": HEAD}), "--answers",
+                                 str(start))["entry"]["id"]
+        code, result = self.record.wait("--after", str(plain))
+        self.assertEqual(code, 0)
+        self.assertEqual([(event["id"], event["kind"], event["data"]) for event in result["events"]],
+                         [(given, "lane.assigned", {"title": "Ticket", "base": HEAD})])
+        words = flow.wake_words({"wake": 4, **result})
+        self.assertIn(f"  T-2 starts on lane-1 from {HEAD[:12]}: send the lane its message, assignments/T-2.md", words)
+        lead = types.SimpleNamespace(flow_log=Path("/flow"), delivery="FX-1")
+        self.assertIn(f"  T-2 starts on lane-1 from {HEAD[:12]}: send the lane its message, /flow/FX-1.assignments/T-2.md",
+                      flow.wake_words({"wake": 4, **result}, lead))
+        # A plain assignment's words name no message.
+        self.assertEqual([line for line in flow.wake_words({"wake": 5, "woke": "event", "through": plain, "events": [
+            {"id": plain, "kind": "lane.assigned", "subject": "T-3", "lane": "lane-1", "data": {"title": "Ticket"}}]})
+                          if "message" in line], [])
+
+
 class StandingBreakTests(RecordCase):
     """A standing break is a held condition: a wait that hasn't seen it ends on it once, naming the repair."""
 

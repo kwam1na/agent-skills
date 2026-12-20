@@ -979,6 +979,10 @@
           "type": "prose",
           "optional": true
         },
+        "base": {
+          "type": "commit",
+          "optional": true
+        },
         "backfilled": {
           "type": "flag",
           "optional": true
@@ -991,7 +995,9 @@
       "because": {
         "required": false
       },
-      "answers": [],
+      "answers": [
+        "assignment.queued"
+      ],
       "opensThread": false,
       "words": {
         "head": {
@@ -1001,7 +1007,7 @@
           },
           "otherwise": "{lane:lane} picked up {subject}"
         },
-        "line": "{title}[. {note}]"
+        "line": "{title}[. {note}][. From {base:commit}, where its blocker merged]"
       },
       "explain": "The lead gave a piece to a lane, which starts work on it.",
       "tracker": {
@@ -3506,6 +3512,70 @@
         "heading": "Waiting"
       },
       "instruction": "On the ticket: the lead has cleared its reason, and the story is free to go on.",
+      "messaging": null
+    },
+    "assignment.queued": {
+      "altitude": "story",
+      "tone": "decision",
+      "label": "Queued",
+      "data": {
+        "lane": {
+          "type": "name"
+        },
+        "title": {
+          "type": "prose"
+        },
+        "after": {
+          "type": "name"
+        },
+        "note": {
+          "type": "prose",
+          "optional": true
+        },
+        "grants": {
+          "type": "paths",
+          "optional": true
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "The lead queued {subject} for {lane:lane}",
+        "line": "It starts when {after} merges[. {note}]"
+      },
+      "explain": "The lead assigned a planned story to start on its lane once its blocker merges; the supervisor gives the assignment then.",
+      "tracker": {
+        "posts": "ticket",
+        "heading": "Waiting"
+      },
+      "instruction": "On the ticket: the lane it will start on, and the story whose merge starts it.",
+      "messaging": null
+    },
+    "assignment.withdrawn": {
+      "altitude": "story",
+      "tone": "note",
+      "label": "Unqueued",
+      "data": {},
+      "because": {
+        "required": false
+      },
+      "answers": [
+        "assignment.queued"
+      ],
+      "opensThread": false,
+      "words": {
+        "head": "The lead withdrew {subject}'s queued assignment",
+        "line": ""
+      },
+      "explain": "The lead ended an assignment it had queued on a blocker, before that blocker merged.",
+      "tracker": {
+        "posts": "ticket",
+        "heading": "Waiting"
+      },
+      "instruction": "On the ticket: the story no longer starts by itself when its blocker merges.",
       "messaging": null
     },
     "release.started": {

@@ -228,6 +228,10 @@ export async function openPage(page, scenario = {}) {
       }
       // Held, not run: a `tick` step runs each one as the page's timer would.
       window.setInterval = (callback) => { intervals.push(callback); return 0; };
+      if (scenario.holdTimeout) {
+        const wait = window.setTimeout.bind(window);
+        window.setTimeout = (run, delay, ...rest) => scenario.holdTimeout(run, delay) ? 0 : wait(run, delay, ...rest);
+      }
       if (scenario.quicker) {
         // The runs refresh fetches the same address, three seconds after a push, so it is held, not run: every fetch a
         // quickened test sees is the plan's, however long a loaded machine makes the test.

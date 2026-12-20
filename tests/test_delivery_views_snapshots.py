@@ -115,6 +115,26 @@ class Transport:
         return self.clock
 
 
+def preview_copies(flow, root, marker):
+    """Cut actual shared and archived copies while a separate paired reader is open on this project."""
+    from tests.test_delivery_views_hosted_projection import source, public, config
+    doc, runs = source()
+    doc["state"]["meta"]["headline"] = marker
+    shared = public.project(doc, runs, config(), source_fingerprint="1" * 64)
+    work = root / ".orchestration"
+    state = work / "state"
+    state.mkdir(parents=True)
+    (state / "state.json").write_text(json.dumps(doc["state"]))
+    settings = SimpleNamespace(main=root, root=root, state=state, work=".orchestration",
+                               delivery="APP", delivery_path=Path("APP.json"), raw={}, stories={},
+                               flow_log=work / "flow-log", effective_ownership=lambda _: {},
+                               flow_raw={"cleanup": {"archive": str(root.parent / "archive")}})
+    with mock.patch.object(flow, "CFG", settings):
+        archive, _ = flow.archive_delivery(settings)
+    return {"hosted": json.dumps(shared),
+            "archive": "".join(path.read_text() for path in archive.rglob("*") if path.is_file())}
+
+
 class SnapshotCase(unittest.TestCase):
     # The machine directory a test shares between its runs, for the forge budget and answer cache; without one, each
     # run gets a folder of its own, so no run is served another's answer.
@@ -768,6 +788,18 @@ PULLS = "https://api.github.com/repos/example-org/example-repo/pulls?"
 
 
 class LinearTests(SnapshotCase):
+    def test_private_receipts_leave_the_tracker_snapshot_and_archived_wait_unchanged(self):
+        from tests.delivery_views_page.model_attempts import exercise_public_views
+
+        def take(root):
+            transport = Transport((GRAPHQL, 200, LINEAR["page-1"]), (GRAPHQL, 200, LINEAR["page-2"]))
+            code, out, _ = self.run_kind(LINEAR_ARGS, transport, LINEAR_ENV, cwd=root)
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(out), CAPTURED["tracker"])
+            return self.checked(out, parent="ENG-100")
+
+        exercise_public_views(self, take)
+
     def test_site_names_the_graphql_origin_the_linear_adapter_posts_to(self) -> None:
         site = "https://linear.example.test"
         transport = Transport((site + "/graphql", 200, LINEAR["page-1"]), (site + "/graphql", 200, LINEAR["page-2"]))

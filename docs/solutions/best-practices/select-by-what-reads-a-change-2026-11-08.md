@@ -1,7 +1,7 @@
 ---
 title: "Select checks by what reads a change, not only by what it touches"
 date: 2026-11-08
-last_updated: 2026-11-21
+last_updated: 2026-12-20
 category: best-practices
 module: orchestrate-work
 problem_type: best_practice
@@ -78,6 +78,23 @@ memory.
   names for the scripts it inventories (`run_delivery.py`, `merge_queue.py`, `delivery_state.py`).
   Before hand-off, run the readers of every path the story changes, and give a script whose
   journal writes a test inventories a `readers` entry naming that test.
+- A refusal added to a shared command breaks every test that drives that command, whatever file the
+  test sits in. When the hand-off learned to refuse a named check with no record, about ten supervisor
+  rows broke: they hand off through a helper that names checks it never records. Neither the plan's
+  file list nor a grep of the changed functions found them, because those rows never mention the
+  function by name. They only run `handoff`. When a story makes a command refuse something it used to
+  allow, select every test module that runs the command: grep for the command's invocations, not for
+  the changed function. Accept the story with that set, even when it is wide.
+- A new merge guard has to know which files are regenerated. A check that both sides of a resolved
+  conflict survive refused every merge that recomputed a listing's digests, because neither side's
+  digest line survives a regeneration by design. It also broke the landed test that proves a
+  digest-only listing difference keeps a review. A guard over merge results reads the binding's
+  declared regenerable listings and leaves them out, as the queue's own merge guard does.
+- A corpus pin that reads a script's source is that script's reader, and the binding has to say so.
+  The integration's full suite failed the pin that every commit `run_delivery.py` makes goes through
+  `tool_commit`: a new finishing command committed with a raw `git` call, and no selection had run the
+  pin, because no `readers` entry names `tests.test_run_delivery_tool_commits` for that script. Until
+  one does, select the pin by hand for any change to how `run_delivery.py` runs git.
 
 ## Examples
 

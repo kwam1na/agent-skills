@@ -1548,6 +1548,15 @@ class CarriedFindingIdsTests(unittest.TestCase):
 class RoundBriefTemplateCorpusTests(unittest.TestCase):
     """Pin the shipped round brief template against the skill text that names it."""
 
+    def test_only_the_dispatcher_handles_private_receipts(self):
+        skill = " ".join((ROOT / SKILL).read_text().split())
+        self.assertIn("Run `start` immediately before dispatch", skill)
+        self.assertIn("On return run `receipt` for its attempt", skill)
+        self.assertIn("Neither write changes dispatch, retry, acquisition, reduction or verdict", skill)
+        self.assertIn("Keep private observation fields out of reviewer prompts, results, evidence and journals", skill)
+        for relative in (TEMPLATE, RUN_DELIVERY_BRIEF):
+            self.assertNotRegex((ROOT / relative).read_text(), r"model_observation|assignmentId|Private start fields")
+
     def test_template_ships_beside_the_skill(self) -> None:
         self.assertTrue((ROOT / TEMPLATE).is_file(), TEMPLATE)
 
