@@ -2709,7 +2709,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "cd534740fe86795962eee90586eb2ec084d68653",
+            "ref": "integrate/forge-tracker"
+          },
+          "startedAt": "2026-12-20T12:31:09.497141Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4261",
+          "title": "Confirm a merge the forge accepted, and retry a write that is safe to repeat"
+        }
       }
     },
     {
@@ -14326,7 +14340,7 @@
         "seq": 463
       },
       "path": "queue[subject=V26-4261]/stage",
-      "value": "synced"
+      "value": "checking"
     },
     {
       "origin": {
