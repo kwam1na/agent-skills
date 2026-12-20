@@ -242,3 +242,77 @@ selected Sonnet 5 versus inherited Opus 5 for exploration and Opus 5 on both
 review arms. The Codex exercise completed one adjudication. With only
 gpt-6-luna low available, the resolver returned handoff with empty arguments
 and no launch. These exercises establish no comparative quality or savings.
+
+## Activate and roll back
+
+Before activation, qualify every permitted pairing against the actual host
+version, surface, tools and permissions. Repeat after any change to a model,
+effort control or binding. Register an observe revision first. Run `doctor`
+and `explain` with the intended launch. When the operator approves, register
+a trusted select revision, repeat those checks, then pin new work. Check the
+first receipt against the decision. Never change an active session's model.
+
+For rollback, register an off revision and run `doctor` again. Verify that
+a **new** pin resumes as inherited and that an earlier pin still resolves
+from its own digest, subject to live availability. Keep existing pins and
+local history. Drain pinned work or explicitly stop and replan it with a
+new id before a generation change. Purging observations does not revoke
+pins. Ended observations expire after 30 days on the next write. Reconcile
+pending attempts and explicitly purge their subject when appropriate.
+
+## Compare locally
+
+Use the trusted installed `.agent-skills/current/skills/compound-delivery-kernel/scripts/model_comparison.py` with Python 3 and
+the four files exported from `docs/plans/model-selection/pilot` at
+`5ffc3637745a5f9684c972fb4f9db931ad817eaf`. Verify the source commit
+before export. Every command checks the pinned manifest and file digests.
+No command starts a model, records a review or modifies policy. Obtain
+authorization and a ceiling before any paid exercise.
+
+- `dispatch FOLDER CASE ARM` emits only the common task for one session.
+  Follow the frozen protocol for order and isolation. Keep the key away
+  from both arms. Use `inherited` and `selected` as arm names throughout.
+- `blind FOLDER NEW_PRIVATE_MAP < copies.json` takes a list of paired
+  objects with integer case, arm and answer. Keep originals separately.
+  Manually screen answer text first and remove identifying prose. Supply
+  known marker strings in selfReport, launch and armLabel so a remaining
+  literal marker stops export. Review stdout before forwarding only
+  the shuffled scoring copies to an independent judge. Keep the new map
+  private. Join returned codes to case and arm locally.
+- `pilot FOLDER < scores.json` takes a list of scores with case, arm,
+  elapsedMs, confirmed (host evidence for model identity), and nonnegative
+  counts correct, missed, unsupported, invalid and critical from the key.
+  It always returns inconclusive. Effort and billing require separate proof.
+- `compare FOLDER < study.json` takes an object with scores, cohort, asOf,
+  minimumPairs, expected and outcomes. Predeclare one cohort per file with
+  role (exploration, plan-review or implementation-review), risk, host,
+  policy (common policy under test) and windowStart. Use epoch milliseconds
+  throughout. Set an evidence threshold of at least two live pairs before
+  observation. Choose enough for the decision at stake. List every planned
+  pair id in expected, independently of receipts.
+
+Each outcome repeats the five cohort fields and supplies pair, arm, status
+(accepted, unresolved or abandoned), confirmed (host evidence for the
+assignment), startedAt, late finding count, repeat repairs count, attempts
+and receipts. Use field names `late` and `repairs`. Accepted work also has
+endedAt, rounds to alignment, defects (list of discovery timestamps) and
+defectsThrough (follow-up cutoff). Use the entire wall interval including
+parallel work. Observe starts and acceptances over the same 14 days, then
+allow another 14 days. Count defects strictly after acceptance through day
+14 inclusive. Report asOf honestly, including immature follow-up.
+
+List unique attempt ids for execution, retries and consultations independently
+of their meters in attempts. Project each receipt as attemptId and cost
+(value in currency units, unit as three uppercase letters, coverage full
+or partial). Never estimate missing costs. Totals include only full meters,
+once each. Inspect coverage and currency before using them. Partial or
+unmatched comparisons cannot claim savings. A positive savings value on
+a sparse but fully measured pair is an observed difference only.
+
+Compare quality case by case for the target role. Incomplete evidence or
+a seeded critical miss in either arm vetoes broadening. Require no quality
+regression and a lower median wall time or lower cost per acceptance with
+no loss on the other measure. Even a recommendation requires human action.
+Keep all study files owner-private and outside delivery records. Delete
+copies, originals and joins by local expiry. Beyond it retain only aggregates
+with consent.

@@ -64,11 +64,13 @@
     "Selected lanes can request one read-only consultation per story obligation across resumes and candidate changes.",
     "Local runs and the line map show requested class and evidence source with incomplete clone coverage when available.",
     "Only loopback responses and local inspection show private model choices. Rendered files and archives omit them.",
-    "Closed consultations retain the original outcome code without advice or host responses."
+    "Closed consultations retain the original outcome code without advice or host responses.",
+    "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive."
   ],
   "expectedFiles": [
     "skills/compound-delivery-kernel/SKILL.md",
     "skills/compound-delivery-kernel/references/model-policy.md",
+    "skills/compound-delivery-kernel/scripts/model_comparison.py",
     "skills/compound-delivery-kernel/scripts/model_observation.py",
     "skills/compound-delivery-kernel/scripts/model_policy.py",
     "skills/compound-learning/SKILL.md",

@@ -37,11 +37,13 @@
     "A per-machine ledger, shared by every repository on the machine, records each heavy run's claim on a capacity of slots and its measured cost; heavy commands claim and wait by default when the machine is full, an agent steps off a default with a recorded reason, and the Machine view shows who is using the machine.",
     "A binding may declare regenerable.shared outputs, which a lane changes with no claim: the queue verifies a candidate's shared outputs on its own commit, in a temporary worktree, with the base binding's prepare, lead inputs, regenerators and postSync, before it merges the base in, and stops with shared_output_irreproducible or shared_output_generator_failed; a binding without shared behaves as before.",
     "Registered model policy checks assignment risks and required tools across lane launches and returns.",
-    "Only loopback responses and local inspection show private model choices. Rendered files and archives omit them."
+    "Only loopback responses and local inspection show private model choices. Rendered files and archives omit them.",
+    "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive."
   ],
   "expectedFiles": [
     "skills/compound-delivery-kernel/SKILL.md",
     "skills/compound-delivery-kernel/references/model-policy.md",
+    "skills/compound-delivery-kernel/scripts/model_comparison.py",
     "skills/compound-delivery-kernel/scripts/model_observation.py",
     "skills/compound-delivery-kernel/scripts/model_policy.py",
     "skills/compound-learning/SKILL.md",
