@@ -1983,7 +1983,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 602
+        "seq": 613
       },
       "path": "laneRegions",
       "value": [
@@ -2009,14 +2009,6 @@
           "lane": "lane-2",
           "path": "tests/test_collab_colead_runtime.py",
           "start": 518,
-          "story": "V26-4235"
-        },
-        {
-          "baseHead": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
-          "end": 926,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/references/config.md",
-          "start": 912,
           "story": "V26-4235"
         },
         {
@@ -2205,6 +2197,22 @@
           "lane": "lane-3",
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 21216,
+          "story": "V26-4260"
+        },
+        {
+          "baseHead": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
+          "end": 926,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/references/config.md",
+          "start": 912,
+          "story": "V26-4235"
+        },
+        {
+          "baseHead": "142865580767ae8da5e5552390f03137161233d6",
+          "end": 694,
+          "lane": "lane-3",
+          "path": "skills/run-delivery/references/config.md",
+          "start": 690,
           "story": "V26-4260"
         }
       ]
@@ -20435,5 +20443,5 @@
       "removed": true
     }
   ],
-  "through": 613
+  "through": 614
 }

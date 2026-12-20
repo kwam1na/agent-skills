@@ -611,3 +611,4 @@
 {"at":"2026-12-20T16:06:18.066045Z","data":{"cause":"exited","exitCode":1,"source":"tracker"},"kind":"snapshot.stale","lane":null,"origin":{"seat":"s-b99736ab18b3","seen":{},"seq":611},"subject":null}
 {"at":"2026-12-20T16:06:18.902446Z","data":{"cause":"exited","exitCode":1,"source":"forge"},"kind":"snapshot.stale","lane":null,"origin":{"seat":"s-b99736ab18b3","seen":{},"seq":612},"subject":null}
 {"at":"2026-12-20T17:07:27.634707Z","data":{},"kind":"check.started","lane":"lane-2","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":613},"subject":"V26-4235"}
+{"at":"2026-12-20T17:15:45.041297Z","data":{"base":{"head":"142865580767ae8da5e5552390f03137161233d6","ref":"142865580767ae8da5e5552390f03137161233d6"},"path":"skills/run-delivery/references/config.md","span":{"after":694,"first":690}},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":614},"subject":"V26-4260"}
