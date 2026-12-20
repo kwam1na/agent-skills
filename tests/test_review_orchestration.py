@@ -339,6 +339,49 @@ class StrategyDecisionTests(unittest.TestCase):
 class ApprovedReviewTests(unittest.TestCase):
     run_quietly = True
 
+    def test_approved_advice_requires_the_current_owner_and_is_independent_of_review(self):
+        from tests.test_run_delivery import StrategyDelivery, commit
+
+        example = StrategyDelivery(self, intelligence="economy", autonomy="guided")
+        facts = example.snapshot["subjects"]["FX-2"]
+        facts["task"]["required"] = ["read"]
+        facts["live"].append(dict(facts["live"][0], role="specialist", capabilities=["read"]))
+        example.save()
+        example.view = example.preview()
+        example.accept()
+        example.go("lead-init")
+        lane = example.fx.lane("FX-2")
+        (lane / "src/one.txt").write_text("one\n")
+        commit(lane, "FX-2: one")
+        live = facts["live"][-1].copy()
+        live.pop("role")
+        owner = dict(facts["live"][0], modelControl=False, inherited=dict(model="sample-small", effort="normal"))
+        owner.pop("role")
+        request = dict(delivery="FX-1", story="FX-2", obligation="consistency",
+                       data=dict(caller="owner", event="design", question="Which invariant?", owner=owner, live=live))
+
+        def send(value, *, ok=True, cwd=lane):
+            return example.driver("dispatch_advice", value, ok=ok, cwd=cwd)
+
+        send(request, ok=False)
+        example.dispatch("FX-2")
+        send(request, cwd=example.root, ok=False)
+        send(dict(request, data=dict(request["data"], caller="reviewer")), ok=False)
+        self.assertEqual(len(example.received()), 1)
+        reply = send(request)
+        self.assertEqual(reply["status"], "received")
+        self.assertEqual(send(request)["status"], "pending")
+        _, call = example.received()
+        self.assertTrue(call["readOnly"])
+        self.assertEqual(call["arguments"], dict(model="sample-careful", effort="deep"))
+        self.assertNotIn("lens", call)
+        advice = dict(decision="Compare", evidence=["Trace"], checks=["Run"])
+        outcome = send(dict(request, data=dict(caller="owner", event="return", attempt=reply["attempt"],
+                                              response=dict(status="completed", **call["arguments"]), advice=advice)))
+        self.assertEqual((outcome["status"], outcome["authority"]), ("advice", "owner"))
+        self.assertFalse(any(event.get("kind", "").startswith("review.") for event in map(
+            json.loads, (example.record / "journal.jsonl").read_text().splitlines())))
+
     def test_current_review_uses_the_delivery_choice_and_resumes_only_its_confirmed_session(self):
         from tests.test_run_delivery import CONTEXT_TODO, SelectedRound, StrategyDelivery, commit, sh
 

@@ -520,6 +520,90 @@ record("receipt", dict(attemptId=sys.argv[2], status="completed"))
         self.assertNotIn(pending["attemptId"], self.path.read_text())
 
 
+@unittest.skipIf(sys.platform == "win32", "Requires a controlling terminal.")
+class ApprovedPolicyTests(unittest.TestCase):
+    run_quietly = True
+
+    def test_installed_delivery_pins_share_one_registration_only_and_refuse_a_crossed_or_revoked_launch(self):
+        from tests.test_run_delivery import StrategyDelivery, SelectedRound, setup_delivery, sh, commit
+
+        def parallel(fx):
+            path = setup_delivery(fx)
+            for prefix in ("FY", "FZ"):
+                spec = json.loads(path.read_text().replace("FX-2", prefix + "-2").replace("FX-3", prefix + "-3"))
+                del spec["stateDirectory"]
+                spec.update(delivery=prefix + "-1", plan=f"docs/{prefix}.md", laneBrief=f"docs/{prefix}.brief.md")
+                (fx.main / spec["plan"]).write_text((fx.main / "docs/plan.md").read_text().replace("FX-", prefix + "-"))
+                path.with_name(prefix + "-1.json").write_text(json.dumps(spec, indent=2) + "\n")
+            return path
+
+        economy = StrategyDelivery(self, setup=parallel, intelligence="economy", autonomy="guided")
+        quality = economy.member("FY-1", "quality")
+        fx = economy.fx
+        store = economy.registration.parent
+        registration = economy.registration.read_bytes()
+        policy = fx.release / "skills/compound-delivery-kernel/scripts/model_policy.py"
+        legacy_live = economy.snapshot["subjects"]["FX-2"]["live"][0]
+        baseline = json.loads(sh(sys.executable, "-B", policy, "pin", "existing", cwd=fx.main).stdout)
+
+        def execute(work, digest, check=True):
+            return sh(sys.executable, "-B", policy, "assignment", work, digest, "--lane-launch", cwd=fx.main,
+                      input=json.dumps(dict(tasks=[], waiting=True, live=legacy_live)), check=check)
+
+        original = execute("existing", baseline["policyDigest"]).stdout
+        for member in (economy, quality):
+            member.accept()
+            member.go("lead-init")
+        code, out = fx.flow("lead-init", "--delivery", "FZ-1", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("private delivery dispatcher", out)
+        self.assertEqual(len(list((economy.files / "approved").glob("*.json"))), 2)
+        fresh = json.loads(sh(sys.executable, "-B", policy, "pin", "third", cwd=fx.main).stdout)
+        self.assertEqual(fresh, baseline)
+        self.assertEqual(execute("existing", baseline["policyDigest"]).stdout, original)
+        self.assertEqual(json.loads(execute("third", fresh["policyDigest"]).stdout)["arguments"],
+                         dict(model="sample-small", effort="normal"))
+        quality.dispatch("FY-2")
+        economy.dispatch("FX-2")
+        self.assertNotEqual(economy.received()[0]["work"], quality.received()[0]["work"])
+        for member, key, executor, reviewer in (
+                (economy, "FX-2", "sample-small", "sample-careful"),
+                (quality, "FY-2", "sample-strong", "sample-strong")):
+            operation = member.received()[0]
+            self.assertEqual(operation["arguments"]["model"], executor)
+            pinned = store / (operation["work"] + ".json")
+            frozen = pinned.read_bytes()
+            spec = importlib.util.spec_from_file_location("pinned_policy", policy)
+            helper = importlib.util.module_from_spec(spec)
+            with patch.object(sys, "dont_write_bytecode", True):
+                spec.loader.exec_module(helper)
+            self.assertNotEqual(execute(operation["work"], helper.digest(json.loads(frozen)), check=False).returncode, 0)
+            wt = fx.lane(key)
+            (wt / "src/one.txt").write_text("one\n")
+            commit(wt, f"{key}: candidate")
+            folder = wt / ".orchestration/review" / key
+            folder.mkdir(parents=True)
+            (folder / "context.md").write_text("- fixture evidence\n")
+            rc, out = fx.flow("review-prepare", key, "--delivery", member.delivery, "--round", "1", cwd=wt)
+            self.assertEqual(rc, 0, out)
+            review = SelectedRound(fx, folder)
+            live = member.snapshot["subjects"][key]["live"][1].copy()
+            live.pop("role")
+            dispatch = dict(meta=str(review.meta), preparation=review.marker["preparation"],
+                            lens=review.data["lenses"][0], live=live)
+            grant = member.snapshot["subjects"][key]["grant"]
+            grant["fresh"] = False
+            member.save()
+            member.driver("dispatch_review", dispatch, ok=False)
+            self.assertEqual(len(member.received()), 1)
+            grant["fresh"] = True
+            member.save()
+            member.driver("dispatch_review", dispatch)
+            self.assertEqual(member.received()[-1]["arguments"]["model"], reviewer)
+            self.assertEqual(pinned.read_bytes(), frozen)
+        self.assertEqual(economy.registration.read_bytes(), registration)
+
+
 class ModelPolicyTests(unittest.TestCase):
     script = ROOT / "skills/compound-delivery-kernel/scripts/model_policy.py"
 

@@ -119,7 +119,7 @@ def current(meta, stage, subject, n=None):
     return state
 
 
-def prepare(folder, stage, subject, meta, previous, lenses, *, delivery=None):
+def prepare(folder, stage, subject, meta, previous, lenses, *, delivery=None, target=None):
     """Keep a pre-adoption review inherited. Never repin an active review."""
     n = meta["round"]
     prior = previous or (policy.read_json(folder / f"round-{n-1}.meta.json", "prior preparation")
@@ -135,6 +135,14 @@ def prepare(folder, stage, subject, meta, previous, lenses, *, delivery=None):
                 "reconcile pending launches before restarting")
         state["history"].append(dict(identity=state["identity"], active=state["active"],
                                      consumed=state["consumed"]))
+        if state.get("approval"):
+            import admission
+            current_scope, spec = admission.review_policy(delivery, stage, subject)
+            previous_scope = state["approval"]
+            require(current_scope and policy.digest(spec) == state["policyDigest"]
+                    and dict(current_scope, source=previous_scope["source"]) == previous_scope,
+                    "The delivery or assignment changed. Check the original preparation.")
+            state["approval"] = current_scope
     else:
         path = state_path(stage, subject)
         require(not os.path.lexists(path), "existing selected review: restore its preparation before continuing")
@@ -151,6 +159,10 @@ def prepare(folder, stage, subject, meta, previous, lenses, *, delivery=None):
                      floors={}, reviewers={}, history=[])
         if approval:
             state["approval"] = approval
+    if stage == "integration" and state.get("approval"):
+        source = state["approval"]["source"]
+        require(source["head"] == meta["candidate"] and source["target"] == target,
+                "Integration candidate or target changed. Verify the current scope before preparing.")
     meta["selection"] = dict(stage=stage, subject=subject, preparation=uuid.uuid4().hex,
                              policyDigest=(policy.digest([state["work"], state["policyDigest"]])
                                            if state.get("approval") else state["policyDigest"]))
@@ -360,6 +372,13 @@ def consultation_result(decision, data):
 
 
 def consult(spec, work, delivery, story, obligation, candidate, tree, data):
+    import admission
+    with admission.locked(delivery) as approved:
+        admission.require(not approved, "Use admission.dispatch_advice in the original private host driver.")
+    return consultation(spec, work, delivery, story, obligation, candidate, tree, data)
+
+
+def consultation(spec, work, delivery, story, obligation, candidate, tree, data, *, assignment=None, authorize=None):
     """One locked transition per request. Only the first launch returns dispatch arguments."""
     policy.token(obligation, "obligation")
     policy.fields(data, "consult", "caller event", "question owner live repair attempt response advice")
@@ -369,6 +388,8 @@ def consult(spec, work, delivery, story, obligation, candidate, tree, data):
     identity = dict(delivery=delivery, story=story, obligation=obligation)
     path = policy.store() / ("consult-" + policy.digest(identity) + ".json")
     binding = dict(work=work, policyDigest=policy.digest(spec), **identity)
+    if assignment:
+        binding["assignment"] = assignment
     try:
         state = policy.read_json(path, "consultation")
         require(state["binding"] == binding, "restore the original consultation work and policy")
@@ -425,6 +446,8 @@ def consult(spec, work, delivery, story, obligation, candidate, tree, data):
     decision = consultation_pair(spec, data["owner"], data["live"])
     if decision is None:
         return stop("no-stronger-pair")
+    if authorize:
+        authorize(decision)
     state.update(phase="pending", attempt=uuid.uuid4().hex, candidate=candidate, decision=decision)
     prompt = (f"Read only. Advise the owner of {story} on {obligation} at {candidate}. "
               "Never edit, accept, close findings, review this work or request another consultation. "

@@ -3998,6 +3998,8 @@ class SupervisorPassTests(unittest.TestCase):
         (fx.tmp / "flow-log").symlink_to(example.record.parent / "flow-log", target_is_directory=True)
         queued = self.queue_after(fx)
         hold = ["lead-hold", "FX-3"]
+        self.assertIn("unassigned", example.go("lane-start", "FX-3", ok=False))
+        self.assertFalse((example.root / "lanes/FX-3").exists())
         example.go(*hold, "--text", "Wait for the operator")
         self.assertIn("waits", self.once(fx)["assignments"])
         # A real commit on the local forge. The supervisor still checks that its tree actually landed.
@@ -4045,6 +4047,9 @@ class SupervisorPassTests(unittest.TestCase):
         self.assertIn("unconfirmed", example.dispatch("FX-3", lose=True, ok=False))
         self.assertIn("unconfirmed", example.dispatch("FX-3", ok=False))
         first, second = example.received()
+        self.assertEqual([first["assignments"][0]["note"], second["assignments"][0]["note"]],
+                         ["New instructions", "One more"])
+        self.assertNotEqual(first["assignments"][0]["revision"], second["assignments"][0]["revision"])
         self.assertEqual((second["action"], second["arguments"], second["session"]),
                          ("message", {}, receipt["session"]))
         self.assertNotEqual(first["operation"], second["operation"])

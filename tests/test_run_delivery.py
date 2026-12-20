@@ -1505,6 +1505,21 @@ class StrategyDelivery:
         self.registration.parent.mkdir(mode=0o700)
         self.registration.write_text(json.dumps(dict(commit=self.head)))
         self.files.mkdir(mode=0o700)
+        self.delivery = "FX-1"
+        self.read_observations()
+
+    def member(self, delivery, intelligence):
+        from copy import copy
+        other = copy(self)
+        other.delivery = delivery
+        other.args = [self.args[0], delivery, *self.args[2:6], intelligence, *self.args[7:]]
+        other.record = self.root / f"lanes/{delivery}/.orchestration/state"
+        setup = json.loads((self.root / f".agents/deliveries/{delivery}.json").read_bytes())
+        other.story = setup["stories"]
+        other.read_observations()
+        return other
+
+    def read_observations(self):
         source = self.preview()["source"]
         self.observed = self.files / (source["delivery"] + ".rehearsal.json")
         self.snapshot = dict(version=1, actor="maintainer", observedAt=int(time.time()), source=source["identity"],
@@ -1516,16 +1531,29 @@ class StrategyDelivery:
             facts["scope"] = dict(delivery=source["delivery"], subject=key, candidate=source["head"],
                                   target=source["target"], revision=source["version"])
             facts["grant"]["scope"] = facts["scope"].copy()
-            facts["live"] = [dict(facts["live"][0], host=host, role=role)
+            facts["live"] = [dict(facts["live"][0], host=self.host, role=role)
                              for role in ("executor", "reviewer", "adversarial")]
             self.snapshot["subjects"][key] = facts
         self.save()
         self.view = self.preview()
-        self.calls = fx.tmp / "host-calls"
+        self.calls = self.fx.tmp / (self.delivery + "-host-calls")
 
     def save(self):
         self.observed.write_text(json.dumps(self.snapshot))
         self.observed.chmod(0o600)
+
+    def scope(self, *, integration=False, ok=True):
+        done = sh(sys.executable, "-I", "-B", self.scripts / "admission.py", "scope", "--delivery", self.delivery,
+                  *(["--integration"] if integration else []), cwd=self.root, env=self.fx.env, check=False)
+        self.case.assertEqual(done.returncode, 0 if ok else 1, done)
+        return json.loads(done.stdout) if ok else done.stdout
+
+    def refresh_grants(self, scope):
+        self.snapshot.update(source=scope["identity"], observedAt=int(time.time()))
+        for facts in self.snapshot["subjects"].values():
+            facts["scope"].update(candidate=scope["head"], target=scope["target"], revision=scope["version"])
+            facts["grant"]["scope"] = facts["scope"].copy()
+        self.save()
 
     def preview(self):
         return json.loads(sh(sys.executable, "-I", "-B", self.scripts / "rehearse.py", *self.args, "--json",
@@ -1561,11 +1589,11 @@ class StrategyDelivery:
         return self.terminal("rehearse.py", *self.args, "--accept", self.view["approvalRevision"], ok=ok, answer=answer)
 
     def consent(self, key, *, waiting=False, ok=True, answer="approve"):
-        return self.terminal("admission.py", "consent", "--delivery", "FX-1", "--lane", self.story[key]["lane"],
+        return self.terminal("admission.py", "consent", "--delivery", self.delivery, "--lane", self.story[key]["lane"],
                              *(["--waiting"] if waiting else ["--subject", key]), ok=ok, answer=answer)
 
     def go(self, *args, ok=True):
-        code, out = self.fx.flow(*args, cwd=self.root)
+        code, out = self.fx.flow("--delivery", self.delivery, *args, cwd=self.root)
         self.case.assertEqual(code, 0 if ok else 2, out)
         return out
 
@@ -1573,7 +1601,7 @@ class StrategyDelivery:
         return json.loads((self.record / "state.json").read_bytes())
 
     def dispatch(self, key, *, waiting=False, lose=False, live=None, ok=True):
-        params = dict(delivery="FX-1", lane=self.story[key]["lane"], subjects=[] if waiting else [key],
+        params = dict(delivery=self.delivery, lane=self.story[key]["lane"], subjects=[] if waiting else [key],
                       live=live or self.snapshot["subjects"][key]["live"][0], waiting=waiting)
         return self.driver("dispatch_lane", params, lose=lose, ok=ok)
 
@@ -1590,9 +1618,18 @@ def receive(request):
         raise OSError('acknowledgement lost')
     session = request.get('session') or request.get('lens') or (
         'lane-session' if request.get('lane') == 'lane-1' else 'other-session')
-    return dict(operation=request['operation'], session=session, status='received')
+    receipt = dict(operation=request['operation'], session=session, status='received')
+    if request['action'] == 'start':
+        receipt['confirmed'] = request['arguments']
+    return receipt
 try:
-    print(json.dumps(getattr(admission, sys.argv[4])(receiver=receive, **params)))
+    if sys.argv[4] == "release_idle":
+        def inspect(query):
+            status = "unconfirmed" if sys.argv[3] == "lose" else "ended"
+            return dict(query, status=status, evidence="host-record")
+        print(json.dumps(admission.release_idle(inspect=inspect, **params)))
+    else:
+        print(json.dumps(getattr(admission, sys.argv[4])(receiver=receive, **params)))
 except admission.Held as error:
     print(str(error))
     sys.exit(1)
@@ -1609,6 +1646,118 @@ except admission.Held as error:
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class ApprovedAssignmentTests(CharacterizationCase):
+    run_quietly = True
+
+    def test_an_unassigned_launch_waits_for_independent_confirmation_of_a_free_slot(self):
+        example = StrategyDelivery(self, host="claude-code", intelligence="economy")
+        example.args += ["--concurrency", "1"]
+        example.view = example.preview()
+        example.accept()
+        example.go("lead-init")
+        example.consent("FX-2", waiting=True)
+        first = example.dispatch("FX-2", waiting=True)
+        example.consent("FX-3", waiting=True)
+        self.assertIn("slots", example.dispatch("FX-3", waiting=True, ok=False))
+        release = dict(delivery=example.delivery, operation=first["operation"])
+        example.driver("release_idle", release, lose=True, ok=False)
+        self.assertIn("slots", example.dispatch("FX-3", waiting=True, ok=False))
+        self.assertEqual(len(example.received()), 1)
+        self.assertEqual(example.driver("release_idle", release)["status"], "ended")
+        second = example.dispatch("FX-3", waiting=True)
+        example.consent("FX-3")
+        example.go("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane two")
+        example.dispatch("FX-3")
+        calls = example.received()
+        self.assertEqual([row["action"] for row in calls], ["start", "start", "message"])
+        self.assertEqual(calls[1]["arguments"], dict(model="sample-small", effort="normal"))
+        self.assertEqual(calls[2]["session"], second["session"])
+        self.assertEqual(calls[2]["arguments"], {})
+        occupied = dict(delivery=example.delivery, operation=calls[2]["operation"])
+        self.assertIn("open work", example.driver("release_idle", occupied, ok=False))
+
+    def test_confirmed_advancement_needs_current_grants_before_a_detached_integration_review(self):
+        from tests.test_run_delivery_supervisor import supervised
+
+        def setup(fx):
+            path = supervised(fx)
+            config = fx.main / ".agents/run-delivery.json"
+            own = json.loads(config.read_text())
+            own["baseMove"] = {"provenanceWriter": [sys.executable, "-B", str(ROOT / "scripts/update-provenance.py"),
+                                                     "--root", "."]}
+            config.write_text(json.dumps(own, indent=2) + "\n")
+            lock = {"entries": [{"id": "fixture", "outputs": [
+                {"path": "src/app.txt", "sha256": hashlib.sha256((fx.main / "src/app.txt").read_bytes()).hexdigest()}]}]}
+            (fx.main / "provenance.lock.json").write_text(json.dumps(lock, indent=2) + "\n")
+            spec = json.loads(path.read_bytes())
+            spec["stories"]["FX-2"]["inApp"] = "none"
+            spec["integrationTarget"] = "main"
+            path.write_text(json.dumps(spec, indent=2) + "\n")
+            return path
+
+        example = StrategyDelivery(self, setup=setup, autonomy="guided")
+        fx = example.fx
+        main, lead = fx.main, fx.main / "lanes/FX-1"
+        sh("git", "switch", "--detach", "-q", cwd=main)
+        sh("git", "worktree", "add", "-q", lead, "feature/FX-1", cwd=main)
+        installed = installed_release()
+        sh(sys.executable, "-B", installed.archive, "--root", ".", "--product", "apply", "--maintenance",
+           "--archive", installed.archive, "--metadata", installed.metadata, cwd=lead, env=fx.env)
+        example.root = lead
+        fx.tool = lead / ".agent-skills/current" / TOOL_RELATIVE
+        example.scripts = fx.tool.parent
+        fx.env["RUN_DELIVERY_BASE"] = "feature/FX-1"
+        example.view = example.preview()
+        example.accept()
+        example.go("lead-init")
+        original = example.scope()
+        (main / "default.txt").write_text("new target\n")
+        commit(main, "New default work")
+        sh("git", "push", "-q", "origin", "HEAD:main", cwd=main)
+        target = sh("git", "rev-parse", "HEAD", cwd=main).stdout.strip()
+        example.go("lead-sync", "--merge", "--archive", installed.archive, "--metadata", installed.metadata,
+                   "--no-supervisor")
+        after = example.scope()
+        self.assertNotEqual((after["head"], after["identity"]), (original["head"], original["identity"]))
+        self.assertEqual(after["head"], example.show()["meta"]["baseHead"])
+        self.assertIn("scope", example.dispatch("FX-2", ok=False))
+        self.assertEqual(example.received(), [])
+        example.refresh_grants(after)
+        self.assertIn("scope changed", example.dispatch("FX-2", ok=False))
+        example.go("lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane one")
+        example.dispatch("FX-2")
+        self.assertEqual(example.received()[0]["arguments"]["model"], "sample-strong")
+        # An unrelated commit with byte-identical registered policy leaves the approved posture intact.
+        example.registration.write_text(json.dumps(dict(commit=target)))
+        self.assertEqual(example.scope(), after)
+        state = example.show()
+        for item in state["planned"]:
+            item.update(stage="settled", noChange=dict(evidence="covered by the new base", baseHead=after["head"],
+                        handedAt="2026-12-01T00:00:00Z", settledAt="2026-12-01T00:00:00Z"))
+        (example.record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+        sh("git", "switch", "--detach", "-q", cwd=lead)
+        (lead / "src/app.txt").write_text("integrate\n")
+        commit(lead, "FX-1: integration candidate")
+        example.scope(ok=False)
+        current = example.scope(integration=True)
+        self.assertEqual(current["target"], target)
+        args = ["lead-integrate", "review-prepare", "--round", "1"]
+        self.assertIn("--integration", example.go(*args, ok=False))
+        example.refresh_grants(current)
+        example.go(*args)
+        review = SelectedRound(fx, lead / ".orchestration/review/FX-1/integration")
+        live = example.snapshot["subjects"]["FX-2"]["live"][1].copy()
+        live.pop("role")
+        request = dict(meta=str(review.meta), preparation=review.marker["preparation"],
+                       lens=review.data["lenses"][0], live=live)
+        example.driver("dispatch_review", request)
+        self.assertEqual(example.received()[-1]["arguments"]["model"], "sample-strong")
+        (main / "default.txt").write_text("newer target\n")
+        commit(main, "Target changed")
+        sh("git", "push", "-q", "origin", "HEAD:main", cwd=main)
+        request.update(lens=review.data["lenses"][1])
+        example.driver("dispatch_review", request, ok=False)
+        self.assertEqual(len(example.received()), 2)
+
     def test_supervised_setup_and_dispatch_are_separate_and_a_waiting_lane_only_receives_a_message(self):
         example = StrategyDelivery(self)
         source = example.registration.read_bytes()
@@ -1640,11 +1789,31 @@ class ApprovedAssignmentTests(CharacterizationCase):
         self.assertNotIn("{", approved)
         example.go(*assign)
         self.assertEqual(example.show()["planned"][0]["lane"], "lane-1")
+        start = ["lane-start", "FX-2", "--base", "feature/FX-1"]
+        self.assertIn("confirm this exact assignment", example.go(*start, ok=False))
+        self.assertFalse((example.root / "lanes/FX-2").exists())
+        launch = example.snapshot["subjects"]["FX-2"]["live"][0]
+        wrong = dict(launch, inherited=dict(model="sample-small", effort="normal"))
+        example.dispatch("FX-2", live=wrong, ok=False)
         example.dispatch("FX-2")
         example.dispatch("FX-2")
         first, second = example.received()
         self.assertEqual((first["action"], first["arguments"]), ("start", dict(model="sample-strong", effort="maximum")))
         self.assertEqual((second["action"], second["session"], second["arguments"]), ("message", "lane-session", {}))
+        self.assertEqual([item["subject"] for item in second["assignments"]], ["FX-2"])
+        example.go("lead-hold", "FX-2", "--text", "After receipt")
+        self.assertIn("paused", example.go(*start, ok=False))
+        self.assertFalse((example.root / "lanes/FX-2").exists())
+        example.go("lead-hold", "FX-2", "--clear")
+        example.go(*assign, "--note", "Updated", ok=False)
+        example.consent("FX-2")
+        example.go(*assign, "--note", "Updated")
+        self.assertIn("confirm this exact assignment", example.go(*start, ok=False))
+        example.dispatch("FX-2")
+        example.go(*start)
+        self.assertTrue((example.root / "lanes/FX-2").is_dir())
+        self.assertEqual(example.received()[-1]["assignments"][0]["note"], "Updated")
+        self.assertEqual(example.received()[-1]["session"], second["session"])
         self.assertEqual(example.registration.read_bytes(), source)
         self.assertNotIn("sample-strong", (example.record / "journal.jsonl").read_text())
 

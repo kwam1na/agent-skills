@@ -6136,6 +6136,10 @@ def lane_start(args) -> None:
     if (why := assignment_problem(c, key, state)) is not None:
         raise Stop(f"lane.unassigned: the record doesn't show {key} assigned to {lane} ({why}), so lane-start made and "
                    f"recorded nothing. The lead assigns it with: {assign_command(c, key, state)}")
+    try:
+        admission.starting(c, key, lane, base)
+    except admission.Held as error:
+        raise Stop(str(error)) from error
     # On every run, as soon as the assignment holds and before anything can fail after it: a start that stops at
     # prepare or a hook still leaves the session seated as the story's lane, and one taking the story over is seated.
     record_session(c, "lane", key)
@@ -15271,7 +15275,7 @@ def queued_assignments(c, doc: dict | None = None) -> dict[str, dict]:
 
 def assign_stories(c, keys: list[str], lane: str, title: str, note: str | None, grants: list[str], force: bool, *,
                    answers: dict[str, int] | None = None, base: str | None = None, plan_root: Path | None = None) -> str:
-    with admission.assigning(c, keys, lane, note, grants, answers, base):
+    with admission.assigning(c, keys, lane, note, grants, answers, base, plan_root):
         return write_assignment(c, keys, lane, title, note, grants, force, answers=answers, base=base, plan_root=plan_root)
 
 
@@ -23071,7 +23075,7 @@ def integration_review_prepare(args, c, integration: dict) -> None:
         raise Stop(f"nothing to review: no commit from {start[:10]} to HEAD {candidate[:10]}")
     preparation = dict(round=n, candidate=candidate, tree=tree, lenses=lenses)
     selection = model_review.prepare(folder, "integration", c.delivery, preparation, previous, c.lenses,
-                                     delivery=c.delivery)
+                                     delivery=c.delivery, target=target_head)
     restarts = list(previous.get("restarts", [])) if previous else []
     attempts = previous.get("attempts", 0) if previous else 0
     if previous:
