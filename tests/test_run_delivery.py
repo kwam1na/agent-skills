@@ -11897,9 +11897,43 @@ tool.main(sys.argv[3:])
         return [(line["resource"], line["madeBy"], line.get("role")) for line in lines
                 if line.get("name") == self.BRANCH and "madeBy" in line]
 
+    def stopped_after_recording(self, fx, resource: str) -> None:
+        """The move stopped just after it recorded `resource` and before it saved its next phase, as a crash there
+        would stop it: the ledger lists the branch while the pending move still reads the step that made it."""
+        probe = """import importlib.util, sys
+spec = importlib.util.spec_from_file_location("switch_probe", sys.argv[1])
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+real = tool.made_here
+def stop_after(c, resource, *args, **kwargs):
+    real(c, resource, *args, **kwargs)
+    if resource == sys.argv[2]:
+        raise tool.Stop("fixture interruption after recording " + sys.argv[2])
+tool.made_here = stop_after
+tool.main(sys.argv[3:])
+"""
+        done = sh(sys.executable, "-B", "-c", probe, fx.tool, resource, "lead-sync", "--to-integration", self.BRANCH,
+                  "--reason", self.REASON, "--no-supervisor", cwd=fx.main, env=fx.env, check=False)
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn(f"fixture interruption after recording {resource}", done.stderr)
+
+    def test_a_move_resumed_after_recording_a_branch_records_it_once(self) -> None:
+        for resource in ("branch", "remote-branch"):
+            with self.subTest(stopped_after=resource):
+                fx = self.fixture()
+                self.stopped_after_recording(fx, resource)
+                code, out = self.switch(fx, "--resume", reason=None)
+                self.assertEqual(code, 0, out)
+                self.assert_moved(fx, out)
+                self.assertEqual(self.made(fx), [("branch", "lead-sync", "integration"),
+                                                 ("remote-branch", "lead-sync", "integration")])
+
     def test_the_move_records_its_branches_and_lead_retire_removes_them_once_landed(self) -> None:
         fx = self.fixture()
         m = fx.main
+        skill = " ".join((ROOT / "skills/run-delivery/SKILL.md").read_text(encoding="utf-8").split())
+        self.assertIn("`lead-setup --integration` the lead's checkout and the integration branch, `lead-sync "
+                      "--to-integration` the integration branch it makes, local and remote,", skill)
         code, out = self.switch(fx)
         self.assertEqual(code, 0, out)
         self.assertEqual(self.made(fx), [("branch", "lead-sync", "integration"),
@@ -12037,6 +12071,8 @@ tool.main(sys.argv[3:])
                 self.assertIn("supervisor: parked; resume with", out)
                 self.assertFalse(self.pending(fx).exists())
                 self.assertEqual(self.unmoved(fx), before)
+                # The branch the move made and deleted is no longer listed standing.
+                self.assertFalse(fx.call("listed_resource", fx.main, "FX-1", "branch", self.BRANCH, cwd=fx.main))
                 code, out = fx.flow("lead-sync", "--abandon", cwd=fx.main)
                 self.assertEqual(code, 2, out)
                 self.assertIn("no base move is pending", out)
@@ -12044,6 +12080,7 @@ tool.main(sys.argv[3:])
                 code, out = self.switch(fx)
                 self.assertEqual(code, 0, out)
                 self.assert_moved(fx, out)
+                self.assertTrue(fx.call("listed_resource", fx.main, "FX-1", "branch", self.BRANCH, cwd=fx.main))
         for left in ("lead/FX-1",):
             with self.subTest(started_on=left):
                 fx = self.fixture()

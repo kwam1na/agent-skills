@@ -13310,6 +13310,9 @@ def abandon_base_switch(c, args, intent: dict) -> None:
                 raise Stop(f"{left} moved off the switch's start {intent['start']}; inspect it before removing the "
                            f"pending switch at {path}")
             git("branch", "-q", "-D", branch, check=False)
+            # The move recorded the branch it made: its removal is recorded too, so the ledger lists nothing gone.
+            if listed_resource(c.main, c.delivery, "branch", branch):
+                resource_removed(c.main, c.delivery, "branch", branch, "lead-sync")
             path.unlink()
     except delivery_state.StateError as error:
         raise Stop(f"{error.code}: {error}") from None
