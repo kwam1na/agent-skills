@@ -2588,7 +2588,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 228
+        "seq": 279
       },
       "path": "meta/checkHistory",
       "value": {
@@ -2597,13 +2597,21 @@
             "flakes": 0,
             "seconds": [
               21,
-              14
+              14,
+              18
+            ]
+          },
+          "tests.test_collab_colead_runtime": {
+            "flakes": 0,
+            "seconds": [
+              84
             ]
           },
           "tests.test_collab_partitions": {
             "flakes": 0,
             "seconds": [
-              57
+              57,
+              74
             ]
           },
           "tests.test_collab_two_machines": {
@@ -2616,7 +2624,8 @@
             "flakes": 0,
             "seconds": [
               8,
-              2
+              2,
+              5
             ]
           },
           "tests.test_delivery_posture_vectors": {
@@ -2625,31 +2634,53 @@
               123
             ]
           },
+          "tests.test_delivery_views_page": {
+            "flakes": 0,
+            "seconds": [
+              259
+            ]
+          },
+          "tests.test_journal_kinds": {
+            "flakes": 0,
+            "seconds": [
+              3
+            ]
+          },
           "tests.test_journal_shape": {
             "flakes": 0,
             "seconds": [
               19,
-              13
+              13,
+              15
             ]
           },
           "tests.test_lane_ruling_corpus": {
             "flakes": 0,
             "seconds": [
               2,
+              1,
               1
+            ]
+          },
+          "tests.test_lead_assign_owns": {
+            "flakes": 0,
+            "seconds": [
+              112
             ]
           },
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              98
+              98,
+              134
             ]
           },
           "tests.test_live_address_corpus": {
             "flakes": 0,
             "seconds": [
               1,
-              0
+              0,
+              1
             ]
           },
           "tests.test_merge_queue": {
@@ -2658,30 +2689,52 @@
               1967
             ]
           },
+          "tests.test_narrator": {
+            "flakes": 0,
+            "seconds": [
+              22
+            ]
+          },
           "tests.test_needs_kinds_docs": {
             "flakes": 0,
             "seconds": [
               1,
-              0
+              0,
+              1
+            ]
+          },
+          "tests.test_orchestration_render": {
+            "flakes": 0,
+            "seconds": [
+              57
             ]
           },
           "tests.test_orchestration_state": {
             "flakes": 0,
             "seconds": [
               141,
-              73
+              73,
+              55
             ]
           },
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
               125,
-              66
+              66,
+              86
+            ]
+          },
+          "tests.test_region_claims": {
+            "flakes": 0,
+            "seconds": [
+              283
             ]
           },
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
+              67,
               67
             ]
           },
@@ -2689,20 +2742,23 @@
             "flakes": 0,
             "seconds": [
               1,
-              0
+              0,
+              1
             ]
           },
           "tests.test_round_brief_template_corpus": {
             "flakes": 0,
             "seconds": [
               5,
-              2
+              2,
+              5
             ]
           },
           "tests.test_run_delivery": {
             "flakes": 0,
             "seconds": [
-              1283
+              1283,
+              1163
             ]
           },
           "tests.test_run_delivery_lens_request": {
@@ -2711,11 +2767,18 @@
               125
             ]
           },
+          "tests.test_run_delivery_supervisor": {
+            "flakes": 0,
+            "seconds": [
+              1263
+            ]
+          },
           "tests.test_run_event_emission_corpus": {
             "flakes": 0,
             "seconds": [
               14,
-              7
+              7,
+              13
             ]
           },
           "tests.test_runless_reviews": {
@@ -2724,16 +2787,30 @@
               3
             ]
           },
+          "tests.test_waits": {
+            "flakes": 0,
+            "seconds": [
+              14
+            ]
+          },
+          "tests.test_waits_review": {
+            "flakes": 0,
+            "seconds": [
+              35
+            ]
+          },
           "validate-registry": {
             "flakes": 0,
             "seconds": [
+              1,
               1,
               1
             ]
           }
         },
         "runs": [
-          2556
+          2556,
+          4448
         ]
       }
     },
@@ -2747,195 +2824,15 @@
       "value": {
         "next": [],
         "now": {
-          "startedAt": "2026-12-20T07:15:19.483521Z",
+          "startedAt": "2026-12-20T08:29:55.798510Z",
           "steps": [
             {
-              "finishedAt": "2026-12-20T07:47:19.093942Z",
-              "label": "tests.test_journal_kinds",
-              "startedAt": "2026-12-20T07:47:05.252142Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 16,
-              "finishedAt": "2026-12-20T07:43:56.327347Z",
-              "label": "tests.test_journal_shape",
-              "startedAt": "2026-12-20T07:43:34.801009Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T07:49:18.491135Z",
-              "label": "tests.test_lead_wait",
-              "startedAt": "2026-12-20T07:47:28.321476Z",
-              "state": "failed"
-            },
-            {
-              "finishedAt": "2026-12-20T07:54:35.049900Z",
-              "label": "tests.test_region_claims",
-              "startedAt": "2026-12-20T07:49:43.885798Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T08:15:56.908748Z",
-              "label": "tests.test_run_delivery_supervisor",
-              "startedAt": "2026-12-20T07:54:46.555511Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T08:16:20.439207Z",
-              "label": "tests.test_waits",
-              "startedAt": "2026-12-20T08:16:01.377203Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 5,
-              "finishedAt": "2026-12-20T07:44:53.977557Z",
-              "label": "tests.test_declared_mechanics_corpus",
-              "startedAt": "2026-12-20T07:44:39.677401Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-20T07:45:36.265664Z",
-              "label": "tests.test_lane_ruling_corpus",
-              "startedAt": "2026-12-20T07:45:25.771733Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-20T07:46:12.943894Z",
-              "label": "tests.test_live_address_corpus",
-              "startedAt": "2026-12-20T07:46:03.181034Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-20T07:46:31.792056Z",
-              "label": "tests.test_review_bound_corpus",
-              "startedAt": "2026-12-20T07:46:21.523732Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 3,
-              "finishedAt": "2026-12-20T07:45:16.743060Z",
-              "label": "tests.test_round_brief_template_corpus",
-              "startedAt": "2026-12-20T07:45:03.183324Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 10,
-              "finishedAt": "2026-12-20T07:44:29.608324Z",
-              "label": "tests.test_run_event_emission_corpus",
-              "startedAt": "2026-12-20T07:44:06.753540Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-20T07:46:54.803290Z",
-              "label": "tests.test_needs_kinds_docs",
-              "startedAt": "2026-12-20T07:46:42.972240Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 95,
-              "finishedAt": "2026-12-20T07:41:31.315104Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-20T07:40:01.449607Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1283,
-              "finishedAt": "2026-12-20T07:38:56.870011Z",
-              "label": "tests.test_run_delivery",
-              "startedAt": "2026-12-20T07:19:27.825394Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T08:16:52.100923Z",
-              "label": "tests.test_narrator",
-              "startedAt": "2026-12-20T08:16:26.150204Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 57,
-              "finishedAt": "2026-12-20T07:42:57.069226Z",
-              "label": "tests.test_collab_partitions",
-              "startedAt": "2026-12-20T07:41:37.854944Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T08:21:21.275989Z",
-              "label": "tests.test_delivery_views_page",
-              "startedAt": "2026-12-20T08:16:56.951447Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T08:23:25.115159Z",
-              "label": "tests.test_lead_assign_owns",
-              "startedAt": "2026-12-20T08:21:29.055375Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T08:24:57.522007Z",
-              "label": "tests.test_collab_colead_runtime",
-              "startedAt": "2026-12-20T08:23:29.718986Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 107,
-              "finishedAt": "2026-12-20T07:39:58.151911Z",
-              "label": "tests.test_orchestration_state",
-              "startedAt": "2026-12-20T07:39:00.347762Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T08:26:04.749927Z",
-              "label": "tests.test_orchestration_render",
-              "startedAt": "2026-12-20T08:25:02.574568Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 67,
-              "finishedAt": "2026-12-20T07:16:53.004441Z",
-              "label": "tests.test_registry",
-              "startedAt": "2026-12-20T07:15:40.956957Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T08:28:46.655255Z",
-              "label": "tests.test_run_delivery_peers",
-              "startedAt": "2026-12-20T08:26:08.921934Z",
-              "state": "failed"
-            },
-            {
-              "finishedAt": "2026-12-20T08:29:42.919337Z",
-              "label": "tests.test_waits_review",
-              "startedAt": "2026-12-20T08:29:03.040529Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 98,
-              "finishedAt": "2026-12-20T07:19:22.762653Z",
-              "label": "tests.test_linear_qualification",
-              "startedAt": "2026-12-20T07:17:01.435999Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-20T07:45:54.531221Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-20T07:45:44.935408Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 17,
-              "finishedAt": "2026-12-20T07:43:27.477174Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-20T07:43:03.812047Z",
-              "state": "passed"
+              "label": "selecting checks",
+              "state": "running"
             }
           ],
           "subject": "V26-4227",
-          "title": "Batch of 2: V26-4227, V26-4241"
+          "title": "Finding the failing member, prefix of 1: V26-4227"
         }
       }
     },
