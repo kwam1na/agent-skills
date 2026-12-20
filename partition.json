@@ -1853,23 +1853,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 573
+        "seq": 574
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "cc31d92f16b0490ffcf5efabfb8b8c490f2402a1",
-          "check": "tests.test_run_delivery_peers",
-          "decision": {
-            "seat": "s-b99736ab18b3",
-            "seq": 555
-          },
-          "reason": "Redeclared at the moved base (decision 452).",
-          "repair": "V26-4264",
-          "tests": [
-            ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
-          ]
-        },
         {
           "baseHead": "cc31d92f16b0490ffcf5efabfb8b8c490f2402a1",
           "check": "tests.test_run_delivery_supervisor",
@@ -1881,6 +1868,19 @@
           "repair": "V26-4264",
           "tests": [
             ".*LiveViewAddressTests\\.test_.*"
+          ]
+        },
+        {
+          "baseHead": "cc31d92f16b0490ffcf5efabfb8b8c490f2402a1",
+          "check": "tests.test_run_delivery_peers",
+          "decision": {
+            "seat": "s-b99736ab18b3",
+            "seq": 574
+          },
+          "reason": "Redeclared at the moved base (decision 452).",
+          "repair": "V26-4264",
+          "tests": [
+            ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
           ]
         }
       ]
@@ -17671,5 +17671,5 @@
       "removed": true
     }
   ],
-  "through": 573
+  "through": 574
 }
