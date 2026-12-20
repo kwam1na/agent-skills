@@ -1692,7 +1692,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 135
+        "seq": 140
       },
       "path": "laneRegions",
       "value": [
@@ -2034,7 +2034,7 @@
         },
         {
           "baseHead": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
-          "end": 296,
+          "end": 367,
           "lane": "lane-2",
           "path": "skills/run-delivery/SKILL.md",
           "start": 294,
@@ -2042,10 +2042,10 @@
         },
         {
           "baseHead": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
-          "end": 297,
+          "end": 368,
           "lane": "lane-3",
           "path": "skills/run-delivery/SKILL.md",
-          "start": 296,
+          "start": 367,
           "story": "V26-4190"
         },
         {
@@ -2053,7 +2053,7 @@
           "end": 374,
           "lane": "lane-2",
           "path": "skills/run-delivery/SKILL.md",
-          "start": 297,
+          "start": 368,
           "story": "V26-4242"
         }
       ]
@@ -6734,5 +6734,5 @@
       "removed": true
     }
   ],
-  "through": 140
+  "through": 141
 }
