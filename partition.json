@@ -16314,10 +16314,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 510
+        "seq": 552
       },
       "path": "queue[subject=V26-3704]/syncedHead",
-      "value": null
+      "value": "614dc44126760b525b0e5a490dc926d75ce87037"
     },
     {
       "origin": {
