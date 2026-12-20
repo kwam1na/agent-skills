@@ -2377,19 +2377,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 428
+        "seq": 440
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-4188 review round 2"
+      "value": "assigned V26-4187"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 428
+        "seq": 440
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-20T11:19:20.138515Z"
+      "value": "2026-12-20T11:35:07.367432Z"
     },
     {
       "origin": {
@@ -2398,7 +2398,7 @@
         "seq": 440
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-20T11:34:52.070832Z"
+      "value": "2026-12-20T11:35:03.286578Z"
     },
     {
       "origin": {
@@ -2407,16 +2407,16 @@
         "seq": 440
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "idle"
+      "value": "assigned"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 304
+        "seq": 440
       },
       "path": "lanes[id=lane-3]/title",
-      "value": "Pin that a story with any ledger line is judged by the ledger, not by its patterns"
+      "value": "Pin that an unlisted checkout's kept evidence journals no cleanup.done"
     },
     {
       "origin": {
@@ -2425,7 +2425,7 @@
         "seq": 440
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": "V26-4188"
+      "value": null
     },
     {
       "origin": {
