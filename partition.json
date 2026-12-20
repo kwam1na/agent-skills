@@ -19984,6 +19984,19 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
+        "seq": 511
+      },
+      "path": "queue[subject=V26-4326]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "2a910a97797464ca549de54c42ad79896b082fb2",
+        "reason": "merge-check proves both sides survive a hand-resolved conflict, in lead-integrate merged and base-merge. The lane's fifteen checks plus test_collab_partitions, test_journal_kinds, test_merge_queue and test_run_delivery_peers, which a grep of base_merge, lead_integrate, merge_resolutions and the integration brief names."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
         "seq": 503
       },
       "path": "queue[subject=V26-4326]/checks",
