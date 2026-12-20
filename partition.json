@@ -2644,7 +2644,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 10
+        "seq": 197
       },
       "path": "meta/sources",
       "value": {
@@ -2653,10 +2653,8 @@
           "status": "observed"
         },
         "tracker": {
-          "lastReadAt": null,
-          "reason": "the command exited with 1",
-          "since": "2026-12-20T00:19:45.592528Z",
-          "status": "stale"
+          "since": "2026-12-20T06:37:20.239350Z",
+          "status": "observed"
         }
       }
     },
@@ -7970,5 +7968,5 @@
       "removed": true
     }
   ],
-  "through": 196
+  "through": 197
 }
