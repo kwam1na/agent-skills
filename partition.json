@@ -1381,7 +1381,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 30
+        "seq": 32
       },
       "path": "laneRegions",
       "value": [
@@ -1483,7 +1483,7 @@
         },
         {
           "baseHead": "d18c1d3e05bc486df43610aae04d76ec7ab0afea",
-          "end": 265,
+          "end": 321,
           "lane": "lane-3",
           "path": "tests/test_run_delivery_lens_request.py",
           "start": 263,
@@ -2510,5 +2510,5 @@
       "removed": true
     }
   ],
-  "through": 32
+  "through": 33
 }
