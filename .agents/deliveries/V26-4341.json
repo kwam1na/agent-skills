@@ -1,0 +1,152 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4341",
+  "headline": "See who is doing what and why",
+  "outcome": {
+    "summary": "See who is doing what and why",
+    "text": "An operator can identify a waiting outcome, understand an assignment and distinguish selected from confirmed reasoning and cost. The public view remains safe."
+  },
+  "baseBranch": "integrate/operator-visibility",
+  "integrationTarget": "main",
+  "plan": "docs/plans/operator-experience/visibility.md",
+  "laneBrief": "docs/plans/operator-experience/visibility.lane-brief.md",
+  "brief": {
+    "notes": "docs/plans/operator-experience/visibility.lane-notes.md"
+  },
+  "context": {
+    "sections": [
+      "Scope"
+    ]
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/run-delivery/*",
+        "skills/delivery-views/*",
+        "skills/orchestrate-work/*",
+        "skills/plan-work/*",
+        "tests/fixtures/delivery-views/line-map/*/golden.json",
+        "tests/test_run_delivery_plan_preview.py",
+        "tests/test_run_delivery_finish.py",
+        "tests/test_run_delivery.py",
+        "tests/test_delivery_views_plan.py",
+        "tests/test_lead_plan_changes.py",
+        "tests/test_delivery_views_page.py",
+        "tests/test_delivery_views_render.py",
+        "tests/test_delivery_views_snapshots.py",
+        "tests/test_delivery_views_hosted_projection.py",
+        "tests/test_registry.py",
+        "tests/test_release_integration.py",
+        "tests/test_core_boundary.py",
+        "tests/test_profile_inventory.py",
+        "tests/test_catalog.py",
+        "docs/*",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json",
+        "tests/delivery_views_page/*",
+        "hosted/delivery-viewer/*",
+        "skills/compound-delivery-kernel/*",
+        "tests/test_workflow_observation.py"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4342": {
+      "title": "Integrate readable completion criteria into the operator experience",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4342-1",
+          "text": "Use V26-4298 as the single source for finish-line generation and fallback. Complete and verify its outstanding requirements in this delivery. Prove tracker identity precedence for V26-4331 and connect the results to the new operator trace."
+        },
+        {
+          "id": "v26-4342-2",
+          "text": "Legacy or placeholder labels fall back safely. Unmet, partial, waived and manual evidence remain truthful on local and shared views without leaking private data."
+        }
+      ]
+    },
+    "V26-4343": {
+      "title": "Trace live work from an assignment to the next decision",
+      "lane": "lane-1",
+      "after": [
+        "V26-4342"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4343-1",
+          "text": "Extend Now, Who and the line map with an accessible planned and actual trace, role, reason for selection, consultations, wait and evidence. Distinguish missing model and effort observations and partial meters."
+        },
+        {
+          "id": "v26-4343-2",
+          "text": "The originating operator can distinguish requested, selected, confirmed and conflicting work. No raw private observation is disclosed publicly or after access loss."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "See which outcome remains, what evidence is missing and who can clear it.",
+      "covers": {
+        "criteria": [
+          "v26-4342-1",
+          "v26-4342-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Each outcome explains what remains"
+    },
+    {
+      "id": "finish-2",
+      "text": "Follow an assignment from the plan to the model that actually ran and the decision that comes next.",
+      "covers": {
+        "criteria": [
+          "v26-4343-1",
+          "v26-4343-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Assignments show what actually ran"
+    },
+    {
+      "id": "finish-3",
+      "text": "An operator can identify a waiting outcome, understand an assignment and distinguish selected from confirmed reasoning and cost. The public view remains safe. The lead confirms this on the installed product and records any unavailable paths.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "Shared updates stay private where required"
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "Operator authorized delivery at plan alignment",
+    "grantedOn": "2026-12-20"
+  },
+  "approvals": [
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/operator-visibility, its own integration base, reviewed into main at close-out",
+      "state": "done",
+      "who": "Delivery lead under the operator approved independent program"
+    }
+  ],
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  },
+  "outOfScope": [
+    "No change to hardening ownership, mandatory approvals or inherited defaults. No paid pilot, release from a lane or remote administration."
+  ]
+}
