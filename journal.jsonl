@@ -576,3 +576,4 @@
 {"at":"2026-12-20T14:55:49.672282Z","data":{},"kind":"check.started","lane":"lane-1","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":576},"subject":"V26-4135"}
 {"at":"2026-12-20T15:18:37.044337Z","because":[{"seat":"s-b99736ab18b3","seq":576}],"data":{},"kind":"check.finished","lane":"lane-1","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":577},"subject":"V26-4135"}
 {"at":"2026-12-20T15:19:30.736870Z","data":{"head":"3f385c3427f9fcbf07bbc584bd853a43d6962a2b"},"kind":"candidate.merged","lane":"lane-1","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":578},"subject":"V26-4135"}
+{"at":"2026-12-20T15:20:09.628769Z","data":{"base":{"head":"83bbcfdea560bb2f7ad1c3cf25fb63a0f5c18ea8","ref":"origin/integrate/forge-tracker"},"changeRequest":"https://github.com/kwam1na/agent-skills/pull/765","head":"19da405803716d94f7fe64ea0f7e38f4fff38b57"},"kind":"cleanup.done","lane":null,"origin":{"seat":"s-b99736ab18b3","seen":{},"seq":579},"subject":"V26-4135"}
