@@ -2256,7 +2256,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 258
+        "seq": 329
       },
       "path": "meta/checkHistory",
       "value": {
@@ -2267,13 +2267,20 @@
               23,
               21,
               11,
-              13
+              13,
+              12
             ]
           },
           "tests.test_declared_mechanics_corpus": {
             "flakes": 0,
             "seconds": [
               9,
+              3
+            ]
+          },
+          "tests.test_forge_adapters": {
+            "flakes": 0,
+            "seconds": [
               3
             ]
           },
@@ -2369,7 +2376,8 @@
             "flakes": 0,
             "seconds": [
               483,
-              299
+              299,
+              315
             ]
           },
           "tests.test_run_event_emission_corpus": {
@@ -2388,6 +2396,7 @@
           "validate-registry": {
             "flakes": 0,
             "seconds": [
+              1,
               1,
               1,
               1,
@@ -10730,10 +10739,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 304
+        "seq": 329
       },
       "path": "queue[subject=V26-4259]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
