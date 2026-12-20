@@ -3,7 +3,7 @@
 A reviewer in `review.pr.reviewers` may take `gate`:
   "verdict"   met when the review's verdict says approve: the body's first line matching `**Verdict:** <value>`,
               whose first word, lowercased and stripped of punctuation, is `approve` or `approved`;
-  "approval"  met when an approval's `account` is the reviewer's `account` (display names are never compared) and,
+  "approval"  met when an approval's `account` is one of the reviewer's accounts (display names are never compared) and,
               where the approval names a `commit`, that commit is the head. Bitbucket ties no approval to a commit, so
               there an approval given at an earlier head still counts.
 A gate is checked only on a current review: the caller never asks for an absent reviewer's gate.
@@ -27,6 +27,14 @@ import re
 from typing import Callable
 
 KINDS = ("approval", "verdict")
+
+
+def identities(reviewer: dict, member: str) -> list[str]:
+    """The values a reviewer's `account` or `author` lists: one string, or each of a list of them; none when unset."""
+    value = reviewer.get(member)
+    if not value:
+        return []
+    return [value] if isinstance(value, str) else list(value)
 VERDICT_LINE = re.compile(r"\*\*Verdict:\*\*\s*(.+)")
 APPROVING = ("approve", "approved")
 REPORT_RESULTS = ("PASSED", "FAILED", "PENDING")
@@ -89,19 +97,22 @@ def report_approval_gate(review: dict, report: dict) -> dict:
     return {"kind": "approval", "met": verdict["met"], "why": f"report {report.get('id')} is PASSED; {verdict['why']}"}
 
 
-def approval_gate(approvals: list, account: str, head: str) -> dict:
-    """Met by an approval from exactly `account`, at the head where the approval names its commit."""
-    mine = [a for a in approvals if isinstance(a, dict) and a.get("account") == account]
+def approval_gate(approvals: list, account: str | list[str], head: str) -> dict:
+    """Met by an approval from exactly `account`, or any one of a list of accounts, at the head where the approval
+    names its commit."""
+    accounts = [account] if isinstance(account, str) else list(account)
+    named = " or ".join(accounts)
+    mine = [a for a in approvals if isinstance(a, dict) and a.get("account") in accounts]
     for approval in mine:
         # An approval that names its commit, even an empty one, counts only at the head; one that names none counts.
         if "commit" not in approval or same_commit(approval["commit"], head):
             at = f" {approval['commit'][:10]}" if "commit" in approval else ""
             when = approval.get("at") or "undated"
-            return {"kind": "approval", "met": True, "why": f"{account} approved{at} ({when})"}
+            return {"kind": "approval", "met": True, "why": f"{approval['account']} approved{at} ({when})"}
     if mine:
         older = ", ".join(sorted({str(a.get("commit") or "")[:10] or "an unnamed commit" for a in mine}))
-        return {"kind": "approval", "met": False, "why": f"{account} approved {older}, not the head {head[:10]}"}
-    return {"kind": "approval", "met": False, "why": f"no approval by {account}"}
+        return {"kind": "approval", "met": False, "why": f"{named} approved {older}, not the head {head[:10]}"}
+    return {"kind": "approval", "met": False, "why": f"no approval by {named}"}
 
 
 def gate(reviewer: dict, review: dict, found: dict, head: str) -> dict | None:
@@ -116,7 +127,7 @@ def gate(reviewer: dict, review: dict, found: dict, head: str) -> dict | None:
     if kind == "approval":
         if reviewer.get("report"):
             return report_approval_gate(review, report or {"id": reviewer["report"], "result": "absent"})
-        return approval_gate(found["approvals"], reviewer["account"], head)
+        return approval_gate(found["approvals"], identities(reviewer, "account"), head)
     raise ValueError(f"unknown gate {kind!r}")
 
 

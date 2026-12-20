@@ -92,7 +92,8 @@ class NeedsKindsDocsTests(unittest.TestCase):
         made = produced(sources())
         self.assertTrue(CORE <= made, made)
         # The tracker's ledger items are given their kind by run-delivery, and the publisher's own source names none.
-        self.assertTrue({"trackerLag", "trackerLedger"} <= produced([PRODUCERS[0].read_text(encoding="utf-8")]))
+        self.assertTrue({"trackerLag", "trackerLedger", "trackerHeld"}
+                        <= produced([PRODUCERS[0].read_text(encoding="utf-8")]))
         self.assertEqual(produced(["no kinds here: `question` item, `drafts` item"]), set())
 
     def test_a_planted_kind_no_producer_emits_is_named_with_its_document(self) -> None:

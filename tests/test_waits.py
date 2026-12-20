@@ -672,6 +672,8 @@ class NeedsYouRowTests(unittest.TestCase):
         given = {
             "trackerLag": ({"detail": "The tracker publisher hasn't posted journal entries 4"}, {}, "The tracker is behind the record"),
             "trackerLedger": ({"detail": "APP-1: the move isn't offered"}, {}, "A tracker update needs a hand"),
+            "trackerHeld": ({"detail": "the follow-up APP-1-F1 (journal entry 4) wasn't filed: Jira requires Components"},
+                            {}, "A follow-up the tracker refused is held"),
             "messagingLedger": ({"detail": "journal entry 4: it holds a configured secret's value"}, {},
                                 "A post to the messaging channel needs a hand"),
             "healthRunning": ({"head": "a" * 40}, {}, "The full health run is under way at aaaaaaa"),
@@ -853,8 +855,8 @@ class SeatStampTests(unittest.TestCase):
 
     def test_the_owner_of_each_kind_is_one_table(self) -> None:
         self.assertEqual(run_delivery.NEED_SCOPES, {
-            "trackerLedger": "delivery", "trackerLag": "delivery", "messagingLedger": "delivery", "compounding": "delivery",
-            "regrant": "delivery",
+            "trackerLedger": "delivery", "trackerLag": "delivery", "trackerHeld": "delivery", "messagingLedger": "delivery",
+            "compounding": "delivery", "regrant": "delivery",
             "laneOutside": "delivery", "sibling": "delivery", "free": "delivery", "paused": "delivery",
             "healthRunning": "queue", "healthFailed": "queue", "healthFlaky": "queue", "baseHealth": "queue",
             "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",

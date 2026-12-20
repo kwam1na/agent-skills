@@ -570,7 +570,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/wait-words.json",
-          "sha256": "4d4be60c96423ddcd616a7d4c3aa9fdeec87111e5ed5c88d2aa3d98790fa5cdf"
+          "sha256": "d9dbc463ea3740662eb2ae425115f0423ef442024102056ef2451867897f5361"
         },
         {
           "path": "skills/orchestrate-work/scripts/check_failures.py",
@@ -1135,7 +1135,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "99dc1a99aa123789a62bf196cacd94e9cc750b04b7816361407dffa147a1958e"
+          "sha256": "b8f8b685a656f2fcfc80bb01899e7ad4cd0085ae3c0dfbc89ab70e6d05284119"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1151,11 +1151,11 @@
         },
         {
           "path": "skills/run-delivery/adapters/tracker_jira.py",
-          "sha256": "f0fc5c61a510d07adb3b7b597a27ae3d156e120221e0dcc0f8d32a3f7cbf91e0"
+          "sha256": "d98b348ee03019eda1b4c06f06e8742adf8fedf30b4af8a06f1e0e664ac3dcc8"
         },
         {
           "path": "skills/run-delivery/adapters/tracker_linear.py",
-          "sha256": "acba7193d03cf9a0f00324d236ca3a73caf6c75276fc1c9c5425e4784c4e848a"
+          "sha256": "0d0fb7aed65e4c859a3bbc9e69fb43b866f31223ce9d05623e94c4190c0fc1d8"
         },
         {
           "path": "skills/run-delivery/assets/adapter-fixture/index.html",
@@ -1171,7 +1171,7 @@
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "2698d9578f86845c4f5841899e4a26cb1e54c67845aee245c01a79512d117446"
+          "sha256": "2e169cac03f048e9ffffb0bd445be322f8dc53867fdc0cc8fd8490ede1c72864"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",
@@ -1187,15 +1187,15 @@
         },
         {
           "path": "skills/run-delivery/scripts/pr_review_gates.py",
-          "sha256": "aa5b0cd1c6fb9cb52d89aabce8d9882ae431e5ba349fa27e0f6a5a8051739d7b"
+          "sha256": "ede70c97c5dc122f39416a96b4e426f2e30ed3623499439fe588691e17b54153"
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "aa765c8e71ca390eb26d58045fbf69cecdc600b59f547963303c71d8d5011041"
+          "sha256": "993176f259d1c3378e689c26a672831bb9dee4e366590d8e2b6abd0bb0bab45f"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
-          "sha256": "62e96faad65951e77a85c428254126c9d9982a1aa9bb3209a94ab74c6e05aa93"
+          "sha256": "0aa3b9b34ccb55ac909228add44300c24c599b191a11118a5f0b22e93ac47a52"
         },
         {
           "path": "skills/run-delivery/templates/evidence.html",

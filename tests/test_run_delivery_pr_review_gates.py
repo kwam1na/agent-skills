@@ -127,6 +127,28 @@ class ApprovalGateTests(unittest.TestCase):
         self.assertTrue(self.gate([{"account": "codex-bot", "name": "C", "at": "t1", "commit": OLDER},
                                    {"account": "codex-bot", "name": "C", "at": "t2", "commit": HEAD}])["met"])
 
+    def test_a_reviewer_listing_several_accounts_is_met_by_an_approval_from_any_one_of_them(self) -> None:
+        reviewer = {"id": "codex", "account": ["codex-bot", "codex-bot-2"], "gate": "approval"}
+
+        def gate(approvals: list) -> dict:
+            found = {"approvals": approvals}
+            self.assertIsNone(gates.members_refusal([reviewer], found))
+            return gates.gate(reviewer, review("text"), found, HEAD)
+
+        for account in ("codex-bot", "codex-bot-2"):
+            with self.subTest(account=account):
+                self.assertEqual(gate([{"account": account, "name": "Codex", "at": "t", "commit": HEAD}]),
+                                 {"kind": "approval", "met": True, "why": f"{account} approved {HEAD[:10]} (t)"})
+        self.assertEqual(gate([{"account": "impostor", "name": "Codex", "at": "t", "commit": HEAD}]),
+                         {"kind": "approval", "met": False, "why": "no approval by codex-bot or codex-bot-2"})
+        self.assertEqual(gate([{"account": "codex-bot-2", "name": "Codex", "at": "t", "commit": OLDER}]),
+                         {"kind": "approval", "met": False,
+                          "why": f"codex-bot or codex-bot-2 approved {OLDER[:10]}, not the head {HEAD[:10]}"})
+        # One string is the list of it, and none is no identity.
+        self.assertEqual(gates.identities({"account": "a"}, "account"), ["a"])
+        self.assertEqual(gates.identities({"account": ["a", "b"]}, "account"), ["a", "b"])
+        self.assertEqual(gates.identities({"author": "A"}, "account"), [])
+
     def test_approvals_present_but_empty_is_unmet_not_refused(self) -> None:
         self.assertEqual(self.gate([]), {"kind": "approval", "met": False, "why": "no approval by codex-bot"})
 
