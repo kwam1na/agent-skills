@@ -1889,7 +1889,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 472
+        "seq": 584
       },
       "path": "laneOwnership",
       "value": {
@@ -1922,10 +1922,7 @@
           "skills/run-delivery/adapters/tracker_jira.py",
           "skills/run-delivery/adapters/tracker_linear.py",
           "skills/orchestrate-work/scripts/merge_queue.py",
-          "skills/orchestrate-work/scripts/delivery_state.py",
           "skills/orchestrate-work/references/journal-kinds.json",
-          "skills/orchestrate-work/references/schemas.json",
-          "skills/orchestrate-work/references/wait-words.json",
           "skills/orchestrate-work/references/orchestration-guide.md",
           "tests/test_run_delivery_tracker.py",
           "tests/test_merge_queue.py",
@@ -1938,7 +1935,10 @@
         ],
         "lane-3": [
           "skills/run-delivery/scripts/pr_review_gates.py",
-          "tests/test_run_delivery_pr_review_gates.py"
+          "tests/test_run_delivery_pr_review_gates.py",
+          "skills/orchestrate-work/references/schemas.json",
+          "skills/orchestrate-work/references/wait-words.json",
+          "skills/orchestrate-work/scripts/delivery_state.py"
         ]
       }
     },
@@ -17920,5 +17920,5 @@
       "removed": true
     }
   ],
-  "through": 582
+  "through": 585
 }
