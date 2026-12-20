@@ -11969,7 +11969,7 @@ def lead_init(args) -> None:
     for lane in c.lanes:  # each story seeded on a lane is assigned it as lead-assign does, after every approval
         if (key := seeded_story(planned, lane)) is not None:
             state_tool("journal", "--kind", "lane.assigned", "--lane", lane, "--subject", key,
-                       "--data", json.dumps({"title": c.stories[key]["title"]}))
+                       "--data", json.dumps({"title": c.stories[key]["title"], "seeded": True}))
     if plan_declared(c):
         with plan_lock(c):
             if not any(entry["type"] == "snapshot" for entry in read_plan_log(c)):
@@ -15433,7 +15433,9 @@ def started_before_ledger(key: str, lines: list[dict]) -> bool:
         return False
     moment = lambda at: datetime.datetime.fromisoformat(at.replace("Z", "+00:00"))
     first = [moment(line["at"]) for line in lines if isinstance(line.get("at"), str)]
-    assigned = [moment(e["at"]) for e in load_state()["journal"] if e["kind"] == "lane.assigned" and e.get("subject") == key]
+    # lead-init's seed is not a start: a story it seeded starts when its lane does, which the ledger records.
+    assigned = [moment(e["at"]) for e in load_state()["journal"] if e["kind"] == "lane.assigned" and e.get("subject") == key
+                and not (e.get("data") or {}).get("seeded")]
     return bool(first and assigned) and min(assigned) < min(first)
 
 

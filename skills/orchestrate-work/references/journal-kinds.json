@@ -982,6 +982,10 @@
         "backfilled": {
           "type": "flag",
           "optional": true
+        },
+        "seeded": {
+          "type": "flag",
+          "optional": true
         }
       },
       "because": {

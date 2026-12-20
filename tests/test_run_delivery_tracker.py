@@ -2267,8 +2267,8 @@ class LaneCommandTests(RunDeliveryTrackerCommandTests):
                           if e["kind"] in ("story.approved", "lane.assigned")],
                          [("story.approved", "FX-2", None, {"title": "Thing one", "plan": "docs/plan.md"}),
                           ("story.approved", "FX-3", None, {"title": "Thing two", "plan": "docs/plan.md"}),
-                          ("lane.assigned", "FX-2", "lane-1", {"title": "Thing one"}),
-                          ("lane.assigned", "FX-3", "lane-2", {"title": "Thing two"})])
+                          ("lane.assigned", "FX-2", "lane-1", {"title": "Thing one", "seeded": True}),
+                          ("lane.assigned", "FX-3", "lane-2", {"title": "Thing two", "seeded": True})])
         self.publish(fx)
         self.assertEqual(backend.read()["issues"]["FX-3"]["status"], "Backlog", "nothing starts before lane-start")
         self.started(fx)
@@ -3739,6 +3739,31 @@ class StartOwedTests(unittest.TestCase):
                 self.assertEqual(self.owed(backfilled, started), wanted)
         # Another story's start isn't this one's.
         self.assertFalse(self.owed(True, False, other=True))
+
+
+class StartedBeforeLedgerTests(unittest.TestCase):
+    """Whether lead-cleanup reads a story the resource ledger has no line for by its patterns: only when the lead
+    assigned it a lane before the ledger's first line. lead-init's seed is no such assignment."""
+
+    setUpClass = classmethod(UnstartedAssignmentTests.setUpClass.__func__)  # run_delivery.py, loaded the same way
+
+    def test_a_story_lead_init_seeded_is_read_by_the_ledger_not_its_patterns(self) -> None:
+        ledger = [{"resource": "branch", "name": "review/EP-1", "story": None, "at": "2026-01-01T00:00:05Z"}]
+        assigned = lambda at, **data: {"kind": "lane.assigned", "lane": "lane-1", "subject": "EP-2", "at": at,
+                                       "data": {"title": "EP-2", **data}}
+        rows = {
+            "assigned before the ledger": ([assigned("2026-01-01T00:00:01Z")], ledger, True),
+            "assigned after it": ([assigned("2026-01-01T00:00:09Z")], ledger, False),
+            "seeded before it": ([assigned("2026-01-01T00:00:01Z", seeded=True)], ledger, False),
+            "seeded, then reassigned before it": ([assigned("2026-01-01T00:00:01Z", seeded=True),
+                                                   assigned("2026-01-01T00:00:02Z")], ledger, True),
+            "the ledger lists the story": ([assigned("2026-01-01T00:00:01Z")], [{**ledger[0], "story": "EP-2"}], False),
+            "no ledger line": ([assigned("2026-01-01T00:00:01Z")], [], False),
+        }
+        for name, (journal, lines, wanted) in rows.items():
+            with self.subTest(name), mock.patch.object(self.run_delivery, "load_state",
+                                                        return_value={"journal": journal}):
+                self.assertEqual(self.run_delivery.started_before_ledger("EP-2", lines), wanted)
 
 
 class BackfilledStartTests(unittest.TestCase):

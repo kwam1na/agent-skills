@@ -56,7 +56,7 @@ TABLE = {
     "record.started": ("H", "note", "base", "", "epic: Delivery started"),
     "story.added": ("H", "decision", "*title* *why*", "", "epic: Story added"),
     "story.approved": ("S", "note", "*title* plan review?", "", "ticket: Plan approved"),
-    "lane.assigned": ("S", "note", "*title* *note?* backfilled?", "", "ticket: Started"),
+    "lane.assigned": ("S", "note", "*title* *note?* backfilled? seeded?", "", "ticket: Started"),
     "review.round": ("S", "note", "round head? startedAt finishedAt verdicts findings refused? restarts?", "answers:review.started", "-"),
     "review.started": ("S", "note", "round head lenses restart moved? *why?*", "", "-"),
     "review.lens.returned": ("B", "note", "round lens verdict findings", "", "-"),
