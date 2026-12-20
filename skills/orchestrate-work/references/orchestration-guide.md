@@ -164,6 +164,7 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
 
   | An entry of this kind | may answer one of this kind |
   | --- | --- |
+  | `lane.assigned` | `assignment.queued` |
   | `review.round` | `review.started` |
   | `candidate.handed` | `candidate.stopped` |
   | `handoff.requeued` | `candidate.stopped` |
@@ -173,6 +174,7 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
   | `blocker.resolved` | `deferral.breached` |
   | `lease.released` | `lease.granted` |
   | `story.unheld` | `story.held` |
+  | `assignment.withdrawn` | `assignment.queued` |
   | `seat.admitted` | `seat.requested` |
   | `partition.resumed` | `partition.held` |
   | `scope.declined` | `scope.requested` |
@@ -188,11 +190,22 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
   local ids: a seat's partition carries them by origin, and the sync writer
   translates them as it ingests a peer's entry, once every entry its `seen`
   names is here. A field of an entry's data the registry types `entry`, such as
-  a `question.answered`'s `question`, travels the same way. The skill page's "Shared records" says how seats, partitions
+  a `question.answered`'s `question`, travels the same way. Beside its two
+  files a partition carries the files its entries name, as `collab.py`'s
+  `CARRIED_FILES` lists them: a `review-artifacts/` tree holding the
+  artifact each of the seat's own `review.recorded` entries names. The sync
+  writer keeps a peer's file before it appends the entry that names it, and
+  never overwrites one. The skill page's "Shared records" says how seats, partitions
   and the sync loop work.
 - **A person's decision says why.** `decision.recorded` needs `data.text` and
   `data.why`, and `blocker.recorded` needs `data.text`; none may be empty or
   only spaces. Give them with `--text` and `--why`.
+- **A lens returns once to each start of a round.** A `review.lens.returned`
+  whose subject, `round` and `lens` match one journaled since that subject's
+  latest `review.started` is refused with `lens_return_duplicate`, and nothing
+  is written. run-delivery's supervisor pass and `review-reduce` both journal a
+  lens's return, whichever sees it first, and each reads that refusal as already
+  journaled. A restart's new start takes each lens's return afresh.
 - **Every kind has an altitude.** `headline` is what a stakeholder reads: what
   landed, each setback and each decision. `story` adds each step an engineer
   follows: rounds, hand-offs, checks. `bookkeeping` is the rest, and a
@@ -320,6 +333,8 @@ the lead and the lanes make them instead, as the commands print them.
 | `lease.released` | On the same ticket, or the epic, naming a subject that isn't a ticket of this delivery: the lease is released. | the ticket, or the epic | Lease released |
 | `story.held` | On the ticket: the lead's reason, in the lead's words. | the ticket | Waiting |
 | `story.unheld` | On the ticket: the lead has cleared its reason, and the story is free to go on. | the ticket | Waiting |
+| `assignment.queued` | On the ticket: the lane it will start on, and the story whose merge starts it. | the ticket | Waiting |
+| `assignment.withdrawn` | On the ticket: the story no longer starts by itself when its blocker merges. | the ticket | Waiting |
 | `release.started` | None: the release posts once it finishes. | nowhere | - |
 | `release.finished` | On the epic: the release shipped, its commit and targets, and who approved it. | the epic | Released |
 | `finish.met` | On the epic: the finish line and the evidence that met it. | the epic | Finish line met |
@@ -436,6 +451,23 @@ decision. Lanes post on their own tickets at the points the lane brief names.
   waiting on it still waits. Any other write that takes a row out of `waiting` drops `waitingFrom` and a `waitingOn`
   still naming KEY. After an acceptance, the accepted lane's row is `idle`, waiting on the accepted story, until it
   lands.
+- To start a story when its blocker merges, queue its assignment:
+  `assignment.queued` with the `lane`, the lane row's `title`, the blocker as
+  `after`, and any `note` and `grants`. The supervisor's `assignments` step,
+  after `reconcile`, gives it once the blocker's `candidate.merged` is on the
+  base, through the same writes as an assignment: its `lane.assigned` answers
+  the queued entry and carries the merge commit as `base`, and the lane's
+  message is kept among the lead's files as `assignments/<KEY>.md`. A merge
+  the queue landed beside commits from outside it is found from the last of its
+  `beside`. Until then the story waits `queued`, in place of its `order` wait on
+  that blocker, so it is never free to start. The queued assignment ends at the
+  story's `lane.assigned`, given or the lead's own, or at
+  `assignment.withdrawn`, which answers it. A blocker stopped or put back in the
+  queue leaves it waiting; one that leaves the delivery's stories, settles with
+  no change, or whose
+  tracker item the snapshot reads completed or canceled with no merged row,
+  strands it, and "Needs you" lists it once, as `assignmentStranded`, until the
+  story is assigned or the assignment withdrawn.
 - For a reason only the lead knows, hold the story: `story.held` with the
   reason in `data.text`, answered by `story.unheld` when the lead clears it. A
   hold also ends when the story is assigned, and nothing more is journalled.
@@ -998,7 +1030,9 @@ or message sessions>`.
    approval is not required. One grant permits one round of one story.
    A round forced by a base merge counts against that bound: a merge forces
    one only when the story's own change reads differently after it, so that
-   round is about the story.
+   round is about the story. A regenerable listing whose digests the merge
+   recomputed reads the same: when the story adds and removes none of its
+   outputs, its lines are compared with each 64-hex digest masked.
 4. Run the repository's compounding check: `<compounding check>`.
 5. Open a draft change request: `<change request command>`, titled
    `<title pattern>`, with a body of Summary, Why, Validation, then the
@@ -1435,6 +1469,9 @@ file, and reads no CI or forge. It returns on the first thing needing the lead:
   request for a scope or request to join, which only this seat may answer, and
   `message.received` records an operator's message from the messaging channel, a
   peer's too on a shared record, for the lead to act on by recording what it decided;
+- a `lane.assigned` after `--after` that answers an `assignment.queued`: the supervisor gave a queued assignment when
+  its blocker merged, and run-delivery's `lead-wake` names the lane's message to send, kept among the lead's files as
+  `assignments/<KEY>.md`;
 - a lane in the `blocked` state. A lane in the `waiting` state waits on a story, which goes on by itself when it
   lands: it wakes no wait, is never reported quiet, isn't in "Needs you" and doesn't hold the close;
 - a standing break: a `base.broken` with no `base.repaired` after it, which this wait hasn't seen, however long before

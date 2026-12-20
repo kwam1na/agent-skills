@@ -375,6 +375,10 @@ class TwoMachinesTests(PlanningRecordCase):
         seat, at = self.merged("FX-3")
         self.assertEqual(seat, seat_a, "a's queue merges b's candidate")
         self.converged("after a's queue merged b's candidate", at)
+        # b captured FX-3's review at its hand-off; a's record holds that artifact byte for byte, carried by b's partition.
+        captured = next(entry for entry in journal(self.b) if entry["kind"] == "review.recorded" and entry["subject"] == "FX-3")
+        artifact = f"review-artifacts/{captured['data']['digest']}.json"
+        self.assertEqual((self.a / artifact).read_bytes(), (self.b / artifact).read_bytes())
         # Only the delivery holder records evidence: b's recording is refused while a holds delivery.
         out = self.run_at(b_repo, "lead-evidence", "record", "FX-3", "--after-build", self.base_build(b_repo), code=2)
         self.assertIn("scope.not_held: only the holder of delivery", out)

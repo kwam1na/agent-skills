@@ -249,7 +249,13 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
     - A new supervisor step, `assignments`, after `reconcile`, delivery-scoped in `SHARED_STEPS`, fires each pending
       assignment whose blocker has a `candidate.merged` entry. It resolves the blocker's merge commit with
       `merge_commit(c.root, c.base_ref, head)` from that entry's `head`, as `settle_landings` does, and while that
-      returns None it waits and fires nothing. Otherwise it runs the assignment through the same function
+      returns None it waits and fires nothing. A merge the queue landed beside a commit from outside it carries
+      `data.beside` on its `candidate.merged`; its landed commit is the first-parent commit on `c.base_ref` whose first
+      parent is `beside[-1]` and whose tree equals `git merge-tree --write-tree beside[-1] head`, the test
+      `landed_beside` used to accept it. `merge_commit` takes that as an optional `onto` argument, and both
+      `settle_landings`, in its landing lookup and its later-merge probe, and this step pass
+      `entry["data"].get("beside", [None])[-1]`, so a beside landing neither stalls a queued assignment nor stops the
+      landing carry. Otherwise it runs the assignment through the same function
       `lead_assign` now calls, `assign_stories`, and journals `lane.assigned` answering the `assignment.queued`, with
       `data.base`, the merge commit. It writes the assignment message to the lead's files as
       `assignments/<KEY>.md`.
@@ -491,7 +497,9 @@ Lane 2, tier 1, not blocked. Test-first. Files: `skills/run-delivery/scripts/run
 `skills/orchestrate-work/SKILL.md`, `skills/run-delivery/SKILL.md`, `skills/delivery-views/assets/line-map.js`,
 `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_waits.py`, `tests/test_lead_wait.py`,
 `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`,
-`tests/delivery_views_page/`, `catalog.json`, `profiles/` and `provenance.lock.json`.
+`tests/delivery_views_page/`, `catalog.json`, `profiles/` and `provenance.lock.json`, and a region grant from lane 1
+on `merge_commit` in `skills/orchestrate-work/scripts/region_ownership.py` and on `LandingTests` in
+`tests/test_region_claims.py`.
 
 **Design.** Decisions 10 and 11.
 
@@ -524,6 +532,13 @@ through the supervisor's pass; `waits` rows in `tests/test_waits.py`; the wake r
   stays pending.
 - The blocker's `candidate.merged` journalled before `c.base_ref` holds its merge commit: the pass assigns nothing and
   the assignment stays pending; once the base holds it, the next pass assigns it with `base` the merge commit.
+- The blocker merges beside two base commits from outside the queue (`candidate.merged` with two `beside` entries,
+  so `beside[0]` and `beside[-1]` differ): one pass assigns it with `base` the landed commit. This row fails at the
+  current base, where `merge_commit` returns None for good. On the same fixture, the beside `candidate.merged`
+  journalled while `c.base_ref` holds the outside commits but not the landing: the pass assigns nothing; once the base
+  holds the landing, the next pass assigns it with `base` the landed commit, not `beside[-1]`.
+- In `LandingTests`: a story that lands beside two base commits settles, and its lane's claim carries to the landed
+  commit. This row fails at the current base, where `settle_landings` never advances past that merge.
 - The blocker stopped, then re-queued: still pending. The blocker removed from the plan: one `assignmentStranded` item;
   `--withdraw` clears it.
 - The tracker snapshot `story_readiness` reads shows the blocker canceled (a completed or canceled state type) with no
@@ -647,6 +662,26 @@ Lane 3, tier 1, after V26-3599. Test-first. Files: `skills/delivery-views/script
 it, round 3 lists the closure again: round 3 has no settled note for F, in the native and the plan projection
 (`commits` given), and `fit_plan_review`'s closure count is 1. F raised again in round 3 and closed in round 4: round
 4's note stands. Another lens closing F's id: settled as today, F's own state unchanged.
+
+### V26-4326. Check that both sides' changes survive a hand-resolved merge conflict
+
+Lane 1, tier 1, not blocked; added after approval, on the operator's 2026-12-19 ruling. Test-first. Files:
+`skills/run-delivery/scripts/run_delivery.py` (a region grant on `lead-integrate merged` and `base-merge`'s finish),
+`skills/run-delivery/SKILL.md` (a region grant on their rows), and a new test module, `tests/test_merge_check.py`.
+
+**Design.** For each conflicted path, the check reads the merge base, `HEAD` and `MERGE_HEAD` from `git merge-base HEAD
+MERGE_HEAD`, never git's index stages, which `git add` empties. Every inserted or replaced hunk of each side, against
+the merge base, must appear verbatim in the resolved file; a hunk the other side's addition sits inside is set aside
+once that addition is taken out. For a Python file it also parses the result and names every test defined more than
+once. `lead-integrate merged --conflict PATH` and the lane's `base-merge` finish run it before recording the merge and
+refuse while anything is missing, unless the lead names the hunk with `--keep PATH:LINE --why TEXT`, which is journalled
+with the merge. `merge-check` runs it alone, during a conflicted merge, and writes nothing.
+
+**Test scenarios.** In `tests/test_merge_check.py`, on a fixture repository where one side moves a block of tests into
+a new class and the other adds a subtest inside the block: taking either side whole is refused, naming the lost hunk;
+the correct resolution passes, before and after `git add`; keeping both sides is refused, naming each test defined twice
+or the parse error; a named `--keep` is journalled and the merge recorded; a hunk that fails only because the other
+side's insertion sits inside it passes once that insertion is set aside.
 
 ## Tracker changes before setup
 

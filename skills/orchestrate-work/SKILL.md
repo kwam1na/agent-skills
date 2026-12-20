@@ -899,7 +899,9 @@ python3 -B scripts/delivery_state.py --dir <state directory> capture-review \
 The lead reads it when checking a hand-off.
 
 The command stores original outcome bytes in a digest-addressed
-`review-artifacts/` file and appends a `review.recorded` entry. Repeating
+`review-artifacts/` file and appends a `review.recorded` entry. On a shared
+record a peer seat's artifact arrives with its partition, before its entry; one
+that hasn't is named by its digest and the seat that recorded it. Repeating
 the same capture or an older exact prefix does not append another event or
 replace newer history. An extension must retain every prior source byte;
 rewritten prior rounds are refused. It never creates a run,
@@ -1001,7 +1003,8 @@ nothing below applies to it, and an existing record never becomes shared.
 - **Partitions.** `scripts/collab.py` keeps each seat's partition as a commit
   chain at `refs/agent-skills/<key>/<seat>` on the base remote, holding its
   `delivery-partition/1` document and the seat's own entries, their links by
-  origin. It is
+  origin, and a `review-artifacts/` tree of the artifacts its own
+  `review.recorded` entries name (`CARRIED_FILES`). It is
   pushed fast-forward only. Peers' chains are fetched by explicit refspec into
   `refs/agent-skills-peers/<key>/<seat>`, so no branch, tag or configured
   refspec changes. Each value's origin is kept beside the record, on this
@@ -1099,7 +1102,7 @@ an unshared record every step runs, as before. run-delivery's
 
 | Step | Runs on |
 | --- | --- |
-| `reconcile`, `regions`, `peers`, `target`, `grants`, `planView`, `finish`, `publish`, `cleanupBeforeClose`, `friction`, `closeOut`, `carried` | the machine whose seat holds `delivery` |
+| `reconcile`, `assignments`, `regions`, `peers`, `target`, `grants`, `planView`, `finish`, `publish`, `cleanupBeforeClose`, `friction`, `closeOut`, `carried` | the machine whose seat holds `delivery` |
 | `fullHealth` | the machine whose seat holds `queue` |
 | `lenses`, `cleanup`, `deferrals` | every machine, for the stories of the lanes its seat holds, whose checkouts and review rounds are there |
 | `blockers` | every machine, journalling only blockers about its own supervisor's children |
@@ -1153,6 +1156,7 @@ replaced, by the journal.
 | `evidence-page.json`, `evidence-notes.json` | written only by `delivery`'s holder, which carries the notes when it passes delivery on; the seat taking it sets its own earlier page and merged-base recordings aside |
 | `friction.md` | carried by `delivery`'s holder |
 | `full-health.lock`, `full-health.log`, `supervisor.blockers.json`, `supervisor.jsonl`, `supervisor.live.log`, `supervisor.log`, `supervisor.{name}.log`, `supervisor.stop`, `wait.json`, `lead-wait.json`, `lead-woke.json`, `wakes.jsonl`, `wakes.read` | local |
+| `assignments/{key}.md` | local to `delivery`'s holder, whose `assignments` step writes a queued assignment's message there when it gives it; the record's `lane.assigned` entry, which answers the `assignment.queued` one, is what reaches peers |
 | flow log `resolutions` | carried by the resolving seat, keyed by the resolved entry's origin |
 | flow log `targets`, `target-quiet.json`, `target-settle.lock` | local to `delivery`'s holder, whose `target` step alone reads them and who alone sets the window; a settle and a delivery handover hold the lock in turn, so the handover carries every settle made before it and none follows it; what it settles reaches peers as the record's `target.settled` entries. Passing delivery on carries the window and, for each target peer, the head of the last merge it settled: the seat taking it marks the merge its own reading of that peer's journal gives the head, and starts its quiet window at the take |
 | flow log `finish` | replaced: by the record's `finish.met` entries, whatever their origin |

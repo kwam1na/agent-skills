@@ -3702,6 +3702,65 @@
       },
       "head": "The channel said the lead isn't listening, replying to entry 8",
       "line": "The lead isn't listening; it reads this when it runs lead-wait again."
+    },
+    {
+      "kind": "lane.assigned",
+      "lane": "lane-2",
+      "subject": "APP-31",
+      "data": {
+        "title": "Lane 2",
+        "base": "cccccccccccccccccccccccccccccccccccccccc"
+      },
+      "head": "Lane 2 picked up APP-31",
+      "line": "Lane 2. From ccccccc, where its blocker merged"
+    },
+    {
+      "kind": "lane.assigned",
+      "lane": "lane-2",
+      "subject": "APP-32",
+      "data": {
+        "title": "Lane 2",
+        "note": "Start with the schema",
+        "base": "dddddddddddddddddddddddddddddddddddddddd"
+      },
+      "head": "Lane 2 picked up APP-32",
+      "line": "Lane 2. Start with the schema. From ddddddd, where its blocker merged"
+    },
+    {
+      "kind": "assignment.queued",
+      "lane": "lane-2",
+      "subject": "APP-33",
+      "data": {
+        "lane": "lane-2",
+        "title": "Lane 2",
+        "after": "APP-30"
+      },
+      "head": "The lead queued APP-33 for Lane 2",
+      "line": "It starts when APP-30 merges"
+    },
+    {
+      "kind": "assignment.queued",
+      "lane": "lane-1",
+      "subject": "APP-34",
+      "data": {
+        "lane": "lane-1",
+        "title": "Lane 1",
+        "after": "APP-30",
+        "note": "Its schema first",
+        "grants": [
+          "docs/solutions/a.md"
+        ]
+      },
+      "head": "The lead queued APP-34 for Lane 1",
+      "line": "It starts when APP-30 merges. Its schema first"
+    },
+    {
+      "kind": "assignment.withdrawn",
+      "lane": "lane-1",
+      "subject": "APP-34",
+      "data": {},
+      "head": "The lead withdrew APP-34's queued assignment",
+      "line": ""
     }
   ]
 }

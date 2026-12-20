@@ -1135,7 +1135,7 @@ class LostSignalTests(unittest.TestCase):
 
     def supervisor(self, state: Path) -> flow.Supervisor:
         sup = object.__new__(flow.Supervisor)
-        sup.c = types.SimpleNamespace(state=state, delivery="FX-1", load_delivery=lambda delivery: None)
+        sup.c = types.SimpleNamespace(state=state, flow_log=state, delivery="FX-1", load_delivery=lambda delivery: None)
         sup.once, sup.before_signals, sup.signalled = False, {signal.SIGTERM: flow._terminate}, None
         sup.lose = lambda: False
         return sup
@@ -1163,6 +1163,45 @@ class LostSignalTests(unittest.TestCase):
             later.assert_not_called()
             status = json.loads((Path(tmp) / flow.SUPERVISOR_FILE).read_text())
             self.assertEqual((status["state"], status["why"], status["signal"]), ("stopped", "signal", "SIGTERM"))
+
+    def test_a_signal_whose_raise_was_lost_before_the_wait_ends_the_wait(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "state.json").write_text("{}\n")
+            sup = self.supervisor(Path(tmp))
+            sup.keep_alive = mock.Mock(side_effect=AssertionError("the wait went on after the signal"))
+            self.swallowed(sup)
+            began = time.monotonic()
+            with self.assertRaises(SystemExit) as stopped:
+                sup.wait_between_passes(30)
+            self.assertEqual(stopped.exception.code, 128 + signal.SIGTERM)
+            self.assertLess(time.monotonic() - began, 5)
+            sup.keep_alive.assert_not_called()
+            status = json.loads((Path(tmp) / flow.SUPERVISOR_FILE).read_text())
+            self.assertEqual((status["state"], status["why"], status["signal"]), ("stopped", "signal", "SIGTERM"))
+
+    def test_with_no_signal_recorded_the_wait_returns_at_its_deadline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "state.json").write_text("{}\n")
+            sup = self.supervisor(Path(tmp))
+            sup.keep_alive = mock.Mock()
+            began = time.monotonic()
+            sup.wait_between_passes(0.5)
+            self.assertGreaterEqual(time.monotonic() - began, 0.5)
+            self.assertLess(time.monotonic() - began, 5)
+            self.assertTrue(sup.keep_alive.called)
+            self.assertFalse(sup.stop_asked())
+            self.assertFalse((Path(tmp) / flow.SUPERVISOR_FILE).exists())
+
+    def test_a_recorded_stop_request_ends_the_wait(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "state.json").write_text("{}\n")
+            sup = self.supervisor(Path(tmp))
+            sup.keep_alive = mock.Mock(side_effect=AssertionError("the wait went on after the stop request"))
+            flow.lead_file(sup.c, "supervisor.stop").write_text("{}\n")
+            began = time.monotonic()
+            sup.wait_between_passes(30)
+            self.assertLess(time.monotonic() - began, 5)
+            sup.keep_alive.assert_not_called()
 
 
 # -- an integration step's target peers and the settle the supervisor journals, decided in-process

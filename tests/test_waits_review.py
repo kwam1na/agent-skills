@@ -120,6 +120,54 @@ class RoundInFlightTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual([e["data"]["round"] for e in self.journal(fx, "review.lens.returned")], [1, 1])
 
+    def test_a_return_another_reader_journaled_first_is_refused_and_read_as_journaled(self) -> None:
+        fx, wt, review, lenses = self.lane()
+        code, out = fx.flow("review-prepare", "FX-2", "--round", "1", cwd=wt)
+        self.assertEqual(code, 0, out)
+        write_results(review, 1, "FX-2", lenses)
+        # review-reduce read the record before the supervisor's pass journaled both returns.
+        stale = fx.call("load_state", cwd=wt)
+        code, out = fx.flow("lead-run", "--once", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(self.journal(fx, "review.lens.returned")), 2)
+        self.assertEqual(fx.call("journal_returns", "FX-2", review, stale, cwd=wt), [])
+        self.assertEqual(len(self.journal(fx, "review.lens.returned")), 2)
+        code, out = fx.flow("review-reduce", "FX-2", "--round", "1", cwd=wt)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(self.journal(fx, "review.lens.returned")), 2)
+
+    def test_a_refused_start_or_return_stops_its_step_and_journals_nothing(self) -> None:
+        fx, wt, review, lenses = self.lane()
+        record = fx.tmp / "record"
+        tool = fx.release / "skills/orchestrate-work/scripts/delivery_state.py"
+
+        def regrant(lane: str) -> None:
+            # The record's row names another lane than the one review-prepare journals as, so the state tool refuses.
+            doc = json.loads(sh(sys.executable, "-B", tool, "--dir", record, "show", cwd=fx.main).stdout)
+            planned = [{**row, "lane": lane} if row["subject"] == "FX-2" else row for row in doc["state"]["planned"]]
+            sh(sys.executable, "-B", tool, "--dir", record, "patch", "--writer", "lead", "--version",
+               str(doc["state"]["version"]), "--patch", json.dumps({"laneOwnership": None, "planned": planned}))
+
+        regrant("lane-2")
+        code, out = fx.flow("review-prepare", "FX-2", "--round", "1", cwd=wt)
+        self.assertEqual(code, 2, out)
+        self.assertIn("journal review.started failed", out)
+        self.assertIn("writer_not_owned", out)
+        self.assertFalse((review / "round-1.meta.json").exists())
+        self.assertFalse((fx.tmp / "flow-log/FX-2.prepares.jsonl").exists())
+        self.assertEqual(self.journal(fx, "review.started"), [])
+        # A refused return other than a duplicate stops review-reduce too, rather than being read as journaled.
+        regrant("lane-1")
+        code, out = fx.flow("review-prepare", "FX-2", "--round", "1", cwd=wt)
+        self.assertEqual(code, 0, out)
+        write_results(review, 1, "FX-2", lenses)
+        regrant("lane-2")
+        code, out = fx.flow("review-reduce", "FX-2", "--round", "1", cwd=wt)
+        self.assertEqual(code, 2, out)
+        self.assertIn("journal review.lens.returned failed", out)
+        self.assertIn("writer_not_owned", out)
+        self.assertEqual(self.journal(fx, "review.lens.returned"), [])
+
     def test_each_lens_result_is_journaled_once_whichever_sees_it_first_and_a_mismatched_one_never(self) -> None:
         fx, wt, review, lenses = self.lane()
         code, out = fx.flow("review-prepare", "FX-2", "--round", "1", cwd=wt)
