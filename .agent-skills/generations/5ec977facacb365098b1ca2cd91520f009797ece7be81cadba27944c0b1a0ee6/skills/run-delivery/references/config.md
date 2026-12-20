@@ -290,7 +290,7 @@ with the stories whose brief asks for it.
   is pending and no check is, or until `waitSeconds`; without `--wait`, it reads once. A failed check refuses at once.
   The legacy shape has no settle, so its reviewer is `pending` until current.
 - **A silent reviewer.** A required reviewer `silent` stops `pr-review`, with or without `--wait`, and
-  `pr-review-current`, with exit 3 where every other refusal exits 2. The stderr line starts `run-delivery: silent
+  `pr-review-current`, with exit 3 where a refusal exits 2. The stderr line starts `run-delivery: silent
   reviewer`: the pipeline is green at the head but that reviewer posted nothing since. Before it exits, `pr-review`
   records every reviewer, the silent one as `silent`. The lane doesn't run the wait again: it hands off with
   `--blocked pr-review="<that line>"` and a `--pr-review-triage` for every current review, as any hand-off. `handoff`
@@ -550,10 +550,14 @@ command.
 
 An adapter exits 0 with its JSON, 1 with a message on stderr, or 75 (`EX_TEMPFAIL`) when the failure is transient: a
 timeout, a connection error, or an HTTP 5xx or 429. A 4xx, and anything else, is exit 1. A `forge.argv` adapter of
-your own should do the same. Only a PR-review wait retries exit 75: `reviews` in `pr-review --wait`, and `get` and
-`reviews` in `pr-review-current --wait`, from 5 seconds doubling to at most 60, until the wait's deadline, where the
-refusal carries the last transient message. The `find` before each wait, every call without `--wait`, and every other
-command refuse at once. So a `reviewGate`'s `timeoutSeconds` must exceed `review.pr`'s `waitSeconds` by at least 120,
+your own should do the same. Among run-delivery's commands only a PR-review wait retries exit 75: `reviews` in
+`pr-review --wait`, and `get` and `reviews` in `pr-review-current --wait`, from 5 seconds doubling to at most 60, until
+the wait's deadline, where the refusal carries the last transient message. `pr-review-current` exits 75 for a
+last call that failed transiently, with or without `--wait`, and 4 when its wait ended before every required review
+arrived, so the merge queue can tell either from a refusal, which exits 2. The `find` before each wait, every call
+without `--wait`, and every other command refuse at once. The merge queue tries the binding's `candidate`, `ready`,
+`reviewGate` and `merge` steps again on exit 75 the same way, for the binding's `forgeRetrySeconds` (300 by default),
+then puts the candidate back to the queue as `forge_unavailable` and leaves the base alone. So a `reviewGate`'s `timeoutSeconds` must exceed `review.pr`'s `waitSeconds` by at least 120,
 so that the last backoff and one adapter call fit inside it. With `forge.mergeNeedsReady` set, `doctor` reports a delivery without the `readyPullRequests` grant, and
 `lead-init` refuses it.
 
