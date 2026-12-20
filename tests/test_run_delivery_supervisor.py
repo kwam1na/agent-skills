@@ -2804,11 +2804,24 @@ class HandOffNamesChecksTests(unittest.TestCase):
         head["selection"]["catalogue"] = [{**catalogue["tests.test_one"]},
                                           {**catalogue["tests.test_two"], "argv": [sys.executable, "-B", "tools/gone.py"]},
                                           new, needy, {**new, "id": "check"}]
-        out = hand_off(fx, "FX-2", "lane-1", checks="tests.test_two,tests.test_new", files={
+        lane = {}
+
+        def ran_new(wt: Path, url: str) -> None:
+            # A pass of the check the story adds, at the head, as the lane's runner records one: the candidate's
+            # catalogue here reuses a binding check's id on purpose, which run-checks refuses, so it can't run it.
+            lane["head"] = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+            tree = sh("git", "rev-parse", "HEAD^{tree}", cwd=wt).stdout.strip()
+            with (wt / ".orchestration/review/FX-2/checks.jsonl").open("a") as kept:
+                kept.write(json.dumps({"check": "tests.test_new", "head": lane["head"], "tree": tree,
+                                       "result": "passed", "at": "2026-01-01T00:00:00Z", "where": "runner"}) + "\n")
+
+        out = hand_off(fx, "FX-2", "lane-1", checks="tests.test_two,tests.test_new", before=ran_new, files={
             ".agents/orchestration.json": json.dumps(head, indent=2),
             "tests/test_new.py": f"from pathlib import Path\nPath({str(ran)!r}).write_text('ran')\n",
             "tests/test_three.py": "# a module in neither catalogue\n"})
         self.assertIn("- checks run: tests.test_two, tests.test_new (added by this story)", out)
+        # The added check's record is shown with its head, as a base check's is.
+        self.assertIn(f"tests.test_new recorded at {lane['head'][:10]}: passed", out)
         self.assertEqual(self.item(fx)["namedChecks"], ["tests.test_two", "tests.test_new"])
         handed = self.item(fx)["head"]
         # The lane's working tree, not its head, now says otherwise: acceptance reads the head.

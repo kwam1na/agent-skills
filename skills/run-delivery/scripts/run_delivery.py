@@ -4406,16 +4406,16 @@ def mutants_cmd(args) -> None:
     raise SystemExit(code)
 
 
-def handoff_records(key: str, head: str) -> dict[str, dict]:
-    """For each check the binding defines and doesn't exclude from reuse, the latest record the lane keeps at `head` or
-    its nearest ancestor, whatever its result, so a later failure replaces an earlier pass. A record from `check` or
-    from a gate counts alike; one at a commit `head` doesn't hold is left out, and so is a latest one that was skipped,
-    which no evidence entry can carry. Whether a record applies is the queue's to answer."""
+def handoff_records(key: str, head: str, also=()) -> dict[str, dict]:
+    """For each check the binding defines and doesn't exclude from reuse, and each id in `also`, the latest record the
+    lane keeps at `head` or its nearest ancestor, whatever its result, so a later failure replaces an earlier pass. A
+    record from `check` or from a gate counts alike; one at a commit `head` doesn't hold is left out, and so is a latest
+    one that was skipped, which no evidence entry can carry. Whether a record applies is the queue's to answer."""
     c = cfg()
     records = kept_records(review_dir(key))
     excluded = {entry.get("check") for entry in ((c.binding or {}).get("reuse") or {}).get("exclude") or []
                 if isinstance(entry, dict)}
-    known = set(binding_checks(c.binding)) - excluded
+    known = (set(binding_checks(c.binding)) | set(also)) - excluded
     distance: dict[str, int | None] = {}
 
     def behind(commit: str) -> int | None:
@@ -7512,6 +7512,8 @@ def handoff(args) -> None:
         if base_merge.get("grantedPaths"):
             post += f" Lines granted at a merged-in base, not reviewed: {granted_shown}."
     records = handoff_records(key, head)
+    # A check the story adds to the catalogue is no base check, so no evidence carries its record; the message shows it.
+    shown = handoff_records(key, head, also=added) if added else records
     posted = handoff_and_post(c, key, lane, head, args.pr, len(rounds), post, ran, base_merge, list(records.values()))
     histories = [f"r{o['round']}: {round_history_text(o)}" for o in outcomes if round_history_text(o)]
     print("\n".join([
@@ -7527,7 +7529,7 @@ def handoff(args) -> None:
         f"- review lenses: {lenses_text(story_lenses, lenses_reason, requested)}",
         f"- validation: {validation}",
         *(f"- {line}" for line in guarded),
-        *([f"- checks run: {checks_shown(ran, added)}", f"- checks run, as recorded: {checks_recorded(ran, records)}"]
+        *([f"- checks run: {checks_shown(ran, added)}", f"- checks run, as recorded: {checks_recorded(ran, shown)}"]
           if ran else []),
         f"- check records: {records_shown(records)}",
         *([f"- {unrun_line}"] if unrun_line else []),
