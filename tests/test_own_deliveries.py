@@ -27,7 +27,7 @@ CATALOGUE_MODULES = (
     "fault_injection", "fixture_repositories", "forge_adapters", "handoff_listing", "historical_qualifications", "hive_knowledge_adapter", "hooks", "host_exposure", "jira_profile", "journal_kinds", "journal_shape", "knowledge_library", "lane_changes", "lane_rows",
     "lane_ruling_corpus", "lead_assign_owns", "lead_plan_changes", "lead_add_lane", "lead_wait", "lifecycle", "linear_profile", "linear_qualification", "live_address_corpus", "machine",
     "measure_test_writes",
-    "merge_occurrence", "merge_queue", "messaging_adapters", "messaging_contract", "narrator", "needs_kinds_docs",
+    "merge_check", "merge_occurrence", "merge_queue", "messaging_adapters", "messaging_contract", "narrator", "needs_kinds_docs",
     "no_current_set_names", "orchestration_adopter", "orchestration_render",
     "orchestration_state", "own_deliveries", "ownership_lock_race", "product_descriptors", "product_launcher", "product_release",
     "plan_sync",
