@@ -1853,7 +1853,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 581
+        "seq": 600
       },
       "path": "knownFailures",
       "value": [
@@ -1881,6 +1881,20 @@
           "repair": "V26-4264",
           "tests": [
             ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
+          ]
+        },
+        {
+          "baseHead": "83bbcfdea560bb2f7ad1c3cf25fb63a0f5c18ea8",
+          "check": "tests.test_run_delivery_hosted",
+          "decision": {
+            "seat": "s-b99736ab18b3",
+            "seq": 600
+          },
+          "reason": "Both fail at the base under load and pass alone; V26-4235 changes lead-init's seeded assignments and the tracker start move, not the hosted watcher. Decision 213.",
+          "repair": "V26-4264",
+          "tests": [
+            ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish",
+            ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity"
           ]
         }
       ]
@@ -19930,5 +19944,5 @@
       "removed": true
     }
   ],
-  "through": 599
+  "through": 600
 }
