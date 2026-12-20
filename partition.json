@@ -12577,10 +12577,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 268
+        "seq": 336
       },
       "path": "queue[subject=V26-3596]/stage",
-      "value": "queued"
+      "value": "checking"
     },
     {
       "origin": {
