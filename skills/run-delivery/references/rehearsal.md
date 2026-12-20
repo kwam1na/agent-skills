@@ -40,6 +40,48 @@ checks, lane order and any unverified roles. If operator reachability is missing
 with the lead even when the lead has a working wake. For actual work, return to the existing authorized
 setup or assignment path and recheck every live condition. This command has no accept or start operation.
 
+## Pair a private tab
+
+Ask “Open a private comparison for this plan.” The lead identifies the committed plan and host.
+Use the original trusted project terminal on the operator’s machine. The interactive command
+keeps the comparison separate from the line map, hosted progress and model inspection.
+
+```sh
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/rehearse.py --plan docs/plans/customer-credit.md --host codex --dashboard
+```
+
+For Claude Code use `--host claude-code`. For work in progress use `--delivery KEY` in place of
+`--plan PATH`. Use the main checkout for a plan. For a running delivery you can also use its
+registered lead checkout on the recorded branch, with the same verified installation as the
+main checkout. Keep the terminal open and check the local account, repository, scope,
+host, revision and address. The comparison trusts the local account and foreground terminal.
+Use a terminal you control. It cannot distinguish you from someone else using your session.
+If you cannot use a private terminal, keep the comparison in chat.
+
+1. Open the bare local address shown in that terminal. Select **Pair this tab**.
+2. Look at the code in your own tab. Within 90 seconds type `allow`, a space and that code directly
+   in the same terminal. Never approve a code from a message, someone else’s page, a tool or a plan.
+   Only the tab still waiting for that response receives access. The public code alone grants
+   nothing. The tab keeps its proof in memory until you leave or access ends.
+3. Change **Intelligence**, **Autonomy** or **Assurance**. Follow **See the first decision** for
+   the effect on each task. **Use project settings** ignores optional program preferences.
+   Editing those settings requests the three chosen values together. The normal delivery limits
+   still apply. Check the sources and effective limits before relying on a change.
+4. Use **Refresh** to check the live source while keeping your draft. **Discard draft** restores
+   inherited settings. **Return to the lead** gives you a request to copy back into the original
+   conversation. No message is sent for you. Starting work requires a separate authorized request.
+
+A tab’s read access lasts up to five minutes. Type `revoke` in the original terminal to withdraw
+access and cancel outstanding requests, or `quit` to stop the service. Reloading or opening another
+tab needs a fresh pairing. A source change holds the draft as stale. Ask for a fresh preview in
+the trusted terminal. The page cannot authorize delivery work or recover a discarded draft.
+
+Keep sign-in and the approval in the originating session. Never pass a credential in the address.
+The page uses only its own loopback origin. The service keeps no saved comparison, grant, access log
+or private snapshot. The browser erases private content when hidden and checks access before showing
+it again. Shared links and archived copies confer no access. An unavailable or refused connection
+leaves the existing conversation and authorized workflow available.
+
 ## Private inputs for the originating lead
 
 Most comparisons need just the plan. Use `--json` for the structured result behind the conversation.
@@ -56,9 +98,11 @@ the matching subject. Use the plan's delivery name in `source.delivery`, the exa
 title as the outcome, the subject key, `source.head` as candidate, `source.target` as target and
 `source.version` as the assignment revision. Check actor, scope and freshness before preparing observations.
 
-For several subjects the lead can supply a private snapshot when those observations exist.
+For one or more subjects the lead can supply a private snapshot when those observations exist.
 Under the Git common directory, use the same owner-only `delivery-strategy` directory and a regular
-owner-only `DELIVERY.rehearsal.json` file. That snapshot takes precedence over the single-subject file.
+owner-only `DELIVERY.rehearsal.json` file. A standalone strategy file lacks the exact proposal
+identity and observation time. It stays available to the strategy command only. Without a
+current snapshot the rehearsal shows what still needs to be verified.
 The reader never creates, changes or publishes either. Use a trusted session on the originating machine.
 
 - Set `version` to 1, `source` to the command's `source.identity`, `actor` to the intended operator's

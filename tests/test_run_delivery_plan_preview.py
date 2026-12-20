@@ -2028,6 +2028,41 @@ class DeliveryRehearsalTests(unittest.TestCase):
         self.assertEqual(self.shop.read("--risk", "SHOP-12=financial")["stories"][1]["riskFloor"], "advanced")
         self.assertEqual(self.shop.read()["stories"][1]["riskFloor"], "advanced")
 
+    def test_a_strategy_subject_cannot_supply_the_missing_identity_of_a_private_preview(self):
+        shop = self.shop
+        other = shop.plan.with_name("another-credit-plan.md")
+        other.write_text(shop.plan.read_text().replace("Sell on credit", "Another proposal"))
+        setup = shop.live_setup()
+        (shop.config / "deliveries/SHOP-10.json").write_text(json.dumps(setup))
+        commit(shop.root, "Set up the original proposal alongside another with the same subject")
+        reader = shop.reader()
+        with contextlib.chdir(shop.root):
+            def contexts():
+                return (reader.read_context(shop.plan_path, "codex"),
+                        reader.read_context(str(other.relative_to(shop.root)), "codex"),
+                        reader.read_context(None, "codex", delivery="SHOP-10"))
+
+            source = contexts()[0]["source"]
+            snapshot = shop.observe(source)
+            credit = snapshot["subjects"]["SHOP-12"]
+            original, sibling, live = contexts()
+            self.assertEqual(original["observed"]["subjects"]["SHOP-12"], credit)
+            for candidate in (sibling, live):
+                for key in ("head", "delivery", "version"):
+                    self.assertEqual(candidate["source"][key], source[key])
+                self.assertNotEqual(candidate["source"]["identity"], source["identity"])
+                self.assertFalse(candidate["observed"])
+
+            # The standalone command still owns this exact subject, but it has no observation envelope.
+            shop.private.unlink()
+            standalone = shop.private.with_name("customer-credit.json")
+            standalone.write_text(json.dumps(credit))
+            standalone.chmod(0o600)
+            self.assertEqual(reader.strategy.private_facts("customer-credit"), credit)
+            for context in contexts():
+                self.assertFalse(context["observed"])
+                self.assertFalse(reader.rehearsal.compare(context)["stories"][1]["proposal"]["roles"])
+
     def test_program_project_and_named_preset_on_the_installed_command(self):
         shop = self.shop
         shop.register()
@@ -2850,8 +2885,11 @@ class DeliveryRehearsalTests(unittest.TestCase):
         self.assertIn("Reviewer availability unverified", chat)
         segments = re.split(r"\nLane [12] · ", chat)
         self.assertEqual(len(segments), 4)
+        self.assertEqual(chat.count("independent review of the highest-risk change"), 1)
+        self.assertIn("Added — independent review", segments[0])
+        self.assertEqual(chat.count("Approve the strategy"), 1)
         for part in segments[1:]:
-            self.assertIn("Added — independent review", part)
+            self.assertIn("Still required — tests", part)
         self.assertIn("Authority unverified.", segments[-1])
         self.assertNotIn("smoke", segments[-1])
         self.assertIn("smoke", segments[1])
@@ -3069,6 +3107,245 @@ class DeliveryRehearsalTests(unittest.TestCase):
         view = shop.read("--autonomy", "autonomous")
         self.assertEqual(view["installation"], "missing")
         self.assertFalse(view["ready"])
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class PairedPresentationTests(unittest.TestCase):
+    def test_only_the_foreground_owner_of_the_same_terminal_can_confirm_a_request(self):
+        dashboard = RehearsalCheckout(self).reader().preview_dashboard
+        stdin = types.SimpleNamespace(isatty=lambda: True, fileno=lambda: 4)
+        stdout = types.SimpleNamespace(isatty=lambda: True, fileno=lambda: 5)
+        streams = types.SimpleNamespace(stdin=stdin, stdout=stdout)
+        names = {4: "operator", 5: "operator"}
+        device = types.SimpleNamespace(st_uid=21)
+        group = 12
+        terminal = types.SimpleNamespace(name="posix", ttyname=names.__getitem__, tcgetpgrp=lambda fd: group,
+                                         getpgrp=lambda: 12, fstat=lambda fd: device, geteuid=lambda: 21)
+        patch = unittest.mock.patch
+        with patch.object(dashboard, "sys", streams), patch.object(dashboard, "os", terminal):
+            self.assertTrue(dashboard.terminal())
+            names[5] = "elsewhere"
+            self.assertFalse(dashboard.terminal())
+            names[5] = "operator"
+            group = 13
+            self.assertFalse(dashboard.terminal())
+            group = 12
+            device.st_uid = 22
+            self.assertFalse(dashboard.terminal())
+            device.st_uid = 21
+            self.assertTrue(dashboard.terminal())
+
+            def confirm(*, lose_foreground):
+                def answer(_):
+                    nonlocal group
+                    if lose_foreground:
+                        group = 13
+                    return next(commands)
+
+                commands = iter(("allow FACE-0001", "quit"))
+                with (patch.object(dashboard, "Dashboard") as server, patch("builtins.input", answer),
+                      patch("builtins.print")):
+                    panel = server.return_value.__enter__.return_value
+                    panel.source = dict(record=None, delivery="Credit", host="codex")
+                    self.assertEqual(dashboard.serve(None, None, {}), 0)
+                    panel.revoke.assert_called_once()
+                    return panel.authorize
+
+            confirm(lose_foreground=False).assert_called_once_with("FACE-0001")
+            confirm(lose_foreground=True).assert_not_called()
+
+    def test_only_the_configured_lead_can_use_a_separate_install_of_the_same_generation(self):
+        shop = RehearsalCheckout(self)
+        setup = shop.live_setup()
+        (shop.config / "deliveries/SHOP-10.json").write_text(json.dumps(setup))
+        commit(shop.root, "Live lead setup")
+        lead = shop.root / ".orchestration/lanes/SHOP-10"
+        saved = shop.home / "saved"
+        lead.rename(saved)
+        base = "preview/credit"
+        sh("git", "worktree", "add", "-q", "-b", base, lead, "HEAD", cwd=shop.root)
+        (saved / ".orchestration").rename(lead / ".orchestration")
+        shutil.copytree(shop.root / ".agent-skills", lead / ".agent-skills", symlinks=True)
+        # Worktree preparation installs the same bytes independently at each root.
+        primary = shop.root / ".agent-skills/current"
+        generation = primary.parent / "generations" / shop.release.generation.name
+        shutil.copytree(primary, generation, symlinks=True)
+        primary.unlink()
+        primary.symlink_to(generation)
+        reader = shop.reader()
+        argv = ["--delivery", "SHOP-10", "--host", "codex", "--dashboard"]
+        args, _ = reader.arguments(argv)
+        registration = types.SimpleNamespace(root=lead, base_branch=base, delivery="SHOP-10",
+                                             state=lead / ".orchestration/state")
+        with contextlib.chdir(lead):
+            with self.assertRaisesRegex(ValueError, "dashboard"):
+                reader.dashboard_context(args)
+            reader.flow.register_delivery(registration, None)
+            self.assertEqual(reader.dashboard_context(args)["source"]["record"], "SHOP-10")
+            # Use the actual installed entry point. Only replace the last interactive server step.
+            with unittest.mock.patch.object(reader.preview_dashboard, "serve", return_value=0) as serve:
+                self.assertEqual(reader.main(argv), 0)
+                serve.assert_called_once()
+                read = serve.call_args.args[0]
+            self.assertEqual(read()["source"]["record"], "SHOP-10")
+            with self.assertRaisesRegex(ValueError, "record"):
+                reader.dashboard_context(types.SimpleNamespace(delivery="SHOP-20"))
+            with self.assertRaisesRegex(ValueError, "dashboard"):
+                reader.dashboard_context(types.SimpleNamespace(delivery=None))
+            receipt = primary.parent / "active.json"
+            receipt.write_text('{"generation": "different"}')
+            with self.assertRaisesRegex(ValueError, "installation"):
+                read()
+            shutil.copy2(shop.release.receipt, receipt)
+            asset = generation / "skills/delivery-views/assets/preview.js"
+            original = asset.read_bytes()
+            asset.write_bytes(original + b"// changed")
+            with self.assertRaisesRegex(ValueError, "installation"):
+                read()
+            asset.write_bytes(original)
+            self.assertEqual(read()["source"]["record"], "SHOP-10")
+            for field, wrong in (("base_branch", "lane/credit"), ("state", shop.root), ("root", shop.root)):
+                reader.flow.register_delivery(types.SimpleNamespace(**(vars(registration) | {field: wrong})), None)
+                with self.assertRaisesRegex(ValueError, "dashboard"):
+                    read()
+                reader.flow.register_delivery(registration, None)
+            self.assertEqual(read()["source"]["record"], "SHOP-10")
+        lane = lead.with_name("SHOP-11")
+        sh("git", "worktree", "add", "-q", "-b", "lane/credit", lane, "HEAD", cwd=shop.root)
+        shutil.copytree(lead / ".agent-skills", lane / ".agent-skills", symlinks=True)
+        with contextlib.chdir(lane):
+            with self.assertRaisesRegex(ValueError, "record"):
+                reader.dashboard_context(args)
+            with self.assertRaisesRegex(ValueError, "dashboard"):
+                reader.dashboard_context(types.SimpleNamespace(delivery="SHOP-11"))
+        self.assertFalse(shop.marker.exists())
+
+    def test_an_extra_review_and_its_own_class_are_visible_even_with_the_same_executor(self):
+        shop = RehearsalCheckout(self)
+        shop.register()
+        reader = shop.reader()
+        engine = reader.rehearsal
+        snapshot = shop.observe(shop.read()["source"])
+        live = snapshot["subjects"]["SHOP-11"]["live"]
+        live.append(dict(live[0], role="reviewer"))
+        live[0]["ceiling"] = "standard"
+        shop.save(snapshot)
+        with contextlib.chdir(shop.root):
+            context = reader.read_context(shop.plan_path, "codex")
+        context["stories"] = context["stories"][:1]
+        context["stories"][0]["lenses"] = [*context["lenses"], "lens.audit", "lens.data"]
+        edit = {"preferences": {"intelligence": "quality"}}
+        policy = context["policy"]
+
+        def check_reviews(result):
+            display = engine.presentation(result)
+            self.assertEqual(display["stories"][0]["reviews"], ["audit", "data"])
+            self.assertIn("Additional reviews — audit, data.", engine.describe(result))
+            return display["effects"].get("intelligence")
+
+        for mode, expected in (
+            ("select", "Reasoning changes for 1 task."),
+            ("observe", "Recommended reasoning changes for 1 task. The usual model settings still apply."),
+        ):
+            context["policy"] = dict(policy, mode=mode)
+            original = engine.compare(context)
+            check_reviews(original)
+            view = engine.compare(context, edit)
+            row = view["stories"][0]
+            self.assertEqual({item["role"]: item["class"] for item in row["before"]["roles"]},
+                             {"executor": "standard", "reviewer": "advanced"})
+            self.assertEqual({item["role"]: item["class"] for item in row["proposal"]["roles"]},
+                             {"executor": "standard", "reviewer": "frontier"})
+            self.assertEqual(check_reviews(view), expected)
+            self.assertEqual(engine.compare(context, {}), original)
+        context["policy"] = reader.model.OFF
+        self.assertEqual(check_reviews(engine.compare(context, edit)),
+                         "Model selection is off. The usual model settings still apply.")
+
+        context["policy"] = dict(policy, mode="select")
+        context["observed"]["subjects"]["SHOP-11"]["live"][0]["ceiling"] = "frontier"
+        both = engine.compare(context, edit)
+        row = both["stories"][0]
+        self.assertEqual({item["role"]: item["class"] for item in row["before"]["roles"]},
+                         {"executor": "standard", "reviewer": "advanced"})
+        self.assertEqual({item["role"]: item["class"] for item in row["proposal"]["roles"]},
+                         {"executor": "frontier", "reviewer": "frontier"})
+        self.assertEqual(check_reviews(both), "Reasoning changes for 1 task.")
+
+        context["observed"] = {}
+        missing = engine.compare(context, edit)
+        self.assertFalse(missing["stories"][0]["proposal"]["roles"])
+        self.assertEqual(check_reviews(missing), "Some reasoning levels are unverified.")
+        self.assertFalse(shop.marker.exists())
+
+    def test_review_scope_decisions_cost_and_dependency_names_are_shared_only_where_equivalent(self):
+        shop = RehearsalCheckout(self)
+        shop.register()
+        engine = shop.reader().rehearsal
+        shop.observe(shop.read()["source"])
+        with contextlib.chdir(shop.root):
+            context = shop.reader().read_context(shop.plan_path, "codex")
+        edit = {"preferences": {"autonomy": "supervised", "assurance": "thorough", "intelligence": "economy"}}
+        view = engine.compare(context, edit)
+        present = engine.presentation(view)
+        self.assertEqual(present["first"], "Approve the strategy first.")
+        self.assertEqual(engine.describe(view).count("Approve the strategy"), 1)
+        self.assertIn("3 assignments", present["effects"]["autonomy"])
+        self.assertIn("at least Advanced", present["effects"]["intelligence"])
+        self.assertIn("independent review", present["checks"][0])
+        self.assertIn("Wait for “Record credit on a balance”.", engine.describe(view))
+        self.assertIn("Cost unknown", engine.describe(view))
+        for change in ("source", "target", "actor", "evidence", "dismissal"):
+            with self.subTest(change=change):
+                altered = json.loads(json.dumps(view))
+                row = altered["stories"][0]
+                if change == "source":
+                    row["proposal"]["checks"][-1]["sources"].append("host")
+                elif change == "target":
+                    row["proposal"]["scope"]["target"] = "other"
+                elif change == "actor":
+                    row["proposal"]["checks"][-1]["role"] = "operator"
+                elif change == "evidence":
+                    row["coverage"]["checks"][-1]["status"] = "refused"
+                else:
+                    row["proposal"]["checks"][-1]["satisfied"] = True
+                words = engine.presentation(altered)
+                self.assertFalse(words["checks"])
+                self.assertIn("independent review", " ".join(words["stories"][1]["checks"]))
+        view["stories"][0]["pending"]["acceptance"].remove("strategy")
+        words = engine.presentation(view)
+        self.assertFalse(words["rules"])
+        self.assertIn("Strategy approved", words["stories"][0]["rules"])
+        self.assertIn("Approve the strategy", words["stories"][1]["rules"])
+        context["stories"][2]["waits"] = ["Waits for SHOP-12 to land."]
+        chat = engine.describe(engine.compare(context))
+        self.assertIn("Waits for “Record credit on a balance” to land.", chat)
+        self.assertNotIn("SHOP-12", chat)
+
+    def test_dashboard_requires_the_trusted_installation_and_direct_session(self):
+        shop = RehearsalCheckout(self)
+        shop.register()
+        reader = shop.reader()
+        args, _ = reader.arguments(["--plan", shop.plan_path, "--host", "codex", "--dashboard"])
+        with contextlib.chdir(shop.root):
+            self.assertEqual(reader.dashboard_context(args)["source"]["plan"], shop.plan_path)
+            with unittest.mock.patch.object(reader.preview_dashboard.sys.stdin, "isatty", return_value=False):
+                with self.assertRaisesRegex(ValueError, "terminal"):
+                    reader.preview_dashboard.serve(lambda: reader.dashboard_context(args), reader.rehearsal, {})
+            receipt = shop.root / ".agent-skills/active.json"
+            saved = receipt.read_bytes()
+            try:
+                for damaged in (None, b'{"generation": "different"}'):
+                    if damaged is None:
+                        receipt.unlink()
+                    else:
+                        receipt.write_bytes(damaged)
+                    with self.assertRaisesRegex(ValueError, "installation"):
+                        reader.dashboard_context(args)
+            finally:
+                receipt.write_bytes(saved)
+            self.assertEqual(reader.dashboard_context(args)["source"]["plan"], shop.plan_path)
+        self.assertFalse(shop.marker.exists())
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
