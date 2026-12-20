@@ -2079,19 +2079,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 288
+        "seq": 304
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-4190 review round 4"
+      "value": "assigned V26-4188"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 288
+        "seq": 304
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-20T07:41:58.890162Z"
+      "value": "2026-12-20T08:06:39.043901Z"
     },
     {
       "origin": {
@@ -2100,7 +2100,7 @@
         "seq": 304
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-20T08:06:29.645707Z"
+      "value": "2026-12-20T08:06:34.771542Z"
     },
     {
       "origin": {
@@ -2109,16 +2109,16 @@
         "seq": 304
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "idle"
+      "value": "assigned"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 128
+        "seq": 304
       },
       "path": "lanes[id=lane-3]/title",
-      "value": "Record the integration branch lead-sync --to-integration makes in the delivery's resource ledger"
+      "value": "Pin that a story with any ledger line is judged by the ledger, not by its patterns"
     },
     {
       "origin": {
@@ -2127,7 +2127,7 @@
         "seq": 304
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": "V26-4190"
+      "value": null
     },
     {
       "origin": {
@@ -9906,19 +9906,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 301
+        "seq": 304
       },
       "path": "queue[subject=V26-4259]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 291
+        "seq": 304
       },
       "path": "queue[subject=V26-4259]/syncedHead",
-      "value": null
+      "value": "0dcd0a3ac4e357fc6f2b0049ca08512df57e3b8b"
     },
     {
       "origin": {
