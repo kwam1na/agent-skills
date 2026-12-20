@@ -1957,7 +1957,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 483
+        "seq": 512
       },
       "path": "laneRegions",
       "value": [
@@ -2035,6 +2035,14 @@
           "lane": "lane-2",
           "path": "skills/run-delivery/SKILL.md",
           "start": 316,
+          "story": "V26-3928"
+        },
+        {
+          "baseHead": "e0dc9edc5422b47ba35cc5cf65d7f9cdd0aea281",
+          "end": 9957,
+          "lane": "lane-2",
+          "path": "tests/test_run_delivery.py",
+          "start": 9812,
           "story": "V26-3928"
         },
         {
@@ -2119,10 +2127,10 @@
         },
         {
           "baseHead": "e0dc9edc5422b47ba35cc5cf65d7f9cdd0aea281",
-          "end": 9957,
+          "end": 4414,
           "lane": "lane-2",
-          "path": "tests/test_run_delivery.py",
-          "start": 9812,
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 4409,
           "story": "V26-3928"
         }
       ]
@@ -21612,5 +21620,5 @@
       "removed": true
     }
   ],
-  "through": 512
+  "through": 513
 }
