@@ -695,7 +695,7 @@
           "state": "aligned"
         },
         "preview": {
-          "approval": "agents-only",
+          "approval": "endorsed",
           "commit": "b462ffe14e858644c75f74a69e805a58c1636dab",
           "decisions": [
             {
@@ -869,7 +869,13 @@
               "head": "This repository's own binding is not changed here."
             }
           ],
-          "endorsements": [],
+          "endorsements": [
+            {
+              "commit": "b462ffe14e858644c75f74a69e805a58c1636dab",
+              "label": "Kwamina",
+              "seat": "s-b99736ab18b3"
+            }
+          ],
           "layout": "delivery",
           "plan": "docs/plans/workflow-hardening/forge-tracker.md"
         },
@@ -1024,7 +1030,7 @@
             "title": "Pin lead-add-lane's lead-checkout and record-exists refusals"
           }
         ],
-        "updated": "2026-12-20T00:05:08.164225Z"
+        "updated": "2026-12-20T00:12:14.577365Z"
       }
     }
   },
