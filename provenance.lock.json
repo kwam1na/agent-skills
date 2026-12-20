@@ -242,7 +242,7 @@
         },
         {
           "path": "skills/delivery-views/assets/preview.css",
-          "sha256": "f3e8581517f5dec28e60a0d1ec093b798d364b163c68cba7a82a7e5a337ff96b"
+          "sha256": "82ddfbb07e4b833e4face8fce9681158d51d4975ad2d39332c6d188d0c415f96"
         },
         {
           "path": "skills/delivery-views/assets/preview.html",
@@ -250,7 +250,7 @@
         },
         {
           "path": "skills/delivery-views/assets/preview.js",
-          "sha256": "dbd2f6deea40a89fb55e11062be8acc784b2f80403aa146d566baf5f73659323"
+          "sha256": "c605da1914faa54be7641308265a06c06da4ac08869b6dc5f8d03097faa209fc"
         },
         {
           "path": "skills/delivery-views/assets/program.css",
@@ -1243,7 +1243,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/rehearsal.py",
-          "sha256": "5a2170cc679b2b750f1a17d290a8834e47aca28949c87a0efbceeafd0baef9ec"
+          "sha256": "789dc521b2e8a2751f92137dd2971dffeea6f3b9de846259fcda8d84aeec3f9c"
         },
         {
           "path": "skills/run-delivery/scripts/rehearse.py",

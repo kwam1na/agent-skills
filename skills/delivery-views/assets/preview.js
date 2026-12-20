@@ -87,13 +87,18 @@
     }
     const bar = element("div", "actions"), discard = button("discard", "Discard draft");
     discard.disabled = !Object.keys(view.draft).length;
-    const status = element("span", "meta", discard.disabled ? "Inherited settings" : "This draft only");
+    const status = element("span", "meta", discard.disabled ? "Inherited settings" :
+      view.draft.useRepositorySettings ? "Project settings" : "This draft only");
     status.id = "draft-state";
     status.tabIndex = -1;
     status.setAttribute("data-key", page.key("state", "draft"));
     bar.append(status, discard);
     panel.append(bar, paragraph("Other deliveries keep their settings. Close this tab to leave without starting work."));
     return panel;
+  }
+
+  function recommendation(proposal) {
+    return proposal.execution === "inherited" && proposal.mode === "observe" ? "Recommended · " : "";
   }
 
   function extra(row, words) {
@@ -103,8 +108,11 @@
       lines.push(words.choices || Object.entries(proposed.choices).map(([key, choice]) =>
         title(key) + " — " + title(choice.value) + " (" + choice.source + ")").join(" · "));
       for (const role of proposed.roles) {
-        lines.push(title(role.role) + " · " + (role.model || role.status) + " · " + (role.effort || "effort unknown") +
-          " · minimum " + title(role.floor) + " · " + role.reason);
+        const previous = row.before.roles.find(item => item.role === role.role)?.class;
+        const change = previous && previous !== role.class ? title(previous) + " → " : "";
+        const heading = (role.class ? recommendation(proposed) : "") + title(role.role);
+        lines.push([heading, change + title(role.class || role.status), role.model, role.effort || "effort unknown",
+          "minimum " + title(role.floor), role.reason].filter(Boolean).join(" · "));
         if (role.rejected?.length) lines.push("Ineligible options — " + role.rejected.join(", "));
       }
       for (const key of row.unverifiedRoles) lines.push(title(key) + " unverified · minimum " + title(row.minimums[key]));
@@ -121,6 +129,7 @@
       }
     }
     for (const criterion of row.criteria || []) lines.push(criterion.text || criterion);
+    if (words.reviews.length) lines.push("Additional reviews — " + words.reviews.join(", ") + ".");
     for (const check of words.fixed) lines.push(check);
     return details(page.key("story", row.subject), "Why this step", lines);
   }
@@ -136,11 +145,13 @@
     const decision = status === "eligible" ? (direct ? "Assignment approved · recheck before starting" : "Eligible for recheck") :
       row.pending.assignment?.includes("assignment") ? mode(true) :
       row.pending.assignment?.includes("strategy") ? "Waiting for strategy approval" : "Waiting for approval";
-    const marker = comparison(label || then === direct ? null : mode(then), label || decision);
+    const changed = !label && then !== direct;
+    const marker = comparison(changed ? mode(then) : null, changed ? mode(direct) : label || decision);
     marker.classList.add("mark");
     step.classList.add(["blocked", "unavailable"].includes(status) ? "held" :
       ["unknown", "waiting", "draft"].includes(status) ? "wait" : label ? "active" : direct ? "ask" : "own");
     step.append(element("h3", "", row.title), marker);
+    if (changed && decision !== mode(direct)) step.append(paragraph(decision));
     if (label && then !== direct) step.append(comparison(mode(then), mode(direct) + " once cleared"));
     if (words.reason) step.append(paragraph(words.reason));
     if (words.rules) step.append(paragraph(words.rules));
@@ -150,7 +161,9 @@
       const prior = row.before.roles.find(role => role.role === "executor");
       if (executor?.class) {
         const level = value => title(value) + " reasoning";
-        step.append(comparison(prior?.class && level(prior.class), level(executor.class)));
+        const reasoning = comparison(prior?.class && level(prior.class), level(executor.class));
+        reasoning.prepend(recommendation(proposal));
+        step.append(reasoning);
       } else {
         step.append(paragraph("Executor " + (executor?.status || "unverified") + " · minimum " + title(row.minimums.executor)));
       }
@@ -195,12 +208,12 @@
     const ready = view.stories.filter(r => view.ready.includes(r.subject)).map(r => r.title);
     const cost = view.cost, meter = cost.meter, estimate = cost.estimate;
     const evidence = ["Installation " + view.installation + " · Sign-in " + view.signIn,
-      "Host · " + view.source.host, "Selection advice " + view.advice, display.choices,
+      "Host · " + view.source.host, "Additional advice " + view.advice, display.choices,
       "Source revision · " + view.sourceRevision, "Strategy revision · " + view.revision,
       ...view.warnings, ...view.approvals.filter(item => item.state === "done").map(item => "Sign-off recorded — " + item.text),
       ...view.finish.map(item => "Goal — " + (item.label === item.text ? item.text : item.label + " — " + item.text))];
-    if (meter.status === "measured") evidence.push("Measured " + meter.value + " " + meter.unit + " · " + meter.coverage);
-    else evidence.push("Meter " + meter.status);
+    if (meter.status === "measured") evidence.push("Measured " + meter.value + " " + meter.unit + " · " + meter.coverage + " coverage.");
+    else evidence.push("Spending data " + meter.status + ".");
     if (!estimate) evidence.push("Missing estimate details — " + cost.missing.join(", "));
     panel.append(element("h2", "", "Readiness and limits"),
       paragraph(ready.length ? "Ready for a fresh check by the lead — " + ready.join(", ") : "No new assignment is confirmed ready."),
@@ -265,7 +278,6 @@
     access = pending = revision = null;
     expires = 0;
     clearTimeout(timer);
-    visit++;
     selected = {};
     if (kind !== "stale") draft = null;
     const reason = {
@@ -273,7 +285,7 @@
       denied: "Access ended or was refused. Pair this tab again in the original terminal.",
       unavailable: "The private preview is unavailable. Return to the lead to check the connection."
     }[kind];
-    gate.hidden = false;
+    gate.hidden = hidden;
     pair.disabled = false;
     pair.hidden = kind === "stale";
     byId("gate-title").textContent = "Private preview closed";
@@ -297,7 +309,9 @@
       return await reply.json();
     } finally { clearTimeout(timeout); }
   }
-  function failure(error) {
+  function failure(error, version = epoch, pairing = visit, latest = true) {
+    // A denial clears the page immediately. A delayed conflict can still explain why that pairing ended.
+    if (pairing !== visit || (error.message !== "stale" && (epoch !== version || !latest))) return;
     leave(["denied", "stale"].includes(error.message) ? error.message : "unavailable");
   }
   async function current(version, expected = revision) {
@@ -321,7 +335,7 @@
   }
   async function refresh(why) {
     if (!access || hidden) return;
-    const version = epoch, id = ++serial;
+    const version = epoch, pairing = visit, id = ++serial;
     reading = true;
     updateRequest();
     app.setAttribute("aria-busy", "true");
@@ -335,7 +349,7 @@
       draft = result.view.draft;
       render(result, why);
     } catch (error) {
-      if (epoch === version && (id === serial || error.message === "stale")) failure(error);
+      failure(error, version, pairing, id === serial);
     } finally {
       if (version === epoch && id === serial) {
         reading = false;
@@ -353,6 +367,7 @@
   }
   pair.addEventListener("click", async () => {
     if (access || pending || hidden || pair.disabled || pair.hidden) return;
+    visit++;
     const attempt = {controller: new AbortController()};
     pending = attempt;
     pair.disabled = true;
@@ -393,7 +408,7 @@
   });
   app.addEventListener("change", event => {
     const item = event.target;
-    if (!access || !app.contains(item) || item.type !== "radio" || !item.checked) return;
+    if (!access || !app.contains(item) || item.type !== "radio" || !item.checked || item.matches(":disabled")) return;
     const prefs = draft?.useRepositorySettings ? selected : draft?.preferences;
     draft = {preferences: {...prefs, [item.name]: item.value}};
     byId("discard").disabled = false;
@@ -403,9 +418,17 @@
     const button = event.target.closest("button");
     if (!button || !access || !app.contains(button) || button.disabled) return;
     if (button.id === "next") return byId("first-step").focus();
-    if (button.id === "discard") draft = {};
-    else if (button.id === "project") draft = {useRepositorySettings: true};
-    else if (button.id !== "refresh") return;
+    if (button.id === "discard") {
+      draft = {};
+      byId("draft-state").textContent = "Restoring inherited settings…";
+    } else if (button.id === "project") {
+      draft = {useRepositorySettings: true};
+      // Only the project response can supply the values to retain on the next edit.
+      for (const field of app.querySelectorAll("fieldset")) field.disabled = true;
+      byId("discard").disabled = false;
+      byId("draft-state").textContent = "Loading project settings…";
+      say("Loading project settings.");
+    } else if (button.id !== "refresh") return;
     refresh("reader");
   });
   byId("theme").addEventListener("click", () => {
@@ -420,9 +443,19 @@
       byId("request").textContent = reading && !byId("conversation").hidden ? "Comparing choices…" : "";
       return;
     }
-    const choices = access ? Object.values(selected).map(title).join(", ") : "";
-    byId("request").textContent = "Please recheck the plan" + (choices ? " with " + choices : "") +
-      " and tell me what can start. Don’t start work yet.";
+    let request = "Please recheck the plan";
+    if (access) {
+      const axes = Object.keys(options);
+      const overrides = axes.filter(key => draft.preferences?.[key])
+        .map(key => title(draft.preferences[key]) + " " + key);
+      if (draft.useRepositorySettings) request += " using only the project settings";
+      else if (!overrides.length) request += " using inherited settings";
+      else {
+        request += " with " + new Intl.ListFormat("en-GB").format(overrides);
+        if (overrides.length < axes.length) request += ". Inherit all other settings";
+      }
+    }
+    byId("request").textContent = request + ". Tell me what can start. Don’t start work yet.";
   }
   byId("copy").addEventListener("click", async () => {
     if (reading || hidden || byId("conversation").hidden) return;
@@ -463,10 +496,10 @@
   document.addEventListener("visibilitychange", () => document.hidden ? suspend() : resume());
   setInterval(async () => {
     if (!access || checking || hidden) return;
-    const version = epoch;
+    const version = epoch, pairing = visit;
     checking = true;
     try { await current(version); }
-    catch (error) { if (epoch === version) failure(error); }
+    catch (error) { failure(error, version, pairing); }
     finally { if (epoch === version) checking = false; }
   }, 1500);
   setInterval(() => { if (!reading) refresh("push"); }, 12000);

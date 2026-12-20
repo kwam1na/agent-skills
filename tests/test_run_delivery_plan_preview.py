@@ -3111,6 +3111,49 @@ class DeliveryRehearsalTests(unittest.TestCase):
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class PairedPresentationTests(unittest.TestCase):
+    def test_only_the_foreground_owner_of_the_same_terminal_can_confirm_a_request(self):
+        dashboard = RehearsalCheckout(self).reader().preview_dashboard
+        stdin = types.SimpleNamespace(isatty=lambda: True, fileno=lambda: 4)
+        stdout = types.SimpleNamespace(isatty=lambda: True, fileno=lambda: 5)
+        streams = types.SimpleNamespace(stdin=stdin, stdout=stdout)
+        names = {4: "operator", 5: "operator"}
+        device = types.SimpleNamespace(st_uid=21)
+        group = 12
+        terminal = types.SimpleNamespace(name="posix", ttyname=names.__getitem__, tcgetpgrp=lambda fd: group,
+                                         getpgrp=lambda: 12, fstat=lambda fd: device, geteuid=lambda: 21)
+        patch = unittest.mock.patch
+        with patch.object(dashboard, "sys", streams), patch.object(dashboard, "os", terminal):
+            self.assertTrue(dashboard.terminal())
+            names[5] = "elsewhere"
+            self.assertFalse(dashboard.terminal())
+            names[5] = "operator"
+            group = 13
+            self.assertFalse(dashboard.terminal())
+            group = 12
+            device.st_uid = 22
+            self.assertFalse(dashboard.terminal())
+            device.st_uid = 21
+            self.assertTrue(dashboard.terminal())
+
+            def confirm(*, lose_foreground):
+                def answer(_):
+                    nonlocal group
+                    if lose_foreground:
+                        group = 13
+                    return next(commands)
+
+                commands = iter(("allow FACE-0001", "quit"))
+                with (patch.object(dashboard, "Dashboard") as server, patch("builtins.input", answer),
+                      patch("builtins.print")):
+                    panel = server.return_value.__enter__.return_value
+                    panel.source = dict(record=None, delivery="Credit", host="codex")
+                    self.assertEqual(dashboard.serve(None, None, {}), 0)
+                    panel.revoke.assert_called_once()
+                    return panel.authorize
+
+            confirm(lose_foreground=False).assert_called_once_with("FACE-0001")
+            confirm(lose_foreground=True).assert_not_called()
+
     def test_only_the_configured_lead_can_use_a_separate_install_of_the_same_generation(self):
         shop = RehearsalCheckout(self)
         setup = shop.live_setup()
@@ -3130,7 +3173,8 @@ class PairedPresentationTests(unittest.TestCase):
         primary.unlink()
         primary.symlink_to(generation)
         reader = shop.reader()
-        args, _ = reader.arguments(["--delivery", "SHOP-10", "--host", "codex", "--dashboard"])
+        argv = ["--delivery", "SHOP-10", "--host", "codex", "--dashboard"]
+        args, _ = reader.arguments(argv)
         registration = types.SimpleNamespace(root=lead, base_branch=base, delivery="SHOP-10",
                                              state=lead / ".orchestration/state")
         with contextlib.chdir(lead):
@@ -3138,6 +3182,12 @@ class PairedPresentationTests(unittest.TestCase):
                 reader.dashboard_context(args)
             reader.flow.register_delivery(registration, None)
             self.assertEqual(reader.dashboard_context(args)["source"]["record"], "SHOP-10")
+            # Use the actual installed entry point. Only replace the last interactive server step.
+            with unittest.mock.patch.object(reader.preview_dashboard, "serve", return_value=0) as serve:
+                self.assertEqual(reader.main(argv), 0)
+                serve.assert_called_once()
+                read = serve.call_args.args[0]
+            self.assertEqual(read()["source"]["record"], "SHOP-10")
             with self.assertRaisesRegex(ValueError, "record"):
                 reader.dashboard_context(types.SimpleNamespace(delivery="SHOP-20"))
             with self.assertRaisesRegex(ValueError, "dashboard"):
@@ -3145,20 +3195,21 @@ class PairedPresentationTests(unittest.TestCase):
             receipt = primary.parent / "active.json"
             receipt.write_text('{"generation": "different"}')
             with self.assertRaisesRegex(ValueError, "installation"):
-                reader.dashboard_context(args)
+                read()
             shutil.copy2(shop.release.receipt, receipt)
             asset = generation / "skills/delivery-views/assets/preview.js"
             original = asset.read_bytes()
             asset.write_bytes(original + b"// changed")
             with self.assertRaisesRegex(ValueError, "installation"):
-                reader.dashboard_context(args)
+                read()
             asset.write_bytes(original)
-            self.assertEqual(reader.dashboard_context(args)["source"]["record"], "SHOP-10")
+            self.assertEqual(read()["source"]["record"], "SHOP-10")
             for field, wrong in (("base_branch", "lane/credit"), ("state", shop.root), ("root", shop.root)):
                 reader.flow.register_delivery(types.SimpleNamespace(**(vars(registration) | {field: wrong})), None)
                 with self.assertRaisesRegex(ValueError, "dashboard"):
-                    reader.dashboard_context(args)
+                    read()
                 reader.flow.register_delivery(registration, None)
+            self.assertEqual(read()["source"]["record"], "SHOP-10")
         lane = lead.with_name("SHOP-11")
         sh("git", "worktree", "add", "-q", "-b", "lane/credit", lane, "HEAD", cwd=shop.root)
         shutil.copytree(lead / ".agent-skills", lane / ".agent-skills", symlinks=True)
@@ -3167,6 +3218,48 @@ class PairedPresentationTests(unittest.TestCase):
                 reader.dashboard_context(args)
             with self.assertRaisesRegex(ValueError, "dashboard"):
                 reader.dashboard_context(types.SimpleNamespace(delivery="SHOP-11"))
+        self.assertFalse(shop.marker.exists())
+
+    def test_an_extra_review_and_its_own_class_are_visible_even_with_the_same_executor(self):
+        shop = RehearsalCheckout(self)
+        shop.register()
+        reader = shop.reader()
+        engine = reader.rehearsal
+        snapshot = shop.observe(shop.read()["source"])
+        live = snapshot["subjects"]["SHOP-11"]["live"]
+        live.append(dict(live[0], role="reviewer"))
+        live[0]["ceiling"] = "standard"
+        shop.save(snapshot)
+        with contextlib.chdir(shop.root):
+            context = reader.read_context(shop.plan_path, "codex")
+        context["stories"] = context["stories"][:1]
+        context["stories"][0]["lenses"] = [*context["lenses"], "lens.audit", "lens.data"]
+        edit = {"preferences": {"intelligence": "quality"}}
+        policy = context["policy"]
+
+        def check_reviews(result):
+            display = engine.presentation(result)
+            self.assertEqual(display["stories"][0]["reviews"], ["audit", "data"])
+            self.assertIn("Additional reviews — audit, data.", engine.describe(result))
+            return display["effects"].get("intelligence")
+
+        for mode, expected in (
+            ("select", "Reasoning changes for 1 task."),
+            ("observe", "Recommended reasoning changes for 1 task. Execution stays inherited."),
+        ):
+            context["policy"] = dict(policy, mode=mode)
+            original = engine.compare(context)
+            check_reviews(original)
+            view = engine.compare(context, edit)
+            row = view["stories"][0]
+            self.assertEqual({item["role"]: item["class"] for item in row["before"]["roles"]},
+                             {"executor": "standard", "reviewer": "advanced"})
+            self.assertEqual({item["role"]: item["class"] for item in row["proposal"]["roles"]},
+                             {"executor": "standard", "reviewer": "frontier"})
+            self.assertEqual(check_reviews(view), expected)
+            self.assertEqual(engine.compare(context, {}), original)
+        context["policy"] = reader.model.OFF
+        self.assertEqual(check_reviews(engine.compare(context, edit)), "Model selection is off. Execution stays inherited.")
         self.assertFalse(shop.marker.exists())
 
     def test_review_scope_decisions_cost_and_dependency_names_are_shared_only_where_equivalent(self):

@@ -1374,10 +1374,10 @@ class PairedPreviewTests(unittest.TestCase):
 
     def test_private_draft_and_tab_identity_stay_out_of_logs_shared_and_archived_records(self):
         from tests.test_delivery_views_snapshots import preview_copies
-        session = self.allow()
         stream = io.StringIO()
         private = self.private_reason
         with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
+            session = self.allow()
             edit = {"preferences": {"intelligence": "quality", "assurance": "thorough"}}
             result = self.request("/read", session | dict(edit=edit, serial=1))
             self.assertIn(private, json.dumps(result["view"]))
@@ -1411,6 +1411,7 @@ class PairedPreviewTests(unittest.TestCase):
             result = self.request("/read", auth | dict(serial=serial, edit=edit))
             self.assertNotIn(auth["proof"], json.dumps(result))
             self.assertNotIn(auth["grant"], json.dumps(result))
+            self.assertEqual(result["presentation"]["signoffs"], ["Sign-off pending — A supervisor checks the totals."])
             self.assertEqual(result["presentation"], self.reader.rehearsal.presentation(result["view"]))
             return result["view"]
 

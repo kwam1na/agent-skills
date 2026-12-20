@@ -415,26 +415,38 @@ def assignment_effects(rows):
     """What actually changes under this request, independently of the words used for the three controls."""
     effects = {}
     changed, minimums, questions = 0, [], []
+    known = True
     for row in rows:
         proposal = row["proposal"]
-        old, new = (next((role.get("class") for role in item["roles"] if role["role"] == "executor"), None)
+        old, new = ({role["role"]: role.get("class") for role in item["roles"]}
                     for item in (row["before"], proposal))
-        if old and new and old != new:
+        if any(old.get(role) and level and old[role] != level for role, level in new.items()):
             changed += 1
+        if not new or old.keys() != new.keys() or not all(old.values()) or not all(new.values()):
+            known = False
         if row["risks"] and row["riskFloor"]:
             minimums.append((row["title"], row["riskFloor"]))
         for change in row["changes"]:
             if change["kind"] == "assignment" and ("assignment" in change["before"]) != ("assignment" in change["after"]):
                 questions.append("assignment" in change["after"])
-    if any("intelligence" == c["kind"] for row in rows for c in row["changes"]):
-        if changed:
-            effects["intelligence"] = f"Reasoning changes for {changed} task{'s' if changed != 1 else ''}."
-        elif minimums:
+    # Every proposed task uses the same installed policy. An observing host never applies its recommendation.
+    inherited = any(row["proposal"]["execution"] == "inherited" for row in rows)
+    if inherited and all(row["proposal"]["mode"] == "off" for row in rows):
+        effects["intelligence"] = "Model selection is off. Execution stays inherited."
+    elif changed:
+        label = "Recommended reasoning" if inherited else "Reasoning"
+        effects["intelligence"] = f"{label} changes for {changed} task{'s' if changed != 1 else ''}."
+    elif any("intelligence" == c["kind"] for row in rows for c in row["changes"]):
+        if minimums:
             title, floor = max(minimums, key=lambda pair: model.CLASSES.index(pair[1]))
             effects["intelligence"] = f"“{title}” still requires at least {floor.capitalize()} reasoning."
-        elif rows and all(any(role.get("class") and role["role"] == "executor" for role in row["proposal"]["roles"])
-                          for row in rows):
-            effects["intelligence"] = "The reasoning level stays the same for every proposed task."
+        elif known:
+            effects["intelligence"] = ("Recommended reasoning levels stay the same." if inherited
+                                       else "The reasoning level stays the same for every proposed task.")
+        else:
+            effects["intelligence"] = "Some reasoning levels are unverified."
+    if inherited and any(row["proposal"]["mode"] == "observe" for row in rows):
+        effects["intelligence"] = effects.get("intelligence", "Recommendations only.") + " Execution stays inherited."
     if questions and len(set(questions)) == 1:
         count = len(questions)
         text = "now need" if questions[0] else "no longer need"
@@ -508,7 +520,8 @@ def presentation(view):
         fixed = [in_app_text(item) for item in row.get("inApp", [])]
         if "clip" in row.get("proofs", []):
             fixed.append("before/after clip")
-        rows.append(dict(reason=reason, checks=checks, fixed=fixed,
+        reviews = [name.removeprefix("lens.") for name in row.get("lenses", []) if name not in view["lenses"]]
+        rows.append(dict(reason=reason, checks=checks, fixed=fixed, reviews=reviews,
                          choices=choice_text(row) if proposed and not choices else "",
                          rules=requirements(row) if proposed and not rules else ""))
     return dict(first=decision, rules=rules, signoffs=signoffs, choices=choices, effects=assignment_effects(proposals),
@@ -540,7 +553,7 @@ def describe(view):
         label = labels.get(state["status"], state["status"].capitalize())
         reason = " — " + words["reason"] if words["reason"] else ""
         lines.append(lane + " · " + row["title"] + " · " + label + reason)
-        extras = [name.removeprefix("lens.") for name in row.get("lenses", []) if name not in view["lenses"]]
+        extras = words["reviews"]
         proofs = words["fixed"]
         if extras:
             lines.append("  Additional reviews — " + ", ".join(extras) + ".")

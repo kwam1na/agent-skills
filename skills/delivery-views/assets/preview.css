@@ -51,6 +51,7 @@ legend { font-size: 15px; font-weight: 560; margin-bottom: 9px; }
              min-height: 42px; height: 100%; font-size: 15px; color: var(--soft); text-align: center; }
 .pick label:hover span { color: var(--ink); }
 .pick input:checked + span { background: var(--lift); box-shadow: var(--shadow-press); color: var(--ink); font-weight: 550; }
+.pick input:disabled + span { cursor: wait; color: var(--faint); }
 .pick input,.sr { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .note,.detail,summary { font-size: 14px; color: var(--soft); }
 .note { margin-top: 8px; max-width: 62ch; }
