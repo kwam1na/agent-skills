@@ -3004,7 +3004,8 @@
             },
             {
               "label": "tests.test_orchestration_adopter",
-              "state": "pending"
+              "startedAt": "2026-12-20T16:45:00.378187Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 62,
@@ -23591,7 +23592,7 @@
         },
         {
           "id": "tests.test_orchestration_adopter",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
