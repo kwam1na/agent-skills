@@ -1780,24 +1780,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 457
+        "seq": 461
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "cd534740fe86795962eee90586eb2ec084d68653",
-          "check": "tests.test_run_delivery_supervisor",
-          "decision": {
-            "seat": "s-b99736ab18b3",
-            "seq": 451
-          },
-          "reason": "Redeclared at the moved base: the follow-up pin fails at the base until V26-4354 lands; LiveViewAddressTests rows fail only under load (decision 365).",
-          "repair": "V26-4354",
-          "tests": [
-            ".*SupervisorFollowUpTests\\.test_a_follow_up_refused_for_good_is_shown_not_retried_and_doesnt_hold_the_close",
-            ".*LiveViewAddressTests\\.test_.*"
-          ]
-        },
         {
           "baseHead": "cd534740fe86795962eee90586eb2ec084d68653",
           "check": "tests.test_run_delivery_peers",
@@ -1809,6 +1795,20 @@
           "repair": "V26-4264",
           "tests": [
             ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
+          ]
+        },
+        {
+          "baseHead": "cd534740fe86795962eee90586eb2ec084d68653",
+          "check": "tests.test_run_delivery_supervisor",
+          "decision": {
+            "seat": "s-b99736ab18b3",
+            "seq": 461
+          },
+          "reason": "Redeclared at the moved base (decision 451).",
+          "repair": "V26-4354",
+          "tests": [
+            ".*SupervisorFollowUpTests\\.test_a_follow_up_refused_for_good_is_shown_not_retried_and_doesnt_hold_the_close",
+            ".*LiveViewAddressTests\\.test_.*"
           ]
         }
       ]
@@ -14622,5 +14622,5 @@
       "removed": true
     }
   ],
-  "through": 460
+  "through": 461
 }
