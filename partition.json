@@ -7234,10 +7234,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 181
+        "seq": 182
       },
       "path": "queue[subject=V26-4242]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
