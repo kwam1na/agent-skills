@@ -1800,37 +1800,37 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 14
+        "seq": 16
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-3702: needs whole-file grants for snapshot.py and test_delivery_views_snapshots.py"
+      "value": "V26-3702: review round 1"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 14
+        "seq": 16
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-20T00:26:59.442192Z"
+      "value": "2026-12-20T00:29:04.137431Z"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 14
+        "seq": 16
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-20T00:26:59.441874Z"
+      "value": "2026-12-20T00:29:04.137000Z"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 14
+        "seq": 16
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "blocked"
+      "value": "working"
     },
     {
       "origin": {
@@ -1845,19 +1845,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 14
-      },
-      "path": "lanes[id=lane-3]/waitingBy",
-      "value": "lane"
-    },
-    {
-      "origin": {
-        "seat": "s-b99736ab18b3",
-        "seen": {},
-        "seq": 14
+        "seq": 16
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": "lead"
+      "value": null
     },
     {
       "origin": {
@@ -2875,6 +2866,15 @@
           "title": "Confirm a merge the forge accepted, and retry a write that is safe to repeat"
         }
       }
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 16
+      },
+      "path": "lanes[id=lane-3]/waitingBy",
+      "removed": true
     }
   ],
   "through": 16
