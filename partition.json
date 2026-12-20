@@ -1861,7 +1861,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 507
+        "seq": 508
       },
       "path": "knownFailures",
       "value": [
@@ -1881,6 +1881,10 @@
         {
           "baseHead": "059ee64582770c28e34b9443eb33c6f79b727d9d",
           "check": "tests.test_run_delivery_peers",
+          "decision": {
+            "seat": "s-60313bdcf9cd",
+            "seq": 508
+          },
           "reason": "Redeclared at the moved base (decision 400).",
           "repair": "V26-4264",
           "tests": [
